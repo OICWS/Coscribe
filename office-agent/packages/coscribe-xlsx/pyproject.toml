@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coscribe-xlsx"
+version = "0.2.0"
+description = "Read and classify Excel workbook field differences"
+readme = "README.md"
+requires-python = ">=3.11.5"
+license = "MIT"
+dependencies = ["lxml", "openpyxl>=3.1.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coscribe_xlsx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

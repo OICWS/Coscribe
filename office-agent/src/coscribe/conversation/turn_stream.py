@@ -3,8 +3,10 @@ each tool's start and result, and the running token count."""
 
 from __future__ import annotations
 
+import contextlib
 import functools
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
 from uuid import uuid4
 
@@ -44,6 +46,14 @@ class TurnStreamHost(Protocol):
     ) -> None: ...
 
 
+def _timing_scope(host: TurnStreamHost) -> WorkspaceScope | None:
+    # Reopening the workspace can fail even if the turn log is still writable.
+    try:
+        return host.workspace_scope()
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
 class TurnStreamer:
     def __init__(self, host: TurnStreamHost) -> None:
         self._host = host
@@ -58,9 +68,19 @@ class TurnStreamer:
         # which runtime_lg's turn_checks marks "ends_turn" in the result's response_metadata.
         self.ended_at_tool = False
 
+    def wrote(self, path: Path) -> None:
+        if self.record:
+            self.record.wrote(path)
+
+    def moved(self, source: Path, destination: Path) -> None:
+        if self.record:
+            self.record.moved(source, destination)
+
     def reply(self, text: str) -> str:
         """The finished turn's reply as the page shows it. A turn a tool ended has said what it
         had to; no words then is not a model that went quiet."""
+        if self.record and text.strip():
+            self.record.reply()
         return "" if self.ended_at_tool and not text.strip() else format_reply(text)
 
     async def stopped(self, text: str | None = None) -> str:
@@ -68,6 +88,18 @@ class TurnStreamer:
         history. `text` is the finished reply; a hard stop passes none and keeps what streamed."""
         said = "".join(self.streamed) if text is None else text
         return await keep_stopped_turn(self._host, said, keep=self.keep_stopped_work)
+
+    async def send_cancelled(self, websocket: EventSink, *, before_stream: bool) -> None:
+        # Until streaming starts the buffer and checkpoint belong to the preceding turn.
+        # Report any independent work, but never replay or rewrite that earlier reply.
+        with contextlib.suppress(Exception):  # the client may already be gone
+            shown = (
+                await keep_stopped_turn(self._host, "", keep=False)
+                if before_stream
+                else await self.stopped()
+            )
+            await websocket.send_json({"type": "agent_message", "text": shown})
+            await websocket.send_json({"type": "tasks_changed"})
 
     async def stream_turn(
         self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
@@ -130,6 +162,8 @@ class TurnStreamer:
                     text_parts.clear()
                     name = result.name
                     args = _take_args(host._pending_tool_args[name], result.call_id)
+                    if self.record and (scope := _timing_scope(host)) is not None:
+                        self.record.result(name, result.value, result.error, scope, args)
                     await host._run_post_tool_use_hooks(name, args, result.value)
                     if name not in QUESTION_TOOL_NAMES and name not in TASK_DRAFT_TOOL_NAMES:
                         await websocket.send_json(
@@ -137,7 +171,7 @@ class TurnStreamer:
                                 "type": "tool_result",
                                 "tool_name": name,
                                 "arguments": args,
-                                "result": result.value,
+                                "result": result.shown,
                                 "is_error": result.error,
                             }
                         )
@@ -190,8 +224,11 @@ def recorded_turn(run: _Turn) -> _Turn:
             recorder.failed(error)
             raise
         finally:
-            recorder.finish(stopped=session._stop_requested)
+            session._turn_streamer.record = None
             session._turn_streamer.doc_drafts = None
+            # A lost trace must never hide the turn's outcome or strand its preview (0045).
+            with contextlib.suppress(Exception):
+                recorder.finish(stopped=session._stop_requested, scope=_timing_scope(session))
             await drafts.close()
 
     return cast(_Turn, wrapper)

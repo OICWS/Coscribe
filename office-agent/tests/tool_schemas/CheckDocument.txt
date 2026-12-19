@@ -1,6 +1,6 @@
 CheckDocument
 found through ToolSearch
 READ | documents
-parameters: path:string
-parameter schema: 143 chars, sha256 52d382a620
+parameters: expected_charts?:string, path:string
+parameter schema: 667 chars, sha256 c5eb67bea8
 description: 1488 chars, sha256 c5a78b7f01

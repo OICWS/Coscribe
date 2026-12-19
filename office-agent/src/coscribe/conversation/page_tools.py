@@ -221,7 +221,8 @@ def build_page_tools(
 
         Args:
             path: the picture, relative to the workspace root (or an allowed absolute path),
-                or a preview's name
+                a preview's name, or the absolute path of a scratch image a successful
+                foreground script saved this turn
         """
         workspace = scope()
         previews = Path(state_dir) / "previews" if state_dir is not None else None
@@ -232,7 +233,7 @@ def build_page_tools(
         ):
             if (previews / path).is_file():
                 return image_blocks(previews / path, path)
-        file = workspace.resolve(path)
+        file = workspace.resolve(path, image=True)
         if not file.is_file():
             raise ValueError(f"File does not exist: {path}")
         return image_blocks(file, workspace.relative(file))

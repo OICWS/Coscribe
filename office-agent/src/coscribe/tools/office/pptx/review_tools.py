@@ -14,6 +14,8 @@ from coscribe_pptx.theme import (
 )
 
 from ..._file_locks import locked_by_path
+from ..._presentation_record import MANIFEST, pages_folder
+from ..._revisions import TurnCheck, _revision
 from .qa import (
     preview_deck,
 )
@@ -22,6 +24,22 @@ from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
     pass
+
+
+def _preview_basis(deck: Path) -> tuple[Path | None, bytes | None, bool] | None:
+    """Distinguish no build record from a record we cannot reliably compare."""
+    from .engine.build import matches_build
+
+    try:
+        folder = pages_folder(deck)
+        if folder is None:
+            return None, None, False
+        digest = _revision(folder / MANIFEST)
+        if digest is not None:
+            return folder, digest, matches_build(deck, folder)
+    except (OSError, ValueError, KeyError):
+        return None
+    return None
 
 
 class ReviewToolsMixin(ToolkitBase):
@@ -101,14 +119,15 @@ class ReviewToolsMixin(ToolkitBase):
     @locked_by_path
     def edit_pptx_theme_colors(self, path: str, colors: str) -> dict[str, object]:
         from lxml import etree
-        from pptx import Presentation
         from pptx.opc.constants import RELATIONSHIP_TYPE as RT
         from pptx.oxml.ns import qn
 
+        from .edit_commit import DeckEdit
+
         tokens = parse_theme_color_slots(colors)
         file_path = self._check_readable(path)
-        prs = Presentation(str(file_path))
-        for master in prs.slide_masters:
+        edit = DeckEdit(self._scope, path)
+        for master in edit.prs.slide_masters:
             theme_part = master.part.part_related_by(RT.THEME)
             root = etree.fromstring(theme_part.blob)
             clr_scheme = root.find(f".//{qn('a:clrScheme')}")
@@ -120,8 +139,12 @@ class ReviewToolsMixin(ToolkitBase):
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )
-        prs.save(str(file_path))
-        return {"path": self._scope.relative(file_path), "colors": tokens}
+            edit.target_part(theme_part)
+        return {
+            **edit.commit(edit.files),
+            "path": self._scope.relative(file_path),
+            "colors": tokens,
+        }
 
     @locked_by_path
     def read_pptx(self, path: str, slide: Optional[int] = None) -> str:  # noqa: UP045
@@ -140,7 +163,24 @@ class ReviewToolsMixin(ToolkitBase):
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
-        return preview_deck(file_path, state_dir, max_slides)
+        basis = _preview_basis(file_path)
+        if basis is None:
+            return preview_deck(file_path, state_dir, max_slides)
+        check = TurnCheck("PreviewSlides", file_path, max_slides, state_dir, basis=basis)
+        if previous := check.previous():
+            return previous
+        result = preview_deck(file_path, state_dir, max_slides)
+        paths = result["preview_paths"]
+        if (
+            state_dir
+            and isinstance(paths, list)
+            and paths
+            and not result["preview_skipped_reason"]
+            and not result.get("not_checked")
+            and basis == _preview_basis(file_path)
+        ):
+            check.remember(result, [state_dir / "previews" / name for name in paths])
+        return result
 
 
 def _master_pictures(path: str, master: Any, scale: float) -> list[dict[str, object]]:

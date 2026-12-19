@@ -8,12 +8,12 @@ from coscribe_pptx._ooxml_validate import assert_wml_valid
 from ..._file_locks import locked_by_path
 from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
-from ..._revisions import write_report_package
+from ..._revisions import WholeFileWrite
 from ..._thumbnail import render_thumbnail
 from ..toolkit import WorkspaceToolkit
 from ._edit_text import edit_paragraph_text
 from ._markers import apply_markers, apply_pictures
-from ._review import edit_review, read_review, write_atomically
+from ._review import edit_review, read_review
 from ._structure import (
     _title_tocs,
     add_blocks,
@@ -22,10 +22,17 @@ from ._structure import (
     finish_tocs,
     summary,
 )
-from ._style import EAST_ASIAN_FONT, LATIN_FONT, TITLE_STYLE, apply_house_style, document_language
+from ._style import (
+    EAST_ASIAN_FONT,
+    LATIN_FONT,
+    TITLE_STYLE,
+    apply_house_style,
+    document_language,
+    match_doc_digits,
+)
 from ._tables import tables_in_two_pieces
 from ._unshown import unshown_objects
-from ._verified import ParagraphEdit
+from ._verified import ParagraphEdit, WordEdit
 from ._xml import (
     _apply_page_setup,
     _build_comments_xml,
@@ -86,6 +93,7 @@ def docx_from_markdown(
     apply_markers(document)
     if pictures:
         apply_pictures(document, pictures)
+    match_doc_digits(document)
     assert_wml_valid(document.element, "docx_from_markdown")
     out = io.BytesIO()
     document.save(out)
@@ -153,12 +161,15 @@ class DocxToolkit(WorkspaceToolkit):
     ) -> dict[str, object]:
         from docx import Document
 
-        file_path = self._check_writable(path, overwrite)
+        self._check_writable(path, overwrite)
+        if template_path:
+            self._check_readable(template_path)
+        write = WholeFileWrite(self._scope, path, "WriteDocument", overwrite, template_path)
+        file_path = write.files.target
         doc_language = document_language(language, content)
         change_ids = _ChangeIdCounter()
-        if template_path:
-            template_file = self._check_readable(template_path)
-            document = Document(str(template_file))
+        if write.template is not None:
+            document = Document(write.template)
             if track_changes:
                 _mark_body_deleted(document, change_author, change_ids)
             else:
@@ -182,28 +193,17 @@ class DocxToolkit(WorkspaceToolkit):
 
         assert_wml_valid(document.element, "WriteDocument")
 
-        def serialize(target: Path) -> None:
-            if target == file_path:
-                document.save(str(target))
-            else:
-                # python-docx skips ZIP close on failure. Give it no disk handle
-                # to retain while Windows cleans up the scheduled report stage.
-                from io import BytesIO
+        document.save(write.package)
+        if pending_comments:
+            comments_xml = _build_comments_xml(
+                [
+                    (str(index), comment_author, text)
+                    for index, (_, text) in enumerate(pending_comments)
+                ]
+            )
+            _write_comments_part(write.package, comments_xml)
 
-                package = BytesIO()
-                document.save(package)
-                target.write_bytes(package.getbuffer())
-
-            if pending_comments:
-                comments_xml = _build_comments_xml(
-                    [
-                        (str(index), comment_author, text)
-                        for index, (_, text) in enumerate(pending_comments)
-                    ]
-                )
-                _write_comments_part(target, comments_xml)
-
-        write_report_package(file_path, serialize)
+        report = write.commit(write.files)
 
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir, check)
@@ -216,21 +216,10 @@ class DocxToolkit(WorkspaceToolkit):
             "has_toc": has_toc,
             "comments_added": len(pending_comments),
             "tracked_changes": track_changes,
+            **report,
         }
 
-    def _open_for_tracked_edit(self, path: str) -> tuple[Path, Any, _TrackedDocxHost]:
-        from docx import Document
-
-        file_path = self._check_editable(path)
-        document = Document(str(file_path))
-        return file_path, document, _TrackedDocxHost(document)
-
-    def _save_tracked_edit(self, file_path: Path, document: Any) -> dict[str, object]:
-        assert_wml_valid(document.element, "tracked_docx_edit")
-        document.save(str(file_path))
-        return self._preview(file_path)
-
-    def _save_text(self, edit: ParagraphEdit) -> dict[str, object]:
+    def _save_edit(self, edit: WordEdit) -> dict[str, object]:
         report = edit.commit(edit.files)
         return {**report, **self._preview(edit.files.target)}
 
@@ -254,31 +243,19 @@ class DocxToolkit(WorkspaceToolkit):
         track_changes: bool = False,
         author: str = "Coscribe",
     ) -> dict[str, object]:
-        from docx import Document
         from docx.oxml.ns import qn
 
         if not operations:
             raise ValueError("operations is empty")
         source = self._check_readable(path) if output_path else self._check_editable(path)
         target = self._check_writable(output_path, overwrite=False) if output_path else source
-        document = Document(str(source))
+        edit = WordEdit(source, "EditDocumentStructure", target)
+        document = edit.document
         # Word needs revision ids unique across the document, the user's own included.
         ids = [int(v) for e in document.element.iter() if (v := e.get(qn("w:id"), "")).isdigit()]
         change_ids = _ChangeIdCounter(max(ids, default=0) + 1)
         done = apply_operations(document, operations, author if track_changes else None, change_ids)
-        assert_wml_valid(document.element, "EditDocumentStructure")
-        document.save(str(target))
-        check: dict[str, Any] = {}
-        preview_path, preview_skipped_reason = render_thumbnail(target, self._state_dir, check)
-        return {
-            "path": self._scope.relative(target),
-            "bytes_written": target.stat().st_size,
-            "page_check": checked_pages(check, preview_skipped_reason),
-            "done": done,
-            "document": summary(document),
-            "preview_path": preview_path,
-            "preview_skipped_reason": preview_skipped_reason,
-        }
+        return {**self._save_edit(edit), "done": done, "document": summary(document)}
 
     @locked_by_path
     def add_docx_chart(
@@ -292,7 +269,6 @@ class DocxToolkit(WorkspaceToolkit):
         width: float = 0.0,
         height: float = 3.2,
     ) -> dict[str, object]:
-        from docx import Document
         from docx.shared import Emu, Inches
 
         from ..._chart_data import CHART_TYPES, parse_chart_table
@@ -306,8 +282,8 @@ class DocxToolkit(WorkspaceToolkit):
         if chart_type == "pie" and len(series) > 1:
             raise ValueError("pie charts take exactly one data column plus the category column")
 
-        file_path = self._check_editable(path)
-        document = Document(str(file_path))
+        edit = WordEdit(self._check_editable(path), "AddDocumentChart")
+        document = edit.document
         # Never wider than the text column: a chart sized for a slide runs
         # off the page edge in a portrait document.
         column = _text_column_emu(document)
@@ -323,7 +299,7 @@ class DocxToolkit(WorkspaceToolkit):
             (document.styles["Normal"].font.name or LATIN_FONT, EAST_ASIAN_FONT),
         )
         self._place_after(document, paragraph, after_text, caption)
-        return self._save_tracked_edit(file_path, document)
+        return self._save_edit(edit)
 
     @locked_by_path
     def add_docx_image(
@@ -334,12 +310,11 @@ class DocxToolkit(WorkspaceToolkit):
         caption: str = "",
         width: float = 0.0,
     ) -> dict[str, object]:
-        from docx import Document
         from docx.shared import Emu, Inches
 
         image_file = self._check_readable(image_path)
-        file_path = self._check_editable(path)
-        document = Document(str(file_path))
+        edit = WordEdit(self._check_editable(path), "AddDocumentImage", asset=image_file)
+        document = edit.document
         column = _text_column_emu(document)
         paragraph = document.add_paragraph()
         run = paragraph.add_run()
@@ -351,23 +326,23 @@ class DocxToolkit(WorkspaceToolkit):
         picture.height = Emu(int(picture.height * target / picture.width))
         picture.width = Emu(target)
         self._place_after(document, paragraph, after_text, caption)
-        return self._save_tracked_edit(file_path, document)
+        return self._save_edit(edit)
 
     @locked_by_path
     def embed_docx_file(
         self, path: str, file_path: str, after_text: str = "", in_cell_beside: str = ""
     ) -> dict[str, object]:
-        from docx import Document
 
         from ._embed import embed_file
 
         if after_text and in_cell_beside:
             raise ValueError("Give after_text or in_cell_beside, not both.")
         source = self._check_readable(file_path)
-        target = self._check_editable(path)
-        document = Document(str(target))
-        placed = embed_file(document, source.name, source.read_bytes(), after_text, in_cell_beside)
-        return {**self._save_tracked_edit(target, document), **placed}
+        edit = WordEdit(self._check_editable(path), "EmbedDocumentFile", asset=source)
+        placed = embed_file(
+            edit.document, source.name, source.read_bytes(), after_text, in_cell_beside
+        )
+        return {**self._save_edit(edit), **placed}
 
     @locked_by_path
     def insert_word_design(
@@ -399,16 +374,20 @@ class DocxToolkit(WorkspaceToolkit):
                 designs = _designs.list_designs(gallery, Path(scratch))
                 return {"gallery": gallery, "designs": designs}
             work = Path(scratch) / f"edit{target.suffix}"
-            work.write_bytes(target.read_bytes())
+            edit = WordEdit(target, "InsertWordDesign")
+            edit.design = (_designs.PLACES[gallery], near_text)
+            work.write_bytes(edit.original)
             unfilled = _designs.insert_design(
                 work, gallery, name, near_text, dict(fields or {}), Path(scratch)
             )
-            write_atomically(target, work.read_bytes())
+            edit.candidate = work.read_bytes()
+            result = edit.commit(edit.files)
         edited = Document(str(target))
         section = edited.sections[0]
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(target, self._state_dir, check)
         return {
+            **result,
             "inserted": True,
             "path": self._scope.relative(target),
             "header": _story_text(section.header),
@@ -483,7 +462,7 @@ class DocxToolkit(WorkspaceToolkit):
             ignore_case=ignore_case,
             tracked=track_changes,
         )
-        result.update(self._save_text(edit))
+        result.update(self._save_edit(edit))
         return result
 
     @locked_by_path
@@ -508,7 +487,7 @@ class DocxToolkit(WorkspaceToolkit):
             ignore_case=ignore_case,
             tracked=track_changes,
         )
-        result.update(self._save_text(edit))
+        result.update(self._save_edit(edit))
         return result
 
     @locked_by_path
@@ -535,7 +514,7 @@ class DocxToolkit(WorkspaceToolkit):
             ignore_case=ignore_case,
             tracked=track_changes,
         )
-        result.update(self._save_text(edit))
+        result.update(self._save_edit(edit))
         return result
 
     @locked_by_path
@@ -547,21 +526,23 @@ class DocxToolkit(WorkspaceToolkit):
         result: dict[str, object] = {"replacements": replacements}
         if plain:
             result["note"] = "old_text matched once Read's markdown marks were left out."
-        result.update(self._save_text(edit))
+        result.update(self._save_edit(edit))
         return result
 
     @locked_by_path
     def accept_docx_tracked_changes(self, path: str, author: str = "") -> dict[str, object]:
-        file_path, document, host = self._open_for_tracked_edit(path)
-        result = host.accept_changes(author=author or None)
-        result.update(self._save_tracked_edit(file_path, document))
+        edit = WordEdit(self._check_editable(path), "AcceptTrackedChanges")
+        edit.select_revisions(author=author)
+        result = _TrackedDocxHost(edit.document).accept_changes(author=author or None)
+        result.update(self._save_edit(edit))
         return result
 
     @locked_by_path
     def reject_docx_tracked_changes(self, path: str, author: str = "") -> dict[str, object]:
-        file_path, document, host = self._open_for_tracked_edit(path)
-        result = host.reject_changes(author=author or None)
-        result.update(self._save_tracked_edit(file_path, document))
+        edit = WordEdit(self._check_editable(path), "RejectTrackedChanges")
+        edit.select_revisions(author=author)
+        result = _TrackedDocxHost(edit.document).reject_changes(author=author or None)
+        result.update(self._save_edit(edit))
         return result
 
     @locked_by_path
@@ -574,14 +555,16 @@ class DocxToolkit(WorkspaceToolkit):
         self, path: str, operations: list[dict[str, Any]], author: str = "Coscribe"
     ) -> dict[str, object]:
         file_path = self._check_editable(path)
-        original = file_path.read_bytes()
-        data, done = edit_review(original, operations, author)
-        write_atomically(file_path, data, expected=original)
-        review = read_review(data)
+        edit = WordEdit(file_path, "EditDocumentReview")
+        edit.select_revisions(operations=operations)
+        edit.candidate, done = edit_review(edit.original, operations, author, edit.plan_review)
+        review = read_review(edit.candidate)
+        result = edit.commit(edit.files)
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir, check)
         return {
             "path": self._scope.relative(file_path),
+            **result,
             "done": done,
             "changes_left": len(review["changes"]),
             "open_comments": sum(1 for c in review["comments"] if not c["done"]),

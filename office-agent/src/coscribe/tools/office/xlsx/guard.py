@@ -17,10 +17,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from coscribe_xlsx import snapshot
+
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from .calc import NO_PREDICTIONS
-from .compare import snapshot
 from .scope import Scope
 
 # A file's parts by what they hold; a kind that has fewer parts after the save was lost.
@@ -50,9 +51,8 @@ def carry_sparklines(source: Path, entries: dict[str, bytes]) -> bool:
     Only carry complete, self-contained extension lists. A relationship would refer to the
     original package. Leave mixed or unsupported lists to the existing loss report.
     """
+    from coscribe_xlsx.parts import sheet_parts
     from lxml import etree
-
-    from .calc import sheet_parts
 
     main = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     group = "{http://schemas.microsoft.com/office/spreadsheetml/2009/9/main}sparklineGroups"

@@ -119,6 +119,7 @@ from .turn_text import (
     PermissionModes,
     design_system_for_start,
     open_question_note,
+    reject_stale_file,
     title_for_goal,
     usage_event,
 )
@@ -594,6 +595,8 @@ class ChatSessionLG(PermissionModes):
             not has_pending_interrupt
             and self._current_turn_task is not None
             and not self._current_turn_task.done()
+            # A second Stop must not cancel delivery of the first one's reply.
+            and not self._current_turn_task.cancelling()
         ):
             self._current_turn_task.cancel()
         return self._turn_lock.locked()
@@ -1022,10 +1025,8 @@ class ChatSessionLG(PermissionModes):
         images: list[str] | None = None,
         artifact: str | None = None,
         design_system: str | None = None,
+        open_file: dict[str, str] | None = None,
     ) -> None:
-        # See _turn_lock's docstring in __init__: this serializes turns so a
-        # message sent while one is still running waits its turn instead of
-        # racing it.
         if self.is_workflow_run():
             await websocket.send_json(
                 {"type": "error", "message": "A workflow run doesn't take messages."}
@@ -1043,6 +1044,8 @@ class ChatSessionLG(PermissionModes):
         try:
             async with self._turn_lock:
                 self._current_turn_task = asyncio.current_task()
+                if open_file is not None and await reject_stale_file(self, open_file, websocket):
+                    return
                 if self._suggestion_task is not None:
                     self._suggestion_task.cancel()
                 self._report_turns_in_row = 0
@@ -1053,6 +1056,7 @@ class ChatSessionLG(PermissionModes):
                     images=images,
                     artifact=artifact,
                     design_system=design_system_for_start(self, artifact, design_system),
+                    open_file=open_file,
                 )
         finally:
             self.turn_running = False
@@ -1074,7 +1078,23 @@ class ChatSessionLG(PermissionModes):
         notice: bool = False,
         artifact: str | None = None,
         design_system: dict[str, Any] | None = None,
+        open_file: dict[str, str] | None = None,
     ) -> None:
+        self._stop_requested = False
+        try:
+            prompt = await self._prompt_text(text, websocket, notice)
+            if prompt is None:
+                return
+            turn_input = await self._prepare_turn(
+                text, prompt, websocket, images, notice, artifact, design_system, open_file
+            )
+        except asyncio.CancelledError:
+            if self._stop_requested:
+                await self._turn_streamer.send_cancelled(websocket, before_stream=True)
+            raise
+        await self._run_model_turn(text, websocket, turn_input)
+
+    async def _prompt_text(self, text: str, websocket: EventSink, notice: bool) -> str | None:
         await self._run_observational_hooks(
             "UserPromptSubmit",
             {"event": "UserPromptSubmit", "thread_id": self.thread_id, "text": text},
@@ -1089,27 +1109,27 @@ class ChatSessionLG(PermissionModes):
 
         if self.pending_save_skill_proposal is not None and not notice:
             await self._handle_pending_skill_save_proposal(text, websocket)
-            return
+            return None
 
         if stripped_lower in ("/plan", "/accept-edits", "/auto", "/bypass"):
             self._toggle_mode(stripped_lower[1:])
             await self.send_state(websocket)
-            return
+            return None
 
         if stripped_lower == "/compact":
             await self._handle_compact(websocket)
-            return
+            return None
 
         if stripped_lower == "/clear":
             await self._handle_clear(websocket)
-            return
+            return None
 
         command, _, rest = text.strip().partition(" ")
         command_lower = command.lower()
 
         if command_lower == "/create-skill":
             await self._handle_save_skill(rest.strip(), websocket)
-            return
+            return None
 
         user_input = text
         if stripped_lower.startswith("/"):
@@ -1121,7 +1141,7 @@ class ChatSessionLG(PermissionModes):
                     await websocket.send_json(
                         {"type": "error", "message": "Usage: /saveworkflow <name>"}
                     )
-                    return
+                    return None
                 user_input = SAVE_WORKFLOW_PROMPT.format(name=rest.strip())
             elif name in self.skills_by_slug:
                 skill = self.skills_by_slug[name]
@@ -1141,14 +1161,25 @@ class ChatSessionLG(PermissionModes):
                         "message": f"Unknown command: {command}. Type a skill name or /init.",
                     }
                 )
-                return
+                return None
+        return user_input
 
+    async def _prepare_turn(
+        self,
+        text: str,
+        user_input: str,
+        websocket: EventSink,
+        images: list[str] | None,
+        notice: bool,
+        artifact: str | None,
+        design_system: dict[str, Any] | None,
+        open_file: dict[str, str] | None,
+    ) -> chat_turn.ChatInput:
         mode_note = self.mode_note
         # Notes here, not in the system prompt: see current_date_note()'s docstring (caching).
         described = conversation_context(self.settings, self.workspace_root, self.extra_folders)
         context = self._assembly.context(described)
-        view = await CheckpointConversations.current(self.lg_agent, self.config)
-        history = view.messages
+        history = (await CheckpointConversations.current(self.lg_agent, self.config)).messages
         told = last_conversation_context(history) == context
         # What the user changed in a deck or a document in the app, told once, with the other notes.
         deck_note = await asyncio.to_thread(user_edits_note, self, history)
@@ -1157,6 +1188,7 @@ class ChatSessionLG(PermissionModes):
             + mode_note
             + artifact_note(artifact, design_system)
             + language_note(text)
+            + chat_turn.viewer_note(open_file)
             + open_question_note(history, text)
             + deck_note
             + ("" if told else context_note(context))
@@ -1167,29 +1199,21 @@ class ChatSessionLG(PermissionModes):
         if images:
             content = [{"type": "text", "text": model_input}]
             content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
-        turn_input = chat_turn.ChatInput(content, notice, self.workspace_root)
+        turn_input = chat_turn.ChatInput(content, notice, self.workspace_root, open_file=open_file)
 
-        # Reset for this turn (see _stream_turn's docstring): a stale entry from a previous
-        # turn would pop for the wrong call.
         self._pending_tool_args = defaultdict(list)
-        # Fresh start for /stop each turn: a stop requested during a previous turn (or left over
-        # from one that already finished) must not immediately halt this new one.
-        self._stop_requested = False
         if not history and self._wants_title():
             self._title_task = asyncio.create_task(self._name_thread(websocket, text))
+        return turn_input
 
+    async def _run_model_turn(
+        self, text: str, websocket: EventSink, turn_input: chat_turn.ChatInput
+    ) -> None:
         retried_after_grpc_metadata_overflow = False
         reply_text = ""  # narrowing hint only -- always reassigned before use, see the loop below
         while True:
             try:
-                # reply_text ends up as just the *last* model response's own
-                # text, not every response of this turn concatenated -- see
-                # _resolve_pending_approvals's docstring for why joining them
-                # was a real bug (duplicated, glued-together narration on any
-                # model that talks before a gated tool call). Overwritten
-                # below only if approvals actually resolved something; None
-                # means nothing was pending, so the initial call's own text
-                # already *is* the whole (single-segment) reply.
+                # Keep only the final segment, not narration before an approval.
                 reply_text = await self._stream_turn(turn_input, websocket)
                 # Unattended, only worth entering when something can
                 # approve without a person; _resolve_pending_approvals
@@ -1200,20 +1224,7 @@ class ChatSessionLG(PermissionModes):
                         reply_text = resolved_text
                 break
             except asyncio.CancelledError:
-                # request_stop() hard-cancels this task (see its own
-                # docstring) whenever there's no pending approval/question to
-                # resolve instead -- exactly the case where _stream_turn is
-                # stuck inside a raw provider call with no chunk ever yielded
-                # for its cooperative stop-flag check to run against. What it
-                # streamed before is kept; a dropped socket keeps nothing,
-                # since a reconnect resumes the turn.
-                try:
-                    shown = await self._turn_streamer.stopped()
-                    await websocket.send_json({"type": "agent_message", "text": shown})
-                    # The task panel refreshes on this, as after any other turn.
-                    await websocket.send_json({"type": "tasks_changed"})
-                except Exception:  # noqa: BLE001 -- the client is already gone
-                    pass
+                await self._turn_streamer.send_cancelled(websocket, before_stream=False)
                 return
             except Exception as exc:  # noqa: BLE001 -- surface any provider/tool error to the client
                 is_grpc_metadata_overflow = _GRPC_METADATA_OVERFLOW_SIGNATURE in str(exc)

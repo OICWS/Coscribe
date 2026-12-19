@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
 from lxml import etree
+
+from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -110,11 +112,47 @@ def _fields(
     elif name.endswith(".rels") or name == "[Content_Types].xml":
         # OPC relationships and type declarations are unordered.
         root[:] = sorted(root, key=_xml)
+    elif name == "ppt/presentation.xml" and "slide list" in whole:
+        order = root.find(_P + "sldIdLst")
+        if order is not None:
+            fields["slide list"] = _take(order)
     elif number is not None:
+        for tag in ("transition", "timing"):
+            at = f"{tag} slide {number}"
+            if at in whole:
+                child = root.find(_P + tag)
+                if child is not None:
+                    fields[at] = _take(child)
+        compat = f"transition markup slide {number}"
+        if compat in whole:
+            # Markup compatibility for transitions lives at the slide root.
+            # Normalize only transition prefixes, retaining other extensions.
+            prefixes = {"p14": P14_NS, "p15": P15_NS, "p159": P159_NS}
+            tokens = root.attrib.pop(f"{{{MC_NS}}}Ignorable", "").split()
+            fields[compat] = tuple(t for t in tokens if t in prefixes)
+            others = [t for t in tokens if t not in prefixes]
+            if others:
+                root.set(f"{{{MC_NS}}}Ignorable", " ".join(others))
+            etree.cleanup_namespaces(
+                root,
+                top_nsmap={"mc": MC_NS, **prefixes},
+                keep_ns_prefixes=[*root.nsmap, "mc", *prefixes],
+            )
+        compat = f"formula markup slide {number}"
+        if compat in whole:
+            # Adding a14 to the slide root would otherwise change every descendant's
+            # canonical bytes, including text on unrelated shapes.
+            fields[compat] = root.attrib.pop(f"{{{MC_NS}}}Ignorable", "")
+            etree.cleanup_namespaces(
+                root,
+                top_nsmap={"a14": A14_NS, "mc": MC_NS},
+                keep_ns_prefixes=[*root.nsmap, "a14", "mc"],
+            )
         # Remove only the fields we compare separately. The remainder protects
         # stacking order, animations, links, formatting and unknown extensions.
         seen: set[str] = set()
-        for tree in reversed(list(root.iter(_P + "spTree", _P + "grpSp"))):
+
+        def extract(tree: Any) -> None:
             for shape in list(tree):
                 identity = shape.find(f"./*/{_P}cNvPr")
                 if identity is None:
@@ -126,7 +164,12 @@ def _fields(
                 if at in whole:
                     fields[at] = _take(shape)
                 else:
+                    if shape.tag == _P + "grpSp":
+                        extract(shape)
                     _shape_fields(shape, at, fields)
+
+        for tree in root.iter(_P + "spTree"):
+            extract(tree)
         if shapes is not None:
             shapes.update(seen)
     fields[name] = _xml(root)
@@ -156,11 +199,35 @@ class EditScope:
         self.slides = {name: n for n, (_, name) in enumerate(self._parts, 1)}
         self.requested: set[str] = set()
         self.whole: set[str] = set()
-        self.picture_parts: set[str] = set()
+        self.consequences: set[str] = set()
+        self.link_targets: dict[str, str] = {}
+
+    def slide_list(self) -> None:
+        self.whole.add("slide list")
+        self.requested.add("slide list")
+
+    def slide_field(self, slide: int, field: str) -> None:
+        at = f"{field} slide {slide}"
+        self.whole.add(at)
+        self.requested.add(at)
+        if field == "transition":
+            compat = f"transition markup slide {slide}"
+            self.whole.add(compat)
+            self.consequences.add(compat)
+
+    def formula(self, slide: int, shape: int) -> None:
+        self.request(slide, shape, "shape")
+        compat = f"formula markup slide {slide}"
+        self.whole.add(compat)
+        self.consequences.add(compat)
+
+    def link(self, slide: int, shape: int, relationships: str) -> None:
+        self.request(slide, shape, "shape")
+        self.link_targets[relationships] = f"slide {slide} shape {shape}"
 
     def request(self, slide: int, shape: int, field: str) -> None:
         at = f"slide {slide} shape {shape}"
-        if field in ("picture", "delete"):
+        if field in ("picture", "delete", "shape"):
             self.whole.add(at)
             self.requested.add(at)
         else:
@@ -176,7 +243,11 @@ class EditScope:
         self.requested.add(f"cell slide {slide} shape {shape} row {row} col {col}")
 
     def compare(
-        self, original: bytes, candidate: bytes, *, planned: dict[str, bytes] | None = None
+        self,
+        original: bytes,
+        candidate: bytes,
+        *,
+        planned: Mapping[str, bytes | None] | None = None,
     ) -> Comparison:
         """Compare two packages. Only a writer has an independent pre-save plan."""
         requested, allowed, collateral = set[str](), set[str](), set[str]()
@@ -222,6 +293,9 @@ class EditScope:
                 if planned is not None and old == new == expected:
                     continue
                 number = self.slides.get(name) if planned is not None or name in matched else None
+                if planned is not None and name in self.consequences:
+                    # Removed slides include all their fields, unlike edits of surviving slides.
+                    number = None
                 try:
                     prior = _fields(name, old, number, self.whole)
                     saved = _fields(name, new, number, self.whole, shapes=saved_shapes)
@@ -248,10 +322,15 @@ class EditScope:
                         collateral.add(key)
                     elif key in self.requested:
                         (requested if changed else unchanged).add(key)
-                    elif changed and intent is not None and key in self.picture_parts:
+                    elif changed and intent is not None and key in self.consequences:
                         allowed.add(key)
                     elif changed:
                         collateral.add(key)
+        # Retargeting a link can reuse the same r:id, leaving its shape XML unchanged.
+        for rels, target in self.link_targets.items():
+            if rels in allowed:
+                requested.add(target)
+                unchanged.discard(target)
         if planned is None:
             # Implicit rotation, inherited fill and geometry can have no XML
             # field in either file. Only a surviving shape can retain a default.
@@ -271,7 +350,7 @@ class EditScope:
         )
 
     def verify(
-        self, original: bytes, candidate: bytes, planned: dict[str, bytes]
+        self, original: bytes, candidate: bytes, planned: Mapping[str, bytes | None]
     ) -> dict[str, list[str]]:
         """Refuse unexpected changes and missing planned edits before publication."""
         result = self.compare(original, candidate, planned=planned)

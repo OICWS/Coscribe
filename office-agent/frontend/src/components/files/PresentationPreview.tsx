@@ -1,8 +1,10 @@
+import { useViewerContent } from "../../lib/useOpenFile";
 import { useEffect, useState } from "react";
 import { getSlideDeck, slideImageUrl, type SlideDeck } from "../../lib/slides";
 
 export default function PresentationPreview({ threadId, path, revision }: { threadId: string; path: string; revision: string }) {
   const [deck, setDeck] = useState<SlideDeck>();
+  useViewerContent(threadId, path, deck, deck?.fileRevision);
   const [error, setError] = useState("");
   const [index, setIndex] = useState(0);
   useEffect(() => {

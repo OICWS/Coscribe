@@ -15,6 +15,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from coscribe_xlsx.parts import NAMESPACE as _NAMESPACE
+from coscribe_xlsx.parts import sheet_parts
+
 from ..._file_locks import write_atomically
 from .precedents import Fields, Precedents
 
@@ -26,30 +29,8 @@ _REFERENCE = re.compile(
 )
 _UNCHECKED = "The built-in calculator could not verify these formulas."
 NO_PREDICTIONS = "Do not report cached values or predict results for these cells."
-_NAMESPACE = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
-_R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
-_RELATIONSHIP = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
-
-
 class _Error(str):
     """An error value (`#DIV/0!`), written with `t="e"`."""
-
-
-def sheet_parts(entries: dict[str, bytes]) -> dict[str, str]:
-    """`{sheet name: "xl/worksheets/sheetN.xml"}` through the workbook's relationships: the
-    part names need not follow the sheet order."""
-    from lxml import etree
-
-    workbook = etree.fromstring(entries["xl/workbook.xml"])
-    rels = etree.fromstring(entries["xl/_rels/workbook.xml.rels"])
-    targets = {rel.get("Id"): rel.get("Target") for rel in rels.iter(_RELATIONSHIP)}
-    parts: dict[str, str] = {}
-    for sheet in workbook.iter(f"{_NAMESPACE}sheet"):
-        name, target = sheet.get("name"), targets.get(sheet.get(_R))
-        if name and target:
-            # A target is absolute from the package root or relative to xl/; files use both.
-            parts[name] = target[1:] if target.startswith("/") else f"xl/{target}"
-    return parts
 
 
 def _cached(value: Any) -> tuple[str, str | None]:

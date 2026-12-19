@@ -144,6 +144,11 @@ def test_recolor_pptx_icon_changes_pixel_color_in_place(tmp_path: Path) -> None:
         "slide": 1,
         "shape_index": 2,
         "color": "C2410C",
+        "receipt": {
+            "requested": ["slide 1 shape 4"],
+            "allowed_consequences": ["ppt/media/image2.png", "ppt/slides/_rels/slide1.xml.rels"],
+            "collateral": [],
+        },
         "preview_path": None,
         "preview_skipped_reason": "no state_dir configured",
     }

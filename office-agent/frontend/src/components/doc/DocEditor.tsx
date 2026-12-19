@@ -1,5 +1,5 @@
-import { EditorContent, useEditor } from "@tiptap/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEditor } from "@tiptap/react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DocCommentMarks } from "../../lib/docCommentMarks";
 import { askAboutWords, deleteDocComment, editDocComment, replyToDocComment, resolveDocComment } from "../../lib/docComments";
@@ -33,6 +33,7 @@ export function DocEditor({
   refreshKey,
   doc,
   unsaved,
+  wordVersion,
   version,
   onReload,
   onDismissStep,
@@ -48,6 +49,7 @@ export function DocEditor({
   scroll: HTMLDivElement | null;
   frame: HTMLDivElement | null;
   previewing: boolean;
+  wordVersion: { current: (() => Promise<string>) | null };
   unsaved: { current: boolean };
   version: { current: string };
   onReload: () => void;
@@ -71,7 +73,8 @@ export function DocEditor({
     editorProps: { attributes: { class: "doc-editor", "aria-label": "Document" } },
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
-  const { state, loaded, flush, recovery } = useDocSave(editor, threadId, path, version, initial, onReload);
+  const { state, loaded, flush, recovery, forExport } = useDocSave(editor, threadId, path, version, initial, onReload);
+  useImperativeHandle(wordVersion, () => forExport, [forExport]);
   const comments = useDocCommentFlow({ editor, threadId, path, refreshKey, saveState: state.kind, loaded, flush, onAsk });
   const { store } = comments;
   useAddPicture(addPicture, editor, threadId, path, comments.setProblem);
@@ -118,7 +121,7 @@ export function DocEditor({
             onDelete={(id) => void store.act(deleteDocComment(threadId, path, id))}
             onClose={() => comments.setShow(false)}
           />, frame)}
-      {scroll && createPortal(<DocPage hidden={previewing} look={look}><EditorContent editor={editor} /></DocPage>, scroll)}
+      {scroll && createPortal(<DocPage hidden={previewing} look={look} editor={editor} />, scroll)}
     </>
   );
 }

@@ -1,0 +1,113 @@
+"""Field-level classification of a bound edit, independent of the save policy."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from .compare import Fields, Key, describe
+
+
+@dataclass
+class Differences:
+    requested: list[str] = field(default_factory=list)
+    allowed_consequences: list[str] = field(default_factory=list)
+    collateral: list[str] = field(default_factory=list)
+    unverified: dict[Key, str] = field(default_factory=dict)
+    new_errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Scope:
+    before: Fields
+    requested: set[Key] = field(default_factory=set)
+    allowed: set[Key] = field(default_factory=set)
+    charts: set[tuple[str, str]] = field(default_factory=set)
+    removed: set[str] = field(default_factory=set)
+    added: set[str] = field(default_factory=set)
+
+    def request_cell(self, sheet: str, cell: str, field: str) -> bool:
+        """Bind one original cell field. A missing target grants no permission."""
+        from openpyxl.utils.cell import coordinate_to_tuple
+
+        if not sheet.strip() or not re.fullmatch(r"[a-zA-Z]{1,3}[1-9][0-9]{0,6}", cell):
+            raise ValueError("Expected a sheet and one A1 cell address")
+        cell = cell.upper()
+        row, column = coordinate_to_tuple(cell)
+        if row > 1048576 or column > 16384 or field not in ("value", "style"):
+            raise ValueError("Expected a valid Excel cell and field")
+        if not any(
+            (sheet, kind, cell) in self.before for kind in ("cell", "style", "note", "link")
+        ):
+            return False
+        self.requested.add((sheet, "cell" if field == "value" else "style", cell))
+        return True
+
+    def classify(self, key: Key, after: Fields) -> str:
+        """Classify a field for preservation scoring, including unchanged fields."""
+        sheet, kind, address = key
+        if kind == "chart cache" and key not in after and (sheet, "series", address) in after:
+            return "unverified"
+        if sheet in self.removed or (sheet in self.added and kind == "sheet"):
+            return "requested"
+        if key in self.requested:
+            return "requested"
+        if kind in ("chart", "series") and (sheet, address.split()[0]) in self.charts:
+            return "requested"
+        if kind in ("recalculated", "chart cache") or key in self.allowed:
+            return "allowed_consequences"
+        if sheet in self.added and kind in ("visibility", "layout", "freeze", "print", "tab_color"):
+            return "allowed_consequences"
+        return "collateral"
+
+    def differences(self, after: Fields, *, verified_caches: bool = False) -> Differences:
+        """Compare every field, retaining uncertainty alongside collateral changes.
+
+        Only the writer that just checked its staged calculations and chart caches
+        can attest to their values. Read-only callers cannot infer this from a ZIP.
+        """
+        # A cell-only chart target cannot select between distinct placements.
+        for sheet, at in self.charts:
+            first = (sheet, "chart", f"{at}@1")
+            if first in self.before or first in after:
+                raise ValueError(f"Several charts at {sheet}!{at}. Choose one chart first.")
+        report = Differences()
+        groups = {
+            "requested": report.requested,
+            "allowed_consequences": report.allowed_consequences,
+            "collateral": report.collateral,
+        }
+        # A stale cache can be byte-identical after an input changed. Only
+        # the app's dependency analysis can establish that it is still valid.
+        uncertain = not verified_caches and self.before != after
+        absent = object()
+        # Classify a dropped cache before the unordered diff sees its former value.
+        for (sheet, kind, address), value in after.items():
+            if kind == "cell" and value[0] == "f":
+                cache = (sheet, "recalculated", address)
+                if cache not in after:
+                    report.unverified[cache] = "missing_formula_cache"
+        for key in self.before.keys() | after.keys():
+            sheet, kind, address = key
+            if uncertain and kind in ("recalculated", "chart cache") and key in after:
+                report.unverified[key] = "unchecked_cache"
+            if self.before.get(key, absent) == after.get(key, absent):
+                continue
+            # A newly stored error is observable even when the cache is unverified.
+            if kind == "recalculated" and key in after and after[key][0] == "e":
+                code = after[key][1]
+                if code == "#ERROR!":
+                    report.unverified.setdefault(key, "unknown_formula_error")
+                    continue
+                report.new_errors.append(f"{sheet}!{address} {code}")
+                continue
+            if key in report.unverified:
+                continue
+            group = self.classify(key, after)
+            if group == "unverified":
+                report.unverified[key] = "missing_chart_cache"
+                continue
+            groups[group].append(describe(key))
+        for names in (*groups.values(), report.new_errors):
+            names.sort()
+        return report

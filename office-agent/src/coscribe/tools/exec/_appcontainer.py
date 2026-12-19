@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from typing import BinaryIO
 
 PROFILE = "coscribe.scripts"
@@ -34,8 +35,7 @@ if sys.platform == "win32":
     import msvcrt
     import os
     import threading
-    from collections.abc import Iterator
-    from contextlib import contextmanager
+    import time
     from ctypes import wintypes
 
     _userenv = ctypes.WinDLL("userenv")
@@ -50,6 +50,7 @@ if sys.platform == "win32":
     _STARTF_USESTDHANDLES = 0x00000100
     _ATTRIBUTE_HANDLE_LIST = 0x00020002
     _ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
+    _ATTRIBUTE_JOB_LIST = 0x0002000D
     _SE_GROUP_ENABLED = 0x00000004
     _WAIT_TIMEOUT = 0x00000102
     _INFINITE = 0xFFFFFFFF
@@ -163,6 +164,75 @@ if sys.platform == "win32":
     _kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    _kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+    _kernel32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    _kernel32.QueryInformationJobObject.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    ]
+
+    class _Accounting(ctypes.Structure):
+        _fields_ = [
+            ("times", ctypes.c_int64 * 4),
+            ("page_faults", wintypes.DWORD),
+            ("total", wintypes.DWORD),
+            ("active", wintypes.DWORD),
+            ("terminated", wintypes.DWORD),
+        ]
+
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+
+    @contextmanager
+    def share_read_only(path: str) -> Iterator[None]:
+        # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING. The kernel checks the file
+        # object even when another program uses a different spelling or hard link.
+        handle = _kernel32.CreateFileW(path, 0x80000000, 1, None, 3, 0, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            _kernel32.CloseHandle(handle)
+
+    @contextmanager
+    def edit_job() -> Iterator[int]:
+        """A script can exit with descendants still writing. Close access before readback."""
+        job = _kernel32.CreateJobObjectW(None, None)
+        if not job:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield job
+        finally:
+            try:
+                if not _kernel32.TerminateJobObject(job, 1):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                counts = _Accounting()
+                deadline = time.monotonic() + 5
+                while True:
+                    if not _kernel32.QueryInformationJobObject(
+                        job, 1, ctypes.byref(counts), ctypes.sizeof(counts), None
+                    ):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    if not counts.active:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise ContainerUnavailable("Script children still active.")
+                    time.sleep(0.01)
+            finally:
+                _kernel32.CloseHandle(job)
 
     # SIDs live as long as the process: they are few and asked for on every run.
     _sids: dict[str, int] = {}
@@ -296,6 +366,7 @@ if sys.platform == "win32":
         cwd: str,
         env: Mapping[str, str],
         capabilities: Sequence[str],
+        job: int | None = None,
     ) -> ContainerProcess:
         """Starts `argv` in the container, holding the named capabilities, with stdout and
         stderr on pipes and stdin on NUL."""
@@ -317,22 +388,24 @@ if sys.platform == "win32":
         handle_list = (wintypes.HANDLE * len(handles))(*handles)
 
         size = ctypes.c_size_t()
-        _kernel32.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
+        attributes_to_set = [
+            (_ATTRIBUTE_SECURITY_CAPABILITIES, ctypes.byref(security), ctypes.sizeof(security)),
+            (_ATTRIBUTE_HANDLE_LIST, handle_list, ctypes.sizeof(handle_list)),
+        ]
+        # Assignment after launch leaves a window for an untracked child to escape.
+        if job is not None:
+            job_list = (wintypes.HANDLE * 1)(job)
+            attributes_to_set.append((_ATTRIBUTE_JOB_LIST, job_list, ctypes.sizeof(job_list)))
+        nattrs = len(attributes_to_set)
+        _kernel32.InitializeProcThreadAttributeList(None, nattrs, 0, ctypes.byref(size))
         attributes = ctypes.create_string_buffer(size.value)
         try:
             if not _kernel32.InitializeProcThreadAttributeList(
-                attributes, 2, 0, ctypes.byref(size)
+                attributes, nattrs, 0, ctypes.byref(size)
             ):
                 raise ctypes.WinError(ctypes.get_last_error())
             try:
-                for attribute, value, value_size in (
-                    (
-                        _ATTRIBUTE_SECURITY_CAPABILITIES,
-                        ctypes.byref(security),
-                        ctypes.sizeof(security),
-                    ),
-                    (_ATTRIBUTE_HANDLE_LIST, handle_list, ctypes.sizeof(handle_list)),
-                ):
+                for attribute, value, value_size in attributes_to_set:
                     if not _kernel32.UpdateProcThreadAttribute(
                         attributes, 0, attribute, value, value_size, None, None
                     ):
@@ -385,6 +458,12 @@ if sys.platform == "win32":
 
 else:
 
+    def share_read_only(path: str) -> AbstractContextManager[None]:
+        raise ContainerUnavailable("AppContainer is Windows only")
+
+    def edit_job() -> AbstractContextManager[int]:
+        raise ContainerUnavailable("AppContainer is Windows only")
+
     class ContainerProcess:
         pid: int
         returncode: int | None
@@ -405,5 +484,6 @@ else:
         cwd: str,
         env: Mapping[str, str],
         capabilities: Sequence[str],
+        job: int | None = None,
     ) -> ContainerProcess:
         raise ContainerUnavailable("AppContainer is Windows only")

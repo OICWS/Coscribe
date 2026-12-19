@@ -24,6 +24,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import uuid
 from collections import Counter
@@ -35,6 +36,7 @@ from typing import Any
 from .docx_checks import check_document
 from .fidelity.delivery import Delivery, outcome, verify
 from .fidelity.opencode import OpenCode
+from .limits import CURRENT, Limit
 from .pptx_checks import check_deck
 from .preservation import preservation
 from .prices import cost
@@ -93,7 +95,21 @@ _CURRENT_USAGE: contextvars.ContextVar[Usage | None] = contextvars.ContextVar(
 def _usage_callback(usage: Usage, *, cumulative: bool = False) -> Any:
     from langchain_core.callbacks import BaseCallbackHandler
 
+    limit = CURRENT.get()
+
     class Collect(BaseCallbackHandler):
+        raise_error = True
+        run_inline = True
+
+        def on_chat_model_start(self, *args: Any, **kwargs: Any) -> None:
+            if limit and limit.stopped.is_set():
+                raise RuntimeError("evaluation stopped")
+
+        def on_llm_error(self, error: BaseException, **kwargs: Any) -> None:
+            if limit:
+                status = getattr(error, "status_code", None)
+                limit.observe(f"{status} {error}".encode(), "model")
+
         def on_llm_end(self, response: Any, **kwargs: Any) -> None:
             for generations in response.generations:
                 for generation in generations:
@@ -109,8 +125,6 @@ def _usage_callback(usage: Usage, *, cumulative: bool = False) -> Any:
     latest: dict[uuid.UUID, dict[str, Any]] = {}
 
     class CollectCumulative(Collect):
-        run_inline = True
-
         def on_llm_new_token(
             self, token: str, *, run_id: uuid.UUID, chunk: Any = None, **kwargs: Any
         ) -> None:
@@ -127,6 +141,7 @@ def _usage_callback(usage: Usage, *, cumulative: bool = False) -> Any:
 
         def on_llm_error(self, error: BaseException, *, run_id: uuid.UUID, **kwargs: Any) -> None:
             latest.pop(run_id, None)
+            super().on_llm_error(error, **kwargs)
 
     return CollectCumulative()
 
@@ -176,6 +191,14 @@ class Recorder:
     workspace: Path | None = None
     delivery: Delivery = field(default_factory=Delivery)
 
+    def _observe_error(self, source: str, value: Any) -> str:
+        # A session may ask the model to recover before handle_user_message returns.
+        message = str(value)
+        limit = CURRENT.get()
+        if limit and not limit.warning:
+            limit.observe(message.encode(), source)
+        return message
+
     def reply(self, text: str) -> None:
         self.messages.append(text)
         if self.workspace:
@@ -197,7 +220,8 @@ class Recorder:
                     self.workspace, None if data.get("is_error") else data.get("result")
                 )
             if data.get("is_error"):
-                self.tool_errors.append(f"{data['tool_name']}: {str(data.get('result'))[:300]}")
+                error = self._observe_error("tool", data.get("result"))
+                self.tool_errors.append(f"{data['tool_name']}: {error[:300]}")
             elif name == "BuildPresentation":
                 self.builds.append(_build_findings(data.get("result")))
         elif kind == "question_required":
@@ -211,7 +235,7 @@ class Recorder:
         elif kind == "agent_message":
             self.reply(data["text"])
         elif kind == "error":
-            self.errors.append(str(data.get("message")))
+            self.errors.append(self._observe_error("session", data.get("message")))
 
 
 class _FixedWindow:
@@ -383,6 +407,10 @@ def measured_models() -> Iterator[None]:
             chat_model = original(name, custom_providers)
         collector = _CURRENT_USAGE.get()
         if collector is not None:
+            if CURRENT.get():
+                # OpenAI retries 429 before LangChain can report the first failure.
+                for client in (chat_model.root_client, chat_model.root_async_client):
+                    client.max_retries = 0
             chat_model.callbacks = [
                 _usage_callback(collector, cumulative=name.startswith("opencode:"))
             ]
@@ -436,6 +464,12 @@ async def run_task(
         status, error = "timeout", f"no end of turn after {timeout:.0f} s"
     except Exception as exc:  # noqa: BLE001 -- one task failing must not stop the run
         status, error = "error", f"{type(exc).__name__}: {exc}"
+    limit = CURRENT.get()
+    if limit:
+        if error and not limit.warning:
+            limit.observe(error.encode(), "task")
+        if limit.warning:
+            status, error = "error", limit.warning
     wall = time.monotonic() - started
 
     delivery = recorder.delivery.evidence()
@@ -734,17 +768,25 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
 
 async def run_all(
     args: argparse.Namespace, tasks: list[Task], out: Path, baseline: OpenCode | None = None
-) -> None:
+) -> bool:
+    """Return whether a provider warning stopped dispatch."""
+    stopped = threading.Event()
     gate = asyncio.Semaphore(args.jobs)
 
     async def one(task: Task) -> None:
         async with gate:
+            if stopped.is_set():
+                return
+            limit = Limit(stopped)
+            CURRENT.set(limit)
             print(f"start {task.name}", flush=True)
             # A dropped connection before the model answered once says nothing about the agent.
             for _ in range(3):
                 result = await run_task(
                     task, out, args.model, args.effort, args.timeout, args.language, baseline
                 )
+                if stopped.is_set() or limit.observe((result.get("error") or "").encode(), "task"):
+                    break
                 answered = result["model_calls"] or result["tool_call_count"] or result["messages"]
                 if result["status"] != "error" or answered or baseline:
                     break
@@ -756,6 +798,7 @@ async def run_all(
             )
 
     await asyncio.gather(*(one(t) for t in tasks))
+    return stopped.is_set()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -816,6 +859,7 @@ def main(argv: list[str] | None = None) -> int:
         tasks = discover(args.tasks, kind=args.kind)
     out: Path = args.out
     out.mkdir(parents=True, exist_ok=True)
+    stopped = False
     if args.check_only:
         for task in tasks:
             if (out / task.name / "result.json").is_file():
@@ -826,7 +870,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if args.arm == "coscribe":
             with measured_models(), deck_language(args.language):
-                asyncio.run(run_all(args, tasks, out))
+                stopped = asyncio.run(run_all(args, tasks, out))
         else:
             from coscribe.runtime_lg import for_conversation, resolve_chat_model
 
@@ -849,12 +893,15 @@ def main(argv: list[str] | None = None) -> int:
                 )
             except ValueError as exc:
                 parser.error(str(exc))
-            asyncio.run(run_all(args, tasks, out, baseline))
+            stopped = asyncio.run(run_all(args, tasks, out, baseline))
     if args.suite == "fidelity":
         write_summary(out, tasks, "fidelity")
     else:
         write_summary(out, discover("all", kind=args.kind), args.kind)
     print((out / "summary.md").read_text(encoding="utf-8"))
+    if stopped:
+        print("Provider warning stopped evaluation. See task result.json.", file=sys.stderr)
+        return 1
     return 0
 
 

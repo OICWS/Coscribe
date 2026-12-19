@@ -34,7 +34,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Read the numbered design decisions in `office-agent/PPTX_DESIGN.md` before changing a tool.
 - A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
 - `EditSlideText` and `EditShape` take a single target or `edits` as a JSON array string.
-  Check all targets on one deck. Verify staged fields with `coscribe_pptx.verification` before replacement (`edit_commit.py`).
+  Verify native edits with `DeckEdit` in `edit_commit.py`. For a page picture, bind the compiled page before save and verify it inside the panel commit.
 - Every write is validated against the OOXML schemas before the file is touched.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
   Compare package contents and slide hashes with the last build. Never adopt the current
@@ -44,11 +44,11 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   renamed deck. The opaque page version carries the full deck revision and a deck-local
   slide ID. In the card, preserve section object IDs and name deletions (`object_ids.py`). Move slide IDs with pages and restore them with history. Check both fields on saves
   and uploads, and the deck revision on order and history operations.
-  Only publish a candidate that preserves all slides and passes the compiler
-  and schema checks. Recover interrupted groups via tools/_panel_commit.py (test_slide_recovery.py).
+  Preserve all slides, pass compiler and schema checks and recover interrupted groups via tools/_panel_commit.py (test_slide_recovery.py).
+- `WritePresentation` and `FillTemplate` bind destination and template before rendering. `WholeFileWrite` verifies the full replacement and reports the prior slide count.
 
 ## Tests
-`tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`,
+`tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`,
 `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-17 (verified PowerPoint edits, #1549).
+2026-12-18 (PowerPoint media, XML, notes and theme receipts, #1381).

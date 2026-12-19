@@ -145,6 +145,12 @@ for Excel with `may_change = ["Plan!B2"]`. PowerPoint needs both `facts`
 and `pages`. For the supported check keys see `_CHECKS` in `fidelity/__init__.py`
 plus `facts` and `absent` for every kind. The runner supplies `original` and `unchanged`.
 
+For a Word task that asks to accept or reject existing text revisions, declare the
+original revision IDs in `[task.checks]`, for example
+`tracked = { accept = [1, 2], reject = [7] }`. Omit a direction with no targets.
+A `facts` check alone sees the result of accepting every pending change, so it cannot
+establish that anyone settled a revision.
+
 Before running or rechecking, the runner downloads missing originals to the ignored
 `evals/runs/.fidelity-cache/<sha256>/inputs/`. It verifies size and digest even on
 cache hits. Any mismatch stops the selection before the first task. If a cached
@@ -188,6 +194,24 @@ counts reads as cached, and includes reasoning in output before applying the sam
 `prices.py` rates. The same checkers score the returned workspace. Both summaries
 and `result.json` identify the arm. Recheck with the same task selection, output
 directory and `--check-only` without a key, CLI or skills.
+
+### Stop on the first provider warning
+
+Run shared-subscription tasks with `--jobs 1`. In any arm (`coscribe`, `bare`,
+`officecli` or `anthropic`), HTTP 402 or 429, “Insufficient Balance”, quota
+and billing warnings stop `evals.run`. Coscribe disables SDK retries and checks
+model, tool and session errors as they arrive. A warning blocks the next model
+request even if the session tries to recover. The adapter watches both stdout
+and stderr and kills OpenCode as soon as it sees the warning, even before a
+newline. The task's `result.json` records the warning in `error`.
+The runner skips retries and queued tasks, writes the partial summary and exits
+with status 1. Stop the sequence of arms on that exit. Separate invocations share
+no state, and parallel jobs may already have started when a warning arrives.
+
+Run `python -m pytest -q tests/test_eval_stop.py` offline. Given A and B in that
+order, the dry control expects **A only, with the warning recorded** for every
+warning in each arm. The runner can only act on warnings it sees. A relay must
+still enforce shared limits across processes and catch hidden retries.
 
 ## A task
 
@@ -276,8 +300,17 @@ key left out of `expect.json` is not checked:
 | `images_min`, `image_fit` | enough pictures; none wider than the text area (page width minus margins) |
 | `captions` | `{"style", "starts_with", "below_image"?}`: a paragraph in that style, directly under a picture |
 | `tracked` | `{"min_ins", "min_del", "rejected_equals_original"}`: the edit is a redline, and rejecting all of it gives the input's text back, so nothing was changed without a mark |
+| `tracked` + `original` for a review | `{"accept": [1, 2], "reject": [7]}` requires those text insertions or deletions to be settled in the given directions. Each ID must occur once in the input. Every other revision must stay pending. |
 | `original` + `styles`, `header_has`, `footer_has`, `style_uses`, `keep_styles` | the user's file is still the base: its styles are defined, its header and footer text is there, the text is set in its styles (at least that many paragraphs) and every style the original used is still used |
 | `unchanged` | `{"may_change": [...]}`: every paragraph of the original holding none of these strings is still in the document (it may move), with the same words, style and run format; the missing and restyled ones are listed |
+
+For review tasks, the scorer applies the named decisions to a copy of the original
+and checks both text views in each affected paragraph. A pending parent revision
+must reflect any requested decisions inside it. Every unnamed revision from the
+original must stay pending, even when nested. The scorer compares their markup by
+ID and location in the body, headers, footers, notes and comments. `checks.json`
+lists mismatched pending IDs and paragraphs with the wrong text under
+`tracked.decisions`.
 
 `markdown` runs on every task: `#`, `**`, `-` bullets, table rules or backticks typed into the text
 instead of applied as formatting, the sign of markdown pasted into paragraphs. `inventions` lists the

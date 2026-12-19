@@ -27,6 +27,7 @@ from .events import EventSink
 from .export_text import conversation_markdown
 from .side_chat import answer_side_question
 from .turn_lock import TurnLock
+from .turn_text import reject_stale_file
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -67,6 +68,8 @@ class HistoryHost(Protocol):
 
     def history_scope(self) -> WorkspaceScope | None: ...
 
+    def workspace_scope(self) -> WorkspaceScope: ...
+
     @property
     def _approvals(self) -> ApprovalDecider: ...
 
@@ -81,6 +84,7 @@ class HistoryHost(Protocol):
         notice: bool = False,
         artifact: str | None = None,
         design_system: dict[str, Any] | None = None,
+        open_file: dict[str, str] | None = None,
     ) -> None: ...
 
 
@@ -391,9 +395,23 @@ class ConversationHistory:
             )
             return
         to_remove = messages[human_positions[index] :]
+        # Editing a turn must keep its own file, even if a different viewer is open now.
+        # The client has already truncated its display optimistically. Replay the intact
+        # checkpoint on refusal before it can address another turn by the wrong index.
+        opened = to_remove[0].response_metadata.get("coscribe_open_file")
+        if opened is not None:
+            try:
+                if await reject_stale_file(self._host, opened, websocket):
+                    await self.send_history(websocket)
+                    return
+            except asyncio.CancelledError:
+                await self.send_history(websocket)
+                raise
         await chat_turn.remove_history(self._host.lg_agent, self._host.config, to_remove)
 
-        await self._host._handle_user_message_locked(text, websocket, images=images)
+        await self._host._handle_user_message_locked(
+            text, websocket, images=images, open_file=opened
+        )
 
     async def handle_rewind_message(self, index: int, websocket: EventSink) -> None:
         # Same _turn_lock serialization as handle_edit_message -- see that

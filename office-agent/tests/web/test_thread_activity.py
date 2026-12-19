@@ -335,15 +335,23 @@ def test_opening_a_thread_file_only_hands_documents_to_the_os_lg(
         script = client.post(url, json={"path": "run.bat"})
         revealed = client.post(url, json={"path": "run.bat", "reveal": True})
         outside = client.post(url, json={"path": "../secret.txt"})
-        download = client.get("/api/threads/t_files/files/download", params={"path": "report.xlsx"})
-        missing = client.get("/api/threads/t_files/files/download", params={"path": "nope.xlsx"})
+        raw = "/api/threads/t_files/files/download"
+        download = client.get(raw, params={"path": "report.xlsx"})
+        missing = client.get(raw, params={"path": "nope.xlsx"})
+        head = client.head(raw, params={"path": "report.xlsx"})
+        preview = client.get(raw, params={"path": "report.xlsx", "v": "revision"})
+        denied = client.get(raw, params={"path": "../secret.txt", "download": "1"})
 
     assert doc.status_code == 200 and script.status_code == 400
     assert revealed.status_code == 200 and outside.status_code == 404
     assert opened == [("report.xlsx", False), ("run.bat", True)]
     assert download.status_code == 200 and download.content == b"x"
     assert "report.xlsx" in download.headers["content-disposition"]
-    assert missing.status_code == 404
+    assert missing.status_code == denied.status_code == 404
+    assert head.status_code == 200
+    for response in (download, missing, denied, head):
+        assert response.headers.get("cache-control") == "no-store"
+    assert preview.content == b"x" and "cache-control" not in preview.headers
 
 
 def test_the_slides_routes_read_a_built_deck_and_draw_its_slides_lg(

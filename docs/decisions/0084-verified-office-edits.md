@@ -20,10 +20,15 @@ the actual differences into three classes.
 - Collateral changes name everything else in the comparison and stop the save.
   An unverified formula result also stops replacement. Never invent a zero.
 
-In the import-linter layer order the Excel comparison is internal to
-`coscribe.tools.office.xlsx` in `coscribe.tools`, below the coordinator and web.
-It takes workbook data and parsed operations without importing a host or eval.
-A later shared engine extraction follows 0069. Adapters must reuse the comparison.
+The Excel field model and difference classification live in `coscribe-xlsx`
+under decision 0069. The app binds parsed operations to fields before writing.
+The scorer uses the same engine, keeping benchmark-only probes in evals.
+The engine imports no host or eval code. Adapters must reuse the comparison.
+
+The Word writer and preservation scorer share the DOCX field comparison in
+`coscribe-docx` under the same boundary. The app binds paragraph edits and
+checks the intended paragraph and generated ID values against the staged bytes
+before publication. The read-only comparison can only report observed changes.
 
 The XLSX adapter finishes the workbook in private, including recalculation,
 and checks the staged fields. The existing `SingleFileCommit` reserves the path,
@@ -34,5 +39,5 @@ The feature-loss guard still protects the original by diverting to a copy.
 
 An interactive receipt lasts for the call. It does not authorize a retry after a
 restart. A host that supports recovery must persist operation evidence under 0076.
-The first comparison covers the Excel tools' workbook model and caches. Other
-formats, evaluation scoring and unsupported OOXML extensions remain separate.
+The first comparison covers the Excel tools' workbook model and caches. Each format
+owns its field model. Benchmark-specific probes remain in the scorer.

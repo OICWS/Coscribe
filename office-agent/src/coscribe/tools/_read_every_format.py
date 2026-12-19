@@ -4,6 +4,7 @@ PDF readers stay with their own toolkits, and Read picks one by the file's suffi
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from functools import wraps
 from pathlib import Path
 from typing import Any, Literal
 
@@ -17,6 +18,40 @@ _TEXT_ARGUMENTS = {"head", "tail", "start_line"}
 _FORMAT_ARGUMENTS = {
     ".docx": {"view"}, ".xlsx": {"sheet"}, ".pptx": {"slide"}, ".pdf": {"start_page", "end_page"},
 }  # fmt: skip
+
+
+class PreviewHandles:
+    """Recognize only handles issued by this toolkit, without probing private files."""
+
+    def __init__(self) -> None:
+        self._names: set[str] = set()
+
+    def missing(self, path: str) -> str:
+        if path in self._names:
+            return f'This is a preview handle. Use ViewImage(path="{path}") to see it.'
+        raise ValueError(f"File does not exist: {path}")
+
+    def describe(self, result: dict[str, Any]) -> dict[str, Any]:
+        # Chat cards and ReviewWork still use the original thumbnail and CSV fields.
+        single = result.get("preview_path")
+        names = [single] if single else result.get("preview_paths")
+        if not names:
+            return result
+        self._names.update(names)
+        return {
+            **result,
+            "previews": [
+                {"type": "preview", "handle": name, "tool": "ViewImage"} for name in names
+            ],
+        }
+
+    def bind(self, tool: Callable[..., Any]) -> Callable[..., Any]:
+        @wraps(tool)
+        def run(*args: Any, **kwargs: Any) -> Any:
+            result = tool(*args, **kwargs)
+            return self.describe(result) if isinstance(result, dict) else result
+
+        return run
 
 
 def fold_office_readers(

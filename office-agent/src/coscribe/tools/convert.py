@@ -20,6 +20,7 @@ from . import _office_com
 from ._check_document import build_check_document_tools
 from ._compare_documents import build_compare_documents_tools
 from ._document_commit import CommitFiles, reserve_files
+from ._revisions import TurnCheck
 from ._workspace import WorkspaceScope
 from .libreoffice import convert_with_libreoffice
 
@@ -81,7 +82,10 @@ class ConvertToolkit:
         )
         if destination.suffix.lower() != f".{target_format}":
             raise ValueError(f"output_path must end in .{target_format}")
+        check = TurnCheck("ConvertFile", source, target_format, destination)
         if destination.exists():
+            if previous := check.previous():
+                return previous
             raise FileExistsError(
                 f"{self._scope.relative(destination)} already exists -- pick another "
                 "output_path rather than replacing it."
@@ -126,14 +130,16 @@ class ConvertToolkit:
                     produced.rename(destination)
                 else:
                     destination.hardlink_to(produced)
+                result = {
+                    "path": self._scope.relative(destination),
+                    "bytes_written": size,
+                    "converted_from": self._scope.relative(source),
+                    "converted_by": program,
+                }
+                check.remember(result, [destination])
+                return result
         finally:
             shutil.rmtree(work, ignore_errors=True)
-        return {
-            "path": self._scope.relative(destination),
-            "bytes_written": size,
-            "converted_from": self._scope.relative(source),
-            "converted_by": program,
-        }
 
 
 def build_convert_tools(

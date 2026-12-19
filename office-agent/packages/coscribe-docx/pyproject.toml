@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "coscribe-docx"
+version = "0.2.0"
+description = "Read and classify Word document field differences"
+readme = "README.md"
+requires-python = ">=3.11.5"
+license = "MIT"
+dependencies = ["lxml"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coscribe_docx"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

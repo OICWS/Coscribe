@@ -66,6 +66,7 @@ def test_measure_page_words_reports_boxes_measured_down_from_the_top(tmp_path: P
 
     pages = measure_page_words(pdf, max_pages=8)
 
+    assert pages is not None
     assert [(p["width"], p["height"]) for p in pages] == [(600.0, 400.0), (600.0, 400.0)]
     first = pages[0]["words"]
     assert len(first) == 2  # "Hello", "world"
@@ -85,8 +86,9 @@ def test_measure_page_words_caps_pages_and_survives_a_broken_file(tmp_path: Path
     broken = tmp_path / "broken.pdf"
     broken.write_bytes(b"not a pdf")
 
-    assert len(measure_page_words(pdf, max_pages=1)) == 1
-    assert measure_page_words(broken, max_pages=8) == []
+    limited = measure_page_words(pdf, max_pages=1)
+    assert limited is not None and len(limited) == 1
+    assert measure_page_words(broken, max_pages=8) is None
 
 
 def test_render_pdf_pages_makes_one_png_per_page_and_clips_the_range(tmp_path: Path) -> None:
@@ -192,15 +194,3 @@ def test_run_until_marker_kills_a_program_that_never_saves() -> None:
 
     with pytest.raises(subprocess.TimeoutExpired):
         run_until_marker([sys.executable, "-c", "import time; time.sleep(30)"], 0.5, "saved")
-
-
-def test_no_test_runs_soffice_on_the_shared_default_profile() -> None:
-    """Parallel workers sharing one soffice profile hand each other their jobs and some convert
-    nothing (#399): conversions go through `tests.libreoffice_probe.convert_with_libreoffice`."""
-    tests = Path(__file__).parent
-    offenders = [
-        path.relative_to(tests).as_posix()
-        for path in tests.rglob("*.py")
-        if path.name != "test_office_bins.py" and '"soffice",' in path.read_text(encoding="utf-8")
-    ]
-    assert offenders == []

@@ -34,6 +34,8 @@ from .._output_truncation import truncate_script_output
 from .._revisions import Revisions, ScriptOutputs
 from .._workspace import WorkspaceScope
 from . import _office_outputs
+from ._edit_scope import Target
+from ._script_edit import run_edit
 from .capabilities import require_capability
 from .env_allowlist import child_env
 from .isolation import (
@@ -102,20 +104,17 @@ def _run_python_script(
         "PYTHONDONTWRITEBYTECODE": "1",
         "MPLCONFIGDIR": str(scratch_dir),
     }
-    # A caller's temp folder can be inside the workspace. Only our own run folder is disposable.
+    # Only our own TEMP can safely pass to background or turn cleanup.
     env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch_dir)))
     wrapper, guard_config = write_python_wrapper(
         script_path.parent, writable_roots(workspace_root, [*extra_writable, scratch_dir])
     )
     before = snapshot_workspace(workspace_root)
     keep = detachable.cut_output_dir(state_dir) if detachable else None
-    # A command let go on in the background owns the scratch directory from then on.
     handed_over = False
     try:
         outputs = ScriptOutputs(revisions)
-        preload = (
-            _office_outputs.preload(script_path, scratch_dir, env) if outputs.watched else []
-        )
+        preload = _office_outputs.preload(script_path, scratch_dir, env) if outputs.watched else []
         ran = run_to_end(
             [str(python), str(wrapper), str(guard_config), str(script_path), *preload],
             str(workspace_root),
@@ -135,17 +134,19 @@ def _run_python_script(
             ran.stderr = quiet_stderr(ran.stderr)
         if ran.timed_out:
             result = timed_out_result(ran, timeout, keep)
-            return with_files_written(result, before, workspace_root)
+            return ran.report(with_files_written(result, before, workspace_root))
         blocked, stderr = blocked_write(ran.stderr)
+        hint = ran.document_hint(stderr)
         finished: dict[str, object] = {
             "exit_code": ran.returncode,
             "stdout": truncate_script_output(ran.stdout, keep),
             "stderr": truncate_script_output(
                 stderr
                 + (refusal_note(blocked) if blocked else "")
-                + locked_file_note(stderr)
-                + (denied_note(stderr) if isolation is not None else "")
-            ),
+                + ("" if hint else locked_file_note(stderr))
+                + (denied_note(stderr) if isolation is not None and not hint else "")
+            )
+            + hint,
             "timed_out": False,
         }
         if blocked:
@@ -153,9 +154,12 @@ def _run_python_script(
             folder = suggested_folder(blocked)
             if folder:
                 finished["blocked_folder"] = folder
-        result = with_files_written(finished, before, workspace_root)
+        result = ran.report(with_files_written(finished, before, workspace_root))
         if not blocked and ran.returncode == 0:
             outputs.confirm(scratch_dir, workspace_root, extra_writable)
+            handed_over = WorkspaceScope.keep_scratch_for_images(
+                workspace_root, scratch_dir, Isolation.remove_run_dirs
+            )
         return result
     finally:
         if not handed_over:
@@ -181,49 +185,67 @@ def build_script_tools(
     readable = [Path(p) for p in extra_readable]
 
     def run_python_script(
-        script: str, description: str, timeout: float = _DEFAULT_TIMEOUT
+        script: str,
+        description: str,
+        timeout: float = _DEFAULT_TIMEOUT,
+        path: str | None = None,
+        scope: list[Target] | None = None,
     ) -> dict[str, object]:
-        """Run a Python script and return its output. The ONLY tool that
-        executes arbitrary code. On Windows, when this computer passed
-        coscribe's isolation check, the script runs isolated: it can read the
-        workspace and the folders added to this conversation, and write in the
-        workspace and the read-write ones, but cannot delete, rename or move
-        files there, nor reach any other folder; use DeleteFile or MoveFile
-        for those. It has the network only if the user gave this conversation
-        full network access; fetch with the web tools otherwise. If the check
-        failed, the run is refused unless the user allowed it; unisolated, only
-        writes outside those folders are refused. A refused
-        write is named in the result's `blocked_write` -- then write inside the
-        workspace, or ask the user to add that folder. It runs with its working
-        directory set to the workspace root, so relative paths land there.
+        """Run a Python script and return its output. For a verified Office edit, specify
+        both path and scope. The script must save the private copy at the same relative
+        path. A verified receipt covers modeled fields and the expected values only.
 
-        Runs against a dedicated Python environment (not the one
-        coscribe itself runs on) that already has openpyxl, python-docx,
-        python-pptx, pandas, pdfplumber, pypdf and reportlab available -- the same libraries
-        this package's own document/spreadsheet/presentation tools use, so
-        a script can read/write .xlsx/.docx/.pptx files the same way they
-        do, just with arbitrary Python logic (loops, pandas, multi-step
-        calculations) instead of one fixed tool call. Reach for this when a
-        task doesn't fit the built-in document/spreadsheet/presentation
-        tools' shape -- e.g. processing thousands of rows, or a multi-step
-        transformation those tools can't express in one call. Any other
-        package the script needs must be installed in that environment
-        first -- `import` a package that isn't there and the script fails
-        with the normal Python ModuleNotFoundError; then ask the user to
-        install it with InstallPackage and run the script again.
+        Without a target you can create files in the workspace (cwd) and writable folders.
+        Windows isolation makes existing workspace XLSX, DOCX, PPTX and PDF files read-only.
+        Specify path and scope for Office edits or use EditPdf. Use DeleteFile or MoveFile
+        for deletes and moves. Network needs full access. After a failed isolation test
+        the user must allow an exception. Outside isolation, changes are unverified and
+        the folder guard only catches mistakes.
 
-        `description` is a short, plain-language summary of what the
-        script does (e.g. "Sum the Revenue column in sales.xlsx and print
-        the total") -- shown alongside the script text wherever this call
-        is presented for approval, so someone who doesn't read Python can
-        still tell what's about to run.
+        Use Python to execute code for data analysis beyond the built-in tools, such
+        as processing thousands of rows. Its dedicated environment includes
+        openpyxl, python-docx, python-pptx, pandas, pdfplumber, pypdf and reportlab.
+        On ModuleNotFoundError, ask the user to install the package with InstallPackage.
+        The approval shows your description alongside the script.
 
         Args:
             script: the complete Python source to run
             description: one sentence, plain language, what this script does
             timeout: seconds to wait for it (capped at 600); still running then, it moves to
-                the background and its outcome comes to you when it ends
+                the background and its outcome comes to you when it ends, except scoped edits
+            path: for a verified edit, one existing workspace-relative XLSX, PPTX or DOCX.
+                With scope, runs offline in Windows isolation on a private copy at this relative
+                path. No background handoff. Only this file can be published, after verification.
+            scope: required with path. List each original Excel cell (sheet, cell, field value),
+                PowerPoint shape (slide_id, shape_id, field text) or Word paragraph (paragraph_id
+                or unique exact anchor, field text) with its expected new value. All must change.
         """
+        if path is not None or scope is not None:
+
+            def command(source: Path, scratch: Path) -> tuple[list[str], dict[str, str]]:
+                wrapper, config = write_python_wrapper(source.parent, [str(scratch)])
+                python = venv_python(state.resolve() / "script-env")
+                return [str(python), str(wrapper), str(config), str(source)], {
+                    **child_env(session_env() if session_env else None),
+                    "PYTHONIOENCODING": "utf-8",
+                    "PYTHONUTF8": "1",
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                    "MPLCONFIGDIR": str(scratch),
+                }
+
+            return run_edit(
+                root,
+                state,
+                name=path,
+                scope=scope,
+                action="RunPython",
+                script=script,
+                description=description,
+                timeout=min(max(timeout, 1.0), _MAX_TIMEOUT),
+                detachable=detachable,
+                revisions=revisions,
+                command=command,
+            )
         return _run_python_script(
             root,
             state,

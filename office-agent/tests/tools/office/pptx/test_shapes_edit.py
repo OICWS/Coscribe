@@ -110,7 +110,16 @@ def test_delete_pptx_shape_removes_smartart_and_survives_round_trip(tmp_path: Pa
     _write_smartart_fixture(tmp_path / "smartart.pptx")
 
     result = tools["DeleteShape"](path="smartart.pptx", slide=1, shape_index=0)
-    assert result == {"path": "smartart.pptx", "slide": 1, "shape_index": 0}
+    assert result == {
+        "path": "smartart.pptx",
+        "slide": 1,
+        "shape_index": 0,
+        "receipt": {
+            "requested": ["slide 1 shape 99"],
+            "allowed_consequences": [],
+            "collateral": [],
+        },
+    }
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -189,6 +198,11 @@ def test_edit_pptx_xml_smartart_node_text_persists_and_round_trips(tmp_path: Pat
         "slide": 1,
         "shape_index": 0,
         "source": "smartart_data",
+        "receipt": {
+            "requested": ["ppt/diagrams/data1.xml", "slide 1 shape 99"],
+            "allowed_consequences": [],
+            "collateral": [],
+        },
     }
 
     # Read back through the same path a real conversation would use --
@@ -233,7 +247,17 @@ def test_edit_pptx_xml_shape_text_persists_and_stays_schema_valid(tmp_path: Path
     result = tools["EditSlideXml"](
         path="deck.pptx", slide=1, shape_index=0, xpath=".//a:t", new_text="Edited Title"
     )
-    assert result == {"path": "deck.pptx", "slide": 1, "shape_index": 0, "source": "shape"}
+    assert result == {
+        "path": "deck.pptx",
+        "slide": 1,
+        "shape_index": 0,
+        "source": "shape",
+        "receipt": {
+            "requested": ["slide 1 shape 2"],
+            "allowed_consequences": [],
+            "collateral": [],
+        },
+    }
 
     shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     assert shapes[0]["text_preview"] == "Edited Title"

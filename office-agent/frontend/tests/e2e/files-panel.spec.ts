@@ -1,6 +1,11 @@
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, utimesSync, unlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { expect, test, type Page } from "@playwright/test";
+import { threadFileDownloadUrl } from "../../src/lib/rest";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
@@ -82,3 +87,246 @@ test("conversation files show sent attachments and use the same preview as the w
   await expect(panel.getByText("No files recorded in this conversation yet.")).toBeVisible();
   await expect(file).toHaveCount(0);
 });
+
+function originals(path: string) {
+  if (path.endsWith(".pptx")) {
+    // Keep real source pages so the viewer needs no external Office renderer.
+    const agent = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+    const build = (title: string) => {
+      const page = `<section><p id="title" style="left:160px;top:60px;width:900px;height:80px;font-size:40px">${title}</p></section>`;
+      execFileSync("python", [
+        "frontend/tests/e2e/fixtures/build_section_deck.py", workspace, basename(path, ".pptx"), page,
+      ], { cwd: agent });
+      return readFileSync(path);
+    };
+    const b = build("Updated regional review B");
+    unlinkSync(path);
+    return [build("Regional review A"), b];
+  }
+  const bytes = (label: string) => execFileSync("python", ["-c", `
+import sys
+from io import BytesIO
+from openpyxl import Workbook
+
+buf = BytesIO()
+doc = Workbook()
+doc.active["A1"] = sys.argv[1]
+doc.save(buf)
+sys.stdout.buffer.write(buf.getvalue())
+`, label]);
+  return [bytes("Regional review A"), bytes("Updated regional review B")];
+}
+
+const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+async function openOriginal(page: Page, name: string) {
+  await page.goto(freshThreadPath("download"));
+  await waitForConnected(page);
+  if (name.endsWith(".pptx")) {
+    await page.locator("textarea").fill(`send [[stub-tool SendUserFile {"paths":["${name}"]}]] [[stub-say Ready.]]`);
+    // Before its availability check resolves, the Result card opens the OS app.
+    const available = page.waitForResponse(response =>
+      response.request().method() === "HEAD" && response.ok() &&
+      new URL(response.url()).searchParams.get("path") === name);
+    await page.keyboard.press("Enter");
+    await (await available).finished();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await page.getByRole("group", { name: "Result", exact: true }).getByRole("button").click();
+    await page.getByRole("button", { name: "Expand Viewer" }).click();
+    await expect(page.getByRole("button", { name: "Slide 1" }).first()).toBeVisible();
+    return async () => {
+      await page.getByRole("button", { name: "Download", exact: true }).click();
+      await page.getByText("PowerPoint, current fonts (.pptx)", { exact: true }).click();
+    };
+  }
+  await page.locator("textarea").fill("Start [[stub-say Ready.]]");
+  await page.keyboard.press("Enter");
+  await page.getByTitle("Files", { exact: true }).click();
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  await files.getByLabel("Filter files").fill(name);
+  await files.getByRole("button", { name: new RegExp(name) }).click();
+  return async () => {
+    await files.getByTitle("More").click();
+    await files.getByRole("menuitem", { name: "Download", exact: true }).click();
+  };
+}
+
+for (const ext of ["pptx", "xlsx"]) {
+  test(`#1609 original download follows same-path replacements and removal (${ext})`, async ({ page }) => {
+    const name = `regional-review-${randomUUID().slice(0, 8)}.${ext}`;
+    const path = join(workspace, name);
+    const [a, b] = originals(path);
+    expect(sha(a)).not.toBe(sha(b));
+    const replace = (bytes: Buffer) => {
+      writeFileSync(path, bytes);
+      // A real Last-Modified in the past gives Chromium a heuristic freshness lifetime.
+      utimesSync(path, 1600000000, 1600000000);
+    };
+    replace(a);
+    const click = await openOriginal(page, name);
+    const thread = new URL(page.url()).searchParams.get("thread")!;
+    const current = new URL(threadFileDownloadUrl(thread, name), page.url()).href;
+    const requests: string[] = [];
+    page.on("request", request => {
+      if (request.method() === "GET" && request.url().includes("/files/download?")) requests.push(request.url());
+    });
+    const save = async (bytes: Buffer) => {
+      const [download] = await Promise.all([page.waitForEvent("download"), click()]);
+      expect(download.suggestedFilename()).toBe(name);
+      const hash = sha(readFileSync(await download.path()));
+      test.info().annotations.push({ type: "SHA-256", description: hash });
+      expect.soft(hash).toBe(sha(bytes));
+    };
+    await save(a);
+    replace(b);
+    await save(b);
+    await save(b);
+    unlinkSync(path);
+    const downloads: string[] = [];
+    page.on("download", file => downloads.push(file.suggestedFilename()));
+    await click();
+    await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    expect(downloads).toEqual([]);
+    expect(requests).toEqual([current, current, current, current]);
+  });
+}
+
+// Use an HTTP origin, not Playwright routing (which disables the browser cache).
+test("original download bypasses an entry cached before the server upgrade", async ({ page }) => {
+  const name = "review.xlsx";
+  const [a, b] = originals(name);
+  let upgraded = false;
+  let hits = 0;
+  const server = createServer((req, res) => {
+    if (!req.url?.startsWith("/api/")) {
+      res.writeHead(200, { "Content-Type": "text/html" }).end("<title>Upgrade</title>");
+      return;
+    }
+    hits++;
+    res.setHeader("Last-Modified", new Date(1600000000000).toUTCString());
+    if (upgraded) res.setHeader("Cache-Control", "no-store");
+    res.end(upgraded ? b : a);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No TCP port");
+    await page.goto(`http://127.0.0.1:${address.port}/`);
+    const read = async (url: string) => {
+      const bytes = await page.evaluate(async path => {
+        const response = await fetch(path);
+        return Array.from(new Uint8Array(await response.arrayBuffer()));
+      }, url);
+      return sha(Buffer.from(bytes));
+    };
+    const old = "/api/threads/review/files/download?path=review.xlsx";
+    expect(await read(old)).toBe(sha(a));
+    upgraded = true;
+    expect(await read(old)).toBe(sha(a));
+    expect(hits).toBe(1);
+    const current = threadFileDownloadUrl("review", name);
+    expect(await read(current)).toBe(sha(b));
+    expect(await read(current)).toBe(sha(b));
+    expect(hits).toBe(3);
+  } finally {
+    server.close();
+  }
+});
+
+for (const replace of [true, false]) {
+  test(`a PDF response pins the composer to the visible revision (replace: ${replace})`, async ({ page, context }) => {
+    const print = await context.newPage();
+    const revision = async (label: string) => {
+      await print.setContent(`<h1 style="font-size:64px">Revision ${label}</h1>`);
+      return print.pdf({ format: "Letter" });
+    };
+    const a = await revision("A");
+    const b = await revision("B");
+    await print.close();
+    const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+    expect(digest(a)).not.toBe(digest(b));
+    const file = join(workspace, "dispatch.pdf");
+    writeFileSync(file, a, { flag: "wx" });
+    try {
+      const sent: (string | undefined)[] = [];
+      page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === "user_message") sent.push(message.open_file?.revision);
+      }));
+      const raw: string[] = [];
+      const lookups: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      await page.route("**/raw/dispatch.pdf*", async (route) => {
+        const response = await route.fetch();
+        raw.push(digest(await response.body()));
+        await route.fulfill({ response });
+      });
+      await page.route("**/open-file?path=dispatch.pdf", async (route) => {
+        await gate;
+        const response = await route.fetch();
+        lookups.push((await response.json()).revision);
+        await route.fulfill({ response });
+      });
+      await page.goto(freshThreadPath("dispatch"));
+      await waitForConnected(page);
+      await page.locator("textarea").fill("[[stub-say Ready]]");
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Ready", { exact: true }).last()).toBeVisible();
+      sent.length = 0;
+      await page.getByTitle("Files", { exact: true }).click();
+      const panel = page.getByRole("region", { name: "Files", exact: true });
+      await panel.getByLabel("Filter files").fill("dispatch.pdf");
+      const entry = panel.getByRole("button", { name: "dispatch.pdf", exact: true });
+      await entry.click();
+      const frame = panel.locator('iframe[title="dispatch.pdf"]');
+      await expect(frame).toBeVisible();
+      await expect.poll(() => raw).toContain(digest(a));
+      // StrictMode may start and cancel an extra request on mount.
+      const initial = [...raw];
+      expect(initial.every((hash) => hash === digest(a))).toBe(true);
+      await frame.dispatchEvent("load");
+      if (replace) writeFileSync(file, b);
+      release();
+      const expected = digest(replace ? b : a);
+      await expect.poll(() => lookups).toContain(expected);
+      const send = async () => {
+        await page.locator("textarea").fill("Check the dispatch.");
+        await page.keyboard.press("Enter");
+      };
+      await send();
+      if (replace) {
+        const stale = page.getByText(/open file is stale/i);
+        await expect.poll(async () => sent.length > 0 || await stale.isVisible()).toBe(true);
+        expect(sent, JSON.stringify({ raw, lookups, replacement: digest(b) })).toEqual([]);
+        expect(raw).toEqual(initial);
+        expect(lookups.every((hash) => hash === digest(b))).toBe(true);
+        await panel.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(frame).toHaveCount(0);
+        const previous = lookups.length;
+        await entry.click();
+        await expect(frame).toBeVisible();
+        await expect.poll(() => raw.at(-1)).toBe(digest(b));
+        await expect.poll(() => lookups.length).toBeGreaterThan(previous);
+        await send();
+      }
+      await expect.poll(() => sent).toEqual([expected]);
+      const displayed = await frame.evaluate(async (element: HTMLIFrameElement) => {
+        const bytes = await (await fetch(element.src)).arrayBuffer();
+        return Array.from(new Uint8Array(bytes));
+      });
+      expect(digest(Buffer.from(displayed))).toBe(expected);
+      await expect(page.getByText("OK", { exact: true }).last()).toBeVisible();
+      await panel.getByTitle("More").click();
+      const download = page.waitForEvent("download");
+      await panel.getByRole("menuitem", { name: "Download", exact: true }).click();
+      expect(digest(readFileSync(await (await download).path()))).toBe(expected);
+      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      const manual = `manual-${randomUUID()}.pdf`;
+      await page.locator("input[type=file]").setInputFiles({ name: manual, mimeType: "application/pdf", buffer: b });
+      await expect(page.getByRole("button", { name: `Remove ${manual}` })).toBeVisible();
+    } finally {
+      unlinkSync(file);
+    }
+  });
+}

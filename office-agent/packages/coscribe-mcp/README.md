@@ -6,7 +6,9 @@ It runs without the Coscribe desktop app, its web server or an AI provider accou
 The server is a thin adapter. Each tool calls the same engine the Coscribe app uses, so the two
 return the same result. The engines are
 [PDF](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pdf/),
-[PowerPoint](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pptx/)
+[PowerPoint](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-pptx/),
+[Word](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-docx/),
+[Excel](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-xlsx/)
 and [Dashboard](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-dashboard/).
 
 ## What you get, and what the Coscribe app adds
@@ -15,6 +17,11 @@ and [Dashboard](https://github.com/OICWS/Coscribe/tree/main/office-agent/package
 cite a page. It flags pages whose text layer turns Chinese characters into look-alike radicals
 (⽬ for 目): such a page looks right, but its copied or searched text won't match. Reading is
 done by PDFium, which handles long files quickly.
+
+Use `read_sheet` with `{"path":"budget.xlsx"}` to list worksheets. Add
+`"sheet":"Sales","range":"B2:C2"` to check the saved values after an edit.
+A range can include up to 1,000 cells. A stored formula result is marked
+`unverified` because the reader does not recalculate the workbook.
 
 The Coscribe app adds what a standalone tool can't: searching every PDF in a folder, repairing
 those CJK pages when it saves (`EditPdf`), page images, writing and editing PDFs, and a preview
@@ -25,27 +32,30 @@ beside the conversation.
 ### Install the server
 
 Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installation
-includes PDF reading, PowerPoint creation, checking and editing, and Dashboard
-validation and offline export. The three engines are pinned to 0.1.0.
+includes Excel and PDF reading, PowerPoint creation, checking and editing, and Dashboard
+validation and offline export, plus local comparison of Excel, PowerPoint and Word edits.
 
-Once 0.1.0 is available on PyPI, install it and check that the command runs.
+The first public release is planned for 0.2.0. The adapter pins all five engines
+to that version. Once it is available on PyPI, install it and check the command.
 
 ```sh
-uv tool install coscribe-mcp==0.1.0
+uv tool install coscribe-mcp==0.2.0
 coscribe-mcp --help
 ```
 
-For a single run, use `uvx coscribe-mcp@0.1.0 --root /path/to/shared-documents`.
+For a single run, use `uvx coscribe-mcp@0.2.0 --root /path/to/shared-documents`.
 
-To try the release before publication, build and install the four matching
+To try the release before publication, build and install the six matching
 packages from the repository root.
 
 ```sh
 uv build office-agent/packages/coscribe-pdf --out-dir dist
 uv build office-agent/packages/coscribe-pptx --out-dir dist
 uv build office-agent/packages/coscribe-dashboard --out-dir dist
+uv build office-agent/packages/coscribe-docx --out-dir dist
+uv build office-agent/packages/coscribe-xlsx --out-dir dist
 uv build office-agent/packages/coscribe-mcp --out-dir dist
-uv tool install dist/coscribe_mcp-0.1.0-py3-none-any.whl --with dist/coscribe_pdf-0.1.0-py3-none-any.whl --with dist/coscribe_pptx-0.1.0-py3-none-any.whl --with dist/coscribe_dashboard-0.1.0-py3-none-any.whl
+uv tool install dist/coscribe_mcp-0.2.0-py3-none-any.whl --find-links dist
 ```
 
 ### Configure the shared folder
@@ -103,7 +113,7 @@ the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-serve
 
 ### Install optional plugin guides
 
-The server already provides all eight tools. Use local stdio for the writing tools.
+The server already provides all ten tools. Use local stdio for the writing tools.
 Plugins teach a client how to use them and grant no folder access.
 
 In Claude Code, add the marketplace once and run the install command for each
@@ -147,13 +157,54 @@ take paths inside the shared folder (decision 0069).
 | Tool | Purpose |
 | --- | --- |
 | `list_files` | List folders and the files Coscribe can read, one directory at a time. |
+| `read_sheet` | List worksheets or read values, formulas and stored results from an XLSX range. |
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
+| `check_edit` (local stdio only) | Compare two XLSX, PPTX or DOCX files against the declared edit without writing. |
 | `check_deck` | Check an existing .pptx relative to the shared folder without modifying it. |
 | `inspect_deck` (local stdio only) | List a presentation's revision, slide IDs, shape IDs and permitted edits. |
 | `edit_deck` (local stdio only) | Apply inspected edits to a new .pptx copy without replacing any file. |
 | `check_dashboard` | Check a Dashboard source page and its datasets without writing a file. |
 | `build_dashboard` (local stdio only) | Check a Dashboard and export it as one offline HTML file. |
+
+### Reading edit receipts
+
+Use `check_edit` to compare an original with a copy made by any editor. Use `edit_deck`
+to make a new PowerPoint copy from operations you specify. Both return a `receipt`
+over local stdio only.
+
+| What to check | `check_edit` (XLSX, PPTX, DOCX) | `edit_deck` (PPTX) |
+| --- | --- | --- |
+| Which files? | The version 1 receipt identifies the inputs by `before_sha256` and `after_sha256`. | The result's `path` and `revision` identify the new copy alongside the receipt. |
+| What changed? | `requested` lists changed targets. `unchanged` lists declared targets that stayed the same. | `requested` lists changes from the supplied operations. The writer checks the saved values against its plan before creating the copy. |
+| Which side effects did the engine allow? | `allowed` | `allowed_consequences` |
+| What else changed? | `collateral` lists unexpected changes even when other checks are inconclusive. | A collateral change or missing planned edit stops the save with an error. A successful receipt has `collateral: []`. |
+| What remains uncertain? | `unverified` lists gaps and reasons to investigate. | The receipt has no `unverified` or `unchanged` field. |
+
+For `check_edit`, choose targets from the original file. An empty `scope` asks
+whether all fields the engine compares were preserved. Fields the engine does
+not model are not compared, so a clean receipt does not prove the files are identical.
+
+Suppose the title on slide 2 of `board.pptx` should change from March to April.
+If `inspect_deck` returns slide ID 257 and title shape ID 3, check the copy
+with these arguments.
+
+```json
+{
+  "before": "board.pptx",
+  "after": "board-april.pptx",
+  "scope": [{"slide_id": 257, "shape_id": 3, "field": "text"}]
+}
+```
+
+Both receipts can list `text slide 2 shape 3` under `requested` even if the agent
+chose May. **A change at a requested target does not prove the edit is right.**
+Read the saved title and check that it says April.
+
+**An `unverified` finding is not a pass**, even when `collateral` is empty. For
+example, after a change to `Sales!B2`, `recalculated Sales!C2: unchecked_cache`
+means the stored formula result in C2 still needs checking. Recalculate it and
+compare the result with the expected value.
 
 ### Dashboard plugin
 

@@ -15,11 +15,13 @@ import json
 import os
 import re
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import Context, ContextVar
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
+from ..runtime import current_agent
+from ._revisions import checks_for_turn
 
 _OFFICE_LOCK_REFUSAL = (
     "{path} is a lock file that Word, Excel or PowerPoint keeps while a document is open; it "
@@ -82,6 +84,9 @@ def _without_office_lock_file(resolved: Path, delete: bool) -> Path:
 _TURN_FOLDERS: ContextVar[tuple[set[Path], list[Path]] | None] = ContextVar(
     "turn_folders", default=None
 )
+_TURN_SCRATCH: ContextVar[tuple[ExitStack, dict[Path, tuple[Path, str]]] | None] = ContextVar(
+    "turn_scratch", default=None
+)
 
 
 def _still_allowed(folder: Path) -> bool:
@@ -117,12 +122,27 @@ class WorkspaceScope:
     @contextmanager
     def track_extra_folders(folders: list[Path]) -> Iterator[None]:
         """Already-built tools can lose grants during a turn. A later switch replaces
-        the list, so it cannot redirect a task which is still running in this context."""
+        the list, so it cannot redirect a task which is still running in this context.
+        Only a single turn's tool workers can share previous checks."""
         token = _TURN_FOLDERS.set(({_scope_folder(f) for f in folders}, folders))
-        try:
-            yield
-        finally:
-            _TURN_FOLDERS.reset(token)
+        with checks_for_turn(), ExitStack() as cleanup:
+            scratch = _TURN_SCRATCH.set((cleanup, {}))
+            try:
+                yield
+            finally:
+                _TURN_SCRATCH.reset(scratch)
+                _TURN_FOLDERS.reset(token)
+
+    @staticmethod
+    def keep_scratch_for_images(root: Path, folder: Path, remove: Callable[[Path], None]) -> bool:
+        """Let ViewImage inspect the finished run's renders until this turn ends."""
+        turn = _TURN_SCRATCH.get()
+        if turn is None:
+            return False
+        cleanup, owners = turn
+        cleanup.callback(remove, folder)
+        owners[folder] = (root.resolve(), current_agent.get())
+        return True
 
     def __init__(
         self,
@@ -152,7 +172,9 @@ class WorkspaceScope:
     def extra_writable(self) -> list[Path]:
         return list(self._extra_writable)
 
-    def resolve(self, path: str, *, write: bool = False, delete: bool = False) -> Path:
+    def resolve(
+        self, path: str, *, write: bool = False, delete: bool = False, image: bool = False
+    ) -> Path:
         """`delete` covers removing, moving or renaming: only the root and the folders set to
         "Read, write and delete" allow it."""
         _check_path_parts(path)
@@ -193,6 +215,12 @@ class WorkspaceScope:
             )
         if self._under(resolved, self.root):
             return _without_office_lock_file(resolved, delete)
+        if image and not write and (turn := _TURN_SCRATCH.get()):
+            # A sibling script may share the TEMP parent. Grant only our own run directories,
+            # using the resolved file so a link inside scratch cannot grant a different folder.
+            for scratch, owner in tuple(turn[1].items()):
+                if owner == (self.root, current_agent.get()) and self._under(resolved, scratch):
+                    return resolved
         allowed = self._extra_writable if write else self._extra_readable
         for extra_root in allowed:
             if self._under(resolved, extra_root) and _still_allowed(extra_root):

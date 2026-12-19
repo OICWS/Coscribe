@@ -135,6 +135,8 @@ def _inputs(turn: list[Any]) -> Iterator[_Input]:
             for ref in message.response_metadata.get(_INPUTS, [None]):
                 yield (ref[0], ref[1], ref[2]) if ref else None
         else:
+            if opened := message.response_metadata.get("coscribe_open_file"):
+                yield root, opened["path"], None
             for path in split_attached_files(text)[1]:
                 yield root, path, None
     # A refused read contributed no file contents. Keep checking pending calls.
@@ -175,7 +177,9 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     notice = "[Folder access changed]"
     if kept:
         notice += f"\n(Attached files, now in the workspace: {', '.join(kept)})"
-    return [HumanMessage(notice, id=first.id, response_metadata=first.response_metadata)]
+    metadata = dict(first.response_metadata)
+    metadata.pop("coscribe_open_file", None)
+    return [HumanMessage(notice, id=first.id, response_metadata=metadata)]
 
 
 @dataclass(frozen=True)

@@ -10,8 +10,11 @@ from importlib.metadata import metadata, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from coscribe_mcp.http import authenticated_app
+from coscribe_mcp.server import create_server
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from starlette.testclient import TestClient
 
 PACKAGE = Path(__file__).resolve().parents[1]
 FIXTURE = PACKAGE.parents[1] / "frontend/tests/e2e/fixtures/sample.pdf"
@@ -24,14 +27,34 @@ async def check() -> None:
     installed = metadata(package["identifier"])
     assert installed["Version"] == package["version"] == manifest["version"]
     assert f"mcp-name: {manifest['name']}" in str(installed.get_payload())
-    for engine in ("coscribe-dashboard", "coscribe-pdf", "coscribe-pptx"):
-        assert version(engine) == package["version"]
+    for engine in (
+        "coscribe-dashboard",
+        "coscribe-pdf",
+        "coscribe-pptx",
+        "coscribe-xlsx",
+        "coscribe-docx",
+    ):
+        assert version(engine) == package["version"], engine
         assert f"{engine}=={package['version']}" in installed.get_all("Requires-Dist")
     command = shutil.which("coscribe-mcp")
     assert command is not None, "The standalone package did not install its command"
 
     with TemporaryDirectory(prefix="coscribe mcp ") as directory:
         shutil.copyfile(FIXTURE, Path(directory) / "review notes.pdf")
+        with TestClient(
+            authenticated_app(create_server(Path(directory)), "wheel-test"),
+            base_url="http://127.0.0.1:8765",
+        ) as client:
+            response = client.post(
+                "/mcp",
+                headers={
+                    "Authorization": "Bearer wheel-test",
+                    "Accept": "application/json, text/event-stream",
+                },
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}},
+            )
+            response.raise_for_status()
+            assert "read_sheet" in {t["name"] for t in response.json()["result"]["tools"]}
         parameters = StdioServerParameters(command=command, args=["--root", directory])
         async with (
             stdio_client(parameters) as (reader, writer),
@@ -42,8 +65,10 @@ async def check() -> None:
             assert set(tools) == {
                 "list_files",
                 "read_pdf",
+                "read_sheet",
                 "build_deck",
                 "check_deck",
+                "check_edit",
                 "inspect_deck",
                 "edit_deck",
                 "build_dashboard",
