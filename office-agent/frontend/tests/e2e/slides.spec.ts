@@ -76,6 +76,9 @@ test("editing the last SVG keeps a 4:3 canvas and the text under the pointer", a
   await expect.poll(() => sources(name)).toEqual(["01-cover.html"]);
   expect(readFileSync(join(pages(name), "01-cover.html"), "utf8")).toContain("Marine survey");
   await expect.poll(async () => (await deckOf(page, name)).changed).toBe(false);
+  const notice = page.getByRole("status", { name: "Slide save" });
+  await expect(notice).toContainText("text on slide 1");
+  await expect(notice).toContainText("Not verified · Visual fidelity of slide 1 after SVG conversion");
   const saved = (await stage.boundingBox())!;
   expect(saved.width / saved.height).toBeCloseTo(4 / 3, 2);
 });
@@ -242,6 +245,7 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "slide", "cards", "cover"]);
     expect(sources(name)).toEqual(await slideNames());
 
+    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("move slide 1 to 4");
     await thumbnail(2).click({ button: "right", position: { x: 20, y: 5 } });
     await menuItem("Delete").click();
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "cards", "cover"]);
@@ -254,10 +258,12 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect(thumbnail(4)).toHaveCount(0);
     await page.getByRole("button", { name: /^Undo/ }).click();
     await expect(thumbnail(4)).toBeVisible();
+    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("Undo saved");
     await expect.poll(async () => (await slideNames()).length).toBe(4);
     expect(sources(name)).toEqual(await slideNames());
     await page.getByRole("button", { name: /^Redo/ }).click();
     await expect.poll(slideNames).toEqual(deleted);
+    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("Redo saved");
     await expect(thumbnail(4)).toHaveCount(0);
     expect(sources(name)).toEqual(deleted);
   });

@@ -320,6 +320,9 @@ print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "",
   await page.getByLabel("PowerPoint objects").click({ position: { x: 10, y: 10 } });
   await done();
   expect(state()).toEqual([2, "Annual results", "Second"]);
+  const notice = page.getByRole("status", { name: "Slide save" });
+  await expect(notice).toContainText("text on slide 1, shape");
+  await expect(notice).not.toContainText("Not verified");
   await select();
   await page.getByLabel("Apply fill").click();
   await done();
@@ -337,7 +340,9 @@ print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "",
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await done();
   expect(state()).toEqual([3, "Annual results", "Second"]);
+  await expect(notice).toContainText("Undo saved");
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await done();
   expect(state()).toEqual([2, "", "Second"]);
+  await expect(notice).toContainText("Redo saved");
 });

@@ -30,7 +30,8 @@ import { PanelFileMenu } from "../artifacts";
 import { PanelCommentButton } from "../artifacts";
 import { PanelTitleButton } from "../artifacts";
 import { setNotes, type Insert } from "../../lib/slideSource";
-import { editSlide, getSlideParts } from "../../lib/slideEditing";
+import { useSlideSaveNotice } from "./useSlideSaveNotice";
+import { editSlide, getSlideParts, type SlideSave } from "../../lib/slideEditing";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
 import { SlidePresenter } from "./SlidePresenter";
 import { SlideProperties } from "./SlideProperties";
@@ -71,7 +72,7 @@ export function SlidesPanel({
   onSendComment?: (text: string, link: CommentLink) => void;
 }) {
   const [nativeBar, setNativeBar] = useState<HTMLDivElement | null>(null);
-  const edits = useEdits(threadId, path);
+  const edits = useEdits(threadId, path, refreshKey);
   const { deck, layoutDeck, editorKey, refreshing, error, notBuilt, open, srcOf } = useSlideDeck(threadId, path, `${refreshKey}.${edits.outside}`, edits.count);
   const comments = useSlideComments(threadId, path, editorKey, edits.saved);
   const design = useDesignSystem(threadId, path);
@@ -82,8 +83,9 @@ export function SlidesPanel({
   const slides = deck?.slides ?? [];
   const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, editorKey]));
   const { index, view, setCurrent } = ui;
-  const history = useSlideHistory(threadId, path, deck, () => edits.changed(() => undefined), edits.setProblem, ui.nativeControls, view === "slide");
-  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, layoutDeck, onDone: (at) => edits.changed(() => setCurrent(at)), onProblem: edits.setProblem });
+  const savedAt = (at: number, result: SlideSave) => { edits.changed(result); setCurrent(at); };
+  const history = useSlideHistory(threadId, path, deck, edits.changed, edits.setProblem, ui.nativeControls, view === "slide");
+  const arranging = useSlideArranging({ threadId, path, version: deck?.version ?? null, layoutDeck, onDone: savedAt, onProblem: edits.setProblem });
   const { editor, toolbarRoom, secondRow, fit } = stageLayout(deck, view, stage, slides[index]?.pageSize);
   const locked = editor !== "source";
   const shownZoom = ui.zoom ?? fit;
@@ -102,9 +104,8 @@ export function SlidesPanel({
       onKeyDown={(e) => ui.onKey(e, shownZoom, history.step)}
     >
       <PanelTop title={deck?.title ?? fileTitle(path)} path={path} ui={ui} canComment={!locked} history={deck && editor !== "viewer" ? history : null} onMenu={openMenu} />
-      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck}
-        refresh={(at) => edits.changed(() => setCurrent(at))} />}
-      <DeckNotices changed={deck?.changed ?? false} readOnly={Boolean(deck?.readOnly && !deck.native)} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
+      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck} refresh={savedAt} />}
+      <DeckNotices notice={deck && !building ? edits.notice : null} changed={deck?.changed ?? false} readOnly={Boolean(deck?.readOnly && !deck.native)} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
       {(notBuilt || !deck) && building ? (
         <Building name={name} threadId={threadId} />
       ) : notBuilt ? (
@@ -155,29 +156,30 @@ export function SlidesPanel({
 }
 
 /** Saves made in the panel, which redraw the deck, and what the last one found. */
-function useEdits(threadId: string, path: string) {
+function useEdits(threadId: string, path: string, refreshKey: string) {
   const [count, setCount] = useState(0);
   // Saves made outside the editor (notes, properties), after which it reads its slide again.
   const [outside, setOutside] = useState(0);
-  const [problem, setProblem] = useState<string | null>(null);
-  const saved = useCallback(() => setCount((n) => n + 1), []);
+  const { show, notice, clear, problem, setProblem } = useSlideSaveNotice(threadId, path, refreshKey);
+  const saved = useCallback((result?: SlideSave, step?: "undo" | "redo" | "discard") => {
+    show(result, step);
+    setCount((n) => n + 1);
+  }, [show]);
+  /** The deck changed as a whole (a slide added, moved, deleted): read it and its slides again. */
+  const changed = (result: SlideSave, step?: "undo" | "redo" | "discard") => {
+    saved(result, step);
+    setOutside((n) => n + 1);
+  };
   const edit = (index: number, version: string | null | undefined, change: (doc: Document) => void) =>
     void editSlide(threadId, path, index, version ?? null, change, slideWriter(threadId, path, setProblem)).then(
       (done) => {
         setProblem(done.problems[0] ?? null);
-        setCount((n) => n + 1);
-        setOutside((n) => n + 1);
+        changed(done);
       },
       (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)),
     );
   const loadSource = (index: number) => getSlideParts(threadId, path, index).then((read) => read.source);
-  /** The deck changed as a whole (a slide added, moved, deleted): read it and its slides again. */
-  const changed = (then: () => void) => {
-    setCount((n) => n + 1);
-    setOutside((n) => n + 1);
-    then();
-  };
-  return { count, outside, problem, setProblem, saved, edit, loadSource, changed };
+  return { count, outside, problem, setProblem, notice, clear, saved, edit, loadSource, changed };
 }
 
 /** Over the slide: the editor, then the comments (`children`) above it. */
@@ -208,7 +210,7 @@ function SlideLayers({
           index={at.ui.index}
           zoom={at.zoom}
           controls={at.ui.nativeControls}
-          refresh={edits.saved}
+          onSaving={edits.clear} refresh={edits.saved}
         />
       )}
       {/* A new editor must not mount against a preview about to be replaced. Keep active typing mounted. */}
@@ -237,7 +239,7 @@ function SlideEditing({
   ui: ReturnType<typeof useSlidesUi>;
   zoom: number;
   refreshKey: string;
-  onSaved: () => void;
+  onSaved: (result: SlideSave) => void;
   onProblem: (message: string | null) => void;
 }) {
   if (ui.editing?.index !== ui.index) {
@@ -325,7 +327,9 @@ function StageControls({
   );
 }
 
-function DeckNotices({ changed, readOnly, error }: { changed: boolean; readOnly: boolean; error: string | null }) {
+function DeckNotices({ changed, readOnly, error, notice }: {
+  changed: boolean; readOnly: boolean; error: string | null; notice: ReturnType<typeof useSlideSaveNotice>["notice"];
+}) {
   return (
     <>
       {readOnly && (
@@ -336,6 +340,14 @@ function DeckNotices({ changed, readOnly, error }: { changed: boolean; readOnly:
       {changed && (
         <div className="shrink-0 border-t border-[var(--border)] px-4 py-1.5 text-xs text-[var(--warning)]">
           The file has changed since Coscribe built it. Review the changes before editing.
+        </div>
+      )}
+      {!error && !changed && !readOnly && notice && (
+        <div className="relative h-0 shrink-0">
+          <div role="status" aria-label="Slide save" title={notice.detail} className="absolute inset-x-4 top-0 z-20 flex gap-2 text-xs leading-4 text-[var(--muted)]">
+            <span className="truncate">{notice.summary}</span>
+            {notice.warning && <span className="max-w-[60%] shrink-0 truncate text-[var(--warning)]">{notice.warning}</span>}
+          </div>
         </div>
       )}
       {error && (
@@ -349,7 +361,6 @@ function DeckNotices({ changed, readOnly, error }: { changed: boolean; readOnly:
   );
 }
 
-/** The panel's header, which the dock drags it by: the deck's name and menu, then the dock's controls. */
 /** Under the stage: the slide's notes, then the bar and the thumbnail strip. */
 function BelowStage({
   ui,
