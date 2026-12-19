@@ -336,3 +336,33 @@ def test_imported_titles_keep_their_layout_bounds_and_stacking_order(
         title.height / prs.slide_height,
     ]
     assert deck.read_bytes() == original
+
+
+def test_native_wrap_uses_only_the_matching_rendered_box(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pptx import Presentation
+    from pptx.util import Inches
+    from reportlab.pdfgen.canvas import Canvas
+
+    from coscribe.tools.office.pptx.engine import view_foreign
+
+    deck = tmp_path / "wrap.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    pdf = tmp_path / "wrap.pdf"
+    canvas = Canvas(str(pdf), pagesize=(720, 540))
+    for i, last in enumerate(("annual forecasts", "forecasts", "other content")):
+        box = slide.shapes.add_textbox(Inches(1), Inches(2 * i), Inches(6), Inches(2))
+        box.text = "Quarterly results and annual forecasts"
+        box.text_frame.word_wrap = True
+        canvas.drawString(80, 490 - 144 * i, "Quarterly results and" + (" annual" if i else ""))
+        canvas.drawString(80, 470 - 144 * i, last)
+    canvas.save()
+    prs.save(str(deck))
+    monkeypatch.setattr(view_foreign, "_pdf", lambda *_: pdf)
+    page = view_foreign.foreign_deck(deck, tmp_path)["native"]["slides"][0]
+    styles = [item["textStyle"] for item in page["objects"]]
+    assert styles[0]["previewLines"] == ["Quarterly results and", "annual forecasts"]
+    assert styles[1]["previewLines"] == ["Quarterly results and annual", "forecasts"]
+    assert "previewLines" not in styles[2]

@@ -66,9 +66,18 @@ from pathlib import Path
 from unittest.mock import patch
 from coscribe.tools.office.pptx.engine import view_foreign
 path = Path(sys.argv[1])
-with patch.object(view_foreign, "_pdf"):
+from reportlab.pdfgen.canvas import Canvas
+from xml.etree import ElementTree
+svg = ElementTree.fromstring(sys.argv[2])
+pdf = path.with_suffix(".pdf")
+canvas = Canvas(str(pdf), pagesize=(720, 540))
+for node in svg.iter("{http://www.w3.org/2000/svg}text"):
+    canvas.setFont("Helvetica", float(node.get("font-size", "32")))
+    canvas.drawCentredString(float(node.get("x")), 540 - float(node.get("y")), node.text)
+canvas.save()
+with patch.object(view_foreign, "_pdf", return_value=pdf):
     print(json.dumps(view_foreign.foreign_deck(path, path.parent)))
-`, file]);
+`, file, preview]);
       return route.fulfill({ contentType: "application/json", body });
     });
     await page.route(/\/slides\/0\/svg/, (route) => route.fulfill({
@@ -207,7 +216,8 @@ with ZipFile(BytesIO(sys.stdin.buffer.read())) as old, ZipFile(sys.argv[1]) as n
 `, file], { input: original });
 });
 
-test("native typing keeps the centred title baseline and wraps a single run at 25%", async ({ page }) => {
+for (const first of process.env.COSCRIBE_E2E_NATIVE ? ["Office"] : ["and", "annual"]) {
+test(`native typing keeps the centred title baseline and wraps a single run at 25% (${first})`, async ({ page }) => {
   test.skip(!WORKSPACE);
   const name = freshDeckName();
   const file = join(WORKSPACE!, name, "native-chart-text.pptx");
@@ -233,12 +243,13 @@ frame.paragraphs[0].runs[0].font.size = Pt(32)
 deck.save(str(path))
 `, file]);
   const original = readFileSync(file);
-  // The plain 4:3 title and two visual lines as measured in the exported Office page, in points.
+  // Office may put “annual” on either line depending on the installed font.
+  const long = first === "annual";
   await openNative(page, name, file, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 540">
     <g font-family="Calibri, Carlito, Noto Sans, sans-serif" text-anchor="middle">
       <text x="360" y="84.22" font-size="44">Quarterly results</text>
-      <text x="360" y="281.57" font-size="32">Quarterly results and</text>
-      <text x="360" y="319.98" font-size="32">annual forecasts</text>
+      <text x="360" y="281.57" font-size="32">${long ? "Quarterly results and annual" : "Quarterly results and"}</text>
+      <text x="360" y="319.98" font-size="32">${long ? "forecasts" : "annual forecasts"}</text>
     </g>
   </svg>`);
   const title = page.getByRole("button", { name: /Select Title .*Quarterly/ });
@@ -266,10 +277,16 @@ deck.save(str(path))
     }
     // Check the actual word boundary too. Two lines alone missed “annual”
     // moving to the first line on machines with a narrower Calibri substitute.
+    // The two alternatives have very different proportions, independent
+    // of the font. Use the actual raster as the oracle on Office runs.
+    const annualFirst = before.widths[0] > 2 * before.widths[1];
+    if (first !== "Office") expect(annualFirst).toBe(long);
     await field.press("Control+Home");
     await field.press("End");
     expect(await field.evaluate((el: HTMLTextAreaElement) =>
-      el.value.slice(0, el.selectionStart).trimEnd())).toBe("Quarterly results and");
+      el.value.slice(0, el.selectionStart).trimEnd())).toBe(
+      annualFirst ? "Quarterly results and annual" : "Quarterly results and",
+    );
     await expect(field).toHaveValue("Quarterly results and annual forecasts");
     expect(await field.evaluate((el: HTMLTextAreaElement) =>
       el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
@@ -282,3 +299,4 @@ deck.save(str(path))
   }
   expect(readFileSync(file)).toEqual(original);
 });
+}

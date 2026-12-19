@@ -9,6 +9,7 @@ interface NativeObject {
     bold: boolean;
     italic: boolean;
     wrap: boolean;
+    previewLines?: string[];
     align: "left" | "center" | "right";
     anchor: "top" | "middle" | "bottom";
     insetsPt: [number, number, number, number];

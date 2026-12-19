@@ -11,6 +11,8 @@ Imported presentations put text in a separate form, away from the selected shape
 - The imported preview resolves missing title bounds from the slide layout. The in-place
   field uses the shape’s font size, alignment and insets, including values inherited from
   the layout and master. Edits still target the slide’s own shape ID and package revision.
+- When the rendered PDF lines match the run, the native editor uses their widths on entry.
+  The draft keeps the original string and flows freely as soon as the text changes.
 - Playwright checks the title baseline and actual word break at 25% zoom, compares untouched files byte for byte,
   reopens a title change and checks recovery after a rejected save.
 

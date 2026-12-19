@@ -93,11 +93,45 @@ def _imported_elements(
     return elements
 
 
+def _preview_lines(pdf: Path, native: dict[str, Any], slides: list[dict[str, Any]]) -> None:
+    """Use only visual breaks that reproduce the entire editable run in its own box."""
+    import pypdfium2 as pdfium
+
+    with PDFIUM_LOCK, pdfium.PdfDocument(str(pdf)) as document:
+        for index, (slide, page) in enumerate(zip(slides, native["slides"], strict=True)):
+            boxes = {item["id"]: item["box"] for item in slide["elements"]}
+            runs = [
+                obj
+                for obj in page["objects"]
+                if "text" in obj["actions"]
+                and (obj.get("textStyle") or {}).get("wrap")
+                and str(obj["id"]) in boxes
+                and " " in (obj.get("text") or "")
+            ]
+            if not runs or index >= len(document):
+                continue
+            rendered = document[index]
+            width, height = rendered.get_size()
+            text = rendered.get_textpage()
+            try:
+                for obj in runs:
+                    x, y, w, h = boxes[str(obj["id"])]
+                    content = text.get_text_bounded(
+                        x * width, (1 - y - h) * height, (x + w) * width, (1 - y) * height
+                    )
+                    lines = [line.strip() for line in content.splitlines() if line.strip()]
+                    if len(lines) > 1 and " ".join(lines) == obj["text"]:
+                        obj["textStyle"]["previewLines"] = lines
+            finally:
+                text.close()
+                rendered.close()
+
+
 def foreign_deck(deck: Path, state_dir: Path, owner: str = "") -> dict[str, Any]:
     """The source editor stays locked. A separate native capability lists safe operations."""
     with file_lock(deck):
         data = deck.read_bytes()
-        _pdf(deck, state_dir)
+        pdf = _pdf(deck, state_dir)
     prs = Presentation(io.BytesIO(data))
     width, height = prs.slide_width or 1, prs.slide_height or 1
     layouts: dict[tuple[str, int], list[float]] = {}
@@ -112,12 +146,15 @@ def foreign_deck(deck: Path, state_dir: Path, owner: str = "") -> dict[str, Any]
         }
         for number, slide in enumerate(prs.slides, start=1)
     ]
+    native = capabilities(deck, owner, prs, data)
+    if native and isinstance(pdf, Path):
+        _preview_lines(pdf, native, slides)
     return {
         "title": deck.stem,
         "folder": "",
         "changed": False,
         "readOnly": True,
-        "native": capabilities(deck, owner, prs, data),
+        "native": native,
         "slides": slides,
     }
 

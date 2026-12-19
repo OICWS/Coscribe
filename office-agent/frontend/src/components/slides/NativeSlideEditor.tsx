@@ -94,7 +94,10 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom
     const target = objectAt(at);
     if (target?.actions.includes("text") && !refusal(target)) setTyping({ point });
   };
-  useLayoutEffect(() => alignBaseline(field.current), [typing, zoom]);
+  useLayoutEffect(() => {
+    alignBaseline(field.current);
+    if (field.current) fitPreview(field.current, object);
+  }, [typing, zoom, object]);
   useLayoutEffect(() => {
     const input = field.current;
     if (!typing || !input) return;
@@ -147,6 +150,30 @@ function alignBaseline(field: HTMLTextAreaElement | null) {
   if (Number.isFinite(shift)) field.style.setProperty("--native-baseline", `${shift}px`);
 }
 
+/** Constrain the original run to the renderer's lines without inserting
+ * newlines into the draft. Let changed text flow in the full shape again. */
+function fitPreview(field: HTMLTextAreaElement, object?: NativeObject) {
+  field.style.removeProperty("padding-inline");
+  field.style.removeProperty("letter-spacing");
+  const lines = object?.textStyle?.previewLines;
+  if (!lines || field.value !== object.text) return;
+  const style = getComputedStyle(field);
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return;
+  ctx.font = style.font;
+  const left = parseFloat(style.paddingLeft);
+  const right = parseFloat(style.paddingRight);
+  const available = field.clientWidth - left - right;
+  const widths = lines.map((line) => ctx.measureText(line).width);
+  const spacing = Math.min(0, ...widths.map((w, i) => (available - 1 - w) / lines[i].length));
+  if (spacing < -0.1 * parseFloat(style.fontSize)) return;
+  if (spacing < 0) field.style.letterSpacing = `${spacing}px`;
+  const longest = Math.max(...widths.map((w, i) => w + lines[i].length * spacing));
+  const extra = Math.max(0, available - longest - 1);
+  const start = style.textAlign === "center" ? extra / 2 : style.textAlign === "right" ? extra : 0;
+  field.style.paddingInline = `${left + start}px ${right + extra - start}px`;
+}
+
 /** Scale from the Office page, excluding any bars around its preview. */
 function textStyle(style: NativeObject["textStyle"], pxPerPt: number): CSSProperties {
   if (!style) return {};
@@ -159,9 +186,6 @@ function textStyle(style: NativeObject["textStyle"], pxPerPt: number): CSSProper
     fontWeight: style.bold ? "bold" : "normal",
     fontStyle: style.italic ? "italic" : "normal",
     textAlign: style.align,
-    // A narrower substitute can leave a single word stranded on the last line.
-    // Prefer keeping it with its neighbour without balancing every line.
-    textWrapStyle: style.wrap && style.align === "center" ? "pretty" : undefined,
     lineHeight: 1.2,
     alignContent: { top: "start", middle: "safe center", bottom: "safe end" }[style.anchor],
     paddingTop: `calc(${top}px + var(--native-baseline, 0px))`,
@@ -234,7 +258,10 @@ export function NativeSlideEditor(props: Props) {
               rows={1} wrap={object.textStyle?.wrap === false ? "off" : "soft"} readOnly={busy} defaultValue={object.text}
               className="absolute resize-none overflow-auto bg-[var(--bg)] text-[var(--fg)] outline-none"
               style={{ ...place(box), ...textStyle(object.textStyle, height * zoom / deck.heightPt) }}
-              onChange={(e) => editing.record(e.currentTarget.value)}
+              onChange={(e) => {
+                fitPreview(e.currentTarget, object);
+                editing.record(e.currentTarget.value);
+              }}
               onKeyDown={(e) => {
                 e.stopPropagation();
                 if ((e.key === "Enter" || e.key === "Escape") && !e.nativeEvent.isComposing) {
