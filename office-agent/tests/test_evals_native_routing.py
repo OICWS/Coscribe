@@ -213,3 +213,17 @@ def test_only_a_correct_file_starts_the_timer_and_the_final_file_still_has_to_pa
     sample.output.write_bytes(correct)
     sample.source.write_bytes(correct)
     assert not sample.valid()
+
+
+def test_corrected_chart_must_keep_the_original_orientation(tmp_path: Path) -> None:
+    [task] = tasks.select("route-chart")
+    task.setup(tmp_path)
+    assert task.route
+    sample = Observation(task.route, tmp_path)
+    correct = base64.b64decode(_chart_response(tmp_path)["files"][sample.output.name])
+    changed = Presentation(BytesIO(correct))
+    [direction] = changed.slides[1].shapes[0].chart.element.xpath(".//c:barDir")
+    assert direction.get("val") == "col"
+    direction.set("val", "bar")
+    changed.save(sample.output)
+    assert not sample.valid()

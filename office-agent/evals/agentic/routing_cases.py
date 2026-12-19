@@ -196,15 +196,18 @@ def _chart_ok(original: bytes, result: bytes) -> bool:
     part = chart.part.chart_workbook.xlsx_part
     workbook = load_workbook(BytesIO(part.blob))
     expected = (39538223, 29145505, 21538187)
-    [series] = etree.fromstring(chart.part.blob, etree.XMLParser(resolve_entities=False)).findall(
-        ".//{*}ser"
-    )
-    refs = [ref.text for ref in series.findall(".//{*}f")]
+    # Mask only TX's cached value and its one note. Other chart settings,
+    # including the direction, series bindings and axes, must survive the edit.
+    before = Presentation(BytesIO(original)).slides[1]
+    [point] = chart.element.xpath(".//c:ser/c:val/c:numRef/c:numCache/c:pt[@idx='1']/c:v")
+    [note] = page.notes_slide.element.xpath(".//a:t[text()='TX: 29,145,505']")
+    if chart.series[0].values != expected:
+        return False
+    point.text = "29183290"
+    note.text = "TX: 29,183,290"
     return (
-        page.notes_slide.notes_text_frame.text == "TX: 29,145,505"
-        and chart.series[0].values == expected
-        and [c.label for c in chart.plots[0].categories] == ["CA", "TX", "FL"]
-        and refs == ["Sheet1!$B$1", "Sheet1!$A$2:$A$4", "Sheet1!$B$2:$B$4"]
+        chart.element.xml == before.shapes[0].chart.element.xml
+        and page.notes_slide.element.xml == before.notes_slide.element.xml
         and workbook.sheetnames == ["Sheet1"]
         and list(workbook.active.values)
         == [(None, "Residents"), *zip(("CA", "TX", "FL"), expected, strict=True)]
