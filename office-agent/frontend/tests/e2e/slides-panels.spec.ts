@@ -730,6 +730,9 @@ test("the floating bar clears both toolbar rows in a short narrow stage", async 
   await zoom.click();
   await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
   await page.setViewportSize({ width: 426, height: 490 });
+  // The second row shifts the canvas. Measure the click from the two-row layout.
+  const insert = (await page.getByRole("button", { name: "Add a text box" }).boundingBox())!;
+  await expect.poll(async () => (await zoom.boundingBox())!.y).toBeGreaterThan(insert.y + insert.height);
   await clickSlide(page, 220, 60);
   const bar = page.locator("[data-format-bar]");
   await expect(bar.getByLabel("Text style")).toBeVisible();
