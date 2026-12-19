@@ -5,12 +5,12 @@ import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, typ
 import { siblingOf, type Drop } from "../../lib/slideStacks";
 import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
 import type { CommentStart } from "./SlideComments";
-import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, parseSection, saveObjects, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
-import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
+import { STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, parseSection, saveObjects, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
+import { lineBetween, type Point } from "../../lib/slideLine";
 import { textNode, writeTextBack, drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
 import { ObjectTools } from "./ObjectTools";
-import { ResizeSize } from "./ResizeSize";
+import { ResizeSize, Selection } from "./SlideSelection";
 import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useFormatting } from "./useFormatting";
@@ -20,6 +20,9 @@ import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
 import { useTextFrame, type TextFrame } from "./useTextFrame";
 import { useTypingWindow } from "./useTypingWindow";
+
+// The native editor uses the same outline without resize handles.
+export { Selection };
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
 const DRAG_FROM = 4;
@@ -573,77 +576,6 @@ function DropMark({ drop, zoom }: { drop: Drop; zoom: number }) {
       <div className="pointer-events-none absolute rounded border-2 border-dashed border-[var(--accent)]" style={place(drop.box)} />
       <div className="pointer-events-none absolute rounded bg-[var(--accent)]" style={place(drop.line)} />
     </>
-  );
-}
-
-export function Selection({
-  box,
-  zoom,
-  handles,
-  corners = false,
-  line,
-  onHandle,
-  onEnd,
-}: {
-  box: Box;
-  zoom: number;
-  handles: boolean;
-  corners?: boolean;
-  /** A line is selected by its two ends, not by a frame with eight handles. */
-  line: { rises: boolean } | null;
-  onHandle?: (e: PointerEvent, handle: [number, number]) => void;
-  onEnd?: (e: PointerEvent, fixed: Point) => void;
-}) {
-  const [x, y, w, h] = box.map((v) => v * zoom);
-  const ends = line ? lineEnds(box, line.rises) : null;
-  return (
-    <div
-      data-selection
-      className={`pointer-events-none absolute ${line ? "" : "border-2 border-[var(--accent)]"}`}
-      style={{ left: x - 1, top: y - 1, width: w + 2, height: h + 2 }}
-    >
-      {line &&
-        handles &&
-        ends?.map(([ex, ey], k) => (
-          <span
-            key={k}
-            aria-hidden
-            data-line-end={k}
-            className="pointer-events-auto absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 cursor-move rounded-full border-2 border-[var(--accent)] bg-white"
-            style={{ left: (ex - box[0]) * zoom + 1, top: (ey - box[1]) * zoom + 1 }}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              onEnd?.(e, ends[1 - k]);
-            }}
-          />
-        ))}
-      {(handles && !line ? HANDLES : []).map(([hx, hy]) => (
-        <span
-          key={`${hx}${hy}`}
-          aria-hidden
-          data-corner={corners && hx && hy ? "" : undefined}
-          className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 ${corners
-            ? hx && hy ? "z-10 grid size-5 place-items-center" : hx ? "z-20 w-2" : "z-20 h-2"
-            : "size-2.5 border-2 border-[var(--accent)] bg-white"}`}
-          style={{
-            left: `${(hx + 1) * 50}%`,
-            top: `${(hy + 1) * 50}%`,
-            // Keep a reachable strip at each edge even on a small icon at low zoom.
-            marginLeft: corners ? hx * (hy ? Math.max(2, (24 - w) / 2) : 4) : 0,
-            marginTop: corners ? hy * (hx ? Math.max(2, (24 - h) / 2) : 4) : 0,
-            width: corners && !hx ? Math.max(6, w - 18) : undefined,
-            height: corners && !hy ? Math.max(6, h - 18) : undefined,
-            cursor: hx === 0 ? "ns-resize" : hy === 0 ? "ew-resize" : hx === hy ? "nwse-resize" : "nesw-resize",
-          }}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-            onHandle?.(e, [hx, hy]);
-          }}
-        >
-          {corners && hx !== 0 && hy !== 0 && <span className="pointer-events-none size-3 rounded-[3px] border-2 border-[var(--accent)] bg-white" />}
-        </span>
-      ))}
-    </div>
   );
 }
 

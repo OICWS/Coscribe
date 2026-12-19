@@ -1,14 +1,8 @@
 import { useRef } from "react";
-import { DEFAULT_BORDER, DEFAULT_SHADOW, readBorder, readFill, readFit, readOpacity, readRadius, readShadow, setBorder, setFit, setOpacity, setRadius, setShadow, type Fit } from "../../lib/slideShape";
+import { BORDERS, FITS, DEFAULT_BORDER, DEFAULT_SHADOW, readBorder, readFill, readFit, readOpacity, readRadius, readShadow, setBorder, setFit, setOpacity, setRadius, setShadow } from "../../lib/slideShape";
 import { setFill, type DesignSystem } from "../../lib/slideText";
 import { ColourField, NumberField, Row, Section, Segmented, field } from "./PropertyRows";
 import type { EditorSelection } from "./SlideTextProperties";
-
-export const FITS: { value: Fit; title: string }[] = [
-  { value: "cover", title: "Cover" },
-  { value: "contain", title: "Contain" },
-  { value: "fill", title: "Stretch" },
-];
 
 /** A picture's properties: which file, how it fits its box, its alternative text, and its look. */
 export function ImageProperties({ selection, design }: { selection: EditorSelection; design: DesignSystem | null }) {
@@ -62,8 +56,6 @@ export function ImageProperties({ selection, design }: { selection: EditorSelect
     </>
   );
 }
-
-export const BORDERS = ["none", "solid", "dashed"] as const;
 
 type Redraw = (change: (el: Element) => void) => void;
 

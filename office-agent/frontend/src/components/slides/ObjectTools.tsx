@@ -1,9 +1,8 @@
 import { useState } from "react";
-import { readBorder, readFill, readFit, setBorder, setFit } from "../../lib/slideShape";
+import { BORDERS, FITS, readBorder, readFill, readFit, setBorder, setFit } from "../../lib/slideShape";
 import { setFill } from "../../lib/slideText";
 import { ColourPicker, Divider, Toggle } from "./SlideFormatBar";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
-import { BORDERS, FITS } from "./SlideObjectProperties";
 import { BorderIcon, LayersIcon, PictureIcon } from "./formatIcons";
 
 type Popup = { name: "Shape fill" | "Picture fit" | "Border style" | "Arrange"; anchor: DOMRect };
