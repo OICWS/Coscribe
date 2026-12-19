@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import time
 from pathlib import Path
@@ -228,3 +229,95 @@ def test_a_harness_only_change_runs_the_runners_tests_in_its_own_copy(
     picked = {module: tests for module, _, tests in mutation._changed_modules("base")}
     assert "tools/office/pptx/engine/panel_revision.py" in picked
     assert picked["web/app.py"] == ["office-agent/src/coscribe/web/app.py"]
+
+
+def test_only_scripts_splits_mutants_by_sorted_full_id(mutation: ModuleType) -> None:
+    module = "tools/exec/scripts.py"
+    jobs = mutation.jobs_for(module)
+    assert jobs == [f"{module}:{i}" for i in range(1, 5)]
+    ids = [
+        f"coscribe.tools.exec.scripts.x_{name}__mutmut_{i}"
+        for name in ("write", "read")
+        for i in (3, 2, 10, 1, 4)
+    ]
+    assert [mutation.shard_ids(ids, job) for job in jobs] == [sorted(ids)[i::4] for i in range(4)]
+    assert mutation.jobs_for("web/app.py") == ["web/app.py"]
+    assert mutation.shard_ids(sorted(ids), "web/app.py") == sorted(ids)
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        None,
+        "missing shard",
+        "duplicate",
+        "overlap",
+        "job timeout",
+        "mutant timeout",
+        "missing result",
+        "missing ids",
+        "changed manifest",
+        "false empty shard",
+        "changed tests",
+        "changed collection",
+        "unknown state",
+    ],
+)
+def test_complete_requires_one_result_per_mutant_and_the_same_test_suite(
+    mutation: ModuleType, tmp_path: Path, problem: str | None
+) -> None:
+    jobs = mutation.jobs_for(mutation.SCRIPT_MODULE)
+    ids = [f"coscribe.tools.exec.scripts.x_run__mutmut_{i}" for i in range(1, 3)]
+    # Two jobs legitimately have nothing to run but must still report their manifests.
+    for i, job in enumerate(jobs):
+        if i == 3 and problem == "missing shard":
+            continue
+        results = [[name, "killed"] for name in ids[i::4]]
+        report = {
+            "module": "src/coscribe/tools/exec/scripts.py",
+            "job": job,
+            "ids": ids,
+            "results": results,
+            "timed_out": False,
+            "tests": ["tests/test_scripts.py"],
+            "collected": ["tests/test_scripts.py::test_run"] if results else [],
+        }
+        if i == 0:
+            if problem == "duplicate":
+                results.append(results[0])
+            elif problem == "overlap":
+                # Aggregate counts still match, but one mutant was never run.
+                results[0][0] = ids[1]
+            elif problem == "job timeout":
+                report["timed_out"] = True
+            elif problem == "mutant timeout":
+                results[0][1] = "timeout"
+            elif problem == "missing result":
+                results.clear()
+            elif problem == "missing ids":
+                del report["ids"]
+            elif problem == "changed manifest":
+                report["ids"] = ids[:1]
+            elif problem == "changed tests":
+                report["tests"] = ["tests/test_other.py"]
+            elif problem == "changed collection":
+                report["collected"] = ["tests/test_scripts.py::test_other"]
+            elif problem == "unknown state":
+                results[0][1] = "unknown"
+        if i == 1 and problem == "false empty shard":
+            report["ids"] = ids[:1]
+            report["collected"] = []
+            results.clear()
+        report.update(
+            mutants=len(results),
+            killed=sum(state == "killed" for _, state in results),
+            survived=0,
+            timeout=sum(state == "timeout" for _, state in results),
+            no_tests=0,
+        )
+        folder = tmp_path / f"shard-{i}"
+        folder.mkdir()
+        (folder / "report.json").write_text(json.dumps(report), encoding="utf-8")
+
+    summary = mutation.summary(tmp_path, expected=jobs)
+    assert ("**Incomplete**" if problem else "**Complete**") in summary

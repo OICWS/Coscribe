@@ -3,8 +3,8 @@ name: Mutation of the changes
 # Coverage says a changed line ran; mutation says a test would notice it changing. On a pull
 # request that changes code under src/coscribe, this mutates only the functions the pull request
 # changed (at most CHANGED_MODULES modules, `scripts/mutation.py changed`) and runs the tests
-# nearest them in the import graph (decision 0059); a module's run stops at CHANGED_BUDGET_S
-# with a note, inside this job's time limit. It reports and never fails because
+# nearest them in the import graph (decision 0059); each job stops at CHANGED_BUDGET_S
+# and the combined table marks missing or partial results incomplete. It reports and never fails because
 # of a survivor: some mutants change nothing a test could see, so the author reads each one and
 # either adds a check or says in the description why it can't matter. Not a required check.
 "on":
@@ -85,7 +85,9 @@ jobs:
 
       - name: Table
         if: always()
-        run: python3 scripts/mutation.py summary mutation-results >> "$GITHUB_STEP_SUMMARY"
+        env:
+          JOB: ${{ matrix.module }}
+        run: python3 scripts/mutation.py summary mutation-results --job "$JOB" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -105,4 +107,7 @@ jobs:
           pattern: mutation-changes-*
           path: office-agent/mutation-results
       - name: Combined table
-        run: python3 scripts/mutation.py summary mutation-results >> "$GITHUB_STEP_SUMMARY"
+        if: always()
+        env:
+          EXPECTED: ${{ needs.changed-modules.outputs.modules }}
+        run: python3 scripts/mutation.py summary mutation-results --expected "$EXPECTED" >> "$GITHUB_STEP_SUMMARY"
