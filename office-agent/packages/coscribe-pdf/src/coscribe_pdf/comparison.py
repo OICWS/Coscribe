@@ -54,6 +54,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
             report.collateral.append(name)
 
     check("form settings", before.form_settings, after.form_settings)
+    check("optional content", before.optional_content, after.optional_content)
     if len(before.pages) != len(after.pages):
         report.collateral.append("page count")
     elif before.pages != after.pages:

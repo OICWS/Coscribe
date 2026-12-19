@@ -239,3 +239,32 @@ def test_page_order_with_a_footer_edit_on_one_moved_page() -> None:
         assert [p.extract_text().splitlines()[0] for p in pages] == ["Warehouse B", "Warehouse A"]
         report = compare(before, moved, scope)
         assert report.unverified == ["page order"]
+
+
+def test_hiding_a_layer_is_not_a_footer_edit() -> None:
+    from pypdf.generic import ArrayObject, DictionaryObject, TextStringObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    layer = writer._add_object(
+        DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/OCG"),
+                NameObject("/Name"): TextStringObject("Cover"),
+            }
+        )
+    )
+    hidden = ArrayObject()
+    writer.root_object[NameObject("/OCProperties")] = DictionaryObject(
+        {
+            NameObject("/OCGs"): ArrayObject([layer]),
+            NameObject("/D"): DictionaryObject({NameObject("/OFF"): hidden}),
+        }
+    )
+    before = _save(writer)
+    _footer(writer, 2)
+    scope = Scope(pages=frozenset({2}))
+    assert not compare(before, _save(writer), scope).collateral
+    hidden.append(layer)
+    report = compare(before, _save(writer), scope)
+    assert report.requested == ["page 2"]
+    assert report.collateral == ["optional content"]

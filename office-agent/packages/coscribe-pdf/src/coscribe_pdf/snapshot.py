@@ -31,6 +31,7 @@ class PageState:
 class Snapshot:
     pages: tuple[PageState, ...]
     form_settings: bytes
+    optional_content: bytes
     fields: dict[str, bytes]
     values: dict[str, bytes]
     destinations: dict[str, bytes]
@@ -218,5 +219,13 @@ def snapshot(data: bytes) -> Snapshot:
         str(name): objects.attributes(dest, ()) for name, dest in reader.named_destinations.items()
     }
     return Snapshot(
-        pages, settings, fields, values, destinations, _outlines(root, objects), props, tuple(gaps)
+        pages,
+        settings,
+        objects.digest(root.get("/OCProperties")),
+        fields,
+        values,
+        destinations,
+        _outlines(root, objects),
+        props,
+        tuple(gaps),
     )
