@@ -1,20 +1,18 @@
-# Codex may stack a batch item on its own unmerged PR (shipped)
+# Hand off batches and review bug fixes independently
 
-Why: the maintainer wants Codex to run a whole batch in continuous mode. Waiting for each base
-PR to merge before its dependent item stalled the batch (#1341 "Decided", 2026-12-18 night).
+Collins confirmed the division of work in #1341. Batches can keep moving while a prerequisite
+is in review. The person who plans a fix and the person who implements it cannot accept it.
 
 ## Shipped
-- `docs/workflow.md` rule 8: when an item's dependency is Codex's own open PR from the same
-  batch, Codex may branch off it and continue, syncs with `main` after the base merges, and
-  never merges its own PR. Anyone else's unmerged branch is still off limits.
-- `docs/workflow.md` "Merge": while a batch runs, the merger checks open PRs on its own instead
-  of waiting to be asked for each merge.
-- `office-agent/CLAUDE.md`: the "instead of stacking PRs" line points to that exception.
-- `docs/workflow.md` (2026-12-19): dots merges batch PRs and Duet merges the rest, bug-fix PRs
-  from #1609 included; Codex ends its session once only outside approval or merges remain.
+- `docs/workflow.md` maps the session names to their responsibilities. Planner writes both
+  handoffs. dots can forward them unchanged and checks eligible batch PRs. Collins has final say.
+- Rule 8 and `office-agent/CLAUDE.md` cover declared dependencies, prerequisite-first merges,
+  syncing and rechecking on the resulting head. Main Dev leaves a checkpoint and stops
+  once only outside steps remain.
+- The #1607 rules are included here. dots records confirmed defects in #1609, Fix implements,
+  and Quality independently verifies and merges fixes with the required marker and a
+  regression test on the reported sample. A batch PR touching the same file goes first.
+- `docs/start-guide.md` points contributors to the same checklist and screenshot rules.
 
 ## Not verified
-- Nothing to run; a documentation change.
-
-## Follow-ups
-- None.
+- These documents describe the human review process. They do not enforce GitHub permissions.
