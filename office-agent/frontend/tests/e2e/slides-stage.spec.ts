@@ -135,3 +135,43 @@ test("hover previews the target and drag guides leave the pointer in charge of t
   await expect(guides).toHaveCount(0);
   expect(source()).toBe(saved);
 });
+
+test("Escape cancels a preview press before its first movement", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, '<section><x-shape id="box" data-shape="rect" style="left:600px;top:160px;width:240px;height:200px"/></section>');
+  const before = pageSource(name, "01.html");
+  const press = await slideAt(page, 720, 260);
+  await page.mouse.move(press.x, press.y);
+  await page.mouse.down();
+  const selection = page.locator("[data-selection]");
+  await expect(selection).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(selection).toHaveCount(0);
+  await page.mouse.move(press.x + 120, press.y);
+  await page.mouse.up();
+  await expect(selection).toHaveCount(0);
+  expect(pageSource(name, "01.html")).toBe(before);
+});
+
+test("the first drag keeps movement made while the slide is loading", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, '<section><x-shape id="box" data-shape="rect" style="left:600px;top:160px;width:240px;height:200px"/></section>');
+  const before = pageSource(name, "01.html");
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "50%", exact: true }).click();
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => { resume = resolve; });
+  await page.route(/\/slides\/0\/parts\?/, async (route) => {
+    await hold;
+    await route.continue();
+  });
+  const press = await slideAt(page, 720, 260);
+  await page.mouse.move(press.x, press.y);
+  await page.mouse.down();
+  await expect(page.getByLabel("Slide editor")).toBeVisible();
+  await page.mouse.move(press.x + 120, press.y + 140, { steps: 3 });
+  resume();
+  await expect(page.locator("[data-selection]")).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(() => pageSource(name, "01.html")).toBe(before.replace("left:600px;top:160px", "left:840px;top:440px"));
+});

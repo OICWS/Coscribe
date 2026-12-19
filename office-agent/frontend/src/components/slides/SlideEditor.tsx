@@ -123,7 +123,6 @@ export function SlideEditor({
         aria-label="Slide editor"
         className={`absolute inset-0 select-none outline-none ${drag?.active ? "cursor-grabbing" : "cursor-default"} ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
         {...first}
-        onKeyDown={input.onKey}
       >
         {!drag && text.typing === null && table.editing === null && <SlideHover boxes={boxes} zoom={zoom} selected={selected} />}
         {drag?.active && !drop && !drag.handle[0] && !drag.handle[1] && slide.doc && <MoveGuides doc={slide.doc} boxes={boxes} moving={drag} zoom={zoom} />}
@@ -161,6 +160,8 @@ function recordTyping(
   slide.record(writeSection(doc));
 }
 
+type MovePoint = Pick<PointerEvent, "pointerId" | "clientX" | "clientY" | "shiftKey">;
+
 function useFirstGesture(
   slide: ReturnType<typeof useEditedSlide>,
   firstPoint: { x: number; y: number } | null,
@@ -170,7 +171,7 @@ function useFirstGesture(
   startTyping: (at: number, point: { x: number; y: number }) => void,
 ) {
   const { boxes, point, startDrag } = input;
-  const pressed = useRef(firstPoint);
+  const pressed = useRef<{ x: number; y: number; move?: MovePoint } | null>(firstPoint);
   const pending = useRef<{ x: number; y: number; typing: boolean } | null>(null);
   const applied = useRef<object | null>(null);
   const typeAt = (hit: { x: number; y: number }) => {
@@ -180,24 +181,35 @@ function useFirstGesture(
     input.select(at);
     startTyping(at, { x: rect.left + hit.x * zoom, y: rect.top + hit.y * zoom });
   };
-  // The first pointer press mounts the editor. Its double-click can beat the parts response.
-  useEffect(() => {
-    if (!slide.doc || !pending.current) return;
+  const beginMove = (hit: { x: number; y: number }, move: MovePoint) => {
+    pressed.current = null;
+    const currentTarget = layerRef.current!;
+    const rect = currentTarget.getBoundingClientRect();
+    const start = { currentTarget, pointerId: move.pointerId,
+      clientX: rect.left + hit.x * zoom, clientY: rect.top + hit.y * zoom };
+    const drag = startDrag(start, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
+    if (drag) input.onMove(move, drag);
+  };
+  // A move or double-click can beat the parts response. Restore the held
+  // gesture before painting the selection, even if the pointer has stopped.
+  useLayoutEffect(() => {
+    if (!slide.doc || (!pending.current && applied.current === firstPoint)) return;
     const hit = pending.current;
     pending.current = null;
     applied.current = firstPoint;
-    input.select(elementIndexAt(boxes, hit.x, hit.y));
+    const point = hit ?? firstPoint;
+    if (!point) return;
     layerRef.current?.focus({ preventScroll: true });
-    if (hit.typing) typeAt(hit);
+    if (pressed.current?.move) return beginMove(pressed.current, pressed.current.move);
+    input.select(elementIndexAt(boxes, point.x, point.y));
+    if (hit?.typing) typeAt(hit);
   });
-  useEffect(() => {
-    if (!slide.doc || !firstPoint || applied.current === firstPoint) return;
-    applied.current = firstPoint;
-    startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
-    layerRef.current?.focus({ preventScroll: true });
-  }, [slide.doc, firstPoint, startDrag]);
 
   return {
+    onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") pressed.current = null;
+      input.onKey(e);
+    },
     onPointerDown(e: PointerEvent) {
       pressed.current = null;
       const hit = point(e);
@@ -209,16 +221,11 @@ function useFirstGesture(
       startDrag(e, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
     },
     onPointerMove(e: PointerEvent) {
-      // The preview received the initial press. If the button is still down
-      // when the source arrives, start at that press, not at the first move.
       const hit = pressed.current;
-      if (!hit || !slide.doc || e.buttons !== 1) return input.onMove(e, input.drag);
-      pressed.current = null;
-      const rect = layerRef.current!.getBoundingClientRect();
-      const start = { currentTarget: e.currentTarget, pointerId: e.pointerId,
-        clientX: rect.left + hit.x * zoom, clientY: rect.top + hit.y * zoom };
-      const drag = startDrag(start, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
-      if (drag) input.onMove(e, drag);
+      if (!hit || e.buttons !== 1) return input.onMove(e, input.drag);
+      if (slide.doc) return beginMove(hit, e);
+      const { pointerId, clientX, clientY, shiftKey } = e;
+      pressed.current = { ...hit, move: { pointerId, clientX, clientY, shiftKey } };
     },
     onPointerLeave() { pressed.current = null; },
     onPointerUp() { pressed.current = null; input.onUp(); },
@@ -434,7 +441,7 @@ function nodeBoxes(doc: Document, parts: SlidePart[]): (Box | null)[] {
   return elementsOf(doc).map((el, i) => boxOnSlide(el, parts[i]?.box));
 }
 
-function movedDrag(drag: Drag, event: PointerEvent, zoom: number, now: Point): Drag | null {
+function movedDrag(drag: Drag, event: MovePoint, zoom: number, now: Point): Drag | null {
   const dx = event.clientX - drag.clientX;
   const dy = event.clientY - drag.clientY;
   if (!drag.active && Math.hypot(dx, dy) < DRAG_FROM) return null;
@@ -483,7 +490,7 @@ function useEditorInput(
     },
     [slide.doc, slide.parts, layerRef],
   );
-  const onMove = (e: PointerEvent, drag: Drag | null) => {
+  const onMove = (e: MovePoint, drag: Drag | null) => {
     if (!drag) return;
     const now = point(e);
     const next = movedDrag(drag, e, zoom, [now.x, now.y]);
