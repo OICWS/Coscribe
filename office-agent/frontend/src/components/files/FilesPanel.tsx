@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
 import { useClickOutside } from "../../lib/useClickOutside";
@@ -91,13 +91,13 @@ function useWorkspaceRoots(threadId: string, refreshKey: string) {
   return { roots, rootsError };
 }
 
-type FilesPanelProps = { threadId: string; refreshKey: string; onView: (path: string) => boolean };
+type FilesPanelProps = { threadId: string; refreshKey: string; onView: (path: string) => boolean; onPreview?: (threadId: string, path: string | null) => void };
 
 export function FilesPanel(props: FilesPanelProps) {
   return <ThreadFiles key={props.threadId} {...props} />;
 }
 
-function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
+function ThreadFiles({ threadId, refreshKey, onView, onPreview }: FilesPanelProps) {
   const dock = useDockPanel();
   const { roots, rootsError } = useWorkspaceRoots(threadId, refreshKey);
   const [tabs, setTabs] = useState<Tabs>(NO_TABS);
@@ -111,6 +111,13 @@ function ThreadFiles({ threadId, refreshKey, onView }: FilesPanelProps) {
   const active = tabs.active;
   const kind = active ? fileKind(active.path) : null;
   const availability = kind ? previewAvailability(kind, active?.size) : "inline";
+  const preview = active && roots && availability === "inline" && kind !== "binary" && kind !== "office"
+    ? appPath(roots, active) : null;
+  const report = useEffectEvent((id: string, path: string | null) => onPreview?.(id, path));
+  useEffect(() => {
+    report(threadId, preview);
+    return () => report(threadId, null);
+  }, [threadId, preview]);
   const source = !!active && kind !== null && hasSource(kind) && sourceOf.has(refKey(active));
   const toggleSource = () => {
     if (!active) return;

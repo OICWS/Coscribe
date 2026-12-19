@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import { useViewerContent, ViewerAdopted } from "../../lib/useOpenFile";
 import { type FileKind, type FileRef, looksBinary, MAX_TEXT_BYTES, rawUrl, readsText, splitCsv } from "../../lib/workspaceFiles";
 
 type MarkdownModule = typeof import("../Markdown");
@@ -30,6 +31,37 @@ async function loadText(url: string): Promise<Loaded> {
 const note = "flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]";
 const loading = <p className="px-5 py-4 text-sm text-[var(--muted)]">Loading...</p>;
 
+function PdfPreview({ threadId, path, title, url }: { threadId: string; path?: string; title: string; url: string }) {
+  const [pdf, setPdf] = useState<{ src: string; revision: string } | null>();
+  useViewerContent(threadId, path, pdf, pdf?.revision);
+
+  // Keep the iframe and composer on the same response until the tab is reopened.
+  // Looking up the path on iframe load can already see a replacement file.
+  useEffect(() => {
+    const request = new AbortController();
+    let src: string | undefined;
+    async function load() {
+      const response = await fetch(url, { signal: request.signal, cache: "no-store" });
+      if (!response.ok) throw new Error("PDF unavailable");
+      const bytes = await response.arrayBuffer();
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      if (request.signal.aborted) return;
+      const revision = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+      src = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      setPdf({ src, revision });
+    }
+    void load().catch(() => { if (!request.signal.aborted) setPdf(null); });
+    return () => {
+      request.abort();
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [url]);
+
+  if (pdf === undefined) return loading;
+  if (!pdf) return <p role="alert" className={note}>Couldn't verify this PDF. Reopen it or close the preview and attach it manually.</p>;
+  return <iframe title={title} src={pdf.src} className="h-full w-full border-0" />;
+}
+
 /** One file as the panel shows it: drawn (`preview`) or as highlighted source. */
 export function FilePreview({
   threadId,
@@ -52,8 +84,11 @@ export function FilePreview({
   /** What to offer for a file that has no preview here. */
   fallback: React.ReactNode;
 }) {
+  const adopt = useContext(ViewerAdopted);
+  const ready = () => { if (path) adopt?.(threadId, path); };
   const url = rawUrl(threadId, file);
   const [loaded, setLoaded] = useState<Loaded>(null);
+  useViewerContent(threadId, path, loaded && "text" in loaded ? loaded : undefined);
   const needsText = readsText(kind) && (source || kind !== "html" && kind !== "svg");
 
   useEffect(() => {
@@ -74,12 +109,12 @@ export function FilePreview({
   if (!source && (kind === "image" || kind === "svg")) {
     return (
       <div className="files-checker flex h-full items-center justify-center overflow-auto p-6">
-        <img src={fresh} alt={file.path} className="max-h-full max-w-full object-contain" />
+        <img src={fresh} onLoad={ready} alt={file.path} className="max-h-full max-w-full object-contain" />
       </div>
     );
   }
   if (!source && kind === "html") {
-    return <iframe title={file.path} src={fresh} sandbox="allow-same-origin" className="h-full w-full border-0 bg-white" />;
+    return <iframe title={file.path} src={fresh} onLoad={ready} sandbox="allow-same-origin" className="h-full w-full border-0 bg-white" />;
   }
   if (kind === "pptx" && path) return <Suspense fallback={loading}>
     <PresentationPreview threadId={threadId} path={path} revision={refreshKey} />
@@ -87,7 +122,7 @@ export function FilePreview({
   if (kind === "xlsx" && path) return <Suspense fallback={loading}>
     <SpreadsheetPreview threadId={threadId} path={path} refreshKey={refreshKey} />
   </Suspense>;
-  if (kind === "pdf") return <iframe title={file.path} src={fresh} className="h-full w-full border-0" />;
+  if (kind === "pdf") return <PdfPreview key={url} threadId={threadId} path={path} title={file.path} url={url} />;
   if (kind === "docx" && path) return <Suspense fallback={loading}><WordPreview key={path} threadId={threadId} path={path} /></Suspense>;
   if (!readsText(kind)) return <div className={note}>{fallback}</div>;
   if (!loaded) return loading;

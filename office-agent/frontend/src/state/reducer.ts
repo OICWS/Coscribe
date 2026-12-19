@@ -4,7 +4,7 @@ import { testProgress } from "./workflowTest";
 import type { DraftTestProgress } from "../types/workflow";
 import { splitAttachedFiles } from "../lib/attachments";
 import { pendingSteer, requeuedNotes, type NewSteer, type SteerItem } from "./steerItems";
-import type { HistoryEntry, QuestionSpec, StateEvent, TaskDraft, WsServerEvent } from "../types/wire";
+import type { HistoryEntry, OpenFile, QuestionSpec, StateEvent, TaskDraft, WsServerEvent } from "../types/wire";
 import type { ProgressItem } from "../lib/workflowProgress";
 import { planTasksField } from "../lib/planTasksResult";
 import { closeStreamingBubble } from "./streamingBubble";
@@ -22,7 +22,7 @@ export type LogItem =
   // turnIndex: 0-based among the "user" items only, the index EditMessageOut expects (the backend
   // counts its checkpointed HumanMessages the same way). Set at creation, so later items can't move it.
   // sentAt: ISO time it was sent; absent for a message from before the server recorded it.
-  | { id: string; kind: "user"; text: string; turnIndex: number; images?: string[]; files?: string[]; sentAt?: string }
+  | { id: string; kind: "user"; text: string; turnIndex: number; openFile?: OpenFile; images?: string[]; files?: string[]; sentAt?: string }
   /** A note added while a reply was being worked on (steerItems.ts). */
   | SteerItem
   // doneAt: reply completion time, absent on older history.
@@ -230,7 +230,7 @@ export const initialChatState: ChatState = {
 /** Actions from this tab, not the wire (the bubble on send, an approval shown before the server
  * answers), handled here because they change the same state. */
 export type LocalAction =
-  | { type: "local_user_message"; text: string; instant: boolean; images?: string[]; files?: string[] }
+  | { type: "local_user_message"; text: string; instant: boolean; openFile?: OpenFile; images?: string[]; files?: string[] }
   | { type: "local_compact_started"; startedAt: number }
   | ({ type: "local_steer" } & NewSteer)
   | { type: "local_steers_withdrawn"; ids: string[] }
@@ -263,7 +263,14 @@ function splitText(text: string): { text: string; files?: string[] } {
 }
 
 function countUserItems(items: LogItem[]): number {
-  return items.reduce((n, item) => n + (item.kind === "user" ? 1 : 0), 0);
+  return items.reduce((n, item) => n + (item.kind === "user" && item.turnIndex >= 0 ? 1 : 0), 0);
+}
+
+function failedTurn(shown: LogItem[], unrecorded?: boolean): LogItem[] {
+  const last = shown.at(-1);
+  // A send refused or stopped before verification has no checkpoint. Keep it available to copy without shifting future edits.
+  if (!unrecorded || last?.kind !== "user" || !last.openFile) return shown;
+  return [...shown.slice(0, -1), { ...last, turnIndex: -1 }];
 }
 
 /** The plan last proposed in the conversation, "" when there is none. */
@@ -287,7 +294,7 @@ export function historyToItems(entries: HistoryEntry[]): LogItem[] {
   let lastPlan = "";
   return entries.map((entry): LogItem => {
     if (entry.kind === "user") {
-      return { id: genId(), kind: "user", text: entry.text, turnIndex: userTurnIndex++, images: entry.images, files: entry.files, sentAt: entry.sent_at };
+      return { id: genId(), kind: "user", text: entry.text, turnIndex: userTurnIndex++, images: entry.images, files: entry.files, openFile: entry.open_file, sentAt: entry.sent_at };
     }
     if (entry.kind === "agent") {
       return { id: genId(), kind: "agent", text: entry.text, streaming: false, doneAt: entry.sent_at };
@@ -435,7 +442,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
             text: action.text,
             turnIndex: state.retainedUserTurns + countUserItems(state.items),
             images: action.images,
-            files: action.files,
+            files: action.files, openFile: action.openFile,
             sentAt: new Date().toISOString(),
           },
         ],
@@ -447,17 +454,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // same turnIndex -- mirrors what the backend does to its own
       // checkpointed history (see EditMessageOut's docstring in wire.ts),
       // so the two stay in sync without waiting for a round trip. If the
-      // edit is rejected server-side (out-of-range index, pending
-      // approval), the "error" case below surfaces it same as any other
-      // failed turn -- this optimistic truncation isn't rolled back, the
-      // same posture local_user_message already takes.
+      // original file is stale, the server replays the intact history.
       const cutIndex = state.items.findIndex((item) => item.kind === "user" && item.turnIndex === action.turnIndex);
+      const original = state.items[cutIndex];
+      const binding = original?.kind === "user" && original.openFile ? { openFile: original.openFile } : {};
       const kept = cutIndex === -1 ? state.items : state.items.slice(0, cutIndex);
       return {
         ...state,
         turnInFlight: true,
         error: null,
-        items: [...kept, { id: genId(), kind: "user", ...splitText(action.text), turnIndex: action.turnIndex, sentAt: new Date().toISOString() }],
+        items: [...kept, { id: genId(), kind: "user", ...splitText(action.text), ...binding, turnIndex: action.turnIndex, sentAt: new Date().toISOString() }],
       };
     }
 
@@ -556,7 +562,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
 
     case "agent_message": {
-      const items = [...state.items];
+      const items = [...failedTurn(state.items, action.unrecorded)];
       const last = items[items.length - 1];
       if (last && last.kind === "agent" && last.streaming) {
         items[items.length - 1] = { ...last, text: action.text, streaming: false, doneAt: new Date().toISOString() };
@@ -659,7 +665,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         error: action.message,
         turnInFlight: false,
         compaction: null,
-        items: closeStreamingBubble(state.items),
+        items: failedTurn(closeStreamingBubble(state.items), action.stale_open_file),
       };
 
     case "compacted":

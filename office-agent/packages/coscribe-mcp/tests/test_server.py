@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import shutil
 import subprocess
@@ -133,6 +134,7 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
         assert set(tools) == {
             "list_files",
             "read_pdf",
+            "read_sheet",
             "build_deck",
             "edit_deck",
             "check_edit",
@@ -141,6 +143,12 @@ async def test_stdio_reads_page_text_and_enforces_its_root(tmp_path: Path) -> No
             "build_dashboard",
             "check_dashboard",
         }
+        snapshot = Path(__file__).with_name("tool_schemas") / "check_edit.txt"
+        expected = snapshot.read_text(encoding="utf-8").strip()
+        assert inspect.cleandoc(tools["check_edit"].description or "") == expected
+        readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+        limit = expected.rsplit("\n\n", 1)[-1]
+        assert " ".join(limit.split()) in " ".join(readme.split())
         assert {name for name, tool in tools.items() if not tool.annotations.readOnlyHint} == {
             "build_deck",
             "edit_deck",
@@ -263,7 +271,7 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
             "tools/call", {"name": "build_deck", "arguments": {"pages": ".", "output": "out.pptx"}}
         ).json()["result"]["isError"]
         names = {t["name"] for t in rpc("tools/list", {}).json()["result"]["tools"]}
-        assert names == {"list_files", "read_pdf", "check_deck", "check_dashboard"}
+        assert names == {"list_files", "read_pdf", "read_sheet", "check_deck", "check_dashboard"}
         denied = rpc(
             "tools/call",
             {
@@ -278,7 +286,13 @@ def test_http_requires_the_bearer_token_and_lists_only_readable_files(tmp_path: 
             {"name": "a.pdf", "directory": False},
         ]
         second = call("list_files", offset=first["next_offset"])
-        assert second == {"entries": [{"name": "b.pdf", "directory": False}], "next_offset": None}
+        assert second == {
+            "entries": [
+                {"name": "b.pdf", "directory": False},
+                {"name": "local.xlsx", "directory": False},
+            ],
+            "next_offset": None,
+        }
         assert call("read_pdf", path="b.pdf")["pages"] == [
             {"page": 1, "text": "Two", "truncated": False, "cjk_radicals": False}
         ]
