@@ -264,7 +264,7 @@ sha256 = "540d19a9ac273b539ea6234415e92be9f21f59e55a9f022bb90aae5d0cfb671c"
 prompt = "In input.xlsx, on the “Single Column Dates” sheet, rename the header in A1 to “Shipment dates”. Preserve the original date values, the grouped date filter and the hidden rows."
 may_change = ["'Single Column Dates'!A1"]
 [task.checks]
-cells = [{ at = "'Single Column Dates'!A1", value = "Shipment dates" }, { at = "'Single Column Dates'!A2", value = "2018-01-02" }, { at = "'Single Column Dates'!A7", value = "2018-01-06" }]
+cells = [{ at = "'Single Column Dates'!A1", value = "Shipment dates" }, { at = "'Single Column Dates'!A2", value = "2018-01-02", type = "date" }, { at = "'Single Column Dates'!A7", value = "2018-01-06", type = "date" }]
 constants = ["'Single Column Dates'!A1"]
 
 [[task]]
@@ -293,7 +293,7 @@ sha256 = "dacb6ead979b8349b1759695f07d6ce1757739ef585d8d3432354808d1e8c42c"
 prompt = "In input.xlsx, on the “Data Types” sheet, change the plain date in C3 to 15 March 2024. Store it as an Excel date displayed as yyyy-mm-dd. Do not change the adjacent date-time example or any text samples."
 may_change = ["'Data Types'!C3"]
 [task.checks]
-cells = [{ at = "'Data Types'!C3", value = "2024-03-15" }, { at = "'Data Types'!C2", value = "Hello World." }]
+cells = [{ at = "'Data Types'!C3", value = "2024-03-15", type = "date" }, { at = "'Data Types'!C2", value = "Hello World." }]
 constants = ["'Data Types'!C3"]
 number_formats = [{ at = "'Data Types'!C3", any_of = ["yyyy-mm-dd"] }]
 
