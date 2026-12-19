@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import io
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
@@ -24,7 +25,16 @@ def test_external_provider_stop(tmp_path, monkeypatch, status):
 
     def send(request):
         requests.append(request.url.host)
-        return httpx.Response(status, json={"error": {"message": "stop"}})
+        return httpx.Response(
+            status,
+            headers={
+                "Retry-After": "12",
+                "x-opencode-log-id": "log_abc123-456",
+                "Authorization": "Bearer private-marker",
+                "Set-Cookie": "private-marker",
+            },
+            json={"error": {"message": "private-marker", "code": "private-marker"}},
+        )
 
     def fake_model(*args):
         transport = httpx.MockTransport(send)
@@ -97,6 +107,20 @@ def test_external_provider_stop(tmp_path, monkeypatch, status):
     assert code == int(bool(status))
     assert summary["stop_reason"] == (f"model: HTTP {status}" if status else None)
     assert summary["not_run"] == int(bool(status))
+    if status:
+        result = json.loads((tmp_path / "A/result.json").read_text())
+        event = summary["provider_error"]
+        assert result["provider_error"] == event
+        assert event["http_status"] == status
+        assert event["error_type"] == (
+            "OpenAIRateLimitError" if status == 429 else "APIStatusError"
+        )
+        assert event["retry_after"] == "12"
+        assert event["x_opencode_log_id"] == "log_abc123-456"
+        assert datetime.fromisoformat(event["utc"]).tzinfo == UTC
+        assert not any("private-marker" in f.read_text() for f in tmp_path.rglob("*.json"))
+    else:
+        assert "provider_error" not in summary
     assert summary["graded"] == (0 if status else 2)
     assert summary["script_mode"] == "preapprove"
 
@@ -277,3 +301,29 @@ def test_only_structured_provider_codes_stop_a_batch(tmp_path):
         BadRequestError("private", response=response, body={"code": "insufficient_balance"})
     )
     assert signal.read_text() == "model: insufficient_balance"
+
+
+@pytest.mark.parametrize("retry", ["Wed, 21 Oct 2015 07:28:00 GMT", "untrusted extra text"])
+def test_first_provider_event_has_only_safe_metadata(tmp_path, retry):
+    signal = tmp_path / "stop"
+    request = httpx.Request("POST", "https://example.invalid/private-marker")
+    first = external.ProviderLimit(signal)
+    second = external.ProviderLimit(signal)
+    for limit, log_id in [(first, "Bearer private-marker"), (second, "log_later")]:
+        response = httpx.Response(
+            429,
+            request=request,
+            headers={
+                "retry-after": retry,
+                "x-opencode-log-id": log_id,
+            },
+        )
+        limit.model_error(
+            httpx.HTTPStatusError("private-marker", request=request, response=response)
+        )
+    assert first.is_stopped() and second.is_stopped()
+    assert first.event["error_type"] == "HTTPStatusError"
+    assert second.event is None
+    assert "x_opencode_log_id" not in first.event
+    assert first.event.get("retry_after") == (retry if retry.startswith("Wed") else None)
+    assert "private-marker" not in json.dumps(first.event)

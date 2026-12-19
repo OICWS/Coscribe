@@ -651,6 +651,14 @@ score comparisons. With multiple jobs, the parent stops dispatching and waits fo
 children. Calls already in flight may still cost money. Children check the shared stop signal
 before each new model call. Use `--jobs 1` to keep only one task in flight.
 
+The first child to signal a stop records `provider_error` in its `result.json` and the batch
+`summary.json`. It includes the task, UTC observation time, HTTP status and exception type.
+When present and valid, `retry_after` preserves delay seconds or a GMT HTTP date, and
+`x_opencode_log_id` preserves the opaque provider reference. The diagnostic excludes response
+bodies, exception messages, credentials and other headers. Neither this hint nor a subscription
+meter reset triggers a retry. Confirm recovery separately and resume with `--jobs 1` on
+unstarted IDs only, leaving interrupted first attempts ungraded.
+
 The default `--script-mode preapprove` preapproves RunPython and RunNode. Use
 `--script-mode deny` for historical unattended runs (#1517). The eval session routes both
 tools to the unattended refusal before Auto review and leaves native Office tools under their

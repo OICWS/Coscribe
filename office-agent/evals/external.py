@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -37,6 +38,8 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -288,12 +291,55 @@ def _run_json(command: list[str], cwd: Path) -> dict[str, Any]:
         return {"grader_error": (done.stderr or done.stdout)[-3000:]}
 
 
+def _retry_after(value: str) -> str | None:
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        return value
+    # The date parser tolerates trailing text. Never copy that into a run artifact.
+    if len(value) == 29 and value.endswith(" GMT"):
+        try:
+            date = parsedate_to_datetime(value)
+            if format_datetime(date, usegmt=True) == value:
+                return value
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return None
+
+
+def _provider_event(error: BaseException, response: Any) -> dict[str, Any]:
+    # Provider bodies and exception strings can echo request data or credentials.
+    kind = type(error).__name__
+    if kind not in {
+        "APIStatusError",
+        "HTTPStatusError",
+        "OpenAIRateLimitError",
+        "RateLimitError",
+        "BadRequestError",
+        "PermissionDeniedError",
+    }:
+        kind = "ProviderStatusError"
+    event = {
+        "utc": datetime.now(UTC).isoformat(timespec="milliseconds"),
+        "http_status": response.status_code,
+        "error_type": kind,
+    }
+    retry = _retry_after(response.headers.get("retry-after", ""))
+    if retry is not None:
+        event["retry_after"] = retry
+    log_id = response.headers.get("x-opencode-log-id", "")
+    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", log_id) and not log_id.lower().startswith(
+        ("sk-", "sk_", "bearer", "basic-", "ghp_", "github_pat_")
+    ):
+        event["x_opencode_log_id"] = log_id
+    return event
+
+
 class ProviderLimit(Limit):
     """A child publishes the first provider failure before session recovery or grading."""
 
     def __init__(self, signal: Path) -> None:
         super().__init__(threading.Event())
         self.signal = signal
+        self.event: dict[str, Any] | None = None
 
     def is_stopped(self) -> bool:
         return self.stopped.is_set() or self.signal.exists()
@@ -321,6 +367,7 @@ class ProviderLimit(Limit):
             with self.signal.open("x", encoding="utf-8") as stream:
                 self.warning = f"model: {reason}"
                 stream.write(self.warning)
+                self.event = _provider_event(error, error.response)
         except FileExistsError:
             pass
 
@@ -403,6 +450,8 @@ async def run_one(task: ExternalTask, out: Path, args: argparse.Namespace) -> di
         "questions_answered_for_the_user": recorder.questions,
         "messages": recorder.messages,
     }
+    if limit.event is not None:
+        result["provider_error"] = {"task": task.name, **limit.event}
     (task_out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), "utf-8")
     if status == "stopped":
         grade = {"score_fraction": None, "reason": error}
@@ -601,6 +650,10 @@ def main(argv: list[str] | None = None) -> int:
         rows = asyncio.run(run_all(list(zip(wanted, tasks, strict=True)), args, child_args))
         reason = args.stop_file.read_text("utf-8") if args.stop_file.exists() else None
     summary = summarize(rows)
+    for row in rows:
+        if "provider_error" in row:
+            summary["provider_error"] = row["provider_error"]
+            break
     summary.update(
         model=args.model,
         effort=args.effort,
