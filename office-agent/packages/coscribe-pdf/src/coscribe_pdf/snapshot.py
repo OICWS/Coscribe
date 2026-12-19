@@ -1,0 +1,172 @@
+"""Object identities within a PDF, independent of the writer's object numbers."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+from io import BytesIO
+from typing import Any
+
+
+@dataclass(frozen=True)
+class PageState:
+    streams: tuple[bytes, ...]
+    resources: bytes
+    geometry: bytes
+    annotations: tuple[bytes, ...]
+    links: tuple[bytes, ...]
+    widgets: tuple[tuple[str, bytes], ...]
+    label: str | None
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    pages: tuple[PageState, ...]
+    fields: dict[str, bytes]
+    outlines: tuple[bytes, ...]
+    properties: dict[str, bytes]
+    unverified: tuple[str, ...]
+
+
+class _Objects:
+    def __init__(self, reader: Any):
+        self.numbers = {page.indirect_reference: i for i, page in enumerate(reader.pages, 1)}
+        self.memo: dict[int, bytes] = {}
+        self.active: set[int] = set()
+
+    def digest(self, value: Any) -> bytes:
+        # Destination references point into the page tree. Following them as dictionaries
+        # would make every linked page change when just one footer changed.
+        from pypdf.generic import IndirectObject, StreamObject
+
+        if isinstance(value, IndirectObject):
+            if value in self.numbers:
+                return f"page {self.numbers[value]}".encode()
+            value = value.get_object()
+        if not isinstance(value, dict | list):
+            return sha256((type(value).__name__ + repr(value)).encode()).digest()
+        key = id(value)
+        if key in self.memo:
+            return self.memo[key]
+        if key in self.active:
+            return b"cycle"
+        self.active.add(key)
+        h = sha256()
+        if isinstance(value, dict):
+            h.update(b"dict")
+            if isinstance(value, StreamObject):
+                h.update(sha256(value.get_data()).digest())
+            for name, item in sorted(value.items()):
+                if isinstance(value, StreamObject) and name in (
+                    "/Length",
+                    "/Filter",
+                    "/DecodeParms",
+                ):
+                    continue
+                h.update(self.digest(name))
+                h.update(self.digest(item))
+        else:
+            h.update(b"array")
+            for child in value:
+                h.update(self.digest(child))
+        self.active.remove(key)
+        result = h.digest()
+        self.memo[key] = result
+        return result
+
+    def attributes(self, obj: Any, exclude: tuple[str, ...]) -> bytes:
+        return sha256(
+            b"".join(
+                self.digest(k) + self.digest(v) for k, v in sorted(obj.items()) if k not in exclude
+            )
+        ).digest()
+
+
+def _name(field: Any) -> str:
+    names = []
+    seen: set[int] = set()
+    while field is not None:
+        if id(field) in seen:
+            raise ValueError("Circular PDF form field")
+        seen.add(id(field))
+        if "/T" in field:
+            names.append(str(field["/T"]))
+        parent = field.get("/Parent")
+        field = parent.get_object() if parent else None
+    return ".".join(reversed(names))
+
+
+def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
+    streams = page["/Contents"] if "/Contents" in page else []
+    links, annotations, widgets = [], [], []
+    for ref in page["/Annots"] if "/Annots" in page else []:
+        item = ref.get_object()
+        # Page membership is recorded by the containing array, field membership by name.
+        data = objects.attributes(item, ("/P", "/Parent"))
+        if item.get("/Subtype") == "/Widget":
+            widgets.append((_name(item), data))
+        elif item.get("/Subtype") == "/Link":
+            links.append(data)
+        else:
+            annotations.append(data)
+    boxes = ("/MediaBox", "/CropBox", "/ArtBox", "/BleedBox", "/TrimBox", "/Rotate", "/UserUnit")
+    return PageState(
+        tuple(objects.digest(s) for s in (streams if isinstance(streams, list) else [streams])),
+        objects.digest(page.get("/Resources")),
+        sha256(b"".join(objects.digest(page.get(k)) for k in boxes)).digest(),
+        tuple(annotations),
+        tuple(links),
+        tuple(widgets),
+        label,
+    )
+
+
+def _outlines(root: Any, objects: _Objects) -> tuple[bytes, ...]:
+    result = []
+    seen: set[int] = set()
+
+    def walk(parent: Any, level: int) -> None:
+        ref = parent.get("/First")
+        while ref:
+            item = ref.get_object()
+            if id(item) in seen:
+                raise ValueError("Circular PDF outline")
+            seen.add(id(item))
+            data = objects.attributes(item, ("/Parent", "/First", "/Last", "/Next", "/Prev"))
+            result.append(level.to_bytes(4) + data)
+            walk(item, level + 1)
+            ref = item.get("/Next")
+
+    if "/Outlines" in root:
+        walk(root["/Outlines"], 0)
+    return tuple(result)
+
+
+def snapshot(data: bytes) -> Snapshot:
+    """Inspect the page tree, form tree and navigation without rendering or rewriting."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(BytesIO(data))
+    root = reader.root_object
+    objects = _Objects(reader)
+    form: Any = root["/AcroForm"] if "/AcroForm" in root else {}
+    gaps = ["XFA form"] if "/XFA" in form else []
+    fields: dict[str, bytes] = {}
+    pending = list(form["/Fields"]) if "/Fields" in form else []
+    seen: set[int] = set()
+    while pending:
+        item = pending.pop().get_object()
+        if id(item) in seen:
+            raise ValueError("Repeated PDF form field")
+        seen.add(id(item))
+        if "/T" in item:
+            name = _name(item)
+            if name in fields:
+                gaps.append(f"duplicate field {name}")
+            fields[name] = objects.attributes(item, ("/Parent", "/P"))
+        if "/Kids" in item:
+            pending.extend(item["/Kids"])
+    labels = reader.page_labels if "/PageLabels" in root else [None] * len(reader.pages)
+    pages = tuple(_page(p, objects, labels[i]) for i, p in enumerate(reader.pages))
+    props = {str(k): objects.digest(v) for k, v in (reader.metadata or {}).items()}
+    return Snapshot(pages, fields, _outlines(root, objects), props, tuple(gaps))

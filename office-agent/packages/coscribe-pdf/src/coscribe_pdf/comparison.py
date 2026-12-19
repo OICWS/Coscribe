@@ -1,0 +1,94 @@
+"""Compare the caller's declared targets with observed PDF differences."""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from itertools import zip_longest
+
+from .snapshot import Snapshot, snapshot
+
+
+@dataclass(frozen=True)
+class Scope:
+    """One-based physical page and outline numbers. A page edit selects its paint only."""
+
+    pages: frozenset[int] = frozenset()
+    annotations: frozenset[int] = frozenset()
+    fields: frozenset[str] = frozenset()
+    outlines: frozenset[int] = frozenset()
+    properties: frozenset[str] = frozenset()
+
+
+@dataclass
+class Comparison:
+    requested: list[str] = field(default_factory=list)
+    allowed: list[str] = field(default_factory=list)
+    collateral: list[str] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    unverified: list[str] = field(default_factory=list)
+
+
+def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
+    report = Comparison(unverified=sorted(set(before.unverified + after.unverified)))
+    targets = (
+        {f"page {n}" for n in scope.pages}
+        | {f"annotations on page {n}" for n in scope.annotations}
+        | {f"outline {n}" for n in scope.outlines}
+        | {f"field {name}" for name in scope.fields}
+        | {f"property {name}" for name in scope.properties}
+    )
+    observed: set[str] = set()
+    changed: set[str] = set()
+
+    def check(name: str, old: object, new: object, target: str = "") -> None:
+        selected = target or name
+        if selected in targets and (old is not None or new is not None):
+            observed.add(selected)
+        if old == new:
+            return
+        if selected in targets:
+            changed.add(selected)
+            report.requested.append(name)
+        else:
+            report.collateral.append(name)
+
+    if len(before.pages) != len(after.pages):
+        report.collateral.append("page count")
+    elif before.pages != after.pages and Counter(before.pages) == Counter(after.pages):
+        report.collateral.append("page order")
+    for i, (a, b) in enumerate(zip(before.pages, after.pages, strict=False), 1):
+        check(f"page {i}", (a.streams, a.resources), (b.streams, b.resources))
+        check(f"geometry on page {i}", a.geometry, b.geometry)
+        check(f"label on page {i}", a.label, b.label)
+        check(f"annotations on page {i}", a.annotations, b.annotations)
+        check(f"links on page {i}", a.links, b.links, f"annotations on page {i}")
+        for name in sorted({name for name, _ in a.widgets + b.widgets}):
+            old_widgets = [v for k, v in a.widgets if k == name]
+            new_widgets = [v for k, v in b.widgets if k == name]
+            if old_widgets != new_widgets:
+                description = f"widget {name} on page {i}"
+                if (
+                    name in scope.fields
+                    and len(old_widgets) == len(new_widgets)
+                    and before.fields.get(name) != after.fields.get(name)
+                ):
+                    report.allowed.append(description)
+                else:
+                    report.collateral.append(description)
+    for i, (old, new) in enumerate(zip_longest(before.outlines, after.outlines), 1):
+        check(f"outline {i}", old, new)
+    for kind, left, right in (
+        ("field", before.fields, after.fields),
+        ("property", before.properties, after.properties),
+    ):
+        for key in sorted(left.keys() | right.keys()):
+            check(f"{kind} {key}", left.get(key), right.get(key))
+    report.unchanged = sorted(observed - changed)
+    report.unverified.extend(f"missing {t}" for t in sorted(targets - observed))
+    report.collateral.sort()
+    return report
+
+
+def compare(before: bytes, after: bytes, scope: Scope) -> Comparison:
+    return differences(snapshot(before), snapshot(after), scope)
