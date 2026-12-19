@@ -23,6 +23,7 @@ class PageState:
     resources: bytes
     group: bytes
     geometry: bytes
+    annotation_order: tuple[str, ...]
     annotations: tuple[bytes, ...]
     links: tuple[bytes, ...]
     widgets: tuple[Widget, ...]
@@ -175,10 +176,14 @@ def _body(page: Any) -> bytes | None:
 def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     streams = page["/Contents"] if "/Contents" in page else []
     links: list[bytes] = []
+    annotation_order: list[str] = []
     annotations: list[bytes] = []
     widgets: list[Widget] = []
     for ref in page["/Annots"] if "/Annots" in page else []:
         item = ref.get_object()
+        # Together with the ordered buckets, this reconstructs /Annots without
+        # treating an allowed widget appearance update as a navigation change.
+        annotation_order.append(str(item.get("/Subtype")))
         # Page membership is recorded by the containing array, field membership by name.
         if item.get("/Subtype") == "/Widget":
             structure = objects.attributes(item, ("/P", "/Parent", "/V", "/AP", "/AS"))
@@ -195,6 +200,7 @@ def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
         objects.digest(page.get("/Resources")),
         objects.digest(page.get("/Group")),
         sha256(b"".join(objects.digest(page.get(k)) for k in boxes)).digest(),
+        tuple(annotation_order),
         tuple(annotations),
         tuple(links),
         tuple(widgets),

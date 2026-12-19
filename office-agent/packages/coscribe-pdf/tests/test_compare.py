@@ -395,3 +395,20 @@ def test_swapped_images_with_modified_resources_have_no_order_anchors() -> None:
     report = compare(original, edited, Scope(pages=frozenset({1, 2})))
     assert report.requested == ["page 1", "page 2"]
     assert report.unverified == ["page order"]
+
+
+def test_link_widget_tab_sequence_is_not_a_footer_edit() -> None:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    writer.pdf_header = "%PDF-2.0"
+    page = writer.pages[0]
+    page[NameObject("/Tabs")] = NameObject("/A")
+    before = _save(writer)
+    _footer(writer, 1)
+    scope = Scope(pages=frozenset({1}))
+    assert not compare(before, _save(writer), scope).collateral
+    annots: Any = page["/Annots"]
+    assert [a.get_object()["/Subtype"] for a in annots] == ["/Widget", "/Link"]
+    annots.reverse()
+    report = compare(before, _save(writer), scope)
+    assert report.requested == ["page 1"]
+    assert report.collateral == ["annotation order on page 1"]

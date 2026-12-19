@@ -89,6 +89,11 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         check(f"label on page {i}", a.label, b.label)
         check(f"annotations on page {i}", a.annotations, b.annotations)
         check(f"links on page {i}", a.links, b.links, f"annotations on page {i}")
+        # Bucket checks report additions and removals, but miss interleaving.
+        if a.annotation_order != b.annotation_order and Counter(a.annotation_order) == Counter(
+            b.annotation_order
+        ):
+            report.collateral.append(f"annotation order on page {i}")
         # Per-field checks below cover additions, removals and within-field order.
         old_order = [w.name for w in a.widgets]
         new_order = [w.name for w in b.widgets]
