@@ -1,0 +1,8 @@
+set -e
+src=./press
+jobs=${4:-4}
+for ((k=0;k<jobs;k++)); do
+ "$src" 0 ${5:-1920} ${6:-6} $(($1+k)) "$2" "$jobs" "$3" > "$3/render-$1-$k.log" 2>&1 &
+ worker[$k]=$!
+done
+for pid in "${worker[@]}"; do wait "$pid"; done

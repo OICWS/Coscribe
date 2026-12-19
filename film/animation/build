@@ -1,0 +1,2 @@
+set -e
+g++ -std=c++17 -march=native -O3 -ffast-math main.cpp -l:libcairo.so.2 -o press

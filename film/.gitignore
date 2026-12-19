@@ -1,0 +1,10 @@
+animation/frames/
+animation/press
+animation/qa/metrics
+animation/qa/metrics.cpp
+animation/qa/result.txt
+animation/qa/trajectories.log
+out/
+__pycache__/
+*.wav
+animation/qa/instrument.h

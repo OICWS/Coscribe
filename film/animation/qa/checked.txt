@@ -1,0 +1,2 @@
+frames=132 lightRects=205910 crossing=0 changingRelativeCoords=0 minWindowBoundaryGap=1.918
+starCenters=74.89 minStarEdgeToRoof=20.82 starToMeteorCenter=39.32 minArchToRoadbed=30.64 minMeteorEdgeToRoof=9.64
