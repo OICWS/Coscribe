@@ -11,6 +11,7 @@ A rebuild could compile successfully after changing another slide. A user needs 
 - Chart bindings follow the slide’s references in drawing order, so deleting a picture can renumber relationships without permitting two charts to trade values. Native table cells are checked against the submitted rows before staging is accepted.
 - Shared SVG definitions supply gradients and filters without adding a visible object. A missing picture still refuses the save without disclosing its path.
 - A title edit preserves picture bytes and template logos. Picture replacements use the submitted assets. Copies are checked against the source slide and inserts against the submitted section.
+- Section edits check text box geometry, paragraphs and formatted runs. An icon edit checks the independently projected SVG and keeps the original slide’s picture and chart bindings.
 
 ## Not verified
 - PowerPoint rendering after SVG conversion. The receipt marks this explicitly.

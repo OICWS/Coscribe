@@ -334,10 +334,11 @@ def _save_icon(
                 raise SectionError(str(exc)) from exc
             record_state(work, pages, "coscribe")
             remember_archive(work, deck)
-            target.write_bytes(changed.encode())
             check = PanelCheck.page(
                 deck, len(pages), index, [f"{action} slide {index + 1} icon {key}"]
             )
+            check.bind_icon(changed, resource_root, folder)
+            target.write_bytes(changed.encode())
             report = build_deck(
                 work,
                 candidate,

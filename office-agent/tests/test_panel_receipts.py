@@ -462,3 +462,57 @@ def test_picture_bytes_are_bound_before_capture(
     receipt = save()["receipt"]
     assert receipt["requested"] and not receipt["collateral"]
     assert image(Presentation(deck)).blob == expected
+
+
+@pytest.mark.parametrize("fault", ["position", "emphasis", "ignored"])
+def test_submitted_text_box_includes_geometry_and_run_format(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    section = """<section>
+      <h1 id="title" style="left:60px;top:60px;width:800px;height:95px">Heading</h1>
+      <p id="body" style="left:120px;top:300px;width:650px;height:150px">Keep <b>this</b></p>
+    </section>"""
+    deck = _deck(tmp_path, ("01.html", section))
+    parts = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    submitted = parts["source"].replace("Heading", "Revised")
+    if fault == "ignored":
+        submitted = submitted.replace("left:120px", "left:200px").replace("<b>this</b>", "this")
+
+    def save():
+        return save_slide(
+            deck,
+            0,
+            source=submitted,
+            version=parts["version"],
+            resource_root=tmp_path,
+            removed_ids=[],
+        )
+
+    prior = Presentation(deck).slides[0].shapes[1]
+    capture = PanelCheck.capture
+
+    def damage(check, prs):
+        other = prs.slides[0].shapes[1]
+        if fault == "position":
+            other.left += 1
+        elif fault == "emphasis":
+            run = other.text_frame.paragraphs[0].runs[-1]
+            assert run.font.bold
+            run.font.bold = False
+        else:
+            assert prior.left != other.left
+            other.left = prior.left
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", damage)
+        with pytest.raises(SectionError, match="collateral.*body"):
+            save()
+    assert _snapshot(tmp_path) == before
+    assert not save()["receipt"]["collateral"]
+    saved = Presentation(deck).slides[0].shapes[1]
+    assert (saved.left != prior.left) == (fault == "ignored")
+    assert bool(saved.text_frame.paragraphs[0].runs[-1].font.bold) == (fault != "ignored")

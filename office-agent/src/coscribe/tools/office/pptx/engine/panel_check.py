@@ -10,8 +10,9 @@ from typing import Any
 from zipfile import BadZipFile, ZipFile
 
 from coscribe_pptx._page_scale import scale_charts, scale_drawing
-from coscribe_pptx.section_format import Section, local
-from coscribe_pptx.sections import PlannedMember, planned_objects, table_content
+from coscribe_pptx.compiler import EMU_PER_PX, add_page
+from coscribe_pptx.section_format import CANVAS, Section, UnsafeRebuild, local
+from coscribe_pptx.sections import PAGE_CANVAS, PlannedMember, planned_objects, table_content
 from coscribe_pptx.verification import EditScope, VerificationError
 from lxml import etree
 from pptx import Presentation
@@ -208,10 +209,37 @@ class PanelCheck:
         self.submitted_pictures: list[bytes] | None = None
         self.template_shapes = 0
         self.inserted = False
+        self.icon_slide: bytes | None = None
 
     @classmethod
     def page(cls, deck: Path, count: int, index: int, fields: list[str]) -> PanelCheck:
         return cls(deck, [i if i != index else None for i in range(count)], fields)
+
+    def bind_icon(self, source: str, resource_root: Path, folder: Path) -> None:
+        """Project the edited SVG independently, before writing the staged page.
+
+        Deleting an icon can renumber its neighbours. The source projection
+        provides the expected drawing, while media and charts stay bound to
+        the old slide. Preserve the mixed deck's full-HD conversion.
+        """
+        width, height = self.prs.slide_width, self.prs.slide_height
+        if width is None or height is None:
+            raise UnsafeRebuild("missing slide size")
+        detached = Presentation()
+        detached.slide_width, detached.slide_height = width, height
+        size = width // EMU_PER_PX, height // EMU_PER_PX
+        report, _ = add_page(
+            detached,
+            "icon.svg",
+            source,
+            size,
+            resource_root,
+            folder,
+            section_canvas=CANVAS if size == PAGE_CANVAS else None,
+        )
+        if report.errors:
+            raise UnsafeRebuild("unsafe rebuild")
+        self.icon_slide = detached.slides[0].part.blob
 
     def bind_section(
         self,
@@ -281,16 +309,12 @@ class PanelCheck:
                     self.collateral.append(f"shape slide {number} object {key}")
             if member.table is not None and table_content(shape.element) != member.table:
                 self.collateral.append(f"table slide {number} object {key}")
-            if member.text is not None:
-                # Reading shape.text can create a text body in a drawing.
-                actual = "\n".join(
-                    "".join(
-                        "\n" if node.tag.endswith("}br") else node.text or ""
-                        for node in paragraph.xpath("./a:r/a:t | ./a:br")
-                    )
-                    for paragraph in shape.element.xpath("./p:txBody/a:p")
-                )
-                if actual != member.text:
+            if member.text_body is not None:
+                bodies = shape.element.xpath("./p:txBody")
+                if (
+                    len(bodies) != 1
+                    or etree.tostring(bodies[0], method="c14n", exclusive=True) != member.text_body
+                ):
                     self.collateral.append(f"text slide {number} object {key}")
 
     @classmethod
@@ -339,8 +363,8 @@ class PanelCheck:
         for number, (prior, slide) in enumerate(zip(self.retained, slides, strict=True), 1):
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
-            if prior is None and self.members is None:
-                continue  # History snapshot or grouped SVG icon operation.
+            if prior is None and self.members is None and self.icon_slide is None:
+                continue  # History snapshot.
             # Inserts have no original, even if they occupy a previous slide's
             # position. Compare them solely with the independent projection.
             if prior is not None:
@@ -355,11 +379,12 @@ class PanelCheck:
                 actual = _dependencies(slide.part, min(1, 1 / scale))
             if expected != actual:
                 self.collateral.append(f"chart or notes slide {number}")
-            if prior is None:
+            if prior is None and self.members is not None:
                 self._check_objects(original, slide, number)
                 continue
             old = original.part
-            if not _same_slide(old.blob, slide.part.blob, scale):
+            drawing = self.icon_slide if prior is None else old.blob
+            if drawing is None or not _same_slide(drawing, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
             images, saved = _images(old), _images(slide.part)
             if images != saved:

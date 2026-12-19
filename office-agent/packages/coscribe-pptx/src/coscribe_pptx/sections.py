@@ -185,7 +185,7 @@ class PlannedMember:
     kind: str
     native_id: int
     properties: bytes | None = None
-    text: str | None = None
+    text_body: bytes | None = None
     table: bytes | None = None
 
 
@@ -215,8 +215,23 @@ def planned_objects(
     for (element, _), (kind, item) in zip(section.elements, planned, strict=True):
         key = element.get("id") or "(anonymous)"
         if kind == "text":
-            text = "\n".join("".join(r.text for r in p.runs) for p in item.paragraphs)
-            members.append(PlannedMember(key, "sp", ctx.next_id(), text=text))
+            item.shape_id = ctx.next_id()
+            # Bind the full drawing and formatted runs. A title placeholder
+            # changes the nonvisual properties, not either of these children.
+            node = etree.fromstring(f"<p:wrap {NSDECL}>{text_box_xml(item)}</p:wrap>")[0]
+            members.append(
+                PlannedMember(
+                    key,
+                    "sp",
+                    item.shape_id,
+                    properties=etree.tostring(
+                        node.find("p:spPr", _P), method="c14n", exclusive=True
+                    ),
+                    text_body=etree.tostring(
+                        node.find("p:txBody", _P), method="c14n", exclusive=True
+                    ),
+                )
+            )
             continue
         result = _convert(item[0], item[1], ctx, report)
         if result is None:
