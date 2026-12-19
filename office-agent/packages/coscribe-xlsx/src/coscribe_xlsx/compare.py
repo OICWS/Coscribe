@@ -94,6 +94,11 @@ def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
         layout = copy(layout)
         layout.outlineLevelCol = None
     fields[name, "layout", ""] = _xml(layout)
+    # Omitted rightToLeft and explicit false both mean left-to-right. A sheet
+    # can have a different direction in each workbook window.
+    rtl_views = sorted(view.workbookViewId for view in sheet.views.sheetView if view.rightToLeft)
+    if rtl_views:
+        fields[name, "direction", ""] = rtl_views
     fields[name, "freeze", ""] = sheet.freeze_panes
     fields[name, "tab_color", ""] = str(sheet.sheet_properties.tabColor)
     fields[name, "print", ""] = (
