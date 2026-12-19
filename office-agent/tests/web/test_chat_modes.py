@@ -136,7 +136,9 @@ def test_slow_session_start_hook_does_not_hold_history_or_settings(
         assert payload["thread_id"] == "slow_hook"
         started.set()
         try:
-            assert release.wait(5)
+            # Deadlock guard only. The hook starts before the first state is sent.
+            # Assert ordering on the client thread even if the worker times out.
+            assert release.wait(30)
         finally:
             finished.set()
 
@@ -154,6 +156,7 @@ def test_slow_session_start_hook_does_not_hold_history_or_settings(
                 assert not finished.is_set()
             finally:
                 release.set()
+            assert finished.wait(5)
             ws.send_json({"type": "user_message", "text": "hello"})
             assert _receive_until(ws, "agent_message")[-1]["text"] == "ready"
 
