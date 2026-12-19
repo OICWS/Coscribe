@@ -63,15 +63,17 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         check(f"label on page {i}", a.label, b.label)
         check(f"annotations on page {i}", a.annotations, b.annotations)
         check(f"links on page {i}", a.links, b.links, f"annotations on page {i}")
-        for name in sorted({name for name, _ in a.widgets + b.widgets}):
-            old_widgets = [v for k, v in a.widgets if k == name]
-            new_widgets = [v for k, v in b.widgets if k == name]
+        for name in sorted({w.name for w in a.widgets + b.widgets}):
+            old_widgets = [w for w in a.widgets if w.name == name]
+            new_widgets = [w for w in b.widgets if w.name == name]
             if old_widgets != new_widgets:
                 description = f"widget {name} on page {i}"
                 if (
                     name in scope.fields
-                    and len(old_widgets) == len(new_widgets)
-                    and before.fields.get(name) != after.fields.get(name)
+                    and [w.structure for w in old_widgets] == [w.structure for w in new_widgets]
+                    and name in before.values
+                    and name in after.values
+                    and before.values[name] != after.values[name]
                 ):
                     report.allowed.append(description)
                 else:
@@ -80,6 +82,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         check(f"outline {i}", old, new)
     for kind, left, right in (
         ("field", before.fields, after.fields),
+        ("destination", before.destinations, after.destinations),
         ("property", before.properties, after.properties),
     ):
         for key in sorted(left.keys() | right.keys()):

@@ -86,6 +86,7 @@ def test_field_edit_allows_appearance_but_not_a_lost_widget() -> None:
     writer = PdfWriter(clone_from=PdfReader(BytesIO(original)))
     annots: Any = writer.pages[0]["/Annots"]
     annots[0].get_object()[NameObject("/V")] = TextStringObject("Alice")
+    annots[0].get_object()[NameObject("/AS")] = NameObject("/Updated")
     scope = Scope(fields=frozenset({"customer"}))
     report = compare(original, _save(writer), scope)
     assert report.requested == ["field customer"]
@@ -102,3 +103,53 @@ def test_missing_target_and_resource_change() -> None:
     report = compare(original, _save(writer), Scope(pages=frozenset({5})))
     assert report.unverified == ["missing page 5"]
     assert report.collateral == ["page 1"]
+
+
+def test_child_value_does_not_change_parent_field() -> None:
+    from pypdf.generic import ArrayObject, DictionaryObject, TextStringObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    form: Any = writer.root_object["/AcroForm"]
+    kids = form["/Fields"]
+    parent = DictionaryObject(
+        {NameObject("/T"): TextStringObject("person"), NameObject("/Kids"): kids}
+    )
+    parent_ref = writer._add_object(parent)
+    field = kids[0].get_object()
+    field[NameObject("/Parent")] = parent_ref
+    form[NameObject("/Fields")] = ArrayObject([parent_ref])
+    before = _save(writer)
+    field[NameObject("/V")] = TextStringObject("Grace")
+    report = compare(before, _save(writer), Scope(fields=frozenset({"person.customer"})))
+    assert report.requested == ["field person.customer"]
+    assert not report.collateral
+
+
+def test_a_field_value_edit_does_not_authorize_hiding_its_widget() -> None:
+    from pypdf.generic import NumberObject, TextStringObject
+
+    original = _document()
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(original)))
+    annotations: Any = writer.pages[0]["/Annots"]
+    widget = annotations[0].get_object()
+    widget[NameObject("/V")] = TextStringObject("Lin")
+    widget[NameObject("/F")] = NumberObject(2)
+    report = compare(original, _save(writer), Scope(fields=frozenset({"customer"})))
+    assert report.collateral == ["widget customer on page 1"]
+    assert not report.allowed
+
+
+def test_retargeting_a_named_destination_does_not_require_a_link_edit() -> None:
+    from pypdf.generic import TextStringObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    destination = writer.add_named_destination("chapter", 1)
+    annotations: Any = writer.pages[0]["/Annots"]
+    link = annotations[1].get_object()
+    del link["/A"]
+    link[NameObject("/Dest")] = TextStringObject("chapter")
+    before = _save(writer)
+    dest: Any = destination.get_object()
+    dest["/D"][0] = writer.pages[2].indirect_reference
+    report = compare(before, _save(writer), Scope())
+    assert report.collateral == ["destination chapter"]

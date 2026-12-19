@@ -9,13 +9,20 @@ from typing import Any
 
 
 @dataclass(frozen=True)
+class Widget:
+    name: str
+    structure: bytes
+    appearance: bytes
+
+
+@dataclass(frozen=True)
 class PageState:
     streams: tuple[bytes, ...]
     resources: bytes
     geometry: bytes
     annotations: tuple[bytes, ...]
     links: tuple[bytes, ...]
-    widgets: tuple[tuple[str, bytes], ...]
+    widgets: tuple[Widget, ...]
     label: str | None
 
 
@@ -23,6 +30,8 @@ class PageState:
 class Snapshot:
     pages: tuple[PageState, ...]
     fields: dict[str, bytes]
+    values: dict[str, bytes]
+    destinations: dict[str, bytes]
     outlines: tuple[bytes, ...]
     properties: dict[str, bytes]
     unverified: tuple[str, ...]
@@ -98,17 +107,19 @@ def _name(field: Any) -> str:
 
 def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     streams = page["/Contents"] if "/Contents" in page else []
-    links, annotations, widgets = [], [], []
+    links: list[bytes] = []
+    annotations: list[bytes] = []
+    widgets: list[Widget] = []
     for ref in page["/Annots"] if "/Annots" in page else []:
         item = ref.get_object()
         # Page membership is recorded by the containing array, field membership by name.
-        data = objects.attributes(item, ("/P", "/Parent"))
         if item.get("/Subtype") == "/Widget":
-            widgets.append((_name(item), data))
-        elif item.get("/Subtype") == "/Link":
-            links.append(data)
+            structure = objects.attributes(item, ("/P", "/Parent", "/V", "/AP", "/AS"))
+            appearance = objects.digest(item.get("/AP")) + objects.digest(item.get("/AS"))
+            widgets.append(Widget(_name(item), structure, appearance))
         else:
-            annotations.append(data)
+            bucket = links if item.get("/Subtype") == "/Link" else annotations
+            bucket.append(objects.attributes(item, ("/P", "/Parent")))
     boxes = ("/MediaBox", "/CropBox", "/ArtBox", "/BleedBox", "/TrimBox", "/Rotate", "/UserUnit")
     return PageState(
         tuple(objects.digest(s) for s in (streams if isinstance(streams, list) else [streams])),
@@ -152,6 +163,7 @@ def snapshot(data: bytes) -> Snapshot:
     form: Any = root["/AcroForm"] if "/AcroForm" in root else {}
     gaps = ["XFA form"] if "/XFA" in form else []
     fields: dict[str, bytes] = {}
+    values: dict[str, bytes] = {}
     pending = list(form["/Fields"]) if "/Fields" in form else []
     seen: set[int] = set()
     while pending:
@@ -163,10 +175,22 @@ def snapshot(data: bytes) -> Snapshot:
             name = _name(item)
             if name in fields:
                 gaps.append(f"duplicate field {name}")
-            fields[name] = objects.attributes(item, ("/Parent", "/P"))
+            # A child owns its value. A merged widget owns its appearance separately.
+            fields[name] = objects.attributes(item, ("/Parent", "/P", "/Kids", "/AP", "/AS"))
+            # Retain membership and order even though the child's content is separate.
+            if "/Kids" in item:
+                fields[name] += b"".join(
+                    objects.digest(child.get_object().get("/T")) for child in item["/Kids"]
+                )
+            values[name] = objects.digest(item.get("/V"))
         if "/Kids" in item:
             pending.extend(item["/Kids"])
     labels = reader.page_labels if "/PageLabels" in root else [None] * len(reader.pages)
     pages = tuple(_page(p, objects, labels[i]) for i, p in enumerate(reader.pages))
     props = {str(k): objects.digest(v) for k, v in (reader.metadata or {}).items()}
-    return Snapshot(pages, fields, _outlines(root, objects), props, tuple(gaps))
+    destinations = {
+        str(name): objects.attributes(dest, ()) for name, dest in reader.named_destinations.items()
+    }
+    return Snapshot(
+        pages, fields, values, destinations, _outlines(root, objects), props, tuple(gaps)
+    )
