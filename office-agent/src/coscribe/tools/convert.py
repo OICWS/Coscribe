@@ -8,6 +8,7 @@ export a document, workbook or deck as a PDF.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import tempfile
@@ -119,6 +120,8 @@ class ConvertToolkit:
                     "password-protected."
                 )
             size = produced.stat().st_size
+            with produced.open("rb") as stream:
+                output_digest = hashlib.file_digest(stream, "sha256").hexdigest()
             # A second conversion may finish first. Publish the complete file in one operation
             # that fails on collision. Windows rename already has those semantics.
             with reserve_files(source, destination):
@@ -135,6 +138,10 @@ class ConvertToolkit:
                     "bytes_written": size,
                     "converted_from": self._scope.relative(source),
                     "converted_by": program,
+                    "receipt": {
+                        "source_sha256": before["source"],
+                        "output_sha256": output_digest,
+                    },
                 }
                 check.remember(result, [destination])
                 return result
