@@ -172,6 +172,7 @@ def _convert(
     to_format: str,
     timeout: float,
     page: int | None = None,
+    include_hidden_slides: bool = False,
 ) -> Path:
     """Convert `source` to `outdir/<name>.<to_format>` and return it.
 
@@ -182,7 +183,11 @@ def _convert(
     outdir.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     export = _FILTERS[to_format]
-    if page is not None:
+    if include_hidden_slides:
+        if to_format != "pdf" or source.suffix.lower() != ".pptx" or page is not None:
+            raise ValueError("Expected a full presentation preview")
+        export = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
+    elif page is not None:
         if to_format != "pdf" or source.suffix.lower() != ".pptx" or page < 1:
             raise ValueError("Expected one presentation page")
         params = {"PageRange": {"type": "string", "value": str(page)}}
@@ -217,6 +222,7 @@ def convert_with_libreoffice(
     timeout: float,
     *,
     page: int | None = None,
+    include_hidden_slides: bool = False,
 ) -> str | None:
     """Write `source` as `to_format` ("pdf", "docx", "xlsx" or "pptx") to `target` with the
     LibreOffice this computer has, in a profile of coscribe's own. Returns "LibreOffice", or None
@@ -228,7 +234,16 @@ def convert_with_libreoffice(
     profile = run_profile(state_dir)
     with _RUN_LOCK:
         try:
-            made = _convert(launcher, source, target.parent, profile, to_format, timeout, page)
+            made = _convert(
+                launcher,
+                source,
+                target.parent,
+                profile,
+                to_format,
+                timeout,
+                page,
+                include_hidden_slides,
+            )
         except (subprocess.CalledProcessError, OSError, subprocess.TimeoutExpired, TimeoutError):
             raise ValueError("LibreOffice could not convert this file.") from None
     if made != target:

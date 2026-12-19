@@ -105,6 +105,24 @@ def _replace_page(old: Path, single: Path, output: Path, page: int, count: int) 
     return True
 
 
+def _check_slide_count(deck: Path, output: Path, drawing: _Drawing | None) -> None:
+    # Some versions silently ignore export options. A shorter PDF would shift every
+    # picture after a hidden slide, so reject it before it reaches the preview cache.
+    try:
+        if drawing:
+            count = len(drawing.slides)
+        else:
+            with ZipFile(deck) as package:
+                parser = etree.XMLParser(resolve_entities=False, no_network=True)
+                root = etree.fromstring(package.read("ppt/presentation.xml"), parser)
+                count = len(root.findall("{*}sldIdLst/{*}sldId"))
+        with PDFIUM_LOCK, pdfium.PdfDocument(str(output)) as pdf:
+            if len(pdf) != count:
+                raise ValueError("Preview slide count does not match the presentation.")
+    except (OSError, KeyError, BadZipFile, etree.XMLSyntaxError, pdfium.PdfiumError) as exc:
+        raise ValueError("Could not verify the preview slide count.") from exc
+
+
 def render_preview(
     state: Path, deck: Path, target: Path, timeout: float, convert: Callable[..., str | None]
 ) -> str | None:
@@ -136,9 +154,10 @@ def render_preview(
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise ValueError("Preview timed out")
-            program = convert(state, deck, output, "pdf", remaining)
+            program = convert(state, deck, output, "pdf", remaining, include_hidden_slides=True)
         if not program or not output.is_file():
             return None
+        _check_slide_count(deck, output, drawing)
         after = deck.stat()
         if (before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (
             after.st_ino,
