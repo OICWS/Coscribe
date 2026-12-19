@@ -1,11 +1,11 @@
 // The shell must be able to explain a startup failure before the renderer can load.
 const messages = {
   file: ["File", "文件"],
-  newSession: ["New Session", "新建会话"],
+  newSession: ["New Session", "新建对话"],
   openFile: ["Open File…", "打开文件…"],
   environment: ["Choose Environment…", "选择环境…"],
   settings: ["Settings…", "设置…"],
-  closeSession: ["Close Session", "关闭会话"],
+  closeSession: ["Close Session", "关闭对话"],
   exit: ["Exit", "退出"],
   edit: ["Edit", "编辑"],
   undo: ["Undo", "撤销"],

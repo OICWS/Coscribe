@@ -59,6 +59,8 @@ test("the saved app language and live changes reach native UI through the preloa
   registerBrowserPanelHandlers(win);
   assert.deepEqual(appMenu.map(item => item.label), ["文件", "编辑", "视图", "前往", "帮助"]);
   assert.equal(appMenu[0].submenu[0].accelerator, "Ctrl+N");
+  assert.equal(appMenu[0].submenu[0].label, "新建对话");
+  assert.equal(appMenu[0].submenu.find(item => item.accelerator === "Ctrl+W").label, "关闭对话");
   assert.equal(appMenu[1].submenu[0].label, "撤销");
   assert.equal(appMenu[2].submenu[0].label, "重新加载");
   assert.equal(appMenu[2].submenu[0].role, "reload");
