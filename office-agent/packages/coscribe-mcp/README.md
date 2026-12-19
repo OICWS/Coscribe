@@ -188,7 +188,9 @@ not model are not compared, so a clean receipt does not prove the files are iden
 For a PDF, use `{"page": 2, "field": "content"}` for marks such as a footer,
 `{"page": 2, "field": "annotations"}` for annotations and links, `{"field_name": "customer"}`
 for a form field, `{"outline": 1}` for the first bookmark or `{"property_name": "/Title"}`
-for a document property. Page and outline numbers start at one.
+for a document property. Page and outline numbers start at one. If `unverified`
+contains `page order`, check the order separately, even when both pages are in
+`requested` and `collateral` is empty.
 
 Suppose the title on slide 2 of `board.pptx` should change from March to April.
 If `inspect_deck` returns slide ID 257 and title shape ID 3, check the copy

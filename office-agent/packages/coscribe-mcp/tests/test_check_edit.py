@@ -294,9 +294,21 @@ async def test_pdf_checks_are_local_bounded_and_read_only(shared: Path) -> None:
                 requested=["page 2"],
                 allowed=[],
                 unchanged=[],
-                unverified=[],
+                unverified=["page order"] if index == 0 else [],
                 collateral=["page 1"] if index == 0 else [],
             )
+        # Both blank pages were repainted. Authorizing both still cannot prove their order.
+        await _check(
+            client,
+            source,
+            target,
+            [{"page": 1, "field": "content"}, *scope],
+            requested=["page 1", "page 2"],
+            allowed=[],
+            unchanged=[],
+            unverified=["page order"],
+            collateral=[],
+        )
         await _check(
             client,
             source,
@@ -310,7 +322,12 @@ async def test_pdf_checks_are_local_bounded_and_read_only(shared: Path) -> None:
             requested=[],
             allowed=[],
             unchanged=["annotations on page 2"],
-            unverified=["missing field recipient", "missing outline 1", "missing property /Title"],
+            unverified=[
+                "page order",
+                "missing field recipient",
+                "missing outline 1",
+                "missing property /Title",
+            ],
             collateral=["page 1", "page 2"],
         )
         for invalid in ({"page": 0, "field": "content"}, {"anchor": "Hello", "field": "text"}):

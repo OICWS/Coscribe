@@ -38,7 +38,8 @@ async def _pdf_check(session: ClientSession, root: Path) -> None:
         result = await session.call_tool("check_edit", args)
         assert not result.isError and result.structuredContent, result
         receipt = result.structuredContent["receipt"]
-        assert receipt["requested"] == ["page 2"] and not receipt["unverified"]
+        assert receipt["requested"] == ["page 2"]
+        assert receipt["unverified"] == (["page order"] if index == 0 else [])
         assert receipt["collateral"] == (["page 1"] if index == 0 else [])
         refused = await session.call_tool("check_edit", {**args, "before": str(FIXTURE)})
         assert refused.isError
