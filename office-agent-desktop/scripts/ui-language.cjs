@@ -58,9 +58,11 @@ test("the saved app language and live changes reach native UI through the preloa
   registerUiLanguageHandler(win, refreshTray);
   registerBrowserPanelHandlers(win);
   assert.deepEqual(appMenu.map(item => item.label), ["文件", "编辑", "视图", "前往", "帮助"]);
+  const fileLabel = key => appMenu[0].submenu.find(item => item.accelerator === key)?.label;
   assert.equal(appMenu[0].submenu[0].accelerator, "Ctrl+N");
   assert.equal(appMenu[0].submenu[0].label, "新建对话");
-  assert.equal(appMenu[0].submenu.find(item => item.accelerator === "Ctrl+W").label, "关闭对话");
+  assert.equal(fileLabel("Ctrl+Shift+O"), "选择工作区…");
+  assert.equal(fileLabel("Ctrl+W"), "关闭对话");
   assert.equal(appMenu[1].submenu[0].label, "撤销");
   assert.equal(appMenu[2].submenu[0].label, "重新加载");
   assert.equal(appMenu[2].submenu[0].role, "reload");
@@ -79,17 +81,20 @@ test("the saved app language and live changes reach native UI through the preloa
   assert.equal(trayMenu[1].label, "退出");
   bridge.browserPanelShowMenu(20, 40);
   assert.equal(popup[0].label, "保存截图…");
+  assert.equal(popup[1].label, "让 AI 用电脑版布局浏览此网站");
   assert.equal(popup.at(-1).label, "清除浏览数据…");
   const clear = () => handlers.get("browser-panel:clear-data")(event);
   assert.equal(await clear(), false);
   assert.deepEqual(confirmation.buttons, ["清除", "取消"]);
   assert.equal(confirmation.defaultId, 1);
   assert.equal(confirmation.cancelId, 1);
+  assert.match(confirmation.detail, /内置浏览器.*重新登录/);
   assert.match(confirmation.detail, /你自己的浏览器不受影响/);
 
   bridge.setUiLanguage("en");
   assert.equal(appMenu[0].label, "File");
   assert.equal(appMenu[0].submenu[0].label, "New Session");
+  assert.equal(fileLabel("Ctrl+Shift+O"), "Choose Environment…");
   assert.equal(trayMenu[0].label, "Open Coscribe");
   trayMenu[0].click();
   assert.equal(clicks, 1);
