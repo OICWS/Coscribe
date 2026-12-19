@@ -89,6 +89,18 @@ class TurnStreamer:
         said = "".join(self.streamed) if text is None else text
         return await keep_stopped_turn(self._host, said, keep=self.keep_stopped_work)
 
+    async def send_cancelled(self, websocket: EventSink, *, before_stream: bool) -> None:
+        # Until streaming starts the buffer and checkpoint belong to the preceding turn.
+        # Report any independent work, but never replay or rewrite that earlier reply.
+        with contextlib.suppress(Exception):  # the client may already be gone
+            shown = (
+                await keep_stopped_turn(self._host, "", keep=False)
+                if before_stream
+                else await self.stopped()
+            )
+            await websocket.send_json({"type": "agent_message", "text": shown})
+            await websocket.send_json({"type": "tasks_changed"})
+
     async def stream_turn(
         self, turn_input: chat_turn.ChatInput | chat_turn.ChatAnswer, websocket: EventSink
     ) -> str:

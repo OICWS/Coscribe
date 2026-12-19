@@ -30,11 +30,11 @@ function preview(threadId: string, path: string | null) {
   sendPanelWindowAction({ type: "preview", threadId, path });
 }
 
-const renewPreview = (threadId: string, path: string) =>
-  sendPanelWindowAction({ type: "adopted", threadId, path, inline: true });
+const renewPreview = (threadId: string, path: string, fileRevision?: string) =>
+  sendPanelWindowAction({ type: "adopted", threadId, path, fileRevision, inline: true });
 
-const adopted = (threadId: string, path: string, docVersion?: string) =>
-  sendPanelWindowAction({ type: "adopted", threadId, path, docVersion });
+const adopted = (threadId: string, path: string, fileRevision?: string) =>
+  sendPanelWindowAction({ type: "adopted", threadId, path, fileRevision });
 
 /** One panel filling a window of its own. Its header is the window's title
  * bar; the main window sends what it shows and gets back what the user does. */

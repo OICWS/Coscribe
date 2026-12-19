@@ -1,8 +1,5 @@
-// Put at the end of every dashboard the app serves: hovering a figure, chart or table bound with
-// data-figure or data-source shows a small "i"; clicking it says which dataset the element shows,
-// where that came from, when it was made and, for a figure, its formula. It is the page's own,
-// so it works the same in the panel and in an exported file. It must hold no closing-tag sequence,
-// since it is put inside a script element as it is.
+// This script runs inside the dashboard so both the panel and a standalone export have the
+// same controls. A closing-tag sequence here would end the script element that embeds it.
 (function () {
   var c = window.coscribe || { datasets: {}, figures: {} };
   var css = document.createElement("style");
@@ -23,9 +20,12 @@
   var pop = document.createElement("div");
   pop.className = "cs-pop";
   pop.setAttribute("role", "dialog");
-  document.body.appendChild(why);
+  // A visible hover button must still precede the data in the tab order.
+  document.body.prepend(why);
   document.body.appendChild(pop);
+  const bindings = "[data-figure],[data-source]";
   var target = null;
+  var anchor = null;
 
   function add(tag, text, cls) {
     var el = document.createElement(tag);
@@ -64,17 +64,76 @@
     });
     if (!pop.childNodes.length) add("div", "No dataset is named for this.", "cs-k");
   }
-  document.addEventListener("mouseover", function (e) {
-    var t = e.target;
-    if (!t.closest || t === why || t.closest(".cs-pop")) return;
-    var el = t.closest("[data-figure],[data-source]");
-    if (!el) return;
+  // Only clamp along an edge. If the button cannot fit beyond that edge,
+  // switch sides rather than pushing it back over the figure or heading.
+  function beside(r, w, h) {
+    var gap = 4;
+    var right = innerWidth - w - gap;
+    var bottom = innerHeight - h - gap;
+    var y = Math.max(gap, Math.min(bottom, r.top));
+    var x = Math.max(gap, Math.min(right, r.right - w));
+    if (r.right + gap <= right) return [r.right + gap, y];
+    if (r.left - gap - w >= gap) return [r.left - gap - w, y];
+    if (r.top - gap - h >= gap) return [x, r.top - gap - h];
+    if (r.bottom + gap <= bottom) return [x, r.bottom + gap];
+    return null;
+  }
+  function place() {
+    if (why.style.display !== "block") return;
+    var w = why.offsetWidth, h = why.offsetHeight;
+    var spot = beside(target.getBoundingClientRect(), w, h);
+    // A table can fill the viewport. In that case work around the hovered
+    // cell's contents, keeping the table itself as the provenance target.
+    if (!spot) {
+      var range = document.createRange();
+      range.selectNodeContents(anchor);
+      spot = beside(range.getBoundingClientRect(), w, h);
+    }
+    if (!spot) spot = [innerWidth - w - 4, innerHeight - h - 4];
+    why.style.left = spot[0] + "px";
+    why.style.top = spot[1] + "px";
+  }
+  function show(el, point) {
     target = el;
-    var r = el.getBoundingClientRect();
-    why.style.left = Math.max(4, Math.min(innerWidth - 26, r.right - 26)) + "px";
-    why.style.top = Math.max(4, r.top + 4) + "px";
+    anchor = point;
     why.style.display = "block";
+    place();
+  }
+  document.addEventListener("mouseover", function (e) {
+    const t = e.target;
+    if (!t.closest || t === why || t.closest(".cs-pop")) return;
+    const el = t.closest(bindings);
+    if (el) show(el, t);
   });
+  document.querySelectorAll(bindings).forEach(function (el) {
+    // Leave the page's own controls, editing shortcuts and explicit tab order alone.
+    if (el.tabIndex >= 0 || el.hasAttribute("tabindex") || el.isContentEditable) return;
+    el.tabIndex = 0;
+    if (!el.hasAttribute("aria-description"))
+      el.setAttribute("aria-description", "Press Enter to show where this comes from.");
+    el.addEventListener("focus", function () {
+      pop.style.display = "none";
+      // Tabbing below the fold scrolls first, which dismisses the previous button.
+      requestAnimationFrame(function () {
+        if (document.activeElement === el) show(el, el);
+      });
+    });
+    el.addEventListener("blur", function (e) {
+      if (e.relatedTarget === why) return;
+      pop.style.display = "none";
+      why.style.display = "none";
+    });
+    el.addEventListener("keydown", function (e) {
+      if (e.target !== el || e.defaultPrevented) return;
+      if (e.key === "Escape") pop.style.display = "none";
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      // A mouseover since Tab may have moved the shared button to another source.
+      show(el, el);
+      why.click();
+    });
+  });
+  addEventListener("resize", place);
   why.addEventListener("click", function (e) {
     e.stopPropagation();
     if (!target) return;

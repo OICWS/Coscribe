@@ -38,21 +38,29 @@ DOCS = (
     re.compile(r"office-agent/src/coscribe/(?:[\w-]+/)*(?:AGENTS|CLAUDE)\.md"),  # package cards
 )
 
+# These checks read tracked documents directly, including the module cards and
+# component map that determine which files count against slice.py's reading budget.
 DOCS_TESTS = (
+    "tests/test_components_map.py",
+    "tests/test_doc_freshness.py",
+    "tests/test_doc_impact.py",
     "tests/test_doc_references.py",
     "tests/test_docs_layout.py",
     "tests/test_file_sizes.py",
     "tests/test_module_cards.py",
+    "tests/test_pr_format.py",
+    "tests/test_score_card.py",
+    "tests/test_slice.py",
 )
 
-# Tests that walk the whole tree, or check that generated files agree with it: no import edge
-# leads to them, so they run on every selected pull request.
+# Source and test tree scans depend on files they never import.
 ALWAYS = (
     *DOCS_TESTS,
     "tests/test_ci_scope.py",
-    "tests/test_components_map.py",
-    "tests/test_doc_freshness.py",
+    "tests/test_graph_boundary.py",
     "tests/test_ratchet.py",
+    "tests/test_selection_audit.py",
+    "tests/test_soffice_profile_guard.py",
 )
 
 # The import roots a path can belong to, as (directory under office-agent/, module prefix).

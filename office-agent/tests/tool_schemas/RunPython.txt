@@ -1,6 +1,6 @@
 RunPython
 found through ToolSearch
 EXEC | scripts
-parameters: description:string, script:string, timeout?:number
-parameter schema: 456 chars, sha256 9a24c16f47
-description: 2086 chars, sha256 ed255060a3
+parameters: description:string, path?:string|null, scope?:array|null, script:string, timeout?:number
+parameter schema: 2429 chars, sha256 2c913ce3ab
+description: 1105 chars, sha256 5d5946f530

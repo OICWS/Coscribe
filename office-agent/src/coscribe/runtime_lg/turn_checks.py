@@ -279,6 +279,66 @@ def repeat_note(tools: Sequence[Callable[..., Any] | BaseTool]) -> Callable[[Any
     return note
 
 
+_VISUAL = "A visual check is only needed if the edit changes layout."
+
+
+def _receipt_line(content: str, *, script: bool) -> str:
+    value = tool_result_value(content)
+    receipt = value.get("receipt") if isinstance(value, dict) else None
+    if not isinstance(receipt, dict):
+        return ""
+    if pending := receipt.get("unverified"):
+        if not isinstance(pending, list):
+            return ""
+        fields = ", ".join(
+            json.dumps(" ".join(str(item).split()), ensure_ascii=False) for item in pending
+        )
+        return f"Still needs checking — {fields}."
+    # Only the host's confirmed script output counts. A successful process
+    # can still leave the candidate pending or refused.
+    if (
+        receipt.get("outcome", None if script else "verified") != "verified"
+        or receipt.get("collateral") != []
+        or receipt.get("new_errors")
+        or not isinstance(receipt.get("requested"), list)
+        or not isinstance(receipt.get("allowed_consequences"), list)
+    ):
+        return ""
+    if receipt["requested"] == ["whole file replacement"]:
+        return f"Verified that the saved bytes match the whole file replacement. {_VISUAL}"
+    return (
+        "The comparison found only requested edits and allowed consequences "
+        f"in the fields it checked. {_VISUAL}"
+    )
+
+
+def _receipt_notes(writers: set[str], scripts: set[str]) -> AgentMiddleware:
+    """Only the model's copy may carry prose. Delivery checks and history need the raw JSON."""
+    # The graph imports turn_checks before defining its model request wrapper.
+    from .agent import _PatchModelCall
+
+    eligible = writers | scripts
+
+    def annotate_receipts(request: Any) -> Any:
+        messages = list(request.messages)
+        for index, result in enumerate(messages):
+            if (
+                isinstance(result, ToolMessage)
+                and result.name in eligible
+                and result.status == "success"
+                and isinstance(result.content, str)
+                and '"receipt"' in result.content
+            ):
+                line = _receipt_line(result.content, script=result.name in scripts)
+                if line:
+                    messages[index] = result.model_copy(
+                        update={"content": result.content + "\n" + line}
+                    )
+        return request.override(messages=messages)
+
+    return _PatchModelCall(annotate_receipts)
+
+
 def turn_end(
     open_tasks: Callable[[], str] | None,
     tools: Sequence[Callable[..., Any] | BaseTool],
@@ -293,6 +353,12 @@ def turn_end(
     writers = {name for name, m in metadata.items() if m.risk_category == "WRITE_LOCAL"}
     ending = {name for name, m in metadata.items() if m.ends_turn}
     middleware: list[AgentMiddleware] = []
+    office = {n for n in writers if metadata[n].category in {"documents", "filesystem"}}
+    scripts = {
+        n for n, m in metadata.items() if m.category == "scripts" and m.risk_category == "EXEC"
+    }
+    if office or scripts:
+        middleware.append(_receipt_notes(office, scripts))
     if open_tasks is not None or resolve_file is not None:
         middleware.append(_turn_end(open_tasks, writers, resolve_file))
     if ending:

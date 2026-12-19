@@ -560,6 +560,12 @@ export function isRunning(item: ToolOrApprovalItem, live: boolean): boolean {
   return item.kind === "tool" || item.status === "approved";
 }
 
+const FAILED_VIEW = "Couldn’t view";
+
+function failedImageView(item: ToolOrApprovalItem): boolean {
+  return isFailure(item) && item.toolName === "ViewImage";
+}
+
 function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
   const summarized =
     TOOL_SUMMARIES[item.toolName]?.(item.arguments) ?? summarizeToolNameParts(item.toolName, item.arguments);
@@ -570,6 +576,8 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
     item.kind === "approval" && item.status === "pending" ? { ...base, verb: baseForm(base.verb) } : base;
   if (item.kind === "approval" && item.status === "denied") {
     parts = { ...parts, verb: unsuccessfulWrite(parts.verb, "denied") };
+  } else if (failedImageView(item)) {
+    parts = { ...parts, verb: FAILED_VIEW, failed: true };
   } else if (isFailedTaskUpdate(item)) {
     parts = { ...parts, verb: "Failed to update a task", failed: true };
   } else if (isFailure(item)) {
@@ -686,8 +694,19 @@ function filePathsArg(args: ArgRecord): string[] {
   return Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string" && p !== "") : [];
 }
 
-function categoryClause(category: Exclude<Category, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
+type SummaryCategory = Category | "failedView";
+
+function categoryClause(category: Exclude<SummaryCategory, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
   if (items.length === 1) return partsFor(items[0], isRunning(items[0], live));
+  if (category === "failedView") {
+    const paths = items.flatMap(item => filePathsArg(item.arguments));
+    return {
+      verb: `${FAILED_VIEW} ${items.length} images`,
+      object: paths.length ? viewedNames(paths) : null,
+      ...(paths.length > 0 && { glue: ": " }),
+      failed: true,
+    };
+  }
   const [past, present, categoryNoun] = CATEGORY_WORDS[category];
   const noun = category === "view" ? viewNoun(items) : categoryNoun;
   const running = items.some((item) => isRunning(item, live));
@@ -750,9 +769,10 @@ export function summarizeGroupParts(
   const active = last && isRunning(last, live) ? partsFor(last, true) : null;
   if (active) items = items.slice(0, -1);
 
-  const byCategory = new Map<Category, ToolOrApprovalItem[]>();
+  const byCategory = new Map<SummaryCategory, ToolOrApprovalItem[]>();
   for (const item of items) {
-    const category = categoryOf(item.toolName, connectorTools);
+    // Separate failed attempts before deduplicating paths so a successful retry cannot hide one.
+    const category = failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
     const bucket = byCategory.get(category);
     if (bucket) bucket.push(item);
     else byCategory.set(category, [item]);
@@ -764,7 +784,7 @@ export function summarizeGroupParts(
     const clauses = others.map((item) => partsFor(item, isRunning(item, live)));
     return { shown: clauses.slice(0, SUMMARY_CAP), more: Math.max(clauses.length - SUMMARY_CAP, 0), active };
   }
-  const categories = [...byCategory.entries()] as [Exclude<Category, "other">, ToolOrApprovalItem[]][];
+  const categories = [...byCategory.entries()] as [Exclude<SummaryCategory, "other">, ToolOrApprovalItem[]][];
   const shown = categories.slice(0, SUMMARY_CAP).map(([category, its]) => categoryClause(category, its, live));
   const hidden = categories.slice(SUMMARY_CAP).reduce((sum, [, its]) => sum + its.length, 0);
   return { shown, more: others.length + hidden, active };
