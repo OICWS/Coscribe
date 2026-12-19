@@ -558,3 +558,45 @@ def test_title_edit_preserves_non_text_drawings(
     assert saved.element.xpath('.//a:t[text()="Keep this label"]')
     assert saved.shapes[-2].left == 80 * 6350
     assert saved.shapes[-1].left == 800 * 6350
+
+
+@pytest.mark.parametrize("target", [0, 1], ids=["title-slide", "other-slide"])
+def test_a_template_link_cannot_be_redirected_before_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: int
+) -> None:
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    template = tmp_path / "t.pptx"
+    _template(template)
+    original = Presentation(template)
+    url = "https://example.com/original"
+    original.slides[0].shapes[-1].click_action.hyperlink.address = url
+    original.save(template)
+    page = _page('data-template-slide="1"')
+    deck = _build(tmp_path, page, page.replace("第三季度汇报", "Other"))
+
+    def link(prs):
+        [rel] = [r for r in prs.slides[target].part.rels.values() if r.reltype == RT.HYPERLINK]
+        return rel
+
+    capture = PanelCheck.capture
+
+    def redirect(check, prs):
+        rel = link(prs)
+        assert rel.target_ref == url
+        part = prs.slides[target].part
+        part.drop_rel(rel.rId)
+        new_id = part.relate_to("https://example.com/wrong", RT.HYPERLINK, is_external=True)
+        assert new_id == rel.rId and link(prs).target_ref != url
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", redirect)
+        with pytest.raises(SectionError, match=f"collateral.*link.*slide {target + 1}"):
+            _save(deck)
+    assert _snapshot(tmp_path) == before
+    assert _save(deck)["receipt"]["requested"] == ["text slide 1 object title"]
+    assert link(Presentation(deck)).target_ref == url

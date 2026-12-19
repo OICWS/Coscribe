@@ -34,6 +34,24 @@ def _images(part: Any) -> dict[str, bytes]:
     }
 
 
+def _links(part: Any) -> dict[str, tuple[str, bool, str]]:
+    """Bind the destinations behind the drawing's relationship IDs.
+
+    Images, charts and notes have content checks that survive renumbering.
+    For all other relationships (including external hyperlinks and layouts)
+    the target itself must match. Never fetch an external destination.
+    """
+    return {
+        rel.rId: (rel.reltype, rel.is_external, rel.target_ref)
+        for rel in part.rels.values()
+        if rel.is_external
+        or (
+            rel.reltype not in (RT.IMAGE, RT.NOTES_SLIDE)
+            and not rel.reltype.endswith(("/chart", "/chartEx"))
+        )
+    }
+
+
 def _picture_sources(section: Section) -> list[str]:
     return [
         node.get("src") or node.get("href") or node.get("{http://www.w3.org/1999/xlink}href") or ""
@@ -353,6 +371,11 @@ class PanelCheck:
                 original = originals[prior]
             else:
                 original = None if self.inserted else originals[number - 1]
+            reference = (
+                self.projection if prior is None and self.projection is not None else original
+            )
+            if _links(reference.part) != _links(slide.part):
+                self.collateral.append(f"link target slide {number}")
             if prior is None and self.submitted_dependencies is not None:
                 expected = self.submitted_dependencies
                 actual = _dependencies(slide.part, 1)

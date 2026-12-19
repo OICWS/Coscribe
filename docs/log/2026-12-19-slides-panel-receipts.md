@@ -12,6 +12,7 @@ A rebuild could compile successfully after changing another slide. A user needs 
 - Shared SVG definitions supply gradients and filters without adding a visible object. A missing picture still refuses the save without disclosing its path.
 - A title edit preserves picture bytes and template logos. Picture replacements use the submitted assets. Copies are checked against the source slide and inserts against the submitted section.
 - Section edits compare the full drawing tree, including text runs, nested SVG labels and picture and chart transforms. The projection uses the verified template’s own notes master. An icon edit checks the independently projected SVG and keeps the original slide’s picture and chart bindings.
+- A copied hyperlink must keep its destination even if its relationship ID stays the same. Saving does not visit the link.
 
 ## Not verified
 - PowerPoint rendering after SVG conversion. The receipt marks this explicitly.
