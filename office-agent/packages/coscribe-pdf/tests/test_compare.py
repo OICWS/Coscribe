@@ -338,3 +338,60 @@ def test_catalog_metadata_is_distinct_from_document_info() -> None:
     before = _save(writer)
     del writer.root_object["/Metadata"]
     assert compare(before, _save(writer), Scope()).collateral == ["catalog metadata"]
+
+
+def _image_page(writer: PdfWriter, color: str, transform: int = 1) -> None:
+    from PIL import Image
+    from pypdf.generic import DictionaryObject, NumberObject
+
+    page = writer.add_blank_page(width=600, height=800)
+    buf = BytesIO()
+    Image.new("RGB", (8, 8), color).save(buf, format="JPEG")
+    image = DecodedStreamObject()
+    image.set_data(buf.getvalue())
+    image.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Image"),
+            NameObject("/Width"): NumberObject(8),
+            NameObject("/Height"): NumberObject(8),
+            NameObject("/ColorSpace"): NameObject("/DeviceRGB"),
+            NameObject("/BitsPerComponent"): NumberObject(8),
+            NameObject("/Filter"): NameObject("/DCTDecode"),
+            NameObject("/DecodeParms"): DictionaryObject(
+                {NameObject("/ColorTransform"): NumberObject(transform)}
+            ),
+        }
+    )
+    images = DictionaryObject({NameObject("/Im0"): writer._add_object(image)})
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/XObject"): images})
+    stream = DecodedStreamObject()
+    stream.set_data(b"q 500 0 0 500 40 100 cm /Im0 Do Q")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+
+
+def test_jpeg_color_transform_is_not_an_authorized_footer_edit() -> None:
+    before = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    _image_page(before, "red")
+    after = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    _image_page(after, "red", transform=0)
+    _footer(after, 2)
+    report = compare(_save(before), _save(after), Scope(pages=frozenset({2})))
+    assert report.requested == ["page 2"]
+    assert report.collateral == ["page 4"]
+
+
+def test_swapped_images_with_modified_resources_have_no_order_anchors() -> None:
+    from coscribe_pdf import snapshot
+
+    before = PdfWriter()
+    _image_page(before, "red")
+    _image_page(before, "blue")
+    after = PdfWriter()
+    _image_page(after, "lightblue")
+    _image_page(after, "darkred")
+    original, edited = _save(before), _save(after)
+    assert len({p.streams for p in snapshot(original).pages + snapshot(edited).pages}) == 1
+    report = compare(original, edited, Scope(pages=frozenset({1, 2})))
+    assert report.requested == ["page 1", "page 2"]
+    assert report.unverified == ["page order"]

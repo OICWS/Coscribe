@@ -28,6 +28,10 @@ class PageState:
     widgets: tuple[Widget, ...]
     label: str | None
 
+    @property
+    def paint(self) -> tuple[tuple[bytes, ...], bytes, bytes]:
+        return self.streams, self.resources, self.group
+
 
 @dataclass(frozen=True)
 class Snapshot:
@@ -41,6 +45,32 @@ class Snapshot:
     outlines: tuple[bytes, ...]
     properties: dict[str, bytes]
     unverified: tuple[str, ...]
+
+
+# These lossless filters give get_data() the decoded stream bytes. Image
+# codecs such as DCT can return encoded bytes with color transforms pending.
+_LOSSLESS = frozenset(
+    {
+        "/FlateDecode",
+        "/Fl",
+        "/LZWDecode",
+        "/LZW",
+        "/ASCII85Decode",
+        "/A85",
+        "/ASCIIHexDecode",
+        "/AHx",
+        "/RunLengthDecode",
+        "/RL",
+    }
+)
+
+
+def _stream_exclusions(stream: Any) -> tuple[str, ...]:
+    filters = stream["/Filter"] if "/Filter" in stream else []
+    for item in filters if isinstance(filters, list) else [filters]:
+        if str(item.get_object()) not in _LOSSLESS:
+            return ("/Length",)
+    return ("/Length", "/Filter", "/DecodeParms")
 
 
 class _Objects:
@@ -80,14 +110,12 @@ class _Objects:
         h = sha256()
         if isinstance(value, dict):
             h.update(b"dict")
+            exclude: tuple[str, ...] = ()
             if isinstance(value, StreamObject):
+                exclude = _stream_exclusions(value)
                 h.update(sha256(value.get_data()).digest())
             for name, item in sorted(value.items()):
-                if isinstance(value, StreamObject) and name in (
-                    "/Length",
-                    "/Filter",
-                    "/DecodeParms",
-                ):
+                if name in exclude:
                     continue
                 h.update(self.digest(name))
                 h.update(self.digest(item))

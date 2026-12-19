@@ -65,7 +65,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         added: Counter[PageState] = Counter()
         bodies = []
         for old_page, new_page in zip(before.pages, after.pages, strict=True):
-            if old_page.streams != new_page.streams:
+            if old_page.paint != new_page.paint:
                 bodies.append((old_page.body, new_page.body))
             if old_page != new_page:
                 removed[old_page] += 1
@@ -83,7 +83,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
             if len(anchors) != len(bodies):
                 report.unverified.append("page order")
     for i, (a, b) in enumerate(zip(before.pages, after.pages, strict=False), 1):
-        check(f"page {i}", (a.streams, a.resources, a.group), (b.streams, b.resources, b.group))
+        check(f"page {i}", a.paint, b.paint)
         check(f"tab order on page {i}", a.tabs, b.tabs)
         check(f"geometry on page {i}", a.geometry, b.geometry)
         check(f"label on page {i}", a.label, b.label)
