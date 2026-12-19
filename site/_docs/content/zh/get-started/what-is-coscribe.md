@@ -18,11 +18,11 @@ Coscribe 是一个装在 Windows 电脑上的 AI 办公助手。你用一句话�
 
 ## 和其他 AI 工具有什么不同 {#how-it-differs-from-other-ai-tools}
 
-**文件留在你的电脑上。** Coscribe 没有自己的云端服务。只有模型需要读的内容会发给你选的模型服务商；如果用 Ollama 在本机跑模型，数据完全不离开电脑。
+**你可以选择在哪里运行模型。** 在线模型服务商会收到消息、相关文件内容和工具结果。使用本地模型时，推理请求留在本机。[联网工具仍可能发送数据](../help/privacy-and-safety.md#what-leaves-your-computer)。
 
 **模型随你选。** Claude、GPT、Gemini 直接支持；DeepSeek、Kimi、GLM、通义千问、豆包等任何兼容 OpenAI 接口的服务，填上地址和 API Key 就能用。详见 [添加模型服务商](providers.md)。
 
-**改文件之前先问你。** 有四种权限模式，从“每一步都先问我”到“让审核模型替我批准日常操作”。无论哪种模式，它都只能写入你允许的文件夹。详见 [第一次对话](first-conversation.md#permission-modes)。
+**你可以决定何时审批。** [权限模式](first-conversation.md#permission-modes)决定 Coscribe 何时询问你。[脚本隔离](../workspaces/workspaces.md#scripts-and-isolation)限制脚本能访问哪些文件。
 
 **做出来的是成品，不是草稿。** 每份文件写完后，Coscribe 会把它渲染出来“看一眼”，检查排版和内容，而不只是交给你一段文字。
 

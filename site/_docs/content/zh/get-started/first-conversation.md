@@ -38,7 +38,7 @@ Coscribe 会先读材料，再一步一步做。较大的任务会先列一个�
 > [!TIP]
 > 刚开始用的时候建议选 **Manual** 或 **Plan**，熟悉了它的做事方式再换成 **Accept Edits** 或 **Auto**。
 
-无论哪种模式，Coscribe 都只能写入工作区和你另外允许的文件夹。
+Coscribe 的文件工具可以写入工作区和你授予写入权限的其他文件夹。[未隔离的脚本](../workspaces/workspaces.md#scripts-and-isolation)以你的 Windows 账户权限运行，还能访问这些文件夹以外的文件。
 
 ## 命令和快捷键 {#commands-and-shortcuts}
 

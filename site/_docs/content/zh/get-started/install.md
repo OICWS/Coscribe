@@ -8,7 +8,7 @@ Coscribe 是免安装的：下载一个压缩包，解压到任意位置就能�
 ## 下载 {#download}
 
 1. 打开 GitHub 上的 [Coscribe 发布页](https://github.com/OICWS/coscribe/releases/tag/beta)。
-2. 在 **Assets** 下面下载 `.zip` 文件。
+2. 在 **Assets** 下下载 `coscribe-desktop-windows-portable.zip`。**Source code (zip)** 是源码包，里面没有可直接启动的应用。
 3. 把它解压到你方便找到的地方，比如 `D:\coscribe`。
 
 > [!NOTE]
@@ -18,7 +18,7 @@ Coscribe 是免安装的：下载一个压缩包，解压到任意位置就能�
 
 在解压出来的文件夹里双击 `Coscribe.exe`。
 
-Coscribe 的安装包还没有数字签名，所以第一次打开时，Windows 可能会弹出蓝色的“Windows 已保护你的电脑”提示。点 **更多信息**，再点 **仍要运行** 即可。之后再打开就不会提示了。
+测试版尚未签名。如果 Windows SmartScreen 提示“Windows 已保护你的电脑”，请先确认免安装包来自上方的官方发布页，再点 **更多信息** 和 **仍要运行**。
 
 ## 选择工作区 {#choose-a-workspace}
 
