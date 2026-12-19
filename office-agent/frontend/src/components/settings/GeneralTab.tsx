@@ -56,7 +56,7 @@ const INTERFACE_FONTS = [
 ] as const;
 
 const MOTION = [
-  { value: "system", label: "system" },
+  { value: "system", label: "motionSystem" },
   { value: "reduced", label: "reduced" },
 ] as const;
 

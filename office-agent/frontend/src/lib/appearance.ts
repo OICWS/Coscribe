@@ -84,6 +84,7 @@ function apply(): void {
   root.dataset.motion = current.motion === "reduced" || reduceQuery.matches ? "reduced" : "full";
   const preferredLocale = new Intl.Locale(navigator.language).maximize();
   const prefersSimplifiedChinese = preferredLocale.language === "zh" && preferredLocale.script === "Hans";
+  root.toggleAttribute("data-default-font", current.interfaceFont === "default");
   root.dataset.interfaceFont = current.interfaceFont === "default" && (current.uiLanguage === "zh-CN" || prefersSimplifiedChinese)
     ? "simplified-chinese" : current.interfaceFont;
   // Native menus and dialogs follow along.

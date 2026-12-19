@@ -7,6 +7,7 @@ import type { SettingsCategory } from "./SettingsModal";
 interface SearchCategory {
   id: SettingsCategory;
   label: MessageKey;
+  keywords?: MessageKey;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -99,7 +100,7 @@ export function SettingsSearch({
     if (!q) return [];
     const byId = new Map(categories.map((c) => [c.id, c]));
     const hits: Result[] = categories
-      .filter((c) => matchesSetting(c.label, q))
+      .filter((c) => matchesSetting(c.label, q) || (c.keywords && matchesSetting(c.keywords, q)))
       .map((c) => ({ kind: "category", key: c.id, category: c }));
     for (const entry of findSettings(q)) {
       const category = byId.get(entry.category);

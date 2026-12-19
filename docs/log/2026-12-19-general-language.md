@@ -4,6 +4,7 @@ Why: The user should be able to switch interface languages without closing the a
 
 ## Shipped
 - General offers English and a Simplified Chinese preview. Settings updates immediately, including save messages, choices, proxy details and accessible names.
+- Chinese uses a native UI font by default, with more room for setting descriptions. The Skills and Plugins entries are searchable in both languages. Explicit font choices remain available.
 - The browser test checks the two choices, the default font, bilingual search and persistence without the browser hint. Cleanup restores the shared backend to English.
 
 ## Not verified

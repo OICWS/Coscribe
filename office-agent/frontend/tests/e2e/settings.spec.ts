@@ -296,6 +296,9 @@ test.describe("App language", () => {
     await page.getByRole("menuitemradio", { name: "简体中文（预览）" }).click();
     await expect(root).toHaveAttribute("lang", "zh-CN");
     await expect(root).toHaveAttribute("data-interface-font", "simplified-chinese");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"Microsoft YaHei UI"/);
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"Microsoft YaHei UI"/);
+    await expect(page.getByRole("button", { name: "界面字体" })).toHaveText("默认");
     await expect(page.getByRole("heading", { name: "外观" })).toBeVisible();
     await expect(page.getByRole("button", { name: "常规", exact: true })).toHaveAttribute("aria-current", "page");
     expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
@@ -304,6 +307,12 @@ test.describe("App language", () => {
     await search.fill("App language");
     await page.getByRole("option", { name: /应用语言/ }).click();
     await expect(page.locator('[data-setting-label="应用语言"]')).toHaveClass(/setting-flash/);
+    await expect(page.locator('[data-tour="settings-skills"]')).toHaveText("技能");
+    await expect(page.locator('[data-tour="settings-connectors"]')).toHaveText("插件");
+    for (const term of ["插件", "Plugins", "Connectors", "MCP"]) {
+      await search.fill(term);
+      await expect(page.getByRole("option", { name: "插件", exact: true })).toBeVisible();
+    }
     await search.fill("Providers");
     await expect(page.getByRole("option", { name: "模型提供商", exact: true })).toBeVisible();
 
@@ -316,6 +325,7 @@ test.describe("App language", () => {
     await page.getByRole("button", { name: "应用语言" }).click();
     await page.getByRole("menuitemradio", { name: "English" }).click();
     await expect(root).toHaveAttribute("lang", "en");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^Figtree/);
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
     await expect(page.getByRole("status")).toHaveText("Saved");
   });
