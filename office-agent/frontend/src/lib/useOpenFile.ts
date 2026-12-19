@@ -25,7 +25,7 @@ function useSnapshot(selection: Selection) {
     if (!path) return;
     // These viewers deliver the digest with the preview. A path alone can identify
     // a newer package while the viewer is still loading the previous one.
-    if (!selection.fileRevision && (isDocx(path) || isXlsx(path) || isPptx(path))) return;
+    if (!selection.fileRevision && (isDocx(path) || isXlsx(path) || isPptx(path) || /\.pdf$/i.test(path))) return;
     const request = new AbortController();
     const url = `/api/threads/${encodeURIComponent(threadId)}/open-file?path=${encodeURIComponent(path)}`;
     void fetch(url, { signal: request.signal, cache: "no-store" })
