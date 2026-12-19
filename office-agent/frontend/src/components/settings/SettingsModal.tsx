@@ -87,6 +87,8 @@ const CONFIG_KEYS = [
   USER_NAME_KEY,
 ];
 
+export type SaveStatus = { text: MessageKey; reason?: string; error: boolean };
+
 interface SettingsModalProps {
   open: boolean;
   initialCategory?: SettingsCategory;
@@ -119,7 +121,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   const [config, setConfig] = useState<ConfigResponse | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [dirEntries, setDirEntries] = useState<DirEntry[]>([]);
-  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const [status, setStatus] = useState<SaveStatus | null>(null);
 
   const { setTarget, content } = useSettingTarget(category);
 
@@ -164,10 +166,10 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
       const result = await updateConfig(dirty);
       const rejected = Object.entries(result.rejected);
       if (rejected.length > 0) {
-        setStatus({ text: `Not saved -- ${rejected[0][1]}`, error: true });
+        setStatus({ text: "saveError", reason: rejected[0][1], error: true });
         return;
       }
-      setStatus({ text: result.restart_required ? "Saved. Restart Coscribe to apply." : "Saved", error: false });
+      setStatus({ text: result.restart_required ? "savedRestart" : "saved", error: false });
       setConfig(await getConfig());
     }, 700);
     return () => window.clearTimeout(timer);
@@ -186,7 +188,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   }, [open, close]);
 
   useEffect(() => {
-    if (status?.text !== "Saved") return;
+    if (status?.text !== "saved") return;
     const timer = window.setTimeout(() => setStatus(null), 2000);
     return () => window.clearTimeout(timer);
   }, [status]);
@@ -282,7 +284,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
               role="status"
               className={`pointer-events-none absolute bottom-4 right-6 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-1.5 text-sm shadow-[var(--shadow)] ${status.error ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}
             >
-              {status.text}
+              {t(status.text, { reason: status.reason ?? "" })}
             </div>
           )}
         </div>

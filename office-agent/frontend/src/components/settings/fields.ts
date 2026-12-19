@@ -12,12 +12,7 @@ export const BACKGROUND_AGENTS_KEY = "COSCRIBE_BACKGROUND_AGENTS";
 
 /** Days of silence before a conversation is archived; absent or blank means never. */
 export const ARCHIVE_INACTIVE_DAYS_KEY = "COSCRIBE_ARCHIVE_INACTIVE_DAYS";
-export const ARCHIVE_INACTIVE_OPTIONS = [
-  { value: "", label: "Never" },
-  { value: "7", label: "After 7 days" },
-  { value: "30", label: "After 30 days" },
-  { value: "90", label: "After 90 days" },
-] as const;
+export const ARCHIVE_INACTIVE_OPTIONS = ["", "7", "30", "90"] as const;
 
 /** Desktop-shell-only, like NOTIFICATIONS_KEY; absent means on. */
 export const FLASH_ON_ATTENTION_KEY = "COSCRIBE_FLASH_ON_ATTENTION";
@@ -28,10 +23,10 @@ export const PERMISSION_MODE_KEY = "COSCRIBE_DEFAULT_PERMISSION_MODE";
 /** Absent means off: Bypass mode stays off the mode pill until the person turns this on. */
 export const ALLOW_BYPASS_KEY = "COSCRIBE_ALLOW_BYPASS_MODE";
 export const PERMISSION_MODES = [
-  { value: "manual", label: "Manual" },
-  { value: "accept-edits", label: "Accept edits" },
-  { value: "plan", label: "Plan" },
-  { value: "auto", label: "Auto" },
+  { value: "manual", label: "manual" },
+  { value: "accept-edits", label: "acceptEdits" },
+  { value: "plan", label: "plan" },
+  { value: "auto", label: "auto" },
 ] as const;
 
 /** Only "false" disables the desktop tray on close. */
@@ -41,9 +36,9 @@ export const BACKGROUND_ON_CLOSE_KEY = "COSCRIBE_BACKGROUND_ON_CLOSE";
  * runs get a notification. */
 export const NOTIFICATIONS_KEY = "COSCRIBE_NOTIFICATIONS";
 export const NOTIFICATION_LEVELS = [
-  { value: "all", label: "All" },
-  { value: "problems", label: "Problems only" },
-  { value: "off", label: "Off" },
+  { value: "all", label: "all" },
+  { value: "problems", label: "problems" },
+  { value: "off", label: "off" },
 ] as const;
 
 const READABLE_DIRS_KEY = "COSCRIBE_EXTRA_READABLE_DIRS";
