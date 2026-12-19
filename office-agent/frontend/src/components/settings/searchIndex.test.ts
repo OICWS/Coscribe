@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GENERAL_FIELDS } from "./fields";
+import { t, setLocale, type MessageKey } from "../../lib/i18n";
 import { findSettings } from "./searchIndex";
 
 // Settings tabs mount only while open, so search lists its rows by hand; this reads every
@@ -14,37 +14,30 @@ const FOUND_THROUGH: Record<string, string> = {
   Password: "Proxy",
 };
 
-// Rows whose label is computed, with what each one shows. A new computed label fails the test
-// until its labels are listed here and in searchIndex.ts.
-const fieldLabel = (fields: { key: string; label: string }[], key: string) => fields.find((f) => f.key === key)!.label;
-const COMPUTED: Record<string, string[]> = {
-  "GeneralTab.tsx field(DEFAULT_MODEL_KEY).label": [fieldLabel(GENERAL_FIELDS, "COSCRIBE_DEFAULT_MODEL")],
-};
-
 function rowLabels() {
   const literal: string[] = [];
-  const computed: string[] = [];
+  const translated: MessageKey[] = [];
   const unread: string[] = [];
   for (const [path, source] of Object.entries(sources)) {
     for (const match of source.matchAll(/<SettingRow\b([\s\S]*?)\/?>/g)) {
       const props = match[1];
-      const text = props.match(/\blabel="([^"]+)"/);
-      const expression = props.match(/\blabel=\{([^}]+)\}/);
+      const text = props.match(/\slabel="([^"]+)"/);
+      const expression = props.match(/\slabel=\{t\("([^"]+)"\)\}/);
       if (text) literal.push(text[1]);
-      else if (expression) computed.push(`${path.replace("./", "")} ${expression[1].trim()}`);
+      else if (expression) translated.push(expression[1] as MessageKey);
       else unread.push(path);
     }
   }
-  return { literal, computed, unread };
+  return { literal, translated, unread };
 }
 
 const finds = (query: string, label: string) => findSettings(query, 1000).some((entry) => entry.label === label);
 
 describe("settings search index", () => {
-  const { literal, computed, unread } = rowLabels();
+  const { literal, translated, unread } = rowLabels();
 
   it("reads the label of every row of the settings tabs", () => {
-    expect(literal.length).toBeGreaterThan(20);
+    expect(translated.length).toBeGreaterThan(20);
     expect(unread, "a SettingRow whose label this test can't read: put label first").toEqual([]);
   });
 
@@ -53,11 +46,17 @@ describe("settings search index", () => {
     expect(missing, "add these rows to searchIndex.ts").toEqual([]);
   });
 
-  it("knows every computed label, and finds what each one shows", () => {
-    expect([...new Set(computed)].sort()).toEqual(Object.keys(COMPUTED).sort());
-    const missing = Object.values(COMPUTED)
-      .flat()
-      .filter((label) => !finds(label, label));
-    expect(missing, "add these rows to searchIndex.ts").toEqual([]);
+  it("finds translated rows by both labels and English aliases in Chinese", () => {
+    setLocale("zh-CN");
+    try {
+      for (const key of translated) {
+        expect(finds(t(key), t(key)), key).toBe(true);
+        expect(finds(t(key, {}, "en"), t(key)), key).toBe(true);
+      }
+      expect(finds("dark", "主题")).toBe(true);
+      expect(finds("深色", "主题")).toBe(true);
+    } finally {
+      setLocale("en");
+    }
   });
 });

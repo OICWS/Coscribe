@@ -1,8 +1,9 @@
+import { t } from "../../lib/i18n";
 import { setAppearance, useAppearance } from "../../lib/appearance";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
 import { MonitorIcon, MoonIcon, SunIcon } from "../icons";
 import { ToggleSwitch } from "../ToggleSwitch";
-import { ALLOW_BYPASS_KEY, BACKGROUND_ON_CLOSE_KEY, NOTIFICATION_LEVELS, NOTIFICATIONS_KEY, GENERAL_FIELDS, PERMISSION_MODE_KEY, PERMISSION_MODES, USER_NAME_KEY } from "./fields";
+import { ALLOW_BYPASS_KEY, BACKGROUND_ON_CLOSE_KEY, NOTIFICATION_LEVELS, NOTIFICATIONS_KEY, DEFAULT_MODEL_KEY, PERMISSION_MODE_KEY, PERMISSION_MODES, USER_NAME_KEY } from "./fields";
 import { GlobalInstructionsSection } from "./GlobalInstructionsSection";
 import { SessionsTab } from "./SessionsTab";
 import { ProxySection } from "./ProxySection";
@@ -19,14 +20,12 @@ interface GeneralTabProps {
 
 type PermissionMode = (typeof PERMISSION_MODES)[number]["value"];
 
-const DEFAULT_MODEL_KEY = "COSCRIBE_DEFAULT_MODEL";
-
 function DefaultModelSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const models = useConfiguredModels();
   const options = value && !models.includes(value) ? [value, ...models] : models;
   return (
     <SelectMenu
-      ariaLabel="Default model"
+      ariaLabel={t("defaultModel")}
       value={value}
       placeholder="Set up a provider first"
       options={options.map((model) => ({
@@ -71,19 +70,19 @@ function AppearanceSection() {
   return (
     <SettingsSection title="Appearance">
       <SettingRows>
-        <SettingRow label="Theme" control={<SegmentedControl value={appearance.theme} options={THEMES} onChange={(v) => void setAppearance("theme", v)} />} />
+        <SettingRow label={t("theme")} control={<SegmentedControl value={appearance.theme} options={THEMES} onChange={(v) => void setAppearance("theme", v)} />} />
         <SettingRow
-          label="Interface font"
+          label={t("font")}
           description="Font for the whole interface: menus, sidebars, panels and conversations. Figtree and OpenDyslexic are open-source (SIL Open Font License)."
-          control={<SelectMenu ariaLabel="Interface font" value={appearance.interfaceFont} options={INTERFACE_FONTS} onChange={(v) => void setAppearance("interfaceFont", v)} />}
+          control={<SelectMenu ariaLabel={t("font")} value={appearance.interfaceFont} options={INTERFACE_FONTS} onChange={(v) => void setAppearance("interfaceFont", v)} />}
         />
         <SettingRow
-          label="Motion"
+          label={t("motion")}
           description="Reduce animation in streaming responses and other parts of the interface."
-          control={<SelectMenu ariaLabel="Motion" value={appearance.motion} options={MOTION} onChange={(v) => void setAppearance("motion", v)} />}
+          control={<SelectMenu ariaLabel={t("motion")} value={appearance.motion} options={MOTION} onChange={(v) => void setAppearance("motion", v)} />}
         />
         <SettingRow
-          label="Conversation view"
+          label={t("view")}
           description="Simple shows each reply without the steps behind it, and one line saying what Coscribe is doing while it works. Detailed shows every step."
           control={<SegmentedControl value={appearance.conversationView} options={CONVERSATION_VIEWS} onChange={(v) => void setAppearance("conversationView", v)} />}
         />
@@ -97,7 +96,7 @@ function ProfileSection({ values, onChange }: Omit<GeneralTabProps, "onStatus">)
     <SettingsSection title="Profile">
       <SettingRows>
         <SettingRow
-          label="What should Coscribe call you?"
+          label={t("profileName")}
           description="Used in the greeting on the home screen."
           control={
             <input
@@ -115,7 +114,6 @@ function ProfileSection({ values, onChange }: Omit<GeneralTabProps, "onStatus">)
 }
 
 export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
-  const field = (key: string) => GENERAL_FIELDS.find((f) => f.key === key)!;
   return (
     <div className="flex flex-col gap-10">
       <ProfileSection values={values} onChange={onChange} />
@@ -125,17 +123,17 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
       <SettingsSection title="Model">
         <SettingRows>
           <SettingRow
-            label={field(DEFAULT_MODEL_KEY).label}
-            description={field(DEFAULT_MODEL_KEY).description}
+            label={t("defaultModel")}
+            description={t("defaultModelInfo")}
             control={<DefaultModelSelect value={values[DEFAULT_MODEL_KEY] ?? ""} onChange={(v) => onChange(DEFAULT_MODEL_KEY, v)} />}
           />
           <SettingRow
-            label="Default mode"
+            label={t("defaultMode")}
             description="The permission mode a new conversation starts in. Auto lets a reviewer model approve routine work and stop risky actions; Manual asks before every change."
             control={<SegmentedControl value={currentPermissionMode(values[PERMISSION_MODE_KEY])} options={PERMISSION_MODES} onChange={(v) => onChange(PERMISSION_MODE_KEY, v)} />}
           />
           <SettingRow
-            label="Allow bypass permissions mode"
+            label={t("bypass")}
             description={
               <>
                 Lets conversations and scheduled tasks use Bypass permissions, where Coscribe skips approval prompts.
@@ -149,7 +147,7 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
             }
             control={
               <ToggleSwitch
-                label="Allow bypass permissions mode"
+                label={t("bypass")}
                 on={values[ALLOW_BYPASS_KEY] === "true"}
                 onClick={() => onChange(ALLOW_BYPASS_KEY, values[ALLOW_BYPASS_KEY] === "true" ? "false" : "true")}
               />
@@ -167,7 +165,7 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
       <SettingsSection title="Desktop app">
         <SettingRows>
           <SettingRow
-            label="Keep running in the background"
+            label={t("background")}
             description="Closing the window keeps Coscribe in the tray, so scheduled tasks still run. Turn off to quit when you close it."
             control={
               <ToggleSwitch
@@ -177,7 +175,7 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
             }
           />
           <SettingRow
-            label="Notifications"
+            label={t("notifications")}
             description="When a task run finishes. Problems only: when a run fails or is waiting for you. Clicking one opens the run."
             control={
               <SegmentedControl

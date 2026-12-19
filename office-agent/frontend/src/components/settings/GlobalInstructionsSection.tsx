@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { getMemory, updateMemory } from "../../lib/rest";
 import { SettingRow, fieldClass, secondaryButtonClass } from "./SettingRow";
@@ -66,7 +67,7 @@ export function GlobalInstructionsSection({ active, onStatus }: { active: boolea
   return (
     <div className="flex flex-col">
       <SettingRow
-        label="Global instructions"
+        label={t("instructions")}
         description="Preferences, conventions or context Coscribe should always know. Applies to every new conversation."
         control={
           <button
@@ -83,7 +84,7 @@ export function GlobalInstructionsSection({ active, onStatus }: { active: boolea
       {editing && (
         <div className="flex flex-col gap-2 pb-2">
           <textarea
-            aria-label="Global instructions"
+            aria-label={t("instructions")}
             className={`${fieldClass} h-auto min-h-36 w-full resize-y py-2.5 leading-relaxed`}
             value={draft}
             placeholder="e.g. Always write dates as YYYY-MM-DD. I prefer decks with no more than 6 bullets per slide."

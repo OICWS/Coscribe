@@ -1,11 +1,12 @@
+import { t, type MessageKey } from "../../lib/i18n";
 import { type ComponentType, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { SearchIcon } from "../icons";
-import { findSettings, matchRange } from "./searchIndex";
+import { findSettings, matchesSetting, matchRange } from "./searchIndex";
 import type { SettingsCategory } from "./SettingsModal";
 
 interface SearchCategory {
   id: SettingsCategory;
-  label: string;
+  label: MessageKey;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -47,7 +48,7 @@ function ResultList({
       role="listbox"
       className="absolute left-0 right-0 top-[calc(100%+6px)] z-20 max-h-[min(360px,60vh)] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]"
     >
-      {results.length === 0 && <div className="px-3 py-2 text-sm text-[var(--muted)]">No matches.</div>}
+      {results.length === 0 && <div className="px-3 py-2 text-sm text-[var(--muted)]">{t("noMatches")}</div>}
       {results.map((result, i) => (
         <button
           key={result.key}
@@ -64,7 +65,7 @@ function ResultList({
           <result.category.icon className="h-[18px] w-[18px] shrink-0" />
           <span className="flex min-w-0 flex-col">
             <span className="truncate">
-              {result.kind === "category" ? <Highlighted text={result.category.label} query={query} /> : result.category.label}
+              {result.kind === "category" ? <Highlighted text={t(result.category.label)} query={query} /> : t(result.category.label)}
             </span>
             {result.kind === "setting" && (
               <span className="truncate text-[13px] text-[var(--muted)]">
@@ -98,7 +99,7 @@ export function SettingsSearch({
     if (!q) return [];
     const byId = new Map(categories.map((c) => [c.id, c]));
     const hits: Result[] = categories
-      .filter((c) => matchRange(c.label, q))
+      .filter((c) => matchesSetting(c.label, q))
       .map((c) => ({ kind: "category", key: c.id, category: c }));
     for (const entry of findSettings(q)) {
       const category = byId.get(entry.category);
@@ -135,9 +136,9 @@ export function SettingsSearch({
           role="combobox"
           aria-expanded={showList}
           aria-controls="settings-search-results"
-          aria-label="Search settings"
+          aria-label={t("searchSettings")}
           className="w-full min-w-0 bg-transparent text-[15px] outline-none placeholder:text-[var(--muted)]"
-          placeholder="Search"
+          placeholder={t("search")}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);

@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { getCapabilities, getScriptIsolation, retestScriptIsolation, setCapability } from "../../lib/rest";
 import { useCodePermissions } from "../../lib/useCodePermissions";
@@ -64,7 +65,7 @@ function ScriptsRow({ active, on, toggle }: { active: boolean; on: boolean; togg
   const problem = isolationProblem(isolation.status);
   return (
     <SettingRow
-      label="Run scripts"
+      label={t("scripts")}
       description={
         <>
           For work too big for the built-in tools, Coscribe writes a Python or Node.js script and runs it after you approve it, kept to the folders of its workspace.
@@ -80,7 +81,7 @@ function ScriptsRow({ active, on, toggle }: { active: boolean; on: boolean; togg
           )}
         </>
       }
-      control={<ToggleSwitch label="Run scripts" on={on} onClick={toggle} />}
+      control={<ToggleSwitch label={t("scripts")} on={on} onClick={toggle} />}
     />
   );
 }
@@ -99,7 +100,7 @@ function CodeRows({ values, onChange, code }: CodeRowsProps) {
   return (
     <>
       <SettingRow
-        label="Chats can hand tasks to Code"
+        label={t("codeTasks")}
         description={
           <>
             A chat passes work that needs real code, such as processing data across many files, to a coding agent and gets its report back.
@@ -107,22 +108,22 @@ function CodeRows({ values, onChange, code }: CodeRowsProps) {
             {on && problem && <span className="mt-1 block text-[var(--danger)]">{problem}</span>}
           </>
         }
-        control={<ToggleSwitch label="Chats can hand tasks to Code" on={on} onClick={() => onChange(CODE_MODULE_ENABLED_KEY, on ? "false" : "true")} />}
+        control={<ToggleSwitch label={t("codeTasks")} on={on} onClick={() => onChange(CODE_MODULE_ENABLED_KEY, on ? "false" : "true")} />}
       />
       {on && (
         <SubRows>
           <SettingRow
-            label="Model for code"
+            label={t("codeModel")}
             description="What the coding agent runs on. Left as the chat's model, it works with an OpenAI model or a provider that serves the Responses API; with Claude or Gemini in the chat, pick one here."
-            control={<ConfiguredModelSelect ariaLabel="Model for code" value={values[CODE_MODEL_KEY] ?? ""} onChange={(v) => onChange(CODE_MODEL_KEY, v)} />}
+            control={<ConfiguredModelSelect ariaLabel={t("codeModel")} value={values[CODE_MODEL_KEY] ?? ""} onChange={(v) => onChange(CODE_MODEL_KEY, v)} />}
           />
           {approvals.permissions && (
             <SettingRow
-              label="Change files without asking"
+              label={t("withoutAsking")}
               description="Off, it asks before each file change."
               control={
                 <ToggleSwitch
-                  label="Change files without asking"
+                  label={t("withoutAsking")}
                   on={approvals.permissions.apply_code_change === "allow"}
                   onClick={() => approvals.set("apply_code_change", approvals.permissions?.apply_code_change === "allow" ? "ask" : "allow")}
                 />
@@ -160,16 +161,16 @@ export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments, 
         {error && <p className="text-sm text-[var(--danger)]">{error}</p>}
         <SettingRows>
           <SettingRow
-            label="Create and edit files"
+            label={t("editFiles")}
             description="Coscribe writes and changes files in the folders of its workspace: Word, Excel, PowerPoint, PDF and text. Off, it only reads them and answers in the conversation; a script or command you approve can still write."
-            control={<ToggleSwitch label="Create and edit files" on={capabilities.files} onClick={() => set("files", !capabilities.files)} />}
+            control={<ToggleSwitch label={t("editFiles")} on={capabilities.files} onClick={() => set("files", !capabilities.files)} />}
           />
           {capabilities.files && (
             <SubRows>
               <SettingRow
-                label="Artifacts"
+                label={t("artifacts")}
                 description="Docs, designs and dashboards that open beside the conversation. Off, Coscribe answers in the conversation or writes an Office file; the ones already made still open."
-                control={<ToggleSwitch label="Artifacts" on={capabilities.artifacts} onClick={() => set("artifacts", !capabilities.artifacts)} />}
+                control={<ToggleSwitch label={t("artifacts")} on={capabilities.artifacts} onClick={() => set("artifacts", !capabilities.artifacts)} />}
               />
             </SubRows>
           )}
