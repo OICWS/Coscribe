@@ -596,13 +596,16 @@ export function Selection({
           aria-hidden
           data-corner={text && hx && hy ? "" : undefined}
           className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 ${text
-            ? hx && hy ? "z-10 grid size-5 place-items-center" : hx ? "h-full w-2" : "h-2 w-full"
+            ? hx && hy ? "z-10 grid size-5 place-items-center" : hx ? "z-20 w-2" : "h-2 w-full"
             : "size-2.5 border-2 border-[var(--accent)] bg-white"}`}
           style={{
             left: `${(hx + 1) * 50}%`,
             top: `${(hy + 1) * 50}%`,
             marginLeft: text ? hx * (hy ? 2 : 4) : 0,
-            marginTop: text ? hy * (hx ? 2 : 4) : 0,
+            // At low zoom a whole line can be shorter than a corner hit area.
+            // Leave a reachable middle strip between the two corner centres.
+            height: text && hx && !hy ? Math.max(6, h - 18) : undefined,
+            marginTop: text ? hy * (hx ? Math.max(2, (18 - h) / 2) : 4) : 0,
             cursor: hx === 0 ? "ns-resize" : hy === 0 ? "ew-resize" : hx === hy ? "nwse-resize" : "nesw-resize",
           }}
           onPointerDown={(e) => {

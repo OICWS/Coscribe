@@ -161,7 +161,7 @@ export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, children }: 
         const origin = slide.getBoundingClientRect();
         const viewport = stage.getBoundingClientRect();
         const left = Math.max(0, viewport.left - origin.left);
-        const top = viewport.top + 64 - origin.top;
+        const top = viewport.top + Number(stage.dataset.toolbarRoom) - origin.top;
         const right = Math.min(width, viewport.left + stage.clientWidth - origin.left);
         const end = Math.min(origin.height, viewport.top + stage.clientHeight - origin.top);
         setCompact(right - left < 460);

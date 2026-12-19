@@ -699,3 +699,40 @@ test("three columns keep text in its card and the floating bar off the neighbour
   }
   await expect.poll(() => pageSource(name, "01.html")).toContain("下一行");
 });
+
+test("at 25% both sides of one short line resize only the width", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, '<section><p id="line" style="left:320px;top:260px;width:640px;height:180px">Short</p></section>');
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  await clickSlide(page, 410, 280);
+  const frame = page.locator("[data-selection]");
+  await expect(frame.locator("[data-corner]")).toHaveCount(4);
+  const box = (await frame.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const cursor = ([x, y]: number[]) => getComputedStyle(document.elementFromPoint(x, y)!).cursor;
+  for (const x of [box.x + 1, box.x + box.width - 1]) {
+    await page.mouse.move(x, y);
+    expect(await page.evaluate(cursor, [x, y])).toBe("ew-resize");
+  }
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 19, y + 4);
+  await page.mouse.up();
+  await expect.poll(() => pageSource(name, "01.html")).toContain("left:320px;top:260px;width:720px;height:180px");
+});
+
+test("the floating bar clears both toolbar rows in a short narrow stage", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName(), `<section>
+    <h1 id="top" style="left:80px;top:20px;width:960px;height:100px">Title</h1>
+    <p id="next" style="left:80px;top:160px;width:960px;height:90px">Next line</p>
+  </section>`);
+  const zoom = page.getByRole("button", { name: /^Zoom / });
+  await zoom.click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  await page.setViewportSize({ width: 426, height: 490 });
+  await clickSlide(page, 220, 60);
+  const bar = page.locator("[data-format-bar]");
+  await expect(bar.getByLabel("Text style")).toBeVisible();
+  const controls = (await zoom.boundingBox())!;
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(controls.y + controls.height);
+});
