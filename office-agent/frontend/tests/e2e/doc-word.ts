@@ -58,11 +58,13 @@ test.describe("Word handoff", () => {
   });
 
   test("#1609 keyboard selection survives pending focus reconciliation", async ({ page }) => {
-    const line = page.locator(".doc-editor p", { hasText: "10:00" });
+    const editable = page.locator('.doc-editor[contenteditable="true"][aria-label="Document"]');
+    const line = editable.locator("p", { hasText: "10:00" });
+    await expect(line).toBeVisible();
+    await expect(page.locator("#doc-save-state")).toHaveText("Saved");
     // Capture the real ProseMirror focus task. Release it between the browser's
     // ArrowLeft and the selectionchange that would tell the editor about it.
-    const gate = await line.evaluateHandle((paragraph) => {
-      const root = paragraph.closest<HTMLElement>(".ProseMirror")!;
+    const gate = await editable.evaluateHandle((root) => {
       const editor = (root as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
       const schedule = window.setTimeout;
       let reconcile: (() => void) | undefined;
