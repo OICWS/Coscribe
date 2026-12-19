@@ -88,7 +88,12 @@ def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
         fields[name, "row", str(row)] = dict(dimension)
     for area in sheet.merged_cells.ranges:
         fields[name, "merge", str(area)] = True
-    fields[name, "layout", ""] = _xml(sheet.sheet_format)
+    # A save may omit the default column outline. Keep the workbook itself untouched.
+    layout = sheet.sheet_format
+    if layout.outlineLevelCol == 0:
+        layout = copy(layout)
+        layout.outlineLevelCol = None
+    fields[name, "layout", ""] = _xml(layout)
     fields[name, "freeze", ""] = sheet.freeze_panes
     fields[name, "tab_color", ""] = str(sheet.sheet_properties.tabColor)
     fields[name, "print", ""] = (

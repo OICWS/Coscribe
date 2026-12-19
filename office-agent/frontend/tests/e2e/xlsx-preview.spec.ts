@@ -236,3 +236,50 @@ book.save(sys.argv[1])
     )))).toBeGreaterThanOrEqual(0);
   }
 });
+
+for (const locale of ["en-US", "zh-CN"]) {
+  test.describe(locale, () => {
+    test.use({ locale });
+
+    test("#1609 elapsed hours in an unsent workbook attachment", async ({ page }, testInfo) => {
+      const name = "regional-format-controls.xlsx";
+      const path = testInfo.outputPath(name);
+      execFileSync("python", ["-c", `
+import sys
+from openpyxl import Workbook
+
+book = Workbook()
+sheet = book.active
+sheet.title = "Sales review"
+sheet.column_dimensions["B"].width = 24
+duration = 1.128472222222222
+for row, (value, fmt) in enumerate([
+    (duration, "h:mm"), (duration, "General"), (46024, "yyyy-mm-dd"),
+    (0.125, "0.0%"), (duration, "[h]:mm"),
+], 7):
+    sheet.cell(row, 2, value).number_format = fmt
+book.save(sys.argv[1])
+`, path]);
+      const original = readFileSync(path);
+      await page.goto(freshThreadPath("elapsed"));
+      await waitForConnected(page);
+      expect(await page.evaluate(() => navigator.language)).toBe(locale);
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByTitle("Attach a file or photo").click();
+      await (await chooser).setFiles(path);
+      await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name });
+      const grid = dialog.getByRole("grid", { name: "Sales review" });
+      const cell = (name: string) => grid.getByRole("gridcell", { name, exact: true });
+      await cell("B11").click();
+      await expect(dialog.getByLabel("Selected cell")).toHaveText("B11");
+      await expect(cell("B7")).toHaveText("3:05");
+      await expect(cell("B8")).toHaveText("1.128472222");
+      await expect(cell("B9")).toHaveText("2026-01-02");
+      await expect(cell("B10")).toHaveText("12.5%");
+      expect([await cell("B11").innerText(), await dialog.getByLabel("Cell formula or value").inputValue()])
+        .toEqual(["27:05", "27:05"]);
+      expect(readFileSync(path).equals(original)).toBe(true);
+    });
+  });
+}

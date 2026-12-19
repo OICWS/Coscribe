@@ -36,6 +36,14 @@ def _interpreters(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(node_scripts, "ensure_node_env", lambda state: state)
 
 
+@pytest.fixture
+def unisolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Witnesses on an ordinary overwrite only apply outside isolation. Windows
+    # refuses these writes before they can produce an output to observe.
+    for module in (scripts, node_scripts):
+        monkeypatch.setattr(module, "for_scripts", lambda *a, **kw: None)
+
+
 def test_revision_scripts_and_isolation_use_the_same_python(tmp_path: Path) -> None:
     venv = tmp_path / "script-env"
     python = scripts.venv_python(venv)
@@ -94,6 +102,7 @@ def test_first_write_needs_no_read_and_records_the_save(tmp_path: Path) -> None:
         a["WriteCells"]("report.xlsx", _cells("stale"), overwrite=True)
 
 
+@pytest.mark.usefixtures("unisolated")
 def test_run_python_refreshes_only_its_own_workbook_revision(tmp_path: Path) -> None:
     root = tmp_path / "workspace"
     a, b = _conversation(root, "a"), _conversation(root, "b")
@@ -131,6 +140,7 @@ def test_run_python_refreshes_only_its_own_workbook_revision(tmp_path: Path) -> 
     ],
     ids=["ordinary", "no-native-lookup", "long-scratch-path"],
 )
+@pytest.mark.usefixtures("unisolated")
 def test_run_node_refreshes_the_deck_after_a_specialized_read(
     tmp_path: Path, restriction: str
 ) -> None:
@@ -166,6 +176,7 @@ def _save(runner: str, path: Path) -> str:
 
 @pytest.mark.parametrize("runner", _LANGUAGES)
 @pytest.mark.parametrize("when", ["before", "during", "after", "replaced"])
+@pytest.mark.usefixtures("unisolated")
 def test_scans_cannot_establish_a_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str, when: str
 ) -> None:
@@ -346,6 +357,7 @@ def test_external_cell_is_preserved_until_a_fresh_read(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("runner", _LANGUAGES)
 @pytest.mark.parametrize("when", ["before", "during", "after", "own"])
+@pytest.mark.usefixtures("unisolated")
 def test_word_review_accepts_only_the_script_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str, when: str
 ) -> None:
@@ -476,3 +488,68 @@ def test_review_follows_the_same_conversations_word_save(tmp_path: Path) -> None
     tools["EditDocumentReview"](path.name, change)
     assert Document(path).paragraphs[0].text == "Updated"
     assert tools["ReadDocumentReview"](path.name)["comments"][0]["text"] == "Reviewed"
+
+
+@pytest.mark.parametrize("runner", _LANGUAGES)
+@pytest.mark.parametrize("fail", [False, True])
+@pytest.mark.usefixtures("unisolated")
+def test_ordinary_script_reports_existing_documents_without_isolation(
+    tmp_path: Path, runner: str, fail: bool
+) -> None:
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "report")
+    (root / "docs").mkdir()
+    names = ["book.xlsx", "deck.PPTX", "docs/report.docx", "scan.pdf"]
+    for name in [*names, "unchanged.pdf"]:
+        (root / name).write_bytes(b"old")
+    if runner == "RunPython":
+        script = f"for path in {[*names, 'new.pdf']!r}: open(path, 'wb').write(b'new')"
+        if fail:
+            script += "\nraise RuntimeError('after writing')"
+    else:
+        script = (
+            f"for (const path of {[*names, 'new.pdf']!r}) require('fs').writeFileSync(path, 'new');"
+        )
+        if fail:
+            script += "throw Error('after writing');"
+    result = tools[runner](script, "Save reports")
+    assert result["exit_code"] == int(fail), result
+    assert result["files_created"] == ["new.pdf"]
+    assert (root / "new.pdf").read_bytes() == b"new"
+    assert (root / "unchanged.pdf").read_bytes() == b"old"
+    assert result["receipt"] == {"outcome": "unverified", "unverified": names}
+
+
+@pytest.mark.parametrize("runner", _LANGUAGES)
+def test_no_launch_without_all_document_handles(
+    tmp_path: Path, runner: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+    root = tmp_path / "workspace"
+    tools = _conversation(root, "protection")
+    original = root / "report.docx"
+    second = root / "scan.pdf"
+    original.write_bytes(b"document")
+    second.write_bytes(b"scan")
+    held = set()
+
+    @contextmanager
+    def sharing(path: str) -> Iterator[None]:
+        if held:
+            raise PermissionError("already open for writing")
+        held.add(path)
+        try:
+            yield
+        finally:
+            held.remove(path)
+
+    module = scripts if runner == "RunPython" else node_scripts
+    monkeypatch.setattr(module, "for_scripts", lambda state, **kw: isolation.Isolation(state))
+    monkeypatch.setattr(isolation._appcontainer, "share_read_only", sharing)
+    monkeypatch.setattr(isolation, "start", lambda *a: pytest.fail("unprotected launch"))
+    with pytest.raises(isolation.IsolationRefused, match="path and scope"):
+        tools[runner]("", "Refuse partial protection")
+    assert not held
+    assert original.read_bytes() == b"document" and second.read_bytes() == b"scan"
