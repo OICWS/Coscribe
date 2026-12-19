@@ -28,7 +28,16 @@ export interface SlideParts {
   underlay?: string;
 }
 
-export interface SavedSlide {
+export interface SlideSave {
+  receipt: {
+    requested: string[];
+    allowed_consequences: string[];
+    collateral: string[];
+    unverified: string[];
+  };
+}
+
+export interface SavedSlide extends SlideSave {
   name: string;
   version: string;
   /** What the build found on the slide: text that no longer fits, ... */
@@ -119,7 +128,7 @@ export type Arrange =
 
 /** A new, copied, moved or deleted slide; returns the index of the slide to show. */
 export const arrangeSlides = async (threadId: string, path: string, version: string, change: Arrange) =>
-  json<{ index: number }>(
+  json<SlideSave & { index: number }>(
     await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/arrange`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -136,7 +145,7 @@ export interface SlideHistory {
 const historyUrl = (threadId: string) => `/api/threads/${encodeURIComponent(threadId)}/slides/history`;
 
 export const stepSlideHistory = async (threadId: string, path: string, version: string, action: "undo" | "redo" | "discard") =>
-  json<SlideHistory>(
+  json<SlideSave & SlideHistory>(
     await fetch(historyUrl(threadId), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
