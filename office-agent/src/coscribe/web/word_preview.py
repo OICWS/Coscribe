@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import shutil
@@ -23,6 +24,7 @@ from watchfiles import awatch
 
 from ..tools import WorkspaceScope, build_convert_tools
 from ..tools.office.docx import REVISION_KINDS, changes_outside_the_body
+from .preview_revision import preview_version as word_preview_version
 
 _MAX_DOCX_BYTES = 50 * 1024 * 1024
 _MAX_PDF_BYTES = 32 * 1024 * 1024
@@ -59,11 +61,6 @@ class _WordPreviewError(ValueError):
     def __init__(self, problem: _PreviewProblem) -> None:
         super().__init__(problem.value)
         self.problem = problem
-
-
-def word_preview_version(path: Path) -> str:
-    stat = path.stat()
-    return f'"{stat.st_size:x}-{stat.st_mtime_ns:x}-{stat.st_ctime_ns:x}-{stat.st_ino:x}"'
 
 
 def _body_has_revisions(archive: ZipFile) -> bool:
@@ -112,10 +109,10 @@ def _check_document(path: Path) -> bool:
 class WordPreviews:
     def __init__(self, state_dir: Path) -> None:
         self._state_dir = state_dir
-        self._cache: OrderedDict[tuple[Path, str], tuple[bytes, bool]] = OrderedDict()
+        self._cache: OrderedDict[tuple[Path, str], tuple[bytes, bool, str]] = OrderedDict()
         self._lock = Lock()
 
-    def get(self, source: Path, version: str) -> tuple[bytes, bool]:
+    def get(self, source: Path, version: str) -> tuple[bytes, bool, str]:
         key = (source, version)
         # The Office worker and its app instance are shared. Concurrent clicks on the same
         # document should share the results, even if an earlier HTTP request disconnected.
@@ -131,12 +128,12 @@ class WordPreviews:
             self._cache[key] = data
             while (
                 len(self._cache) > 6
-                or sum(len(pdf) for pdf, _ in self._cache.values()) > _MAX_CACHE_BYTES
+                or sum(len(pdf) for pdf, _, _ in self._cache.values()) > _MAX_CACHE_BYTES
             ):
                 self._cache.popitem(last=False)
             return data
 
-    def _convert(self, source: Path, version: str) -> tuple[bytes, bool]:
+    def _convert(self, source: Path, version: str) -> tuple[bytes, bool, str]:
         # Word can return an existing open Document object when asked to open its path again.
         # Using a separate path means the converter can only close the copy it opened.
         with tempfile.TemporaryDirectory(prefix="coscribe_word_preview_") as directory:
@@ -146,6 +143,8 @@ class WordPreviews:
             if word_preview_version(source) != version:
                 raise _WordPreviewError(_PreviewProblem.CHANGED)
             tracked_changes = _check_document(snapshot)
+            with snapshot.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
             target = folder / "preview.pdf"
             convert = build_convert_tools(folder, state_dir=self._state_dir)[0]
             try:
@@ -155,7 +154,7 @@ class WordPreviews:
                 raise _WordPreviewError(_PreviewProblem.CONVERSION_FAILED) from exc
             if size > _MAX_PDF_BYTES:
                 raise _WordPreviewError(_PreviewProblem.OUTPUT_TOO_LARGE)
-            return target.read_bytes(), tracked_changes
+            return target.read_bytes(), tracked_changes, digest
 
 
 def _source(scope: WorkspaceScope, path: str) -> Path:
@@ -234,7 +233,10 @@ def add_word_preview_routes(
             headers = {"ETag": version, "Cache-Control": "no-store"}
             if request.method == "HEAD":
                 return Response(headers=headers)
-            pdf, tracked_changes = await asyncio.to_thread(word_previews.get, file_path, version)
+            pdf, tracked_changes, digest = await asyncio.to_thread(
+                word_previews.get, file_path, version
+            )
+            headers["X-Coscribe-File-Revision"] = digest
             headers["X-Coscribe-Has-Tracked-Changes"] = "true" if tracked_changes else "false"
             return Response(pdf, media_type="application/pdf", headers=headers)
         except PermissionError:

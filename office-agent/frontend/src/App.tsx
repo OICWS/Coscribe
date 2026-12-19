@@ -45,6 +45,7 @@ import { draftCardsFrom } from "./components/workflow";
 import { usePinnedItems } from "./lib/toolbarItems";
 import { PANEL_IDS, PANEL_TITLES, type PanelId } from "./lib/dockLayout";
 import { docDraftNotices } from "./components/docDraftNotices";
+import { useOpenFile, ViewerAdopted } from "./lib/useOpenFile";
 import { isViewable, type FilePlace } from "./lib/viewers";
 import { useCommentSender } from "./lib/commentReplies";
 import { artifactActions } from "./lib/artifacts";
@@ -127,6 +128,7 @@ function App() {
   const [viewerAt, setViewerAt] = useState<{ file: string; at: FilePlace }>();
   const placeIn = (file: string) => (viewerAt?.file === `${threadId}:${file}` ? viewerAt.at : undefined);
   const viewerFile = openPanels.includes("viewer") ? viewerFiles[threadId] : undefined;
+  const opened = useOpenFile(threadId, viewerFile, openPanels.includes("files"));
   const setPanelOpen = (panel: ConversationPanel, open: boolean, thread = threadIdRef.current) =>
     setPanelsByThread((panels) => {
       const list = (panels[thread] ?? []).filter((p) => p !== panel);
@@ -610,7 +612,10 @@ function App() {
   };
 
   // Mode commands change state without adding a chat bubble.
-  const sendRaw = (text: string) => { if (state.compaction?.status !== "running") socketRef.current?.send({ type: "user_message", text }); };
+  const sendRaw = (text: string) => {
+    if (!text.startsWith("/")) return onSend({ displayText: text, outgoingText: text, isInstant: false });
+    if (state.compaction?.status !== "running") socketRef.current?.send({ type: "user_message", text });
+  };
 
   const onSend = (payload: ComposerSendPayload) => {
     if (!state.historyReceived || state.compaction?.status === "running") return false;
@@ -624,16 +629,22 @@ function App() {
       onStop();
       return;
     }
+    if (!payload.isInstant && opened.problem) {
+      onLocalError(opened.problem);
+      return false;
+    }
+    const open_file = payload.isInstant ? undefined : opened.file;
     // A typed message leaves the card open and the turn waiting on it; dismissing it lets the message run.
     if (pendingQuestion) onAnswerQuestion(pendingQuestion.id, null);
     runOrQueueSend(() => {
-      socket.send({ type: "user_message", text: payload.outgoingText, images: payload.images, ...artifactStart.take(payload.displayText) });
+      socket.send({ type: "user_message", text: payload.outgoingText, images: payload.images, open_file, ...artifactStart.take(payload.displayText) });
       dispatch({
         type: "local_user_message",
         text: payload.displayText,
         instant: payload.isInstant,
         images: payload.images,
         files: payload.files,
+        openFile: open_file,
       });
       if (payload.outgoingText.trim().toLowerCase() === "/compact") dispatch({ type: "local_compact_started", startedAt: Date.now() });
     });
@@ -712,6 +723,7 @@ function App() {
     if (panel === "background") setSubAgentFocus(null);
   };
   const refreshKey = `${state.turnTick}:${finishedToolCalls}`;
+  const viewerKey = `${refreshKey}:${opened.opening}`;
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
   const delivery = deliveryEvidence([...state.olderItems, ...state.items]);
@@ -723,7 +735,7 @@ function App() {
       task: { panel: "task", ...taskProps, busy: state.turnInFlight, canSaveAsWorkflow: !threadTask },
       browser: { panel: "browser", threadId },
       background: { panel: "background", ...backgroundProps },
-      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
+      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey: viewerKey, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
       plan: { panel: "plan", threadId, ...plans.panelState, busy: state.turnInFlight },
       files: { panel: "files", threadId, refreshKey: refreshSignal },
       side: { panel: "side", threadId },
@@ -733,6 +745,7 @@ function App() {
     onAction: (action) => {
       if (action.type === "openTask") showScheduledTaskPage(action.task);
       else if (action.type === "saveAsWorkflow") startWorkflowDraft("");
+      else if (action.type === "adopted" || action.type === "preview") opened.onPanelAction(action);
       else if (action.type === "view") viewFile(action.path);
       else if (action.type === "sendToChat") onBrowserPanelCapture(action.capture);
       else if (action.type === "sendComment") onSendComment(action.text, action.link);
@@ -750,6 +763,7 @@ function App() {
   }, artifactStart.start, (id) => showSettings("design-systems", id ?? "new"));
   const viewFile = (path: string, at?: FilePlace) => {
     if (!isViewable(path)) return false;
+    if (viewerFile === path) opened.reopen();
     setViewerFiles((files) => ({ ...files, [threadIdRef.current]: path }));
     setViewerAt(at && { file: `${threadIdRef.current}:${path}`, at: { ...at, asked: Date.now() } });
     setPanelOpen("viewer", true);
@@ -836,12 +850,16 @@ function App() {
       );
     }
     if (panel === "viewer" && viewerFile) {
-      return <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={refreshKey} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />;
+      return <ViewerAdopted.Provider value={opened.adopt}>
+        <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={viewerKey} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
+      </ViewerAdopted.Provider>;
     }
     if (panel === "browser") {
       return <BrowserPanel threadId={threadId} onSendToChat={onBrowserPanelCapture} onStopAgent={onStop} />;
     }
-    if (panel === "files") return <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} />;
+    if (panel === "files") return <ViewerAdopted.Provider value={opened.renewPreview}>
+      <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} onPreview={opened.preview} />
+    </ViewerAdopted.Provider>;
     if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
     return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} />;

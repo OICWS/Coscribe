@@ -445,6 +445,63 @@ def test_xlsx_preview_shows_dates_in_their_number_format(tmp_path: Path) -> None
     assert line["series"] == [[10.0, 20.0, 30.0, 40.0, 50.0]]
 
 
+def test_xlsx_preview_preserves_literal_semicolons_in_dates(tmp_path: Path) -> None:
+    from hashlib import sha256
+    from xml.etree import ElementTree
+    from zipfile import ZipFile
+
+    from openpyxl import Workbook, load_workbook
+
+    from coscribe.web.spreadsheet_preview import read_spreadsheet
+
+    path = tmp_path / "quoted-date-controls.xlsx"
+    formats = ['yyyy"; "mm"-"dd', r'yyyy\;mm"-"dd', 'yyyy", "mm"-"dd', "yyyy-mm-dd", "General"]
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "Data"
+    for row, fmt in enumerate(formats, start=1):
+        sheet.cell(row, 1, 46210).number_format = fmt
+    book.save(path)
+    original = sha256(path.read_bytes()).digest()
+
+    cells = read_spreadsheet(path, "Data")["sheet"]["cells"]
+
+    assert sha256(path.read_bytes()).digest() == original
+    # openpyxl converts date serials on load, so check the numbers in the saved XML.
+    with ZipFile(path) as archive:
+        xml = ElementTree.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        assert [(c.get("t"), c.findtext("{*}v")) for c in xml.iterfind(".//{*}c")] == [
+            ("n", "46210")
+        ] * 5
+    saved = load_workbook(path)
+    assert [cell.number_format for cell in saved["Data"]["A"]] == formats
+    saved.close()
+    assert [cell[2] for cell in cells] == [
+        "2026; 07-07",
+        "2026;07-07",
+        "2026, 07-07",
+        "2026-07-07",
+        "46210",
+    ]
+
+
+def test_xlsx_preview_stops_at_the_first_date_section_boundary(tmp_path: Path) -> None:
+    from openpyxl import Workbook
+
+    from coscribe.web.spreadsheet_preview import read_spreadsheet
+
+    path = tmp_path / "date-sections.xlsx"
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.cell(1, 1, 46210).number_format = 'yyyy-mm-dd;"negative";"zero"'
+    book.save(path)
+
+    (cell,) = read_spreadsheet(path, sheet.title)["sheet"]["cells"]
+    assert cell[2] == "2026-07-07"
+
+
 def test_word_preview_uses_a_scoped_copy_and_reuses_the_saved_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

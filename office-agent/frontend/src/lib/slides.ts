@@ -22,6 +22,7 @@ export interface SlideInfo {
 }
 
 export interface SlideDeck {
+  fileRevision?: string;
   title: string;
   folder: string;
   /** The .pptx or a page changed since the last build: what is shown may differ from the file. */

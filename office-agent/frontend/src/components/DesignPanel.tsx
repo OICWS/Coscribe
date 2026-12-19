@@ -1,3 +1,4 @@
+import { useViewerContent } from "../lib/useOpenFile";
 import { useEffect, useState, type ReactNode } from "react";
 import { dashboardInfo, designFileUrl, type DashboardInfo } from "../lib/artifacts";
 import { exportDesign, type DesignExport } from "../lib/designExport";
@@ -44,6 +45,7 @@ export function DesignPanel({
 }) {
   const dock = useDockPanel();
   const revision = useDesignVersions(threadId, [path], refreshKey).get(path);
+  useViewerContent(threadId, path, revision);
   const [manual, setManual] = useState(0);
   const version = `${revision}.${manual}`;
   const [menu, setMenu] = useState<DOMRect | null>(null);

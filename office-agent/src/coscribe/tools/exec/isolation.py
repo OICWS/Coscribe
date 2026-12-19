@@ -32,7 +32,8 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 from typing import Literal
@@ -66,6 +67,7 @@ class Isolation:
     runtime: tuple[Path, ...] = ()
     network: bool = True
     inputs: Path | None = None
+    edit_job: int | None = None
 
     def with_run_inputs(self, scratch: Path) -> Isolation:
         """Bind the launch to the input folder paired by the server, never by child env."""
@@ -79,7 +81,7 @@ class Isolation:
     @staticmethod
     def remove_run_dirs(scratch: Path) -> None:
         """The foreground owner or its background successor removes both after exit."""
-        if scratch.parent.name == "script-scratch":
+        if scratch.parent.name in {"script-scratch", "script-edits"}:
             shutil.rmtree(Isolation.script_inputs(scratch), ignore_errors=True)
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -221,6 +223,15 @@ def capabilities_for(isolation: Isolation) -> tuple[list[str], list[Path]]:
     grants = FolderGrants(isolation.state_dir)
     names: list[str] = []
     failed: list[Path] = []
+    if isolation.edit_job is not None:
+        # A shared scratch grant also opens every other run's private data.
+        (scratch,) = isolation.scratch
+        name = capability_name(scratch, "scratch")
+        sid = _appcontainer.capability_sid(name)
+        if not _icacls(str(scratch), "/grant", f"*{sid}:(OI)(CI)(RX,W,D)"):
+            raise IsolationRefused("Windows could not grant private script storage.")
+        names.append(name)
+        isolation = replace(isolation, scratch=())
     wanted: list[tuple[Path, Access]] = [
         *((p, "write") for p in isolation.writable),
         *((p, "scratch") for p in isolation.scratch),
@@ -268,7 +279,48 @@ def start(
     if env.get("TEMP"):
         env = {**env, SCRATCH_TEMP_VAR: env["TEMP"]}
     capabilities, _failed = capabilities_for(isolation)
-    return _appcontainer.start(argv, str(Path(cwd).resolve()), env, capabilities)
+    if isolation.edit_job is None:
+        return _appcontainer.start(argv, str(Path(cwd).resolve()), env, capabilities)
+    return _appcontainer.start(
+        argv, str(Path(cwd).resolve()), env, capabilities, job=isolation.edit_job
+    )
+
+
+# The machine test cannot rule out an ambient ACL grant on this particular document.
+# Ask for each right separately, without opening the file for truncation.
+_CHECK_LIVE = r"""
+import ctypes, os, sys
+from ctypes import wintypes
+open_file = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
+open_file.restype = wintypes.HANDLE
+open_file.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                      wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+live = sys.argv[1]
+for path, rights in ((live, [2, 4, 16, 256]), (os.path.dirname(live), [2, 64])):
+    for right in rights + [0x10000, 0x40000, 0x80000]:
+        handle = open_file(path, right, 7, None, 3, 0x02000000, None)
+        if handle != wintypes.HANDLE(-1).value or ctypes.get_last_error() != 5:
+            sys.exit(1)
+print("protected")
+"""
+
+
+@contextmanager
+def edit_isolation(spec: Isolation, scratch: Path, live: Path) -> Iterator[Isolation]:
+    with _appcontainer.edit_job() as job:
+        private = replace(
+            spec, writable=(), scratch=(scratch,), readable=(), network=False, edit_job=job
+        ).with_run_inputs(scratch)
+        python = venv_python(spec.state_dir / "script-env")
+        check = start(
+            [str(python), "-I", "-S", "-c", _CHECK_LIVE, str(live)],
+            str(scratch),
+            child_env(),
+            private,
+        )
+        if check.wait(30) != 0 or check.stdout.read().strip() != b"protected":
+            raise IsolationRefused("Could not verify that the live file is protected.")
+        yield private
 
 
 # ---- Self-test -----------------------------------------------------------------------------
@@ -408,11 +460,17 @@ def scratch_root(state_dir: Path) -> Path:
     return root
 
 
-def new_scratch_dir(state_dir: Path, prefix: str) -> Path:
+def new_scratch_dir(state_dir: Path, prefix: str, *, private: bool = False) -> Path:
     """A new folder for one run under `scratch_root`. Not `tempfile.mkdtemp`: from Python 3.13 on
     Windows its mode 0o700 gives the folder an owner-only ACL that drops the inherited container
     grant, so a contained run cannot open its own script."""
-    root = scratch_root(state_dir)
+    root = state_dir.absolute() / "script-edits" if private else scratch_root(state_dir)
+    if private:
+        root.mkdir(parents=True, exist_ok=True)
+        if root.resolve() != root or (root.parent / "script-inputs").resolve() != (
+            root.parent / "script-inputs"
+        ):
+            raise IsolationRefused("Private script folders cannot be linked.")
     # The server grants read access on the individual input folder at launch.
     (root.parent / "script-inputs").mkdir(mode=0o700, exist_ok=True)
     while True:

@@ -33,9 +33,11 @@ from .._output_truncation import truncate_script_output
 from .._revisions import Revisions, ScriptOutputs
 from .._workspace import WorkspaceScope
 from . import _office_outputs
+from ._edit_scope import Target
+from ._script_edit import run_edit
 from .capabilities import require_capability
 from .env_allowlist import child_env
-from .isolation import Isolation, denied_note, for_scripts, new_scratch_dir
+from .isolation import Isolation, IsolationRefused, denied_note, for_scripts, new_scratch_dir
 from .node_env import ensure_node_env
 from .running import Detachable, run_to_end, timed_out_result
 from .script_guard import (
@@ -176,46 +178,71 @@ def build_node_script_tools(
     readable = [Path(p) for p in extra_readable]
 
     def run_node_script(
-        script: str, description: str, timeout: float = _DEFAULT_TIMEOUT
+        script: str,
+        description: str,
+        timeout: float = _DEFAULT_TIMEOUT,
+        path: str | None = None,
+        scope: list[Target] | None = None,
     ) -> dict[str, object]:
-        """Run a Node.js script and return its output -- reach for this, instead
-        of WritePresentation, when a slide needs something WritePresentation's markdown-to-
-        fixed-layout model can't express: custom shapes, multi-column layouts,
-        precise positioning, icons. On Windows, when this computer passed
-        coscribe's isolation check, the script runs isolated: it can read the
-        workspace and the folders added to this conversation, and write in the
-        workspace and the read-write ones, but cannot delete, rename or move
-        files there, nor reach any other folder; use DeleteFile or MoveFile
-        for those. It has the network only if the user gave this conversation
-        full network access; fetch with the web tools otherwise. If the check
-        failed, the run is refused unless the user allowed it; unisolated, only
-        writes outside those folders are refused. A refused
-        write is named in the result's `blocked_write`. It runs with its working
-        directory set to the workspace root, so relative paths land there.
+        """Run a Node.js script and return its output. For a verified Office edit, specify
+        both path and scope. Save the private copy at the same relative path. A verified
+        receipt covers modeled fields and the expected values only.
 
-        Runs against a dedicated Node.js environment (not connected to
-        this project's own frontend/ build) that already has pptxgenjs
-        available via `require("pptxgenjs")` -- write a normal CommonJS
-        script the way Anthropic's own pptx Skill does, then call
-        `pres.writeFile({ fileName: "..." })` to save the deck under the
-        workspace. Any other npm package the script needs (e.g. for
-        rendering icons) must be installed in that environment first --
-        `require()` a package that isn't there and the script fails with the
-        normal Node.js "Cannot find module" error; then ask the user to
-        install it with InstallPackage and run the script again.
+        Without path and scope, the working directory is the workspace. On Windows,
+        after the isolation check passes, scripts can read the workspace and folders
+        added to this conversation and write in the workspace and read-write folders.
+        Use DeleteFile or MoveFile for deletes, moves or renames. Network access
+        requires the user's full network grant. If isolation failed, an ordinary
+        run needs the user's exception. Outside isolation, supported Node versions
+        use a folder guard for mistaken writes. A blocked_write names the refused path.
 
-        `description` is a short, plain-language summary of what the
-        script does (e.g. "Build a 3-slide deck comparing Q1-Q3 revenue
-        with a two-column layout") -- shown alongside the script text
-        wherever this call is presented for approval, so someone who
-        doesn't read JavaScript can still tell what's about to run.
+        Use JavaScript to create slides with custom shapes, precise positioning or
+        icons beyond WritePresentation. The dedicated Node.js environment includes
+        `require("pptxgenjs")`. Save new decks with pres.writeFile({ fileName: "..." }).
+        For missing packages ask the user to install them with InstallPackage.
+        The approval shows your description alongside the script.
 
         Args:
             script: the complete Node.js (CommonJS) source to run
             description: one sentence, plain language, what this script does
             timeout: seconds to wait for it (capped at 600); still running then, it moves to
-                the background and its outcome comes to you when it ends
+                the background and its outcome comes to you when it ends, except scoped edits
+            path: for a verified edit, one existing workspace-relative XLSX, PPTX or DOCX.
+                With scope, runs offline in Windows isolation on a private copy at this relative
+                path. Requires Node filesystem permissions. No background handoff.
+                Only this file can be published, after verification.
+            scope: required with path. List each original Excel cell (sheet, cell, field value),
+                PowerPoint shape (slide_id, shape_id, field text) or Word paragraph (paragraph_id
+                or unique exact anchor, field text) with its expected new value. All must change.
         """
+        if path is not None or scope is not None:
+            node = shutil.which("node")
+            if node is None:
+                raise ValueError("Install Node.js to use RunNode.")
+
+            def command(source: Path, scratch: Path) -> tuple[list[str], dict[str, str]]:
+                guard = node_guard_args(node, [str(scratch)])
+                if guard is None:
+                    raise IsolationRefused("Scoped edits require Node's filesystem permissions.")
+                return [node, *guard, str(source)], {
+                    **child_env(session_env() if session_env else None),
+                    "NODE_PATH": str(ensure_node_env(state) / "node_modules"),
+                }
+
+            return run_edit(
+                root,
+                state,
+                name=path,
+                scope=scope,
+                action="RunNode",
+                script=script,
+                description=description,
+                timeout=min(max(timeout, 1.0), _MAX_TIMEOUT),
+                detachable=detachable,
+                revisions=revisions,
+                command=command,
+                runtime=(state.resolve() / "node-env", Path(node).resolve().parent),
+            )
         return _run_node_script(
             root,
             state,

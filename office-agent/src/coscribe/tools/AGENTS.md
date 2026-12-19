@@ -37,6 +37,7 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 `coscribe.needs_permission`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
 
 ## Invariants
+- `WholeFileWrite` in `_revisions.py` uses `SingleFileCommit` for Word and PowerPoint packages. Only replacements add a receipt.
 - On Windows, `reserve_files` holds a named mutex per resolved path until publication finishes. A busy Doc save must conflict before recovering history.
 - `_document_commit.py` reserves file moves, dashboard and design writes, conversation cleanup and conversion publication through `document_files` and owns publication for Doc block saves and the approved PDF insert, including PDF recovery under the [commit contract](../../../../docs/document-lifecycle.md).
 - Keep LangChain, LangGraph and the agent loop out of `tools`. Function signatures fix tool schemas
@@ -50,8 +51,7 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 - Office files are compiled from whole-page sources (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`).
 
 ## Tests
-`tests/test_*_tool.py` and `tests/test_*_tools.py` per tool, the `tests/test_*_golden.py` files and
-`tests/test_tool_schema_snapshot.py`; each sub-component's card lists its own.
+`tests/test_*_tool.py`, `tests/test_*_tools.py`, `tests/test_*_golden.py`, `tests/test_tool_schema_snapshot.py` and `tests/test_verified_whole_file_writers.py`. Each sub-component lists its own.
 
 ## Verify by hand
 The file tools and conversions on Windows; connector permissions after a sign-in.
