@@ -284,3 +284,57 @@ def test_widget_order_across_fields_is_not_a_page_edit() -> None:
     report = compare(before, _save(writer), Scope(pages=frozenset({1})))
     assert report.requested == ["page 1"]
     assert report.collateral == ["widget order on page 1"]
+
+
+def test_both_footers_rewritten_with_and_without_a_page_swap() -> None:
+    def version(titles: tuple[str, str], footer: str) -> bytes:
+        out = BytesIO()
+        canvas = Canvas(out, pagesize=(600, 800), invariant=1)
+        for n, title in enumerate(titles, 1):
+            canvas.drawString(40, 440, title)
+            canvas.drawString(40, 20, f"{footer} {n}")
+            canvas.showPage()
+        canvas.save()
+        data = out.getvalue()
+        pages = PdfReader(BytesIO(data)).pages
+        assert [tuple(page.mediabox) for page in pages] == [(0, 0, 600, 800)] * 2
+        assert [page.extract_text().splitlines() for page in pages] == [
+            [line for line in (title, f"{footer} {n}") if line] for n, title in enumerate(titles, 1)
+        ]
+        return data
+
+    original = ("Warehouse A", "Warehouse B")
+    before = version(original, "Old")
+    scope = Scope(pages=frozenset({1, 2}))
+    clean = compare(before, version(original, "New"), scope)
+    assert clean.requested == ["page 1", "page 2"]
+    assert not clean.collateral and not clean.unverified
+    moved = compare(before, version(("Warehouse B", "Warehouse A"), "New"), scope)
+    assert "page order" in moved.collateral + moved.unverified
+
+    for ambiguous in (("", ""), ("Warehouse", "Warehouse")):
+        report = compare(version(ambiguous, "Old"), version(ambiguous, "New"), scope)
+        assert report.unverified == ["page order"]
+
+
+def test_footer_does_not_authorize_changing_the_tab_order_policy() -> None:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    writer.pages[0][NameObject("/Tabs")] = NameObject("/R")
+    before = _save(writer)
+    _footer(writer, 1)
+    writer.pages[0][NameObject("/Tabs")] = NameObject("/C")
+    report = compare(before, _save(writer), Scope(pages=frozenset({1})))
+    assert report.requested == ["page 1"]
+    assert report.collateral == ["tab order on page 1"]
+
+
+def test_catalog_metadata_is_distinct_from_document_info() -> None:
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    stream = DecodedStreamObject()
+    stream[NameObject("/Type")] = NameObject("/Metadata")
+    stream[NameObject("/Subtype")] = NameObject("/XML")
+    stream.set_data(b'<x:xmpmeta xmlns:x="adobe:ns:meta/"/>')
+    writer.root_object[NameObject("/Metadata")] = writer._add_object(stream)
+    before = _save(writer)
+    del writer.root_object["/Metadata"]
+    assert compare(before, _save(writer), Scope()).collateral == ["catalog metadata"]

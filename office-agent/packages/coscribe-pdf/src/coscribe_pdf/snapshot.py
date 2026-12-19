@@ -18,6 +18,8 @@ class Widget:
 @dataclass(frozen=True)
 class PageState:
     streams: tuple[bytes, ...]
+    body: bytes | None
+    tabs: bytes
     resources: bytes
     group: bytes
     geometry: bytes
@@ -32,6 +34,7 @@ class Snapshot:
     pages: tuple[PageState, ...]
     form_settings: bytes
     optional_content: bytes
+    catalog_metadata: bytes
     fields: dict[str, bytes]
     values: dict[str, bytes]
     destinations: dict[str, bytes]
@@ -119,6 +122,28 @@ def _name(field: Any) -> str:
     return ".".join(reversed(names))
 
 
+def _body(page: Any) -> bytes | None:
+    """Look for stable text away from running headers and footers."""
+    if page.get("/Rotate", 0) or "/Contents" not in page:
+        return None
+    box = page["/CropBox"] if "/CropBox" in page else page["/MediaBox"]
+    bottom, top = float(box[1]), float(box[3])
+    margin = (top - bottom) / 10
+    lines: list[str] = []
+
+    def collect(text: str, cm: list[float], tm: list[float], font: Any, size: float) -> None:
+        y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+        if bottom + margin < y < top - margin and text.strip():
+            lines.append(text.strip())
+
+    try:
+        page.extract_text(visitor_text=collect)
+    except Exception:
+        # This optional signal cannot invalidate the other structural checks.
+        return None
+    return sha256("\n".join(lines).encode()).digest() if lines else None
+
+
 def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     streams = page["/Contents"] if "/Contents" in page else []
     links: list[bytes] = []
@@ -137,6 +162,8 @@ def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     boxes = ("/MediaBox", "/CropBox", "/ArtBox", "/BleedBox", "/TrimBox", "/Rotate", "/UserUnit")
     return PageState(
         tuple(objects.digest(s) for s in (streams if isinstance(streams, list) else [streams])),
+        _body(page),
+        objects.digest(page.get("/Tabs")),
         objects.digest(page.get("/Resources")),
         objects.digest(page.get("/Group")),
         sha256(b"".join(objects.digest(page.get(k)) for k in boxes)).digest(),
@@ -222,6 +249,7 @@ def snapshot(data: bytes) -> Snapshot:
         pages,
         settings,
         objects.digest(root.get("/OCProperties")),
+        objects.digest(root.get("/Metadata")),
         fields,
         values,
         destinations,

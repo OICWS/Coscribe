@@ -53,6 +53,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         else:
             report.collateral.append(name)
 
+    check("catalog metadata", before.catalog_metadata, after.catalog_metadata)
     check("form settings", before.form_settings, after.form_settings)
     check("optional content", before.optional_content, after.optional_content)
     if len(before.pages) != len(after.pages):
@@ -62,7 +63,10 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         # not evidence of movement, even if another copy was edited.
         removed: Counter[PageState] = Counter()
         added: Counter[PageState] = Counter()
+        bodies = []
         for old_page, new_page in zip(before.pages, after.pages, strict=True):
+            if old_page.streams != new_page.streams:
+                bodies.append((old_page.body, new_page.body))
             if old_page != new_page:
                 removed[old_page] += 1
                 added[new_page] += 1
@@ -72,8 +76,15 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
             # A page reappeared at a different position. The rest changed,
             # so we cannot distinguish a move plus an edit from a copy.
             report.unverified.append("page order")
+        elif len(bodies) > 1:
+            # Rewriting every moved page can erase all exact matches. Only
+            # accept distinct body anchors that stayed at the same positions.
+            anchors = {old for old, new in bodies if old is not None and old == new}
+            if len(anchors) != len(bodies):
+                report.unverified.append("page order")
     for i, (a, b) in enumerate(zip(before.pages, after.pages, strict=False), 1):
         check(f"page {i}", (a.streams, a.resources, a.group), (b.streams, b.resources, b.group))
+        check(f"tab order on page {i}", a.tabs, b.tabs)
         check(f"geometry on page {i}", a.geometry, b.geometry)
         check(f"label on page {i}", a.label, b.label)
         check(f"annotations on page {i}", a.annotations, b.annotations)
