@@ -90,3 +90,28 @@ it.each(["xlsx", "docx"])("gives the %s viewer the same expand and close control
     localStorage.removeItem("coscribe.panelLayout");
   }
 });
+
+it.each([
+  ["WriteCells", "sheet.xlsx", "Sheet!C2 formula"],
+  ["InsertDocumentText", "memo.docx", "body paragraph 3"],
+])("renders the %s receipt in the open viewer and drops it after refusal", async (toolName, path, field) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const show = (result: unknown, isError = false) => act(async () => root.render(
+    <ViewerPanel path={path} threadId="chat" refreshKey="0"
+      items={[{ toolName, arguments: { path }, result, isError }]} />,
+  ));
+  try {
+    await show({ path, receipt: { requested: [field], allowed_consequences: [], collateral: [] } });
+    expect(host.textContent).toContain(`Saved · ${field}`);
+    await show({ path, receipt: { requested: [field], unverified: ["Fonts"] } });
+    expect(host.textContent).toContain("Not verified · Fonts");
+    await show("Version changed", true);
+    expect(host.textContent).toContain("Save refused");
+    expect(host.textContent).not.toContain("Saved ·");
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

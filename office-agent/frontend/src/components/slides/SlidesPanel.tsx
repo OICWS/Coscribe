@@ -30,6 +30,7 @@ import { PanelFileMenu } from "../artifacts";
 import { PanelCommentButton } from "../artifacts";
 import { PanelTitleButton } from "../artifacts";
 import { setNotes, type Insert } from "../../lib/slideSource";
+import { SaveNoticeLine } from "../SaveNoticeLine";
 import { useSlideSaveNotice } from "./useSlideSaveNotice";
 import { editSlide, getSlideParts, type SlideSave } from "../../lib/slideEditing";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
@@ -344,9 +345,8 @@ function DeckNotices({ changed, readOnly, error, notice }: {
       )}
       {!error && !changed && !readOnly && notice && (
         <div className="relative h-0 shrink-0">
-          <div role="status" aria-label="Slide save" title={notice.detail} className="absolute inset-x-4 top-0 z-20 flex gap-2 text-xs leading-4 text-[var(--muted)]">
-            <span className="truncate">{notice.summary}</span>
-            {notice.warning && <span className="max-w-[60%] shrink-0 truncate text-[var(--warning)]">{notice.warning}</span>}
+          <div className="absolute inset-x-4 top-0 z-20">
+            <SaveNoticeLine label="Slide save" notice={notice} />
           </div>
         </div>
       )}
