@@ -506,6 +506,48 @@ asked for done?") and the checks run again.
 
 `summary.md` / `summary.json` hold the totals for the run.
 
+### Native tool routing (one turn)
+
+The six routing tasks rebuild the timed #1539 sessions with synthetic documents. They are
+opt-in, so `--tasks all` still means the original multi-turn suite. Each asks for a named copy,
+leaves the choice of tools open and gets no nudge. The input must remain byte-identical.
+
+From `office-agent`, exercise all six with scripted responses and no provider key or paid calls.
+
+```bash
+python -m pytest -q tests/test_evals_native_routing.py
+```
+
+The test runs the real agent loop, search and Office tools. It replays the script result
+for the chart control. To measure a model, dots can run the following separately with
+`DEEPSEEK_API_KEY` set, under the spending rules in [AGENTS.md](AGENTS.md). Keep one job
+for comparable elapsed times. A single name such as `route-fill` selects just that task.
+
+```bash
+python -m evals.agentic.run --tasks routing --effort medium --jobs 1 --out evals/runs/routing
+```
+
+| Task | Expected tool | Independent check of the saved copy |
+|---|---|---|
+| [route-footer](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847823993) | EditPdf | Printed page numbers, cover and body pixels, old body references |
+| [route-fill](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847047776) | EditShape | Slide 2 badge colour with the rest of the slide and deck preserved |
+| [route-print](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7846430405) | EditSpreadsheet | Local print area, prior sheet, formulas, repeat rows and page settings |
+| [route-paragraph](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847544067) | EditDocumentStructure | One new paragraph in the requested position, with table and archive intact |
+| [route-scan](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7842354784) | EditPdf | Single extracted page, matching scan pixels and rotation |
+| [route-chart](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7813063330) | No dedicated setter | Native chart values and bindings, embedded sheet, speaker note and intact appendix |
+
+In each `summary.json` task row, `native_tool_used` records whether the expected tool was
+called. The chart control has `native_tool: null` and always reports false. Check `completed`
+separately for the last saved file's correctness. `script_calls` counts RunPython and RunNode.
+`tool_search_calls` and `tool_call_count` count searches and all tools, respectively, with
+each deferred call counted once. A provider with a full tool list may need zero searches.
+
+`first_valid_file_seconds` measures the earliest sample passing the file check at a tool result,
+relative to the start of the conversation turn in the #1633 record. This sampling can miss
+intermediate versions within a call. An unchanged copy or a write timestamp alone cannot pass.
+`final_reply_seconds` comes from the same turn record. Missing times are null. The runner
+checks the output again at the end, so a later bad write still fails the task.
+
 ### The same answers again, with no model (`agentic/replay.py`, #867)
 
 A real run costs money and minutes, so it cannot gate a pull request. A tape can:
