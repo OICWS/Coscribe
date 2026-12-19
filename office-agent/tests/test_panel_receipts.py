@@ -157,13 +157,34 @@ def test_inserting_text_keeps_renumbered_template_artwork(
     assert _snapshot(tmp_path) == before
 
 
+def damage_dependency(slide, fault: str) -> None:
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    chart = next(shape.chart_part for shape in slide.shapes if shape.has_chart)
+    if fault == "notes":
+        slide.notes_slide.notes_text_frame.text = "Lost"
+    elif fault == "chart":
+        assert b">5410<" in chart.blob
+        chart.blob = chart.blob.replace(b">5410<", b">9000<")
+    else:
+        [link] = chart.rels.values()
+        book = link.target_part
+        out = BytesIO()
+        with ZipFile(BytesIO(book.blob)) as source, ZipFile(out, "w") as dest:
+            for name in source.namelist():
+                content = source.read(name)
+                if name == "xl/worksheets/sheet1.xml":
+                    assert b"5410" in content
+                    content = content.replace(b"5410", b"9000")
+                dest.writestr(name, content)
+        book.blob = out.getvalue()
+
+
 @pytest.mark.parametrize("fault", ["chart", "workbook", "notes"])
 def test_untouched_slide_dependencies_are_checked_before_capture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    from io import BytesIO
-    from zipfile import ZipFile
-
     from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
 
     from .test_deck_engine_native import _CHART
@@ -174,24 +195,7 @@ def test_untouched_slide_dependencies_are_checked_before_capture(
 
     def damaged(check, prs):
         slide = prs.slides[1]
-        chart = slide.shapes[-1].chart_part
-        if fault == "notes":
-            slide.notes_slide.notes_text_frame.text = "Lost"
-        elif fault == "chart":
-            assert b">5410<" in chart.blob
-            chart.blob = chart.blob.replace(b">5410<", b">9000<")
-        else:
-            [link] = chart.rels.values()
-            book = link.target_part
-            out = BytesIO()
-            with ZipFile(BytesIO(book.blob)) as source, ZipFile(out, "w") as dest:
-                for name in source.namelist():
-                    content = source.read(name)
-                    if name == "xl/worksheets/sheet1.xml":
-                        assert b"5410" in content
-                        content = content.replace(b"5410", b"9000")
-                    dest.writestr(name, content)
-            book.blob = out.getvalue()
+        damage_dependency(slide, fault)
         original(check, prs)
 
     before = _snapshot(tmp_path)
@@ -220,3 +224,87 @@ def test_full_hd_spacing_survives_edit_and_history_on_another_slide(tmp_path: Pa
     assert spacing() == 150
     step_history(deck, 1, resource_root=tmp_path)
     assert spacing() == 100
+
+
+@pytest.mark.parametrize("edit", ["line", "cell"])
+def test_line_identity_survives_endpoint_and_neighbouring_cell_edits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: str
+) -> None:
+    from coscribe_pptx.text_box import EMU_PER_PX
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    section = """<section>
+      <table id="grid" style="left:160px;top:160px;width:1030px;height:300px;font-size:32px">
+        <tr><th>Name</th><th>Value</th></tr><tr><td>Cell to edit</td><td>Other</td></tr>
+      </table>
+      <x-shape id="rule" data-shape="line"
+        style="left:400px;top:500px;width:600px;height:0px;border:6px solid #C2410C"/>
+      <x-shape data-shape="line"
+        style="left:400px;top:800px;width:600px;height:0px;border:6px solid #C2410C"/>
+    </section>"""
+    deck = _deck(tmp_path, ("01.html", section))
+    parts = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    if edit == "line":
+        source = parts["source"].replace("height:0px", "height:200px", 1)
+        requested = "edit slide 1 object rule"
+    else:
+        source = parts["source"].replace("Cell to edit", "Edited")
+        requested = "text slide 1 object grid"
+
+    def save():
+        return save_slide(
+            deck, 0, source=source, version=parts["version"], resource_root=tmp_path, removed_ids=[]
+        )
+
+    original = PanelCheck.capture
+
+    def wrong_endpoint(check, prs):
+        other = prs.slides[0].shapes[2]
+        other.height += 1
+        original(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", wrong_endpoint)
+        with pytest.raises(SectionError, match="collateral"):
+            save()
+    assert _snapshot(tmp_path) == before
+
+    old = Presentation(deck).slides[0].shapes
+    receipt = save()["receipt"]
+    assert receipt["requested"] == [requested]
+    assert receipt["collateral"] == []
+    table, line, neighbour = Presentation(deck).slides[0].shapes
+    assert table.table.cell(1, 0).text == ("Edited" if edit == "cell" else "Cell to edit")
+    assert neighbour.element.spPr.xml == old[2].element.spPr.xml
+    if edit == "line":
+        assert line.height == 200 * EMU_PER_PX
+    else:
+        assert line.element.spPr.xml == old[1].element.spPr.xml
+
+
+@pytest.mark.parametrize("edit", ["chart", "notes"])
+def test_explicit_slide_dependency_edit_uses_the_submitted_values(
+    tmp_path: Path, edit: str
+) -> None:
+    from .test_deck_engine_native import _CHART
+
+    page = _page(body=_CHART + '<desc id="notes">Sales note</desc>')
+    deck = _deck(tmp_path, ("01.svg", page))
+    parts = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    old, new = ("5410", "5411") if edit == "chart" else ("Sales note", "New note")
+    result = save_slide(
+        deck,
+        0,
+        source=parts["source"].replace(old, new),
+        version=parts["version"],
+        resource_root=tmp_path,
+        removed_ids=[],
+    )
+    assert result["receipt"]["collateral"] == []
+    slide = Presentation(deck).slides[0]
+    assert slide.notes_slide.notes_text_frame.text == (
+        "New note" if edit == "notes" else "Sales note"
+    )
+    assert slide.shapes[1].chart.series[0].values[0] == (5411 if edit == "chart" else 5410)

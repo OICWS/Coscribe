@@ -111,7 +111,9 @@ def test_reorder_wins_and_the_other_panels_text_can_be_copied_after_restart(
         assert _disk(root) == committed
 
 
-@pytest.mark.parametrize("fault", ["other_page", "fill", "position"])
+@pytest.mark.parametrize(
+    "fault", ["other_page", "fill", "position", "extra", "chart", "workbook", "notes"]
+)
 def test_collateral_slide_change_keeps_the_draft_replayable_after_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -119,28 +121,40 @@ def test_collateral_slide_change_keeps_the_draft_replayable_after_restart(
 
     from pptx import Presentation
     from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
 
     from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
 
     from ..test_deck_edit import _deck
+    from ..test_deck_engine_native import _CHART
     from ..test_deck_view_template import _page
+    from ..test_panel_receipts import damage_dependency
     from ..tools.office.pptx.test_verified_edits import _change_member
     from .test_thread_slides import _PATH, _URL, _disk
 
     root = tmp_path / "workspace"
     root.mkdir()
     accent = '<rect id="accent" x="42" y="200" width="180" height="30" fill="#2244CC"/>'
+    dependencies = ""
+    if fault in {"chart", "workbook", "notes"}:
+        dependencies = _CHART + '<desc id="notes">Sales note</desc>'
     deck = _deck(
         root,
-        ("01.svg", _page(body=accent)),
+        ("01.svg", _page(body=dependencies + accent)),
         ("02.svg", _page().replace("第三季度汇报", "区域表现")),
     )
     original = PanelCheck.capture
 
     def corrupted(check, prs):
-        shape = prs.slides[0].shapes[-1]
+        slide = prs.slides[0]
+        shape = slide.shapes[-1]
         assert shape.name == "accent" and str(shape.fill.fore_color.rgb) == "2244CC"
-        if fault == "fill":
+        if fault == "extra":
+            surplus = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 300000, 500000, 800000, 400000)
+            surplus.name = "not-in-submitted-plan"
+        elif fault in {"chart", "workbook", "notes"}:
+            damage_dependency(slide, fault)
+        elif fault == "fill":
             shape.fill.fore_color.rgb = RGBColor.from_string("CC2244")
         else:
             shape.left += 10000
@@ -183,7 +197,12 @@ def test_collateral_slide_change_keeps_the_draft_replayable_after_restart(
         )
         assert saved.status_code == 200
         assert saved.json()["receipt"]["requested"] == ["text slide 1 object title"]
-        shape = Presentation(deck).slides[0].shapes[-1]
+        slide = Presentation(deck).slides[0]
+        assert len(slide.shapes) == (3 if dependencies else 2)
+        if dependencies:
+            assert slide.notes_slide.notes_text_frame.text == "Sales note"
+            assert slide.shapes[1].chart.series[0].values[0] == 5410
+        shape = slide.shapes[-1]
         assert str(shape.fill.fore_color.rgb) == "2244CC"
         assert shape.left == 42 * 9525
         assert "Pending title" in reopened.get(f"{_URL}/0/parts", params=_PATH).json()["source"]

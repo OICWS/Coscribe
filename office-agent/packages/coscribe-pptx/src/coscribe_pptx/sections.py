@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -177,36 +178,58 @@ def check_sections(report: CompileReport, sources: Sequence[str] | None = None) 
     check_deck(report, sources, emu_per_px=units)
 
 
-def planned_shape_properties(section: Section) -> list[tuple[str | None, bytes]]:
-    """Project the submitted shape styles and layout before a slide exists.
+@dataclass(frozen=True)
+class PlannedMember:
+    source_id: str
+    kind: str
+    native_id: int
+    properties: bytes | None = None
+    text: str | None = None
 
-    Only section shapes need projecting here. They use no files or relationships.
-    Compare spPr (including geometry, fill, stroke and effects), not assigned IDs.
+
+def planned_objects(
+    section: Section, resource_root: Path, folder: Path, *, dependencies: Any | None = None
+) -> list[PlannedMember]:
+    """Bind each source element to the native members it expects, before building.
+
+    Native IDs are local to this projection of the submitted order. A line's
+    display name can be generated, and a drawing may yield several members.
     """
-    items = [(e, style) for e, style in section.elements if local(e) == "x-shape"]
-    if not items:
-        return []
     canvas = section_canvas(section.page_size) if section.page_size else CANVAS
     drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {canvas[0]} {canvas[1]}")
-    report = PageReport("shape intent")
-    planned = [_plan(e, style, section, drawing, report)[1] for e, style in items]
-    ctx = _context(drawing, report, None, None, canvas)
-    properties = []
-    for (element, _), (svg, scale) in zip(items, planned, strict=True):
-        result = _convert(svg, scale, ctx, report)
+    report = PageReport("section intent")
+    planned = [_plan(e, style, section, drawing, report) for e, style in section.elements]
+    ctx = _context(drawing, report, resource_root, folder, canvas)
+    members = []
+    for (element, _), (kind, item) in zip(section.elements, planned, strict=True):
+        key = element.get("id") or "(anonymous)"
+        if kind == "text":
+            text = "\n".join("".join(r.text for r in p.runs) for p in item.paragraphs)
+            members.append(PlannedMember(key, "sp", ctx.next_id(), text=text))
+            continue
+        result = _convert(item[0], item[1], ctx, report)
         if result is None:
             raise SectionError(f"{label(element)} could not be drawn")
         root = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
         for shape in root:
-            native_lines(shape)
-            preset_dashes(shape)
-            props = shape.find("p:spPr", _P)
-            if props is None:
-                raise SectionError(f"{label(element)} has no shape properties")
-            properties.append(
-                (element.get("id"), etree.tostring(props, method="c14n", exclusive=True))
+            expected = None
+            if local(element) == "x-shape":
+                native_lines(shape)
+                preset_dashes(shape)
+                props = shape.find("p:spPr", _P)
+                if props is None:
+                    raise SectionError(f"{label(element)} has no shape properties")
+                expected = etree.tostring(props, method="c14n", exclusive=True)
+            members.append(
+                PlannedMember(key, etree.QName(shape).localname, _shape_id(shape), expected)
             )
-    return properties
+    if dependencies is not None:
+        # Resolve the submitted charts and workbooks on a detached slide. The
+        # presentation about to be saved must never supply its own expectations.
+        attach_relationships(dependencies, ctx, [], report)
+        if section.notes:
+            dependencies.notes_slide.notes_text_frame.text = "\n".join(section.notes)
+    return members
 
 
 def _compile(

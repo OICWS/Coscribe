@@ -232,7 +232,13 @@ def save_slide(
             check = PanelCheck.page(
                 deck, len(manifest["pages"]), index, object_ids.changes(original, source, index + 1)
             )
-            check.bind_section(section, manifest["pages"][index].get("template_shapes", 0))
+            check.bind_section(
+                parse_section(original),
+                section,
+                manifest["pages"][index].get("template_shapes", 0),
+                resource_root,
+                folder,
+            )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
@@ -11,8 +10,8 @@ from typing import Any
 from zipfile import BadZipFile, ZipFile
 
 from coscribe_pptx._page_scale import scale_charts, scale_drawing
-from coscribe_pptx.section_format import TEXT_TAGS, Section, local, text_element
-from coscribe_pptx.sections import planned_shape_properties
+from coscribe_pptx.section_format import Section, local
+from coscribe_pptx.sections import PlannedMember, planned_objects
 from coscribe_pptx.verification import EditScope, VerificationError
 from lxml import etree
 from pptx import Presentation
@@ -54,6 +53,10 @@ def _workbook(blob: bytes) -> dict[str, bytes]:
     except (BadZipFile, etree.XMLSyntaxError) as exc:
         raise VerificationError("Invalid embedded workbook") from exc
     return result
+
+
+def _chart_specs(section: Section) -> list[str | None]:
+    return [element.text for element, _ in section.elements if local(element) == "x-chart"]
 
 
 def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
@@ -137,24 +140,33 @@ class PanelCheck:
         self.unverified: list[str] = []
         self.collateral: list[str] = []
         self.restored_pictures: set[str] = set()
-        self.text: dict[str, str] = {}
+        self.members: list[PlannedMember] | None = None
+        self.submitted_dependencies: dict[tuple[str, str], Any] | None = None
         self.template_shapes = 0
-        self.shapes: list[tuple[str | None, bytes]] = []
 
     @classmethod
     def page(cls, deck: Path, count: int, index: int, fields: list[str]) -> PanelCheck:
         return cls(deck, [i if i != index else None for i in range(count)], fields)
 
-    def bind_section(self, section: Section, template_shapes: int) -> None:
-        # The page may be reflowed or converted from SVG, so geometry can change
-        # together. Named text still has to match its own submitted object.
+    def bind_section(
+        self,
+        original: Section,
+        section: Section,
+        template_shapes: int,
+        resource_root: Path,
+        folder: Path,
+    ) -> None:
         self.template_shapes = template_shapes
-        self.shapes = planned_shape_properties(section)
-        for element, style in section.elements:
-            key = element.get("id")
-            if key and local(element) in TEXT_TAGS:
-                paragraphs = text_element(element, style, section).paragraphs
-                self.text[key] = "\n".join("".join(r.text for r in p.runs) for p in paragraphs)
+        # An edit to text, a line, or a table does not authorize a chart or
+        # notes change. For an explicit dependency edit bind the submitted data
+        # separately, including any other charts that must remain intact.
+        detached = None
+        if original.notes != section.notes or _chart_specs(original) != _chart_specs(section):
+            blank = Presentation()
+            detached = blank.slides.add_slide(blank.slide_layouts[6])
+        self.members = planned_objects(section, resource_root, folder, dependencies=detached)
+        if detached is not None:
+            self.submitted_dependencies = _dependencies(detached.part, 1)
 
     def _check_objects(self, prior: Any, slide: Any, number: int) -> None:
         shapes = list(slide.shapes)
@@ -163,36 +175,36 @@ class PanelCheck:
             copied = shapes[: self.template_shapes]
             if _artwork(old) != _artwork(copied):
                 self.collateral.append(f"template artwork slide {number}")
-        if self.shapes:
-            # Only a shape's own submitted properties authorize its rendering.
-            # Older sections may still have anonymous shapes. Match each once.
-            names = {key for key, _ in self.shapes if key}
-            actual_shapes = Counter(
-                (
-                    shape.name if shape.name in names else None,
-                    etree.tostring(props, method="c14n", exclusive=True),
-                )
-                for shape in shapes[self.template_shapes :]
-                for props in shape.element.xpath("./p:spPr")
-            )
-            for key, _ in Counter(self.shapes) - actual_shapes:
-                self.collateral.append(f"shape slide {number} object {key or '(anonymous)'}")
-        if self.text:
-            # Reading shape.text can create a text body in a drawing. Inspect
-            # existing text nodes without changing the presentation being checked.
-            actual = {
-                shape.name: "\n".join(
+        objects = shapes[self.template_shapes :]
+        assert self.members is not None
+        if len(objects) != len(self.members):
+            self.collateral.append(f"object count slide {number}")
+            return
+        for shape, member in zip(objects, self.members, strict=True):
+            key = member.source_id
+            if (
+                shape.shape_id != member.native_id
+                or etree.QName(shape.element).localname != member.kind
+            ):
+                self.collateral.append(f"object identity slide {number} object {key}")
+                continue
+            if member.properties is not None:
+                props = shape.element.xpath("./p:spPr")
+                if (
+                    len(props) != 1
+                    or etree.tostring(props[0], method="c14n", exclusive=True) != member.properties
+                ):
+                    self.collateral.append(f"shape slide {number} object {key}")
+            if member.text is not None:
+                # Reading shape.text can create a text body in a drawing.
+                actual = "\n".join(
                     "".join(
                         "\n" if node.tag.endswith("}br") else node.text or ""
                         for node in paragraph.xpath("./a:r/a:t | ./a:br")
                     )
                     for paragraph in shape.element.xpath("./p:txBody/a:p")
                 )
-                for shape in shapes[self.template_shapes :]
-                if shape.name in self.text
-            }
-            for key, expected in self.text.items():
-                if actual.get(key) != expected:
+                if actual != member.text:
                     self.collateral.append(f"text slide {number} object {key}")
 
     @classmethod
@@ -241,15 +253,23 @@ class PanelCheck:
         for number, (prior, slide) in enumerate(zip(self.retained, slides, strict=True), 1):
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
+            if prior is None and self.members is None:
+                continue  # Page insertion or history restore, not a submitted section.
+            original = originals[number - 1 if prior is None else prior]
+            old = original.part
+            if prior is None and self.submitted_dependencies is not None:
+                expected = self.submitted_dependencies
+                actual = _dependencies(slide.part, 1)
+            else:
+                expected = _dependencies(old, min(1, scale))
+                actual = _dependencies(slide.part, min(1, 1 / scale))
+            if expected != actual:
+                self.collateral.append(f"chart or notes slide {number}")
             if prior is None:
-                if self.text or self.shapes or self.template_shapes:
-                    self._check_objects(originals[number - 1], slide, number)
+                self._check_objects(original, slide, number)
                 continue
-            old = originals[prior].part
             if not _same_slide(old.blob, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
-            if _dependencies(old, min(1, scale)) != _dependencies(slide.part, min(1, 1 / scale)):
-                self.collateral.append(f"chart or notes slide {number}")
             images, saved = _images(old), _images(slide.part)
             if images != saved:
                 if images.keys() == saved.keys() and all(
