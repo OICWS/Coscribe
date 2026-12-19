@@ -347,22 +347,28 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
         if found is None:
             return _no_deck(body.path)
         deck, root = found
+        receipt: dict[str, list[str]] = {}
         jobs = {
             "insert": lambda: insert_slide(
-                deck, body.index, body.source, resource_root=root, version=body.version
+                deck,
+                body.index,
+                body.source,
+                resource_root=root,
+                version=body.version,
+                receipt=receipt,
             ),
             "duplicate": lambda: duplicate_slide(
-                deck, body.index, resource_root=root, version=body.version
+                deck, body.index, resource_root=root, version=body.version, receipt=receipt
             ),
             "move": lambda: move_slide(
-                deck, body.index, body.to, resource_root=root, version=body.version
+                deck, body.index, body.to, resource_root=root, version=body.version, receipt=receipt
             ),
             "delete": lambda: delete_slide(
-                deck, body.index, resource_root=root, version=body.version
+                deck, body.index, resource_root=root, version=body.version, receipt=receipt
             ),
         }
         index = await _run(jobs[body.action])
-        return index if isinstance(index, Response) else {"index": index}
+        return index if isinstance(index, Response) else {"index": index, "receipt": receipt}
 
     async def get_history(thread_id: str, path: str) -> Any:
         found = await _deck_file(state, thread_id, path)

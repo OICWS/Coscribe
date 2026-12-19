@@ -234,3 +234,48 @@ def test_undo_restores_the_original_chart_workbook_bytes(tmp_path: Path) -> None
     manifest = read_manifest(tmp_path / "pages" / MANIFEST)
     assert manifest["package"] == package_digest(deck)
     assert manifest["archive"] == archive_digest(deck, manifest["package"])
+
+
+@pytest.mark.parametrize(
+    ("action", "values", "fault"),
+    [("move", {"x": 85, "y": 45}, "label"), ("tint", {"color": "#12AB34"}, "picture")],
+)
+def test_icon_edit_rejects_an_unrelated_change_before_capture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, values: dict, fault: str
+) -> None:
+    from PIL import Image
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+    from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
+
+    deck = _deck(tmp_path, ("01.svg", _ROW))
+    parts, node = _read(deck)
+    before = _snapshot(tmp_path)
+    original = deck.read_bytes()
+    capture = PanelCheck.capture
+
+    def corrupt(check, prs):
+        slide = prs.slides[0]
+        if fault == "label":
+            [label] = slide.element.xpath(".//a:t")
+            assert label.text == "03 低亮度"
+            label.text = "Wrong label"
+        else:
+            [rel] = [r for r in slide.part.rels.values() if r.reltype == RT.IMAGE]
+            image = io.BytesIO()
+            Image.new("RGB", (96, 44), "red").save(image, "PNG")
+            rel.target_part._blob = image.getvalue()
+        capture(check, prs)
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(PanelCheck, "capture", corrupt)
+        with pytest.raises(UnexpectedChange):
+            _apply(deck, parts, node, action, **values)
+    assert _snapshot(tmp_path) == before
+
+    saved = _apply(deck, parts, node, action, **values)
+    assert saved["receipt"]["requested"] == [f"{action} slide 1 icon {node['key']}"]
+    assert saved["receipt"]["collateral"] == []
+    assert _export_neighbours(deck.read_bytes()) == _export_neighbours(original)
+    assert _relations(deck.read_bytes()) == _relations(original)

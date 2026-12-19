@@ -21,6 +21,7 @@ from .history import (
     set_position,
     state_digest,
 )
+from .panel_check import PanelCheck
 from .panel_revision import revision
 from .view import NotBuiltFromPages, pages_folder
 
@@ -62,7 +63,8 @@ def step_history(
         if log["at"] < 0 or not 0 <= target < len(states):
             raise ValueError("nothing to undo" if direction < 0 else "nothing to redo")
         pages = page_files(work, (".svg", ".html"))
-        entries = read_manifest(work / MANIFEST)["pages"]
+        manifest = read_manifest(work / MANIFEST)
+        entries = manifest["pages"]
         # Undo replaces all sources, including any edits that have yet to be built.
         if any(
             _source_hash(page.read_text(encoding="utf-8")) != entry["source"]
@@ -74,12 +76,21 @@ def step_history(
         restored = page_files(work, (".svg", ".html"))
         if state_digest(work, restored) != state.get("digest"):
             raise IncompleteHistory("incomplete history snapshot")
+        check = PanelCheck.history(deck, manifest, restored, state)
         build_deck(
-            work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as=None
+            work,
+            candidate,
+            panel_assets=folder,
+            resource_root=resource_root,
+            recorded_as=None,
+            before_save=check.capture,
         )
+        receipt = check.verify(candidate)
+        # Reinstating old ZIP timestamps can also change a chart workbook's bytes.
+        # restore_archive independently requires the exact recorded archive digest.
         restore_archive(work, candidate, state)
         set_position(work, target)
-    return deck_history(deck)
+    return {**deck_history(deck), "receipt": receipt}
 
 
 def _folder(deck: Path) -> Path:

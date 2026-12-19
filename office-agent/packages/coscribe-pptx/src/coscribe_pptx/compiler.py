@@ -132,6 +132,7 @@ def compile_pages(
     resource_root: Path | None = None,
     svg_dir: Path | None = None,
     template: Path | None = None,
+    before_save: Callable[[Any], None] | None = None,
 ) -> CompileReport:
     """Write `out` from `(name, svg_text)` pages, one slide each, in order.
 
@@ -154,6 +155,8 @@ def compile_pages(
         )
         reports.append(report)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if before_save is not None:
+        before_save(prs)
     write_atomically(out, lambda tmp: prs.save(str(tmp)))
     return CompileReport(out, reports)
 

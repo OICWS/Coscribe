@@ -34,8 +34,9 @@ from pptx import Presentation
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
 from . import object_ids
-from .build import _refuse_if_changed, _source_hash, build_deck, page_files
+from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
 from .history import read_log, record_state, remember_archive, slide_id
+from .panel_check import PanelCheck
 from .panel_revision import deck_version
 from .panel_revision import revision as panel_revision
 from .section_view import Part, section_drawing
@@ -221,15 +222,29 @@ def save_slide(
                 for k in ("data-template-slide", "data-layout")
             ):
                 raise TemplateEdit("an edit cannot change the template binding")
+        original = _editor_source(page, resource_root, bool(manifest.get("template")))
         # The card edits named objects. Internal importers may still replace a whole section.
         if removed_ids is not None:
-            _, ids = object_ids.identify(
-                _editor_source(page, resource_root, bool(manifest.get("template"))), identity
-            )
+            original, ids = object_ids.identify(original, identity)
             if not object_ids.matches(source, ids, removed_ids):
                 raise SlideChanged(page.name)
         with panel_revision(deck, folder, base, template_pages=True) as (work, candidate):
-            expected = page_size(Presentation(str(deck)), template=bool(manifest.get("template")))
+            check = PanelCheck.page(
+                deck, len(manifest["pages"]), index, object_ids.changes(original, source, index + 1)
+            )
+            check.bind_section(
+                parse_section(original),
+                section,
+                manifest["pages"][index].get("template_shapes", 0),
+                resource_root,
+                folder,
+                template=(
+                    _panel_template(manifest["template"], folder, resource_root, candidate)
+                    if manifest.get("template")
+                    else None
+                ),
+            )
+            expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")
             # The pages as they are before the change, so it can be undone even when no build was
@@ -240,6 +255,14 @@ def save_slide(
             write_atomically(target, lambda tmp: tmp.write_text(source, encoding="utf-8"))
             if page != target:
                 page.unlink()
+            if not check.requested and source != original:
+                check.requested.append(f"edit slide {index + 1}")
+            if page != target:
+                if not check.requested:
+                    check.requested.append(f"convert slide {index + 1} from SVG")
+                check.unverified.append(
+                    f"Visual fidelity of slide {index + 1} after SVG conversion"
+                )
             report = build_deck(
                 work,
                 candidate,
@@ -248,7 +271,8 @@ def save_slide(
                 recorded_as="you",
                 before_save=(
                     (lambda prs: picture_edit.plan_picture_page(index, prs))
-                    if picture_edit is not None else None
+                    if picture_edit is not None
+                    else check.capture
                 ),
             )
             result = {}
@@ -256,6 +280,8 @@ def save_slide(
                 if report.changed != [target.name] or target.read_text(encoding="utf-8") != source:
                     raise SlideChanged(target.name)
                 result["receipt"] = picture_edit.verify_picture_page(candidate)
+            else:
+                result["receipt"] = check.verify(candidate)
         _, saved_base, identity, _ = _page(deck, index)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
@@ -313,15 +339,26 @@ def _save_icon(
                 raise SectionError(str(exc)) from exc
             record_state(work, pages, "coscribe")
             remember_archive(work, deck)
+            check = PanelCheck.page(
+                deck, len(pages), index, [f"{action} slide {index + 1} icon {key}"]
+            )
+            check.bind_icon(changed, resource_root, folder)
             target.write_bytes(changed.encode())
             report = build_deck(
-                work, candidate, panel_assets=folder, resource_root=resource_root, recorded_as="you"
+                work,
+                candidate,
+                panel_assets=folder,
+                resource_root=resource_root,
+                recorded_as="you",
+                before_save=check.capture,
             )
+            receipt = check.verify(candidate)
         _, saved, identity, _ = _page(deck, index)
     return {
         "name": page.name,
         "version": page_version(saved, identity),
         "key": remap,
+        "receipt": receipt,
         "problems": report.pages[index].errors,
     }
 
