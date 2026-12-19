@@ -232,3 +232,101 @@ test("original download bypasses an entry cached before the server upgrade", asy
     server.close();
   }
 });
+
+for (const replace of [true, false]) {
+  test(`a PDF response pins the composer to the visible revision (replace: ${replace})`, async ({ page, context }) => {
+    const print = await context.newPage();
+    const revision = async (label: string) => {
+      await print.setContent(`<h1 style="font-size:64px">Revision ${label}</h1>`);
+      return print.pdf({ format: "Letter" });
+    };
+    const a = await revision("A");
+    const b = await revision("B");
+    await print.close();
+    const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+    expect(digest(a)).not.toBe(digest(b));
+    const file = join(workspace, "dispatch.pdf");
+    writeFileSync(file, a, { flag: "wx" });
+    try {
+      const sent: (string | undefined)[] = [];
+      page.on("websocket", (socket) => socket.on("framesent", ({ payload }) => {
+        const message = JSON.parse(String(payload));
+        if (message.type === "user_message") sent.push(message.open_file?.revision);
+      }));
+      const raw: string[] = [];
+      const lookups: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      await page.route("**/raw/dispatch.pdf*", async (route) => {
+        const response = await route.fetch();
+        raw.push(digest(await response.body()));
+        await route.fulfill({ response });
+      });
+      await page.route("**/open-file?path=dispatch.pdf", async (route) => {
+        await gate;
+        const response = await route.fetch();
+        lookups.push((await response.json()).revision);
+        await route.fulfill({ response });
+      });
+      await page.goto(freshThreadPath("dispatch"));
+      await waitForConnected(page);
+      await page.locator("textarea").fill("[[stub-say Ready]]");
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("Ready", { exact: true }).last()).toBeVisible();
+      sent.length = 0;
+      await page.getByTitle("Files", { exact: true }).click();
+      const panel = page.getByRole("region", { name: "Files", exact: true });
+      await panel.getByLabel("Filter files").fill("dispatch.pdf");
+      const entry = panel.getByRole("button", { name: "dispatch.pdf", exact: true });
+      await entry.click();
+      const frame = panel.locator('iframe[title="dispatch.pdf"]');
+      await expect(frame).toBeVisible();
+      await expect.poll(() => raw).toContain(digest(a));
+      // StrictMode may start and cancel an extra request on mount.
+      const initial = [...raw];
+      expect(initial.every((hash) => hash === digest(a))).toBe(true);
+      await frame.dispatchEvent("load");
+      if (replace) writeFileSync(file, b);
+      release();
+      const expected = digest(replace ? b : a);
+      await expect.poll(() => lookups).toContain(expected);
+      const send = async () => {
+        await page.locator("textarea").fill("Check the dispatch.");
+        await page.keyboard.press("Enter");
+      };
+      await send();
+      if (replace) {
+        const stale = page.getByText(/open file is stale/i);
+        await expect.poll(async () => sent.length > 0 || await stale.isVisible()).toBe(true);
+        expect(sent, JSON.stringify({ raw, lookups, replacement: digest(b) })).toEqual([]);
+        expect(raw).toEqual(initial);
+        expect(lookups.every((hash) => hash === digest(b))).toBe(true);
+        await panel.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(frame).toHaveCount(0);
+        const previous = lookups.length;
+        await entry.click();
+        await expect(frame).toBeVisible();
+        await expect.poll(() => raw.at(-1)).toBe(digest(b));
+        await expect.poll(() => lookups.length).toBeGreaterThan(previous);
+        await send();
+      }
+      await expect.poll(() => sent).toEqual([expected]);
+      const displayed = await frame.evaluate(async (element: HTMLIFrameElement) => {
+        const bytes = await (await fetch(element.src)).arrayBuffer();
+        return Array.from(new Uint8Array(bytes));
+      });
+      expect(digest(Buffer.from(displayed))).toBe(expected);
+      await expect(page.getByText("OK", { exact: true }).last()).toBeVisible();
+      await panel.getByTitle("More").click();
+      const download = page.waitForEvent("download");
+      await panel.getByRole("menuitem", { name: "Download", exact: true }).click();
+      expect(digest(readFileSync(await (await download).path()))).toBe(expected);
+      await panel.getByRole("button", { name: "Close", exact: true }).click();
+      const manual = `manual-${randomUUID()}.pdf`;
+      await page.locator("input[type=file]").setInputFiles({ name: manual, mimeType: "application/pdf", buffer: b });
+      await expect(page.getByRole("button", { name: `Remove ${manual}` })).toBeVisible();
+    } finally {
+      unlinkSync(file);
+    }
+  });
+}

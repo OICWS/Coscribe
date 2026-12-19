@@ -184,6 +184,29 @@ if sys.platform == "win32":
             ("terminated", wintypes.DWORD),
         ]
 
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+
+    @contextmanager
+    def share_read_only(path: str) -> Iterator[None]:
+        # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING. The kernel checks the file
+        # object even when another program uses a different spelling or hard link.
+        handle = _kernel32.CreateFileW(path, 0x80000000, 1, None, 3, 0, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            _kernel32.CloseHandle(handle)
+
     @contextmanager
     def edit_job() -> Iterator[int]:
         """A script can exit with descendants still writing. Close access before readback."""
@@ -434,6 +457,9 @@ if sys.platform == "win32":
         )
 
 else:
+
+    def share_read_only(path: str) -> AbstractContextManager[None]:
+        raise ContainerUnavailable("AppContainer is Windows only")
 
     def edit_job() -> AbstractContextManager[int]:
         raise ContainerUnavailable("AppContainer is Windows only")

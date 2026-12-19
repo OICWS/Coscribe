@@ -26,5 +26,11 @@ are one-based. Select links and annotations with `annotations`, fully qualified 
 names with `fields`, and bookmarks in depth-first order with `outlines`. Geometry,
 page labels and lost widgets are checked separately. The result lists requested
 and allowed changes, collateral changes, unverified objects and unchanged targets.
+A permutation of intact pages is collateral. When only some displaced pages
+match and others changed, the receipt marks page order unverified. If several
+pages have changed paint (including resource-only edits), the comparison looks for distinct, unchanged
+body text at the same positions, excluding the top and bottom tenth of each
+page. Missing, rotated, repeated or changed body text leaves order unverified.
+Catalog XMP and each page’s tab order are separate from page paint.
 An XFA form is unverified. Comparison inspects PDF objects with pypdf and does
 not check rendered pixels or certify signature validity.

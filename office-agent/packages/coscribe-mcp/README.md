@@ -18,6 +18,11 @@ cite a page. It flags pages whose text layer turns Chinese characters into look-
 (⽬ for 目): such a page looks right, but its copied or searched text won't match. Reading is
 done by PDFium, which handles long files quickly.
 
+Use `read_sheet` with `{"path":"budget.xlsx"}` to list worksheets. Add
+`"sheet":"Sales","range":"B2:C2"` to check the saved values after an edit.
+A range can include up to 1,000 cells. A stored formula result is marked
+`unverified` because the reader does not recalculate the workbook.
+
 The Coscribe app adds what a standalone tool can't: searching every PDF in a folder, repairing
 those CJK pages when it saves (`EditPdf`), page images, writing and editing PDFs, and a preview
 beside the conversation.
@@ -27,7 +32,7 @@ beside the conversation.
 ### Install the server
 
 Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installation
-includes PDF reading, PowerPoint creation, checking and editing, and Dashboard
+includes Excel and PDF reading, PowerPoint creation, checking and editing, and Dashboard
 validation and offline export, plus local comparison of Excel, PowerPoint and Word edits.
 
 The first public release is planned for 0.2.0. The adapter pins all five engines
@@ -108,7 +113,7 @@ the source page. [OpenCode MCP configuration](https://opencode.ai/docs/mcp-serve
 
 ### Install optional plugin guides
 
-The server already provides all nine tools. Use local stdio for the writing tools.
+The server already provides all ten tools. Use local stdio for the writing tools.
 Plugins teach a client how to use them and grant no folder access.
 
 In Claude Code, add the marketplace once and run the install command for each
@@ -152,6 +157,7 @@ take paths inside the shared folder (decision 0069).
 | Tool | Purpose |
 | --- | --- |
 | `list_files` | List folders and the files Coscribe can read, one directory at a time. |
+| `read_sheet` | List worksheets or read values, formulas and stored results from an XLSX range. |
 | `read_pdf` | Extract selectable PDF text with 1-based physical page numbers. |
 | `build_deck` (local stdio only) | Compile a pages directory of numbered SVG or HTML slides into an editable .pptx. |
 | `check_edit` (local stdio only) | Compare two XLSX, PPTX or DOCX files against the declared edit without writing. |

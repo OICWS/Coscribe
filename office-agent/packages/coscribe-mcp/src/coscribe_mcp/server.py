@@ -12,11 +12,11 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 
-from . import comparison, dashboards, decks, pdf
+from . import comparison, dashboards, decks, pdf, sheets
 from .workspace import local_entry, scoped_path
 
 # One entry per engine adapter; the next engine adds its module here.
-_ENGINES = (pdf, decks, dashboards)
+_ENGINES = (pdf, decks, dashboards, sheets)
 SUPPORTED = frozenset().union(*(engine.EXTENSIONS for engine in _ENGINES))
 
 
