@@ -43,7 +43,7 @@ const SETTING_ENTRIES: SettingEntry[] = [
   { category: "capabilities", label: "libreOffice", keywords: "libreOfficeKeywords" },
   { category: "capabilities", label: "codex", keywords: "codexKeywords" },
   { category: "general", label: "suggestions", keywords: "suggestionsKeywords" },
-  { category: "general", label: "agents" },
+  { category: "general", label: "agents", keywords: "agentsKeywords" },
   { category: "general", label: "archive", keywords: "archiveKeywords" },
   { category: "general", label: "attention", keywords: "attentionKeywords" },
   { category: "general", label: "awake", keywords: "awakeKeywords" },

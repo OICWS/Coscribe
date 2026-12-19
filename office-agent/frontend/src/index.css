@@ -499,6 +499,11 @@ body {
 :root[lang="zh-CN"] .setting-row [data-setting-name] {
   font-size: 16px;
 }
+:root[lang="zh-CN"] .zh-hint,
+:root[lang="zh-CN"] .setting-row [data-setting-name] + span {
+  /* Keep small strokes legible against the darker selected-row background. */
+  color: color-mix(in srgb, var(--muted) 76%, var(--fg));
+}
 :root[lang="zh-CN"] .setting-row [data-setting-name] + span {
   font-size: 14px;
   line-height: 1.6;

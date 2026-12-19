@@ -21,6 +21,8 @@ export function flashSetting(label: string, root: ParentNode = document): Promis
     (el) => el.dataset.settingLabel === label,
   );
   if (!row) return Promise.resolve(false);
+  const section = row.closest("details");
+  if (section) section.open = true;
   const reduced = reducedMotion();
   row.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
 

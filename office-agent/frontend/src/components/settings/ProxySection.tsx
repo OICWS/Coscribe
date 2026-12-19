@@ -1,3 +1,4 @@
+import { useAppearance } from "../../lib/appearance";
 import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { getProxySettings, saveProxySettings, testProxySettings } from "../../lib/rest";
@@ -119,9 +120,10 @@ function ManualFields({ saved, draft, change }: { saved: ProxySettings; draft: D
  * manual fields when focus leaves them, and Coscribe then tries the connection itself. A change
  * applies after a restart. */
 export function ProxySection() {
+  const chinese = useAppearance().uiLanguage === "zh-CN";
   const [saved, setSaved] = useState<ProxySettings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [note, setNote] = useState<{ text: () => string; error: boolean } | null>(null);
+  const [note, setNote] = useState<{ text: (chinese: boolean) => string; error: boolean } | null>(null);
 
   useEffect(() => {
     getProxySettings()
@@ -133,7 +135,7 @@ export function ProxySection() {
   }, []);
 
   if (!saved || !draft) {
-    return <SettingsSection title={t("proxy")}>{note && <span className="text-sm text-[var(--danger)]">{note.text()}</span>}</SettingsSection>;
+    return <SettingsSection title={t("proxy")}>{note && <span className="text-sm text-[var(--danger)]">{note.text(chinese)}</span>}</SettingsSection>;
   }
 
   const apply = async (next: Draft) => {
@@ -142,7 +144,7 @@ export function ProxySection() {
     const update = updateOf(next);
     const result = await saveProxySettings(update);
     if ("error" in result) {
-      setNote({ text: () => result.error, error: true });
+      setNote({ text: (zh) => zh ? t("proxyNotSaved") : result.error, error: true });
       return;
     }
     setSaved(result);
@@ -152,8 +154,14 @@ export function ProxySection() {
       const { target, proxy } = check;
       setNote({ text: () => proxy ? t("reachedProxy", { target, proxy }) : t("reachedDirect", { target }), error: false });
     } else {
+      const authentication = "status" in check && check.status === 407;
       setNote({
-        text: () => t("proxyFailure", { reason: "ok" in check ? check.error ?? t("unreachable", { target: check.target }) : check.error }),
+        text: (zh) => {
+          const reason = zh
+            ? t(authentication ? "proxyCredentials" : "proxyRetry")
+            : check.error ?? ("target" in check ? t("unreachable", { target: check.target }) : "");
+          return t("proxyFailure", { reason });
+        },
         error: true,
       });
     }
@@ -174,7 +182,7 @@ export function ProxySection() {
             description={
               <>
                 {modeDescription(saved, draft.mode)}
-                {note && <span className={`mt-1 block ${note.error ? "text-[var(--danger)]" : ""}`}>{note.text()}</span>}
+                {note && <span className={`mt-1 block ${note.error ? "text-[var(--danger)]" : ""}`}>{note.text(chinese)}</span>}
               </>
             }
             control={<SegmentedControl value={draft.mode} options={MODES.map(({ value, label, title }) => ({ value, label: t(label), title: t(title) }))} onChange={(mode) => change({ mode })} />}

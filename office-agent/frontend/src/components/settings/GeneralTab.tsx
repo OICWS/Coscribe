@@ -3,7 +3,7 @@ import { t, Trans, type MessageKey } from "../../lib/i18n";
 import { setAppearance, useAppearance } from "../../lib/appearance";
 import { permissionOption } from "../../lib/permissionModes";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
-import { MonitorIcon, MoonIcon, SunIcon } from "../icons";
+import { ChevronRightIcon, MonitorIcon, MoonIcon, SunIcon } from "../icons";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { ALLOW_BYPASS_KEY, BACKGROUND_ON_CLOSE_KEY, NOTIFICATION_LEVELS, NOTIFICATIONS_KEY, DEFAULT_MODEL_KEY, PERMISSION_MODE_KEY, PERMISSION_MODES, USER_NAME_KEY } from "./fields";
 import { GlobalInstructionsSection } from "./GlobalInstructionsSection";
@@ -223,7 +223,14 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
         </SettingRows>
       </SettingsSection>
 
-      <ProxySection />
+      <details className="group" open={uiLanguage === "en"}>
+        <summary className="hidden w-fit cursor-pointer list-none items-center gap-2 pb-3 text-[17px] font-semibold [&:lang(zh)]:flex">
+          <ChevronRightIcon className="h-4 w-4 group-open:rotate-90" />
+          {t("advanced")}
+          <span className="zh-hint text-sm font-normal group-open:hidden">{t("proxy")}</span>
+        </summary>
+        <ProxySection />
+      </details>
     </div>
   );
 }

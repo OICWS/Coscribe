@@ -71,10 +71,10 @@ function OptionRow<T extends string | number>({
         } ${option.group ? "pl-5" : ""}`}
         onClick={onPick}
       >
-        <span className={option.description ? "min-w-0 flex-1 text-[15px]" : "flex-1"}>
+        <span className={option.description ? "min-w-0 flex-1 text-base" : "flex-1"}>
           {option.label}
           {option.description && (
-            <span className="mt-0.5 block whitespace-normal text-sm leading-5 text-[var(--muted)]">
+            <span className="zh-hint mt-0.5 block whitespace-normal text-sm leading-5 text-[var(--muted)]">
               {option.description}
             </span>
           )}

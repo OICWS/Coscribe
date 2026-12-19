@@ -69,3 +69,13 @@ it("pairs every catalog, key, plural form and placeholder with nonempty text", (
   expect(Object.keys(english)).toContain("common.json");
   expect(catalogs("zh-CN")).toEqual(english);
 });
+
+it("keeps diagnostic jargon out of Chinese copy, including accessibility labels", () => {
+  const jargon = /token|上下文长度|api\s*(key|密钥)|rate[ _-]?limit|timeout|\b401\b|提示词注入|钩子|\.env\b/i;
+  for (const [path, file] of Object.entries(files)) {
+    if (!path.includes("/zh-CN/")) continue;
+    for (const [key, value] of Object.entries(file)) {
+      if (!key.endsWith("Keywords")) expect(JSON.stringify(value), path + "." + key).not.toMatch(jargon);
+    }
+  }
+});
