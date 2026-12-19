@@ -61,6 +61,7 @@ from langchain_core.messages import (
 from langchain_core.tools import BaseTool
 
 from ..tool_titles import TOOL_TITLES, current_tool_call, current_tool_name, former_tool_names
+from .connector_results import selected_arguments, with_references
 from .messages import starts_a_turn
 from .search_words import query_words, tokenize
 
@@ -456,12 +457,24 @@ def run_found_tools_directly(message: AIMessage, known_names: set[str]) -> AIMes
     return _retarget_calls(message, targets) if targets else message
 
 
-def _with_current_call_names(message: AIMessage) -> AIMessage:
-    targets = {
-        call["id"]: current_tool_call(call["name"], call["args"])
-        for call in message.tool_calls
-        if call["id"] and current_tool_name(call["name"]) != call["name"]
-    }
+def _with_current_call_names(
+    message: AIMessage, history: Sequence[AnyMessage] | None = None
+) -> AIMessage:
+    targets = {}
+    for call in message.tool_calls:
+        name, args = current_tool_call(call["name"], call["args"])
+        if history is not None:
+            selected = selected_arguments(history, name, args)
+            if selected is None:
+                return AIMessage(
+                    content=(
+                        "That connector result is unavailable in this conversation. "
+                        "Find it again before using it in the document."
+                    )
+                )
+            args = selected
+        if call["id"] and (name != call["name"] or args != call["args"]):
+            targets[call["id"]] = name, args
     return _retarget_calls(message, targets) if targets else message
 
 
@@ -483,18 +496,24 @@ def with_current_tool_names(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
 def renamed_tools_in_request(request: ModelRequest[Any]) -> ModelRequest[Any]:
     """The request with its history under current tool ids. Installed whether or not tools are
     deferred, outside the deferral middleware, which reads the names to decide what to proxy."""
-    return request.override(messages=with_current_tool_names(request.messages))
+    messages = with_current_tool_names(request.messages)
+    return request.override(messages=[with_references(m) for m in messages])
 
 
 def renamed_tools_in_reply(
+    request: ModelRequest[Any],
     response: ModelResponse[Any] | AIMessage,
 ) -> ModelResponse[Any] | AIMessage:
     """The model's reply with a call by a tool's old id made under its current one, so the
     approvals and the tool node see a tool they know."""
+    # Context editing clears older artifacts from request.messages. Only the conversation's
+    # retained results can establish what a connector reference means.
+    history = request.state["messages"]
     if isinstance(response, AIMessage):
-        return _with_current_call_names(response)
+        return _with_current_call_names(response, history)
     result = [
-        _with_current_call_names(m) if isinstance(m, AIMessage) else m for m in response.result
+        _with_current_call_names(m, history) if isinstance(m, AIMessage) else m
+        for m in response.result
     ]
     return replace(response, result=result)
 

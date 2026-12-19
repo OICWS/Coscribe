@@ -15,6 +15,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from ..tool_titles import current_tool_call
+from .connector_results import identity, visible_result
 
 # The exact mode_note prefixes session.py's _handle_user_message_locked
 # prepends to every turn's user text before it becomes a checkpointed
@@ -563,7 +564,8 @@ def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
     for message in messages:
         if message.type == "tool" and getattr(message, "tool_call_id", None):
             is_error = getattr(message, "status", "success") == "error"
-            results_by_id[message.tool_call_id] = (tool_result_value(message.content), is_error)
+            value = visible_result(tool_result_value(message.content), identity(message))
+            results_by_id[message.tool_call_id] = (value, is_error)
     entries: list[dict[str, Any]] = []
     for message in messages:
         compacted = _compaction_note(message, message is messages[0])
