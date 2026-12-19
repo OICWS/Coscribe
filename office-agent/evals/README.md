@@ -116,6 +116,32 @@ a verified delivery. A reviewer can record an `explanation_error` in `result.jso
 before rechecking. It stays separate from the file score. Report fallback and
 verified selections separately.
 
+#### Check the scorer offline
+
+From `office-agent`, prepare just dev 07, 20 and 22 once. The first command needs
+network access only for missing source files. The second runs entirely offline.
+Neither command starts an agent or contacts a model provider.
+
+```bash
+python -m evals.fidelity.controls --fetch
+python -m evals.fidelity.controls
+```
+
+Pass the same optional `--cache DIRECTORY` to both commands for a different cache.
+Each pass builds four independent answers per original in temporary directories.
+The command sends their digests through the normal delivery check and scores them
+with `evals.run.check_task`. It prints expected and observed verdicts, failed edit
+checks, changed fields and SHA-256. A mismatch, a different repeat or a changed
+input or earlier output fails the command. No document or answer is committed.
+
+For Excel edits, recalculation still has to succeed. An unchanged numeric arithmetic
+formula outside the requested range can carry an error already reproduced on a
+fresh calculation of the input. The check records these under `recalc.input_errors`.
+New errors, errors at the target and incomplete recalculations still fail. A slide
+text replacement identified by the original text that must disappear leaves the
+placeholder's position protected. The [twelve verdicts](../../docs/log/2026-12-19-fidelity-controls.md)
+cover file contents and structure. They do not establish visual or native Office fidelity.
+
 To add a task, check that the licence allows redistribution and the file contains
 no personal data. Record the licence and a stable direct download URL. Measure the
 original file's byte count and SHA-256 digest. Append a block like this example,
