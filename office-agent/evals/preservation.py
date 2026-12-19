@@ -10,7 +10,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from .tasks import Task
+from .tasks import DocxExpect, Task
 
 Fields = dict[str, Any]
 
@@ -49,8 +49,42 @@ def _paragraphs(fields: Fields, exclude: set[int]) -> dict[str, str]:
     return content
 
 
+def _heading_promotion(
+    before: Fields, after: Fields, result: Path, index: int, heading: dict[str, object]
+) -> None:
+    """Allow only the declared change from Normal to a specific heading on this paragraph."""
+    from docx.oxml.ns import qn
+
+    from .docx_checks import read_document
+
+    level = heading.get("level")
+    if type(level) is not int or not 1 <= level <= 9:
+        return
+    key = f"paragraph properties {index}"
+    tag, attrs, text, children = before.get(key, (qn("w:pPr"), {}, None, ()))
+    # The comparison stores XML as (tag, attributes, text, children). Keep all
+    # existing properties in order, including paragraph mark formatting.
+    style, val = qn("w:pStyle"), qn("w:val")
+    if children and children[0] == (style, {val: "Normal"}, None, ()):
+        children = children[1:]
+    if any(child[0] == style for child in children):
+        return
+    requested = (style, {val: f"Heading{level}"}, None, ())
+    expected = (tag, attrs, text, (requested, *children))
+    if after.get(key) != expected:
+        return
+    paragraphs = read_document(result).paragraphs
+    if index <= len(paragraphs) and paragraphs[index - 1].accepted == heading.get("text"):
+        before[key] = expected
+
+
 def _word(
-    source: Path, result: Path, scope: list[str], *, allow_moves: bool
+    source: Path,
+    result: Path,
+    scope: list[str],
+    *,
+    allow_moves: bool,
+    headings: list[dict[str, object]],
 ) -> tuple[Fields, Fields]:
     from coscribe_docx import compare_fields
     from docx.oxml.ns import qn
@@ -81,6 +115,8 @@ def _word(
                 after[key] = value
                 current[value] -= 1
     else:
+        if len(targets) == len(headings) == 1:
+            _heading_promotion(before, after, result, next(iter(targets)), headings[0])
         for i in targets:
             before.pop(f"paragraph {i}")
             after.pop(f"paragraph {i}", None)
@@ -207,7 +243,14 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
             keys, changed = _slides(source, result, scope)
         else:
             if task.kind == "docx":
-                before, after = _word(source, result, scope, allow_moves=not task.edit_checks)
+                assert isinstance(task.expect, DocxExpect)
+                before, after = _word(
+                    source,
+                    result,
+                    scope,
+                    allow_moves=not task.edit_checks,
+                    headings=task.expect.headings,
+                )
             else:
                 before, after = _excel(source, result, scope)
             keys = before.keys() | after.keys()

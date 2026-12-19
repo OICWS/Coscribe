@@ -337,7 +337,7 @@ url = "https://raw.githubusercontent.com/ajayasai/opendeck-studio/ae907d8f8b67db
 licence = "MIT https://github.com/ajayasai/opendeck-studio/blob/ae907d8f8b67db62b9f6de3d601ed31c36c76f95/LICENSE"
 size = 398419
 sha256 = "7226dd6e0c051478f58528c88e53becdccd85330b9ad0686a6bffc0aeedc4ba3"
-prompt = "On slide 1 of input.pptx, replace “50 percent” with “Half size” in the middle group. Keep the group editable at the same scale and do not touch the other percentages."
+prompt = "On slide 1 of input.pptx, replace “50 percent” with “Half size” in the standalone caption for the middle group. Leave the group and the other percentage labels unchanged."
 may_change = ["50 percent"]
 [task.checks]
 facts = ["Half size", "120 percent"]
