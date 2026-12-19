@@ -29,7 +29,7 @@ description: 请 Coscribe 做一份表格，确认它要改动什么，再打开
 |---|---|
 | **Manual** | 修改文件和运行大多数命令之前会先问你。 |
 | **Plan** | 先提出计划，等你批准后才修改文件。 |
-| **Accept edits** | 可以直接修改或删除工作区里的文件。运行脚本或对外操作前仍会问你。 |
+| **Accept edits** | 可以直接修改或删除工作区里的文件。运行脚本或对外操作仍可能需要批准。 |
 | **Auto** | 由另一个 AI 审核操作，放行它认为风险较低的操作，拦下其他操作，很少问你。 |
 
 在 **Settings › General** 开启 **Allow bypass permissions mode** 后，还能选择 **Bypass permissions**。选用这个模式后，即使要运行危险命令也不会先问你。

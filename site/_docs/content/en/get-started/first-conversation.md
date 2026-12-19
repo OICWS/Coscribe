@@ -29,7 +29,7 @@ Use the mode button below the message box. Start with **Manual** or **Plan**.
 |---|---|
 | **Manual** | Asks before edits and most commands. |
 | **Plan** | Proposes a plan for you to approve before editing. |
-| **Accept edits** | Can edit or delete workspace files without asking. Still asks before running scripts or taking external actions. |
+| **Accept edits** | Can edit or delete workspace files without asking. Running scripts or taking external actions may still require approval. |
 | **Auto** | A second AI reviews actions, allows those it judges lower risk and blocks others. It rarely asks you. |
 
 If you enable **Allow bypass permissions mode** in **Settings › General**, you can also choose **Bypass permissions**. This skips approval prompts even for dangerous commands.

@@ -23,7 +23,7 @@ Before you summarize a spreadsheet with customer names, check which model the co
 - **Browser access** follows the workspace’s [site settings](../use/browser.md#allow-a-site).
 
 > [!IMPORTANT]
-> Your [permission mode](../use/approvals.md) determines when Coscribe asks. Read the proposed action before choosing **Allow**. Even a single script or command outside isolation can do what your Windows account can do.
+> Your [permission mode](../use/approvals.md) determines when Coscribe asks. Read the proposed action before approving it. Even a single script or command outside isolation can do what your Windows account can do.
 
 ## Where your data is kept {#where-your-data-is-kept}
 
