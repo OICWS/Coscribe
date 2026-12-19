@@ -17,7 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from ...conversation import ChatFiles
+from ...conversation import ChatFiles, viewer_file
 from ...runtime import Environments
 from ...tools import (
     PresentationToolkit,
@@ -27,6 +27,7 @@ from ...tools import (
     render_pdf_page,
 )
 from ...tools.web import SCREENSHOT_FOLDER
+from ..preview_revision import read_preview
 from ..state import AppState
 from ..word_preview import add_word_preview_routes
 from .shared import MAX_UPLOAD_BYTES
@@ -102,7 +103,7 @@ async def _spreadsheet_response(
         found = scope.resolve(path)
         if found.suffix.lower() != ".xlsx" or not found.is_file():
             return JSONResponse({"error": "This workbook could not be found."}, status_code=404)
-        preview = await asyncio.to_thread(read_spreadsheet, found, sheet)
+        preview = await asyncio.to_thread(read_preview, read_spreadsheet, found, sheet)
     except PermissionError:
         return JSONResponse({"error": "This workbook cannot be accessed."}, status_code=403)
     except WorkbookTooLarge:
@@ -184,14 +185,24 @@ def _cell_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(base + "/{draft_id}/apply", apply_cells, methods=["POST"])
 
 
+def _viewer_route(router: APIRouter, state: AppState) -> None:
+    async def get_open_file(thread_id: str, path: str) -> JSONResponse:
+        opened = await asyncio.to_thread(viewer_file, await _file_scope(state, thread_id), path)
+        if opened is None:
+            return JSONResponse({"error": "Could not verify the open file."}, status_code=404)
+        return JSONResponse(opened, headers={"Cache-Control": "no-store"})
+
+    router.add_api_route("/api/threads/{thread_id}/open-file", get_open_file, methods=["GET"])
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     settings = state.settings
     _scope = partial(_file_scope, state)
 
     add_word_preview_routes(router, _scope, settings.state_dir)
-
     _cell_routes(router, state)
+    _viewer_route(router, state)
 
     @router.post("/api/upload")
     async def upload_file(
