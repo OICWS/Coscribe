@@ -59,6 +59,7 @@
     "doc-selected": ["选中文字后，可以调整格式或批注", "Format or comment on selected text"],
     poster: ["点海报返回作品库", "Select the poster to return to Artifacts"]
   };
+  const booth = $("#booth"), projector = $("#projector");
   const tour = $("#tour"), viewer = $("#viewer"), image = $("#capture");
   let current = "library", timer;
   function target(name, label, left, top, width, height, spot = false) {
@@ -106,7 +107,7 @@
     current = name;
     const i = sequence.indexOf(name);
     const type = name.startsWith("doc") ? "doc" : name === "library" || name === "poster" ? "library" : "cover";
-    for (const item of all("[data-open]")) item.setAttribute("aria-pressed", type === item.dataset.open);
+    for (const item of all("[data-open]")) item.setAttribute("aria-pressed", !tour.hidden && type === item.dataset.open);
     const [w,h] = name === "library" ? [1056,766] : [name === "chart" ? 1320 : 1040,856];
     $(".shot").style.setProperty("--ratio", w/h);
     image.width = w*2;
@@ -155,9 +156,28 @@
     }
   }
   $("#detail").onclick = () => magnify(!viewer.classList.contains("magnified"));
-  function openViewer(autoplay) {
+  function setPreview(name) {
+    projector.hidden = Boolean(name);
+    tour.hidden = !name;
+    $(".guide .intro").hidden = !!name;
+    show(name || "library");
+  }
+  $("#show").onclick = () => setPreview("library");
+  for (const demo of all('#nav a[href="#examples"]')) {
+    demo.onclick = () => setPreview(null);
+  }
+  $("#shelve").onclick = () => {
+    setPreview(null);
+    projector.focus({preventScroll: true});
+  };
+
+  // Moving the zoom button out of the document loses the native dialog return target.
+  let opener;
+  function openViewer(autoplay, button) {
+    opener = button;
     $(".tour").style.minHeight = $(".tour").offsetHeight + "px";
     viewer.append(tour);
+    tour.hidden = false;
     image.loading = "eager";
     $("#play").hidden = false;
     viewer.showModal();
@@ -167,22 +187,27 @@
   }
   $("#prev").onclick = () => advance(-1);
   $("#next").onclick = () => advance(1);
-  $("#zoom").onclick = () => openViewer(false);
-  $("#watch").onclick = () => openViewer(true);
+  $("#zoom").onclick = () => openViewer(false, $("#zoom"));
+  for (const playTour of [$("#watch"), $("#screening"), projector]) {
+    playTour.onclick = () => openViewer(true, playTour);
+  }
   $("#play").onclick = () => timer ? pause() : play();
   $("#close").onclick = () => viewer.close();
   viewer.onclose = () => {
     pause();
     magnify(false);
     $("#play").hidden = true;
-    $(".tour").append(tour);
+    booth.append(tour);
+    tour.hidden = !projector.hidden;
+    show(current);
     $(".tour").style.minHeight = "";
+    opener?.focus({preventScroll: true});
   };
   viewer.onclick = e => { if (e.target === viewer) viewer.close(); };
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
-  for (const item of all("[data-open]")) item.onclick = () => show(item.dataset.open);
+  for (const item of all("[data-open]")) item.onclick = () => setPreview(item.dataset.open);
   document.addEventListener("keydown", e => {
-    if (!viewer.open && !$(".tour").contains(e.target)) return;
+    if (tour.hidden || (!viewer.open && !$(".tour").contains(e.target))) return;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
       advance(e.key === "ArrowRight" ? 1 : -1);
@@ -224,7 +249,16 @@
     }
   };
 
+  $("#folder").onclick = () => {
+    const first = $("#install");
+    first.open = true;
+    first.querySelector("summary").focus({preventScroll: true});
+    first.scrollIntoView({block: "center"});
+  };
+
   function translate() {
+    $("#day img").alt = t("晨岛咖啡的店长端着黄色咖啡杯，低头看月报。",
+      "The Morning Isle café owner reads the monthly report over coffee.");
     document.title = t("Coscribe · 从一张表，到一份汇报", "Coscribe — From a spreadsheet to a report");
     $(".woman").alt = t("一位翻阅图表汇报的办公人员", "A professional reading a printed report");
     $("#theme").setAttribute("aria-label", t("切换深色主题", "Toggle dark mode"));

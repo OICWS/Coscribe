@@ -119,6 +119,9 @@
       p.el.style.transform = "none";
     }
     stars.replaceChildren();
+    for (const animation of document.getAnimations()) {
+      if (animation.id === "illustration") animation.cancel();
+    }
   }
 
   function sprinkle(p) {
@@ -232,4 +235,54 @@
   new MutationObserver(sync).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["open"] });
   new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; sync(); }).observe(hero);
   setPaused(paused);
+})();
+
+// Only the illustrations move. The photographed controls stay under the pointer.
+(() => {
+  const root = document.documentElement;
+  const paused = () => root.classList.contains("paused");
+  function animate(element, keyframes, duration, delay = 0) {
+    if (paused()) return;
+    for (const animation of element.getAnimations()) {
+      if (animation.id === "illustration") animation.cancel();
+    }
+    element.animate(keyframes, {id: "illustration", duration, delay, easing: "cubic-bezier(.23,.73,.29,1)"});
+  }
+  // Keep all content in the normal layout when the page loads at a deep link.
+  const arrivals = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      arrivals.unobserve(entry.target);
+      const delay = entry.target.matches(".drawing") ? drawings.indexOf(entry.target) * 85 : 0;
+      animate(entry.target, [
+        {translate: "0 18px", opacity: .65},
+        {translate: "0 0", opacity: 1}
+      ], 550, delay);
+    }
+  });
+  const drawings = Array.from(document.querySelectorAll(".drawing"));
+  for (const item of [...drawings, ...document.querySelectorAll(".collage, .portrait, .desk-stage")]) {
+    arrivals.observe(item);
+  }
+  function bind(button, part, transform) {
+    const trigger = document.querySelector(button);
+    trigger.onclick = () => animate(trigger.querySelector(part), {transform}, 690);
+  }
+  bind("#day .shine", "svg", ["rotate(0deg)", "rotate(185deg)", "rotate(180deg)"]);
+  bind("#day .twinkle", "svg", ["scale(1)", "scale(.65)", "scale(1.2)", "scale(1)"]);
+  document.querySelector("#day .steam").onclick = event => {
+    event.currentTarget.querySelectorAll("path").forEach((path, i) =>
+      animate(path, [
+        {transform: "translateY(0)", opacity: 1},
+        {transform: "translateY(-17px)", opacity: 0, offset: .43},
+        {transform: "translateY(7px)", opacity: 0, offset: .47},
+        {transform: "translateY(0)", opacity: 1}
+      ], 720, i * 65));
+  };
+  bind(".choice:nth-child(1) button", ".print2",
+    ["none", "translate(-15px,-20px) rotate(-9deg)", "rotate(4deg)", "none"]);
+  bind(".choice:nth-child(2) button", ".flare",
+    ["scale(1)", "rotate(180deg) scale(1.4)", "rotate(360deg)"]);
+  bind(".choice:nth-child(3) button", ".plane",
+    ["none", "translate(-13px,8px)", "translate(46px,-22px) rotate(-7deg)", "none"]);
 })();

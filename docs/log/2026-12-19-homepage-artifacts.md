@@ -1,11 +1,12 @@
-# A guided tour of Slides and Doc on the homepage (partly shipped)
+# A café report from source to Slides and Doc on the homepage (partly shipped)
 
-The homepage shows two ways to present the same quarter of fictional sales data.
+Visitors can follow one café's fictional sales figures from the source sheet to a presentation and a written report before installing Coscribe.
 
 ## Shipped
-- Added a bilingual homepage tour in `site/index.html` and `site/home/`. The Artifacts cards lead to captures of the Slides editor and the native Doc editor. The tour can play automatically or be explored by keyboard, mouse and touch.
-- Captured the example in Coscribe Web at `b470d073`. The example files were prepared offline and registered in an isolated workspace. The interactive sales chart runs in the browser.
-- Kept the earlier conversation replays and film available through the FAQ.
+- Connected the bilingual tour in `site/index.html` and `site/home/` to the café owner's report. The monitor lets visitors inspect the sales total, a browser selection and the finished Slides and native Doc cards. The projector opens a six-step screenshot tour with playback, zoom and keyboard and touch controls.
+- Illustrated three ways to prepare the report, from fixed steps through one AI step to an AI-led task. The sales chart runs in the browser. The setup section links to the Windows beta and the matching guides.
+- Used Coscribe Web captures with sample files prepared offline. The original Slides and Doc tour was captured at `b470d073`. The people and props are generated illustrations. Motion can be paused and respects the system setting.
+- Kept the earlier conversation replays and film available through the FAQ. A new product video is deferred.
 
 ## Not verified
 - These captures do not verify Windows desktop behaviour, a particular beta package or live model generation. The site has not been deployed.
