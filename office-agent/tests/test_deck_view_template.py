@@ -170,3 +170,75 @@ def test_note_edit_preserves_the_templates_custom_notes_master(
     saved = Presentation(deck)
     assert saved.notes_master.part.blob == master
     assert saved.slides[0].notes_slide.notes_text_frame.text == "New note"
+
+
+@pytest.mark.parametrize("owner", ["slide_master", "slide_layout"])
+def test_title_save_checks_inherited_template_media(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str
+) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from .test_deck_edit_safety import _snapshot
+
+    def layer(prs):
+        layout = prs.slides[0].slide_layout
+        return layout.slide_master if owner == "slide_master" else layout
+
+    def logo_part(prs):
+        [rel] = [r for r in layer(prs).part.rels.values() if r.reltype == RT.IMAGE]
+        return rel.target_part
+
+    path = tmp_path / "t.pptx"
+    _template(path)
+    template = Presentation(path)
+    cover = template.slides[0]
+    logo = cover.shapes[-1].element
+    [blip] = logo.xpath(".//a:blip")
+    rid = blip.get(qn("r:embed"))
+    art = layer(template)
+    logo.xpath(".//p:cNvPr")[0].set("id", "100")
+    new_id = art.part.relate_to(cover.part.related_part(rid), RT.IMAGE)
+    blip.set(qn("r:embed"), new_id)
+    art.shapes._spTree.append(logo)
+    cover.part.drop_rel(rid)
+    template.save(path)
+
+    deck = _build(tmp_path, _page('data-template-slide="1"'))
+    original = Presentation(deck)
+    assert all(r.reltype != RT.IMAGE for r in original.slides[0].part.rels.values())
+    expected = logo_part(original).blob
+    parts = slide_parts(deck, 0, tmp_path, bind_objects=True)
+
+    def save():
+        return save_slide(
+            deck,
+            0,
+            source=parts["source"].replace("第三季度汇报", "Edited"),
+            version=parts["version"],
+            resource_root=tmp_path,
+            removed_ids=[],
+        )
+
+    capture = PanelCheck.capture
+
+    def replace_logo(check, candidate):
+        wrong = BytesIO()
+        Image.new("RGB", (40, 20), "red").save(wrong, "PNG")
+        assert logo_part(candidate).blob == expected != wrong.getvalue()
+        logo_part(candidate)._blob = wrong.getvalue()
+        capture(check, candidate)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", replace_logo)
+        with pytest.raises(SectionError, match="collateral.*picture"):
+            save()
+    assert _snapshot(tmp_path) == before
+    assert save()["receipt"]["requested"] == ["text slide 1 object title"]
+    assert logo_part(Presentation(deck)).blob == expected

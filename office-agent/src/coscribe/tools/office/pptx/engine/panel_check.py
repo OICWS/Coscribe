@@ -16,6 +16,7 @@ from coscribe_pptx.sections import PAGE_CANVAS, project_section
 from coscribe_pptx.verification import EditScope, VerificationError
 from lxml import etree
 from pptx import Presentation
+from pptx.opc.constants import CONTENT_TYPE as CT
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.serialized import _ContentTypesItem
 from pptx.oxml.ns import qn
@@ -31,6 +32,18 @@ def _images(part: Any) -> dict[str, bytes]:
         rel.rId: rel.target_part.blob
         for rel in part.rels.values()
         if rel.reltype == RT.IMAGE and not rel.is_external
+    }
+
+
+def _inherited_pictures(parts: list[Any]) -> dict[tuple[str, str], bytes]:
+    # A logo can be shared by a layout and an editable slide. Its filename
+    # can move in the media directory, but the inherited use is immutable.
+    layers = {CT.PML_SLIDE_MASTER, CT.PML_SLIDE_LAYOUT, CT.PML_NOTES_MASTER, CT.PML_HANDOUT_MASTER}
+    return {
+        (str(part.partname), rid): data
+        for part in parts
+        if part.content_type in layers
+        for rid, data in _images(part).items()
     }
 
 
@@ -410,6 +423,11 @@ class PanelCheck:
         # The compiler can renumber resources, notes, and relationships when
         # slides move. Themes, masters, layouts and other parts remain protected.
         parts = list(prs.part.package.iter_parts())
+        if _inherited_pictures(list(self.prs.part.package.iter_parts())) != _inherited_pictures(
+            parts
+        ):
+            self.collateral.append("inherited template picture")
+            return
         plan = self.planned
         prefixes = (
             "ppt/slides/",
