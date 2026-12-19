@@ -35,27 +35,7 @@ interface Drag {
   box: Box;
 }
 
-/** The slide being edited, drawn as the page's own elements over its picture: click to select,
- * drag to move, a handle to resize (Shift keeps proportions from a corner), arrows to nudge
- * (Shift: 10 px), Delete to remove, Escape to let go; a double-click or Enter types into text.
- * Every change is saved at once. */
-export function SlideEditor({
-  threadId,
-  path,
-  index,
-  zoom,
-  refreshKey,
-  pageVersion,
-  firstPoint,
-  onSaved,
-  onProblem,
-  onComment,
-  onSelection,
-  onMore,
-  insert,
-  onInserted,
-  onExit,
-}: {
+interface SlideEditorProps {
   threadId: string;
   path: string;
   index: number;
@@ -77,7 +57,29 @@ export function SlideEditor({
   insert: { what: Insert | File } | null;
   onInserted: () => void;
   onExit: () => void;
-}) {
+}
+
+/** The slide being edited, drawn as the page's own elements over its picture: click to select,
+ * drag to move, a handle to resize (Shift keeps proportions from a corner), arrows to nudge
+ * (Shift: 10 px), Delete to remove, Escape to let go; a double-click or Enter types into text.
+ * Every change is saved at once. */
+export function SlideEditor({
+  threadId,
+  path,
+  index,
+  zoom,
+  refreshKey,
+  pageVersion,
+  firstPoint,
+  onSaved,
+  onProblem,
+  onComment,
+  onSelection,
+  onMore,
+  insert,
+  onInserted,
+  onExit,
+}: SlideEditorProps) {
   const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem);
   const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const layerRef = useRef<HTMLDivElement>(null);
@@ -104,7 +106,10 @@ export function SlideEditor({
   const element = selected !== null && slide.doc ? elementsOf(slide.doc)[selected] : null;
   const placedByLayout = element && inStack(element);
   const isText = element && KINDS[element.localName] === "text";
-  const frame = useTextFrame(nodes, isText ? selected : null, hostRef, zoom, text.typing !== null, slide.drawn, slide.parts, drag?.active ? drag.box : undefined);
+  const frame = useTextFrame(
+    nodes, isText ? selected : null, hostRef, zoom, text.typing !== null,
+    slide.drawn, slide.parts, drag?.active ? drag.box : undefined,
+  );
   const selectedLine = lineAt(slide.doc, selected);
   // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
   const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active);
@@ -133,7 +138,15 @@ export function SlideEditor({
       >
         {drop && <DropMark drop={drop} zoom={zoom} />}
         {shown && (
-          <Selection box={frame?.box ?? shown} zoom={zoom} handles={!placedByLayout && text.typing === null} text={!!isText} line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }} onHandle={(e, handle) => startDrag(e, selected, handle)} onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)} />
+          <Selection
+            box={frame?.box ?? shown}
+            zoom={zoom}
+            handles={!placedByLayout && text.typing === null}
+            text={!!isText}
+            line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }}
+            onHandle={(e, handle) => startDrag(e, selected, handle)}
+            onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)}
+          />
         )}
       </div>
       {shown && !drag?.active && selected !== null && (
