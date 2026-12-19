@@ -501,6 +501,24 @@ describe("looking at pictures", () => {
     expect(summarizeItem(tool("ViewImage"))).toBe("Viewed an image");
   });
 
+  it("counts successful images separately from failed attempts and an active retry", () => {
+    const failed = { ...view("draft/proof.png"), isError: true, result: "Permission denied" };
+    const retry = tool("ViewImage", { arguments: failed.arguments });
+    const group = summarizeGroupParts([view("sent/proof.png"), failed, view("other.png"), retry], true);
+    expect(group.shown).toEqual([
+      { verb: "Viewed 2 images", object: "proof.png, other.png", glue: ": " },
+      { verb: "Couldn’t view", object: "proof.png", failed: true },
+    ]);
+    expect(group.active).toMatchObject({ verb: "Viewing", object: "proof.png" });
+  });
+
+  it("never counts an all-failed group as viewed", () => {
+    const failures = ["a.png", "b.png"].map(path => ({ ...view(path), isError: true }));
+    expect(summarizeGroupParts(failures).shown).toEqual([
+      { verb: "Couldn’t view 2 images", object: "a.png, b.png", glue: ": ", failed: true },
+    ]);
+  });
+
   it("folds a run of views into one line that still names the pictures", () => {
     const run = ["a.png", "b.png", "c.png", "d.png", "e.png"].map(view);
     expect(summarizeGroupParts(run.slice(0, 2)).shown).toEqual([{ verb: "Viewed 2 images", object: "a.png, b.png", glue: ": " }]);

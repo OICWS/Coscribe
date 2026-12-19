@@ -33,7 +33,7 @@ export type Sheet = {
   styles: Record<number, CellFormat>;
   drawings: Drawing[];
 };
-export type WorkbookPreview = { sheets: string[]; sheet: Sheet | null; error?: string };
+export type WorkbookPreview = { fileRevision?: string; sheets: string[]; sheet: Sheet | null; error?: string };
 
 export type Position = { row: number; column: number };
 export type Axis = { offsets: Float64Array; sizes: Uint16Array; frozen: number; total: number };

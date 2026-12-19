@@ -3,6 +3,7 @@
 import io
 import json
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from coscribe_pptx import check_file, compile_pages
@@ -12,7 +13,7 @@ from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Inches
 
-from coscribe.tools import build_presentation_tools
+from coscribe.tools import WorkspaceScope, _check_document, build_presentation_tools
 from coscribe.tools._check_document import build_check_document_tools
 
 from .helpers import _libreoffice_actually_works
@@ -240,19 +241,105 @@ async def test_string_categories_from_numeric_years(
         assert any("cache 2023 differs from workbook 2025" in f["problem"] for f in app["findings"])
 
 
-async def test_native_waterfall_is_explicitly_unchecked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = tmp_path / "waterfall.pptx"
+def _waterfall(path: Path) -> None:
     svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
     <g id="revenue" data-pptx-replace-with="chart"><metadata type="application/json">
     {"x":64, "y":160, "width":560, "height":480, "type":"waterfall",
      "categories":["East","West"], "values":[135,80]}
     </metadata></g></svg>"""
     assert compile_pages([("p1", svg)], path).ok
+
+
+async def test_native_waterfall_is_explicitly_unchecked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "waterfall.pptx"
+    _waterfall(path)
     app, mcp = await _reports(path, monkeypatch)
     assert "slide 1 chart shape 2" in app["not_checked"]
     (chart,) = mcp["charts"]
     assert chart["chart"] == "ppt/charts/chartEx1.xml"
     assert not mcp["ok"] and chart["schema"] == chart["data"] == "unchecked"
     assert any("ChartEx" in w for w in mcp["pages"][0]["warnings"])
+
+
+def _column(path: Path, *, stale: bool, uncached: bool, waterfall: bool) -> None:
+    deck = Presentation(path) if waterfall else Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    data = CategoryChartData()
+    data.categories = ["East", "West"]
+    data.add_series("Revenue", (135, 80))
+    chart = slide.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED, 0, 0, Inches(8), Inches(5), data
+    ).chart
+    xml = chart._chartSpace
+    # python-pptx emits signed axis IDs for column charts. Keep the fixture schema valid.
+    for axis in xml.xpath(".//c:axId | .//c:crossAx"):
+        axis.set("val", axis.get("val").lstrip("-"))
+    if stale:
+        xml.xpath(".//c:cat//c:pt[@idx='0']/c:v")[0].text = "Stale Category"
+    if uncached:
+        workbook = chart.part.chart_workbook
+        book = load_workbook(io.BytesIO(workbook.xlsx_part.blob))
+        book.active["B2"] = "=200-65"
+        stream = io.BytesIO()
+        book.save(stream)
+        workbook.update_from_xlsx_blob(stream.getvalue())
+        cache = xml.xpath(".//c:val//c:numCache")[0]
+        cache.remove(xml.xpath(".//c:val//c:numCache/c:pt[@idx='0']")[0])
+    deck.save(path)
+
+
+@pytest.mark.parametrize(
+    ("case", "data", "calls"),
+    [
+        ("mismatch-uncached", "mismatch", 2),
+        ("clean", "consistent", 1),
+        ("mismatch", "mismatch", 1),
+        ("uncached", "unchecked", 2),
+        ("chartex", "unchecked", 2),
+        ("chartex-mismatch", "mismatch", 2),
+    ],
+)
+def test_check_document_reuses_only_complete_chart_checks(
+    tmp_path: Path, case: str, data: str, calls: int
+) -> None:
+    path = tmp_path / f"chart-{case}.pptx"
+    waterfall = "chartex" in case
+    if waterfall:
+        _waterfall(path)
+    if case != "chartex":
+        _column(path, stale="mismatch" in case, uncached="uncached" in case, waterfall=waterfall)
+    (check,) = build_check_document_tools(tmp_path)
+    with (
+        WorkspaceScope.track_extra_folders([]),
+        patch.object(_check_document, "check_file", wraps=_check_document.check_file) as engine,
+    ):
+        first = check(path=path.name)
+        second = check(path=path.name)
+    for receipt in (first, second):
+        chart = receipt["charts"][-1]
+        assert chart["data"] == data
+        if case != "chartex":
+            assert chart["schema"] == "valid"
+        findings = receipt["findings"]
+        if data == "mismatch":
+            assert any(
+                f["severity"] == "error"
+                and "Stale Category differs from workbook East" in f["problem"]
+                for f in findings
+            )
+        if "uncached" in case:
+            assert any(
+                f["severity"] == "warning" and "formula in B2 has no cached value" in f["problem"]
+                for f in findings
+            )
+        if waterfall:
+            assert any("ChartEx" in f["problem"] for f in findings)
+    expected = {"slide 1 chart shape 2"} if calls == 2 else set()
+    assert (set(first["not_checked"]), "reuse_note" in second, engine.call_count) == (
+        expected,
+        calls == 1,
+        calls,
+    )
+    assert second["not_checked"] == first["not_checked"]

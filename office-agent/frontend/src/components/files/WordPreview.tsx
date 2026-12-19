@@ -1,3 +1,4 @@
+import { useViewerContent } from "../../lib/useOpenFile";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -150,7 +151,8 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
     const page = root?.querySelector<HTMLElement>(`[data-word-page="${active}"]`);
     if (root && page) restore.current = { page: active, offset: root.getBoundingClientRect().top - page.getBoundingClientRect().top };
   };
-  const { pdf, error, hasTrackedChanges, retry } = useWordPreview(query, keepPosition);
+  const { pdf, fileRevision, error, hasTrackedChanges, retry } = useWordPreview(query, keepPosition);
+  useViewerContent(threadId, path, pdf, fileRevision);
   const pages = pdf?.numPages ?? 0;
   const fitWidth = Math.max(width - 48, 100);
 

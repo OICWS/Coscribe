@@ -157,5 +157,8 @@ def register_local(server: FastMCP, root: Path) -> None:
         Word uses a paragraph ID or unique exact text anchor. Use [] to protect all
         modeled fields. Unverified findings are inconclusive. A requested change alone
         does not establish that the new content is correct.
+
+        Fields the engine does not model are not compared, so a clean receipt does
+        not prove the files are identical.
         """
         return await anyio.to_thread.run_sync(_check, root, before, after, scope)

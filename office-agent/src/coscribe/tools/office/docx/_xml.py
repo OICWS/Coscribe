@@ -6,6 +6,7 @@ import random
 import re
 import zipfile
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
@@ -514,7 +515,7 @@ def _build_comments_xml(comments: list[tuple[str, str, str]]) -> bytes:
     return "".join(parts).encode("utf-8")
 
 
-def _write_comments_part(file_path: Path, comments_xml: bytes) -> None:
+def _write_comments_part(file_path: Path | BytesIO, comments_xml: bytes) -> None:
     """Append ``word/comments.xml`` + its content-type override + a
     relationship to an already-saved .docx. python-docx has no public API
     for adding a part type it doesn't itself know about, so this is the
@@ -568,6 +569,9 @@ def _write_comments_part(file_path: Path, comments_xml: bytes) -> None:
         rels_root, xml_declaration=True, encoding="UTF-8", standalone=True
     )
 
+    if isinstance(file_path, BytesIO):
+        file_path.seek(0)
+        file_path.truncate()
     with zipfile.ZipFile(file_path, "w", zipfile.ZIP_DEFLATED) as zout:
         for name, payload in entries.items():
             zout.writestr(name, payload)
