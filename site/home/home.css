@@ -146,7 +146,7 @@ h1{font-size:clamp(42px,9vw,72px);line-height:1.15;letter-spacing:-.044em}html:l
 [data-theme=dark] .burger i {background:var(--ink)}
 [data-theme=dark] :is(.hero,.nav) .pill:not(.outline) {color:var(--black)}
 [data-theme=dark] :is(.hero,.nav) .pill:hover {background:var(--yellow);color:black;border-color:var(--yellow)}
-details {scroll-margin-top:100px}
+details,summary,.chapters {scroll-margin-top:100px}
 .band {scroll-margin-top:13px;position:relative;padding:clamp(60px,6vw,115px) var(--pad);margin-top:calc(-1 * var(--r));border-radius:var(--r) var(--r) 0 0}
 .band:not(:last-child) {padding-bottom:calc(clamp(60px,6vw,115px) + var(--r))}
 .band a:not(.pill) {text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
@@ -278,7 +278,7 @@ footer {margin-top:clamp(62px,7vw,124px);padding-top:28px}
   #booth {--frame:1.22}
   .setup>div+div {margin-top:40px}
   .lab {gap:8px}
-  details {scroll-margin-top:84px}
+  details,summary,.chapters {scroll-margin-top:84px}
 }
 @media(max-width:570px) {
   .tools {gap:12px}
@@ -396,7 +396,7 @@ html:lang(en) #day h2 {font-size:clamp(42px,5.12vw,86px);line-height:1.06}
 #start {background:var(--cream)}
 #start::before {opacity:.09;mix-blend-mode:multiply}
 #start .kicker:before {background:var(--green)}
-.download {display:grid;grid-template-columns:47% 48%;align-items:center;gap:5%}
+.download {display:grid;grid-template-columns:47% 48%;align-items:start;gap:5%}
 #start .pill {width:fit-content;font-size:clamp(16px,1.37vw,23px)}
 [data-theme=dark] #start .pill {color:#151613}
 [data-theme=dark] #start .pill:hover {color:white}
@@ -405,7 +405,22 @@ html:lang(en) #day h2 {font-size:clamp(42px,5.12vw,86px);line-height:1.06}
 .chapters summary {justify-content:flex-start;gap:1.1em;font-size:clamp(17px,1.45vw,24px)}
 .chapters summary::before {counter-increment:chapter;content:counter(chapter,decimal-leading-zero);font:normal .8em/1.4 monospace;opacity:.68}
 .chapters summary::after {margin-left:auto}
-#folder {width:95%;margin-left:4%;align-self:center}
+/* Stack the three answers in one space sized by the longest translation. */
+@supports selector(details::details-content) {
+  .chapters {display:grid;grid-template-columns:minmax(0,1fr)}
+  .chapters details {display:contents}
+  .chapters summary {grid-column:1;border-top:1px solid var(--rule)}
+  .chapters summary:focus-visible {outline-offset:-2px}
+  .chapters details[open] summary {font-weight:600}
+  .chapters details[open] summary::before {color:var(--green);opacity:1}
+  .chapters details::details-content {
+    grid-area:4/1;content-visibility:visible;visibility:hidden;
+    border-top:1px solid var(--rule);padding-top:1em;
+  }
+  .chapters details[open]::details-content {visibility:visible}
+  .chapters p {margin:0}
+}
+#folder {width:95%;margin:clamp(68px,6.25vw,108px) 0 0 4%}
 #folder img {transform:rotate(-7deg)}
 #folder:hover img {transform:rotate(-2deg)}
 #folder .arch {width:47%;top:-2%;right:0}

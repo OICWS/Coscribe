@@ -39,7 +39,11 @@
   }, {passive: true});
   function revealAnchor() {
     const el = document.getElementById(location.hash.slice(1));
-    if (el?.matches("details")) { el.open = true; el.scrollIntoView(); }
+    if (el?.matches("details")) {
+      el.open = true;
+      // In the shared answer grid the details element has no box of its own.
+      el.querySelector("summary").scrollIntoView();
+    }
   }
   window.addEventListener("hashchange", revealAnchor);
   // Revisiting a collapsed section at the same URL won't fire hashchange.
@@ -230,7 +234,7 @@
     const first = $("#install");
     first.open = true;
     first.querySelector("summary").focus({preventScroll: true});
-    first.scrollIntoView({block: "center"});
+    first.closest(".chapters").scrollIntoView({block: "nearest"});
   };
 
   function translate() {
