@@ -11,7 +11,7 @@ from typing import Any
 
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._workspace import WorkspaceScope
-from .edit import apply_edits
+from .verified import checked_edit
 
 _active: ContextVar[ApprovedInsert | None] = ContextVar("approved_pdf", default=None)
 
@@ -57,7 +57,12 @@ class ApprovedInsert(SingleFileCommit):
         return self.commit(CommitFiles({"source": source, "insert": insert}, target))
 
     def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
-        return apply_edits(inputs["source"], stage, self.args["ops"], lambda _: inputs["insert"])
+        return checked_edit(
+            inputs["source"],
+            stage,
+            self.args["ops"],
+            lambda _: BytesIO(inputs["insert"].getvalue()),
+        )
 
     def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
         from pypdf import PdfReader
