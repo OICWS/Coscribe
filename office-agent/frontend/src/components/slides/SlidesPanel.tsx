@@ -1,4 +1,5 @@
 import { pictureInput } from "./slidePictures";
+import { PreviewHover } from "./SlideGuides";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { threadFileUrl } from "../../lib/rest";
 import {
@@ -245,12 +246,14 @@ function SlideEditing({
       <div
         aria-label="Edit the slide"
         {...pictureInput(ui.requestInsert)}
-        className="absolute inset-0"
+        className="absolute inset-0 select-none"
         onPointerDown={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           ui.startEditing({ x: (e.clientX - box.left) / zoom, y: (e.clientY - box.top) / zoom });
         }}
-      />
+      >
+        <PreviewHover key={slide.name} slide={slide} zoom={zoom} />
+      </div>
     );
   }
   return (

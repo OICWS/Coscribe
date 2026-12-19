@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { WORKSPACE, clickSlide, freshDeckName, openSectionDeck } from "./slides-helpers";
+import { WORKSPACE, clickSlide, freshDeckName, openSectionDeck, pageSource, slideAt } from "./slides-helpers";
 
 // The Slides stage's scrollbars, and the deck presented full screen. Playwright's Chromium hides
 // scrollbars by default, which would hide what the stage cases are about, so this file runs with them.
@@ -83,4 +83,55 @@ test("presented full screen, the slide takes the whole height and the bar only s
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
   await expect(bar).toHaveCount(0);
   await expect(presenter.getByRole("button", { name: "Next slide" })).toBeVisible();
+});
+
+test("hover previews the target and drag guides leave the pointer in charge of the saved position", async ({ page }) => {
+  const name = freshDeckName();
+  const objects = [["left", 240, 440], ["right", 1440, 440], ["move", 600, 160]].map(([id, x, y]) =>
+    `<x-shape id="${id}" data-shape="rect" style="left:${x}px;top:${y}px;width:240px;height:200px;background:#D7A657"/>`);
+  await openSectionDeck(page, name, `<section>${objects.join("")}</section>`);
+  const source = () => pageSource(name, "01.html");
+  const before = source();
+  const hover = page.locator("[data-slide-hover]");
+  const move = async (x: number, y: number) => {
+    const point = await slideAt(page, x, y);
+    await page.mouse.move(point.x, point.y);
+  };
+
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "50%", exact: true }).click();
+  await move(720, 260);
+  await expect(hover).toBeVisible();
+  await expect(page.getByLabel("Slide editor")).toHaveCount(0);
+  await expect(page.locator("[data-selection]")).toHaveCount(0);
+  await move(80, 940);
+  await expect(hover).toHaveCount(0);
+  await move(720, 260);
+  await page.mouse.down();
+  await expect(page.locator("[data-selection]")).toBeVisible();
+  await move(960, 540);
+  const guides = page.locator("[data-slide-guides]");
+  await expect(guides.locator('[data-guide="center"]')).toHaveCount(2);
+  await expect(guides.locator('[data-guide="gap"]')).toHaveCount(2);
+  await expect(page.locator("[data-format-bar]")).toHaveCount(0);
+  await expect(hover).toHaveCount(0);
+  expect(source()).toBe(before);
+  // Two canvas pixels off centre still shows a hint. Dropping must keep that offset.
+  await move(962, 540);
+  await expect(guides.locator('[data-guide="center"]')).toHaveCount(2);
+  await page.mouse.up();
+  await expect(guides).toHaveCount(0);
+  await expect(page.locator("[data-format-bar]")).toBeVisible();
+  await expect.poll(source).toBe(before.replace("left:600px;top:160px", "left:842px;top:440px"));
+
+  const saved = source();
+  await move(360, 540);
+  await expect(hover).toBeVisible();
+  await page.mouse.down();
+  await move(360, 540 + 200);
+  await expect(guides.locator('[data-guide="edge"]')).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(guides).toHaveCount(0);
+  expect(source()).toBe(saved);
 });
