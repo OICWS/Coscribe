@@ -115,6 +115,9 @@ class CheckedPdfEdit(SingleFileCommit):
             raise ValueError(
                 "PDF save refused, collateral changes to " + ", ".join(report.collateral[:12])
             )
+        if "page order" in report.unverified:
+            warning = "Page order was not verified. Check the order before using this PDF."
+            result["note"] = f"{result.get('note', '')} {warning}".strip()
         requested.extend(report.requested)
         result["receipt"] = {
             "requested": requested,

@@ -9,6 +9,7 @@ Why: A PDF footer can be correct even if the edit removed a cover or another app
 
 ## Not verified
 
+- When rewritten pages lack distinct, stable body text, the receipt lists page order as unverified and the edit result warns the caller to check it. A saved file alone does not establish page order.
 - Visual rendering in desktop PDF readers and signed documents.
 
 ## Follow-ups

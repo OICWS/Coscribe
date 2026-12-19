@@ -73,6 +73,48 @@ def test_pdf_edit_refuses_extra_cover_change(
         assert book.read_bytes() == original
 
 
+def test_two_footers_distinguish_verified_order_from_a_hidden_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = tmp_path / "book.pdf"
+    _pdf(book, ["Warehouse A", "Warehouse B"])
+    original = book.read_bytes()
+    tools = PdfToolkit(tmp_path)
+    ops = [{"op": "running_text", "pages": "1-2", "text": "Article {n}", "first": 10}]
+
+    def lines(name: str) -> list[list[str]]:
+        return [page.extract_text().splitlines() for page in PdfReader(tmp_path / name).pages]
+
+    clean = tools.modify_pdf(book.name, ops, save_as="clean.pdf")
+    assert lines("clean.pdf") == [
+        ["Warehouse A", "Document", "Article 10"],
+        ["Warehouse B", "Document", "Article 11"],
+    ]
+    assert clean["receipt"]["requested"] == ["page 1", "page 2"]
+    assert not clean["receipt"]["collateral"] and not clean["receipt"]["unverified"]
+    assert "note" not in clean
+
+    # Simulate an undeclared swap before the renderer updates both footers.
+    render = edit.apply_edits
+
+    def swapped(source: BytesIO, stage: Path, *args: Any) -> dict[str, Any]:
+        writer = PdfWriter(clone_from=PdfReader(source))
+        writer.root_object["/Pages"]["/Kids"].reverse()
+        reordered = BytesIO()
+        writer.write(reordered)
+        return render(reordered, stage, *args)
+
+    monkeypatch.setattr(edit, "apply_edits", swapped)
+    uncertain = tools.modify_pdf(book.name, ops, save_as="uncertain.pdf")
+    assert lines("uncertain.pdf") == [
+        ["Warehouse B", "Document", "Article 10"],
+        ["Warehouse A", "Document", "Article 11"],
+    ]
+    assert uncertain["receipt"]["unverified"] == ["page order"]
+    assert "Page order was not verified" in uncertain["note"]
+    assert book.read_bytes() == original
+
+
 @pytest.mark.parametrize("save_as", ["", "copy.pdf"])
 def test_external_save_during_pdf_render(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, save_as: str
