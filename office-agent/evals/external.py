@@ -325,11 +325,28 @@ def _provider_event(error: BaseException, response: Any) -> dict[str, Any]:
     retry = _retry_after(response.headers.get("retry-after", ""))
     if retry is not None:
         event["retry_after"] = retry
-    log_id = response.headers.get("x-opencode-log-id", "")
-    if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", log_id) and not log_id.lower().startswith(
-        ("sk-", "sk_", "bearer", "basic-", "ghp_", "github_pat_")
-    ):
-        event["x_opencode_log_id"] = log_id
+    for header, field in (("x-opencode-log-id", "x_opencode_log_id"), ("x-request-id", "request_id")):
+        value = response.headers.get(header, "")
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value) and not value.lower().startswith(
+            ("sk-", "sk_", "bearer", "basic-", "ghp_", "github_pat_")
+        ):
+            event[field] = value
+    # Only keep known machine codes. Unknown values may contain user data.
+    try:
+        body = response.json()
+    except (ValueError, RuntimeError):
+        body = None
+    if isinstance(body, dict):
+        detail = body.get("error", body)
+        code = detail.get("code") if isinstance(detail, dict) else None
+        if isinstance(code, str) and code.lower() in {
+            "rate_limit_exceeded", "rate_limit_error", "rate_limit", "too_many_requests",
+            "insufficient_quota", "quota_exceeded", "exceeded_quota", "insufficient_balance",
+            "billing_error", "payment_required", "429", "402",
+        }:
+            event["error_code"] = code
+        elif type(code) is int and 0 <= code <= 999999:
+            event["error_code"] = code
     return event
 
 

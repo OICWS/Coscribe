@@ -30,10 +30,16 @@ def test_external_provider_stop(tmp_path, monkeypatch, status):
             headers={
                 "Retry-After": "12",
                 "x-opencode-log-id": "log_abc123-456",
+                "X-Request-ID": "req_456",
                 "Authorization": "Bearer private-marker",
                 "Set-Cookie": "private-marker",
             },
-            json={"error": {"message": "private-marker", "code": "private-marker"}},
+            json={
+                "error": {
+                    "message": "private-marker",
+                    "code": "rate_limit_exceeded" if status == 429 else "private-marker",
+                }
+            },
         )
 
     def fake_model(*args):
@@ -115,6 +121,8 @@ def test_external_provider_stop(tmp_path, monkeypatch, status):
         assert event["error_type"] == (
             "OpenAIRateLimitError" if status == 429 else "APIStatusError"
         )
+        assert event["request_id"] == "req_456"
+        assert event.get("error_code") == ("rate_limit_exceeded" if status == 429 else None)
         assert event["retry_after"] == "12"
         assert event["x_opencode_log_id"] == "log_abc123-456"
         assert datetime.fromisoformat(event["utc"]).tzinfo == UTC
@@ -316,6 +324,7 @@ def test_first_provider_event_has_only_safe_metadata(tmp_path, retry):
             headers={
                 "retry-after": retry,
                 "x-opencode-log-id": log_id,
+                "x-request-id": "sk-private-marker",
             },
         )
         limit.model_error(
