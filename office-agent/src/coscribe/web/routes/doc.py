@@ -204,8 +204,12 @@ def _export_route(router: APIRouter, state: AppState) -> None:
         if file is None:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         try:
-            await asyncio.to_thread(read_doc_file, file)
-            data = await asyncio.to_thread(_word_file, file)
+            data = await asyncio.to_thread(_word_file, file, body.version)
+        except DocFileChanged:
+            return JSONResponse(
+                {"error": "Word export stopped. The saved document changed. Reload and try again."},
+                status_code=409,
+            )
         except NotADoc:
             return JSONResponse({"error": _NO_DOC}, status_code=404)
         except Exception:
@@ -215,7 +219,7 @@ def _export_route(router: APIRouter, state: AppState) -> None:
     router.add_api_route("/api/threads/{thread_id}/doc/export", export, methods=["POST"])
 
 
-def _word_file(file: Path) -> bytes:
+def _word_file(file: Path, version: str | None) -> bytes:
     from secrets import token_hex
     from urllib.parse import unquote
 
@@ -232,7 +236,7 @@ def _word_file(file: Path) -> bytes:
         pictures[marker] = (asset[0], alt)
         return marker
 
-    content = docx_markdown(file.read_text(encoding="utf-8"), picture=picture)
+    content = docx_markdown(file, expected=version, picture=picture)
     return docx_from_markdown(content, pictures=pictures)
 
 
