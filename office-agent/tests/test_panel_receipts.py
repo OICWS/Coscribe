@@ -201,3 +201,22 @@ def test_untouched_slide_dependencies_are_checked_before_capture(
             _save(deck)
     assert _snapshot(tmp_path) == before
     assert _save(deck)["receipt"]["collateral"] == []
+
+
+def test_full_hd_spacing_survives_edit_and_history_on_another_slide(tmp_path: Path) -> None:
+    first = _page().replace("1280 720", "1920 1080")
+    second = first.replace("<text ", '<text letter-spacing="2" ')
+    deck = _deck(tmp_path, ("01.svg", first), ("02.svg", second))
+
+    def spacing() -> int:
+        slide = Presentation(deck).slides[1]
+        [run] = slide.shapes[0].element.xpath(".//a:rPr[@spc]")
+        return int(run.get("spc"))
+
+    assert spacing() == 150
+    assert _save(deck)["receipt"]["requested"] == ["text slide 1 object title"]
+    assert spacing() == 100
+    step_history(deck, -1, resource_root=tmp_path)
+    assert spacing() == 150
+    step_history(deck, 1, resource_root=tmp_path)
+    assert spacing() == 100

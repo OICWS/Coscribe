@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from coscribe_pptx._page_scale import scale_charts
+from coscribe_pptx._page_scale import scale_charts, scale_drawing
 from coscribe_pptx.section_format import TEXT_TAGS, Section, local, text_element
 from coscribe_pptx.sections import planned_shape_properties
 from coscribe_pptx.verification import EditScope, VerificationError
@@ -91,18 +91,16 @@ def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
 
 
 def _same_slide(old: bytes, new: bytes, scale: float) -> bool:
-    if old == new:
+    if old == new and scale == 1:
         return True
-    # python-pptx removes indentation on read. Preserve all run text and only
-    # normalize lengths when a legacy full-HD SVG switches to section coordinates.
     parser = etree.XMLParser(resolve_entities=False, remove_blank_text=True)
     before, after = (etree.fromstring(data, parser) for data in (old, new))
-    if scale != 1:
-        for a, b in zip(before.iter(), after.iter(), strict=False):
-            for attr in ("x", "y", "cx", "cy", "sz", "w", "h", "blurRad", "dist", "rad"):
-                x, y = a.get(attr), b.get(attr)
-                if x and y and x != y and abs(int(x) * scale - int(y)) <= 1:
-                    b.set(attr, x)
+    # The compiler rounds physical lengths on conversion. Compare in the
+    # smaller canvas even on undo, so no rounded measurement has to be inverted.
+    if scale < 1:
+        scale_drawing(before, scale)
+    elif scale > 1:
+        scale_drawing(after, 1 / scale)
     return bool(etree.tostring(before, method="c14n") == etree.tostring(after, method="c14n"))
 
 
@@ -250,7 +248,7 @@ class PanelCheck:
             old = originals[prior].part
             if not _same_slide(old.blob, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
-            if _dependencies(old, scale) != _dependencies(slide.part, 1):
+            if _dependencies(old, min(1, scale)) != _dependencies(slide.part, min(1, 1 / scale)):
                 self.collateral.append(f"chart or notes slide {number}")
             images, saved = _images(old), _images(slide.part)
             if images != saved:
