@@ -154,12 +154,11 @@ export function ProxySection() {
       const { target, proxy } = check;
       setNote({ text: () => proxy ? t("reachedProxy", { target, proxy }) : t("reachedDirect", { target }), error: false });
     } else {
-      const authentication = "status" in check && check.status === 407;
+      const advice = "status" in check && check.status === 407 ? "proxyCredentials" : "proxyRetry";
       setNote({
         text: (zh) => {
-          const reason = zh
-            ? t(authentication ? "proxyCredentials" : "proxyRetry")
-            : check.error ?? ("target" in check ? t("unreachable", { target: check.target }) : "");
+          if (zh) return t("proxyFailure", { reason: t(advice) });
+          const reason = "ok" in check ? check.error ?? t("unreachable", { target: check.target }) : check.error;
           return t("proxyFailure", { reason });
         },
         error: true,
