@@ -9,6 +9,8 @@ import { HANDLES, STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, e
 import { lineBetween, lineEnds, type Point } from "../../lib/slideLine";
 import { textNode, writeTextBack, drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
+import { ObjectTools } from "./ObjectTools";
+import { ResizeSize } from "./ResizeSize";
 import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useFormatting } from "./useFormatting";
@@ -91,7 +93,7 @@ export function SlideEditor({
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
   const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
   const { boxes, selected, drag, drop, startDrag } = input;
-  usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), slide.upload, () => input.select(null), onSelection);
+  usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), slide.upload, input.select, onSelection);
 
   // Keys go to the editor, not to the button that started an insert.
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
@@ -111,6 +113,7 @@ export function SlideEditor({
     slide.drawn, slide.parts, drag?.active ? drag.box : undefined,
   );
   const selectedLine = lineAt(slide.doc, selected);
+  const object = element && !selectedLine && (element.localName === "img" || element.localName === "x-shape") ? element : null;
   // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
   const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active);
   const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active || holding;
@@ -142,15 +145,20 @@ export function SlideEditor({
             box={frame?.box ?? shown}
             zoom={zoom}
             handles={!placedByLayout && text.typing === null}
-            text={!!isText}
+            corners={!!isText || !!object}
             line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }}
             onHandle={(e, handle) => startDrag(e, selected, handle)}
             onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)}
           />
         )}
+        {object && drag?.active && (drag.handle[0] !== 0 || drag.handle[1] !== 0) && (
+          <ResizeSize box={drag.box} zoom={zoom} fromTop={drag.handle[1] < 0} />
+        )}
       </div>
       {shown && !drag?.active && selected !== null && (
-        <EditorBar key={selected} slide={slide} at={selected} box={shown} frame={frame} zoom={zoom} text={text} onComment={onComment} onMore={onMore} />
+        <EditorBar key={selected} slide={slide} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore}
+          object={object} select={input.select}
+          frame={object ? objectFrame(shown, boxes, slide.parts, zoom) : frame} />
       )}
     </div>
   );
@@ -266,15 +274,13 @@ function usePublishedSelection(
   selected: number | null,
   stopTyping: () => void,
   upload: NonNullable<EditorSelection["upload"]>,
-  onRemoved: () => void,
+  select: (index: number | null) => void,
   publish: (selection: EditorSelection | null) => void,
 ) {
   const { doc, drawn } = slide;
   // The latest functions, so a render alone does not publish a new selection.
   const latest = useRef({ change: slide.change, stop: stopTyping, upload, publish });
   latest.current = { change: slide.change, stop: stopTyping, upload, publish };
-  const removed = useRef(onRemoved);
-  removed.current = onRemoved;
   useEffect(() => {
     const element = doc && selected !== null ? elementsOf(doc)[selected] : null;
     const kind = element && KINDS[element.localName];
@@ -288,12 +294,12 @@ function usePublishedSelection(
               latest.current.change((els) => edit(els[selected]), redraw || kind === "table" || kind === "chart");
             },
             upload: latest.current.upload,
-            arrange: arrangeEntries(slide, selected, () => removed.current()),
+            arrange: arrangeEntries(slide, selected, select),
           }
         : null,
     );
     // `drawn` counts the changes, which edit the element in place.
-  }, [doc, drawn, selected]);
+  }, [doc, drawn, selected, select]);
   useEffect(() => () => latest.current.publish(null), []);
 }
 
@@ -336,10 +342,20 @@ function useInsert(
   }, [typeInto, startText]);
 }
 
+function objectFrame(box: Box, boxes: (Box | null)[], parts: SlidePart[], zoom: number): TextFrame {
+  const neighbours: Box[] = [];
+  boxes.forEach((other, i) => {
+    if (other && parts[i]?.kind === "text") neighbours.push(other.map(value => value * zoom) as Box);
+  });
+  return { box, neighbours, typing: false };
+}
+
 /** The format bar over the selection, and its More menu. */
 function EditorBar({
   slide,
   at,
+  object,
+  select,
   box,
   frame,
   zoom,
@@ -349,6 +365,8 @@ function EditorBar({
 }: {
   slide: ReturnType<typeof useEditedSlide>;
   at: number;
+  object: Element | null;
+  select: (index: number | null) => void;
   box: Box;
   frame: TextFrame | null;
   zoom: number;
@@ -371,6 +389,10 @@ function EditorBar({
         width={canvas.width * zoom}
         text={format}
         colours={colours}
+        objectTools={object && (
+          <ObjectTools element={object} colours={colours} arrange={arrangeEntries(slide, at, select)}
+            edit={apply => slide.change(els => apply(els[at]), true)} />
+        )}
         actions={{
           ...actions,
           comment: () => {
@@ -386,7 +408,7 @@ function EditorBar({
 }
 
 /** The properties panel's Arrange section: the element's place in the stack, a copy of it, and removing it. */
-function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, onRemoved: () => void): MenuEntry[] {
+function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, select: (index: number | null) => void): MenuEntry[] {
   const el = slide.doc ? elementsOf(slide.doc)[at] : null;
   // The next or previous element among those of the same parent: on the slide, its stacking
   // order; in a container, its place in the layout.
@@ -394,7 +416,12 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, on
     slide.change(
       (els) => {
         const other = siblingOf(els[at], step);
-        if (other) step > 0 ? other.after(els[at]) : other.before(els[at]);
+        if (!other) return;
+        const moved = els[at];
+        if (step > 0) other.after(moved);
+        else other.before(moved);
+        // A sibling can be a whole stack. Follow the element across all of its children.
+        select(elementsOf(moved.ownerDocument).indexOf(moved));
       },
       false,
       // Parts follow by position when nothing is nested (the editor reads the slide again otherwise).
@@ -423,7 +450,7 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, on
       hint: "Del",
       onSelect: () => {
         slide.change((els) => els[at].remove(), false, (parts) => parts.filter((_, i) => i !== at));
-        onRemoved();
+        select(null);
       },
     },
   ];
@@ -553,7 +580,7 @@ export function Selection({
   box,
   zoom,
   handles,
-  text = false,
+  corners = false,
   line,
   onHandle,
   onEnd,
@@ -561,7 +588,7 @@ export function Selection({
   box: Box;
   zoom: number;
   handles: boolean;
-  text?: boolean;
+  corners?: boolean;
   /** A line is selected by its two ends, not by a frame with eight handles. */
   line: { rises: boolean } | null;
   onHandle?: (e: PointerEvent, handle: [number, number]) => void;
@@ -594,18 +621,18 @@ export function Selection({
         <span
           key={`${hx}${hy}`}
           aria-hidden
-          data-corner={text && hx && hy ? "" : undefined}
-          className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 ${text
-            ? hx && hy ? "z-10 grid size-5 place-items-center" : hx ? "z-20 w-2" : "h-2 w-full"
+          data-corner={corners && hx && hy ? "" : undefined}
+          className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 ${corners
+            ? hx && hy ? "z-10 grid size-5 place-items-center" : hx ? "z-20 w-2" : "z-20 h-2"
             : "size-2.5 border-2 border-[var(--accent)] bg-white"}`}
           style={{
             left: `${(hx + 1) * 50}%`,
             top: `${(hy + 1) * 50}%`,
-            marginLeft: text ? hx * (hy ? 2 : 4) : 0,
-            // At low zoom a whole line can be shorter than a corner hit area.
-            // Leave a reachable middle strip between the two corner centres.
-            height: text && hx && !hy ? Math.max(6, h - 18) : undefined,
-            marginTop: text ? hy * (hx ? Math.max(2, (18 - h) / 2) : 4) : 0,
+            // Keep a reachable strip at each edge even on a small icon at low zoom.
+            marginLeft: corners ? hx * (hy ? Math.max(2, (24 - w) / 2) : 4) : 0,
+            marginTop: corners ? hy * (hx ? Math.max(2, (24 - h) / 2) : 4) : 0,
+            width: corners && !hx ? Math.max(6, w - 18) : undefined,
+            height: corners && !hy ? Math.max(6, h - 18) : undefined,
             cursor: hx === 0 ? "ns-resize" : hy === 0 ? "ew-resize" : hx === hy ? "nwse-resize" : "nesw-resize",
           }}
           onPointerDown={(e) => {
@@ -613,7 +640,7 @@ export function Selection({
             onHandle?.(e, [hx, hy]);
           }}
         >
-          {text && hx !== 0 && hy !== 0 && <span className="pointer-events-none size-3 rounded-[3px] border-2 border-[var(--accent)] bg-white" />}
+          {corners && hx !== 0 && hy !== 0 && <span className="pointer-events-none size-3 rounded-[3px] border-2 border-[var(--accent)] bg-white" />}
         </span>
       ))}
     </div>

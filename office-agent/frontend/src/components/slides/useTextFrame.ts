@@ -54,6 +54,17 @@ export function useTextFrame(
   return at === null ? null : frame;
 }
 
+/** The scrolled viewport relative to the slide, clear of both toolbar rows. */
+export function visibleSlide(stage: HTMLElement, slide: HTMLElement): Box {
+  const origin = slide.getBoundingClientRect();
+  const viewport = stage.getBoundingClientRect();
+  const left = Math.max(0, viewport.left - origin.left);
+  const top = viewport.top + Number(stage.dataset.toolbarRoom) - origin.top;
+  const right = Math.min(origin.width, viewport.left + stage.clientWidth - origin.left);
+  const end = Math.min(origin.height, viewport.top + stage.clientHeight - origin.top);
+  return [left, top, right - left, end - top];
+}
+
 /** Coordinates relative to the slide, in screen pixels. */
 export function textBarPosition(
   selection: Box, neighbours: Box[], visible: Box, width: number, height: number, locked?: boolean,

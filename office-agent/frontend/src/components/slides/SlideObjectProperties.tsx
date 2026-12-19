@@ -4,7 +4,7 @@ import { setFill, type DesignSystem } from "../../lib/slideText";
 import { ColourField, NumberField, Row, Section, Segmented, field } from "./PropertyRows";
 import type { EditorSelection } from "./SlideTextProperties";
 
-const FITS: { value: Fit; title: string }[] = [
+export const FITS: { value: Fit; title: string }[] = [
   { value: "cover", title: "Cover" },
   { value: "contain", title: "Contain" },
   { value: "fill", title: "Stretch" },
@@ -63,7 +63,7 @@ export function ImageProperties({ selection, design }: { selection: EditorSelect
   );
 }
 
-const BORDERS = ["none", "solid", "dashed"] as const;
+export const BORDERS = ["none", "solid", "dashed"] as const;
 
 type Redraw = (change: (el: Element) => void) => void;
 
