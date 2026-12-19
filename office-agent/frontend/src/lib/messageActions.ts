@@ -1,3 +1,4 @@
+import { formatDate } from "./i18n";
 import { useMemo } from "react";
 import type { LogItem } from "../state/reducer";
 import { WAITING_ON_PERSON } from "./sessionSignals";
@@ -49,7 +50,7 @@ export function messagesLeavingChanges(items: LogItem[]): Set<number> {
 export function fullTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDate(date, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** The sent messages' Rewind and Edit for the chat: disabled while a reply runs or something waits
