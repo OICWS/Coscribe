@@ -55,7 +55,7 @@ for (const kind of ["design", "dashboard", "canvas"]) {
     const dashboard = kind === "dashboard";
     const path = name + (canvas ? ".design.json" : ".html");
     const html = canvas ? name + ".design/home.html" : path;
-    const button = `<button onclick="this.textContent='Selected'">Pick</button>`;
+    const button = `<button id="pick" onclick="this.textContent='Selected'">Pick</button>`;
     const source = dashboard
       ? `<html><head><meta name="coscribe" content="dashboard"></head><body><h1>Sales</h1><div data-figure="total">1520</div>${button}</body></html>`
       : `<html><body><h1>Design sample</h1>\n${button}\n</body></html>`;
@@ -74,9 +74,12 @@ for (const kind of ["design", "dashboard", "canvas"]) {
     }
     await page.goto(freshThreadPath(name));
     await waitForConnected(page);
-    const turn = async (tool: string, args: object, reply: string) => {
+    const send = async (tool: string, args: object, reply: string) => {
       await page.locator("textarea").first().fill(`do it [[stub-tool ${tool} ${JSON.stringify(args)}]] [[stub-say ${reply}]]`);
       await page.keyboard.press("Enter");
+    };
+    const turn = async (tool: string, args: object, reply: string) => {
+      await send(tool, args, reply);
       await expect(page.getByText(reply, { exact: true }).last()).toBeVisible();
       await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
     };
@@ -85,7 +88,7 @@ for (const kind of ["design", "dashboard", "canvas"]) {
     await page.getByTitle(`Open ${path}`).first().click();
     const iframe = page.locator(`iframe[title="${canvas ? "Home" : path}"]`);
     const frame = iframe.contentFrame();
-    const pick = frame.locator("button").first();
+    const pick = frame.locator("button#pick");
     await expect(pick).toHaveText("Pick");
     await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
     if (canvas) {
@@ -117,6 +120,16 @@ for (const kind of ["design", "dashboard", "canvas"]) {
     const amount = "<output></output><script>document.querySelector('output').textContent = window.coscribe.datasets.q3.rows[0].amount</script>";
     const updated = source.replace("</h1>", " updated</h1>" + (canvas ? part : dashboard ? amount : ""));
     writeFileSync(join(workspace, html), updated);
+    if (!canvas) {
+      // Only these two cases replace the bound file itself. A canvas binds the
+      // manifest while this write updates one of its artboards.
+      await send("Glob", glob, "Must not use stale HTML.");
+      await expect(page.getByText("The open file is stale or unavailable. Reopen it to retry.", { exact: true })).toBeVisible();
+      await expect(page.getByText("Must not use stale HTML.", { exact: true })).toHaveCount(0);
+      await page.getByTitle(`Open ${path}`).first().click();
+      await expect(frame.locator("h1")).toContainText("updated");
+      await page.waitForLoadState("networkidle");
+    }
     await turn("Glob", glob, "Checked pages.");
     await expect(frame.locator("h1")).toContainText("updated");
     if (canvas) {

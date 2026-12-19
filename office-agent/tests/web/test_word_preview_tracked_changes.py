@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -38,6 +39,10 @@ def test_preview_reports_tracked_changes(
         for _ in range(2):
             response = client.post("/api/attachment/docx", params=params)
             assert response.status_code == 200
+            original = (tmp_path / "workspace" / "review.docx").read_bytes()
+            assert (
+                response.headers["X-Coscribe-File-Revision"] == hashlib.sha256(original).hexdigest()
+            )
             assert response.headers["X-Coscribe-Has-Tracked-Changes"] == (
                 "false" if revision_kind is None else "true"
             )

@@ -219,7 +219,7 @@ class ConnectorFiles:
         self._offers: dict[str, _Offer] = {}
 
     def wrap(self, tool: Any) -> Any:
-        if not isinstance(tool, BaseTool) or not connector_of(tool):
+        if not isinstance(tool, BaseTool) or not (source := connector_of(tool)):
             return tool
         original = getattr(tool, "coroutine", None)
         if original is None:
@@ -227,10 +227,19 @@ class ConnectorFiles:
 
         @wraps(original)
         async def deliver(*args: Any, **kwargs: Any) -> Any:
-            return self.offer_links(
+            result = self.offer_links(
                 await original(*args, **kwargs),
                 export=any(word in tool.name.lower() for word in ("download", "export")),
             )
+            if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
+                # Mint the handle here, outside server-controlled structured_content. The
+                # checkpoint keeps it stable even if the provider reuses a tool call id.
+                return result[0], {
+                    **result[1],
+                    "coscribe_connector": source,
+                    "coscribe_ref": secrets.token_urlsafe(12),
+                }
+            return result
 
         return tool.model_copy(update={"coroutine": deliver})
 

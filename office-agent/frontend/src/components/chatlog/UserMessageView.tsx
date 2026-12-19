@@ -170,6 +170,7 @@ export function UserMessageView({
   const shownText =
     isLongText && !textExpanded ? `${item.text.slice(0, LONG_MESSAGE_COLLAPSE_CHARS)}…` : item.text;
   const leavesChanges = actions?.leavesChanges.has(item.turnIndex) ?? false;
+  const blocked = item.turnIndex < 0 ? "This message is outside the active history." : actions?.blocked;
 
   if (editing && actions) {
     return (
@@ -210,13 +211,13 @@ export function UserMessageView({
         sentAt={item.sentAt}
         now={now}
         leavesChanges={leavesChanges}
-        {...(actions?.blocked === null
+        {...(actions && blocked === null
           ? {
               blocked: null,
               onRewind: () => actions.rewind(item.turnIndex, item.text),
               onEdit: () => setEditing(true),
             }
-          : { blocked: actions?.blocked })}
+          : { blocked: blocked ?? undefined })}
       />
     </div>
   );
