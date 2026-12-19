@@ -171,3 +171,35 @@ def test_unnamed_radio_buttons_preserve_export_order_independently_of_values() -
     before = _save(writer)
     field["/Kids"].reverse()
     assert compare(before, _save(writer), Scope()).collateral == ["field color"]
+
+
+def test_form_settings_survive_an_authorized_value_change() -> None:
+    from pypdf.generic import ArrayObject, TextStringObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    form: Any = writer.root_object["/AcroForm"]
+    form[NameObject("/CO")] = ArrayObject([form["/Fields"][0]])
+    before = _save(writer)
+    form["/Fields"][0].get_object()[NameObject("/V")] = TextStringObject("Lin")
+    scope = Scope(fields=frozenset({"customer"}))
+    assert not compare(before, _save(writer), scope).collateral
+    del form["/CO"]
+    assert compare(before, _save(writer), scope).collateral == ["form settings"]
+    form[NameObject("/CO")] = ArrayObject([form["/Fields"][0]])
+    form[NameObject("/DA")] = TextStringObject("/Helv 20 Tf")
+    assert compare(before, _save(writer), scope).collateral == ["form settings"]
+
+
+def test_removing_cover_transparency_group_is_not_a_footer_edit() -> None:
+    from pypdf.generic import DictionaryObject
+
+    writer = PdfWriter(clone_from=PdfReader(BytesIO(_document())))
+    writer.pages[0][NameObject("/Group")] = DictionaryObject(
+        {NameObject("/S"): NameObject("/Transparency"), NameObject("/CS"): NameObject("/DeviceRGB")}
+    )
+    before = _save(writer)
+    del writer.pages[0]["/Group"]
+    _footer(writer, 2)
+    report = compare(before, _save(writer), Scope(pages=frozenset({2})))
+    assert report.requested == ["page 2"]
+    assert report.collateral == ["page 1"]
