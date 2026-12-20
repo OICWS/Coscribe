@@ -1,3 +1,4 @@
+import { cap } from "../../lib/capabilitiesCopy";
 import { adv } from "../../lib/advancedCopy";
 import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
@@ -166,7 +167,7 @@ export function AdvancedSection({ active, code, codexRunsSandbox }: AdvancedSect
         <SettingRow
           label={t("packages")}
           description={adv("packagesHint")}
-          control={opener("packages", "Manage")}
+          control={opener("packages", cap("manage"))}
         />
         <LibreOfficeRow active={active} />
         <CodexRow code={code} folder={folders?.codex} runsSandbox={codexRunsSandbox} />
