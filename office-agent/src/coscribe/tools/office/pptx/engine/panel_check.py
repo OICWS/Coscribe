@@ -280,13 +280,13 @@ class PanelCheck:
         self.submitted_pictures: list[bytes] | None = None
         self.template_shapes = 0
         self.inserted = False
-        self.icon_slide: bytes | None = None
+        self.svg_slide: bytes | None = None
 
     @classmethod
     def page(cls, deck: Path, count: int, index: int, fields: list[str]) -> PanelCheck:
         return cls(deck, [i if i != index else None for i in range(count)], fields)
 
-    def bind_icon(self, source: str, resource_root: Path, folder: Path) -> None:
+    def bind_svg(self, source: str, resource_root: Path, folder: Path) -> None:
         """Project the edited SVG independently, before writing the staged page.
 
         Deleting an icon can renumber its neighbours. The source projection
@@ -301,7 +301,7 @@ class PanelCheck:
         size = width // EMU_PER_PX, height // EMU_PER_PX
         report, _ = add_page(
             detached,
-            "icon.svg",
+            "edited.svg",
             source,
             size,
             resource_root,
@@ -310,7 +310,7 @@ class PanelCheck:
         )
         if report.errors:
             raise UnsafeRebuild("unsafe rebuild")
-        self.icon_slide = detached.slides[0].part.blob
+        self.svg_slide = detached.slides[0].part.blob
 
     def bind_section(
         self,
@@ -415,7 +415,7 @@ class PanelCheck:
         for number, (prior, slide) in enumerate(zip(self.retained, slides, strict=True), 1):
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
-            if prior is None and self.projection is None and self.icon_slide is None:
+            if prior is None and self.projection is None and self.svg_slide is None:
                 continue  # History snapshot.
             # Inserts have no original, even if they occupy a previous slide's
             # position. Compare them solely with the independent projection.
@@ -440,7 +440,7 @@ class PanelCheck:
                 self._check_objects(original, slide, number)
                 continue
             old = original.part
-            drawing = self.icon_slide if prior is None else old.blob
+            drawing = self.svg_slide if prior is None else old.blob
             if drawing is None or not _same_slide(drawing, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
             self._check_retained_pictures(old, slide.part, number)
