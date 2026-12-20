@@ -77,6 +77,15 @@ export function slideGroups<T>(
       return l <= x && x < l + w && t <= y && y < t + h;
     }) ?? null;
   }
+  function pointerDown(
+    event: Pick<PointerEvent, "clientX" | "clientY" | "preventDefault">,
+    origin: Pick<DOMRect, "left" | "top">, zoom: number, member: number, within: Node | null = null,
+  ) {
+    const target = hit(member, (event.clientX - origin.left) / zoom, (event.clientY - origin.top) / zoom, within);
+    // Keep browser focus on the new selection. A miss belongs to the editor.
+    if (target) event.preventDefault();
+    return target;
+  }
   async function edit(node: Node, change: Exclude<Change, { action: "move" }> | { action: "move"; dx: number; dy: number }) {
     if (!owns(node) || node.kind !== "icon" || node.refusal || !node.actions.includes(change.action)) {
       throw new Error("This icon cannot be edited in this slide revision.");
@@ -94,5 +103,5 @@ export function slideGroups<T>(
     if (!node.local_box || !Number.isFinite(dx) || !Number.isFinite(dy)) throw new Error("Invalid icon position.");
     return save(revision, node.key, { action: "move", x: node.local_box[0] + dx, y: node.local_box[1] + dy });
   }
-  return { box, hit, parent, children, navigate, edit };
+  return { revision, box, hit, pointerDown, parent, children, navigate, edit };
 }

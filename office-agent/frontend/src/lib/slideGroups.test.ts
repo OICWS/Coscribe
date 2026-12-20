@@ -29,6 +29,13 @@ it("selects parent first, enters one level at a time and exposes covered icons i
   const { groups } = await read();
   const row = groups!.hit(0, 120, 200)!;
   expect(row.key).toBe("row");
+  for (const zoom of [0.25, 0.5, 1]) {
+    const origin = { left: 20, top: 30 };
+    const event = { clientX: 20 + 120 * zoom, clientY: 30 + 200 * zoom, preventDefault: vi.fn() };
+    expect(groups!.pointerDown(event, origin, zoom, 0)).toBe(row);
+    expect(groups!.pointerDown(event, origin, zoom, 1)).toBeNull();
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  }
   expect(groups!.hit(1, 120, 200)).toBeNull(); // Separate text in the same group.
   const nested = groups!.hit(0, 120, 200, row)!;
   expect(nested.key).toBe("nested");
