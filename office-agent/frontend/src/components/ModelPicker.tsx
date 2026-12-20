@@ -90,7 +90,7 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
       active={choice.value === currentModel}
       shortcut={shortcut}
       onPick={() => pick(choice.value)}
-      onHover={(e) => setTip({ rect: e.currentTarget.getBoundingClientRect(), row: choice.row, provider: choice.title, side })}
+      onHover={(e) => setTip({ anchor: e.currentTarget, row: choice.row, provider: choice.title, side })}
       onLeave={() => setTip(null)}
     />
   );

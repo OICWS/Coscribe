@@ -49,3 +49,42 @@ test("the model menu opens over the notices above the message box", async ({ pag
     expect(covered).toEqual([]);
   }
 });
+
+test("model details fit on screen when the composer menu is near the bottom", async ({ page }) => {
+  const capabilityModel = {
+    ...row("fake"),
+    name: "Capability fixture",
+    known: true,
+    inputs: ["image", "pdf", "audio", "video"],
+    outputs: ["image", "audio", "video"],
+    effort_levels: ["low", "medium", "high"],
+    context: 200_000,
+    tools: false,
+    web_search: true,
+  };
+  await page.route("**/api/providers", async (route) => {
+    const response = await route.fetch();
+    const providers = await response.json();
+    for (const provider of Object.values(providers) as { models: unknown[] }[]) {
+      provider.models = [capabilityModel];
+    }
+    await route.fulfill({ response, json: providers });
+  });
+
+  await page.goto(freshThreadPath("model-details"));
+  await waitForConnected(page);
+  // Sending one stub turn docks the composer at the bottom rather than the welcome screen.
+  const composer = page.locator("textarea");
+  await composer.fill("Reply with just the word ok.");
+  await composer.press("Enter");
+  await expect(page.getByTestId("model-pill")).toBeEnabled();
+  await page.getByTestId("model-pill").click();
+  const option = page.getByRole("menuitem", { name: /Capability fixture/ });
+  await option.hover();
+  const tip = page.getByRole("tooltip", { name: /Capability fixture/ });
+  await expect(tip).toContainText("Web search");
+  await expect(tip).toBeInViewport({ ratio: 1 });
+  await option.click();
+  await expect(tip).toHaveCount(0);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+});

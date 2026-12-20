@@ -100,7 +100,7 @@ export function ModelsSection({
               isDefault={row.id === form.defaultModel}
               onToggle={() => toggle(row.id)}
               onMakeDefault={() => onChange({ ...form, defaultModel: row.id })}
-              onHover={(anchor) => setTip({ rect: anchor.getBoundingClientRect(), row, provider: providerTitle })}
+              onHover={(anchor) => setTip({ anchor, row, provider: providerTitle })}
               onLeave={() => setTip(null)}
             />
           ))}
