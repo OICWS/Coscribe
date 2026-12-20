@@ -87,7 +87,7 @@ function CodexRow({ code, folder, runsSandbox }: { code: ReturnType<typeof useCo
       label={t("codex")}
       description={
         <>
-          {adv("agent")}{runsSandbox ? adv("sandbox") : ""}{adv("period")} {text}
+          {adv(runsSandbox ? "sandbox" : "agent")} {text}
           {status?.installed && folder && <span className={pathClass}>{folder}</span>}
           {code.error && <span className={problemClass}>{code.error}</span>}
         </>

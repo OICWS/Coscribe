@@ -203,7 +203,7 @@ export function PythonInterpreterDialog({ onClose }: { onClose: () => void }) {
 
         {own?.available && !own.downloaded && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-[var(--muted)]">
-            <span className="min-w-[12rem] flex-1">{adv("offer")} {own.version}{adv("size")}</span>
+            <span className="min-w-[12rem] flex-1">{adv("offer", { version: own.version })}</span>
             <button type="button" className={`${secondaryButtonClass} ${sideButtonWidth}`} disabled={busy !== null} onClick={download}>
               {adv("download")}
             </button>
