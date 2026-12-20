@@ -4,8 +4,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from ._output import publish_copy
-from .editing import MAX_ASSET_BYTES, EditOperation, EditResult, StaleRevision, edit_deck
+from .editing import EditOperation, EditResult, StaleRevision, edit_deck
 from .inspection import MAX_DECK_BYTES, DeckSnapshot, inspect_deck
+from .pictures import MAX_ASSET_BYTES
 
 
 def _read(path: Path, limit: int) -> bytes:
@@ -21,7 +22,12 @@ def read_picture(path: Path) -> bytes:
 
 
 def inspect_file(path: Path) -> DeckSnapshot:
-    return inspect_deck(_read(path, MAX_DECK_BYTES), include_cells=True, include_bounds=True)
+    return inspect_deck(
+        _read(path, MAX_DECK_BYTES),
+        include_cells=True,
+        include_bounds=True,
+        include_replacements=True,
+    )
 
 
 def edit_copy(

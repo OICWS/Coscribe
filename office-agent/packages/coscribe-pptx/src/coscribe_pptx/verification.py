@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS
+from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS, R_NS
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -92,6 +92,7 @@ def _fields(
     data: bytes | None,
     number: int | None,
     whole: set[str],
+    picture_targets: set[str],
     *,
     shapes: set[str] | None = None,
 ) -> dict[str, Any]:
@@ -166,6 +167,10 @@ def _fields(
                 else:
                     if shape.tag == _P + "grpSp":
                         extract(shape)
+                    if at in picture_targets:
+                        blip = shape.find(f"{_P}blipFill/{_A}blip")
+                        if blip is not None:
+                            fields[at] = blip.attrib.pop(f"{{{R_NS}}}embed", None)
                     _shape_fields(shape, at, fields)
 
         for tree in root.iter(_P + "spTree"):
@@ -200,6 +205,7 @@ class EditScope:
         self.requested: set[str] = set()
         self.whole: set[str] = set()
         self.consequences: set[str] = set()
+        self.picture_targets: set[str] = set()
         self.link_targets: dict[str, str] = {}
 
     def slide_list(self) -> None:
@@ -238,6 +244,12 @@ class EditScope:
             self.request(slide, shape, "text")
         else:
             self.cell(slide, shape, *address)
+
+    def picture_reference(self, slide: int, shape: int) -> None:
+        """Keep the shape receipt label but authorize only its embedded image reference."""
+        at = f"slide {slide} shape {shape}"
+        self.requested.add(at)
+        self.picture_targets.add(at)
 
     def cell(self, slide: int, shape: int, row: int, col: int) -> None:
         self.requested.add(f"cell slide {slide} shape {shape} row {row} col {col}")
@@ -297,8 +309,10 @@ class EditScope:
                     # Removed slides include all their fields, unlike edits of surviving slides.
                     number = None
                 try:
-                    prior = _fields(name, old, number, self.whole)
-                    saved = _fields(name, new, number, self.whole, shapes=saved_shapes)
+                    prior = _fields(name, old, number, self.whole, self.picture_targets)
+                    saved = _fields(
+                        name, new, number, self.whole, self.picture_targets, shapes=saved_shapes
+                    )
                 except _AmbiguousShape as exc:
                     if planned is not None:
                         raise
@@ -308,7 +322,9 @@ class EditScope:
                 intent = None
                 if planned is not None:
                     intent = (
-                        saved if expected == new else _fields(name, expected, number, self.whole)
+                        saved
+                        if expected == new
+                        else _fields(name, expected, number, self.whole, self.picture_targets)
                     )
                 for key in prior.keys() | saved.keys() | (intent or {}).keys():
                     changed = prior.get(key) != saved.get(key)

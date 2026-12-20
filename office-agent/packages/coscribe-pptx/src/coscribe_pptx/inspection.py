@@ -13,6 +13,7 @@ from pptx import Presentation
 
 from .cells import editable_table
 from .geometry import Bounds, inspected_bounds
+from .pictures import replaceable_picture
 from .selection import SelectionNode, native_tree
 
 MAX_DECK_BYTES = 64 * 1024 * 1024
@@ -60,7 +61,9 @@ def _refusal(package: ZipFile) -> str | None:
     return None
 
 
-def _objects(slide: Any, include_cells: bool, include_bounds: bool) -> tuple[ShapeSnapshot, ...]:
+def _objects(
+    slide: Any, include_cells: bool, include_bounds: bool, include_replacements: bool
+) -> tuple[ShapeSnapshot, ...]:
     root = slide._element
     ids = Counter(int(n) for n in root.xpath(".//p:cNvPr/@id"))
     linked = set(root.xpath(".//@spid | .//a:stCxn/@id | .//a:endCxn/@id"))
@@ -79,6 +82,8 @@ def _objects(slide: Any, include_cells: bool, include_bounds: bool) -> tuple[Sha
         bounds = inspected_bounds(shape) if include_bounds and not blocked else None
         if bounds is not None:
             actions.append("bounds")
+        if include_replacements and not blocked and replaceable_picture(shape):
+            actions.append("replace_picture")
         if include_cells and not blocked and editable_table(shape):
             actions.append("cell")
         if simple and not blocked:
@@ -120,6 +125,7 @@ def inspect_deck(
     include_tree: bool = False,
     include_cells: bool = False,
     include_bounds: bool = False,
+    include_replacements: bool = False,
 ) -> DeckSnapshot:
     """Inspect package bytes. A preview host may reuse its parse of the same data.
 
@@ -156,7 +162,7 @@ def inspect_deck(
         return DeckSnapshot(revision, width, height, (), "No matching slide.")
     pages = []
     for number, slide in slides:
-        objects = _objects(slide, include_cells, include_bounds)
+        objects = _objects(slide, include_cells, include_bounds, include_replacements)
         tree = native_tree(slide, {o.id: o.actions for o in objects}) if include_tree else ()
         pages.append(SlideSnapshot(number, objects, tree=tree))
     return DeckSnapshot(revision, width, height, tuple(pages))

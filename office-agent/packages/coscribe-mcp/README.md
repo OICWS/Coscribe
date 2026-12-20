@@ -169,6 +169,11 @@ take paths inside the shared folder (decision 0069).
 
 ### Reading edit receipts
 
+When `inspect_deck` offers `replace_picture`, provide a raster in the shared folder.
+For example, `{"action":"replace_picture","slide_id":256,"shape_id":4,"image":"photo.jpg"}`
+retains the frame and crop. Use `picture` to add a new picture. Replacement can
+leave the old image embedded and is unsuitable for redaction.
+
 For an inspected shape offering `bounds`, use the returned slide and shape IDs.
 For example, `{"action":"bounds","slide_id":256,"shape_id":2,"bounds_emu":{"left":0,"width":2743200}}`
 sets the left edge and width while preserving top and height. Supply only the

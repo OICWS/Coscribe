@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Optional
 
 from coscribe_ooxml import assert_ooxml_valid
+from coscribe_pptx import read_picture
+from coscribe_pptx.pictures import replace_picture
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
 )
@@ -37,9 +39,7 @@ class ImageToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
         with edit.related_parts(target_slide.part):
-            _image_part, r_id = shape.part.get_or_add_image_part(str(image_file))
-            shape._element.blipFill.blip.rEmbed = r_id  # noqa: SLF001
-        edit.scope.request(slide, shape.shape_id, "shape")
+            replace_picture(shape, edit.scope, slide, read_picture(image_file))
         result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None

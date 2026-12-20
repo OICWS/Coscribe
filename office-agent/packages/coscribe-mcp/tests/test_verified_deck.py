@@ -162,3 +162,47 @@ async def test_bounds_copy_preserves_unspecified_axes(tmp_path: Path) -> None:
     changed = Presentation(output).slides[0].shapes[0]
     assert (changed.left, changed.top, changed.width, changed.height) == (0, 321, 3657600, 800000)
     assert changed.text == "Original" and source.read_bytes() == before
+
+
+@pytest.mark.anyio
+async def test_replace_picture_local_copy_checks_image_path_and_keeps_source(
+    tmp_path: Path,
+) -> None:
+    from PIL import Image
+
+    root = tmp_path / "shared"
+    root.mkdir()
+    old, new = root / "old.png", root / "new.png"
+    Image.new("RGB", (30, 12), "red").save(old)
+    Image.new("RGB", (10, 20), "blue").save(new)
+    (tmp_path / "outside.png").write_bytes(new.read_bytes())
+    (root / "invalid.png").write_bytes(b"not a picture")
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    for i in range(2):
+        slide.shapes.add_picture(str(old), Inches(i), 0, Inches(1), Inches(1))
+    source = root / "input.pptx"
+    output = root / "copy.pptx"
+    deck.save(source)
+    original = source.read_bytes()
+    server = create_server(root, writable=True)
+    async with create_connected_server_and_client_session(server) as session:
+        read = await session.call_tool("inspect_deck", {"path": source.name})
+        assert read.structuredContent
+        page = read.structuredContent["slides"][0]
+        obj = page["objects"][1]
+        assert "replace_picture" in obj["actions"]
+        op = dict(action="replace_picture", slide_id=page["id"], shape_id=obj["id"], image=new.name)
+        args = dict(
+            path=source.name, output=output.name, revision=read.structuredContent["revision"]
+        )
+        for bad in [[dict(op, image="../outside.png")], [dict(op, image="invalid.png")], [op, op]]:
+            assert (await session.call_tool("edit_deck", dict(args, operations=bad))).isError
+            assert not output.exists() and source.read_bytes() == original
+        edited = await session.call_tool("edit_deck", dict(args, operations=[op]))
+    assert not edited.isError and edited.structuredContent
+    assert edited.structuredContent["receipt"]["requested"] == ["slide 1 shape 3"]
+    first, second = Presentation(output).slides[0].shapes
+    assert first.image.blob == old.read_bytes()
+    assert second.image.blob == new.read_bytes()
+    assert source.read_bytes() == original

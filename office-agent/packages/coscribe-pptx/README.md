@@ -50,6 +50,15 @@ For example, `{"action":"cell","slide_id":256,"shape_id":3,"row":0,"col":1,"valu
 edits the second cell in the first row. The first run supplies the font. Name each
 cell once and use the top-left cell of a merge. A bad address refuses the batch.
 
+When the inspected picture offers `replace_picture`, supply its own ID and the
+replacement path relative to the JSON file. For example,
+`{"action":"replace_picture","slide_id":256,"shape_id":4,"image":"photo.jpg"}`.
+Use each replacement target once per batch. Its frame, rotation, crop and
+other pictures stay in place. The existing crop also applies to the new image.
+Linked pictures, media posters and SVG fallbacks are unsupported. Supply a
+PNG, JPEG, GIF, BMP or TIFF up to 15 MiB and 40 million pixels. Previous media
+can remain embedded in the package. Do not use replacement for redaction.
+
 For `fill`, supply a hex colour in `value`. For `delete`, omit `value`. To insert a picture,
 use `{"action":"picture","slide_id":256,"image":"photo.png"}` with an image path relative
 to the JSON file. Review the paths in the batch before running it.
@@ -112,6 +121,11 @@ slide, label = next((s, o) for s in base.slides for o in s.objects if "text" in 
 result = edit_deck(data, base.revision, [EditOperation(slide.id, "text", label.id, "New title")])
 print(result.revision, result.affected, result.changed_members)
 ```
+
+Use `inspect_deck(data, include_replacements=True)` before calling
+`EditOperation(slide.id, "replace_picture", picture.id, image=image_bytes)`.
+The receipt names the affected shape and checks the image reference separately
+from its layout. The file inspector enables this action automatically.
 
 For a Python client supporting frame edits, call `inspect_deck(data, include_bounds=True)`
 and use `EditOperation(slide.id, "bounds", shape.id, bounds_emu=Bounds(top=914400))`.

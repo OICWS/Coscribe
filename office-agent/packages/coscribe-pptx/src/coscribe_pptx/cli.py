@@ -21,8 +21,10 @@ def _operations(path: Path) -> list[EditOperation]:
             raise ValueError("Expected an operation object")
         action = item.get("action")
         fields = {"slide_id", "action"}
-        if action == "picture":
+        if action in ("picture", "replace_picture"):
             fields.add("image")
+            if action == "replace_picture":
+                fields.add("shape_id")
         elif action == "bounds":
             fields.update(("shape_id", "bounds_emu"))
             item["bounds_emu"] = Bounds(**item["bounds_emu"])
@@ -36,7 +38,7 @@ def _operations(path: Path) -> list[EditOperation]:
             raise ValueError("Unknown edit action")
         if set(item) != fields or not isinstance(item.get("value", ""), str):
             raise ValueError(f"Invalid fields for {action}")
-        if action == "picture":
+        if action in ("picture", "replace_picture"):
             item["image"] = read_picture(path.parent / item["image"])
         operations.append(EditOperation(**item))
     return operations

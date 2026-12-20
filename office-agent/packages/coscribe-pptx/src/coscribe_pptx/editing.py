@@ -6,15 +6,16 @@ import hashlib
 import io
 import re
 import uuid
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from coscribe_ooxml import assert_ooxml_valid
 from lxml import etree
-from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
@@ -22,38 +23,14 @@ from pptx.oxml.shapes.picture import CT_Picture
 from .cells import apply_cell_edits
 from .geometry import Bounds, apply_bounds
 from .inspection import MAX_DECK_BYTES, inspect_deck
+from .pictures import ASSET_FORMATS as ASSET_FORMATS
+from .pictures import LEGACY_RASTERS as LEGACY_RASTERS
+from .pictures import MAX_ASSET_BYTES as MAX_ASSET_BYTES
+from .pictures import replace_picture
+from .pictures import validated_picture as validated_picture
 from .verification import EditScope
 
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
-MAX_ASSET_BYTES = 15 * 1024 * 1024
-ASSET_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "WEBP": ".webp"}
-LEGACY_RASTERS = {"BMP", "TIFF"}
-
-
-def validated_picture(data: bytes, *, native: bool = False) -> dict[str, Any]:
-    """The same content identity and intrinsic size for every insertion path."""
-    if not data or len(data) > MAX_ASSET_BYTES:
-        raise ValueError("invalid picture size")
-    try:
-        with Image.open(io.BytesIO(data)) as image:
-            kind, (width, height) = image.format, image.size
-            if (kind not in ASSET_FORMATS and kind not in LEGACY_RASTERS) or (
-                native and kind == "WEBP"
-            ):
-                raise ValueError("unsupported picture")
-            if width * height > 40_000_000:
-                raise ValueError("picture too large")
-            image.verify()
-        with Image.open(io.BytesIO(data)) as decoded:
-            decoded.load()
-    except (OSError, SyntaxError, Image.DecompressionBombError) as e:
-        raise ValueError("not a picture") from e
-    return {
-        "sha256": hashlib.sha256(data).hexdigest(),
-        "width": width,
-        "height": height,
-        "format": kind,
-    }
 
 
 def _xml(node: Any) -> bytes:
@@ -61,13 +38,43 @@ def _xml(node: Any) -> bytes:
 
 
 def _picture(
-    package: ZipFile, slide: Any, data: bytes, prs: Any, changes: dict[str, bytes], shape_id: int
-) -> tuple[str, str, str]:
+    package: ZipFile,
+    slide: Any,
+    data: bytes,
+    prs: Any,
+    changes: dict[str, bytes],
+    shape_id: int,
+    scope: EditScope,
+) -> None:
     record = validated_picture(data, native=True)
     suffix = record["format"].lower()
     width, height = record["width"], record["height"]
     scale = min(prs.slide_width / width, prs.slide_height / height) * 0.4
     w, h = max(1, round(width * scale)), max(1, round(height * scale))
+    rid = _attach(package, slide, data, changes, scope, suffix)
+    tree = slide.shapes._spTree
+    factory: Any = CT_Picture.new_pic
+    pic = factory(
+        shape_id,
+        f"Picture {shape_id}",
+        "",
+        rid,
+        (prs.slide_width - w) // 2,
+        (prs.slide_height - h) // 2,
+        w,
+        h,
+    )
+    tree.insert_element_before(pic, "p:extLst")
+
+
+def _attach(
+    package: ZipFile,
+    slide: Any,
+    data: bytes,
+    changes: dict[str, bytes],
+    scope: EditScope,
+    suffix: str,
+) -> str:
     part = PurePosixPath(str(slide.part.partname).lstrip("/"))
     if part.parent != PurePosixPath("ppt/slides"):
         raise ValueError("nonstandard slide location")
@@ -92,21 +99,9 @@ def _picture(
         PartName="/" + media,
         ContentType="image/" + suffix,
     )
-    tree = slide.shapes._spTree
-    factory: Any = CT_Picture.new_pic
-    pic = factory(
-        shape_id,
-        f"Picture {shape_id}",
-        "",
-        rid,
-        (prs.slide_width - w) // 2,
-        (prs.slide_height - h) // 2,
-        w,
-        h,
-    )
-    tree.insert_element_before(pic, "p:extLst")
     changes.update({media: data, rels: _xml(links), "[Content_Types].xml": _xml(types)})
-    return media, rels, "[Content_Types].xml"
+    scope.consequences.update((media, rels, "[Content_Types].xml"))
+    return rid
 
 
 class StaleRevision(ValueError):
@@ -127,6 +122,8 @@ class EditOperation:
     bounds_emu: Bounds | None = None
 
     def __post_init__(self) -> None:
+        if self.action == "replace_picture" and (not self.image or self.value):
+            raise ValueError("Picture replacement requires image bytes and no text")
         if self.action == "bounds":
             if not isinstance(self.bounds_emu, Bounds) or self.value or self.image:
                 raise ValueError("Expected shape bounds in EMUs")
@@ -178,19 +175,14 @@ def _change(slide: Any, op: EditOperation, scope: EditScope, number: int) -> Non
         raise ValueError("unsupported operation")
 
 
-def edit_deck(
-    data: bytes, expected_revision: str, operations: Sequence[EditOperation]
-) -> EditResult:
-    """Apply one ordered batch against original IDs. Any refusal raises before returning bytes."""
-    if len(data) > MAX_DECK_BYTES or not operations:
-        raise ValueError("oversized presentation or empty edit")
-    if hashlib.sha256(data).hexdigest() != expected_revision:
-        raise StaleRevision("presentation changed")
-    prs: Any = Presentation(io.BytesIO(data))
+def _capabilities(
+    data: bytes, prs: Any, operations: Sequence[EditOperation]
+) -> dict[tuple[int, int], tuple[str, ...]]:
     snapshot = inspect_deck(
         data,
         presentation=prs,
         include_cells=True,
+        include_replacements=any(op.action == "replace_picture" for op in operations),
         include_bounds=any(op.action == "bounds" for op in operations),
         slide_id=operations[0].slide_id if len(operations) == 1 else None,
     )
@@ -200,10 +192,31 @@ def edit_deck(
         raise StaleRevision("slide")
     if snapshot.reason:
         raise ValueError(snapshot.reason)
+    if any(type(op.slide_id) is not int for op in operations):
+        raise StaleRevision("slide")
+    targets = Counter((op.slide_id, op.shape_id) for op in operations if type(op.shape_id) is int)
+    if any(
+        op.action == "replace_picture"
+        and (type(op.shape_id) is not int or targets[op.slide_id, op.shape_id] != 1)
+        for op in operations
+    ):
+        raise ValueError("Picture replacement requires a unique target")
+    return {(page.id, obj.id): obj.actions for page in snapshot.slides for obj in page.objects}
+
+
+def edit_deck(
+    data: bytes, expected_revision: str, operations: Sequence[EditOperation]
+) -> EditResult:
+    """Apply one ordered batch against original IDs. Any refusal raises before returning bytes."""
+    if len(data) > MAX_DECK_BYTES or not operations:
+        raise ValueError("oversized presentation or empty edit")
+    if hashlib.sha256(data).hexdigest() != expected_revision:
+        raise StaleRevision("presentation changed")
+    prs: Any = Presentation(io.BytesIO(data))
+    allowed = _capabilities(data, prs, operations)
     # Accessing prs.slides renames parts on reordered decks.
     slides = {ref.id: prs.part.related_slide(ref.rId) for ref in prs._element.sldIdLst}
     scope = EditScope(prs)
-    allowed = {(page.id, obj.id): obj.actions for page in snapshot.slides for obj in page.objects}
     tables: dict[tuple[int, int], list[EditOperation]] = {}
     changes: dict[str, bytes] = {}
     affected: dict[tuple[int, int], None] = {}
@@ -213,7 +226,7 @@ def edit_deck(
     with ZipFile(io.BytesIO(data)) as package, ZipFile(out, "w", ZIP_DEFLATED) as result:
         for op in operations:
             sid, target = op.slide_id, op.shape_id
-            if type(sid) is not int or sid not in slides:
+            if sid not in slides:
                 raise StaleRevision("slide")
             slide = slides[sid]
             number = scope.slides[str(slide.part.partname).lstrip("/")]
@@ -224,17 +237,27 @@ def edit_deck(
                     raise ValueError("picture requires only image bytes")
                 last_id[sid] += 1
                 target = last_id[sid]
-                scope.consequences.update(_picture(package, slide, op.image, prs, changes, target))
+                _picture(package, slide, op.image, prs, changes, target, scope)
                 pictures[sid, target] = op.image
                 scope.request(number, target, op.action)
             else:
                 if (
                     type(target) is not int
                     or op.action not in allowed.get((sid, target), ())
-                    or op.image
+                    or (op.image and op.action != "replace_picture")
                 ):
                     raise ValueError("unsupported object")
-                if op.action == "cell":
+                if op.action == "replace_picture":
+                    shape = next(s for s in slide.shapes if s.shape_id == target)
+                    replace_picture(
+                        shape,
+                        scope,
+                        number,
+                        op.image,
+                        partial(_attach, package, slide, op.image, changes, scope),
+                    )
+                    pictures[sid, target] = op.image
+                elif op.action == "cell":
                     tables.setdefault((sid, target), []).append(op)
                 else:
                     _change(slide, op, scope, number)

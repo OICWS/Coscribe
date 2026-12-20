@@ -98,6 +98,7 @@ def register_local(server: FastMCP, root: Path) -> None:
         """Apply inspected edits to a new .pptx copy without replacing any file.
         Use the revision and IDs from inspect_deck. Paths including pictures are relative
         to the shared folder. Text is one line, fill is #RRGGBB and picture adds an image.
+        Use replace_picture with an inspected shape_id and local image path to keep its frame.
         For bounds, set only changed left, top, width or height in bounds_emu.
         Use absolute integer EMUs (914400 per inch) and positive dimensions.
         For an editable table use cell with zero-based row and col and literal text in value.
@@ -146,8 +147,14 @@ class Picture(_Slide):
     image: str
 
 
+class ReplacePicture(_Slide):
+    action: Literal["replace_picture"]
+    shape_id: StrictInt
+    image: str
+
+
 Operation = Annotated[
-    Change | BoundsChange | Cell | Delete | Picture, Field(discriminator="action")
+    Change | BoundsChange | Cell | Delete | Picture | ReplacePicture, Field(discriminator="action")
 ]
 _IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"})
 
@@ -160,10 +167,13 @@ def _operation(root: Path, op: Operation) -> coscribe_pptx.EditOperation:
             op.shape_id,
             bounds_emu=coscribe_pptx.Bounds(**op.bounds_emu.model_dump()),
         )
-    if isinstance(op, Picture):
+    if isinstance(op, (Picture, ReplacePicture)):
         image = scoped_file(root, op.image, _IMAGES)
         return coscribe_pptx.EditOperation(
-            op.slide_id, op.action, image=coscribe_pptx.read_picture(image)
+            op.slide_id,
+            op.action,
+            op.shape_id if isinstance(op, ReplacePicture) else None,
+            image=coscribe_pptx.read_picture(image),
         )
     return coscribe_pptx.EditOperation(**op.model_dump())
 

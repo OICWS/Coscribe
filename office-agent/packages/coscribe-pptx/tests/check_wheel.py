@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from coscribe_pptx import DeckSnapshot, check_file, compile_pages, compile_sections, inspect_deck
+from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.util import Emu
@@ -100,6 +101,9 @@ def _edit_copy(command: str, folder: Path) -> None:
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     slide.shapes.add_textbox(0, 0, Emu(3000000), Emu(400000)).text = "Before"
     slide.shapes.add_table(1, 2, 0, Emu(500000), Emu(3000000), Emu(400000))
+    Image.new("RGB", (16, 8), "red").save(folder / "old.png")
+    Image.new("RGB", (8, 16), "blue").save(folder / "new.png")
+    slide.shapes.add_picture(str(folder / "old.png"), 0, Emu(1000000))
     prs.save(path)
     original = path.read_bytes()
     snapshot = call("inspect", path.name)
@@ -120,15 +124,22 @@ def _edit_copy(command: str, folder: Path) -> None:
         "slide_id": page["id"], "shape_id": change["shape_id"],
         "action": "bounds", "bounds_emu": {"left": 123, "width": 2900000},
     }
-    batch.write_text(json.dumps([change, cell, bounds]), encoding="utf-8")
+    picture = page["objects"][2]
+    assert "replace_picture" in picture["actions"]
+    swap = {
+        "slide_id": page["id"], "shape_id": picture["id"],
+        "action": "replace_picture", "image": "new.png",
+    }
+    batch.write_text(json.dumps([change, cell, bounds, swap]), encoding="utf-8")
     args = ("edit", path.name, "new.pptx", "--operations", batch.name, "--revision")
     output = folder / "new.pptx"
     assert not call(*args, "0" * 64, code=2)["ok"] and not output.exists()
     result = call(*args, snapshot["revision"])
     assert result["ok"] and result["affected"] == [
-        [page["id"], change["shape_id"]], [page["id"], table["id"]]
+        [page["id"], change["shape_id"]], [page["id"], table["id"]], [page["id"], picture["id"]]
     ]
     shapes = Presentation(output).slides[0].shapes
+    assert shapes[2].image.blob == (folder / "new.png").read_bytes()
     assert shapes[1].table.cell(0, 1).text == "125"
     assert (shapes[0].left, shapes[0].width) == (123, 2900000)
     reopened = call("inspect", output.name)
