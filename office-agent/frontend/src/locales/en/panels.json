@@ -75,5 +75,9 @@
   "openHint": "Type a URL or ask Coscribe to open a site.",
   "browseHint": "Coscribe can read, click, and type.",
   "selected": "Selected element",
-  "discard": "Discard"
+  "discard": "Discard",
+  "find": "Find in page",
+  "prevMatch": "Previous match",
+  "nextMatch": "Next match",
+  "closeFind": "Close find"
 }

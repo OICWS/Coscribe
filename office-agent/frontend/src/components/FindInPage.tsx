@@ -1,3 +1,5 @@
+import { panelsCopy } from "../lib/panelsCopy";
+import { formatNumber } from "../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onFindStep } from "../lib/menuCommands";
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from "./icons";
@@ -104,9 +106,9 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
     >
       <input
         ref={inputRef}
-        aria-label="Find in page"
+        aria-label={panelsCopy("find")}
         className="w-52 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
-        placeholder="Find in page"
+        placeholder={panelsCopy("find")}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -123,15 +125,15 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
         }}
       />
       <span className="min-w-12 text-right text-xs tabular-nums text-[var(--muted)]" aria-live="polite">
-        {query ? `${current + 1}/${ranges.length}` : ""}
+        {query ? `${formatNumber(current + 1)}/${formatNumber(ranges.length)}` : ""}
       </span>
-      <button type="button" aria-label="Previous match" className={iconButton} disabled={ranges.length === 0} onClick={() => step(-1)}>
+      <button type="button" aria-label={panelsCopy("prevMatch")} className={iconButton} disabled={ranges.length === 0} onClick={() => step(-1)}>
         <ArrowUpIcon className="h-4 w-4" />
       </button>
-      <button type="button" aria-label="Next match" className={iconButton} disabled={ranges.length === 0} onClick={() => step(1)}>
+      <button type="button" aria-label={panelsCopy("nextMatch")} className={iconButton} disabled={ranges.length === 0} onClick={() => step(1)}>
         <ArrowDownIcon className="h-4 w-4" />
       </button>
-      <button type="button" aria-label="Close find" className={iconButton} onClick={onClose}>
+      <button type="button" aria-label={panelsCopy("closeFind")} className={iconButton} onClick={onClose}>
         <CloseIcon className="h-4 w-4" />
       </button>
     </div>

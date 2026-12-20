@@ -75,5 +75,9 @@
   "openHint": "输入网址，或让 Coscribe 帮你打开网站。",
   "browseHint": "Coscribe 可以阅读网页、点击和输入文字。",
   "selected": "已选内容",
-  "discard": "放弃"
+  "discard": "放弃",
+  "find": "在页面中查找",
+  "prevMatch": "上一个匹配项",
+  "nextMatch": "下一个匹配项",
+  "closeFind": "关闭查找"
 }
