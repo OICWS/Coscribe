@@ -125,3 +125,40 @@ async def test_cell_batch_edits_a_copy_only_after_verification(
     row = Presentation(output).slides[0].shapes[0].table.rows[0]
     assert [cell.text for cell in row.cells] == ["Sales", "**125**", "150"]
     assert source.read_bytes() == original
+
+
+@pytest.mark.anyio
+async def test_bounds_copy_preserves_unspecified_axes(tmp_path: Path) -> None:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, Inches(4), Inches(1)).text = "Original"
+    source, output = tmp_path / "source.pptx", tmp_path / "resized.pptx"
+    deck.save(source)
+    before = source.read_bytes()
+    server = create_server(tmp_path, writable=True)
+    async with create_connected_server_and_client_session(server) as session:
+        read = await session.call_tool("inspect_deck", {"path": source.name})
+        assert read.structuredContent
+        page = read.structuredContent["slides"][0]
+        shape = page["objects"][0]
+        assert "bounds" in shape["actions"] and shape["bounds_emu"]["width"] == 3657600
+        op = {"action": "bounds", "slide_id": page["id"], "shape_id": shape["id"]}
+        args = {
+            "path": source.name,
+            "output": output.name,
+            "revision": read.structuredContent["revision"],
+        }
+        for bad in [{}, {"width": 0}, {"left": True}, {"height": -1}, {"x": 1}]:
+            request = dict(args, operations=[dict(op, bounds_emu=bad)])
+            assert (await session.call_tool("edit_deck", request)).isError
+            assert not output.exists()
+        edits = [dict(op, bounds_emu={"top": 321, "height": 800000})]
+        result = await session.call_tool("edit_deck", dict(args, operations=edits))
+    assert not result.isError and result.structuredContent
+    assert result.structuredContent["receipt"]["requested"] == [
+        "height slide 1 shape 2",
+        "top slide 1 shape 2",
+    ]
+    changed = Presentation(output).slides[0].shapes[0]
+    assert (changed.left, changed.top, changed.width, changed.height) == (0, 321, 3657600, 800000)
+    assert changed.text == "Original" and source.read_bytes() == before

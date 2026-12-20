@@ -8,6 +8,7 @@ from pathlib import Path
 from .build import build_deck, check_file
 from .editing import EditOperation
 from .file_edit import edit_copy, inspect_file, read_picture
+from .geometry import Bounds
 
 
 def _operations(path: Path) -> list[EditOperation]:
@@ -22,6 +23,9 @@ def _operations(path: Path) -> list[EditOperation]:
         fields = {"slide_id", "action"}
         if action == "picture":
             fields.add("image")
+        elif action == "bounds":
+            fields.update(("shape_id", "bounds_emu"))
+            item["bounds_emu"] = Bounds(**item["bounds_emu"])
         elif action == "cell":
             fields.update(("shape_id", "row", "col", "value"))
         elif action in ("text", "fill", "delete"):

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from coscribe_ooxml import assert_ooxml_valid
+from coscribe_pptx.geometry import Bounds, apply_bounds, slide_box
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
     read_scheme_color,
@@ -19,7 +20,7 @@ from coscribe_pptx.xmlns import (
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._file_locks import locked_by_path
-from ..._pptx_shapes import describe_members, set_slide_box, slide_box
+from ..._pptx_shapes import describe_members
 from ..._thumbnail import render_thumbnail
 from . import slide_builders as sb
 from . import toolkit_helpers as th
@@ -35,19 +36,34 @@ if TYPE_CHECKING:
     from .edit_commit import DeckEdit
 
 
+def _edit_geometry(
+    edit: DeckEdit, slide: int, shape: Any, geometry: tuple[float | None, ...]
+) -> dict[str, object]:
+    """Convert app inches at the edge and report the actual written slide coordinates."""
+    from pptx.util import Emu, Inches
+
+    if all(v is None for v in geometry):
+        return {}
+    bounds = Bounds(*(None if v is None else int(Inches(v)) for v in geometry))
+    apply_bounds(shape, edit.scope, slide, bounds)
+    keys = ("left_in", "top_in", "width_in", "height_in")
+    return {
+        key: Emu(value).inches
+        for key, given, value in zip(keys, geometry, slide_box(shape), strict=True)
+        if given is not None
+    }
+
+
 def _bind_shape_fields(
     edit: DeckEdit,
     slide: int,
     shape_id: int,
-    geometry: tuple[float | None, ...],
     rotation: float | None,
     fill_color: str,
     text_color: str,
 ) -> None:
-    fields = ("left", "top", "width", "height", "rotation")
-    for field, value in zip(fields, (*geometry, rotation), strict=True):
-        if value is not None:
-            edit.scope.request(slide, shape_id, field)
+    if rotation is not None:
+        edit.scope.request(slide, shape_id, "rotation")
     if fill_color:
         edit.scope.request(slide, shape_id, "fill")
     if text_color:
@@ -161,7 +177,6 @@ class ShapeToolsMixin(ToolkitBase):
         text_color: str = "",
     ) -> dict[str, object]:
         from pptx.dml.color import RGBColor
-        from pptx.util import Emu, Inches
 
         if fill_color_2 and not fill_color:
             raise ValueError(
@@ -190,14 +205,8 @@ class ShapeToolsMixin(ToolkitBase):
                 )
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
-        _bind_shape_fields(edit, slide, shape.shape_id, geometry, rotation, fill_color, text_color)
-        set_slide_box(shape, *(None if v is None else Inches(v) for v in geometry))
-        keys = ("left_in", "top_in", "width_in", "height_in")
-        written: dict[str, object] = {
-            key: Emu(value).inches
-            for key, given, value in zip(keys, geometry, slide_box(shape), strict=True)
-            if given is not None
-        }
+        _bind_shape_fields(edit, slide, shape.shape_id, rotation, fill_color, text_color)
+        written = _edit_geometry(edit, slide, shape, geometry)
         if rotation is not None:
             shape.rotation = rotation
             written["rotation"] = shape.rotation

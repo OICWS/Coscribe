@@ -1,6 +1,6 @@
 ---
 name: pptx-editing
-description: Inspect an existing PPTX and change supported text, table cells or fill, remove a shape or insert a picture in a new PowerPoint copy with Coscribe MCP.
+description: Inspect an existing PPTX and change supported shape positions, sizes, text, table cells or fill, remove a shape or insert a picture in a new PowerPoint copy with Coscribe MCP.
 ---
 
 Use the local Coscribe MCP server over stdio. Read the live descriptions of
@@ -16,7 +16,10 @@ to the intended project folder. This guide grants no access itself.
    use an image already shared there. For a table that allows `cell`, pass its slide
    and shape IDs, zero-based `row` and `col`, and literal text in `value`. Confirm the
    address first. Only the upper-left cell of a merge can be edited. Name each cell
-   once in a batch. Preserve the source and all unrelated objects.
+   once in a batch. For a shape offering `bounds`, read `bounds_emu` and set only
+   the requested left, top, width or height in that object. Use absolute integer
+   EMUs (914400 per inch) and positive dimensions. Check the changed axes in
+   the receipt. Preserve the source and all unrelated objects.
 3. If the file changed, inspect it again and confirm that the same target still
    matches before retrying. If an operation is unsupported, explain the refusal.
    Do not flatten or rebuild the slides to work around it.

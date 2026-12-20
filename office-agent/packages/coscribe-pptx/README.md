@@ -38,6 +38,13 @@ coscribe-pptx edit original.pptx updated.pptx --revision SHA256_FROM_INSPECT --o
 coscribe-pptx inspect updated.pptx
 ```
 
+For an object offering `bounds`, read its `bounds_emu` first. Use absolute slide
+coordinates in integer EMUs (914400 per inch), before rotation. For example,
+`{"action":"bounds","slide_id":256,"shape_id":2,"bounds_emu":{"left":0,"width":2743200}}`
+moves the left edge to zero and sets a three-inch width. Top and height stay
+unchanged. Dimensions must be positive. The copy editor offers this only for
+unlocked top-level shapes with explicit geometry, excluding placeholders.
+
 When a table permits `cell`, specify zero-based coordinates and literal text.
 For example, `{"action":"cell","slide_id":256,"shape_id":3,"row":0,"col":1,"value":"125"}`
 edits the second cell in the first row. The first run supplies the font. Name each
@@ -105,6 +112,10 @@ slide, label = next((s, o) for s in base.slides for o in s.objects if "text" in 
 result = edit_deck(data, base.revision, [EditOperation(slide.id, "text", label.id, "New title")])
 print(result.revision, result.affected, result.changed_members)
 ```
+
+For a Python client supporting frame edits, call `inspect_deck(data, include_bounds=True)`
+and use `EditOperation(slide.id, "bounds", shape.id, bounds_emu=Bounds(top=914400))`.
+Import `Bounds` from `coscribe_pptx`. Each changed axis has its own receipt entry.
 
 Call `inspect_deck(data, include_cells=True)` to opt into table targets. The file
 inspector enables them automatically. Use `EditOperation(slide.id, "cell", table.id,

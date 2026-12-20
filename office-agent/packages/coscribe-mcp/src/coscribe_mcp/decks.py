@@ -98,6 +98,8 @@ def register_local(server: FastMCP, root: Path) -> None:
         """Apply inspected edits to a new .pptx copy without replacing any file.
         Use the revision and IDs from inspect_deck. Paths including pictures are relative
         to the shared folder. Text is one line, fill is #RRGGBB and picture adds an image.
+        For bounds, set only changed left, top, width or height in bounds_emu.
+        Use absolute integer EMUs (914400 per inch) and positive dimensions.
         For an editable table use cell with zero-based row and col and literal text in value.
         """
         return await anyio.to_thread.run_sync(_edit, root, path, output, revision, operations)
@@ -111,6 +113,19 @@ class Change(_Slide):
     action: Literal["text", "fill"]
     shape_id: StrictInt
     value: str
+
+
+class Frame(BaseModel, extra="forbid"):
+    left: StrictInt | None = None
+    top: StrictInt | None = None
+    width: StrictInt | None = Field(default=None, gt=0)
+    height: StrictInt | None = Field(default=None, gt=0)
+
+
+class BoundsChange(_Slide):
+    action: Literal["bounds"]
+    shape_id: StrictInt
+    bounds_emu: Frame
 
 
 class Cell(_Slide):
@@ -131,11 +146,20 @@ class Picture(_Slide):
     image: str
 
 
-Operation = Annotated[Change | Cell | Delete | Picture, Field(discriminator="action")]
+Operation = Annotated[
+    Change | BoundsChange | Cell | Delete | Picture, Field(discriminator="action")
+]
 _IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"})
 
 
 def _operation(root: Path, op: Operation) -> coscribe_pptx.EditOperation:
+    if isinstance(op, BoundsChange):
+        return coscribe_pptx.EditOperation(
+            op.slide_id,
+            op.action,
+            op.shape_id,
+            bounds_emu=coscribe_pptx.Bounds(**op.bounds_emu.model_dump()),
+        )
     if isinstance(op, Picture):
         image = scoped_file(root, op.image, _IMAGES)
         return coscribe_pptx.EditOperation(

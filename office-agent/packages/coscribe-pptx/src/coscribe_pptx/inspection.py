@@ -12,6 +12,7 @@ from zipfile import ZipFile
 from pptx import Presentation
 
 from .cells import editable_table
+from .geometry import Bounds, inspected_bounds
 from .selection import SelectionNode, native_tree
 
 MAX_DECK_BYTES = 64 * 1024 * 1024
@@ -24,6 +25,7 @@ class ShapeSnapshot:
     text: str | None
     actions: tuple[str, ...]
     refusals: dict[str, str]
+    bounds_emu: Bounds | None = None
 
 
 @dataclass(frozen=True)
@@ -58,7 +60,7 @@ def _refusal(package: ZipFile) -> str | None:
     return None
 
 
-def _objects(slide: Any, include_cells: bool) -> tuple[ShapeSnapshot, ...]:
+def _objects(slide: Any, include_cells: bool, include_bounds: bool) -> tuple[ShapeSnapshot, ...]:
     root = slide._element
     ids = Counter(int(n) for n in root.xpath(".//p:cNvPr/@id"))
     linked = set(root.xpath(".//@spid | .//a:stCxn/@id | .//a:endCxn/@id"))
@@ -74,6 +76,9 @@ def _objects(slide: Any, include_cells: bool) -> tuple[ShapeSnapshot, ...]:
             blocked = "The shape ID is ambiguous on this slide."
         elif el.xpath(".//*[@noSelect='1' or @noSelect='true']"):
             blocked = "The shape is locked for selection."
+        bounds = inspected_bounds(shape) if include_bounds and not blocked else None
+        if bounds is not None:
+            actions.append("bounds")
         if include_cells and not blocked and editable_table(shape):
             actions.append("cell")
         if simple and not blocked:
@@ -103,7 +108,7 @@ def _objects(slide: Any, include_cells: bool) -> tuple[ShapeSnapshot, ...]:
             refusals["delete"] = (
                 blocked or "Only unlinked, plain shapes and pictures can be deleted."
             )
-        objects.append(ShapeSnapshot(number, shape.name, text, tuple(actions), refusals))
+        objects.append(ShapeSnapshot(number, shape.name, text, tuple(actions), refusals, bounds))
     return tuple(objects)
 
 
@@ -114,6 +119,7 @@ def inspect_deck(
     slide_id: int | None = None,
     include_tree: bool = False,
     include_cells: bool = False,
+    include_bounds: bool = False,
 ) -> DeckSnapshot:
     """Inspect package bytes. A preview host may reuse its parse of the same data.
 
@@ -150,7 +156,7 @@ def inspect_deck(
         return DeckSnapshot(revision, width, height, (), "No matching slide.")
     pages = []
     for number, slide in slides:
-        objects = _objects(slide, include_cells)
+        objects = _objects(slide, include_cells, include_bounds)
         tree = native_tree(slide, {o.id: o.actions for o in objects}) if include_tree else ()
         pages.append(SlideSnapshot(number, objects, tree=tree))
     return DeckSnapshot(revision, width, height, tuple(pages))

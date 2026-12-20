@@ -20,6 +20,7 @@ from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
 from .cells import apply_cell_edits
+from .geometry import Bounds, apply_bounds
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .verification import EditScope
 
@@ -123,8 +124,14 @@ class EditOperation:
     image: bytes = b""
     row: int | None = None
     col: int | None = None
+    bounds_emu: Bounds | None = None
 
     def __post_init__(self) -> None:
+        if self.action == "bounds":
+            if not isinstance(self.bounds_emu, Bounds) or self.value or self.image:
+                raise ValueError("Expected shape bounds in EMUs")
+        elif self.bounds_emu is not None:
+            raise ValueError("Only bounds accepts geometry")
         if self.action == "cell":
             if (
                 type(self.row) is not int
@@ -147,10 +154,14 @@ class EditResult:
     receipt: dict[str, list[str]] = field(default_factory=dict)
 
 
-def _change(slide: Any, op: EditOperation) -> None:
+def _change(slide: Any, op: EditOperation, scope: EditScope, number: int) -> None:
     shape = next((s for s in slide.shapes if s.shape_id == op.shape_id), None)
     if shape is None:
         raise ValueError("object already deleted")
+    if op.bounds_emu is not None:
+        apply_bounds(shape, scope, number, op.bounds_emu)
+        return
+    scope.request(number, shape.shape_id, op.action)
     if op.action == "text":
         if len(op.value) > 10000 or "\n" in op.value or "\r" in op.value:
             raise ValueError("single line required")
@@ -180,6 +191,7 @@ def edit_deck(
         data,
         presentation=prs,
         include_cells=True,
+        include_bounds=any(op.action == "bounds" for op in operations),
         slide_id=operations[0].slide_id if len(operations) == 1 else None,
     )
     if prs._element.sldIdLst is not None and not any(
@@ -204,6 +216,7 @@ def edit_deck(
             if type(sid) is not int or sid not in slides:
                 raise StaleRevision("slide")
             slide = slides[sid]
+            number = scope.slides[str(slide.part.partname).lstrip("/")]
             if sid not in last_id:
                 last_id[sid] = max(int(n) for n in slide.shapes._spTree.xpath(".//p:cNvPr/@id"))
             if op.action == "picture":
@@ -213,6 +226,7 @@ def edit_deck(
                 target = last_id[sid]
                 scope.consequences.update(_picture(package, slide, op.image, prs, changes, target))
                 pictures[sid, target] = op.image
+                scope.request(number, target, op.action)
             else:
                 if (
                     type(target) is not int
@@ -223,10 +237,7 @@ def edit_deck(
                 if op.action == "cell":
                     tables.setdefault((sid, target), []).append(op)
                 else:
-                    _change(slide, op)
-            if op.action != "cell":
-                number = scope.slides[str(slide.part.partname).lstrip("/")]
-                scope.request(number, target, op.action)
+                    _change(slide, op, scope, number)
             affected[sid, target] = None
         # Tables have no other permitted actions. Validate each complete batch once.
         for (sid, _), batch in tables.items():

@@ -115,7 +115,12 @@ def _edit_copy(command: str, folder: Path) -> None:
         "action": "cell", "slide_id": page["id"], "shape_id": table["id"],
         "row": 0, "col": 1, "value": "125",
     }
-    batch.write_text(json.dumps([change, cell]), encoding="utf-8")
+    assert "bounds" in page["objects"][0]["actions"]
+    bounds = {
+        "slide_id": page["id"], "shape_id": change["shape_id"],
+        "action": "bounds", "bounds_emu": {"left": 123, "width": 2900000},
+    }
+    batch.write_text(json.dumps([change, cell, bounds]), encoding="utf-8")
     args = ("edit", path.name, "new.pptx", "--operations", batch.name, "--revision")
     output = folder / "new.pptx"
     assert not call(*args, "0" * 64, code=2)["ok"] and not output.exists()
@@ -123,7 +128,9 @@ def _edit_copy(command: str, folder: Path) -> None:
     assert result["ok"] and result["affected"] == [
         [page["id"], change["shape_id"]], [page["id"], table["id"]]
     ]
-    assert Presentation(output).slides[0].shapes[1].table.cell(0, 1).text == "125"
+    shapes = Presentation(output).slides[0].shapes
+    assert shapes[1].table.cell(0, 1).text == "125"
+    assert (shapes[0].left, shapes[0].width) == (123, 2900000)
     reopened = call("inspect", output.name)
     assert reopened["revision"] == result["revision"] != snapshot["revision"]
     assert reopened["slides"][0]["objects"][0]["text"] == "深圳"

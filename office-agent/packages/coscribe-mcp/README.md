@@ -169,6 +169,11 @@ take paths inside the shared folder (decision 0069).
 
 ### Reading edit receipts
 
+For an inspected shape offering `bounds`, use the returned slide and shape IDs.
+For example, `{"action":"bounds","slide_id":256,"shape_id":2,"bounds_emu":{"left":0,"width":2743200}}`
+sets the left edge and width while preserving top and height. Supply only the
+requested fields in absolute integer EMUs (914400 per inch), before rotation.
+
 When `inspect_deck` lists `cell` on a table, send an operation such as
 `{"action":"cell","slide_id":256,"shape_id":3,"row":0,"col":1,"value":"125"}`.
 Use the inspected IDs and zero-based coordinates. Text is literal. A hidden
