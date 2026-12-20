@@ -1,3 +1,4 @@
+import { msg } from "../../lib/workspaceCopy";
 import { useEffect, useState } from "react";
 import { getCapabilities, getScriptIsolation } from "../../lib/rest";
 import type { BrowserLevel, Capabilities, NetworkAccess, ScriptIsolation } from "../../types/settings";
@@ -26,7 +27,7 @@ export type MachineLimits = ReturnType<typeof useMachineLimits>;
 
 export type SitesMode = "none" | "listed" | "any";
 
-/** How far the workspace's conversations may reach the internet. "Any site" is kept as limited to
+/** How far the workspace's conversations may reach the internet. msg("any") is kept as limited to
  * every site unless scripts may go online too, which only full allows. */
 export function useNetworkDraft(initial: NetworkAccess) {
   const everySite = initial.mode === "full" || initial.domains.includes("*");
@@ -66,11 +67,11 @@ export function runSummary(run: RunSwitches, limits: MachineLimits): string {
   const commandsOn = run.commands && limits.capabilities?.commands === true;
   const failed = limits.isolation?.state === "failed";
   const scripts = !scriptsOn
-    ? "No scripts"
+    ? msg("off")
     : failed
       ? run.unisolated
-        ? "Scripts without isolation"
-        : "No scripts: the isolation check failed"
-      : "Scripts";
-  return `${scripts}, ${commandsOn ? "commands" : "no commands"}`;
+        ? msg("unrestricted")
+        : msg("failedCheck")
+      : msg("scripts");
+  return msg("summary", { scripts, commands: commandsOn ? msg("on") : msg("noCommands") });
 }
