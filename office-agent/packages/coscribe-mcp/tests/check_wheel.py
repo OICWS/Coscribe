@@ -49,6 +49,8 @@ async def _pdf_check(session: ClientSession, root: Path) -> None:
 async def check() -> None:
     assert importlib.util.find_spec("coscribe") is None
     manifest = json.loads((PACKAGE / "server.json").read_text(encoding="utf-8"))
+    # The Registry compares the GitHub login case-sensitively, so lowercase is refused.
+    assert manifest["name"].startswith("io.github.OICWS/")
     (package,) = manifest["packages"]
     installed = metadata(package["identifier"])
     assert installed["Version"] == package["version"] == manifest["version"]
