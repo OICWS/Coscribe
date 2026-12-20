@@ -1,3 +1,4 @@
+import { panelsText } from "../lib/panelsCopy";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { deleteScheduledTask, getEnvironments, pauseScheduledTask, resumeScheduledTask } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
@@ -53,7 +54,7 @@ function TaskCardMenu({ task, onEdit, onRunNow, onChanged }: TaskCardMenuProps) 
     <div className="relative shrink-0" ref={menuRef}>
       <button
         type="button"
-        aria-label={`Options for ${task.name}`}
+        aria-label={panelsText("optionsFor", { v1: task.name })}
         className={`flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--border)] ${
           open ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
         }`}
@@ -77,10 +78,10 @@ function TaskCardMenu({ task, onEdit, onRunNow, onChanged }: TaskCardMenuProps) 
               onRunNow();
             }}
           >
-            <PlayIcon className="h-3.5 w-3.5" /> Run now
+            <PlayIcon className="h-3.5 w-3.5" /> {panelsText("runNow")}
           </button>
           <button type="button" className={item} onClick={togglePause}>
-            <PauseIcon className="h-3.5 w-3.5" /> {task.enabled ? "Pause" : "Resume"}
+            <PauseIcon className="h-3.5 w-3.5" /> {task.enabled ? panelsText("pause") : panelsText("resume")}
           </button>
           <button
             type="button"
@@ -90,7 +91,7 @@ function TaskCardMenu({ task, onEdit, onRunNow, onChanged }: TaskCardMenuProps) 
               onEdit();
             }}
           >
-            <PencilIcon className="h-3.5 w-3.5" /> Edit
+            <PencilIcon className="h-3.5 w-3.5" /> {panelsText("edit")}
           </button>
           <div className="my-1 border-t border-[var(--border)]" />
           <button
@@ -101,14 +102,14 @@ function TaskCardMenu({ task, onEdit, onRunNow, onChanged }: TaskCardMenuProps) 
               setDeleteConfirm(true);
             }}
           >
-            <TrashIcon className="h-3.5 w-3.5" /> Delete
+            <TrashIcon className="h-3.5 w-3.5" /> {panelsText("delete")}
           </button>
         </div>
       )}
       {deleteConfirm && (
         <ConfirmDialog
-          title="Delete scheduled task?"
-          description={`"${task.name}" and the conversations of its runs will be permanently removed.`}
+          title={panelsText("deleteScheduledTask")}
+          description={panelsText("andTheConversationsOfIts", { v1: task.name })}
           onCancel={() => setDeleteConfirm(false)}
           onConfirm={confirmDelete}
         />
@@ -119,12 +120,12 @@ function TaskCardMenu({ task, onEdit, onRunNow, onChanged }: TaskCardMenuProps) 
 
 function LastRunLine({ task }: { task: ScheduledTask }) {
   const run = latestRun(task);
-  if (!run) return <span className="text-xs text-[var(--muted)]">Not run yet</span>;
+  if (!run) return <span className="text-xs text-[var(--muted)]">{panelsText("notRunYet")}</span>;
   const label =
     run.status === "running"
-      ? "Running now"
+      ? panelsText("runningNow")
       : run.status === "completed"
-        ? `Ran ${formatRunTime(run.started_at)}`
+        ? panelsText("ran", { v1: formatRunTime(run.started_at) })
         : `${RUN_STATUS_LABEL[run.status]} · ${formatRunTime(run.started_at)}`;
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--muted)]">
@@ -136,7 +137,7 @@ function LastRunLine({ task }: { task: ScheduledTask }) {
 
 type SortKey = "next" | "name";
 
-const SORT_LABEL: Record<SortKey, string> = { next: "Next run", name: "Name" };
+const SORT_LABEL: Record<SortKey, string> = { get next() { return panelsText("nextRun"); }, get name() { return panelsText("name"); } };
 const SORT_STORAGE_KEY = "coscribe.scheduledSort";
 
 function storedSort(): SortKey {
@@ -249,9 +250,9 @@ export function RunPanel({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
-              Scheduled tasks
+              {panelsText("scheduledTasks")}
             </h1>
-            <p className="mt-1 text-sm text-[var(--muted)]">Run tasks on a schedule or whenever you need them.</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">{panelsText("runTasksOnAScheduleOr")}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {searchOpen ? (
@@ -259,8 +260,8 @@ export function RunPanel({
                 <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
                 <input
                   autoFocus
-                  aria-label="Search tasks"
-                  placeholder="Search tasks"
+                  aria-label={panelsText("searchTasks")}
+                  placeholder={panelsText("searchTasks")}
                   className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -268,7 +269,7 @@ export function RunPanel({
                 />
                 <button
                   type="button"
-                  aria-label="Close search"
+                  aria-label={panelsText("closeSearch")}
                   className="shrink-0 rounded text-[var(--muted)] hover:text-[var(--fg)]"
                   onClick={closeSearch}
                 >
@@ -278,8 +279,8 @@ export function RunPanel({
             ) : (
               <button
                 type="button"
-                aria-label="Search"
-                title="Search"
+                aria-label={panelsText("search")}
+                title={panelsText("search")}
                 className="flex h-9 w-9 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
                 onClick={() => setSearchOpen(true)}
               >
@@ -294,7 +295,7 @@ export function RunPanel({
                 className={`flex h-9 items-center gap-1 rounded-md border border-[var(--border)] px-3 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] ${sortMenuOpen ? "bg-[var(--card-bg)]" : ""}`}
                 onClick={() => setSortMenuOpen((v) => !v)}
               >
-                Sort by <span className="font-medium text-[var(--fg)]">{SORT_LABEL[sort]}</span>{" "}
+                {panelsText("sortBy")} <span className="font-medium text-[var(--fg)]">{SORT_LABEL[sort]}</span>{" "}
                 <ChevronDownIcon className="h-3.5 w-3.5" />
               </button>
               {sortMenuOpen && (
@@ -325,7 +326,7 @@ export function RunPanel({
                 className="flex items-center gap-1 rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
                 onClick={() => setNewTaskMenuOpen((v) => !v)}
               >
-                New task <ChevronDownIcon className="h-3.5 w-3.5" />
+                {panelsText("newTask")} <ChevronDownIcon className="h-3.5 w-3.5" />
               </button>
               {newTaskMenuOpen && (
                 <div className="absolute right-0 top-full z-10 mt-1 w-64 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] py-1 shadow-[var(--shadow)]">
@@ -337,8 +338,8 @@ export function RunPanel({
                       onCreateWithCoscribe();
                     }}
                   >
-                    <span className="text-sm">Create with Coscribe</span>
-                    <span className="text-xs text-[var(--muted)]">Describe it in a chat, or walk through it once</span>
+                    <span className="text-sm">{panelsText("createWithCoscribe")}</span>
+                    <span className="text-xs text-[var(--muted)]">{panelsText("describeItInAChatOr")}</span>
                   </button>
                   <button
                     type="button"
@@ -348,8 +349,8 @@ export function RunPanel({
                       onEditTask(null);
                     }}
                   >
-                    <span className="text-sm">Set up manually</span>
-                    <span className="text-xs text-[var(--muted)]">Write the instructions and schedule yourself</span>
+                    <span className="text-sm">{panelsText("setUpManually")}</span>
+                    <span className="text-xs text-[var(--muted)]">{panelsText("writeTheInstructionsAndScheduleYourself")}</span>
                   </button>
                   <button
                     type="button"
@@ -359,8 +360,8 @@ export function RunPanel({
                       onBuildWorkflow();
                     }}
                   >
-                    <span className="text-sm">Build a workflow</span>
-                    <span className="text-xs text-[var(--muted)]">Fixed steps you control, checked as they run</span>
+                    <span className="text-sm">{panelsText("buildAWorkflow")}</span>
+                    <span className="text-xs text-[var(--muted)]">{panelsText("fixedStepsYouControlCheckedAs")}</span>
                   </button>
                 </div>
               )}
@@ -371,21 +372,20 @@ export function RunPanel({
         {workspaceId && <ScheduledWorkspaceFilter key={workspaceId} id={workspaceId} all={allWorkspaces} onChange={setAllWorkspaces} />}
         {tasks.length === 0 ? (
           <div className="mt-10 rounded-xl border border-dashed border-[var(--border)] px-6 py-10 text-center">
-            <p className="font-medium">No scheduled tasks yet</p>
+            <p className="font-medium">{panelsText("noScheduledTasksYet")}</p>
             <p className="mx-auto mt-1 max-w-md text-sm text-[var(--muted)]">
-              Do something once in a chat, then ask Coscribe to turn it into a workflow
-              or a scheduled task.
+              {panelsText("doSomethingOnceInAChat")}
             </p>
             <button
               type="button"
               className="mt-4 rounded-md border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--card-bg)]"
               onClick={onCreateWithCoscribe}
             >
-              Create with Coscribe
+              {panelsText("createWithCoscribe")}
             </button>
           </div>
         ) : shownTasks.length === 0 ? (
-          <p className="mt-10 text-center text-sm text-[var(--muted)]">{query.trim() ? "No tasks match the search." : "No tasks in this workspace."}</p>
+          <p className="mt-10 text-center text-sm text-[var(--muted)]">{query.trim() ? panelsText("noTasksMatchTheSearch") : panelsText("noTasksInThisWorkspace")}</p>
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {shownTasks.map((task) => (
@@ -413,7 +413,7 @@ export function RunPanel({
                 </div>
                 <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">
                   {task.workflow
-                    ? `Workflow · ${task.workflow.steps.map((step) => step.title).join(" → ") || "no steps yet"}`
+                    ? panelsText("workflow", { v1: task.workflow.steps.map((step) => step.title).join(" → ") || "no steps yet" })
                     : task.prompt}
                 </p>
                 <div className="mt-3 flex items-center justify-between gap-3">
@@ -424,7 +424,7 @@ export function RunPanel({
                         : "bg-[var(--card-bg)] text-[var(--muted)]"
                     }`}
                   >
-                    {task.enabled ? describeSchedule(task.schedule) : "Paused"}
+                    {task.enabled ? describeSchedule(task.schedule) : panelsText("paused")}
                   </span>
                   <LastRunLine task={task} />
                 </div>
@@ -439,18 +439,18 @@ export function RunPanel({
 
 
 function ScheduledWorkspaceFilter({ id, all, onChange }: { id: string; all: boolean; onChange: (all: boolean) => void }) {
-  const [name, setName] = useState("Current workspace");
+  const [name, setName] = useState(panelsText("currentWorkspace"));
   useEffect(() => {
     void getEnvironments().then(({ environments }) => {
-      setName(environments.find((workspace) => workspace.id === id)?.name ?? "Current workspace");
+      setName(environments.find((workspace) => workspace.id === id)?.name ?? panelsText("currentWorkspace"));
     }).catch(() => undefined);
   }, [id]);
   return (
-    <select aria-label="Scheduled workspace" value={all ? "all" : "current"}
+    <select aria-label={panelsText("scheduledWorkspace")} value={all ? "all" : "current"}
       onChange={(event) => onChange(event.target.value === "all")}
       className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2 py-1 text-sm">
       <option value="current">{name}</option>
-      <option value="all">All workspaces</option>
+      <option value="all">{panelsText("allWorkspaces")}</option>
     </select>
   );
 }

@@ -1,3 +1,4 @@
+import { panelsText } from "../lib/panelsCopy";
 import { useRef, useState } from "react";
 import { goToThread } from "../lib/nav";
 import { capitalize, formatRunTime, RUN_STATUS_LABEL, runSourceLabel } from "../lib/runLabels";
@@ -37,7 +38,7 @@ export function RunBreadcrumb({ task, threadId, onOpenPortal, onOpenTask, status
         onClick={onOpenPortal}
       >
         <ClockIcon className="h-4 w-4" />
-        Scheduled
+        {panelsText("scheduled")}
       </button>
       <span className="text-[var(--muted)]">/</span>
       <div className="relative min-w-0" ref={menuRef}>
@@ -66,11 +67,11 @@ export function RunBreadcrumb({ task, threadId, onOpenPortal, onOpenTask, status
                 onOpenTask(task);
               }}
             >
-              Task details
+              {panelsText("taskDetails")}
               <ChevronRightIcon className="h-4 w-4 text-[var(--muted)]" />
             </button>
             <div className="my-1 border-t border-[var(--border)]" />
-            <div className="px-3 pb-1 pt-1.5 text-xs font-medium tracking-wide text-[var(--muted)]">RUNS</div>
+            <div className="px-3 pb-1 pt-1.5 text-xs font-medium tracking-wide text-[var(--muted)]">{panelsText("runs")}</div>
             <div className="max-h-72 overflow-y-auto">
               {runs.map((run) => {
                 const isCurrent = run.thread_id === threadId;
@@ -113,13 +114,13 @@ export function RunBreadcrumb({ task, threadId, onOpenPortal, onOpenTask, status
  * goes back to the task list. */
 export function TaskPageBreadcrumb({ task, onOpenPortal }: { task: ScheduledTask; onOpenPortal: () => void }) {
   return (
-    <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
+    <nav aria-label={panelsText("breadcrumb")} className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
       <button
         type="button"
         className="shrink-0 rounded-md px-2 py-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         onClick={onOpenPortal}
       >
-        Scheduled tasks
+        {panelsText("scheduledTasks")}
       </button>
       <span className="text-[var(--muted)]">/</span>
       <span aria-current="page" className="min-w-0 truncate px-1">

@@ -1,13 +1,14 @@
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
 import type { MemoryEntry } from "../../types/workflow";
 
 // What a task remembers between runs (decision 0034), as a person reads and edits it: a list one
 // item per line, everything else as written.
 
 export const MEMORY_TYPE_LABEL: Record<MemoryEntry["type"], string> = {
-  text: "Text",
-  number: "Number",
-  date: "Date",
-  list: "List",
+  get text() { return taskFieldsText("text"); },
+  get number() { return taskFieldsText("number"); },
+  get date() { return taskFieldsText("date"); },
+  get list() { return taskFieldsText("list"); },
 };
 
 function itemText(item: unknown): string {
@@ -45,17 +46,17 @@ const PREVIEW_ITEMS = 3;
 
 /** One line for the task page: "12 items: a, b, c, …". */
 export function memoryPreview(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "Nothing yet";
+  if (value === null || value === undefined || value === "") return taskFieldsText("nothingYet");
   if (Array.isArray(value)) {
-    if (value.length === 0) return "No items yet";
+    if (value.length === 0) return taskFieldsText("noItemsYet");
     const shown = value.slice(0, PREVIEW_ITEMS).map(itemText).join(", ");
     const more = value.length > PREVIEW_ITEMS ? ", …" : "";
-    return `${value.length} ${value.length === 1 ? "item" : "items"}: ${shown}${more}`;
+    return taskFieldsText("memoryItems", { count: value.length, shown, more });
   }
   return itemText(value);
 }
 
 /** Who kept the value: a person, or a run that finished. */
 export function keptBy(by: string): string {
-  return by === "you" ? "set by you" : "kept by a run";
+  return by === "you" ? taskFieldsText("setByYou") : taskFieldsText("keptByARun");
 }
