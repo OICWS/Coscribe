@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
     read_scheme_color,
@@ -387,7 +387,7 @@ class ShapeToolsMixin(ToolkitBase):
             display: True (default) for a centered, standalone block
                 equation; False for a smaller inline-sized expression.
         """
-        from coscribe_pptx._native_formula import (
+        from coscribe_pptx.formula import (
             FormulaCompileError,
             compile_latex_to_inline_omml,
             compile_latex_to_omml,
