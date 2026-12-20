@@ -169,5 +169,6 @@
   "center": "Center",
   "end": "End",
   "stretch": "Stretch",
-  "between": "Between"
+  "between": "Between",
+  "more": "{label}, more"
 }

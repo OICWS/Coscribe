@@ -169,5 +169,6 @@
   "center": "居中",
   "end": "终点",
   "stretch": "拉伸",
-  "between": "两端对齐"
+  "between": "两端对齐",
+  "more": "{label}，更多选项"
 }
