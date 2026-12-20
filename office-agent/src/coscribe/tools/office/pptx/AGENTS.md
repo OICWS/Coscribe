@@ -22,7 +22,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - Use `convert_page` for SVG conversion. `inspect_page` maps each source object to emitted members.
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
-  via `edit_page_icon`. Reopen parts after a change. Never index the section to find a child.
+  via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-19 (imported title typography in the Slides editor, #1666).
+2026-12-20 (generated text and grouped symbol ownership, #1542).
