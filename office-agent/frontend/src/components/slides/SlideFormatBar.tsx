@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PRESETS, type Preset } from "../../lib/slideSource";
 import { CheckIcon, ChevronDownIcon, CloseIcon, FilterIcon, MoreIcon } from "../icons";
-import { textBarPosition, visibleSlide, type TextFrame } from "./useTextFrame";
+import { cornerSpread, textBarPosition, visibleSlide, type TextFrame } from "./useTextFrame";
 import { SlideMenu } from "./SlideMenu";
 import { AlignIcon, BoldIcon, CommentPlusIcon, ItalicIcon, ListIcon, UnderlineIcon } from "./formatIcons";
 
@@ -164,7 +164,8 @@ export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, object, chil
       const position = () => {
         const visible = visibleSlide(stage, slide);
         setCompact(visible[2] < 460);
-        const pos = textBarPosition([x, y, frame.box[2] * zoom, bottom - y], frame.neighbours,
+        const extra = object ? cornerSpread(bottom - y) : 0;
+        const pos = textBarPosition([x, y - extra, frame.box[2] * zoom, bottom - y + 2 * extra], frame.neighbours,
           visible, element.offsetWidth, element.offsetHeight, frame.typing ? side.current : undefined);
         if (!frame.typing || side.current === undefined) side.current = pos.above;
         element.style.left = pos.left + "px";
@@ -182,7 +183,7 @@ export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, object, chil
     }
     setBarWidth(bar.current?.offsetWidth ?? 0);
     if (wrap) setHeight(bar.current?.offsetHeight ?? BAR_HEIGHT);
-  }, [children, wrap, anchor, x, y, bottom, width]);
+  }, [children, wrap, anchor, object, x, y, bottom, width]);
   const above = !anchor && y - 8 - height >= 0;
   const top = above ? y - 8 : Math.max(0, bottom + 8);
   return (

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { HANDLES, type Box } from "../../lib/slideSource";
 import { lineEnds, type Point } from "../../lib/slideLine";
-import { visibleSlide } from "./useTextFrame";
+import { cornerSpread, visibleSlide } from "./useTextFrame";
 
 export function Selection({
   box,
@@ -56,8 +56,8 @@ export function Selection({
             left: `${(hx + 1) * 50}%`,
             top: `${(hy + 1) * 50}%`,
             // Keep a reachable strip at each edge even on a small icon at low zoom.
-            marginLeft: corners ? hx * (hy ? Math.max(2, (24 - w) / 2) : 4) : 0,
-            marginTop: corners ? hy * (hx ? Math.max(2, (24 - h) / 2) : 4) : 0,
+            marginLeft: corners ? hx * (hy ? 2 + cornerSpread(w) : 4) : 0,
+            marginTop: corners ? hy * (hx ? 2 + cornerSpread(h) : 4) : 0,
             width: corners && !hx ? Math.max(6, w - 18) : undefined,
             height: corners && !hy ? Math.max(6, h - 18) : undefined,
             cursor: hx === 0 ? "ns-resize" : hy === 0 ? "ew-resize" : hx === hy ? "nwse-resize" : "nesw-resize",

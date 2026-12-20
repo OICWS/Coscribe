@@ -11,6 +11,8 @@ left edge and could draw a narrow shape inside a wider live selection.
 - The floating bar centres on the object and offers shape fill or image
   fit, border style, arrangement, comments and properties. Changing the
   layer order keeps the moved element selected.
+- At low zoom, the bar leaves the full corner targets clear even when
+  the shape is smaller than a single target.
 - Lines retain two ends. Containers still place their children. Native
   PowerPoint cards keep their existing tools and save path.
 

@@ -799,6 +799,11 @@ test("small shapes keep four usable edges and a movable centre at 25%", async ({
   await clickSlide(page, 656, 256);
   const frame = page.locator("[data-selection]");
   await expect(frame.locator("[data-corner]")).toHaveCount(4);
+  const bar = (await page.locator("[data-format-bar]").boundingBox())!;
+  const grips = await frame.locator("[data-corner]").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+  for (const grip of grips) {
+    expect(Math.max(grip.top - bar.y - bar.height, bar.y - grip.bottom)).toBeGreaterThanOrEqual(0);
+  }
   const cursors = await frame.evaluate(node => {
     const { x, y, width, height } = node.getBoundingClientRect();
     const at = (dx: number, dy: number) => getComputedStyle(document.elementFromPoint(x + dx, y + dy)!).cursor;

@@ -65,6 +65,12 @@ export function visibleSlide(stage: HTMLElement, slide: HTMLElement): Box {
   return [left, top, right - left, end - top];
 }
 
+/** Spread the 20 px corner targets apart on tiny objects. The floating bar
+ * clears the same extra space without changing the saved box. */
+export function cornerSpread(span: number) {
+  return Math.max(0, (20 - span) / 2);
+}
+
 /** Coordinates relative to the slide, in screen pixels. */
 export function textBarPosition(
   selection: Box, neighbours: Box[], visible: Box, width: number, height: number, locked?: boolean,
