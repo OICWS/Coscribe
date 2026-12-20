@@ -1,3 +1,4 @@
+import { runText } from "../../lib/runCopy";
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { type PlainGroup, type PlainRow, plainOutline } from "./plainOutline";
@@ -58,7 +59,7 @@ const SPINNER = (
 
 function StopButton({ busy, onStop }: { busy: boolean; onStop: () => void }) {
   return (
-    <button type="button" aria-label="Stop run" title="Stop run" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40" disabled={busy} onClick={onStop}>
+    <button type="button" aria-label={runText("stopRun")} title={runText("stopRun")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40" disabled={busy} onClick={onStop}>
       <span aria-hidden="true" className="h-3.5 w-3.5 rounded-[2px] bg-current" />
     </button>
   );
@@ -81,21 +82,21 @@ function StatusLine({ ctx }: { ctx: SummaryContext }) {
   if (run.status === "completed") {
     tone = run.quiet ? "" : "done";
     icon = <CheckIcon className="h-4 w-4" strokeWidth={3} />;
-    const ended = run.quiet ? run.steps.find((record) => record.note?.startsWith("Nothing to do")) : undefined;
-    const found = ended ? `“${runStepTitle(workflow, run, ended.step_id)}” found` : "a check found";
-    words = run.quiet ? `Nothing new: ${found} nothing to do` : duration ? `Done in ${duration}` : "Done";
+    const ended = run.quiet ? run.steps.find((record) => record.note?.startsWith(runText("nothingToDo"))) : undefined;
+    const found = ended ? runText("found", { v1: runStepTitle(workflow, run, ended.step_id) }) : runText("aCheckFound");
+    words = run.quiet ? runText("nothingNewNothingToDo", { v1: found }) : duration ? runText("doneIn", { v1: duration }) : runText("done");
   } else if (run.status === "needs_approval") {
     tone = "waiting";
     icon = <ClockIcon className="h-4 w-4" />;
     words = (
       <>
-        {at?.pause ? "Waiting for your answer at" : "Waiting for your OK at"} <b className="font-medium">{title}</b>
+        {at?.pause ? runText("waitingForYourAnswerAt") : runText("waitingForYourOkAt")} <b className="font-medium">{title}</b>
       </>
     );
     if (at)
       actions = (
         <button type="button" className={primaryButton} onClick={() => scrollToStep(at.step_id)}>
-          Answer it
+          {runText("answerIt")}
         </button>
       );
   } else if (run.status === "failed") {
@@ -103,10 +104,10 @@ function StatusLine({ ctx }: { ctx: SummaryContext }) {
     icon = <XCircleIcon className="h-4 w-4" />;
     words = title ? (
       <>
-        Stopped at <b className="font-medium">{title}</b>
+        {runText("stoppedAt")} <b className="font-medium">{title}</b>
       </>
     ) : (
-      "Stopped before it finished"
+      runText("stoppedBeforeItFinished")
     );
     why = plainError(at?.error ?? run.error);
     actions = (
@@ -117,7 +118,7 @@ function StatusLine({ ctx }: { ctx: SummaryContext }) {
           disabled={busy}
           onClick={() => act(() => ctx.onRetry(at?.step_id))}
         >
-          Try again
+          {runText("tryAgain")}
         </button>
         <InvestigationLink run={run} buttonClass={secondaryButton} />
         <button
@@ -128,19 +129,19 @@ function StatusLine({ ctx }: { ctx: SummaryContext }) {
         >
           <span className="flex items-center gap-1.5">
             <SparkIcon className="h-3.5 w-3.5" />
-            {run.investigation ? "Look into it again" : "Let AI look into it"}
+            {run.investigation ? runText("lookIntoItAgain") : runText("letAiLookIntoIt")}
           </span>
         </button>
       </>
     );
   } else if (run.status === "stopped") {
-    words = title ? `Stopped at ${title}. Nothing after that ran.` : "Stopped. Nothing after that ran.";
+    words = title ? runText("stoppedAtNothingAfterThat", { v1: title }) : runText("stoppedNothingAfterThatRan");
   } else {
     icon = SPINNER;
     words = plain =
       run.status === "waiting"
-        ? `${title ?? "A step"} is waiting; it goes on by itself`
-        : `Running${title ? `: ${title}` : ""}`;
+        ? runText("isWaitingItGoesOn", { v1: title ?? runText("aStep") })
+        : runText("runningWithStep", { v1: title ? `: ${title}` : "" });
     live = true;
     actions = <StopButton busy={busy} onStop={() => act(ctx.onStop)} />;
   }
@@ -174,14 +175,14 @@ function Files({ run }: { run: ScheduledRun }) {
             <FileTextIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
             <span className="min-w-0 truncate" title={file.path}>
               <span className="font-medium">{name}</span>
-              {folder && <span className="text-[var(--muted)]"> in {folder}</span>}
+              {folder && <span className="text-[var(--muted)]"> {runText("in")} {folder}</span>}
             </span>
             <button
               type="button"
               className="ml-auto shrink-0 text-[13px] text-[var(--muted)] hover:text-[var(--fg)] hover:underline"
               onClick={() => void openThreadFile(run.thread_id, file.path, false).then(setError)}
             >
-              Open
+              {runText("open")}
             </button>
           </li>
         );
@@ -197,7 +198,7 @@ function ResultText({ text, partial }: { text: string; partial: boolean }) {
   const long = text.length > 600 || text.split("\n").length > 8;
   return (
     <div className="flex flex-col gap-1.5" data-testid="run-result-text">
-      {partial && <div className="text-xs font-medium text-[var(--muted)]">Before it stopped</div>}
+      {partial && <div className="text-xs font-medium text-[var(--muted)]">{runText("beforeItStopped")}</div>}
       <div className={`text-sm ${long && !all ? "line-clamp-6" : ""}`}>
         <Suspense fallback={<p className="whitespace-pre-wrap">{text}</p>}>
           <Markdown text={text} />
@@ -206,10 +207,10 @@ function ResultText({ text, partial }: { text: string; partial: boolean }) {
       <div className="flex items-center gap-3 text-[13px] text-[var(--muted)]">
         {long && (
           <button type="button" className="hover:text-[var(--fg)] hover:underline" onClick={() => setAll((v) => !v)}>
-            {all ? "Show less" : "Show all"}
+            {all ? runText("showLess") : runText("showAll")}
           </button>
         )}
-        <CopyButton getText={() => text} title="Copy the text" className="hover:text-[var(--fg)]" />
+        <CopyButton getText={() => text} title={runText("copyTheText")} className="hover:text-[var(--fg)]" />
       </div>
     </div>
   );
@@ -225,7 +226,7 @@ function ResultCard({ ctx }: { ctx: SummaryContext }) {
     <section
       className="flex flex-col gap-3 rounded-xl border border-[var(--border)] px-4 py-3.5"
       data-testid="run-result"
-      aria-label="How the run went"
+      aria-label={runText("howTheRunWent")}
     >
       <StatusLine ctx={ctx} />
       {got && <div className="h-px bg-[var(--border)]" />}
@@ -257,18 +258,18 @@ const MUTED = new Set(["not_reached", "not_taken", "skipped"]);
 
 function sideWords(state: NodeRunState | undefined, record: StepRecord | undefined, runs: number): string | null {
   const passes = state?.passes;
-  if (passes && passes.total) return `${passes.done} of ${passes.total} done`;
-  if (state?.status === "not_taken") return "Not this time";
-  if (state?.status === "skipped") return "Skipped";
+  if (passes && passes.total) return runText("ofDone", { v1: passes.done, v2: passes.total });
+  if (state?.status === "not_taken") return runText("notThisTime");
+  if (state?.status === "skipped") return runText("skippedStep");
   if (runs !== 1 || !record) return null;
   return stepDuration(record.started_at, record.finished_at);
 }
 
 const RECOVERED: Record<NonNullable<StepRecord["recovered"]>, string> = {
-  skipped: "Failed, skipped",
-  fallback: "Failed, other steps ran instead",
-  item_skipped: "Failed on an item, skipped it",
-  added: "Failed, the run added steps for it",
+  get skipped() { return runText("failedSkipped"); },
+  get fallback() { return runText("failedOtherStepsRanInstead"); },
+  get item_skipped() { return runText("failedOnAnItemSkippedIt"); },
+  get added() { return runText("failedTheRunAddedStepsFor"); },
 };
 
 function Row({ row, number, list }: { row: PlainRow; number: number | null; list: ListContext }) {
@@ -330,7 +331,7 @@ function Group({ group, list, indent }: { group: PlainGroup; list: ListContext; 
   if (idle)
     return (
       <div className={`${margin} border-l border-[var(--border)] px-4 py-1 text-xs text-[var(--muted)]`}>
-        {group.label ?? "When it holds"} · not this time
+        {group.label ?? runText("whenItHolds")} {runText("skippedThisTime")}
       </div>
     );
   return (
@@ -357,8 +358,8 @@ function RunChecklist({ ctx }: { ctx: SummaryContext }) {
   }
   const list: ListContext = { ctx, states: runMap(workflow, run), inputs: workflow.inputs, last, count };
   return (
-    <section className="flex flex-col gap-1" aria-label="Steps">
-      <h2 className="text-sm font-medium">Steps</h2>
+    <section className="flex flex-col gap-1" aria-label={runText("steps")}>
+      <h2 className="text-sm font-medium">{runText("steps")}</h2>
       <ol className="-mx-2 flex flex-col" data-testid="run-checklist">
         {outline.map((row, index) => (
           <Row key={row.step.id} row={row} number={index + 1} list={list} />
@@ -384,7 +385,7 @@ export function RunDetails({ children }: { children: ReactNode }) {
   return (
     <details data-testid="run-details">
       <summary className="cursor-pointer text-sm font-medium text-[var(--muted)] hover:text-[var(--fg)]">
-        Details
+        {runText("details")}
       </summary>
       <div className="mt-3 flex flex-col gap-3">{children}</div>
     </details>

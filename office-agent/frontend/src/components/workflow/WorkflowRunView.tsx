@@ -1,3 +1,4 @@
+import { runText } from "../../lib/runCopy";
 import { useEffect, useState, type ReactNode } from "react";
 import { capitalize, formatRunTime, runDuration, runSourceLabel } from "../../lib/runLabels";
 import {
@@ -24,7 +25,7 @@ import { everyStep, placeSteps } from "../../lib/workflowTree";
 import type { LoopStep, StepRecord, Workflow, WorkflowStep } from "../../types/workflow";
 import { CheckIcon, ChevronDownIcon, ClockIcon, SparkIcon } from "../icons";
 import { Screenshot } from "./Screenshot";
-import { InvestigationLink, WAITING_FOR_BROWSER } from "./InvestigationLink";
+import { InvestigationLink } from "./InvestigationLink";
 import { StepOutput } from "./StepOutput";
 import { AgentToolsUsed, RunApprovals } from "./AgentActivity";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
@@ -49,10 +50,10 @@ import { getProviders, providerModelIds } from "../../lib/rest";
 type RowStatus = StepRecord["status"] | "not_reached" | "stopped" | "recovered";
 
 const RUNNING_LABEL: Partial<Record<WorkflowStep["kind"], string>> = {
-  llm: "Asking the model…",
-  agent: "Working on it…",
-  run_task: "Running its task…",
-  parallel: "Running its lanes…",
+  get llm() { return runText("askingTheModel"); },
+  get agent() { return runText("workingOnIt"); },
+  get run_task() { return runText("runningItsTask"); },
+  get parallel() { return runText("runningItsLanes"); },
 };
 
 interface RunContext extends FailedContext {
@@ -70,46 +71,46 @@ function branchArm(record: StepRecord | undefined): "then" | "otherwise" | null 
 
 function triesWords(record: StepRecord | undefined): string {
   const attempts = record?.attempts ?? 1;
-  return attempts > 1 ? ` · after ${attempts} tries` : "";
+  return attempts > 1 ? runText("afterTries", { v1: attempts }) : "";
 }
 
 const RECOVERED_SUMMARY: Record<NonNullable<StepRecord["recovered"]>, string> = {
-  skipped: "Failed, skipped",
-  fallback: "Failed, ran other steps in its place",
-  item_skipped: "Failed, this item was skipped",
-  added: "Failed, the run added steps for it",
+  get skipped() { return runText("failedSkipped"); },
+  get fallback() { return runText("failedRanOtherStepsInIts"); },
+  get item_skipped() { return runText("failedThisItemWasSkipped"); },
+  get added() { return runText("failedTheRunAddedStepsFor"); },
 };
 
 function rowSummary(step: WorkflowStep, record: StepRecord | undefined, status: RowStatus, ran?: CalledTask): string {
   if (status === "recovered" && record?.recovered) return `${RECOVERED_SUMMARY[record.recovered]}${triesWords(record)}`;
-  if (status === "not_reached") return "Not reached";
-  if (status === "pending") return "Up next";
-  if (status === "stopped") return "Stopped here";
+  if (status === "not_reached") return runText("notReached");
+  if (status === "pending") return runText("upNext");
+  if (status === "stopped") return runText("stoppedHere");
   if (step.kind === "loop") {
     const progress = loopProgress(record);
-    if (!progress) return status === "running" ? "Starting…" : "";
-    const items = `${progress.total} ${progress.total === 1 ? "item" : "items"}`;
-    const skipped = progress.skipped.length ? ` · ${progress.skipped.length} skipped` : "";
-    if (status === "done") return `Went through ${items}${skipped}`;
-    if (status === "failed") return `Stopped at item ${progress.done + 1} of ${progress.total}`;
-    if (status === "waiting") return `Waiting at item ${progress.done + 1} of ${progress.total}`;
-    return `${progress.done} of ${items} done`;
+    if (!progress) return status === "running" ? runText("starting") : "";
+    const items = runText("items", { count: progress.total });
+    const skipped = progress.skipped.length ? runText("skipped", { v1: progress.skipped.length }) : "";
+    if (status === "done") return runText("wentThrough", { v1: items, v2: skipped });
+    if (status === "failed") return runText("stoppedAtItemOf", { v1: progress.done + 1, v2: progress.total });
+    if (status === "waiting") return runText("waitingAtItemOf", { v1: progress.done + 1, v2: progress.total });
+    return runText("ofDone", { v1: progress.done, v2: items });
   }
-  if (status === "running" && record?.error) return `${record.error} · trying again`;
-  if (status === "running" && (record?.attempts ?? 1) > 1) return `Try ${record?.attempts}…`;
-  if (status === "running") return RUNNING_LABEL[step.kind] ?? "Running…";
-  if (status === "failed") return "Stopped inside";
-  if (status === "waiting") return "Waiting inside";
-  if (status === "skipped") return "Skipped · its condition didn't hold";
+  if (status === "running" && record?.error) return runText("tryingAgain", { v1: record.error });
+  if (status === "running" && (record?.attempts ?? 1) > 1) return runText("try", { v1: record?.attempts });
+  if (status === "running") return RUNNING_LABEL[step.kind] ?? runText("running");
+  if (status === "failed") return runText("stoppedInside");
+  if (status === "waiting") return runText("waitingInside");
+  if (status === "skipped") return runText("skippedItsConditionDidnTHold");
   if (step.kind === "branch" && record?.checks?.length) {
     const first = record.checks[0];
-    const arm = branchArm(record) === "then" ? "Took Then" : "Took Otherwise";
+    const arm = branchArm(record) === "then" ? runText("tookThen") : runText("tookOtherwise");
     return `${arm} · ${describeCheckResult(step.conditions[0].op, first.held, first.left, first.right)}`;
   }
   if (step.kind === "choice") {
     const arm = (record?.output as { arm?: string } | null | undefined)?.arm ?? "";
     const index = arm.startsWith("case:") ? Number(arm.slice(5)) : -1;
-    return index >= 0 && step.cases[index] ? `Took path ${index + 1} · “${step.cases[index].is}”` : "Took Otherwise";
+    return index >= 0 && step.cases[index] ? runText("tookPath", { v1: index + 1, v2: step.cases[index].is }) : runText("tookOtherwise");
   }
   if (step.kind === "check" && record?.checks?.length) {
     // A check that ended the run with nothing to do (decision 0034) is done, not passed.
@@ -117,24 +118,24 @@ function rowSummary(step: WorkflowStep, record: StepRecord | undefined, status: 
     const at = Math.max(missed, 0);
     const shown = record.checks[at];
     const result = describeCheckResult(step.conditions[at]?.op ?? "eq", missed < 0, shown.left, shown.right);
-    return missed >= 0 ? `Nothing to do · ended the run here · ${result}` : `Passed · ${result}`;
+    return missed >= 0 ? runText("nothingToDoEndedTheRun", { v1: result }) : runText("passed", { v1: result });
   }
   if (step.kind === "remember") {
     const kept = (record?.output as { value?: unknown } | null | undefined)?.value;
-    return `Kept for the next run · ${memoryPreview(kept)}`;
+    return runText("keptForTheNextRun", { v1: memoryPreview(kept) });
   }
-  if (step.kind === "approval") return record?.note ? `Approved · “${record.note}”` : "Approved";
+  if (step.kind === "approval") return record?.note ? runText("approved", { v1: record.note }) : runText("approvedWithoutNote");
   if (step.kind === "ask") return answeredWords(step, record?.output, record?.note);
   if (step.kind === "wait") return waitedWords(step, record?.output);
-  if (step.kind === "parallel" && status === "done") return `All ${step.lanes.length} lanes ended${triesWords(record)}`;
+  if (step.kind === "parallel" && status === "done") return runText("allLanesEnded", { v1: step.lanes.length, v2: triesWords(record) });
   if (step.kind === "run_task" && ran) {
-    const version = ran.version ? ` · version ${ran.version}` : "";
-    return `Ran “${ran.name}”${version} · ${summarizeOutput(record?.output)}`;
+    const version = ran.version ? runText("version", { v1: ran.version }) : "";
+    return runText("ran", { v1: ran.name, v2: version, v3: summarizeOutput(record?.output) });
   }
   const usage = step.kind === "agent" ? agentUsage(record?.agent) : null;
   const summary = usage ? `${usage} · ${summarizeOutput(record?.output)}` : summarizeOutput(record?.output);
   const attempts = record?.attempts ?? 1;
-  return attempts > 1 ? `Worked on try ${attempts} · ${summary}` : summary;
+  return attempts > 1 ? runText("workedOnTry", { v1: attempts, v2: summary }) : summary;
 }
 
 function Nested({
@@ -170,7 +171,7 @@ function Nested({
 
 function stepCount(steps: WorkflowStep[]): string {
   const count = placeSteps(steps).length;
-  return `${count} ${count === 1 ? "step" : "steps"}`;
+  return runText("stepCount", { count });
 }
 
 function RunArms({
@@ -195,7 +196,7 @@ function RunArms({
               {steps.length > 0 ? (
                 <RunList steps={steps} path={path} ctx={ctx} />
               ) : (
-                <p className="text-[13px] text-[var(--muted)]">Nothing to do here.</p>
+                <p className="text-[13px] text-[var(--muted)]">{runText("nothingToDoHere")}</p>
               )}
             </Nested>
           );
@@ -247,7 +248,7 @@ function LoopPasses({
   if (!progress || progress.total === 0) {
     return (
       <p className="pl-3.5 text-[13px] text-[var(--muted)]">
-        {progress ? "The list was empty, so nothing ran." : `${stepCount(step.steps)} for each ${step.item}`}
+        {progress ? runText("theListWasEmptySoNothing") : runText("forEach", { v1: stepCount(step.steps), v2: step.item })}
       </p>
     );
   }
@@ -256,11 +257,11 @@ function LoopPasses({
   const label = progress.items[selected];
   return (
     <Nested
-      label={`Item ${selected + 1} of ${progress.total}`}
+      label={runText("itemOf", { v1: selected + 1, v2: progress.total })}
       color="var(--kind-loop)"
       note={label ? `${step.item} = ${label}` : undefined}
     >
-      <div role="tablist" aria-label={`Items of ${step.title}`} className="mb-3 flex flex-wrap gap-1">
+      <div role="tablist" aria-label={runText("itemsOf", { v1: step.title })} className="mb-3 flex flex-wrap gap-1">
         {Array.from({ length: progress.total }, (_, index) => {
           const status = passStatus(step, [...path, index], ctx.records);
           const tint = PASS_TINT[status];
@@ -299,7 +300,7 @@ function CalledSteps({ stepId, status, path, ctx }: { stepId: string; status: Ro
   const workflow = calledWorkflow(ctx.run, stepId);
   if (!called || !workflow) return null;
   const label = `“${called.name}”`;
-  const note = called.version ? `${label} · version ${called.version}` : label;
+  const note = called.version ? runText("versionLabel", { v1: label, v2: called.version }) : label;
   if (status === "done" && !open) {
     return (
       <button
@@ -307,12 +308,12 @@ function CalledSteps({ stepId, status, path, ctx }: { stepId: string; status: Ro
         className="self-start pl-3.5 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"
         onClick={() => setOpen(true)}
       >
-        Show the {stepCount(workflow.steps)} of {label}
+        {runText("showSteps", { steps: stepCount(workflow.steps), label })}
       </button>
     );
   }
   return (
-    <Nested label="Its task" color="var(--kind-task)" note={note}>
+    <Nested label={runText("itsTask")} color="var(--kind-task)" note={note}>
       <RunList steps={workflow.steps} path={path} ctx={ctx} />
     </Nested>
   );
@@ -393,7 +394,7 @@ function StepRow({
                 <button
                   type="button"
                   aria-expanded={open}
-                  aria-label={open ? `Hide output of ${step.title}` : `Show output of ${step.title}`}
+                  aria-label={open ? runText("hideOutputOf", { v1: step.title }) : runText("showOutputOf", { v1: step.title })}
                   className="flex h-6 w-6 shrink-0 items-center justify-center self-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
                   onClick={() => setOpen((v) => !v)}
                 >
@@ -440,13 +441,13 @@ function RunList({ steps, path, ctx }: { steps: WorkflowStep[]; path: number[]; 
 type RunViewMode = "steps" | "canvas";
 
 const RUN_VIEWS: { view: RunViewMode; label: string }[] = [
-  { view: "steps", label: "Steps" },
-  { view: "canvas", label: "Overview" },
+  { view: "steps", get label() { return runText("steps"); } },
+  { view: "canvas", get label() { return runText("overview"); } },
 ];
 
 const PAGE_VIEWS: { view: TaskView; label: string }[] = [
-  { view: "simple", label: "Simple" },
-  { view: "detailed", label: "Detailed" },
+  { view: "simple", get label() { return runText("simple"); } },
+  { view: "detailed", get label() { return runText("detailed"); } },
 ];
 
 interface WorkflowRunViewProps {
@@ -494,15 +495,15 @@ function GoingBanner({
         )}
         {run.status === "waiting" ? (
           <span className="min-w-0 flex-1">
-            <span className="font-medium">{runStepTitle(workflow, run, current?.step_id)}</span> is waiting
-            {current?.pause?.path ? " for a file" : until ? ` until ${untilWords(until)}` : ""} -- the run goes on by itself.
+            <span className="font-medium">{runStepTitle(workflow, run, current?.step_id)}</span> {runText("isWaiting")}
+            {current?.pause?.path ? runText("forAFile") : until ? runText("until", { v1: untilWords(until) }) : ""} {runText("theRunGoesOnByItself")}
           </span>
         ) : (
           <span className="min-w-0 flex-1 truncate">
-            {run.queued ? WAITING_FOR_BROWSER : `Running${current ? ` · ${runStepTitle(workflow, run, current.step_id)}` : ""}`}
+            {run.queued ? runText("waitingForBrowser") : runText("runningWithStep", { v1: current ? ` · ${runStepTitle(workflow, run, current.step_id)}` : "" })}
           </span>
         )}
-        <button type="button" aria-label="Stop run" title="Stop run" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40" disabled={busy} onClick={onStop}>
+        <button type="button" aria-label={runText("stopRun")} title={runText("stopRun")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] disabled:opacity-40" disabled={busy} onClick={onStop}>
           <span aria-hidden="true" className="h-3.5 w-3.5 rounded-[2px] bg-current" />
         </button>
       </div>
@@ -514,13 +515,13 @@ function GoingBanner({
 /** A finished run: what it wrote, or that a check found nothing to do (decision 0034). */
 function CompletedBanner({ run, workflow, box }: { run: ScheduledRun; workflow: Workflow; box: string }) {
   if (run.quiet) {
-    const ended = run.steps.find((r) => r.note?.startsWith("Nothing to do"));
-    const row = run.quiet > 1 ? ` The last ${run.quiet} runs found nothing; only this one is kept.` : "";
+    const ended = run.steps.find((r) => r.note?.startsWith(runText("nothingToDo")));
+    const row = run.quiet > 1 ? runText("theLastRunsFoundNothing", { v1: run.quiet }) : "";
     return (
       <div className={`${box} border-[var(--border)] text-[var(--muted)]`} data-testid="run-banner">
         <span>
-          <span className="font-medium text-[var(--fg)]">Nothing new</span> --{" "}
-          {ended ? `“${runStepTitle(workflow, run, ended.step_id)}” found` : "a check found"} nothing to do, so the run ended there.{row}
+          <span className="font-medium text-[var(--fg)]">{runText("nothingNew")}</span> --{" "}
+          {ended ? runText("found", { v1: runStepTitle(workflow, run, ended.step_id) }) : runText("aCheckFound")} {runText("nothingToDoSoTheRun")}{row}
         </span>
       </div>
     );
@@ -533,7 +534,7 @@ function CompletedBanner({ run, workflow, box }: { run: ScheduledRun; workflow: 
     >
       <div className="flex items-center gap-2 font-medium">
         <CheckIcon className="h-4 w-4 text-[var(--success)]" strokeWidth={3} />
-        Completed
+        {runText("completed")}
       </div>
       <ul className="flex flex-col gap-1">
         {run.files.map((file) => (
@@ -543,7 +544,7 @@ function CompletedBanner({ run, workflow, box }: { run: ScheduledRun; workflow: 
             </span>
             {file.rows !== undefined && file.columns !== undefined && (
               <span className="shrink-0 tabular-nums text-[var(--muted)]">
-                {file.rows} rows × {file.columns} columns
+                {file.rows} {runText("rows")} {file.columns} {runText("columns")}
               </span>
             )}
           </li>
@@ -584,8 +585,8 @@ function RunBanner({
         <div className="flex items-center gap-2.5">
           <ClockIcon className="h-4 w-4 shrink-0 text-[var(--warning)]" />
           <span>
-            {waiting?.permission?.kind === "sign_in" ? "Needs you to sign in" : waiting?.permission ? "Needs your OK" : waiting?.pause ? "Waiting for your answer" : "Waiting for you"} at{" "}
-            <span className="font-medium">{runStepTitle(workflow, run, waiting?.step_id)}</span> -- answer it below to go on.
+            {waiting?.permission?.kind === "sign_in" ? runText("needsYouToSignIn") : waiting?.permission ? runText("needsYourOk") : waiting?.pause ? runText("waitingForYourAnswer") : runText("waitingForYou")} {runText("at")}{" "}
+            <span className="font-medium">{runStepTitle(workflow, run, waiting?.step_id)}</span> {runText("answerItBelowToGoOn")}
           </span>
         </div>
       </div>
@@ -595,7 +596,7 @@ function RunBanner({
     const at = run.steps.findLast((r) => r.status === "running");
     return (
       <div className={`${box} border-[var(--border)] text-[var(--muted)]`} data-testid="run-banner">
-        Stopped{at ? ` at ${runStepTitle(workflow, run, at.step_id)}` : ""}. Nothing after that ran.
+        {runText("stopped")}{at ? runText("stoppedAtStep", { v1: runStepTitle(workflow, run, at.step_id) }) : ""}{runText("nothingAfterThatRan")}
       </div>
     );
   }
@@ -608,17 +609,17 @@ function RunBanner({
       >
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <div className="font-medium">Failed at {runStepTitle(workflow, run, failedRecord.step_id)}</div>
+            <div className="font-medium">{runText("failedAt")} {runStepTitle(workflow, run, failedRecord.step_id)}</div>
             {failedRecord.error && (
               <div className="mt-0.5 line-clamp-4 break-words text-[13px] text-[var(--muted)]">
                 {failedRecord.error}
               </div>
             )}
             <div className="mt-1 text-[13px] text-[var(--muted)]">
-              The run stopped there, so nothing after this step produced data.
+              {runText("theRunStoppedThereSoNothing")}
             </div>
           </div>
-          {run.screenshot && <Screenshot name={run.screenshot} alt="The page when the step failed" />}
+          {run.screenshot && <Screenshot name={run.screenshot} alt={runText("thePageWhenTheStepFailed")} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <InvestigationLink run={run} buttonClass={primaryButton} />
@@ -630,19 +631,19 @@ function RunBanner({
           >
             <span className="flex items-center gap-1.5">
               <SparkIcon className="h-3.5 w-3.5" />
-              {run.investigation ? "Look into it again" : "Let AI look into it"}
+              {run.investigation ? runText("lookIntoItAgain") : runText("letAiLookIntoIt")}
             </span>
           </button>
           <SelectMenu
-            ariaLabel="Model to look into it"
+            ariaLabel={runText("modelToLookIntoIt")}
             variant="field"
             triggerClassName="h-8 py-0 text-[13px]"
             value={model}
-            options={[{ value: "", label: "Default model" }, ...models.map((m) => ({ value: m, label: m.split(":", 2)[1] ?? m }))]}
+            options={[{ value: "", label: runText("defaultModel") }, ...models.map((m) => ({ value: m, label: m.split(":", 2)[1] ?? m }))]}
             onChange={setModel}
           />
           <span className="text-[13px] text-[var(--muted)]">
-            Opens a new conversation that reproduces it and drafts a fix for you to review.
+            {runText("opensANewConversationThatReproduces")}
           </span>
         </div>
         {error && <p className="text-[13px] text-[var(--danger)]">{error}</p>}
@@ -658,7 +659,7 @@ function CrashedBox({ run, onRetry }: Pick<WorkflowRunViewProps, "run" | "onRetr
   const [crashError, setCrashError] = useState<string | null>(null);
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm">
-      <span className="min-w-0 flex-1">{run.error ?? "This run stopped before it finished."}</span>
+      <span className="min-w-0 flex-1">{run.error ?? runText("thisRunStoppedBeforeItFinished")}</span>
       <button
         type="button"
         disabled={retrying}
@@ -669,7 +670,7 @@ function CrashedBox({ run, onRetry }: Pick<WorkflowRunViewProps, "run" | "onRetr
           setRetrying(false);
         }}
       >
-        Continue the run
+        {runText("continueTheRun")}
       </button>
       {crashError && <p className="w-full text-[13px] text-[var(--danger)]">{crashError}</p>}
     </div>
@@ -719,11 +720,11 @@ export function WorkflowRunView({
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1 text-[13px] text-[var(--muted)]">
-              Run · {capitalize(formatRunTime(run.started_at))} · {runSourceLabel(run)}
+              {runText("run")} {capitalize(formatRunTime(run.started_at))} · {runSourceLabel(run)}
               {duration && ` · ${duration}`}
               <span className="sr-only"> of {task.name}</span>
             </div>
-            <ViewToggle label="Page view" views={PAGE_VIEWS} value={page} onChange={choosePage} />
+            <ViewToggle label={runText("pageView")} views={PAGE_VIEWS} value={page} onChange={choosePage} />
           </div>
           {page === "detailed" && <RunInputs workflow={workflow} run={run} />}
         </div>
@@ -739,7 +740,7 @@ export function WorkflowRunView({
               className="self-start text-[13px] text-[var(--muted)] hover:text-[var(--fg)] hover:underline"
               onClick={() => choosePage("detailed")}
             >
-              What each step got and did, in the detailed view
+              {runText("whatEachStepGotAndDid")}
             </button>
           </RunDetails>
         ) : (
@@ -750,7 +751,7 @@ export function WorkflowRunView({
             <Sites run={run} />
             <RunApprovals key={run.thread_id} run={run} />
             {crashed && <CrashedBox run={run} onRetry={onRetry} />}
-            <ViewToggle label="Run view" views={RUN_VIEWS} value={view} onChange={setView} />
+            <ViewToggle label={runText("runView")} views={RUN_VIEWS} value={view} onChange={setView} />
             {view === "steps" ? (
               <RunList steps={workflow.steps} path={[]} ctx={ctx} />
             ) : (

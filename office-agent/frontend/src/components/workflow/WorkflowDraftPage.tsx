@@ -1,3 +1,4 @@
+import { runText } from "../../lib/runCopy";
 import { useEffect, useState } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { draftWorkflowFromThread, validateWorkflow, type WorkflowDraftResult } from "../../lib/rest";
@@ -38,7 +39,7 @@ function BackLink({ onBack }: { onBack: () => void }) {
       onClick={onBack}
     >
       <ArrowLeftIcon className="h-3.5 w-3.5" />
-      Back to conversation
+      {runText("backToConversation")}
     </button>
   );
 }
@@ -48,11 +49,10 @@ function Drafting() {
     <div className="mt-10 flex flex-col items-center text-center" role="status">
       <span className="h-7 w-7 animate-spin rounded-full border-[3px] border-[color-mix(in_srgb,var(--fg)_15%,transparent)] border-t-[var(--accent)] motion-reduce:animate-none" />
       <h1 className="mt-5 text-xl font-semibold" style={serif}>
-        Drafting a workflow
+        {runText("draftingAWorkflow")}
       </h1>
       <p className="mt-1.5 max-w-md text-sm text-[var(--muted)]">
-        Reading this conversation’s tool calls and keeping the ones that did the work. This usually takes under a
-        minute.
+        {runText("readingThisConversationSToolCalls")}
       </p>
       <ol aria-hidden="true" className="mt-9 flex w-full max-w-xl flex-col gap-2">
         {[0.9, 0.7, 0.8].map((width, i) => (
@@ -103,7 +103,7 @@ export function WorkflowDraftPage({
         setDraft("error" in result ? { status: "failed", error: result.error } : { status: "ready", ...result });
       })
       .catch(() => {
-        if (current) setDraft({ status: "failed", error: "Couldn't reach coscribe. Check that it's still running." });
+        if (current) setDraft({ status: "failed", error: runText("couldnTReachCoscribeCheckThat") });
       });
     return () => {
       current = false;
@@ -130,17 +130,17 @@ export function WorkflowDraftPage({
               <AlertCircleIcon className="h-5 w-5" />
             </span>
             <h1 className="mt-4 text-xl font-semibold" style={serif}>
-              Couldn’t draft a workflow
+              {runText("couldnTDraftAWorkflow")}
             </h1>
             <p role="alert" className="mt-1.5 max-w-md text-sm text-[var(--muted)]">
               {draft.error}
             </p>
             <div className="mt-5 flex gap-2">
               <button type="button" className={secondaryButton} onClick={onBack}>
-                Back to conversation
+                {runText("backToConversation")}
               </button>
               <button type="button" className={primaryButton} onClick={() => setAttempt((n) => n + 1)}>
-                Try again
+                {runText("tryAgain")}
               </button>
             </div>
           </div>
@@ -152,10 +152,10 @@ export function WorkflowDraftPage({
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
                   <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent-ink)]">
-                    {revision ? "Changes" : "Draft"}
+                    {revision ? runText("changes") : runText("draft")}
                   </span>
                   <span className="truncate" title={threadTitle}>
-                    From “{threadTitle}”
+                    {runText("from")}{threadTitle}”
                   </span>
                 </div>
                 <h1 className="mt-2 truncate text-2xl font-semibold" style={serif}>
@@ -163,13 +163,13 @@ export function WorkflowDraftPage({
                 </h1>
                 <p className="mt-1 text-sm text-[var(--muted)]">
                   {revision
-                    ? "The task is unchanged until you save. Check the steps, then save the changes."
-                    : "Nothing is saved yet. Check each step, then save it as a task."}
+                    ? runText("theTaskIsUnchangedUntilYou")
+                    : runText("nothingIsSavedYetCheckEach")}
                 </p>
               </div>
               <div className="flex shrink-0 gap-2">
                 <button type="button" className={secondaryButton} onClick={() => setConfirmingDiscard(true)}>
-                  Discard
+                  {runText("discard")}
                 </button>
                 {revision && onSaveRevision ? (
                   <button
@@ -182,7 +182,7 @@ export function WorkflowDraftPage({
                       setSaving(false);
                     }}
                   >
-                    {saving ? "Saving…" : "Save changes"}
+                    {saving ? runText("saving") : runText("saveChanges")}
                   </button>
                 ) : (
                   <button
@@ -191,7 +191,7 @@ export function WorkflowDraftPage({
                     disabled={draft.workflow.steps.length === 0}
                     onClick={() => onSave(draft.name, draft.workflow)}
                   >
-                    Save as task…
+                    {runText("saveAsTask")}
                   </button>
                 )}
               </div>
@@ -205,10 +205,10 @@ export function WorkflowDraftPage({
 
             {revision && revision.changes.length > 0 && (
               <section
-                aria-label="What changes"
+                aria-label={runText("whatChanges")}
                 className="mt-5 rounded-xl border border-[var(--border)] px-4 py-3"
               >
-                <h2 className="text-sm font-medium">What changes</h2>
+                <h2 className="text-sm font-medium">{runText("whatChanges")}</h2>
                 <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-6 text-[13px] leading-relaxed marker:text-[var(--muted)]">
                   {revision.changes.map((change, i) => (
                     <li key={i}>{change}</li>
@@ -219,12 +219,12 @@ export function WorkflowDraftPage({
 
             {draft.notes.length > 0 && (
               <aside
-                aria-label="Worth checking"
+                aria-label={runText("worthChecking")}
                 className="mt-5 rounded-xl border border-[color-mix(in_srgb,var(--warning)_35%,var(--border))] bg-[color-mix(in_srgb,var(--warning)_7%,transparent)] px-4 py-3"
               >
                 <h2 className="flex items-center gap-2 text-sm font-medium">
                   <AlertCircleIcon className="h-4 w-4 text-[var(--warning)]" />
-                  Worth checking before you save
+                  {runText("worthCheckingBeforeYouSave")}
                 </h2>
                 <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-6 text-[13px] leading-relaxed text-[var(--fg)] marker:text-[var(--muted)]">
                   {draft.notes.map((note, i) => (
@@ -250,13 +250,13 @@ export function WorkflowDraftPage({
 
       {confirmingDiscard && (
         <ConfirmDialog
-          title={revision ? "Discard these changes?" : "Discard this draft?"}
+          title={revision ? runText("discardTheseChanges") : runText("discardThisDraft")}
           description={
             revision
-              ? "The task stays as it is. You can ask for the changes again in the conversation."
-              : "You can draft it again from the conversation, but your edits here will be lost."
+              ? runText("theTaskStaysAsItIs")
+              : runText("youCanDraftItAgainFrom")
           }
-          confirmLabel="Discard"
+          confirmLabel={runText("discard")}
           tone="danger"
           onCancel={() => setConfirmingDiscard(false)}
           onConfirm={onDiscard}
