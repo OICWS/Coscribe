@@ -118,6 +118,7 @@ from .turn_text import (
     TITLE_INSTRUCTIONS,
     PermissionModes,
     design_system_for_start,
+    failed_turn_event,
     open_question_note,
     reject_stale_file,
     title_for_goal,
@@ -1242,13 +1243,11 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                try:
-                    await websocket.send_json({"type": "error", "message": str(exc)})
-                except Exception:  # noqa: BLE001 -- the client is already gone
-                    # A tab that dropped mid-turn closed the socket, so this send fails too; left
-                    # to propagate it only logs "Task exception was never retrieved" (the turn
-                    # lock releases either way) and there is no one to tell.
-                    pass
+                # A tab that dropped mid-turn closed the socket, so this send fails too; left to
+                # propagate it only logs "Task exception was never retrieved" (the turn lock
+                # releases either way) and there is no one to tell.
+                with contextlib.suppress(Exception):
+                    await websocket.send_json(failed_turn_event(exc))
                 return
 
         if self._stop_requested:
