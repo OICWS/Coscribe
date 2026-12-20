@@ -97,7 +97,7 @@ function rowSummary(step: WorkflowStep, record: StepRecord | undefined, status: 
     return runText("ofDone", { v1: progress.done, v2: items });
   }
   if (status === "running" && record?.error) return runText("tryingAgain", { v1: record.error });
-  if (status === "running" && (record?.attempts ?? 1) > 1) return runText("try", { v1: record?.attempts });
+  if (status === "running" && (record?.attempts ?? 1) > 1) return runText("try", { v1: record?.attempts ?? 1 });
   if (status === "running") return RUNNING_LABEL[step.kind] ?? runText("running");
   if (status === "failed") return runText("stoppedInside");
   if (status === "waiting") return runText("waitingInside");
@@ -515,7 +515,7 @@ function GoingBanner({
 /** A finished run: what it wrote, or that a check found nothing to do (decision 0034). */
 function CompletedBanner({ run, workflow, box }: { run: ScheduledRun; workflow: Workflow; box: string }) {
   if (run.quiet) {
-    const ended = run.steps.find((r) => r.note?.startsWith(runText("nothingToDo")));
+    const ended = run.steps.find((r) => r.note?.startsWith("Nothing to do"));
     const row = run.quiet > 1 ? runText("theLastRunsFoundNothing", { v1: run.quiet }) : "";
     return (
       <div className={`${box} border-[var(--border)] text-[var(--muted)]`} data-testid="run-banner">

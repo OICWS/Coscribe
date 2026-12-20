@@ -82,7 +82,7 @@ function StatusLine({ ctx }: { ctx: SummaryContext }) {
   if (run.status === "completed") {
     tone = run.quiet ? "" : "done";
     icon = <CheckIcon className="h-4 w-4" strokeWidth={3} />;
-    const ended = run.quiet ? run.steps.find((record) => record.note?.startsWith(runText("nothingToDo"))) : undefined;
+    const ended = run.quiet ? run.steps.find((record) => record.note?.startsWith("Nothing to do")) : undefined;
     const found = ended ? runText("found", { v1: runStepTitle(workflow, run, ended.step_id) }) : runText("aCheckFound");
     words = run.quiet ? runText("nothingNewNothingToDo", { v1: found }) : duration ? runText("doneIn", { v1: duration }) : runText("done");
   } else if (run.status === "needs_approval") {
