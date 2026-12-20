@@ -1,6 +1,6 @@
 # 0080: Duet merges accepted pull requests that need no planner check
 
-Status: accepted (2026-12-17, maintainer). Changes 0078 (who merges). Changed by 0081 (what it leaves to the planner goes to the overseer).
+Status: accepted (2026-12-17, maintainer). Changes 0078 (who merges). Changed by 0081 (what it leaves to the planner goes to the overseer). Superseded by 0087 (the 2026-12-19 roles).
 
 ## Context
 Batch PRs waited for the planner to accept and merge them, and Codex sat idle in continuous mode

@@ -79,7 +79,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0067](0067-auto-mode-reviews-a-web-read-that-carries-the-persons-data.md) | Auto mode reviews a web read whose address carries the person's data (proposed) |
 | [0068](0068-word-inserts-its-own-gallery-designs.md) | Word inserts its own gallery designs when it is installed (proposed; adds to 0012) |
 | [0069](0069-office-engines-are-packages-the-app-and-plugins-share.md) | Office engines are packages the app and its plugins share; MCP is an adapter (proposed; adds to 0058) |
-| [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006; changed by 0071; frontend merges changed by 0078) |
+| [0070](0070-the-planner-merges-accepted-backend-pull-requests.md) | The planner merges accepted backend pull requests; the maintainer merges frontend ones (accepted; narrows 0006; changed by 0071; frontend merges changed by 0078; superseded by 0087) |
 | [0071](0071-github-is-the-shared-memory-between-sessions.md) | GitHub is the shared memory between sessions: issue fields, not comments or chats (proposed) |
 | [0072](0072-native-presentation-edits.md) | An imported presentation keeps its native slide parts (proposed) |
 | [0073](0073-auto-mode-asks-the-person-before-it-takes-away-their-file.md) | Auto mode asks the person before it takes away their file, and no tool removes an Office lock file (proposed; narrows 0065) |
@@ -87,10 +87,11 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0075](0075-advisory-checks-for-shared-work.md) | Verify shared work from GitHub and the repository (accepted, builds on 0071) |
 | [0076](0076-document-commits.md) | One commit protocol for changes to local documents (accepted design, builds on 0074) |
 | [0077](0077-office-job-recovery.md) | Recover Office jobs from decisions and verified effects (accepted design, narrows 0035 for paused approvals; host narrowed by 0079) |
-| [0078](0078-the-planner-merges-frontend-pull-requests-after-the-batch-hand-over.md) | The planner merges frontend pull requests after the maintainer's batch hand-over (accepted; changes 0070; changed by 0080; auto-merge changed by 0085) |
+| [0078](0078-the-planner-merges-frontend-pull-requests-after-the-batch-hand-over.md) | The planner merges frontend pull requests after the maintainer's batch hand-over (accepted; changes 0070; changed by 0080; auto-merge changed by 0085; superseded by 0087) |
 | [0079](0079-the-office-runtime-host-stays-in-python.md) | The Office runtime host stays in Python; only a measured component may move to Rust (accepted; narrows 0077) |
-| [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081) |
-| [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080) |
+| [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081; superseded by 0087) |
+| [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080; superseded by 0087) |
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
 | [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (proposed, Excel first) |
 | [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078) |
+| [0087](0087-the-2026-12-19-roles-replace-duet-as-planner-and-merger.md) | The 2026-12-19 roles replace Duet as planner and merger (accepted; supersedes 0070, 0078, 0080 and 0081) |

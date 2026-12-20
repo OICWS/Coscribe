@@ -27,7 +27,11 @@ stopping"). Lowest tier that fits. -->
 
 **Budget**
 <!-- small 2 h / medium half a day / large 1 day; investigation stops after 1 h. At the budget,
-checkpoint and stop. -->
+checkpoint and stop. Add the reasoning effort when the planner queues it ("Planning a batch"). -->
+
+**Depends on**
+<!-- `Depends on: #N` or `Depends on: none` (docs/workflow.md, "Scope, verification and
+stopping", rule 8). -->
 
 **Out of scope**
 

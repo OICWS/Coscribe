@@ -1,6 +1,6 @@
 # 0078: The planner merges frontend pull requests after the batch hand-over
 
-Status: accepted (2026-12-16, maintainer). Changes 0070 (who merges frontend PRs). Changed by 0080 (Duet merges the PRs that need no planner check). Auto-merge changed by 0085.
+Status: accepted (2026-12-16, maintainer). Changes 0070 (who merges frontend PRs). Changed by 0080 (Duet merges the PRs that need no planner check). Auto-merge changed by 0085. Superseded by 0087 (the 2026-12-19 roles).
 
 ## Context
 0070 left frontend PRs for the maintainer to merge. The maintainer now looks at a Codex batch's

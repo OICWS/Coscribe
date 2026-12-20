@@ -29,8 +29,8 @@ deliberately short; it's a map, not the content.
   the package (`from ..workflows import ...`), not from a submodule, for any name on its
   card. `tests/test_module_cards.py` keeps a card equal to the code. Cards exist for
   every package: `code_runtime`, `conversation`, `runtime`, `runtime_lg`, `tools`,
-  `web` and `workflows`. The single modules (`cli`, `config`, `coordinator`, `needs_permission`)
-  have none: the test only reads packages.
+  `web`, `workflow_spec` and `workflows`. The single modules (`cli`, `config`, `coordinator`,
+  `needs_permission`, `thread_paths`, `tool_titles`) have none: the test only reads packages.
 
 Every one of these is written the same way: real findings, real
 numbers, real bugs -- not guessed. Match that bar in anything you add
@@ -38,8 +38,9 @@ to them, and check them before assuming something is undocumented.
 
 ## Code review: Open Code Review, delegation mode
 
-Decided explicitly (2026-09-16, to cut token spend on review passes):
-before marking a pull request ready, run a self-check pass through
+Claude Code sessions only (other agents skip to the next paragraph). Decided explicitly
+(2026-09-16, to cut token spend on review passes): before marking a pull request ready, run a
+self-check pass through
 `ocr` (`alibaba/open-code-review`, installed globally via
 `npm install -g @alibaba-group/open-code-review` -- reinstall if a
 fresh container doesn't have it) in **delegation mode** -- no Claude
@@ -63,7 +64,7 @@ synthetic test. Favor precision over recall per the rule set's own
 instruction -- only raise something you're actually confident about.
 
 This is the author's self-check, and it is the same model reviewing its own
-work. Every pull request needs a clean Codex review of its current head unless all
+work. For every session: every pull request needs a clean Codex review of its current head unless all
 changed paths are documentation under `scripts/ci_scope.py`. Comment `@codex review`
 after the last push. Answer findings in their threads, resolve the ones you fixed and
 request review again. The `independent-review` check reads the bot's summary or clean
@@ -118,7 +119,7 @@ git config user.email "216505477+OICWS@users.noreply.github.com"
 
 ## Delegating simple code changes
 
-Simple, well-specified edits (remove an entry, rename, adjust a test,
+Claude Code sessions only. Simple, well-specified edits (remove an entry, rename, adjust a test,
 drop an icon) go to a Sonnet subagent (`Agent` with `model: "sonnet"`)
 to save tokens -- give it the exact files, the change, the repo's comment
 rule, and the lint/test commands to run. The main session keeps the core
@@ -133,7 +134,8 @@ was the development repo until 2026-09-30, when the two held identical trees;
 it is frozen now and is neither pushed to nor read.
 
 `main` is protected: **every change, the maintainer's and doc-only ones too,
-goes through a pull request** whose `test` check is green, squash-merged.
+goes through a pull request** whose required checks are green (`test`, `pytest`, `loosened`,
+`independent-review`, `fails-before` and `signature-lines`), squash-merged.
 Nothing is pushed to `main` directly.
 
 - Branch name `<area>/<slug>` (areas: runtime, tools, server, workflows, code,
@@ -143,8 +145,9 @@ Nothing is pushed to `main` directly.
   is the board of who is doing what.
 - Before editing a hot file (`web/app.py`, `conversation/session.py`,
   `coordinator.py`, `frontend/src/App.tsx`,
-  `frontend/src/types/*.ts`), look at the open PRs; if someone is changing the
-  same part, tell the maintainer instead of racing.
+  `frontend/src/types/*.ts`, `office-agent/CLAUDE.md`), look at the open PRs; if someone is
+  changing the same part, pause the overlap and let the planner reconcile it
+  (`docs/workflow.md`, "Starting a task") instead of racing.
 - One area per PR, about 600 changed lines at most (generated catalogs and
   icons excepted). Land partial work behind an unused code path ("part 1:
   nothing applies it yet") by default. Under `docs/workflow.md` rule 8, Main Dev may
@@ -161,6 +164,10 @@ Nothing is pushed to `main` directly.
 - A change to `office-agent/frontend/src/` (not its tests) shows screenshots under `## Screenshots`
   in the description (before and after, light and dark where colours changed), or says
   `Screenshots: none (<why>)`; the `PR text` check fails without one (`scripts/screenshots.py`).
+  `Screenshots: dots` asks dots to capture the final head instead (`docs/workflow.md`, "Review
+  and merge", item 5). The check accepts only an image or the `none` line, so it stays red until
+  dots has added the images; Collins sees them on the current head before merge, and a push
+  after the capture needs new images.
 - No signature lines: a commit message, PR title or description has no
   `Co-authored-by`, session link or "Generated with/by ..." line. The `PR text`
   check fails a pull request that has one. The attribution header and footer a cloud
@@ -176,9 +183,13 @@ Nothing is pushed to `main` directly.
 - **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR,
   never its own, or turns on its auto-merge after reading the diff (decision 0085).
 - **`main` is red:** nothing merges except the fix. If the cause is the last
-  merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
+  merged PR and no fix PR is open within 15 minutes, open a `git revert` PR. It is an ordinary
+  PR: `[area] goal` title, `<area>/<slug>` branch and a clean Codex review of its head. When it
+  changes code under `src/` and adds or edits no test file (a deleted test does not count),
+  `fails-before` needs a `Fails before: revert of #N` line. In a burst of merges `main`'s runs
+  for the middle commits can be cancelled, so find the first red commit before naming the cause.
 
-`git fetch` through this environment's proxy can return a stale
+Claude Code cloud sessions: `git fetch` through this environment's proxy can return a stale
 cached read -- if the branch state looks wrong, cross-check with
 `git ls-remote origin main` (a live query) before trusting `fetch`.
 
@@ -187,8 +198,9 @@ cached read -- if the branch state looks wrong, cross-check with
 What a script could check on Windows goes into the Windows job in CI rather than into a person's
 "Not verified"; the maintainer tests the app by using it and reports what is wrong.
 
-Tests of the web server live in `tests/web/test_<domain>.py` (chat, threads,
-connectors, settings, skills, scheduled, subagents, internal; chat and threads are split
+Tests of the web server live in `tests/web/test_<domain>.py` (for example chat, threads,
+connectors, settings, skills, scheduled, subagents, internal, artifacts, doc and folder grants;
+chat and threads are split
 into `test_chat_<topic>.py` and `test_thread_<topic>.py`); a new test goes into
 the file of its domain, and fakes and builders shared by several files go into
 `tests/web/helpers.py`. Do not start a new catch-all file.
@@ -238,6 +250,10 @@ mistake this session made once already (see `tests/web/test_settings.py`'s
 for the established pattern to copy).
 
 ## Cloud sessions: environment and live testing
+
+This section describes Claude Code on the web: the hook below runs only when
+`CLAUDE_CODE_REMOTE=true`, and `send_later` is a tool of that session. Other agents set up
+their environment from `README.md` and run the same commands.
 
 In a git worktree the `.venv` is the main checkout's and imports its `src`, and `web/static/` (the
 built UI) is missing: run `PYTHONPATH=src` with that venv's python, and create an empty

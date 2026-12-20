@@ -1,9 +1,10 @@
 # Checks only a person can do (2026-10-17)
 
-The 20 checks first collected in issue #393 (now hidden; tracked in #844), after a second try at scripting each. Eight have a part that now
+The 20 checks first collected in issue #393 (now hidden), after a second try at scripting each. Eight have a part that now
 runs on a Windows runner and fails when the thing breaks; every check still has a part that needs
 a real machine, an account or Office, and that part is written below as steps you can do in the
-time given. Tick the check on #844 and say what you saw; a failure becomes its own issue.
+time given. #844 recorded the last full round (all passed, closed 2026-12-11). For a new round,
+report each check where Collins asks and say what you saw; a failure becomes its own issue.
 
 Scripted parts run in `.github/workflows/windows-more-checks.yml` (`real-windows`, the tests in
 `office-agent/tests/test_windows_real.py`; `codeowners`), nightly and on a pull request that
@@ -116,7 +117,7 @@ By hand:
 1. Open any dialog (Settings). Drag the window by the title bar. Expected: the window moves, the
    close, minimise and maximise buttons sit in the title bar in the theme's colour, nothing is
    covered by the dialog's backdrop.
-2. Open the Environment dialog and press Win+Shift+S (or PrtScn). Expected: the screenshot tool
+2. Open a workspace's settings dialog (**Edit workspace**) and press Win+Shift+S (or PrtScn). Expected: the screenshot tool
    opens over the dialog; the dialog stays.
 3. Drag a panel to the left column, then to the dock. Expected: while dragging a picture of the
    browser view stands in; on drop the real view follows the panel.
@@ -147,7 +148,7 @@ Scripted: the effort each provider is sent (`tests/test_effort.py`).
 By hand, with the providers you have a key for (Gemini's free key from Google AI Studio is enough):
 1. Settings > Providers: add the key. Expected: the model list loads. Set an effort level and send
    one message; the request log shows the effort.
-A provider nobody has a key for is written on #844 as not verified.
+A provider nobody has a key for is reported as not verified.
 
 ## 11. MCP tool that returns an artifact (5 min)
 1. Connect an MCP server whose tool returns an artifact, and call it from a chat. Expected: the

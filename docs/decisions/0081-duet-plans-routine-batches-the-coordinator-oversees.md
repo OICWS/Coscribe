@@ -1,6 +1,6 @@
 # 0081: Duet plans routine batches; the coordinator session oversees
 
-Status: accepted (2026-12-17, maintainer). Changes 0080 (who merges what it left to the planner).
+Status: accepted (2026-12-17, maintainer). Changes 0080 (who merges what it left to the planner). Superseded by 0087 (the 2026-12-19 roles).
 
 ## Context
 The coordinator session (Claude) planned every batch, triaged dots's reports and accepted the

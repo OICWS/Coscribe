@@ -19,13 +19,15 @@ For a new person and their own Claude Code or Codex session. The rules live in
    it must pass before you change anything. `scripts/check.sh` finds `.venv` itself, but
    `pytest` on its own needs the venv active (or call `.venv/bin/python -m pytest`).
    The fast check needs no model key.
-4. **Read, in this order:** `AGENTS.md`, all of `office-agent/CLAUDE.md`, `docs/plan.md`,
-   and [`docs/decisions/README.md`](decisions/README.md). Read a decision record before touching
+4. **Read, in this order:** `AGENTS.md`, all of `office-agent/CLAUDE.md`,
+   [`docs/workflow.md`](workflow.md), `docs/plan.md` and
+   [`docs/decisions/README.md`](decisions/README.md). Read a decision record before touching
    anything an invariant in `AGENTS.md` covers, and
    [`0007`](decisions/0007-working-with-more-than-one-human.md) for how people and sessions
    share the work.
-5. **Pick an issue with your owner label and claim it** as `docs/workflow.md`, "Starting a task",
-   says (status `In progress`, then an early PR with `Closes #N`). The open issues and PRs are the
+5. **Pick an issue the planner or Collins assigned to you and claim it** as `docs/workflow.md`,
+   "Starting a task", says (status `In progress`, then an early PR with `Closes #N`). Owner labels
+   are for agent sessions; a person writes `Contributor: human` on its own line under `## Area`. The open issues and PRs are the
    board; a new task uses
    [`.github/ISSUE_TEMPLATE/session_task.md`](../.github/ISSUE_TEMPLATE/session_task.md).
    Start with a docs or tests task; leave invariant paths to an experienced contributor.
@@ -41,7 +43,8 @@ For a new person and their own Claude Code or Codex session. The rules live in
    (`Closes #N`), a "Touches:" line, and a plain "Not verified" section.
    [Check the owner, labels and Development](workflow.md#check-the-pr-against-github).
    A change to `office-agent/frontend/src/` also needs images under `## Screenshots`, or the line
-   `Screenshots: none (<why>)`; `PR text` fails without one.
+   `Screenshots: none (<why>)`; `PR text` fails without one. `Screenshots: dots` asks dots to
+   capture the final head instead, and the check stays red until the images are added.
    The attribution header and footer a cloud session's GitHub integration adds to the
    description are removed by `PR text` itself before it checks, and from issues, comments and
    reviews by `strip-footer.yml` (`office-agent/scripts/strip_footer.py`).
