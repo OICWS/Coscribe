@@ -1,4 +1,4 @@
-import { stepSlideHistory, type SlideHistory } from "../../lib/slideEditing";
+import { stepSlideHistory, type SlideHistory, type SlideSave } from "../../lib/slideEditing";
 import type { NativeControls } from "./NativeSlideEditor";
 import type { SlideDeck } from "../../lib/slides";
 
@@ -9,7 +9,7 @@ export function useSlideHistory(
   threadId: string,
   path: string,
   deck: SlideDeck | null,
-  onStepped: () => void,
+  onStepped: (result: SlideSave, action: "undo" | "redo" | "discard") => void,
   onProblem: (message: string | null) => void,
   controls: React.RefObject<NativeControls | null>,
   inSlideView: boolean,
@@ -30,9 +30,9 @@ export function useSlideHistory(
   const step = (action: "undo" | "redo" | "discard") => {
     if (!version || !history[action === "redo" ? "redo" : "undo"]) return;
     stepSlideHistory(threadId, path, version, action).then(
-      () => {
+      (result) => {
         onProblem(null);
-        onStepped();
+        onStepped(result, action);
       },
       (e: unknown) => onProblem(e instanceof Error ? e.message : String(e)),
     );
