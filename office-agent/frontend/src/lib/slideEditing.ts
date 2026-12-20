@@ -1,5 +1,6 @@
 /** One slide as the editor reads and saves it (`/api/threads/{id}/slides/{index}/parts|source`). */
 import { parseSection, writeSection, type Box } from "./slideSource";
+import { slideGroups } from "./slideGroups";
 import type { DesignSystem } from "./slideText";
 
 export interface SlidePart {
@@ -19,7 +20,7 @@ export interface SlidePart {
 
 export interface SlideParts {
   name: string;
-  /** "page" until the first save turns the SVG page into a section. */
+  /** A reversible edit can keep the authored SVG page. */
   kind: "page" | "section";
   version: string;
   source: string;
@@ -69,12 +70,27 @@ async function fetchAgain(input: string): Promise<Response> {
   }
 }
 
-export async function getSlideParts(threadId: string, path: string, index: number, expected?: string | null) {
-  const read = await json<SlideParts>(await fetchAgain(`${url(threadId, index, "parts")}?path=${encodeURIComponent(path)}`));
+export async function getSlideParts(
+  threadId: string, path: string, index: number, expected?: string | null,
+  canvas?: { width: number; height: number },
+) {
+  const query = canvas ? "&include_selection=true" : "";
+  const read = await json<SlideParts & { selection?: Parameters<typeof slideGroups>[0] }>(
+    await fetchAgain(`${url(threadId, index, "parts")}?path=${encodeURIComponent(path)}${query}`),
+  );
   if (expected !== undefined && expected !== read.version) {
     throw new SlideChangedError("This slide changed. Reopen the presentation to review it before editing.", "slide");
   }
-  return read;
+  const groups = canvas && read.kind === "page" && read.selection
+    ? slideGroups(read.selection, canvas, async (revision, key, change) =>
+        json<SavedSlide & { key: string | null }>(await fetch(url(threadId, index, "icon"), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...change, path, version: read.version, revision, key }),
+        })),
+      )
+    : null;
+  return { ...read, groups };
 }
 
 export const saveSlideSource = async (threadId: string, path: string, index: number, source: string, version: string, removed: string[] = []) =>
