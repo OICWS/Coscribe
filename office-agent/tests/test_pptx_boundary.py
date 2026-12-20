@@ -21,3 +21,12 @@ def test_all_private_pptx_modules_are_protected() -> None:
         and modules == set(c["protected_modules"])
         for c in contracts
     ), modules
+
+
+def test_desktop_collects_the_schema_package() -> None:
+    """Frozen sidecars must ship the same XSD tree as the wheel."""
+    from coscribe_ooxml import WORD_SCHEMA
+
+    package = WORD_SCHEMA.relative_to(ROOT / "packages/coscribe-pptx/src").parts[0]
+    spec = (ROOT / "packaging/coscribe-server.spec").read_text(encoding="utf-8")
+    assert f'datas += collect_data_files("{package}")' in spec.splitlines()
