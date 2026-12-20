@@ -307,7 +307,7 @@ def test_a_docops_task_passes_only_when_every_check_passes():
     assert report["score_fraction"] == 0.0 and report["check_fraction"] == 0.5
     assert report["failed"] == ["test_style: heading not bold"]
     assert junit_score(all_passed)["score_fraction"] == 1.0
-    assert junit_score("<testsuites/>")["score_fraction"] == 0.0
+    assert junit_score("<testsuites/>")["score_fraction"] is None
 
 
 def test_a_docops_check_that_cannot_import_is_left_ungraded(tmp_path):
@@ -441,3 +441,16 @@ async def test_unattended_eval_records_who_blocked_the_call(
     )
     assert recorder.tool_errors == [f"RunPython: {refusal}"]
     assert model.received[-1][-1].content == refusal
+
+
+@pytest.mark.parametrize("tag", ["skipped", "error"])
+def test_incomplete_docops_checks_are_ungraded(tag):
+    from evals.external_docops import junit_score
+
+    xml = f"<testsuite><testcase/><testcase><{tag}/></testcase></testsuite>"
+    assert junit_score(xml)["score_fraction"] is None
+
+
+def test_officeval_verifier_error_is_not_a_structural_miss():
+    report = dict(status="error", dim1_pass=False, total_score=0, max_score=10)
+    assert external.officeval_fraction(report) is None

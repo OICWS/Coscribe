@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -134,7 +135,9 @@ def _officeval_grader(task_id: str, grader: Path, python: str) -> Callable[[Path
 def officeval_fraction(report: dict[str, Any]) -> float | None:
     """The benchmark's completion rate (`core/csv_reporter.py`): nothing when the structural check
     (dimension one) failed, else the points with a negative total counted as none."""
-    if report.get("status") == "ok" and report.get("dim1_pass") is False:
+    if report.get("status") != "ok" or "grader_error" in report:
+        return None
+    if report.get("dim1_pass") is False:
         return 0.0
     total, maximum = report.get("total_score"), report.get("max_score")
     if isinstance(total, bool) or not isinstance(total, int | float):
@@ -284,6 +287,8 @@ def _run_json(command: list[str], cwd: Path) -> dict[str, Any]:
         )
     except subprocess.TimeoutExpired:
         return {"grader_error": f"no result after {GRADE_TIMEOUT} s"}
+    if done.returncode:
+        return {"grader_error": done.stderr[-3000:] or f"checker exited with {done.returncode}"}
     lines = done.stdout.strip().splitlines()
     try:
         return dict(json.loads(lines[-1]))
@@ -325,7 +330,10 @@ def _provider_event(error: BaseException, response: Any) -> dict[str, Any]:
     retry = _retry_after(response.headers.get("retry-after", ""))
     if retry is not None:
         event["retry_after"] = retry
-    for header, field in (("x-opencode-log-id", "x_opencode_log_id"), ("x-request-id", "request_id")):
+    for header, field in (
+        ("x-opencode-log-id", "x_opencode_log_id"),
+        ("x-request-id", "request_id"),
+    ):
         value = response.headers.get(header, "")
         if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", value) and not value.lower().startswith(
             ("sk-", "sk_", "bearer", "basic-", "ghp_", "github_pat_")
@@ -340,9 +348,18 @@ def _provider_event(error: BaseException, response: Any) -> dict[str, Any]:
         detail = body.get("error", body)
         code = detail.get("code") if isinstance(detail, dict) else None
         if isinstance(code, str) and code.lower() in {
-            "rate_limit_exceeded", "rate_limit_error", "rate_limit", "too_many_requests",
-            "insufficient_quota", "quota_exceeded", "exceeded_quota", "insufficient_balance",
-            "billing_error", "payment_required", "429", "402",
+            "rate_limit_exceeded",
+            "rate_limit_error",
+            "rate_limit",
+            "too_many_requests",
+            "insufficient_quota",
+            "quota_exceeded",
+            "exceeded_quota",
+            "insufficient_balance",
+            "billing_error",
+            "payment_required",
+            "429",
+            "402",
         }:
             event["error_code"] = code
         elif type(code) is int and 0 <= code <= 999999:
@@ -367,24 +384,31 @@ class ProviderLimit(Limit):
 
     def model_error(self, error: BaseException) -> None:
         import httpx
-        from openai import APIStatusError
+        from openai import APIConnectionError, APIStatusError
 
+        if isinstance(error, (APIConnectionError, httpx.TransportError)):
+            self.stop("transport failure")
+            return
         if not isinstance(error, (APIStatusError, httpx.HTTPStatusError)):
             return
         status = error.response.status_code
         code = getattr(error, "code", None)
-        if status in (402, 429):
+        if status in (401, 402, 403, 429) or status >= 500:
             reason = f"HTTP {status}"
         elif code in ("insufficient_quota", "insufficient_balance", "billing_hard_limit_reached"):
             reason = code
         else:
             return
+        self.stop(reason, error)
+
+    def stop(self, reason: str, error: Any = None) -> None:
         self.stopped.set()
         try:
             with self.signal.open("x", encoding="utf-8") as stream:
                 self.warning = f"model: {reason}"
                 stream.write(self.warning)
-                self.event = _provider_event(error, error.response)
+                if error is not None:
+                    self.event = _provider_event(error, error.response)
         except FileExistsError:
             pass
 
@@ -412,8 +436,7 @@ async def run_one(task: ExternalTask, out: Path, args: argparse.Namespace) -> di
     import hashlib
 
     task_out = out.resolve() / task.name
-    if task_out.exists():
-        shutil.rmtree(task_out)
+    task_out.mkdir(parents=True, exist_ok=False)
     workspace = task_out / "workspace"
     workspace.mkdir(parents=True)
     originals = {}
@@ -470,10 +493,16 @@ async def run_one(task: ExternalTask, out: Path, args: argparse.Namespace) -> di
     if limit.event is not None:
         result["provider_error"] = {"task": task.name, **limit.event}
     (task_out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), "utf-8")
-    if status == "stopped":
+    strict = getattr(args, "bench", None) in ("officeval", "docops")
+    if status == "stopped" or (strict and status != "ok"):
         grade = {"score_fraction": None, "reason": error}
     else:
         grade = await asyncio.to_thread(task.grade, workspace, task_out)
+        if strict and grade.get("score_fraction") is None:
+            result["status"] = "grader_error"
+            (task_out / "result.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2), "utf-8"
+            )
     (task_out / "grade.json").write_text(json.dumps(grade, ensure_ascii=False, indent=2), "utf-8")
     shutil.rmtree(task_out / "state" / "script-env", ignore_errors=True)
     return {**result, "score_fraction": grade.get("score_fraction")}
@@ -502,6 +531,8 @@ async def _in_child(task: ExternalTask, task_id: str, argv: list[str]) -> dict[s
     """One task in a process of its own. The agent's memory grows by about 1 GB a task and is not
     given back while the run lasts, so a full pass in one process was killed for memory halfway;
     a child ends with its task, and one killed loses only that task."""
+    if sys.platform == "linux" and "--stop-file" in argv:
+        argv = [*argv, "--supervisor", str(os.getpid())]
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "evals.external", *argv, "--tasks", task_id, "--child",
         stdout=asyncio.subprocess.PIPE,
@@ -533,6 +564,16 @@ async def run_all(
                 return None
             print(f"start {task.name}", flush=True)
             row = await _in_child(task, task_id, argv)
+            if (
+                getattr(args, "bench", None) in ("officeval", "docops")
+                and row["score_fraction"] is None
+                and getattr(args, "stop_file", None)
+            ):
+                try:
+                    with args.stop_file.open("x", encoding="utf-8") as signal:
+                        signal.write(f"ungraded: {task.name} ({row['status']})")
+                except FileExistsError:
+                    pass
             print(
                 f"done  {task.name}: {row['status']}, score {row['score_fraction']}, "
                 f"cost {row['cost']}, {row['wall_seconds']} s",
@@ -597,10 +638,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="validate the 12-task SpreadsheetBench configuration offline and exit",
     )
-    parser.add_argument("--stop-file", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--stop-file", type=Path, help="shared stop marker for related batches")
+    parser.add_argument("--supervisor", type=int, help=argparse.SUPPRESS)
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)
+    if args.child and args.supervisor and sys.platform == "linux":
+        import ctypes
+        import signal
+
+        # PR_SET_PDEATHSIG. Also cover death between fork and registration.
+        if ctypes.CDLL(None).prctl(1, signal.SIGKILL, 0, 0, 0) or os.getppid() != args.supervisor:
+            parser.error("lost evaluation supervisor")
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     wanted = split_tasks(args.bench, args.tasks)
@@ -657,12 +706,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     args.out.mkdir(parents=True, exist_ok=True)
     if args.child:
+        if args.stop_file.exists():
+            return 1
         with base.measured_models():
             (row,) = (asyncio.run(run_one(task, args.out, args)) for task in tasks)
         print(json.dumps(row, ensure_ascii=False))
         return 0
+    if len({t.name for t in tasks}) != len(tasks):
+        parser.error("duplicate task names")
+    if (args.out / "summary.json").exists() or any((args.out / t.name).exists() for t in tasks):
+        parser.error("first attempt exists, use a fresh output directory")
     with tempfile.TemporaryDirectory() as directory:
-        args.stop_file = Path(directory) / "stop"
+        args.stop_file = args.stop_file or Path(directory) / "stop"
+        args.stop_file.parent.mkdir(parents=True, exist_ok=True)
         child_args = [*_without_tasks(argv), "--stop-file", str(args.stop_file)]
         rows = asyncio.run(run_all(list(zip(wanted, tasks, strict=True)), args, child_args))
         reason = args.stop_file.read_text("utf-8") if args.stop_file.exists() else None
@@ -678,9 +734,8 @@ def main(argv: list[str] | None = None) -> int:
         stop_reason=reason,
         not_run=len(tasks) - len(rows),
     )
-    (args.out / "summary.json").write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2), "utf-8"
-    )
+    with (args.out / "summary.json").open("x", encoding="utf-8") as output:
+        json.dump(summary, output, ensure_ascii=False, indent=2)
     print(json.dumps({k: v for k, v in summary.items() if k != "rows"}, ensure_ascii=False))
     return int(reason is not None)
 

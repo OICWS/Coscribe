@@ -651,10 +651,28 @@ score comparisons. With multiple jobs, the parent stops dispatching and waits fo
 children. Calls already in flight may still cost money. Children check the shared stop signal
 before each new model call. Use `--jobs 1` to keep only one task in flight.
 
+For OfficeVal and DocOps in the same campaign, pass the **same absolute**
+`--stop-file /path/to/campaign/STOP` to both CLI invocations. Use separate
+`--out` directories. Without this flag a marker lasts for one invocation only.
+A marker already present prevents dispatch. Never delete it while workers exist.
+On Linux the kernel kills each model worker when its immediate CLI supervisor
+dies, including on SIGKILL. An already accepted request cannot be recalled.
+Do not assume this guarantee on other platforms or kill just an outer wrapper.
+
+OfficeVal and DocOps stop on an ungraded run, including session or verifier
+errors. A successful turn with no deliverable still receives the benchmark's
+normal failing score. DocOps requires a complete pytest run with no missing
+dependencies, errors or skips. A failed assertion still counts as a failed
+requirement. Existing task or summary paths block reuse, including after a
+crash. Preserve partial directories and start only unattempted IDs under a
+fresh output path after reviewing the cause. For independent local checks run
+`python -m pytest tests/test_external_cli.py` on Linux. It uses synthetic
+tasks and a loopback HTTP server.
+
 The first child to signal a stop records `provider_error` in its `result.json` and the batch
 `summary.json`. It includes the task, UTC observation time, HTTP status and exception type.
 When present and valid, `retry_after` preserves delay seconds or a GMT HTTP date, and
-`x_opencode_log_id` preserves the opaque provider reference. The diagnostic excludes response
+`x_opencode_log_id` preserves the opaque provider reference. A validated request ID and known provider error codes are also retained. The diagnostic excludes response
 bodies, exception messages, credentials and other headers. Neither this hint nor a subscription
 meter reset triggers a retry. Confirm recovery separately and resume with `--jobs 1` on
 unstarted IDs only, leaving interrupted first attempts ungraded.
