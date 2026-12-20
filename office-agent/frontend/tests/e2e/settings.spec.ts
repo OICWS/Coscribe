@@ -325,7 +325,9 @@ test.describe("App language", () => {
     await page.evaluate(() => localStorage.removeItem("coscribe-appearance"));
     await page.reload();
     await expect(root).toHaveAttribute("lang", "zh-CN");
-    await open.click();
+    await page.locator('[data-tour="sidebar"]').hover();
+    await expect(page.getByRole("button", { name: "新建对话", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "设置", exact: true }).click();
     await expect(page.getByRole("button", { name: "应用语言" })).toHaveText("简体中文（预览）");
     await expect(page.getByRole("heading", { name: "对话", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "默认权限模式" }).click();
@@ -344,10 +346,10 @@ test.describe("App language", () => {
   test("Chinese settings explain rejected changes and a failed connection without raw errors", async ({ page, request }) => {
     await request.post("/api/config", { data: { updates: { COSCRIBE_UI_LANGUAGE: "zh-CN" } } });
     await page.goto(freshThreadPath("plain-chinese"));
-    await waitForConnected(page);
+    await expect(page.getByTestId("model-pill")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
     const loaded = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "GET");
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "设置", exact: true }).click();
     await loaded;
     const raw = "401 API key token timeout";
     await page.route("**/api/config", (route) => route.request().method() === "POST"

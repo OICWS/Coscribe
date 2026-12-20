@@ -1,3 +1,4 @@
+import { navCopy } from "./lib/navigationCopy";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ThreadIdContext } from "./components/threadContext";
 import { HomeGreeting, InvestigationHandoff } from "./components/EmptyState";
@@ -370,7 +371,7 @@ function App() {
   }, [state.turnTick, refreshThreads]);
 
   const current = threads?.find((t) => t.thread_id === threadId);
-  const sessionLabel = (current && shortLabel(current.preview)) || "New session";
+  const sessionLabel = (current && shortLabel(current.preview)) || navCopy("newSession");
 
   // A scheduled run's own conversation (see tools/bookkeeping/scheduled_tasks.py's
   // run_thread_id): gets the "Scheduled / <task>" breadcrumb instead of
@@ -548,7 +549,7 @@ function App() {
    * has what it needs, and the draft comes back here for review. */
   const createTaskWithCoscribe = () => {
     startNewThread();
-    setPendingComposerDraft({ text: "I'd like to set up a scheduled task: " });
+    setPendingComposerDraft({ text: navCopy("draftTask") });
   };
 
   const onReviewTaskDraft = (item: TaskDraftItem) => {
@@ -559,7 +560,7 @@ function App() {
   };
 
   const saveWorkflowRevision = async (triggerId: string, workflow: Workflow, fromDraft = workflowDraft?.draftId) => {
-    if (!scheduledTasks.some((t) => t.trigger_id === triggerId)) return "That task no longer exists.";
+    if (!scheduledTasks.some((t) => t.trigger_id === triggerId)) return navCopy("missingTask");
     const result = await patchScheduledTask(triggerId, { workflow, ...(fromDraft ? { from_draft: fromDraft } : {}) });
     if ("error" in result) return result.error;
     refreshScheduledTasks();
@@ -926,8 +927,8 @@ function App() {
               <ConversationConnection key={threadId} ready={state.historyReceived} status={connectionStatus} attempt={connectionAttempt} onRetry={() => setConnectionAttempt((attempt) => attempt + 1)} />
               {threadsUnavailable && (
                 <div role="status" className="flex items-center justify-center gap-3 bg-[var(--panel-bg)] px-4 py-2 text-sm text-[var(--muted)]">
-                  The conversation list couldn’t be loaded.
-                  <button type="button" className="underline underline-offset-2" onClick={refreshThreads}>Reload list</button>
+                  {navCopy("noList")}
+                  <button type="button" className="underline underline-offset-2" onClick={refreshThreads}>{navCopy("reload")}</button>
                 </div>
               )}
               {pageView === "sessions" ? (

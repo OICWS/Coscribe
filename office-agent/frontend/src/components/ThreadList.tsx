@@ -1,3 +1,5 @@
+import { formatNumber } from "../lib/i18n";
+import { navCopy } from "../lib/navigationCopy";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -80,7 +82,7 @@ function ViewAllLink() {
       className="self-center rounded-md px-2 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
       onClick={showSessions}
     >
-      View all
+      {navCopy("viewAll")}
     </button>
   );
 }
@@ -132,20 +134,20 @@ function ThreadMenu({
     <div
       ref={ref}
       role="menu" data-nav-menu
-      aria-label={`Options for ${threadLabel(menu.thread)}`}
+      aria-label={navCopy("options", { name: threadLabel(menu.thread) })}
       className={`${menuClass} fixed`}
       style={{ left, top, width: MENU_WIDTH }}
       onClick={(e) => e.stopPropagation()}
     >
       <button type="button" role="menuitem" className={itemClass} onClick={onSelect}>
-        <CheckCircleIcon className="h-3.5 w-3.5" /> Select
+        <CheckCircleIcon className="h-3.5 w-3.5" /> {navCopy("select")}
       </button>
       <div className="my-1 border-t border-[var(--border)]" />
       <button type="button" role="menuitem" className={itemClass} onClick={onRename}>
-        <PencilIcon className="h-3.5 w-3.5" /> Rename
+        <PencilIcon className="h-3.5 w-3.5" /> {navCopy("rename")}
       </button>
       <button type="button" role="menuitem" className={itemClass} onClick={onEnvironment}>
-        <LockIcon className="h-3.5 w-3.5" /> Edit workspace
+        <LockIcon className="h-3.5 w-3.5" /> {navCopy("workspace")}
       </button>
       <ExportItems thread={menu.thread} onDone={onClose} onFailedTurn={onFailedTurn} />
       <MoveToGroupItem
@@ -165,7 +167,7 @@ function ThreadMenu({
         onMouseEnter={() => setSubmenu(false)}
         onClick={onArchive}
       >
-        <ArchiveIcon className="h-3.5 w-3.5" /> {menu.thread.archived ? "Unarchive" : "Archive"}
+        <ArchiveIcon className="h-3.5 w-3.5" /> {menu.thread.archived ? navCopy("unarchive") : navCopy("archive")}
       </button>
       <button
         type="button"
@@ -174,7 +176,7 @@ function ThreadMenu({
         onMouseEnter={() => setSubmenu(false)}
         onClick={onDelete}
       >
-        <TrashIcon className="h-3.5 w-3.5" /> Delete
+        <TrashIcon className="h-3.5 w-3.5" /> {navCopy("delete")}
       </button>
     </div>,
     document.body,
@@ -186,7 +188,7 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (title: str
   return (
     <input
       autoFocus
-      aria-label="Session name"
+      aria-label={navCopy("sessionName")}
       className="w-full min-w-0 rounded-md border border-[var(--accent)] bg-[var(--card-bg)] px-2 py-1 text-sm outline-none"
       value={value}
       onChange={(e) => setValue(e.target.value)}
@@ -209,15 +211,15 @@ function DeletingRow({ thread }: { thread: ListedThread }) {
     <div data-testid="thread-row" data-deleting="true" aria-busy="true" className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-[var(--muted)] opacity-60">
       <ThreadStatusIcon status={thread.status} />
       <span className="min-w-0 flex-1 truncate line-through">{threadLabel(thread)}</span>
-      <span className="shrink-0 text-xs">Deleting…</span>
+      <span className="shrink-0 text-xs">{navCopy("deleting")}</span>
     </div>
   );
 }
 
 function NotDeletedNote() {
   return (
-    <span role="status" className="shrink-0 text-xs text-[var(--danger)]" title="The chat could not be deleted. Try again from its menu.">
-      Not deleted
+    <span role="status" className="shrink-0 text-xs text-[var(--danger)]" title={navCopy("retryDelete")}>
+      {navCopy("notDeleted")}
     </span>
   );
 }
@@ -258,7 +260,7 @@ function ThreadRow({
       className={`group flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[var(--card-bg)] ${
         isCurrent && !selecting ? "bg-[var(--card-bg)] font-medium" : "cursor-pointer"
       } ${selected ? "bg-[var(--card-bg)]" : ""}`}
-      title={`${title} · ${STATUS_LABEL[thread.status]}`}
+      title={`${title} · ${navCopy(STATUS_LABEL[thread.status])}`}
       draggable={draggable && !selecting}
       aria-selected={selecting ? selected : undefined}
       onDragStart={(e) => {
@@ -276,7 +278,7 @@ function ThreadRow({
     >
       {selecting && (
         <Checkbox
-          label={`Select ${title}`}
+          label={navCopy("selectSession", { name: title })}
           checked={selected}
           onChange={onToggleSelect}
           onClick={(e) => e.stopPropagation()}
@@ -345,7 +347,7 @@ function GroupHeader({
       <div className="px-1 py-1">
         <input
           autoFocus
-          aria-label="Group name"
+          aria-label={navCopy("groupName")}
           className="w-full rounded-md border border-[var(--accent)] bg-[var(--card-bg)] px-2 py-1 text-sm outline-none"
           value={value}
           onChange={(e) => setValue(e.target.value)}
@@ -374,14 +376,14 @@ function GroupHeader({
         onClick={onToggle}
       >
         {collapsed ? <ChevronRightIcon className="h-3 w-3 shrink-0" /> : <ChevronDownIcon className="h-3 w-3 shrink-0" />}
-        <span className="truncate">{name ?? "Ungrouped"}</span>
-        <span className="font-normal opacity-70">{count}</span>
+        <span className="truncate">{name ?? navCopy("ungrouped")}</span>
+        <span className="font-normal opacity-70">{formatNumber(count)}</span>
       </button>
       {name && (
         <>
           <button
             type="button"
-            aria-label={`Options for group ${name}`}
+            aria-label={navCopy("groupOptions", { name })}
             className="mr-1 rounded-md p-1 text-[var(--muted)] opacity-0 hover:bg-[var(--border)] focus-visible:opacity-100 group-hover/header:opacity-100"
             onClick={() => setMenu((v) => !v)}
           >
@@ -398,7 +400,7 @@ function GroupHeader({
                   setRenaming(true);
                 }}
               >
-                <PencilIcon className="h-3.5 w-3.5" /> Rename group
+                <PencilIcon className="h-3.5 w-3.5" /> {navCopy("renameGroup")}
               </button>
               <button
                 type="button"
@@ -408,7 +410,7 @@ function GroupHeader({
                   onDeleted(name);
                 }}
               >
-                <TrashIcon className="h-3.5 w-3.5" /> Delete group
+                <TrashIcon className="h-3.5 w-3.5" /> {navCopy("deleteGroup")}
               </button>
             </div>
           )}
@@ -472,7 +474,7 @@ function FilterMenu({ filter, onChange }: { filter: ThreadFilter; onChange: (val
     <div className="relative" ref={ref}>
       <button
         type="button"
-        title="Filter sessions"
+        title={navCopy("filter")}
         aria-haspopup="menu"
         aria-expanded={open}
         className={`relative rounded-md p-1 hover:bg-[var(--card-bg)] hover:text-[var(--fg)] ${
@@ -486,7 +488,7 @@ function FilterMenu({ filter, onChange }: { filter: ThreadFilter; onChange: (val
         )}
       </button>
       {open && (
-        <div role="menu" aria-label="Filter sessions" className={`${menuClass} absolute right-0 top-full mt-1 w-48`}>
+        <div role="menu" aria-label={navCopy("filter")} className={`${menuClass} absolute right-0 top-full mt-1 w-48`}>
           {FILTERS.map(({ value, label }) => (
             <button
               key={value}
@@ -501,7 +503,7 @@ function FilterMenu({ filter, onChange }: { filter: ThreadFilter; onChange: (val
             >
               <span className="w-4 text-[var(--muted)]">{filter === value ? <CheckIcon className="h-4 w-4" /> : null}</span>
               <span className="text-[var(--muted)]">{FILTER_ICON[value]}</span>
-              {label}
+              {navCopy(label)}
             </button>
           ))}
         </div>
@@ -604,12 +606,12 @@ export function ThreadList({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="mb-1 mt-2 flex items-center justify-between px-2">
         <div className="text-xs font-medium tracking-wide text-[var(--muted)]">
-          {filter === "archived" ? "ARCHIVED" : "RECENTS"}
+          {filter === "archived" ? navCopy("archivedHeading") : navCopy("recent")}
         </div>
         <div className="flex items-center gap-0.5 text-[var(--muted)]">
           <button
             type="button"
-            title="Search sessions"
+            title={navCopy("searchSessions")}
             aria-pressed={searching}
             className="rounded-md p-1 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={() => {
@@ -625,18 +627,18 @@ export function ThreadList({
       {searching && (
         <input
           autoFocus
-          aria-label="Search sessions"
-          placeholder="Search sessions"
+          aria-label={navCopy("searchSessions")}
+          placeholder={navCopy("searchSessions")}
           className="mx-1 mb-1 rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-sm outline-none focus:border-[var(--accent)]"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-        {threads.length === 0 && <div className="px-2 py-1 text-sm text-[var(--muted)]">No sessions yet.</div>}
+        {threads.length === 0 && <div className="px-2 py-1 text-sm text-[var(--muted)]">{navCopy("noSessions")}</div>}
         {threads.length > 0 && shown.length === 0 && !hasGroups && (
           <div className="px-2 py-1 text-sm text-[var(--muted)]">
-            {filter === "archived" ? "Nothing archived." : total === 0 ? "Everything is archived." : "No matches."}
+            {filter === "archived" ? navCopy("nothingArchived") : total === 0 ? navCopy("allArchived") : navCopy("noMatches")}
           </div>
         )}
         {sections.map((section) => {
@@ -705,7 +707,7 @@ export function ThreadList({
                   />
                 ))}
               {!plain && open && section.threads.length === 0 && (
-                <div className="px-6 py-0.5 text-xs text-[var(--muted)]">Empty</div>
+                <div className="px-6 py-0.5 text-xs text-[var(--muted)]">{navCopy("empty")}</div>
               )}
             </div>
           );
