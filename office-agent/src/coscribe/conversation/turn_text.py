@@ -352,14 +352,37 @@ class PermissionModes:
             self._auto_paused = False
 
 
+# A request that timed out, or a connection dropped once it was up: sending again can work.
+# A refused connect, a proxy or a malformed request stays visible: only a setting fixes it.
+_DROPPED = (
+    TimeoutError,
+    httpx.TimeoutException,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.CloseError,
+    httpx.RemoteProtocolError,
+    httpx2.TimeoutException,
+    httpx2.ReadError,
+    httpx2.WriteError,
+    httpx2.CloseError,
+    httpx2.RemoteProtocolError,
+)
+
+
 def turn_error_text(exc: BaseException) -> str:
     """What the chat shows for a turn that failed with `exc`; "" shows nothing. A model that
     times out or drops its connection isn't the person's mistake, and the library's message
     (constructor arguments, environment variables) is advice for developers: the turn just
     ends and sending again starts a new request. The provider SDKs already retried the request
     before it opened; a stream cut later isn't retried, since its first part is on screen."""
-    if isinstance(
-        exc, TimeoutError | openai.APIConnectionError | httpx.TransportError | httpx2.TransportError
-    ):
-        return ""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, _DROPPED):
+            return ""
+        # The openai SDK wraps the transport error it gave up on; look at what it wrapped.
+        if not isinstance(seen, openai.APIConnectionError):
+            break
+        if isinstance(seen, openai.APITimeoutError):
+            return ""
+        seen = seen.__cause__
     return str(exc)

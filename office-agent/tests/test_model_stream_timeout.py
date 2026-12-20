@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import httpx2
 import openai
 import pytest
@@ -35,21 +36,42 @@ def test_openais_own_model_waits_too(monkeypatch: pytest.MonkeyPatch) -> None:
     assert resolve_chat_model("openai:gpt-5").stream_chunk_timeout is None
 
 
+_REQUEST = httpx2.Request("POST", "https://api.deepseek.com")
+
+
+def _wrapped(cause: BaseException) -> openai.APIConnectionError:
+    try:
+        raise openai.APIConnectionError(request=_REQUEST) from cause
+    except openai.APIConnectionError as exc:
+        return exc
+
+
 @pytest.mark.parametrize(
     "exc",
     [
         _TIMEOUT,
-        openai.APITimeoutError(request=httpx2.Request("POST", "https://api.deepseek.com")),
-        openai.APIConnectionError(request=httpx2.Request("POST", "https://api.deepseek.com")),
+        openai.APITimeoutError(request=_REQUEST),
+        _wrapped(httpx2.ReadError("connection reset")),
         httpx2.RemoteProtocolError("peer closed connection"),
+        httpx.ReadTimeout("read timed out"),
     ],
 )
 def test_a_timeout_or_dropped_connection_shows_nothing(exc: BaseException) -> None:
     assert turn_error_text(exc) == ""
 
 
-def test_other_errors_still_show_their_message() -> None:
-    assert turn_error_text(ValueError("Insufficient balance")) == "Insufficient balance"
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ValueError("Insufficient balance"),
+        _wrapped(httpx2.ProxyError("407 Proxy Authentication Required")),
+        _wrapped(httpx2.UnsupportedProtocol("Request URL is missing an 'http://' protocol.")),
+        _wrapped(httpx2.ConnectError("Name or service not known")),
+        httpx2.LocalProtocolError("Illegal header value"),
+    ],
+)
+def test_errors_a_setting_fixes_still_show_their_message(exc: BaseException) -> None:
+    assert turn_error_text(exc) == str(exc) != ""
 
 
 class _Socket:

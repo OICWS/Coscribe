@@ -10,10 +10,13 @@ advice about constructor arguments and environment variables in red.
   Chat Completions, Responses, Azure and the DeepSeek subclass) with `stream_chunk_timeout=None`,
   whatever `LANGCHAIN_OPENAI_STREAM_CHUNK_TIMEOUT_S` says. The `langchain-openai` floor is 1.2.0,
   the first version with the argument.
-- A turn that fails on a timeout or a lost connection (`TimeoutError`, `openai.APIConnectionError`,
-  `httpx`/`httpx2` transport errors) sends an `error` event with an empty message: the page leaves
-  the working state and shows no line, and sending again starts a new request. Other errors show
-  their message as before. The failure is logged with its traceback either way.
+- A turn that fails on a timeout or a connection dropped once it was up (`TimeoutError`,
+  `openai.APITimeoutError`, and `httpx`/`httpx2` timeouts, read/write/close errors and
+  `RemoteProtocolError`, also when the openai SDK wraps them in `APIConnectionError`) sends an
+  `error` event with an empty message: the page leaves the working state and shows no line, and
+  sending again starts a new request. A refused connect, a proxy error, a bad URL or a malformed
+  request still shows its message, since only a setting fixes it. The failure is logged with its
+  traceback either way.
 - `tests/test_model_stream_timeout.py`; it fails on `main` and passes here.
 
 ## Not verified
