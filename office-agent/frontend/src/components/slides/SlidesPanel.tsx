@@ -261,15 +261,11 @@ function SlideEditing({
   return (
     <SlideEditor
       key={JSON.stringify([threadId, path, ui.index, refreshKey])}
-      threadId={threadId}
-      path={path}
+      {...{ threadId, path, zoom, refreshKey, onSaved, onProblem }}
       index={ui.index}
       pageVersion={slide.version ?? ""}
-      zoom={zoom}
-      refreshKey={refreshKey}
+      svgSize={slide.kind === "page" ? slide.pageSize ?? "" : null}
       firstPoint={ui.editing.point}
-      onSaved={onSaved}
-      onProblem={onProblem}
       onComment={ui.setCommentAt}
       onSelection={ui.setSelection}
       onMore={() => ui.setPropertiesShown(true)}
@@ -502,8 +498,8 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
   const [presenting, setPresenting] = useState<{ withNotes: boolean } | null>(null);
   const [commenting, setCommenting] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
-  // The slide where editing started and the click that started it, to select what was clicked.
-  const [editing, setEditing] = useState<{ index: number; point: { x: number; y: number } | null } | null>(null);
+  // Bind the initial click to one editor revision so undo cannot replay it.
+  const [editing, setEditing] = useState<{ index: number; revision: string; point: { x: number; y: number } | null } | null>(null);
   // An insert asked for from the toolbar, for the editor to add once the slide is read.
   const [insert, setInsert] = useState<{ what: Insert | File; revision: string; index: number } | null>(null);
   const stopEditing = () => {
@@ -556,14 +552,14 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
     nativeControls,
     insert: insert?.revision === revision && insert.index === index ? insert : null,
     requestInsert: (what: Insert | File) => {
-      if (editing?.index !== index) setEditing({ index, point: null });
+      if (editing?.index !== index) setEditing({ index, revision, point: null });
       setInsert({ what, index, revision });
     },
     clearInsert: () => setInsert(null),
     commentAt,
     setCommentAt,
-    editing,
-    startEditing: (point: { x: number; y: number }) => setEditing({ index, point }),
+    editing: editing && editing.revision !== revision ? { ...editing, point: null } : editing,
+    startEditing: (point: { x: number; y: number }) => setEditing({ index, revision, point }),
     stopEditing,
     commenting,
     toggleCommenting,

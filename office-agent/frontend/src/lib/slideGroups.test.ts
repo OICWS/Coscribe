@@ -29,6 +29,7 @@ it("selects parent first, enters one level at a time and exposes covered icons i
   const { groups } = await read();
   const row = groups!.hit(0, 120, 200)!;
   expect(row.key).toBe("row");
+  expect(groups!.hit(0, 90, 100)).toBeNull(); // Background in that same drawing.
   for (const zoom of [0.25, 0.5, 1]) {
     const origin = { left: 20, top: 30 };
     const event = { clientX: 20 + 120 * zoom, clientY: 30 + 200 * zoom, preventDefault: vi.fn() };

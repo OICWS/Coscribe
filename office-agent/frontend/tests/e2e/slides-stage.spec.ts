@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { WORKSPACE, clickSlide, freshDeckName, openSectionDeck, pageSource, slideAt } from "./slides-helpers";
+import { WORKSPACE, clickSlide, freshDeckName, openSectionDeck, pageSource, settled, slideAt } from "./slides-helpers";
 
 // The Slides stage's scrollbars, and the deck presented full screen. Playwright's Chromium hides
 // scrollbars by default, which would hide what the stage cases are about, so this file runs with them.
@@ -174,4 +174,85 @@ test("the first drag keeps movement made while the slide is loading", async ({ p
   await expect(page.locator("[data-selection]")).toBeVisible();
   await page.mouse.up();
   await expect.poll(() => pageSource(name, "01.html")).toBe(before.replace("left:600px;top:160px", "left:840px;top:440px"));
+});
+
+const buildings = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+    <g id="card">
+      <rect id="panel" x="30" y="30" width="500" height="250" fill="#121832"/>
+      <use id="left" data-icon="building" x="64" y="120" width="40" height="40" stroke="#C2410C"/>
+      <use id="right" data-icon="building" x="164" y="120" width="40" height="40" stroke="#C2410C"/>
+      <text id="title" x="50" y="220" font-size="26" fill="#ffffff">深圳西涌</text>
+    </g>
+  </svg>`;
+
+test("a grouped building can be selected, deleted and restored without losing its neighbour", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, buildings);
+  const group = page.getByRole("group", { name: "Group · card" });
+  const right = page.getByRole("group", { name: "Icon · right" });
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(right).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("group", { name: "Icon · left" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(group).toBeFocused();
+  await clickSlide(page, 276, 210);
+  await expect(right).toBeFocused();
+  await page.keyboard.press("Delete");
+  await page.getByRole("button", { name: "Confirm delete" }).click();
+  await expect(page.getByRole("status", { name: "Slide save" })).toContainText("delete slide 1 icon svg:right");
+  await settled(page);
+  const source = () => pageSource(name, "01.svg");
+  expect(source()).not.toContain('id="right"');
+  expect(source()).toContain('id="left"');
+  expect(source()).toContain("深圳西涌");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(source).toBe(buildings);
+  await settled(page);
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+  await expect(page.getByLabel("Edit the slide")).toBeVisible();
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(right).toBeFocused();
+});
+
+test("tint and drag a grouped icon using successive inspected revisions", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, buildings);
+  const notice = page.getByRole("status", { name: "Slide save" });
+  const selectRight = async () => {
+    await clickSlide(page, 276, 210);
+    await expect(page.getByRole("group", { name: "Group · card" })).toBeFocused();
+    await clickSlide(page, 276, 210);
+    await expect(page.getByRole("group", { name: "Icon · right" })).toBeFocused();
+  };
+  await selectRight();
+  await page.getByRole("button", { name: "Icon colour" }).click();
+  await page.getByRole("button", { name: "#FFFFFF" }).click();
+  await expect(notice).toContainText("tint slide 1 icon svg:right");
+  await settled(page);
+  await selectRight();
+  const start = await slideAt(page, 276, 210);
+  const end = await slideAt(page, 336, 210);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(notice).toContainText("move slide 1 icon svg:right");
+  const icons = await page.evaluate(source => {
+    const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+    return Array.from(doc.querySelectorAll("use"), el => ({
+      id: el.id, x: Number(el.getAttribute("x")), stroke: el.getAttribute("stroke"),
+    }));
+  }, pageSource(name, "01.svg"));
+  expect(icons[0]).toEqual({ id: "left", x: 64, stroke: "#C2410C" });
+  expect(icons[1]).toMatchObject({ id: "right", stroke: "#FFFFFF" });
+  expect(Math.abs(icons[1].x - 204)).toBeLessThan(2);
 });

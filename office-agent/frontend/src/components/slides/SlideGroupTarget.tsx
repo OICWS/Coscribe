@@ -16,6 +16,7 @@ interface Props {
   width: number;
   colours: string[];
   select: (node: Target | null) => void;
+  starting?: () => void;
   saved: (save: SavedSlide) => void;
   failed: (error: unknown) => void;
 }
@@ -43,7 +44,7 @@ function targetName(groups: Groups, item: Target) {
   return `${kind} · ${label}`;
 }
 
-function TargetFrame({ groups, node, zoom, width, colours, select, saved, failed }: Props) {
+function TargetFrame({ groups, node, zoom, width, colours, select, starting, saved, failed }: Props) {
   const [popup, setPopup] = useState<Popup | null>(null);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
@@ -57,6 +58,7 @@ function TargetFrame({ groups, node, zoom, width, colours, select, saved, failed
     if (busy) return;
     close();
     setBusy(true);
+    starting?.();
     try {
       saved(await groups.edit(node, action));
     } catch (error) {

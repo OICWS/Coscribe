@@ -66,7 +66,7 @@ export function slideGroups<T>(
     const step = key === "ArrowUp" ? 1 : -1;
     return siblings[(siblings.indexOf(node) + step + siblings.length) % siblings.length];
   }
-  function hit(member: number, x: number, y: number, within: Node | null = null) {
+  function hit(member: number, x: number, y: number, within: Node | null = null): Node | null {
     if (!drawings.has(member)) return null; // Leave separately rendered text to the text editor.
     // The engine emits siblings in paint order. A keyboard user can still
     // reach the covered sibling via children(), even at identical bounds.
@@ -74,7 +74,10 @@ export function slideGroups<T>(
       const bounds = box(node);
       if (!bounds || !node.members.includes(member)) return false;
       const [l, t, w, h] = bounds;
-      return l <= x && x < l + w && t <= y && y < t + h;
+      if (!(l <= x && x < l + w && t <= y && y < t + h)) return false;
+      // A background and a symbol can share one drawing. Leave the rest
+      // of that drawing available for ordinary selection and manual layout.
+      return node.kind === "icon" || hit(member, x, y, node) !== null;
     }) ?? null;
   }
   function pointerDown(
