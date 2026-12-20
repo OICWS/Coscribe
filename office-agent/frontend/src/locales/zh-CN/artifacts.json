@@ -76,5 +76,9 @@
   "from": "数据更新于 {when}",
   "unknown": "未知更新时间",
   "reload": "让 Coscribe 重新读取数据源并更新仪表板",
-  "refresh": "刷新数据"
+  "refresh": "刷新数据",
+  "close": "关闭",
+  "notices": "通知",
+  "less": "显示更少",
+  "more": "再显示 {amount} 条"
 }

@@ -76,5 +76,9 @@
   "from": "Data from {when}",
   "unknown": "Data time not given",
   "reload": "Ask coscribe to read the sources again and rewrite the data",
-  "refresh": "Refresh"
+  "refresh": "Refresh",
+  "close": "Close",
+  "notices": "Notices",
+  "less": "Show less",
+  "more": "Show {amount} more"
 }
