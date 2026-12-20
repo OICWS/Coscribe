@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { connectorLabel } from "../../lib/runLabels";
 import type { ScheduledRun } from "../../types/settings";
 
@@ -10,8 +11,8 @@ export function RunEvent({ run }: { run: ScheduledRun }) {
     <details className="text-sm" data-testid="run-event">
       <summary className="cursor-pointer text-[var(--muted)] hover:text-[var(--fg)]">
         {run.source === "webhook"
-          ? "Started by an event a program sent"
-          : `Started by a new item in ${connectorLabel(run.event.connector ?? "")}`}
+          ? resultsText("startedByAnEventAProgram")
+          : resultsText("startedByANewItemIn", { v1: connectorLabel(run.event.connector ?? "") })}
       </summary>
       <pre className="mt-1.5 max-h-72 overflow-auto rounded-md bg-[var(--card-bg)] p-2.5 font-mono text-[12px] whitespace-pre-wrap break-all">
         {JSON.stringify(run.event.item, null, 2)}
