@@ -490,3 +490,69 @@ def test_media_and_xml_writes_check_staged_bytes(
         assert deck.read_bytes() != before
         shapes = Presentation(deck).slides[0].shapes
         assert next(s for s in shapes if s.has_table).table.cell(0, 0).text == "Sales"
+
+
+def test_cell_engine_and_app_share_ids_receipt_and_format(deck: Path) -> None:
+    from coscribe_pptx import StaleRevision
+    from pptx.util import Pt
+
+    prs = Presentation(deck)
+    table = prs.slides[0].shapes[1].table
+    table.cell(0, 1).text_frame.paragraphs[0].runs[0].font.size = Pt(24)
+    prs.save(deck)
+    before = deck.read_bytes()
+    snapshot = inspect_deck(before, include_cells=True)
+    page = snapshot.slides[0]
+    shape = page.objects[1]
+    assert "cell" in shape.actions
+    assert "cell" not in page.objects[0].actions
+    op = EditOperation(page.id, "cell", shape.id, "125", row=0, col=1)
+    result = edit_deck(before, snapshot.revision, [op])
+    with pytest.raises(StaleRevision):
+        edit_deck(result.data, snapshot.revision, [op])
+    assert deck.read_bytes() == before
+    saved = _tools_by_name(deck.parent)["EditTableCell"](
+        path=deck.name, slide=1, shape_index=1, row=0, col=1, text="125"
+    )
+    assert result.receipt["requested"] == saved["receipt"]["requested"] == [
+        "cell slide 1 shape 3 row 0 col 1"
+    ]
+    for data in (result.data, deck.read_bytes()):
+        table = Presentation(BytesIO(data)).slides[0].shapes[1].table
+        assert [c.text for c in table.rows[0].cells] == ["Sales", "125"]
+        assert table.cell(0, 1).text_frame.paragraphs[0].runs[0].font.size == Pt(24)
+
+
+@pytest.mark.parametrize("tool", ["EditTableCell", "EditTableCells", "engine"])
+def test_cell_writer_refuses_sibling_damage(
+    deck: Path, monkeypatch: pytest.MonkeyPatch, tool: str
+) -> None:
+    before = deck.read_bytes()
+    _change_member(monkeypatch, "ppt/slides/slide1.xml", b">Sales<", b">Lost<")
+    with pytest.raises(ValueError, match="cell slide 1 shape 3 row 0 col 0"):
+        if tool == "engine":
+            snap = inspect_deck(before)
+            op = EditOperation(snap.slides[0].id, "cell", 3, "125", row=0, col=1)
+            edit_deck(before, snap.revision, [op])
+        else:
+            args = (
+                {"edits": '[{"row":0,"col":1,"text":"125"}]'}
+                if tool == "EditTableCells"
+                else {"row": 0, "col": 1, "text": "125"}
+            )
+            _tools_by_name(deck.parent)[tool](path=deck.name, slide=1, shape_index=1, **args)
+    assert deck.read_bytes() == before
+
+
+def test_app_keeps_table_path_inside_a_group(deck: Path) -> None:
+    prs = Presentation(deck)
+    slide = prs.slides[0]
+    group = slide.shapes.add_group_shape([slide.shapes[1]])
+    table_id = group.shapes[0].shape_id
+    prs.save(deck)
+    saved = _tools_by_name(deck.parent)["EditTableCell"](
+        path=deck.name, slide=1, shape_index="1/0", row=0, col=1, text="125"
+    )
+    assert saved["receipt"]["requested"] == [f"cell slide 1 shape {table_id} row 0 col 1"]
+    row = Presentation(deck).slides[0].shapes[1].shapes[0].table.rows[0]
+    assert [c.text for c in row.cells] == ["Sales", "125"]

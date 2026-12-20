@@ -22,6 +22,8 @@ def _operations(path: Path) -> list[EditOperation]:
         fields = {"slide_id", "action"}
         if action == "picture":
             fields.add("image")
+        elif action == "cell":
+            fields.update(("shape_id", "row", "col", "value"))
         elif action in ("text", "fill", "delete"):
             fields.add("shape_id")
             if action != "delete":

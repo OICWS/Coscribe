@@ -38,6 +38,11 @@ coscribe-pptx edit original.pptx updated.pptx --revision SHA256_FROM_INSPECT --o
 coscribe-pptx inspect updated.pptx
 ```
 
+When a table permits `cell`, specify zero-based coordinates and literal text.
+For example, `{"action":"cell","slide_id":256,"shape_id":3,"row":0,"col":1,"value":"125"}`
+edits the second cell in the first row. The first run supplies the font. Name each
+cell once and use the top-left cell of a merge. A bad address refuses the batch.
+
 For `fill`, supply a hex colour in `value`. For `delete`, omit `value`. To insert a picture,
 use `{"action":"picture","slide_id":256,"image":"photo.png"}` with an image path relative
 to the JSON file. Review the paths in the batch before running it.
@@ -100,6 +105,10 @@ slide, label = next((s, o) for s in base.slides for o in s.objects if "text" in 
 result = edit_deck(data, base.revision, [EditOperation(slide.id, "text", label.id, "New title")])
 print(result.revision, result.affected, result.changed_members)
 ```
+
+Call `inspect_deck(data, include_cells=True)` to opt into table targets. The file
+inspector enables them automatically. Use `EditOperation(slide.id, "cell", table.id,
+"125", row=0, col=1)`. Each changed cell has its own receipt entry.
 
 Choose the target from the inspected revision. Text takes one line, fill takes a hex colour
 such as `#225588`, and delete takes the shape ID alone. Use

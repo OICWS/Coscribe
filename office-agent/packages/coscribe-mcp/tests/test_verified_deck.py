@@ -67,3 +67,61 @@ async def test_local_edit_deck_checks_the_copy_and_returns_a_receipt(
         "allowed_consequences": [],
         "collateral": [],
     }
+
+
+@pytest.mark.anyio
+async def test_cell_batch_edits_a_copy_only_after_verification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    table = slide.shapes.add_table(1, 3, 0, 0, Inches(4), Inches(1)).table
+    table.cell(0, 0).text = "Sales"
+    source = tmp_path / "table.pptx"
+    output = tmp_path / "updated.pptx"
+    deck.save(source)
+    original = source.read_bytes()
+    server = create_server(tmp_path, writable=True)
+    async with create_connected_server_and_client_session(server) as session:
+        read = await session.call_tool("inspect_deck", {"path": source.name})
+        assert read.structuredContent
+        page = read.structuredContent["slides"][0]
+        obj = page["objects"][0]
+        assert "cell" in obj["actions"]
+        op = {"action": "cell", "slide_id": page["id"], "shape_id": obj["id"], "row": 0}
+        batch = [dict(op, col=1, value="**125**"), dict(op, col=2, value="150")]
+        request = {
+            "path": source.name,
+            "revision": read.structuredContent["revision"],
+            "output": output.name,
+            "operations": batch,
+        }
+        for invalid in [batch[0], dict(batch[1], col=3), dict(batch[1], row=False)]:
+            bad = dict(request, operations=[batch[0], invalid])
+            assert (await session.call_tool("edit_deck", bad)).isError
+            assert not output.exists()
+
+        write = ZipFile.writestr
+
+        def damage(z: ZipFile, member: str | ZipInfo, data: bytes, *args: Any, **kw: Any) -> None:
+            if (
+                member.filename if isinstance(member, ZipInfo) else member
+            ) == "ppt/slides/slide1.xml":
+                data = data.replace(b">Sales<", b">Lost<")
+            write(z, member, data, *args, **kw)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ZipFile, "writestr", damage)
+            refused = await session.call_tool("edit_deck", request)
+        assert refused.isError and "row 0 col 0" in refused.content[0].text
+        assert not output.exists() and source.read_bytes() == original
+        edited = await session.call_tool("edit_deck", request)
+
+    assert not edited.isError and edited.structuredContent
+    assert edited.structuredContent["receipt"]["requested"] == [
+        "cell slide 1 shape 2 row 0 col 1",
+        "cell slide 1 shape 2 row 0 col 2",
+    ]
+    row = Presentation(output).slides[0].shapes[0].table.rows[0]
+    assert [cell.text for cell in row.cells] == ["Sales", "**125**", "150"]
+    assert source.read_bytes() == original

@@ -98,6 +98,7 @@ def register_local(server: FastMCP, root: Path) -> None:
         """Apply inspected edits to a new .pptx copy without replacing any file.
         Use the revision and IDs from inspect_deck. Paths including pictures are relative
         to the shared folder. Text is one line, fill is #RRGGBB and picture adds an image.
+        For an editable table use cell with zero-based row and col and literal text in value.
         """
         return await anyio.to_thread.run_sync(_edit, root, path, output, revision, operations)
 
@@ -112,6 +113,14 @@ class Change(_Slide):
     value: str
 
 
+class Cell(_Slide):
+    action: Literal["cell"]
+    shape_id: StrictInt
+    row: StrictInt = Field(ge=0)
+    col: StrictInt = Field(ge=0)
+    value: str
+
+
 class Delete(_Slide):
     action: Literal["delete"]
     shape_id: StrictInt
@@ -122,7 +131,7 @@ class Picture(_Slide):
     image: str
 
 
-Operation = Annotated[Change | Delete | Picture, Field(discriminator="action")]
+Operation = Annotated[Change | Cell | Delete | Picture, Field(discriminator="action")]
 _IMAGES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"})
 
 

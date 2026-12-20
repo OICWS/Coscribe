@@ -169,6 +169,11 @@ take paths inside the shared folder (decision 0069).
 
 ### Reading edit receipts
 
+When `inspect_deck` lists `cell` on a table, send an operation such as
+`{"action":"cell","slide_id":256,"shape_id":3,"row":0,"col":1,"value":"125"}`.
+Use the inspected IDs and zero-based coordinates. Text is literal. A hidden
+merge member or a duplicate cell refuses the whole copy.
+
 Use `check_edit` to compare an original with a copy made by any editor. Use `edit_deck`
 to make a new PowerPoint copy from operations you specify. Both return a `receipt`
 over local stdio only.

@@ -2,67 +2,21 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from typing import Any
 
 from coscribe_ooxml import assert_ooxml_valid
-from coscribe_pptx.xmlns import A_NS
+from coscribe_pptx import EditOperation
+from coscribe_pptx.cells import apply_cell_edits
 
 from ..._file_locks import locked_by_path
-from . import slide_builders as sb
+from ..markdown_blocks import parse_inline_runs
 from . import toolkit_helpers as th
 from .edit_commit import DeckEdit
 from .toolkit_base import ToolkitBase
 
 
-def table_cell(table: Any, row: int, col: int) -> Any:
-    """The cell at 0-based (row, col), refused when it is out of range or hidden under a merge:
-    text written there would not show, while the result would say it was written."""
-    n_rows, n_cols = len(table.rows), len(table.columns)
-    if not 0 <= row < n_rows or not 0 <= col < n_cols:
-        raise ValueError(
-            f"cell (row={row}, col={col}) out of range: table has {n_rows} row(s) "
-            f"x {n_cols} column(s) -- call ListShapes first to confirm "
-            f"table_dimensions."
-        )
-    cell = table.cell(row, col)
-    if cell.is_spanned:
-        raise ValueError(
-            f"cell (row={row}, col={col}) is covered by a merged cell; edit the merged "
-            "cell's top-left cell instead."
-        )
-    return cell
-
-
-def replace_cell_text(cell: Any, text: str) -> None:
-    """Replaces the cell's text and keeps how it looked: the new runs take the first existing
-    run's font (size, colour, bold, face), which python-pptx's clear() would otherwise drop,
-    leaving the table style's defaults. `**bold**` / `*italic*` markup still applies on top."""
-    # The first run's own properties, if it has any: not the first run that has some, which would
-    # give a plain "Revenue " the bold of a later "2026".
-    run = cell.text_frame._txBody.find(f".//{{{A_NS}}}r")
-    first = run.find(f"{{{A_NS}}}rPr") if run is not None else None
-    look = copy.deepcopy(first) if first is not None else None
-    cell.text_frame.clear()
-    paragraph = cell.text_frame.paragraphs[0]
-    sb.add_inline_runs(paragraph, text)
-    if look is None:
-        return
-    for run in paragraph.runs:
-        bold, italic = run.font.bold, run.font.italic
-        r = run._r
-        old = r.find(f"{{{A_NS}}}rPr")
-        if old is not None:
-            r.remove(old)
-        r.insert(0, copy.deepcopy(look))
-        if bold:
-            run.font.bold = True
-        if italic:
-            run.font.italic = True
-
-
-def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
+def _planned_edits(edits: str) -> list[tuple[int, int, str]]:
     try:
         entries = json.loads(edits)
     except json.JSONDecodeError as exc:
@@ -73,7 +27,6 @@ def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
             '{"row": ..., "col": ..., "text": ...} objects.'
         )
     planned: list[tuple[int, int, str]] = []
-    seen: set[tuple[int, int]] = set()
     for position, entry in enumerate(entries):
         row = entry.get("row") if isinstance(entry, dict) else None
         col = entry.get("col") if isinstance(entry, dict) else None
@@ -89,14 +42,16 @@ def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
                 f"EditTableCells: edits[{position}] must be an object with an integer "
                 "row, an integer col and a string text."
             )
-        table_cell(table, row, col)
-        if (row, col) in seen:
-            raise ValueError(
-                f"EditTableCells: cell (row={row}, col={col}) named twice in one call."
-            )
-        seen.add((row, col))
         planned.append((row, col, text))
     return planned
+
+
+def _apply(edit: DeckEdit, slide: Any, shape: Any, cells: list[tuple[int, int, str]]) -> None:
+    operations = [
+        EditOperation(slide.slide_id, "cell", shape.shape_id, text, row=row, col=col)
+        for row, col, text in cells
+    ]
+    apply_cell_edits(slide, edit.scope, operations, parse_inline_runs)
 
 
 class TableToolsMixin(ToolkitBase):
@@ -113,8 +68,7 @@ class TableToolsMixin(ToolkitBase):
         edit = DeckEdit(self._scope, path)
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
-        edit.scope.cell(slide, shape.shape_id, row, col)
-        replace_cell_text(table_cell(shape.table, row, col), text)
+        _apply(edit, target_slide, shape, [(row, col, text)])
         assert_ooxml_valid(target_slide.element, "EditTableCell")
 
         return {
@@ -139,11 +93,8 @@ class TableToolsMixin(ToolkitBase):
         edit = DeckEdit(self._scope, path)
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
-        table = shape.table
-        planned = _planned_edits(edits, table)
-        for row, col, text in planned:
-            edit.scope.cell(slide, shape.shape_id, row, col)
-            replace_cell_text(table.cell(row, col), text)
+        planned = _planned_edits(edits)
+        _apply(edit, target_slide, shape, planned)
         assert_ooxml_valid(target_slide.element, "EditTableCells")
         return {
             **edit.commit(edit.files),

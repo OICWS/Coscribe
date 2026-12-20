@@ -99,6 +99,7 @@ def _edit_copy(command: str, folder: Path) -> None:
     prs = Presentation()
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     slide.shapes.add_textbox(0, 0, Emu(3000000), Emu(400000)).text = "Before"
+    slide.shapes.add_table(1, 2, 0, Emu(500000), Emu(3000000), Emu(400000))
     prs.save(path)
     original = path.read_bytes()
     snapshot = call("inspect", path.name)
@@ -108,12 +109,21 @@ def _edit_copy(command: str, folder: Path) -> None:
         "action": "text", "value": "深圳",
     }
     batch = folder / "changes.json"
-    batch.write_text(json.dumps([change]), encoding="utf-8")
+    table = page["objects"][1]
+    assert "cell" in table["actions"]
+    cell = {
+        "action": "cell", "slide_id": page["id"], "shape_id": table["id"],
+        "row": 0, "col": 1, "value": "125",
+    }
+    batch.write_text(json.dumps([change, cell]), encoding="utf-8")
     args = ("edit", path.name, "new.pptx", "--operations", batch.name, "--revision")
     output = folder / "new.pptx"
     assert not call(*args, "0" * 64, code=2)["ok"] and not output.exists()
     result = call(*args, snapshot["revision"])
-    assert result["ok"] and result["affected"] == [[page["id"], change["shape_id"]]]
+    assert result["ok"] and result["affected"] == [
+        [page["id"], change["shape_id"]], [page["id"], table["id"]]
+    ]
+    assert Presentation(output).slides[0].shapes[1].table.cell(0, 1).text == "125"
     reopened = call("inspect", output.name)
     assert reopened["revision"] == result["revision"] != snapshot["revision"]
     assert reopened["slides"][0]["objects"][0]["text"] == "深圳"

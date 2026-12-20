@@ -21,7 +21,7 @@ def read_picture(path: Path) -> bytes:
 
 
 def inspect_file(path: Path) -> DeckSnapshot:
-    return inspect_deck(_read(path, MAX_DECK_BYTES))
+    return inspect_deck(_read(path, MAX_DECK_BYTES), include_cells=True)
 
 
 def edit_copy(

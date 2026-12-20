@@ -11,6 +11,7 @@ from zipfile import ZipFile
 
 from pptx import Presentation
 
+from .cells import editable_table
 from .selection import SelectionNode, native_tree
 
 MAX_DECK_BYTES = 64 * 1024 * 1024
@@ -57,7 +58,7 @@ def _refusal(package: ZipFile) -> str | None:
     return None
 
 
-def _objects(slide: Any) -> tuple[ShapeSnapshot, ...]:
+def _objects(slide: Any, include_cells: bool) -> tuple[ShapeSnapshot, ...]:
     root = slide._element
     ids = Counter(int(n) for n in root.xpath(".//p:cNvPr/@id"))
     linked = set(root.xpath(".//@spid | .//a:stCxn/@id | .//a:endCxn/@id"))
@@ -73,6 +74,8 @@ def _objects(slide: Any) -> tuple[ShapeSnapshot, ...]:
             blocked = "The shape ID is ambiguous on this slide."
         elif el.xpath(".//*[@noSelect='1' or @noSelect='true']"):
             blocked = "The shape is locked for selection."
+        if include_cells and not blocked and editable_table(shape):
+            actions.append("cell")
         if simple and not blocked:
             runs = el.xpath("./p:txBody/a:p/a:r/a:t")
             if (
@@ -110,6 +113,7 @@ def inspect_deck(
     presentation: Any = None,
     slide_id: int | None = None,
     include_tree: bool = False,
+    include_cells: bool = False,
 ) -> DeckSnapshot:
     """Inspect package bytes. A preview host may reuse its parse of the same data.
 
@@ -146,7 +150,7 @@ def inspect_deck(
         return DeckSnapshot(revision, width, height, (), "No matching slide.")
     pages = []
     for number, slide in slides:
-        objects = _objects(slide)
+        objects = _objects(slide, include_cells)
         tree = native_tree(slide, {o.id: o.actions for o in objects}) if include_tree else ()
         pages.append(SlideSnapshot(number, objects, tree=tree))
     return DeckSnapshot(revision, width, height, tuple(pages))

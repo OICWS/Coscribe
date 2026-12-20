@@ -19,6 +19,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
+from .cells import apply_cell_edits
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .verification import EditScope
 
@@ -113,13 +114,27 @@ class StaleRevision(ValueError):
 
 @dataclass(frozen=True)
 class EditOperation:
-    """Text and fill take a value. Picture insertion takes bytes and no shape ID."""
+    """Cell text takes a value and zero-based row and col. Picture insertion takes bytes."""
 
     slide_id: int
     action: str
     shape_id: int | None = None
     value: str = ""
     image: bytes = b""
+    row: int | None = None
+    col: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.action == "cell":
+            if (
+                type(self.row) is not int
+                or type(self.col) is not int
+                or self.image
+                or not isinstance(self.value, str)
+            ):
+                raise ValueError("Cell edits require integer coordinates and text")
+        elif self.row is not None or self.col is not None:
+            raise ValueError("Only a cell edit accepts coordinates")
 
 
 @dataclass(frozen=True)
@@ -162,7 +177,10 @@ def edit_deck(
         raise StaleRevision("presentation changed")
     prs: Any = Presentation(io.BytesIO(data))
     snapshot = inspect_deck(
-        data, presentation=prs, slide_id=operations[0].slide_id if len(operations) == 1 else None
+        data,
+        presentation=prs,
+        include_cells=True,
+        slide_id=operations[0].slide_id if len(operations) == 1 else None,
     )
     if prs._element.sldIdLst is not None and not any(
         ref.id == operations[0].slide_id for ref in prs._element.sldIdLst
@@ -174,6 +192,7 @@ def edit_deck(
     slides = {ref.id: prs.part.related_slide(ref.rId) for ref in prs._element.sldIdLst}
     scope = EditScope(prs)
     allowed = {(page.id, obj.id): obj.actions for page in snapshot.slides for obj in page.objects}
+    tables: dict[tuple[int, int], list[EditOperation]] = {}
     changes: dict[str, bytes] = {}
     affected: dict[tuple[int, int], None] = {}
     pictures: dict[tuple[int, int], bytes] = {}
@@ -201,10 +220,17 @@ def edit_deck(
                     or op.image
                 ):
                     raise ValueError("unsupported object")
-                _change(slide, op)
-            number = scope.slides[str(slide.part.partname).lstrip("/")]
-            scope.request(number, target, op.action)
+                if op.action == "cell":
+                    tables.setdefault((sid, target), []).append(op)
+                else:
+                    _change(slide, op)
+            if op.action != "cell":
+                number = scope.slides[str(slide.part.partname).lstrip("/")]
+                scope.request(number, target, op.action)
             affected[sid, target] = None
+        # Tables have no other permitted actions. Validate each complete batch once.
+        for (sid, _), batch in tables.items():
+            apply_cell_edits(slides[sid], scope, batch)
         for sid in last_id:
             slide = slides[sid]
             assert_ooxml_valid(slide._element, "Imported slide")
