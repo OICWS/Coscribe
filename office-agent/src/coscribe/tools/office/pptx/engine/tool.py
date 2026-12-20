@@ -24,8 +24,9 @@ from .design_system import seed_design_system
 # A reviewer round sends every slide image to a vision model: on a deck the build has checked, it
 # cost about as much time as all the rest of the checking together.
 _AFTER_A_CLEAN_BUILD = (
-    "PreviewSlides once and change only what is clearly wrong; this deck needs no "
-    "ReviewWork, the build has checked every page"
+    "PreviewSlides once, open every preview with ViewImage in one reply, and change only what "
+    "is clearly wrong, with one more build at most; this deck needs no ReviewWork, the build "
+    "has checked every page"
 )
 _REBUILD_CONFLICT = (
     "Use the edit_pptx_* tools on the original if they can preserve its existing edits. "
