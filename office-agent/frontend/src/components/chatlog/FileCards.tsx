@@ -1,7 +1,7 @@
 import { chat } from "../../lib/chatCopy";
 import { useContext } from "react";
 import { KINDS } from "../../lib/artifacts";
-import { baseName, KIND_WORDS, kindOfFile, madeFiles } from "../../lib/fileMentions";
+import { baseName, kindName, kindOfFile, madeFiles } from "../../lib/fileMentions";
 import { ChevronRightIcon } from "../icons";
 import { externalType, sentInResult } from "../../lib/madeOutputs";
 import { openThreadFile } from "../../lib/rest";
@@ -65,7 +65,7 @@ function FileCard({ path, view, calls, sent, building }: {
   const name = baseName(path);
   const stem = name.replace(/\.[^.]+$/, "");
   // A Markdown file is a Document only when it is a Doc; any other one is just Markdown.
-  const type = xlsx ? "Excel" : isDocMarkdown(path) && !shown ? "Markdown" : externalType(path) ?? KIND_WORDS[kind];
+  const type = xlsx ? "Excel" : isDocMarkdown(path) && !shown ? "Markdown" : externalType(path) ?? kindName(kind);
   return (
     <button
       type="button"

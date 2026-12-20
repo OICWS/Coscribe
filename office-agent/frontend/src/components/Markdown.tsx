@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { memo, isValidElement, useContext, useMemo, useRef, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeKatex from "rehype-katex";
@@ -29,7 +30,7 @@ function CodeBlock({ node: _node, children, ...props }: ComponentPropsWithoutRef
         <span className="font-mono">{languageOf(children) ?? "text"}</span>
         <CopyButton
           getText={() => preRef.current?.textContent ?? ""}
-          title="Copy code"
+          title={chat("codeCopy")}
           className={`${hoverCopy} group-hover/code:opacity-100`}
         />
       </div>
@@ -63,7 +64,7 @@ function Table({ node: _node, ...props }: ComponentPropsWithoutRef<"table"> & { 
       </div>
       <CopyButton
         getText={() => (tableRef.current ? tableAsTsv(tableRef.current) : "")}
-        title="Copy table"
+        title={chat("tableCopy")}
         className={`${hoverCopy} absolute right-0 top-1 group-hover/table:opacity-100`}
       />
     </div>
@@ -85,7 +86,7 @@ function MathSpan({ node: _node, className, ...props }: ComponentPropsWithoutRef
           const katex = ref.current?.querySelector(".katex");
           return katex ? (texOf(katex) ?? "") : "";
         }}
-        title="Copy LaTeX"
+        title={chat("mathCopy")}
         className={`${hoverCopy} absolute right-0 top-0 group-hover/math:opacity-100`}
       />
     </span>
