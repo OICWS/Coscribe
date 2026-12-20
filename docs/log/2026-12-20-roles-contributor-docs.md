@@ -12,11 +12,11 @@ planner as merger, a green `test` as enough, and only one screenshot path, and d
   `docs/workflow.md`.
 - `office-agent/CLAUDE.md`: required checks, the `Screenshots: dots` path and its red check,
   the hot-file overlap goes to the planner, what a revert PR needs, the full card list, and the
-  Claude Code-only sections are marked as such.
+  Claude Code-only sections are marked as such. Fix opens the revert when `main` stays red
+  (Collins, 2026-12-20).
 - `docs/start-guide.md`, the PR and issue templates and `docs/manual-checks.md` follow.
 
 ## Not verified
-- Who opens the revert when `main` is red is left for Collins; the docs say only what the PR needs.
 - No local pytest run (no project environment in this session); CI runs the doc tests.
 
 ## Follow-ups

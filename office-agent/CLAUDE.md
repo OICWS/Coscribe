@@ -182,8 +182,9 @@ Nothing is pushed to `main` directly.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
 - **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR,
   never its own, or turns on its auto-merge after reading the diff (decision 0085).
-- **`main` is red:** nothing merges except the fix. If the cause is the last
-  merged PR and no fix PR is open within 15 minutes, open a `git revert` PR. It is an ordinary
+- **`main` is red:** nothing merges except the fix. Fix first: if the cause is the last
+  merged PR and no fix PR is open within 15 minutes, Fix (the Coscribe Bug Fix session) opens a
+  `git revert` PR; a revert is no verdict, and the change can come back fixed. It is an ordinary
   PR: `[area] goal` title, `<area>/<slug>` branch and a clean Codex review of its head. When it
   changes code under `src/` and adds or edits no test file (a deleted test does not count),
   `fails-before` needs a `Fails before: revert of #N` line. In a burst of merges `main`'s runs
