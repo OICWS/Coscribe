@@ -125,7 +125,7 @@ export async function renderAnnotated(screenshotUrl: string, shapes: readonly Sh
 }
 
 /** The pending pictures with the marked copy of the one named `name` after them. */
-export const withAnnotatedCopy = <T extends { name: "red" | "blue" | "green" | "black" | "white"; dataUrl: string }>(pending: T[], name: string, dataUrl: string): T[] => [
+export const withAnnotatedCopy = <T extends { name: string; dataUrl: string }>(pending: T[], name: string, dataUrl: string): T[] => [
   ...pending,
   { name: `${name.replace(/\.[^.]+$/, "")}-annotated.jpg`, dataUrl } as T,
 ];
