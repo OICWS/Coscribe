@@ -27,7 +27,7 @@ export type MachineLimits = ReturnType<typeof useMachineLimits>;
 
 export type SitesMode = "none" | "listed" | "any";
 
-/** How far the workspace's conversations may reach the internet. msg("any") is kept as limited to
+/** How far the workspace's conversations may reach the internet. "Any site" is kept as limited to
  * every site unless scripts may go online too, which only full allows. */
 export function useNetworkDraft(initial: NetworkAccess) {
   const everySite = initial.mode === "full" || initial.domains.includes("*");

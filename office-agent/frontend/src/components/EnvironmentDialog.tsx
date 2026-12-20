@@ -274,7 +274,7 @@ function EditorFooter({
         </button>
       )}
       <button type="button" className={`${secondaryButtonClass} ${deletable ? "" : "ml-auto"}`} onClick={onCancel}>
-        Cancel
+        {msg("cancel")}
       </button>
       <button type="button" className={primaryButtonClass} disabled={saving} onClick={onSave}>
         {saving ? msg("saving") : creating ? msg("create") : msg("update")}
