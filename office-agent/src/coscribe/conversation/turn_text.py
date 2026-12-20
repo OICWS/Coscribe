@@ -1,6 +1,6 @@
 """Small helpers of a conversation's turns: reply and title text, the usage event, the design
 system a Slides conversation starts with, the note that a question card is still open, and the
-mode pill's state with the note each mode puts in front of a turn."""
+mode pill's state with the note each mode puts in front of a turn, and what a failed turn shows."""
 
 from __future__ import annotations
 
@@ -9,6 +9,10 @@ import re
 import unicodedata
 from collections.abc import Sequence
 from typing import Any, Protocol
+
+import httpx
+import httpx2
+import openai
 
 from ..config import Settings
 from ..runtime_lg import (
@@ -346,3 +350,16 @@ class PermissionModes:
         if self.auto_mode:
             self._auto_blocks_in_row = 0
             self._auto_paused = False
+
+
+def turn_error_text(exc: BaseException) -> str:
+    """What the chat shows for a turn that failed with `exc`; "" shows nothing. A model that
+    times out or drops its connection isn't the person's mistake, and the library's message
+    (constructor arguments, environment variables) is advice for developers: the turn just
+    ends and sending again starts a new request. The provider SDKs already retried the request
+    before it opened; a stream cut later isn't retried, since its first part is on screen."""
+    if isinstance(
+        exc, TimeoutError | openai.APIConnectionError | httpx.TransportError | httpx2.TransportError
+    ):
+        return ""
+    return str(exc)
