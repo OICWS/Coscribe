@@ -1,5 +1,6 @@
+import { copy } from "./copy";
 import { useState } from "react";
-import { transitionLabel, type SlideInfo } from "../../lib/slides";
+import { transitionLabel as fallbackLabel, type SlideInfo } from "../../lib/slides";
 import { setBackground, setTransition, sourceColours } from "../../lib/slideSource";
 import type { DesignSystem } from "../../lib/slideText";
 import { ChevronDownIcon } from "../icons";
@@ -19,6 +20,11 @@ const TRANSITIONS: [string | null, string | null][] = [
   ["push", "push"],
   ["magic", "morph"],
 ];
+
+function transitionLabel(name: string | null) {
+  if (!name) return copy("none");
+  return name === "fade" || name === "push" || name === "morph" ? copy(name) : fallbackLabel(name);
+}
 
 /** A change to the slide's section, saved by the panel. */
 export type SlideEdit = (edit: (doc: Document) => void) => void;
@@ -43,7 +49,7 @@ export function SlideProperties({
 }) {
   return (
     <aside
-      aria-label="Slide properties"
+      aria-label={copy("slideProperties")}
       className={`shrink-0 overflow-auto bg-[var(--bg)] ${beside ? "w-[280px] border-l" : "max-h-[45%] border-t"} border-[var(--border)]`}
     >
       {selection?.kind === "text" && (
@@ -84,10 +90,9 @@ export function SlideProperties({
 /** What a drawing is, since it has nothing to edit here: its shapes are the slide's own artwork. */
 function DrawingNote() {
   return (
-    <Section title="Drawing">
+    <Section title={copy("drawing")}>
       <p className="text-sm leading-relaxed text-[var(--muted)]">
-        Artwork that came with the slide. Move or resize it on the slide; to change what it shows, leave a comment on it or ask
-        coscribe.
+        {copy("artworkThatCameWithTheSlideMove")}
       </p>
     </Section>
   );
@@ -96,7 +101,7 @@ function DrawingNote() {
 /** The selected object's place in the stack, a copy of it, and removing it. */
 function Arrange({ entries }: { entries: MenuEntry[] }) {
   return (
-    <Section title="Arrange">
+    <Section title={copy("arrange")}>
       <div className="grid grid-cols-2 gap-2">
         {entries.map((entry) =>
           typeof entry === "string" || "note" in entry ? null : (
@@ -124,11 +129,11 @@ function SlideSettings({ slide, onEdit, loadSource }: { slide: SlideInfo; onEdit
   return (
     <>
       <section className="border-b border-[var(--border)] px-3 pb-3">
-        <h3 className="pb-2.5 text-[15px] font-semibold text-[var(--fg)]">Slide</h3>
-        <Row label="Transition">
+        <h3 className="pb-2.5 text-[15px] font-semibold text-[var(--fg)]">{copy("slide")}</h3>
+        <Row label={copy("transition")}>
           <button
             type="button"
-            aria-label="Transition"
+            aria-label={copy("transition")}
             aria-haspopup="menu"
             className={field}
             onClick={(e) => setOpen({ kind: "transition", anchor: e.currentTarget.getBoundingClientRect() })}
@@ -139,11 +144,11 @@ function SlideSettings({ slide, onEdit, loadSource }: { slide: SlideInfo; onEdit
         </Row>
       </section>
       <section className="px-3 py-3">
-        <h3 className="pb-2.5 text-[15px] font-semibold text-[var(--fg)]">Appearance</h3>
-        <Row label="Background">
+        <h3 className="pb-2.5 text-[15px] font-semibold text-[var(--fg)]">{copy("appearance")}</h3>
+        <Row label={copy("background")}>
           <button
             type="button"
-            aria-label="Background"
+            aria-label={copy("background")}
             className={field}
             onClick={(e) => {
               const anchor = e.currentTarget.getBoundingClientRect();
@@ -151,14 +156,14 @@ function SlideSettings({ slide, onEdit, loadSource }: { slide: SlideInfo; onEdit
             }}
           >
             <span className="h-[18px] w-[18px] shrink-0 rounded border border-[var(--border)]" style={{ background: background ?? "transparent" }} />
-            <span className="flex-1 truncate text-left font-mono text-[13px]">{background ?? "Drawn on the slide"}</span>
+            <span className="flex-1 truncate text-left font-mono text-[13px]">{background ?? copy("drawnOnTheSlide")}</span>
           </button>
         </Row>
       </section>
       {open?.kind === "transition" && (
         <SlideMenu
           anchor={open.anchor}
-          label="Transition"
+          label={copy("transition")}
           width={200}
           entries={TRANSITIONS.map(([name, reported]) => ({
             label: transitionLabel(reported),
