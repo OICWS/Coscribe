@@ -1,6 +1,6 @@
 # 0084. Verify an Office edit before publishing it
 
-Status: proposed for #1549 stage 1. Builds on 0011, 0012, 0069 and 0076.
+Status: accepted (2026-12-20, maintainer; #1549 closed 2026-12-18 with Excel, Word, PowerPoint, PDF and scoped script edits verified). Builds on 0011, 0012, 0069 and 0076.
 
 ## Context
 
@@ -39,5 +39,6 @@ The feature-loss guard still protects the original by diverting to a copy.
 
 An interactive receipt lasts for the call. It does not authorize a retry after a
 restart. A host that supports recovery must persist operation evidence under 0076.
-The first comparison covers the Excel tools' workbook model and caches. Each format
+The comparisons cover Excel (`coscribe-xlsx`), Word (`coscribe-docx`), PowerPoint
+(`coscribe_pptx.verification`) and PDF (`coscribe_pdf.differences`). Each format
 owns its field model. Benchmark-specific probes remain in the scorer.

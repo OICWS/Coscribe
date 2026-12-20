@@ -16,6 +16,10 @@ before decision 0084: direct saves, an empty migration target and a read-only MC
   the single-file receipt are separate claims; the shipped first slice and the old
   observations are dated.
 
+- Decision 0084 is accepted (Collins, 2026-12-20) and names the four formats it covers.
+- `docs/doc-map.toml` maps these four documents to `tools/office/`, `tools/_document_commit.py`
+  and `office-agent/packages/` (Collins, 2026-12-20), so a PR there checks them.
+
 ## Not verified
 - No local pytest run (no project environment in this session); CI runs the doc tests.
 
@@ -23,4 +27,3 @@ before decision 0084: direct saves, an empty migration target and a read-only MC
 - ARCHITECTURE.md's engine paragraph (five engines, the MCP tools, the PPTX Editing plugin and
   both marketplace files) waits for #1767, which edits the same lines.
 - `office-agent/pyproject.toml` cites "ARCHITECTURE.md's 范围边界 section"; the section is "Scope".
-- Decision 0084 still says "proposed for #1549 stage 1" although #1549 closed on 2026-12-18.
