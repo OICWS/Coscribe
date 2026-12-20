@@ -1,3 +1,4 @@
+import { setLocale } from "./i18n";
 import { describe, expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { Workflow } from "../types/workflow";
@@ -551,4 +552,17 @@ describe("an approval's summary", () => {
     expect(summarizeItem(waiting as Extract<LogItem, { kind: "approval" }>)).toBe("Run a command: Print one");
     expect(summarizeItem(approved as Extract<LogItem, { kind: "approval" }>)).toBe("Ran a command: Print one");
   });
+});
+
+it("distinguishes pending, denied, failed and completed writes without translating file names", () => {
+  const file = { arguments: { path: "out/report.docx" } };
+  try {
+    setLocale("zh-CN");
+    expect(summarizeItem(approval("Write", "pending", file))).toBe("写入 report.docx");
+    expect(summarizeItem(approval("Write", "denied", file))).toBe("未允许写入 report.docx");
+    expect(summarizeItem(tool("Write", { ...file, isError: true }))).toBe("写入失败 report.docx");
+    expect(summarizeItem(tool("Write", file))).toBe("已写入 report.docx");
+  } finally {
+    setLocale("en");
+  }
 });
