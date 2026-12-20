@@ -42,8 +42,21 @@
   "rwd": "读写和删除",
   "menu": "{name} 的操作",
   "separator": "、",
-  "sites": "允许访问 {count} 个网站",
-  "secrets": "{count} 个密钥",
-  "chats": "{count} 个对话",
-  "tasks": "{count} 个定时任务"
+  "sites": {
+    "one": "允许访问 {count} 个网站",
+    "other": "允许访问 {count} 个网站"
+  },
+  "secrets": {
+    "one": "{count} 个密钥",
+    "other": "{count} 个密钥"
+  },
+  "chats": {
+    "one": "{count} 个对话",
+    "other": "{count} 个对话"
+  },
+  "tasks": {
+    "one": "{count} 个定时任务",
+    "other": "{count} 个定时任务"
+  },
+  "removeNamed": "移除 {name}"
 }
