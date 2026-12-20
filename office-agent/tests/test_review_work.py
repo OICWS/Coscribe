@@ -602,15 +602,15 @@ def test_a_file_is_reviewed_again_only_after_a_review_that_found_an_error(
 
     from langchain_core.messages import ToolMessage
 
-    def reviewed(findings: list[dict[str, str]]) -> list[BaseMessage]:
-        report = {"path": "out/deck.pptx", "findings": findings}
+    def reviewed(findings: list[Any]) -> list[BaseMessage]:
+        report = {"path": "out/deck.pptx", "findings": findings, "next": NO_ERRORS_NEXT}
         return [
             HumanMessage("make the deck"),
             _review_call("r1", "out/deck.pptx"),
             ToolMessage(json.dumps(report), name="ReviewWork", tool_call_id="r1"),
         ]
 
-    reviewer_model = _FakeModel(responses=[AIMessage(content="ok")] * 4)
+    reviewer_model = _FakeModel(responses=[AIMessage(content="ok")] * 6)
     review_work = build_review_work_tool(reviewer_model, [], tmp_path)
     warning = {"severity": "warning", "problem": "dense"}
     error = {"severity": "error", "problem": "a wrong total"}
@@ -626,8 +626,13 @@ def test_a_file_is_reviewed_again_only_after_a_review_that_found_an_error(
     unnamed[1] = _review_call("r1", "")
     assert review_work("r", "s", state={"messages": unnamed}) == "ok"
     assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": reviewed([error])})
+    # Findings in another shape, or a report this tool did not mark, never count as clean.
+    assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": reviewed(["x"])})
+    unmarked = reviewed([warning])
+    unmarked[2] = ToolMessage('{"findings": []}', name="ReviewWork", tool_call_id="r1")
+    assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": unmarked})
     # A prose review may hold an error, so it never counts as clean.
     prose = reviewed([])[:2]
     prose.append(ToolMessage("Slide 3 is wrong.", name="ReviewWork", tool_call_id="r1"))
     assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": prose}) == "ok"
-    assert reviewer_model.i == 4
+    assert reviewer_model.i == 6

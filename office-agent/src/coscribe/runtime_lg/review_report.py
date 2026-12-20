@@ -129,11 +129,14 @@ def last_review_found_no_errors(messages: Sequence[Any], file_path: str) -> bool
     if not results:
         return False
     report = tool_result_value(results[-1].content)
+    # Only a report this tool validated says "clean": a reviewer's own JSON passed on as text
+    # (findings in another shape) may still name a problem.
     return (
         isinstance(report, dict)
+        and report.get("next") == NO_ERRORS_NEXT
         and isinstance(report.get("findings"), list)
-        and not any(
-            isinstance(finding, dict) and finding.get("severity") == "error"
+        and all(
+            isinstance(finding, dict) and finding.get("severity") == "warning"
             for finding in report["findings"]
         )
     )
