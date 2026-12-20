@@ -5,6 +5,7 @@ mode pill's state with the note each mode puts in front of a turn, and what a fa
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -28,6 +29,8 @@ from ..tools import DesignSystemStore, WorkspaceScope
 from .events import EventSink
 from .open_file import still_open
 from .wire import AgentMessageEvent, ErrorEvent
+
+logger = logging.getLogger(__name__)
 
 
 class _Starting(Protocol):
@@ -386,3 +389,10 @@ def turn_error_text(exc: BaseException) -> str:
             return ""
         seen = seen.__cause__
     return str(exc)
+
+
+def failed_turn_event(exc: BaseException) -> ErrorEvent:
+    """The event that ends a turn that failed with `exc`. The chat may show nothing for it, so
+    the log keeps the whole error."""
+    logger.warning("Turn failed: %s", exc, exc_info=exc)
+    return ErrorEvent(type="error", message=turn_error_text(exc))

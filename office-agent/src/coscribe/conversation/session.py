@@ -118,10 +118,10 @@ from .turn_text import (
     TITLE_INSTRUCTIONS,
     PermissionModes,
     design_system_for_start,
+    failed_turn_event,
     open_question_note,
     reject_stale_file,
     title_for_goal,
-    turn_error_text,
     usage_event,
 )
 from .user_edits import user_edits_note
@@ -1243,15 +1243,11 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                # The chat may show nothing for it (turn_error_text), so the log keeps it.
-                logger.warning("Turn failed: %s", exc, exc_info=exc)
-                try:
-                    await websocket.send_json({"type": "error", "message": turn_error_text(exc)})
-                except Exception:  # noqa: BLE001 -- the client is already gone
-                    # A tab that dropped mid-turn closed the socket, so this send fails too; left
-                    # to propagate it only logs "Task exception was never retrieved" (the turn
-                    # lock releases either way) and there is no one to tell.
-                    pass
+                # A tab that dropped mid-turn closed the socket, so this send fails too; left to
+                # propagate it only logs "Task exception was never retrieved" (the turn lock
+                # releases either way) and there is no one to tell.
+                with contextlib.suppress(Exception):
+                    await websocket.send_json(failed_turn_event(exc))
                 return
 
         if self._stop_requested:
