@@ -1,5 +1,5 @@
 import { tableEntry } from "./tableEntry";
-import { MoveGuides, SlideHover } from "./SlideGuides";
+import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
 import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -22,19 +22,6 @@ import { useTypingWindow } from "./useTypingWindow";
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
 const DRAG_FROM = 4;
-
-interface Drag {
-  index: number;
-  handle: [number, number];
-  /** A line's end being dragged: the end that stays, and which way the line then runs. */
-  fixed?: Point;
-  rises?: boolean;
-  start: Box;
-  clientX: number;
-  clientY: number;
-  active: boolean;
-  box: Box;
-}
 
 interface SlideEditorProps {
   threadId: string;

@@ -1,7 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { elementIndexAt, inStack, elementsOf, type Box } from "../../lib/slideSource";
+import type { Point } from "../../lib/slideLine";
 import { slideCanvas, type SlideInfo } from "../../lib/slides";
 import { dragGuides, type Guide } from "./dragGuides";
+
+export interface Drag {
+  index: number;
+  handle: [number, number];
+  /** A line's end being dragged: the end that stays, and which way the line then runs. */
+  fixed?: Point;
+  rises?: boolean;
+  start: Box;
+  clientX: number;
+  clientY: number;
+  active: boolean;
+  box: Box;
+}
 
 /** Preview hit areas come with the slide. A hover must not open the editor
  * or fetch the source, and preview indices never identify a saved object. */
@@ -56,7 +70,7 @@ function mark({ axis, at, from, to, kind }: Guide, zoom: number) {
 }
 
 export function MoveGuides({ doc, boxes, moving, zoom }: {
-  doc: Document; boxes: (Box | null)[]; moving: { index: number; box: Box }; zoom: number;
+  doc: Document; boxes: (Box | null)[]; moving: Drag; zoom: number;
 }) {
   const elements = elementsOf(doc);
   const target = elements[moving.index];
