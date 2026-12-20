@@ -356,7 +356,7 @@ test.describe("App language", () => {
       ? route.fulfill({ json: { rejected: { COSCRIBE_BACKGROUND_AGENTS: raw }, restart_required: false } })
       : route.continue());
     await page.getByRole("switch", { name: "后台助手", exact: true }).click();
-    await expect(page.getByRole("status")).toHaveText("有些设置没能保存。请检查刚改过的内容，再试一次。");
+    await expect(page.getByRole("status").filter({ hasText: "有些设置" })).toHaveText("有些设置没能保存。请检查刚改过的内容，再试一次。");
     await expect(page.getByRole("heading", { name: "网络代理" })).toBeHidden();
     await page.getByRole("combobox", { name: "搜索设置" }).fill("Proxy");
     await page.getByRole("option", { name: /网络代理/ }).click();
