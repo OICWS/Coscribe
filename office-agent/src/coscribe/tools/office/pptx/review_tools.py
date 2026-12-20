@@ -163,7 +163,9 @@ class ReviewToolsMixin(ToolkitBase):
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
         result = self._preview(file_path, max_slides)
-        if result.get("built_from_pages") and mark_this_turn("looked at deck", file_path.resolve()):
+        # A look counts only when there was something to look at.
+        looked = result.get("built_from_pages") and result.get("preview_paths")
+        if looked and mark_this_turn("looked at deck", file_path.resolve()):
             from .engine.tool import AFTER_THE_LOOK
 
             return {**result, "next": AFTER_THE_LOOK}

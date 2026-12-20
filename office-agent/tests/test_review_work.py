@@ -610,7 +610,7 @@ def test_a_file_is_reviewed_again_only_after_a_review_that_found_an_error(
             ToolMessage(json.dumps(report), name="ReviewWork", tool_call_id="r1"),
         ]
 
-    reviewer_model = _FakeModel(responses=[AIMessage(content="ok")] * 3)
+    reviewer_model = _FakeModel(responses=[AIMessage(content="ok")] * 4)
     review_work = build_review_work_tool(reviewer_model, [], tmp_path)
     warning = {"severity": "warning", "problem": "dense"}
     error = {"severity": "error", "problem": "a wrong total"}
@@ -621,9 +621,13 @@ def test_a_file_is_reviewed_again_only_after_a_review_that_found_an_error(
     assert reviewer_model.i == 0
     # Another file, and the same file after a review that found an error, are still reviewed.
     assert review_work("r", "s", file_path="out/notes.docx", state=clean) == "ok"
+    # Work with no file is never "the same file" as an earlier review without one.
+    unnamed = reviewed([warning])
+    unnamed[1] = _review_call("r1", "")
+    assert review_work("r", "s", state={"messages": unnamed}) == "ok"
     assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": reviewed([error])})
     # A prose review may hold an error, so it never counts as clean.
     prose = reviewed([])[:2]
     prose.append(ToolMessage("Slide 3 is wrong.", name="ReviewWork", tool_call_id="r1"))
     assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": prose}) == "ok"
-    assert reviewer_model.i == 3
+    assert reviewer_model.i == 4

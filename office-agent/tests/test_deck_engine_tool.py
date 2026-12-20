@@ -523,6 +523,9 @@ def test_after_one_look_in_a_request_the_deck_is_delivered(tmp_path: Path) -> No
 
     with WorkspaceScope.track_extra_folders([]):
         assert "no ReviewWork" in build("deck-pages", "deck.pptx")["next"]
+        # A preview that drew nothing is not a look.
+        assert "next" not in preview("deck.pptx", 0)
+        assert "no ReviewWork" in build("deck-pages", "deck.pptx")["next"]
         first = preview("deck.pptx", 8)
         assert "next" not in first and first["contact_sheets"]
         assert build("deck-pages", "deck.pptx")["next"] == AFTER_THE_LOOK

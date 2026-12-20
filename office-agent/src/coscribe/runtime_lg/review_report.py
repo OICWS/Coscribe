@@ -122,6 +122,9 @@ def last_review_found_no_errors(messages: Sequence[Any], file_path: str) -> bool
     """Whether this turn's latest review of `file_path` came back as a report with no error
     finding: reviewing it again could only repeat warnings the model may leave."""
     key = _review_key(file_path)
+    if not key:
+        # Reviews without a file (a sub-agent's work, a risky action) are not of the same work.
+        return False
     results = [result for reviewed, result in _reviews_this_turn(messages) if reviewed == key]
     if not results:
         return False
