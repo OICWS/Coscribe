@@ -50,6 +50,11 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   Import `chatlog` as `./chatlog/index`: on Windows `./chatlog` finds `ChatLog.tsx` first (the
   same test fails otherwise).
 - UI text is English only. Unused files and exports fail `knip` (`knip.json`).
+- In the generated Slides source editor, free pictures and shapes show four corner grips.
+  Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
+  live badge reports slide pixels. Lines keep two endpoints, and layout-owned children do not
+  get free resize handles. Move guides are hints, not snap targets. Native PowerPoint cards
+  keep their own edit and save path. `tests/e2e/slides-panels.spec.ts` covers object resize.
 - A build must pass `tsc -b`, not only `tsc --noEmit`: use `npm run build`.
 
 ## Controls
@@ -106,3 +111,5 @@ exist (the first-start dialog's path corrected), and the wire, launch-token and 
 still hold.
 2026-12-18: checked the entry points, launch-token handling, named source and test paths
 and the original download URLs against the code (#1643).
+2026-12-20: checked Slides selection, resize, drag guides and their browser coverage against
+#1719 after syncing with #1715; documented generated and native editing boundaries.

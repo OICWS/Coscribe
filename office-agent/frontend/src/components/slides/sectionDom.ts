@@ -153,6 +153,9 @@ function drawElement(el: Element, part: SlidePart | undefined, editable: boolean
   image.src = part.picture;
   image.alt = "";
   image.draggable = false;
+  if (part.box && (el.localName === "x-shape" || (el.localName === "img" && style.get("object-fit") === "fill"))) {
+    stretchBoxes.set(image, part.box);
+  }
   placePicture(image, box);
   return image;
 }
@@ -250,9 +253,20 @@ export function placeNode(node: HTMLElement, box: Box, rises?: boolean) {
   if (node.dataset.line !== undefined) drawLine(node, w, h, rises ?? node.dataset.line === "up");
 }
 
+// The server SVG has a fixed viewBox. Resizing its img tag alone letterboxes
+// the shape. Scale from the original content corner inside the stroke margin.
+const stretchBoxes = new WeakMap<HTMLImageElement, Box>();
+
 function placePicture(image: HTMLImageElement, [x, y, w, h]: Box) {
   // A freshly inserted local image has no server-rendered SVG margin.
   const m = image.src.startsWith("blob:") ? 0 : PICTURE_MARGIN;
+  const original = stretchBoxes.get(image);
+  if (original && original[2] > 0 && original[3] > 0) {
+    image.style.transformOrigin = `${m}px ${m}px`;
+    image.style.transform = w === original[2] && h === original[3] ? "" : `scale(${w / original[2]}, ${h / original[3]})`;
+    w = original[2];
+    h = original[3];
+  }
   Object.assign(image.style, { left: `${x - m}px`, top: `${y - m}px`, width: `${w + 2 * m}px`, height: `${h + 2 * m}px` });
 }
 
