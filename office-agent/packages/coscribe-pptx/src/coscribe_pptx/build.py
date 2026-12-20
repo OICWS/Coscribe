@@ -143,7 +143,12 @@ def compile_sources(
         )
     else:
         compiled = svg_compiler(
-            texts, candidate, resource_root=resource_root, svg_dir=assets, template=template
+            texts,
+            candidate,
+            resource_root=resource_root,
+            svg_dir=assets,
+            template=template,
+            **({"before_save": before_save} if before_save else {}),
         )
     (check_sections if sections else check_deck)(compiled, source_texts)
     return compiled

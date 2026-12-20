@@ -109,3 +109,101 @@ def test_reorder_wins_and_the_other_panels_text_can_be_copied_after_restart(
         assert recovered["edits"][0]["text"] == pending
         assert recovered["version"] == cover["version"] != slides[0]["version"]
         assert _disk(root) == committed
+
+
+@pytest.mark.parametrize(
+    "fault", ["other_page", "fill", "position", "extra", "chart", "workbook", "notes"]
+)
+def test_collateral_slide_change_keeps_the_draft_replayable_after_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from uuid import uuid4
+
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from ..test_deck_edit import _deck
+    from ..test_deck_engine_native import _CHART
+    from ..test_deck_view_template import _page
+    from ..test_panel_receipts import damage_dependency
+    from ..tools.office.pptx.test_verified_edits import _change_member
+    from .test_thread_slides import _PATH, _URL, _disk
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    accent = '<rect id="accent" x="42" y="200" width="180" height="30" fill="#2244CC"/>'
+    dependencies = ""
+    if fault in {"chart", "workbook", "notes"}:
+        dependencies = _CHART + '<desc id="notes">Sales note</desc>'
+    deck = _deck(
+        root,
+        ("01.svg", _page(body=dependencies + accent)),
+        ("02.svg", _page().replace("第三季度汇报", "区域表现")),
+    )
+    original = PanelCheck.capture
+
+    def corrupted(check, prs):
+        slide = prs.slides[0]
+        shape = slide.shapes[-1]
+        assert shape.name == "accent" and str(shape.fill.fore_color.rgb) == "2244CC"
+        if fault == "extra":
+            surplus = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 300000, 500000, 800000, 400000)
+            surplus.name = "not-in-submitted-plan"
+        elif fault in {"chart", "workbook", "notes"}:
+            damage_dependency(slide, fault)
+        elif fault == "fill":
+            shape.fill.fore_color.rgb = RGBColor.from_string("CC2244")
+        else:
+            shape.left += 10000
+        original(check, prs)
+
+    drafts = f"{_URL}/drafts"
+    model = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        cover = client.get(f"{_URL}/0/parts", params=_PATH).json()
+        pending = cover["source"].replace("第三季度汇报", "Pending title")
+        assert "Pending title" in pending
+        draft = {
+            "id": str(uuid4()),
+            "sequence": 1,
+            "version": cover["version"],
+            "edits": [{"index": 0, "text": pending}],
+        }
+        assert client.put(drafts, json={**_PATH, **draft}).json() == {"accepted": True}
+        before = _disk(root)
+        with monkeypatch.context() as patch:
+            if fault == "other_page":
+                _change_member(patch, "ppt/slides/slide2.xml", "区域表现".encode(), b"Lost")
+            else:
+                patch.setattr(PanelCheck, "capture", corrupted)
+            refused = client.put(
+                f"{_URL}/0/source", json={**_PATH, "version": cover["version"], "source": pending}
+            )
+        assert refused.is_error
+        assert "Change not saved" in refused.json()["error"]
+        assert "changed" not in refused.json()
+        assert _disk(root) == before
+
+    with _client_lg(tmp_path, monkeypatch, model) as reopened:
+        (recovered,) = reopened.get(drafts, params=_PATH).json()
+        assert recovered == draft
+        edit = recovered["edits"][0]
+        saved = reopened.put(
+            f"{_URL}/{edit['index']}/source",
+            json={**_PATH, "version": recovered["version"], "source": edit["text"]},
+        )
+        assert saved.status_code == 200
+        assert saved.json()["receipt"]["requested"] == ["text slide 1 object title"]
+        slide = Presentation(deck).slides[0]
+        assert len(slide.shapes) == (3 if dependencies else 2)
+        if dependencies:
+            assert slide.notes_slide.notes_text_frame.text == "Sales note"
+            assert slide.shapes[1].chart.series[0].values[0] == 5410
+        shape = slide.shapes[-1]
+        assert str(shape.fill.fore_color.rgb) == "2244CC"
+        assert shape.left == 42 * 9525
+        assert "Pending title" in reopened.get(f"{_URL}/0/parts", params=_PATH).json()["source"]
+        assert "区域表现" in reopened.get(f"{_URL}/1/parts", params=_PATH).json()["source"]

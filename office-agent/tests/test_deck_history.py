@@ -40,7 +40,9 @@ def test_an_edit_is_undone_and_redone(tmp_path: Path) -> None:
     _save(deck, tmp_path, "fade")
     assert deck_history(deck) == {"undo": "you", "redo": None}
 
-    assert step_history(deck, -1, resource_root=tmp_path) == {"undo": None, "redo": "you"}
+    result = step_history(deck, -1, resource_root=tmp_path)
+    assert result.pop("receipt")["requested"] == ["restore slide 1"]
+    assert result == {"undo": None, "redo": "you"}
     names = [s["name"] for s in read_deck(deck)["slides"]]
     assert names == ["01-cover.svg", "02-cards.svg"] and not read_deck(deck)["changed"]
     assert not (tmp_path / "pages" / "01-cover.html").exists()
