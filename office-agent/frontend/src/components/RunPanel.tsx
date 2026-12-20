@@ -1,4 +1,4 @@
-import { panelsText } from "../lib/panelsCopy";
+import { panelsText } from "../lib/taskPanelsCopy";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { deleteScheduledTask, getEnvironments, pauseScheduledTask, resumeScheduledTask } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";

@@ -1,4 +1,4 @@
-import { panelsText } from "../lib/panelsCopy";
+import { panelsText } from "../lib/taskPanelsCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
 import { useDockPanel } from "./dock";
