@@ -71,7 +71,7 @@ function FolderTable({ entries, onChange }: { entries: DirEntry[]; onChange: (en
               <td className={`${cell} text-right`}>
                 <button
                   type="button"
-                  aria-label={`Remove ${entry.path}`}
+                  aria-label={ws("removeNamed", { name: entry.path })}
                   className={`${secondaryButtonClass} !h-8 !px-2.5 text-[13px]`}
                   onClick={() => onChange(entries.filter((e) => e.path !== entry.path))}
                 >
