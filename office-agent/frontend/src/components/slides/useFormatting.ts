@@ -1,5 +1,5 @@
 import { PRESETS, elementsOf, hexColour, presetOf, retag, setStyle, styleOf, type Preset } from "../../lib/slideSource";
-import { setUnderline } from "../../lib/slideText";
+import { setUnderline, textValues } from "../../lib/slideText";
 import type { Align, TextFormat } from "./SlideFormatBar";
 
 type Change = (edit: (elements: Element[]) => void, redraw: boolean) => void;
@@ -65,6 +65,7 @@ function formatOf(el: Element, typing: boolean): TextFormat {
   const holders = el.localName === "ul" || el.localName === "ol" ? Array.from(el.children) : [el];
   return {
     preset: presetOf(el.localName, Number.isFinite(size) ? size : null),
+    size: textValues(el).size,
     colour: hexColour(colour) ?? "#000000",
     bold: command("bold") || (weight ? weight === "bold" || Number(weight) >= 600 : HEADINGS.includes(el.localName)),
     italic: command("italic") || styleOf(el, "font-style") === "italic",

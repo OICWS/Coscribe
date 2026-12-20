@@ -45,6 +45,7 @@ class DocRestore(BaseModel):
 
 class DocExport(BaseModel):
     path: str
+    version: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class DocFileSave(BaseModel):

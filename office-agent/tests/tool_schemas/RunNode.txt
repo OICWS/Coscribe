@@ -3,4 +3,4 @@ found through ToolSearch
 EXEC | scripts
 parameters: description:string, path?:string|null, scope?:array|null, script:string, timeout?:number
 parameter schema: 2479 chars, sha256 19bc987ab1
-description: 1112 chars, sha256 6513ec8fc7
+description: 1078 chars, sha256 8345c88563

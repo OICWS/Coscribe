@@ -6,7 +6,7 @@ deferred tool list (`tool_deferral.py`, the words its search matches on `search_
 it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_review.py` and the office rules it reviews by `review_rules.py`,
 `exec_policy.py`), delegated sub-agents, foreground handoff and their ready-made roles (`subagents.py`, `subagent_kinds.py`), the host shared with Code (`delegate_runner.py`) and the graph adapter (`delegate_graph.py`, `delegate_progress.py`), ReviewWork's report in CheckDocument's shape (`review_report.py`), one streamed pass of a sub-agent or an agent step, which fails on a model gone quiet and tells the conversation's record of how the run went (`agent_stream.py`), the runner a workflow's agent step runs through
 (`workflow_agent.py`, opt-in scheduled reads in `python_step.py`, its token cap `token_limit.py`, the sub-agents a high or full step starts `workflow_sub_agents.py`), the code module's entry point
-(`code_agent.py`), hosted and local MCP connectors and their sign-in (`mcp.py`, `mcp_oauth.py`),
+(`code_agent.py`), MCP connectors, sign-in and result identity (`mcp.py`, `mcp_oauth.py`, `connector_results.py`),
 scheduled graph execution (outcomes go through `workflows.drive_scheduled`) and self-wakes (`scheduled_tasks.py`, `selfwake.py`), binding one PDF approval to its run (`approved_pdf.py`, 0074) and asking a
 connector for a task's new items (`connector_checks.py`, decision 0039), turning a
 conversation into a skill (`skill_authoring.py`), the edit guard (Word review snapshots and this reader’s confirmed script outputs for Word, Excel and PowerPoint after `Read`, see `edit_guard.py` and `tests/test_office_revision_checks.py`), the files a conversation's own writes created, told to it as they happen (`made_files.py`), the order of the `TaskCreate` calls of one answer (`call_order.py`), the clearing of older tool results from each request (`context_editing.py`), the end-of-turn check of the plan and of the Word, Excel and PowerPoint files the turn wrote (`turn_checks.py`, `delivery_check.py`), the note on a repeated read (`turn_checks.py`), the repair of a tool call whose arguments a provider left inside DeepSeek's DSML markup (`dsml_calls.py`) and message-shape helpers (`messages.py`,
@@ -26,17 +26,17 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
 `coscribe.code_runtime`, `coscribe.config`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants
-- `tool_deferral.py` and `mcp_oauth.py` are invariant paths (`office-agent/CLAUDE.md`): a change
-  needs an independent review.
+- Changes to `tool_deferral.py` and `mcp_oauth.py` need independent review (`office-agent/CLAUDE.md`).
 - The tool list bound to the model is the same for every conversation: the core tools plus
   `ToolSearch` and `UseTool`. Per-conversation data arrives in a tool result or a note on the
   user's message, never in a schema or the system prompt (`docs/decisions/0001-fixed-cached-tool-list.md`,
-  `tests/test_tool_deferral.py`). Approvals, hooks and the audit log see the real tool name.
+  `tests/test_tool_deferral.py`). `ToolSearch` reads a verified file type only from the current
+  turn's message metadata. Approvals, hooks and the audit log see the real tool name.
 - A workflow's agent step gets a sub-agent's tool list minus the code module and the tools that need a person, plus its own `Agent`;
   every call, its sub-agents' too, comes to an interrupt, where its allowlist, read-only rule and the task's approval mode are held
   (decision 0028); a sub-agent's call that needs a person is refused, never waited on (decision 0051).
-- A hosted connector signs in once, in the user's own browser (OAuth 2.1 with PKCE); this package
-  ships no shared client secret (`docs/decisions/0004-connectors-sign-in-once-in-the-browser.md`).
+- Resolve Office text or links from retained MCP results before approval (`tests/web/test_connector_identity.py`).
+- Hosted connectors use browser OAuth 2.1 with PKCE and no shared secret (`docs/decisions/0004-connectors-sign-in-once-in-the-browser.md`).
 - Approvals are not a sandbox (`docs/decisions/0002-approvals-not-a-sandbox.md`): on Windows a
   script runs in an AppContainer where the self-test passed and a command in Codex's sandbox where
   it is set up (0021, 0022, `tools/exec`); off Windows, or let out of isolation, it runs as the user.
@@ -46,7 +46,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
   provider answers 400 (`answer_every_tool_call`).
 
 ## Tests
-`tests/test_tool_deferral.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
+`tests/test_tool_deferral.py`, `tests/test_tool_search_*.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
 `tests/test_runtime_lg_*.py`, `tests/test_effort.py`, `tests/test_audit_log.py`,
 `tests/test_exec_policy.py`, `tests/test_subagent_tasks.py`, `tests/test_workflow_agent_runner.py`, `tests/test_code_agent.py`,
 `tests/test_scheduled_runs_lg.py`, `tests/web/test_scheduled_pdf.py`, `tests/test_selfwake_resume.py`; the sign-in through the
@@ -57,4 +57,4 @@ A hosted connector's sign-in with a real account (Notion, Linear, Google Workspa
 conversation on a real provider to see the prompt cache hold across tool calls.
 
 ## Reviewed
-2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery).
+2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery). 2026-12-19 (file context for tool search and connector result identity).

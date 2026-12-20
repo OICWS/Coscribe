@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PRESETS, type Preset } from "../../lib/slideSource";
-import { CheckIcon, ChevronDownIcon, CloseIcon, LinkIcon, MoreIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, CloseIcon, MoreIcon } from "../icons";
+import { textBarPosition, type TextFrame } from "./useTextFrame";
 import { SlideMenu } from "./SlideMenu";
 import { AlignIcon, BoldIcon, CommentPlusIcon, ItalicIcon, ListIcon, UnderlineIcon } from "./formatIcons";
 
@@ -9,6 +10,7 @@ export type Align = "left" | "center" | "right";
 /** What the bar shows for the selected text. */
 export interface TextFormat {
   preset: Preset;
+  size: number;
   colour: string;
   bold: boolean;
   italic: boolean;
@@ -39,6 +41,8 @@ export function SlideFormatBar({
   y,
   bottom,
   width,
+  frame,
+  zoom,
   text,
   colours,
   actions,
@@ -50,76 +54,148 @@ export function SlideFormatBar({
   y: number;
   bottom: number;
   width: number;
+  frame: TextFrame | null;
+  zoom: number;
   /** Null when the element is not text. */
   text: TextFormat | null;
   colours: string[];
   actions: FormatActions;
 }) {
   const [open, setOpen] = useState<{ kind: "preset" | "colour"; anchor: DOMRect } | null>(null);
-  const bar = useRef<HTMLDivElement>(null);
-  const [barWidth, setBarWidth] = useState(0);
-  useLayoutEffect(() => setBarWidth(bar.current?.offsetWidth ?? 0), [text, colours]);
-  const above = y - 8 - BAR_HEIGHT >= 0;
-  const top = above ? y - 8 : Math.max(0, bottom + 8);
+  const [compact, setCompact] = useState(false);
+  const [more, setMore] = useState<DOMRect | null>(null);
+  const noList = text?.preset === "Title" || text?.preset === "Heading";
   return (
-    <div
-      ref={bar}
-      data-format-bar
-      className={`absolute z-20 flex h-10 ${above ? "-translate-y-full" : ""} items-center gap-0.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]`}
-      style={{ left: Math.max(4, Math.min(x, width - barWidth - 4)), top }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.preventDefault()}
-    >
+    <FormatBarFrame x={x} y={y} bottom={bottom} width={width} anchor={frame && { frame, zoom, setCompact }}>
       {text && (
         <>
           <button
             type="button"
             aria-label="Text style"
-            className="flex h-8 w-[120px] items-center gap-2 rounded-lg border border-[var(--border)] px-2 text-[15px] hover:bg-[var(--card-bg)]"
+            className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[15px] hover:bg-[var(--card-bg)]"
             onClick={(e) => setOpen({ kind: "preset", anchor: e.currentTarget.getBoundingClientRect() })}
           >
-            <span className="text-xs text-[var(--muted)]">Aa</span>
-            <span className="flex-1 text-left">{text.preset}</span>
+            {text.preset}
+            <span className="text-[var(--muted)]">{Math.round(text.size)}</span>
             <ChevronDownIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
           </button>
+          <Toggle label="Bold" on={text.bold} onClick={() => actions.toggle("bold")}>
+            <BoldIcon className="h-4 w-4" />
+          </Toggle>
+          {!compact && <>
+            <Toggle label="Italic" on={text.italic} onClick={() => actions.toggle("italic")}>
+              <ItalicIcon className="h-4 w-4" />
+            </Toggle>
+            <Toggle label="Underline" on={text.underline} onClick={() => actions.toggle("underline")}>
+              <UnderlineIcon className="h-4 w-4" />
+            </Toggle>
+          </>}
           <button
             type="button"
             aria-label="Text colour"
             className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-[var(--card-bg)]"
             onClick={(e) => setOpen({ kind: "colour", anchor: e.currentTarget.getBoundingClientRect() })}
           >
-            <span className="h-[18px] w-[18px] rounded border border-black/15" style={{ background: text.colour }} />
+            <span className="size-5 rounded-[5px] border border-black/15" style={{ background: text.colour }} />
           </button>
           <Divider />
-          <Toggle label="Bold" on={text.bold} onClick={() => actions.toggle("bold")}>
-            <BoldIcon className="h-4 w-4" />
-          </Toggle>
-          <Toggle label="Italic" on={text.italic} onClick={() => actions.toggle("italic")}>
-            <ItalicIcon className="h-4 w-4" />
-          </Toggle>
-          <Toggle label="Underline" on={text.underline} onClick={() => actions.toggle("underline")}>
-            <UnderlineIcon className="h-4 w-4" />
-          </Toggle>
-          <Toggle label="Links are not part of slides yet" on={false} disabled onClick={() => undefined}>
-            <LinkIcon className="h-4 w-4" />
-          </Toggle>
-          <Divider />
-          <Toggle label="Bulleted list" on={text.list} disabled={text.preset === "Title" || text.preset === "Heading"} onClick={() => actions.toggle("list")}>
-            <ListIcon className="h-4 w-4" />
-          </Toggle>
-          <Toggle label={`Align ${NEXT_ALIGN[text.align]}`} on={false} onClick={() => actions.align(NEXT_ALIGN[text.align])}>
-            <AlignIcon align={text.align} className="h-4 w-4" />
-          </Toggle>
-          <Divider />
+          {compact ? (
+            <Toggle label="More" on={!!more} onClick={e => setMore(e.currentTarget.getBoundingClientRect())}>
+              <MoreIcon className="size-4" />
+            </Toggle>
+          ) : <>
+            <Toggle label="Bulleted list" on={text.list} disabled={noList} onClick={() => actions.toggle("list")}>
+              <ListIcon className="h-4 w-4" />
+            </Toggle>
+            <Toggle label={`Align ${NEXT_ALIGN[text.align]}`} on={false} onClick={() => actions.align(NEXT_ALIGN[text.align])}>
+              <AlignIcon align={text.align} className="h-4 w-4" />
+            </Toggle>
+            <Divider />
+          </>}
         </>
       )}
-      <Toggle label="Comment" on={false} onClick={actions.comment}>
+      {(!compact || !text) && <SelectionTools actions={actions} />}
+      {more && compact && text && (
+        <SlideMenu label="More" anchor={more} onClose={() => setMore(null)} entries={[
+          { label: "Italic", checked: text.italic, onSelect: () => actions.toggle("italic") },
+          { label: "Underline", checked: text.underline, onSelect: () => actions.toggle("underline") },
+          { label: "Bulleted list", checked: text.list, disabled: noList, onSelect: () => actions.toggle("list") },
+          { label: `Align ${NEXT_ALIGN[text.align]}`, onSelect: () => actions.align(NEXT_ALIGN[text.align]) },
+          "divider", { label: "Comment", onSelect: actions.comment }, { label: "Properties", onSelect: actions.more },
+        ]} />
+      )}
+      {open && text && <BarPopup open={open} text={text} colours={colours} actions={actions} onClose={() => setOpen(null)} />}
+    </FormatBarFrame>
+  );
+}
+
+/** The same trailing slots in both editors. Imports have no page source for these tools. */
+export function SelectionTools({ actions }: { actions?: Pick<FormatActions, "comment" | "more"> }) {
+  return (
+    <>
+      <Toggle label="Comment" on={false} onClick={actions?.comment}>
         <CommentPlusIcon className="h-4 w-4" />
       </Toggle>
-      <Toggle label="Properties" on={false} onClick={actions.more}>
+      <Toggle label="Properties" on={false} onClick={actions?.more}>
         <MoreIcon className="h-4 w-4" />
       </Toggle>
-      {open && text && <BarPopup open={open} text={text} colours={colours} actions={actions} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+
+export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, children }: {
+  x: number; y: number; bottom: number; width: number; wrap?: boolean; children: ReactNode;
+  anchor?: { frame: TextFrame; zoom: number; setCompact: (compact: boolean) => void } | null;
+}) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [barWidth, setBarWidth] = useState(0);
+  const [height, setHeight] = useState(BAR_HEIGHT);
+  const side = useRef<boolean | undefined>(undefined);
+  useLayoutEffect(() => {
+    const element = bar.current;
+    const stage = element?.closest<HTMLElement>("[data-slide-stage]");
+    const slide = element?.closest<HTMLElement>("[data-slide]");
+    if (anchor && element && stage && slide) {
+      const { frame, zoom, setCompact } = anchor;
+      const position = () => {
+        const origin = slide.getBoundingClientRect();
+        const viewport = stage.getBoundingClientRect();
+        const left = Math.max(0, viewport.left - origin.left);
+        const top = viewport.top + Number(stage.dataset.toolbarRoom) - origin.top;
+        const right = Math.min(width, viewport.left + stage.clientWidth - origin.left);
+        const end = Math.min(origin.height, viewport.top + stage.clientHeight - origin.top);
+        setCompact(right - left < 460);
+        const pos = textBarPosition([x, y, frame.box[2] * zoom, bottom - y], frame.neighbours,
+          [left, top, right - left, end - top], element.offsetWidth, element.offsetHeight, frame.typing ? side.current : undefined);
+        if (!frame.typing || side.current === undefined) side.current = pos.above;
+        element.style.left = pos.left + "px";
+        element.style.top = pos.top + "px";
+      };
+      position();
+      const observer = new ResizeObserver(position);
+      observer.observe(stage);
+      observer.observe(element);
+      stage.addEventListener("scroll", position);
+      return () => {
+        observer.disconnect();
+        stage.removeEventListener("scroll", position);
+      };
+    }
+    setBarWidth(bar.current?.offsetWidth ?? 0);
+    if (wrap) setHeight(bar.current?.offsetHeight ?? BAR_HEIGHT);
+  }, [children, wrap, anchor, x, y, bottom, width]);
+  const above = !anchor && y - 8 - height >= 0;
+  const top = above ? y - 8 : Math.max(0, bottom + 8);
+  return (
+    <div
+      ref={bar}
+      data-format-bar
+      className={`absolute z-20 flex ${wrap ? "min-h-10 w-max flex-wrap py-0.5" : "h-10"} ${above ? "-translate-y-full" : ""} items-center gap-0.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]`}
+      style={anchor ? { width: "max-content" } : { maxWidth: wrap ? width - 8 : undefined, left: Math.max(4, Math.min(x, width - barWidth - 4)), top }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {children}
     </div>
   );
 }
@@ -169,7 +245,7 @@ function BarPopup({
 
 const Divider = () => <span className="mx-1 h-5 border-l border-[var(--border)]" />;
 
-function Toggle({
+export function Toggle({
   label,
   on,
   disabled,
@@ -179,17 +255,17 @@ function Toggle({
   label: string;
   on: boolean;
   disabled?: boolean;
-  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      title={label}
+      title={onClick ? label : label + " unavailable for imported slides"}
       aria-label={label}
       aria-pressed={on}
-      disabled={disabled}
-      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 ${on ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "hover:bg-[var(--card-bg)]"}`}
+      disabled={disabled || !onClick}
+      className={`flex h-8 w-8 items-center justify-center rounded-lg disabled:opacity-35 disabled:hover:bg-transparent ${on ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "hover:bg-[var(--card-bg)]"}`}
       onClick={onClick}
     >
       {children}

@@ -133,7 +133,8 @@ def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
 
     findings = _check(tmp_path, "plain.pptx")["findings"]
 
-    assert any("drawn over each other" in f["problem"] for f in findings)
+    assert any("may overlap" in f["problem"] and f["severity"] == "warning" for f in findings)
+    assert not any("drawn over each other" in f["problem"] for f in findings)
 
 
 def test_heavy_media_names_the_largest_files(

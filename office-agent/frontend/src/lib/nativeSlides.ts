@@ -1,8 +1,21 @@
+import type { SlideSave } from "./slideEditing";
+
 /** IDs are local to the package and slide. The server rechecks them and the package digest. */
 interface NativeObject {
   id: number;
   name: string;
   text?: string;
+  textStyle?: {
+    fontSizePt: number;
+    fontFamily: string;
+    bold: boolean;
+    italic: boolean;
+    wrap: boolean;
+    previewLines?: string[];
+    align: "left" | "center" | "right";
+    anchor: "top" | "middle" | "bottom";
+    insetsPt: [number, number, number, number];
+  } | null;
   textRefusal?: string;
   actions: ("text" | "fill" | "delete")[];
 }
@@ -10,6 +23,7 @@ interface NativeObject {
 export interface NativeDeck {
   version: string;
   ratio: number;
+  heightPt: number;
   undo: boolean;
   redo: boolean;
   slides: { id: number; objects: NativeObject[] }[];
@@ -35,5 +49,5 @@ export async function editNative(threadId: string, path: string, version: string
     const body = await response.json().catch(() => null);
     throw new Error(body?.error ?? "The presentation could not be saved.");
   }
-  return (await response.json()) as { version: string };
+  return (await response.json()) as SlideSave & { version: string };
 }

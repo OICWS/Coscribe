@@ -70,15 +70,17 @@ const allDone = (tasks: ProgressItem[]) => tasks.length > 0 && tasks.every((task
 
 const isTaskTool = (name: string) => name === "TaskCreate" || name === "TaskUpdate" || name === "TaskList";
 
-export function isFailedTaskUpdate(item: ToolOrApprovalItem): boolean {
-  return item.kind === "tool" && item.toolName === "TaskUpdate" && item.isError === true;
+export function isFailedTaskChange(item: ToolOrApprovalItem): boolean {
+  return item.kind === "tool" && (item.toolName === "TaskCreate" || item.toolName === "TaskUpdate") && item.isError === true;
 }
 
 /** One task call applied to the list. A call still running counts from its
  * arguments, so the card moves as soon as the model acts. */
 function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): ProgressItem[] {
+  if (item.isError) return tasks;
   if (item.toolName === "TaskCreate") {
-    const created = taskOf(item.result) ?? (typeof item.arguments.content === "string"
+    const pending = item.result === undefined && item.isError === undefined;
+    const created = taskOf(item.result) ?? (pending && typeof item.arguments.content === "string"
       ? { id: `pending-${item.id}`, content: item.arguments.content, status: "pending" as const }
       : null);
     if (!created) return tasks;
@@ -88,7 +90,6 @@ function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): Progres
     return [...kept, created];
   }
   if (item.toolName === "TaskUpdate") {
-    if (item.isError) return tasks;
     const updated = taskOf(item.result);
     // Only a call still awaiting its result can borrow the requested status.
     if (!updated && (item.result !== undefined || item.isError !== undefined)) return tasks;
@@ -98,7 +99,7 @@ function applyTaskCall(tasks: ProgressItem[], item: ToolOrApprovalItem): Progres
   }
   if (item.toolName === "TaskList" && Array.isArray(item.result)) {
     const listed = item.result.map(taskOf).filter((task): task is ProgressItem => task !== null);
-    return listed.length > 0 ? listed : tasks;
+    return item.result.length === 0 || listed.length > 0 ? listed : tasks;
   }
   return tasks;
 }
@@ -197,7 +198,7 @@ export function foldTaskCard(entries: TranscriptEntry[], places: Record<string, 
     };
     for (const item of entry.items) {
       // Keep the failure independently expandable, even among unrelated calls.
-      if (isFailedTaskUpdate(item)) {
+      if (isFailedTaskChange(item)) {
         flush();
         out.push({ kind: "tool_run", id: `run-${item.id}`, items: [item] });
       } else if (item.kind !== "tool" || !isTaskTool(item.toolName)) run.push(item);

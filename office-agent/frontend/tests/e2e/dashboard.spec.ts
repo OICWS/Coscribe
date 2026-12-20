@@ -55,7 +55,7 @@ for (const kind of ["design", "dashboard", "canvas"]) {
     const dashboard = kind === "dashboard";
     const path = name + (canvas ? ".design.json" : ".html");
     const html = canvas ? name + ".design/home.html" : path;
-    const button = `<button onclick="this.textContent='Selected'">Pick</button>`;
+    const button = `<button id="pick" onclick="this.textContent='Selected'">Pick</button>`;
     const source = dashboard
       ? `<html><head><meta name="coscribe" content="dashboard"></head><body><h1>Sales</h1><div data-figure="total">1520</div>${button}</body></html>`
       : `<html><body><h1>Design sample</h1>\n${button}\n</body></html>`;
@@ -88,7 +88,7 @@ for (const kind of ["design", "dashboard", "canvas"]) {
     await page.getByTitle(`Open ${path}`).first().click();
     const iframe = page.locator(`iframe[title="${canvas ? "Home" : path}"]`);
     const frame = iframe.contentFrame();
-    const pick = frame.locator("button").first();
+    const pick = frame.locator("button#pick");
     await expect(pick).toHaveText("Pick");
     await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
     if (canvas) {

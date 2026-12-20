@@ -18,4 +18,19 @@ for page in read_pages(Path("report.pdf"), start_page=1, end_page=3):
   `readable` maps such a character back.
 - `PDFIUM_LOCK` serializes every PDFium call in the process, because PDFium is not thread-safe.
 
-It needs only `pypdfium2`.
+## Compare two versions
+
+`compare(before_bytes, after_bytes, Scope(pages=frozenset({2, 3})))` selects the
+content streams and resources of pages 2 and 3. Page positions and outline entries
+are one-based. Select links and annotations with `annotations`, fully qualified form
+names with `fields`, and bookmarks in depth-first order with `outlines`. Geometry,
+page labels and lost widgets are checked separately. The result lists requested
+and allowed changes, collateral changes, unverified objects and unchanged targets.
+A permutation of intact pages is collateral. When only some displaced pages
+match and others changed, the receipt marks page order unverified. If several
+pages have changed paint (including resource-only edits), the comparison looks for distinct, unchanged
+body text at the same positions, excluding the top and bottom tenth of each
+page. Missing, rotated, repeated or changed body text leaves order unverified.
+Catalog XMP and each page’s tab order are separate from page paint.
+An XFA form is unverified. Comparison inspects PDF objects with pypdf and does
+not check rendered pixels or certify signature validity.

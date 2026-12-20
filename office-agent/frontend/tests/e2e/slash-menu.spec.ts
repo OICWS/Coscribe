@@ -99,6 +99,8 @@ test("/clear archives the conversation and opens a blank one in the same workspa
   await box.fill("hello");
   await box.press("Enter");
   await expect(page.getByText("OK").last()).toBeVisible();
+  // The text can arrive before the turn ends. Commands stay in the box until Send returns.
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
   const before = new URL(page.url()).searchParams.get("thread")!;
 
   await box.fill("/clear");
