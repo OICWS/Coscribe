@@ -144,12 +144,15 @@ def build_engine_tools(
             except DeckChangedError as e:
                 raise ValueError(f"{e}. {_REBUILD_CONFLICT}") from e
         result = {**report.as_dict(), "path": scope.relative(out)}
-        if report.ok and marked_this_turn("looked at deck", out.resolve()):
-            return {**result, "next": AFTER_THE_LOOK}
-        clean = report.ok and not report.warning_count()
-        return {**result, "next": _AFTER_A_CLEAN_BUILD} if clean else result
+        return {**result, **_next_step(report, out)}
 
     return mark_office_tools([_as_tool(build_pptx_from_pages)], scope)
+
+
+def _next_step(report: Any, out: Path) -> dict[str, str]:
+    if report.ok and marked_this_turn("looked at deck", out.resolve()):
+        return {"next": AFTER_THE_LOOK}
+    return {"next": _AFTER_A_CLEAN_BUILD} if report.ok and not report.warning_count() else {}
 
 
 def _has_pages(folder: Path) -> bool:

@@ -501,6 +501,19 @@ def _downscale_preview_for_review(image_bytes: bytes) -> bytes:
         return image_bytes
 
 
+def _review_refusal(messages: list[Any], file_path: str) -> str | None:
+    if last_review_found_no_errors(messages, file_path):
+        return _ALREADY_CLEAN_REPLY
+    done = reviews_this_turn(messages)
+    if len(done) >= _MAX_REVIEWS_PER_TURN or done.count(_review_key(file_path)) >= (
+        _MAX_REVIEWS_PER_FILE
+    ):
+        return _REVIEW_LIMIT_REPLY.format(
+            per_file=_MAX_REVIEWS_PER_FILE, per_turn=_MAX_REVIEWS_PER_TURN
+        )
+    return None
+
+
 def build_review_work_tool(
     model: Any,
     reviewer_tools: Sequence[Callable[..., Any] | BaseTool],
@@ -560,15 +573,8 @@ def build_review_work_tool(
                 looks at slide 1 can miss real problems on the rest of a
                 deck.
         """
-        messages = (state or {}).get("messages", [])
-        done = reviews_this_turn(messages)
-        key = _review_key(file_path)
-        if last_review_found_no_errors(messages, file_path):
-            return _ALREADY_CLEAN_REPLY
-        if len(done) >= _MAX_REVIEWS_PER_TURN or done.count(key) >= _MAX_REVIEWS_PER_FILE:
-            return _REVIEW_LIMIT_REPLY.format(
-                per_file=_MAX_REVIEWS_PER_FILE, per_turn=_MAX_REVIEWS_PER_TURN
-            )
+        if refusal := _review_refusal((state or {}).get("messages", []), file_path):
+            return refusal
         # A reviewer that keeps digging turns a one-minute check into a
         # five-minute one; its verdict is only as good as what it read in
         # the first few calls.
