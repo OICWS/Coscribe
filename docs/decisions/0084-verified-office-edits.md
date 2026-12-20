@@ -39,6 +39,5 @@ The feature-loss guard still protects the original by diverting to a copy.
 
 An interactive receipt lasts for the call. It does not authorize a retry after a
 restart. A host that supports recovery must persist operation evidence under 0076.
-The comparisons cover Excel (`coscribe-xlsx`), Word (`coscribe-docx`), PowerPoint
-(`coscribe_pptx.verification`) and PDF (`coscribe_pdf.differences`). Each format
-owns its field model. Benchmark-specific probes remain in the scorer.
+Comparisons cover Excel (`coscribe-xlsx`), Word (`coscribe-docx`), PowerPoint (`coscribe_pptx.verification`)
+and PDF (`coscribe_pdf.differences`). Each format owns its field model. Benchmark-specific probes remain in the scorer.
