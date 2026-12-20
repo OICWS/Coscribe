@@ -1,3 +1,4 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SideChatPanel } from "../SideChatPanel";
 import { isViewable } from "../../lib/viewers";
@@ -72,8 +73,8 @@ export function PanelWindow({ panel }: { panel: PanelId }) {
         <div ref={controlsRef} className="flex items-center gap-0.5">
           <button
             type="button"
-            title="Return to the main window"
-            aria-label="Return to the main window"
+            title={panelsCopy("returnWindow")}
+            aria-label={panelsCopy("returnWindow")}
             className={button}
             onClick={dockPanelWindow}
           >
@@ -81,8 +82,8 @@ export function PanelWindow({ panel }: { panel: PanelId }) {
           </button>
           <button
             type="button"
-            title={pinned ? "Stop keeping on top" : "Keep on top"}
-            aria-label="Keep on top"
+            title={pinned ? panelsCopy("unpin") : panelsCopy("pin")}
+            aria-label={panelsCopy("pin")}
             aria-pressed={pinned}
             className={pinned ? `${button} bg-[var(--accent-soft)] !text-[var(--accent-ink)]` : button}
             onClick={() => void setPanelWindowPinned(!pinned).then(setPinned)}
@@ -192,7 +193,7 @@ function EmptyViewer() {
   return (
     <ViewerHeader>
       <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-[var(--muted)]">
-        No file is open in this conversation. Open a Word file or a presentation from Task details.
+        {panelsCopy("empty")}
       </div>
     </ViewerHeader>
   );
