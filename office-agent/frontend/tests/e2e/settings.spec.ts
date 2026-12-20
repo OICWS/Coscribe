@@ -353,7 +353,7 @@ test.describe("App language", () => {
     await page.route("**/api/config", (route) => route.request().method() === "POST"
       ? route.fulfill({ json: { rejected: { COSCRIBE_BACKGROUND_AGENTS: raw }, restart_required: false } })
       : route.continue());
-    await page.getByRole("switch", { name: "后台任务", exact: true }).click();
+    await page.getByRole("switch", { name: "后台助手", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("有些设置没能保存。请检查刚改过的内容，再试一次。");
     await expect(page.getByRole("heading", { name: "网络代理" })).toBeHidden();
     await page.getByRole("combobox", { name: "搜索设置" }).fill("Proxy");
@@ -368,7 +368,7 @@ test.describe("App language", () => {
       json: { ...route.request().postDataJSON(), mode: "manual", password_set: false, keychain: true },
     }));
     await page.route("**/api/settings/proxy/test", (route) => route.fulfill({
-      json: { ok: false, status: 407, target: "example.com", proxy: "localhost:1234", error: raw },
+      json: { ok: false, status: null, target: "example.com", proxy: "localhost:1234", error: "The proxy asks for a user name and password, or did not accept these." },
     }));
     await page.getByLabel("代理地址", { exact: true }).fill("localhost:1234");
     await page.getByRole("heading", { name: "网络代理" }).click();

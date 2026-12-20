@@ -154,7 +154,9 @@ export function ProxySection() {
       const { target, proxy } = check;
       setNote({ text: () => proxy ? t("reachedProxy", { target, proxy }) : t("reachedDirect", { target }), error: false });
     } else {
-      const advice = "status" in check && check.status === 407 ? "proxyCredentials" : "proxyRetry";
+      // HTTPS tunnels can reject authentication before a status reaches the target.
+      const refused = check.error === "The proxy asks for a user name and password, or did not accept these.";
+      const advice = refused || ("status" in check && check.status === 407) ? "proxyCredentials" : "proxyRetry";
       setNote({
         text: (zh) => {
           if (zh) return t("proxyFailure", { reason: t(advice) });

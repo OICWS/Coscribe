@@ -53,7 +53,7 @@ describe("settings search index", () => {
       expect(finds("计划模式", "默认权限模式")).toBe(true);
       expect(finds("Artifact", "资料空间")).toBe(true);
       expect(finds("作品", "资料空间")).toBe(true);
-      expect(finds("智能体", "后台任务")).toBe(true);
+      expect(finds("智能体", "后台助手")).toBe(true);
       expect(finds("全局指令", "长期说明")).toBe(true);
       expect(finds("推荐提问", "输入建议")).toBe(true);
       expect(finds("Proxy", "网络代理")).toBe(true);
