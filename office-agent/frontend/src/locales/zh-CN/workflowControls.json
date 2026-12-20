@@ -86,7 +86,7 @@
   "howManyMustHold": "{v1}：需要满足几个条件",
   "allOfThese": "满足全部条件",
   "anyOfThese": "满足任一条件",
-  "held": "已暂停",
+  "held": "已通过",
   "failed": "失败",
   "notApproved": "未确认",
   "checkFailed": "检查未通过",

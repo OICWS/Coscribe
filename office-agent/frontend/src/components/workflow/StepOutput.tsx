@@ -65,7 +65,7 @@ function RecordTable({ rows }: { rows: Record<string, unknown>[] }) {
         <thead className="bg-[var(--card-bg)] text-xs text-[var(--muted)]">
           <tr>
             {columns.map((column) => (
-              <th key={column} scope={resultsText("col")} className="px-3 py-1.5 font-medium">
+              <th key={column} scope="col" className="px-3 py-1.5 font-medium">
                 {column}
               </th>
             ))}
