@@ -1,3 +1,4 @@
+import { ws } from "../../lib/workspacesCopy";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
@@ -37,11 +38,11 @@ function FolderTable({ entries, onChange }: { entries: DirEntry[]; onChange: (en
       <table className="w-full table-fixed border-collapse text-[13px]">
         <thead>
           <tr className="text-left text-[var(--muted)]">
-            <th className={`${cell} w-[26%] py-1.5 font-normal`}>Folder</th>
-            <th className={`${cell} py-1.5 font-normal`}>Location</th>
-            <th className={`${cell} w-[196px] py-1.5 font-normal`}>Access</th>
+            <th className={`${cell} w-[26%] py-1.5 font-normal`}>{ws("folder")}</th>
+            <th className={`${cell} py-1.5 font-normal`}>{ws("location")}</th>
+            <th className={`${cell} w-[196px] py-1.5 font-normal`}>{ws("access")}</th>
             <th className={`${cell} w-[84px] py-1.5`}>
-              <span className="sr-only">Remove</span>
+              <span className="sr-only">{ws("remove")}</span>
             </th>
           </tr>
         </thead>
@@ -53,14 +54,14 @@ function FolderTable({ entries, onChange }: { entries: DirEntry[]; onChange: (en
                 {entry.path}
               </td>
               {missing.has(entry.path) ? (
-                <td className={`${cell} pr-3 text-[var(--muted)]`}>Can’t be found right now. Used again if it comes back.</td>
+                <td className={`${cell} pr-3 text-[var(--muted)]`}>{ws("missing")}</td>
               ) : (
                 <td className={`${cell} pr-3`}>
                   <SelectMenu
                     variant="field"
                     className="w-[180px]"
                     triggerClassName="h-8 text-[13px]"
-                    ariaLabel={`Access to ${entry.path}`}
+                    ariaLabel={ws("accessTo", { name: entry.path })}
                     value={entry.permission}
                     options={DIR_PERMISSION_OPTIONS}
                     onChange={(value) => setPermission(entry.path, value)}
@@ -74,7 +75,7 @@ function FolderTable({ entries, onChange }: { entries: DirEntry[]; onChange: (en
                   className={`${secondaryButtonClass} !h-8 !px-2.5 text-[13px]`}
                   onClick={() => onChange(entries.filter((e) => e.path !== entry.path))}
                 >
-                  Remove
+                  {ws("remove")}
                 </button>
               </td>
             </tr>
@@ -111,16 +112,15 @@ export function AllowedFoldersDialog({ entries, onChange, onClose }: { entries: 
         <div className="flex items-start gap-4">
           <div className="flex-1">
             <h2 id="allowed-folders-title" className="text-lg font-semibold">
-              Allowed folders
+              {ws("allowed")}
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
-              A workspace reaches only the ones it picks, in its own settings, and the folders inside them. When a chat needs another folder, it
-              asks first, and Allow adds it here and to that workspace. Remove one and it leaves every workspace that uses it.
+              {ws("hint")}
             </p>
           </div>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={ws("close")}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={onClose}
           >
@@ -129,23 +129,22 @@ export function AllowedFoldersDialog({ entries, onChange, onClose }: { entries: 
         </div>
 
         {entries.length === 0 ? (
-          <p className="py-2 text-sm text-[var(--muted)]">No allowed folders yet. Add one, or allow one when a chat asks.</p>
+          <p className="py-2 text-sm text-[var(--muted)]">{ws("empty")}</p>
         ) : (
           <FolderTable entries={entries} onChange={onChange} />
         )}
 
         <p className="text-xs leading-relaxed text-[var(--muted)]">
-          Deleting, moving or renaming files needs read, write and delete; deleted files go to the Recycle Bin. Scripts read nothing outside
-          these folders.
+          {ws("rights")}
         </p>
 
         <div className="flex items-center gap-2">
           <button type="button" className={`${secondaryButtonClass} flex items-center gap-1.5`} onClick={() => setBrowsing(true)}>
             <PlusIcon className="h-4 w-4" />
-            Add folder
+            {ws("add")}
           </button>
           <button type="button" className={`${primaryButtonClass} ml-auto`} onClick={onClose}>
-            Done
+            {ws("done")}
           </button>
         </div>
       </div>

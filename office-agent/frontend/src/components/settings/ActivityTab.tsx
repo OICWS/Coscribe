@@ -1,3 +1,4 @@
+import { ws } from "../../lib/workspacesCopy";
 import { formatDate } from "../../lib/i18n";
 import { pv } from "../../lib/privacyCopy";
 import { useEffect, useState } from "react";
@@ -97,7 +98,7 @@ export function ActivityTab({ onNavigate }: { onNavigate: () => void }) {
   return (
     <SettingsSection title={pv("activity")} description={pv("activityHint")}>
       <div className="my-4 flex flex-wrap items-center justify-between gap-3">
-        <SelectMenu ariaLabel="Filter by chat" variant="field" className="w-64 max-w-full" value={thread} onChange={filter}
+        <SelectMenu ariaLabel={ws("filter")} variant="field" className="w-64 max-w-full" value={thread} onChange={filter}
           options={[{ value: "", label: pv("all") }, ...Array.from(choices, ([value, label]) => ({ value, label }))]} />
         {page?.has_file && (
           <a href="/api/settings/activity/file" download="audit.jsonl" className={`${secondaryButtonClass} inline-flex items-center gap-2`}>
