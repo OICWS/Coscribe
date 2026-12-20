@@ -8,6 +8,19 @@ import { withReadLayouts } from "./sectionDom";
 type Groups = NonNullable<Awaited<ReturnType<typeof getSlideParts>>["groups"]>;
 const hasStack = (doc: Document) => elementsOf(doc).some((el) => el.localName === STACK);
 
+function readSection(read: Awaited<ReturnType<typeof getSlideParts>>) {
+  const doc = parseSection(read.source);
+  return { groups: read.groups, doc, underlay: read.underlay, parts: withReadLayouts(read.parts, doc), drawn: 0 };
+}
+
+function useSourceRevision(pageVersion: string, svgSize: string | null) {
+  // A preview catching up after conversion must not trigger another read
+  // or advance the version past a different author's save.
+  const version = useRef(pageVersion);
+  const canvas = useRef(svgSize === null ? undefined : slideCanvas(svgSize));
+  return { version, canvas };
+}
+
 /** The slide's source as the editor holds it, read from the server and saved back one change
  * at a time, each save naming the version the last one left. */
 export function useEditedSlide(
@@ -22,8 +35,7 @@ export function useEditedSlide(
 ) {
   const [loaded, setLoaded] = useState<{ groups: Groups | null; doc: Document; parts: SlideParts["parts"]; drawn: number; underlay?: string } | null>(null);
   const [reads, setReads] = useState(0);
-  // A later preview can include a different author’s save. Advance only on our own reply.
-  const version = useRef(pageVersion);
+  const { version, canvas } = useSourceRevision(pageVersion, svgSize);
   const acknowledged = useRef<string[]>([]);
   const writer = useMemo(() => slideWriter(threadId, path, onProblem), [threadId, path, onProblem]);
   const record = (text: string) => writer(version.current, { index, text });
@@ -34,22 +46,23 @@ export function useEditedSlide(
   useEffect(() => {
     let live = true;
     const requested = generation.current;
-    getSlideParts(threadId, path, index, version.current, svgSize === null ? undefined : slideCanvas(svgSize)).then(
+    getSlideParts(threadId, path, index, version.current, canvas.current).then(
       (read) => {
         if (!live || requested !== generation.current) return;
         invalid.current = false;
         dirty.current = false;
         version.current = read.version;
-        const doc = parseSection(read.source);
-        acknowledged.current = elementsOf(doc).map((el) => el.id);
-        setLoaded({ groups: read.groups, doc, underlay: read.underlay, parts: withReadLayouts(read.parts, doc), drawn: 0 });
+        if (read.kind === "section") canvas.current = undefined;
+        const slide = readSection(read);
+        acknowledged.current = elementsOf(slide.doc).map((el) => el.id);
+        setLoaded(slide);
       },
       (e: unknown) => live && requested === generation.current && onProblem(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
-  }, [threadId, path, index, refreshKey, reads, onProblem, svgSize]);
+  }, [threadId, path, index, refreshKey, reads, onProblem, version, canvas]);
 
   const accept = (saved: SavedSlide, readBack: boolean) => {
     version.current = saved.version;

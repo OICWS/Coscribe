@@ -106,3 +106,6 @@ exist (the first-start dialog's path corrected), and the wire, launch-token and 
 still hold.
 2026-12-18: checked the entry points, launch-token handling, named source and test paths
 and the original download URLs against the code (#1643).
+2026-12-20: checked Slides against the live editor. `components/slides/useEditedSlide.ts`
+owns section saves and revision readback. `lib/slideGroups.ts` resolves icon targets.
+`SlideGroupTarget.tsx` consumes selection keys and leaves panel shortcuts to SlidesPanel.
