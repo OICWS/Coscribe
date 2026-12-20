@@ -1,4 +1,8 @@
 {
+  "timeoutDefaults": "如果到 {when} 还没有回复，将使用默认值继续执行。",
+  "timeoutStop": "如果到 {when} 还没有回复，将停止执行。",
+  "afterTimeout": "超时后",
+  "closePreview": "关闭",
   "saving": "正在保存…",
   "no": "否",
   "stopTheRun": "停止执行",
@@ -78,9 +82,6 @@
   "pickAll": "全选 {v1} 项",
   "picked": "项已选",
   "optional": "· 可选",
-  "ifNoOneAnswersBy": "如果到",
-  "theRun": "还没有回复，将",
-  "goesOnWithTheDefaults": "使用默认值继续",
   "continue": "继续",
   "stillNeeded": "还需要：",
   "waitingFor": "正在等待",

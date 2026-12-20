@@ -117,8 +117,7 @@ export function AskCard({
       </div>
       {pause.until && (
         <p className="text-[13px] text-[var(--muted)]">
-          {valuesText("ifNoOneAnswersBy")} {untilWords(pause.until)}{valuesText("theRun")}{" "}
-          {pause.on_timeout === "defaults" ? valuesText("goesOnWithTheDefaults") : "stops"}.
+          {valuesText(pause.on_timeout === "defaults" ? "timeoutDefaults" : "timeoutStop", { when: untilWords(pause.until) })}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">

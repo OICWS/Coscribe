@@ -722,7 +722,7 @@ export function WorkflowRunView({
             <div className="min-w-0 flex-1 text-[13px] text-[var(--muted)]">
               {runText("run")} {capitalize(formatRunTime(run.started_at))} · {runSourceLabel(run)}
               {duration && ` · ${duration}`}
-              <span className="sr-only"> of {task.name}</span>
+              <span className="sr-only">{runText("taskOf", { name: task.name })}</span>
             </div>
             <ViewToggle label={runText("pageView")} views={PAGE_VIEWS} value={page} onChange={choosePage} />
           </div>

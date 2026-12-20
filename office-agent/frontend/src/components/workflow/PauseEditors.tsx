@@ -153,7 +153,7 @@ function TimeoutFields({ step, onChange }: Omit<EditorProps<AskStep>, "context">
       </div>
       {hours > 0 && (
         <div>
-          <FieldLabel htmlFor={`${step.id}-on-timeout`}>Then</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-on-timeout`}>{valuesText("afterTimeout")}</FieldLabel>
           <SelectMenu
             id={`${step.id}-on-timeout`}
             variant="field"
