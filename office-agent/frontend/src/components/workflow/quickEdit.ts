@@ -103,9 +103,12 @@ function conditionFields(
   conditions: Condition[],
   match: Match | undefined,
   inputs: WorkflowInput[],
+  stopEarly = false,
 ): QuickField[] {
   return conditions.map((condition, index) => {
-    const lead = index === 0 ? plainText("if890") : match === "any" ? quickText("orIf") : quickText("andIf");
+    const lead = stopEarly
+      ? quickText(index === 0 ? "stopIf" : match === "any" ? "stopOr" : "stopAnd")
+      : index === 0 ? plainText("if890") : match === "any" ? quickText("orIf") : quickText("andIf");
     const sentence = `${lead} ${operandWords(condition.left, inputs)} ${OP_WORDS[condition.op]}`;
     const key = `${prefix}:${index}`;
     const right = condition.right;
@@ -246,10 +249,7 @@ export function quickFields(step: WorkflowStep, inputs: WorkflowInput[]): QuickF
           ],
           hint: quickText("skippedItemsAreListedInThe"),
         },
-        ...conditionFields("cond", step.until ?? [], step.match, inputs).map((field) => ({
-          ...field,
-          label: field.label.replace(/^(If|And if|Or if)/, (lead) => quickText("stopEarly", { v1: lead.toLowerCase() })),
-        })),
+        ...conditionFields("cond", step.until ?? [], step.match, inputs, true),
       ];
   }
 }
