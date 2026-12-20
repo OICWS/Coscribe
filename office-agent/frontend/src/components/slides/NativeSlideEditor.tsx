@@ -28,7 +28,7 @@ interface Props {
   index: number;
   zoom: number;
   controls: React.Ref<NativeControls>;
-  onSaving: () => void;
+  clearNotice: () => void;
   refresh: (result?: SlideSave, action?: "undo" | "redo") => void;
 }
 
@@ -42,7 +42,7 @@ function refusal(object?: NativeObject) {
   return "";
 }
 
-function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom, controls, onSaving, refresh }: Props) {
+function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom, controls, clearNotice, refresh }: Props) {
   const page = deck.slides[index];
   const [selected, setSelected] = useState<number | null>(null);
   const [typing, setTyping] = useState<{ point?: { x: number; y: number } } | null>(null);
@@ -73,7 +73,7 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom
 
   const save = async (change: NativeAction) => {
     if (!page || busy || (change.action !== "text" && hasDraft())) return;
-    onSaving();
+    clearNotice();
     setSaving(true);
     setFailure("");
     try {
@@ -118,6 +118,7 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom
       setFailure("");
       if (explicit) hit.current?.focus({ preventScroll: true });
     } else if (/[\r\n]/.test(value)) {
+      clearNotice();
       setFailure("Remove the line breaks to save this text.");
     } else if (explicit || !failure) {
       void save({ action: "text", target: object.id, value });
@@ -127,7 +128,10 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom
 
   const insert = (file: File) => {
     if (["image/png", "image/jpeg", "image/gif"].includes(file.type) && file.size <= 15 * 1024 * 1024) void save({ action: "picture", file });
-    else setFailure("Choose a PNG, JPEG or GIF up to 15 MB.");
+    else {
+      clearNotice();
+      setFailure("Choose a PNG, JPEG or GIF up to 15 MB.");
+    }
   };
   const record = (text: string) => {
     if (!object) return;

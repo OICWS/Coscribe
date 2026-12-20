@@ -99,3 +99,87 @@ def test_insert_cannot_resize_an_unmarked_deck(tmp_path: Path) -> None:
     assert deck.read_bytes() == before
     assert list(folder.glob("*.html")) == [original]
     assert original.read_text(encoding="utf-8") == "<section/>"
+
+
+@pytest.mark.parametrize("action", ["insert", "duplicate"])
+@pytest.mark.parametrize("fault", ["text", "chart"])
+def test_new_slide_is_checked_against_its_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str, fault: str
+) -> None:
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from .test_deck_edit import _deck as section_deck
+    from .test_deck_edit_safety import _snapshot
+    from .test_deck_sections_objects import CHART
+
+    deck = section_deck(tmp_path, ("01.html", CHART if action == "duplicate" else NEW))
+    receipt: dict = {}
+
+    def add() -> int:
+        if action == "duplicate":
+            return duplicate_slide(deck, 0, resource_root=tmp_path, receipt=receipt)
+        return insert_slide(deck, 0, CHART, resource_root=tmp_path, receipt=receipt)
+
+    capture = PanelCheck.capture
+
+    def corrupted(check, prs):
+        slide = prs.slides[1]
+        if fault == "text":
+            assert slide.shapes[0].text == "Results"
+            slide.shapes[0].text = "Wrong title"
+        else:
+            chart = slide.shapes[1].chart_part
+            assert b">5410<" in chart.blob
+            chart.blob = chart.blob.replace(b">5410<", b">9000<")
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", corrupted)
+        with pytest.raises(SectionError, match="collateral"):
+            add()
+    assert _snapshot(tmp_path) == before
+    assert receipt == {}
+
+    assert add() == 1
+    expected = "duplicate slide 1" if action == "duplicate" else "insert slide 2"
+    assert receipt["requested"] == [expected]
+    assert receipt["collateral"] == []
+    saved = Presentation(deck).slides[1]
+    assert saved.shapes[0].text == "Results"
+    assert list(saved.shapes[1].chart.series[0].values) == [5410, 2120]
+
+
+@pytest.mark.parametrize("fault", ["style", "relationship"])
+def test_insert_authorizes_only_the_structural_presentation_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+
+    from .test_deck_edit_safety import _snapshot
+
+    deck = _deck(tmp_path)
+    capture = PanelCheck.capture
+
+    def corrupted(check, prs):
+        if fault == "style":
+            [style] = prs.element.xpath("./p:defaultTextStyle/a:lvl1pPr/a:defRPr")
+            assert style.get("sz") != "7200"
+            style.set("sz", "7200")
+        else:
+            prs.part.relate_to("https://example.com/unrelated", RT.HYPERLINK, is_external=True)
+        capture(check, prs)
+
+    before = _snapshot(tmp_path)
+    with monkeypatch.context() as patch:
+        patch.setattr(PanelCheck, "capture", corrupted)
+        with pytest.raises(SectionError, match="collateral.*presentation"):
+            insert_slide(deck, 0, NEW, resource_root=tmp_path)
+    assert _snapshot(tmp_path) == before
+
+    receipt = {}
+    assert insert_slide(deck, 0, NEW, resource_root=tmp_path, receipt=receipt) == 1
+    assert receipt["requested"] == ["insert slide 2"]
+    assert not receipt["collateral"]

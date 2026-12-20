@@ -34,7 +34,7 @@ from pptx import Presentation
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
 from . import object_ids
-from .build import _refuse_if_changed, _source_hash, build_deck, page_files
+from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
 from .history import read_log, record_state, remember_archive, slide_id
 from .panel_check import PanelCheck
 from .panel_revision import deck_version
@@ -232,7 +232,18 @@ def save_slide(
             check = PanelCheck.page(
                 deck, len(manifest["pages"]), index, object_ids.changes(original, source, index + 1)
             )
-            check.bind_section(section, manifest["pages"][index].get("template_shapes", 0))
+            check.bind_section(
+                parse_section(original),
+                section,
+                manifest["pages"][index].get("template_shapes", 0),
+                resource_root,
+                folder,
+                template=(
+                    _panel_template(manifest["template"], folder, resource_root, candidate)
+                    if manifest.get("template")
+                    else None
+                ),
+            )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")
@@ -328,10 +339,11 @@ def _save_icon(
                 raise SectionError(str(exc)) from exc
             record_state(work, pages, "coscribe")
             remember_archive(work, deck)
-            target.write_bytes(changed.encode())
             check = PanelCheck.page(
                 deck, len(pages), index, [f"{action} slide {index + 1} icon {key}"]
             )
+            check.bind_icon(changed, resource_root, folder)
+            target.write_bytes(changed.encode())
             report = build_deck(
                 work,
                 candidate,

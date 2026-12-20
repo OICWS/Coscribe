@@ -2,8 +2,8 @@
 
 Each check returns a plain dict so a run can be written as JSON and two runs compared.
 `check_workbook` runs the ones a task's `expect.json` asks for. Values are read from a copy
-that LibreOffice recalculated (the path `RecalculateSpreadsheet` takes), formulas and styles from the file
-the agent made, so a workbook of pasted numbers and one of formulas look different.
+recalculated by the same engine as `RecalculateSpreadsheet`. Formulas and styles come from the
+delivered file, so a workbook of pasted numbers and one of formulas look different.
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ from .preservation import preservation
 from .render import render_pages
 from .tasks import Task, XlsxExpect
 from .text_checks import check_facts, find_inventions, plain_number
+
+_InputErrors = dict[tuple[str, str, str], tuple[str, str]]
 
 _DEFAULT_TOLERANCE = 0.005
 _DEFAULT_COLUMN_WIDTH = 8.43  # characters, what Excel and LibreOffice give a column nobody sized
@@ -94,14 +96,14 @@ def check_opens(path: Path) -> dict[str, Any]:
 
 
 def recalculate(
-    path: Path, scratch: Path, name: str = "recalc.xlsx"
+    path: Path, scratch: Path, name: str = "recalc.xlsx", *, before: _InputErrors | None = None
 ) -> tuple[Path, dict[str, Any]]:
     """A recalculated copy, through the engine the tools use; the file is not touched."""
     from coscribe.tools.office.xlsx.calc import recalculate as engine
 
     copy = scratch / name
     shutil.copyfile(path, copy)
-    result = engine(copy)
+    result = engine(copy, before=before)
     report = {
         "ok": result["status"] == "success",
         "status": result["status"],
@@ -110,7 +112,42 @@ def recalculate(
         "errors": result.get("total_errors"),
         "error_locations": result.get("error_locations"),
     }
+    if before:
+        report["input_errors"] = {f"{s}!{a}": v for (s, _, a), (_, v) in before.items()}
     return copy, report
+
+
+def _input_errors(
+    task: Task, expect: XlsxExpect, formulas: Any, scratch: Path
+) -> _InputErrors:
+    """Prove a protected error on a fresh calculation, never from the answer's cache."""
+    from openpyxl import load_workbook
+    from openpyxl.worksheet.cell_range import CellRange
+
+    source = next(p for p in task.inputs if p.name == expect.original)
+    _, baseline = recalculate(source, scratch, "source.xlsx")
+    if baseline["status"] != "errors_found":
+        return {}
+    original = load_workbook(source)
+    ranges = [CellRange(item) for item in expect.may_change or []]
+    before = {}
+    for code, locations in baseline["error_locations"].items():
+        for location in locations:
+            sheet, _, address = location.rpartition("!")
+            if sheet not in formulas or any(r.title == sheet and address in r for r in ranges):
+                continue
+            cell = original[sheet][address]
+            # Only numeric arithmetic has no inputs that the edit could have changed.
+            if (
+                cell.data_type == "f"
+                and isinstance(cell.value, str)
+                and re.fullmatch(r"=[0-9.+*/^()% -]+", cell.value)
+                and formulas[sheet][address].data_type == "f"
+                and formulas[sheet][address].value == cell.value
+            ):
+                before[sheet, "recalculated", address] = ("e", code)
+    original.close()
+    return before
 
 
 def workbook_texts(values: Any) -> list[str]:
@@ -668,7 +705,11 @@ def check_workbook(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
     with tempfile.TemporaryDirectory(prefix="coscribe_eval_") as scratch_name:
         scratch = Path(scratch_name)
         try:
-            copy, report["recalc"] = recalculate(path, scratch)
+            if task.edit_checks and expect.original and expect.may_change:
+                before = _input_errors(task, expect, formulas, scratch)
+                copy, report["recalc"] = recalculate(path, scratch, before=before or None)
+            else:
+                copy, report["recalc"] = recalculate(path, scratch)
         except Exception as exc:  # noqa: BLE001 -- the values are then read as the agent saved them
             copy, report["recalc"] = path, {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         values = load_workbook(str(copy), data_only=True)

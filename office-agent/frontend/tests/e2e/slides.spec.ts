@@ -81,6 +81,22 @@ test("editing the last SVG keeps a 4:3 canvas and the text under the pointer", a
   await expect(notice).toContainText("Not verified · Visual fidelity of slide 1 after SVG conversion");
   const saved = (await stage.boundingBox())!;
   expect(saved.width / saved.height).toBeCloseTo(4 / 3, 2);
+
+  // Submit the next text edit against an obsolete revision to the real save endpoint.
+  const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const firstSave = file();
+  await page.route("**/slides/0/source", (route) => route.continue({
+    postData: JSON.stringify({ ...route.request().postDataJSON(), version: "stale" }),
+  }), { times: 1 });
+  await page.mouse.dblclick(point.x, point.y);
+  await expect(editor).toHaveText("Marine survey");
+  await editor.fill("Rejected title");
+  const refused = page.waitForResponse("**/slides/0/source");
+  await page.keyboard.press("Escape");
+  expect((await refused).status()).toBe(409);
+  await expect(page.getByRole("alert")).toContainText("This slide changed");
+  await expect(notice).toHaveCount(0);
+  expect(file()).toEqual(firstSave);
 });
 
 test("the format bar leaves text near the top of a slide clickable", async ({ page }) => {
@@ -245,7 +261,9 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "slide", "cards", "cover"]);
     expect(sources(name)).toEqual(await slideNames());
 
-    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("move slide 1 to 4");
+    const notice = page.getByRole("status", { name: "Slide save" });
+    await expect(notice).toContainText("move slide 1 to 4");
+    await expect(notice).not.toContainText("Not verified");
     await thumbnail(2).click({ button: "right", position: { x: 20, y: 5 } });
     await menuItem("Delete").click();
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "cards", "cover"]);

@@ -1,4 +1,5 @@
 import { pictureInput } from "./slidePictures";
+import { PreviewHover } from "./SlideGuides";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { threadFileUrl } from "../../lib/rest";
 import {
@@ -105,7 +106,7 @@ export function SlidesPanel({
       onKeyDown={(e) => ui.onKey(e, shownZoom, history.step)}
     >
       <PanelTop title={deck?.title ?? fileTitle(path)} path={path} ui={ui} canComment={!locked} history={deck && editor !== "viewer" ? history : null} onMenu={openMenu} />
-      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck} refresh={savedAt} />}
+      {deck && <SlideRecovery key={JSON.stringify([threadId, path])} thread={threadId} path={path} deck={deck} clearNotice={edits.clear} refresh={savedAt} />}
       <DeckNotices notice={deck && !building ? edits.notice : null} changed={deck?.changed ?? false} readOnly={Boolean(deck?.readOnly && !deck.native)} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
       {(notBuilt || !deck) && building ? (
         <Building name={name} threadId={threadId} />
@@ -211,7 +212,7 @@ function SlideLayers({
           index={at.ui.index}
           zoom={at.zoom}
           controls={at.ui.nativeControls}
-          onSaving={edits.clear} refresh={edits.saved}
+          clearNotice={edits.clear} refresh={edits.saved}
         />
       )}
       {/* A new editor must not mount against a preview about to be replaced. Keep active typing mounted. */}
@@ -248,12 +249,14 @@ function SlideEditing({
       <div
         aria-label="Edit the slide"
         {...pictureInput(ui.requestInsert)}
-        className="absolute inset-0"
+        className="absolute inset-0 select-none"
         onPointerDown={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           ui.startEditing({ x: (e.clientX - box.left) / zoom, y: (e.clientY - box.top) / zoom });
         }}
-      />
+      >
+        <PreviewHover key={slide.name} slide={slide} zoom={zoom} />
+      </div>
     );
   }
   return (

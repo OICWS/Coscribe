@@ -52,8 +52,10 @@ function matches(deck: SlideDeck, draft: Draft) {
     deck.native.slides[index]?.objects.some((item) => item.id === target && item.actions.includes("text"));
 }
 
-export function SlideRecovery({ thread, path, deck, refresh }: {
-  thread: string; path: string; deck: SlideDeck; refresh: (index: number, result: SlideSave) => void;
+export function SlideRecovery({ thread, path, deck, clearNotice, refresh }: {
+  thread: string; path: string; deck: SlideDeck;
+  clearNotice: () => void;
+  refresh: (index: number, result: SlideSave) => void;
 }) {
   const [offers, setOffers] = useState<Draft[]>([]);
   const [problem, setProblem] = useState("");
@@ -85,6 +87,7 @@ export function SlideRecovery({ thread, path, deck, refresh }: {
     setBusy(true);
     try {
       if (apply && current) {
+        clearNotice();
         let result: SlideSave;
         if (target === undefined) {
           const base = await getSlideParts(thread, path, index, draft.version);

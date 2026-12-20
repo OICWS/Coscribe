@@ -10,7 +10,7 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from .tasks import Task
+from .tasks import DocxExpect, Task
 
 Fields = dict[str, Any]
 
@@ -49,8 +49,42 @@ def _paragraphs(fields: Fields, exclude: set[int]) -> dict[str, str]:
     return content
 
 
+def _heading_promotion(
+    before: Fields, after: Fields, result: Path, index: int, heading: dict[str, object]
+) -> None:
+    """Allow only the declared change from Normal to a specific heading on this paragraph."""
+    from docx.oxml.ns import qn
+
+    from .docx_checks import read_document
+
+    level = heading.get("level")
+    if type(level) is not int or not 1 <= level <= 9:
+        return
+    key = f"paragraph properties {index}"
+    tag, attrs, text, children = before.get(key, (qn("w:pPr"), {}, None, ()))
+    # The comparison stores XML as (tag, attributes, text, children). Keep all
+    # existing properties in order, including paragraph mark formatting.
+    style, val = qn("w:pStyle"), qn("w:val")
+    if children and children[0] == (style, {val: "Normal"}, None, ()):
+        children = children[1:]
+    if any(child[0] == style for child in children):
+        return
+    requested = (style, {val: f"Heading{level}"}, None, ())
+    expected = (tag, attrs, text, (requested, *children))
+    if after.get(key) != expected:
+        return
+    paragraphs = read_document(result).paragraphs
+    if index <= len(paragraphs) and paragraphs[index - 1].accepted == heading.get("text"):
+        before[key] = expected
+
+
 def _word(
-    source: Path, result: Path, scope: list[str], *, allow_moves: bool
+    source: Path,
+    result: Path,
+    scope: list[str],
+    *,
+    allow_moves: bool,
+    headings: list[dict[str, object]],
 ) -> tuple[Fields, Fields]:
     from coscribe_docx import compare_fields
     from docx.oxml.ns import qn
@@ -81,6 +115,8 @@ def _word(
                 after[key] = value
                 current[value] -= 1
     else:
+        if len(targets) == len(headings) == 1:
+            _heading_promotion(before, after, result, next(iter(targets)), headings[0])
         for i in targets:
             before.pop(f"paragraph {i}")
             after.pop(f"paragraph {i}", None)
@@ -140,7 +176,9 @@ def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields
     return before, after
 
 
-def _slides(source: Path, result: Path, scope: list[str]) -> tuple[set[str], set[str]]:
+def _slides(
+    source: Path, result: Path, scope: list[str], replacements: set[str]
+) -> tuple[set[str], set[str]]:
     from coscribe_pptx.verification import EditScope
     from pptx import Presentation
 
@@ -159,7 +197,11 @@ def _slides(source: Path, result: Path, scope: list[str]) -> tuple[set[str], set
                     if shape.tag.endswith("}grpSp")
                     else "".join(t.text or "" for t in shape.iterfind(".//{*}t"))
                 )
-                if any(token in text or token in info.get("name", "") for token in scope):
+                # A literal the edit must replace grants text rights only. In
+                # particular the placeholder must keep its inherited position.
+                if shape.tag.endswith("}sp") and any(token in text for token in replacements):
+                    edit.text(number, int(info.attrib["id"]), None)
+                elif any(token in text or token in info.get("name", "") for token in scope):
                     edit.request(number, int(info.attrib["id"]), "delete")
 
     comparison = edit.compare(source.read_bytes(), result.read_bytes())
@@ -204,10 +246,20 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
         source = next(p for p in task.inputs if p.name == original)
         scope = task.expect.may_change or []
         if task.kind == "pptx":
-            keys, changed = _slides(source, result, scope)
+            replacements = (
+                set(scope).intersection(task.expect.absent) if task.edit_checks else set()
+            )
+            keys, changed = _slides(source, result, scope, replacements)
         else:
             if task.kind == "docx":
-                before, after = _word(source, result, scope, allow_moves=not task.edit_checks)
+                assert isinstance(task.expect, DocxExpect)
+                before, after = _word(
+                    source,
+                    result,
+                    scope,
+                    allow_moves=not task.edit_checks,
+                    headings=task.expect.headings,
+                )
             else:
                 before, after = _excel(source, result, scope)
             keys = before.keys() | after.keys()
