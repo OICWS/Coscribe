@@ -34,9 +34,9 @@ def cli(tmp_path):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
             calls.append(self.path)
-            started.set()
             first = len(calls) == 1
             status = self.server.status
+            started.set()
             if first:
                 release.wait(90)
             self.send_response(status)
@@ -79,7 +79,7 @@ def cli(tmp_path):
     server.tool = False
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Change only the provider address. Fail closed even if another client tries to connect.
-    (tmp_path / "sitecustomize.py").write_text(f"""
+    bootstrap = f"""
 import os,sys
 from pathlib import Path
 def audit(event,args):
@@ -91,14 +91,19 @@ sys.addaudithook(audit)
 if 'evals.external' in sys.orig_argv:
     if '--child' in sys.orig_argv:
         Path({str(tmp_path/'worker.pid')!r}).write_text(str(os.getpid()))
-    from evals import run
+    try:
+        from evals import run
+    except BaseException:
+        os._exit(90)
     run.OPENCODE_GO_URL='http://127.0.0.1:{server.server_port}/v1'
-""")
+    os.environ["OPENCODE_GO_API"]="fake"
+"""
+    compile(bootstrap, "sitecustomize.py", "exec")
+    (tmp_path / "sitecustomize.py").write_text(bootstrap, encoding="utf-8")
     root = Path(__file__).resolve().parents[1]
     env = dict(
         PATH=os.defpath,
         HOME=str(tmp_path),
-        OPENCODE_GO_API="fake",
         PYTHONPATH=os.pathsep.join(
             map(str, [tmp_path, root, root / "src", *root.glob("packages/*/src")])
         ),
