@@ -1,4 +1,5 @@
 import { tableEntry } from "./tableEntry";
+import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
 import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
 import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -21,19 +22,6 @@ import { useTypingWindow } from "./useTypingWindow";
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
 const DRAG_FROM = 4;
-
-interface Drag {
-  index: number;
-  handle: [number, number];
-  /** A line's end being dragged: the end that stays, and which way the line then runs. */
-  fixed?: Point;
-  rises?: boolean;
-  start: Box;
-  clientX: number;
-  clientY: number;
-  active: boolean;
-  box: Box;
-}
 
 interface SlideEditorProps {
   threadId: string;
@@ -129,13 +117,11 @@ export function SlideEditor({
         ref={layerRef}
         tabIndex={0}
         aria-label="Slide editor"
-        className={`absolute inset-0 cursor-default outline-none ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
-        onPointerDown={first.onDown}
-        onPointerMove={input.onMove}
-        onPointerUp={input.onUp}
-        onDoubleClick={first.onDoubleClick}
-        onKeyDown={input.onKey}
+        className={`absolute inset-0 select-none outline-none ${drag?.active ? "cursor-grabbing" : "cursor-default"} ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
+        {...first}
       >
+        {!drag && text.typing === null && table.editing === null && <SlideHover boxes={boxes} zoom={zoom} selected={selected} />}
+        {drag?.active && !drop && !drag.handle[0] && !drag.handle[1] && slide.doc && <MoveGuides doc={slide.doc} boxes={boxes} moving={drag} zoom={zoom} />}
         {drop && <DropMark drop={drop} zoom={zoom} />}
         {shown && (
           <Selection
@@ -178,6 +164,8 @@ function recordTyping(
   slide.record(writeSection(doc));
 }
 
+type MovePoint = Pick<PointerEvent, "pointerId" | "clientX" | "clientY" | "shiftKey">;
+
 function useFirstGesture(
   slide: ReturnType<typeof useEditedSlide>,
   firstPoint: { x: number; y: number } | null,
@@ -187,6 +175,7 @@ function useFirstGesture(
   startTyping: (at: number, point: { x: number; y: number }) => void,
 ) {
   const { boxes, point, startDrag } = input;
+  const pressed = useRef<{ x: number; y: number; move?: MovePoint } | null>(firstPoint);
   const pending = useRef<{ x: number; y: number; typing: boolean } | null>(null);
   const applied = useRef<object | null>(null);
   const typeAt = (hit: { x: number; y: number }) => {
@@ -196,25 +185,37 @@ function useFirstGesture(
     input.select(at);
     startTyping(at, { x: rect.left + hit.x * zoom, y: rect.top + hit.y * zoom });
   };
-  // The first pointer press mounts the editor. Its double-click can beat the parts response.
-  useEffect(() => {
-    if (!slide.doc || !pending.current) return;
+  const beginMove = (hit: { x: number; y: number }, move: MovePoint) => {
+    pressed.current = null;
+    const currentTarget = layerRef.current!;
+    const rect = currentTarget.getBoundingClientRect();
+    const start = { currentTarget, pointerId: move.pointerId,
+      clientX: rect.left + hit.x * zoom, clientY: rect.top + hit.y * zoom };
+    const drag = startDrag(start, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
+    if (drag) input.onMove(move, drag);
+  };
+  // A move or double-click can beat the parts response. Restore the held
+  // gesture before painting the selection, even if the pointer has stopped.
+  useLayoutEffect(() => {
+    if (!slide.doc || (!pending.current && applied.current === firstPoint)) return;
     const hit = pending.current;
     pending.current = null;
     applied.current = firstPoint;
-    input.select(elementIndexAt(boxes, hit.x, hit.y));
+    const point = hit ?? firstPoint;
+    if (!point) return;
     layerRef.current?.focus({ preventScroll: true });
-    if (hit.typing) typeAt(hit);
+    if (pressed.current?.move) return beginMove(pressed.current, pressed.current.move);
+    input.select(elementIndexAt(boxes, point.x, point.y));
+    if (hit?.typing) typeAt(hit);
   });
-  useEffect(() => {
-    if (!slide.doc || !firstPoint || applied.current === firstPoint) return;
-    applied.current = firstPoint;
-    startDrag(null, elementIndexAt(nodeBoxes(slide.doc, slide.parts), firstPoint.x, firstPoint.y), [0, 0]);
-    layerRef.current?.focus({ preventScroll: true });
-  }, [slide.doc, firstPoint, startDrag]);
 
   return {
-    onDown(e: PointerEvent) {
+    onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") pressed.current = null;
+      input.onKey(e);
+    },
+    onPointerDown(e: PointerEvent) {
+      pressed.current = null;
       const hit = point(e);
       pending.current = null;
       if (!slide.doc) {
@@ -223,6 +224,18 @@ function useFirstGesture(
       }
       startDrag(e, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
     },
+    onPointerMove(e: PointerEvent) {
+      const hit = pressed.current;
+      if (!hit || e.buttons !== 1) return input.onMove(e, input.drag);
+      if (slide.doc) return beginMove(hit, e);
+      const { pointerId, clientX, clientY, shiftKey } = e;
+      pressed.current = { ...hit, move: { pointerId, clientX, clientY, shiftKey } };
+    },
+    onPointerLeave() { pressed.current = null; },
+    onPointerUp() { pressed.current = null; input.onUp(); },
+    onPointerCancel() { pressed.current = null; input.cancel(); },
+    // A drag of the browser's DOM selection would cancel our pointer capture.
+    onDragStart(e: React.DragEvent) { e.preventDefault(); },
     onDoubleClick(e: React.MouseEvent) {
       if (slide.doc) typeAt(point(e));
       else pending.current = { ...point(e), typing: true };
@@ -436,6 +449,16 @@ function nodeBoxes(doc: Document, parts: SlidePart[]): (Box | null)[] {
   return elementsOf(doc).map((el, i) => boxOnSlide(el, parts[i]?.box));
 }
 
+function movedDrag(drag: Drag, event: MovePoint, zoom: number, now: Point): Drag | null {
+  const dx = event.clientX - drag.clientX;
+  const dy = event.clientY - drag.clientY;
+  if (!drag.active && Math.hypot(dx, dy) < DRAG_FROM) return null;
+  // A line's end follows the pointer and can cross the fixed end.
+  if (drag.fixed) return { ...drag, ...lineBetween(drag.fixed, now), active: true };
+  const box = dragBox(drag.start, drag.handle, dx / zoom, dy / zoom, event.shiftKey);
+  return { ...drag, box, active: true };
+}
+
 /** Selecting, dragging and the keys, over the slide's elements in canvas px. */
 function useEditorInput(
   slide: ReturnType<typeof useEditedSlide>,
@@ -460,7 +483,7 @@ function useEditorInput(
   };
   /** Selects `at`; with a pointer down, also starts dragging it by `handle`. */
   const startDrag = useCallback(
-    (e: PointerEvent | null, at: number | null, handle: [number, number], fixed?: Point) => {
+    (e: Pick<PointerEvent, "currentTarget" | "pointerId" | "clientX" | "clientY"> | null, at: number | null, handle: [number, number], fixed?: Point) => {
       setSelected(at);
       const el = at === null ? null : elementsOf(slide.doc!)[at];
       const box = el ? boxOnSlide(el, slide.parts[at!]?.box) : null;
@@ -469,26 +492,19 @@ function useEditorInput(
       e.currentTarget.setPointerCapture(e.pointerId);
       layerRef.current?.focus({ preventScroll: true });
       const rises = el.getAttribute("data-direction") === "up";
-      setDrag({ index: at as number, handle, fixed, rises, start: box, box, clientX: e.clientX, clientY: e.clientY, active: false });
+      const press = { index: at as number, handle, fixed, rises, start: box, box, clientX: e.clientX, clientY: e.clientY, active: false };
+      setDrag(press);
+      return press;
     },
     [slide.doc, slide.parts, layerRef],
   );
-  const onMove = (e: PointerEvent) => {
+  const onMove = (e: MovePoint, drag: Drag | null) => {
     if (!drag) return;
-    const dx = e.clientX - drag.clientX;
-    const dy = e.clientY - drag.clientY;
-    if (!drag.active && Math.hypot(dx, dy) < DRAG_FROM) return;
     const now = point(e);
-    if (drag.fixed) {
-      // A line's end follows the pointer; the other end stays, and the line turns when they cross.
-      const { box, rises } = lineBetween(drag.fixed, [now.x, now.y]);
-      place(drag.index, box, rises);
-      setDrag({ ...drag, box, rises, active: true });
-      return;
-    }
-    const box = dragBox(drag.start, drag.handle, dx / zoom, dy / zoom, e.shiftKey);
-    place(drag.index, box);
-    setDrag({ ...drag, box, active: true });
+    const next = movedDrag(drag, e, zoom, [now.x, now.y]);
+    if (!next) return;
+    place(next.index, next.box, next.rises);
+    setDrag(next);
     if (drag.handle[0] === 0 && drag.handle[1] === 0) stackDrop.track(drag.index, now.x, now.y);
   };
   const onUp = () => {
@@ -518,11 +534,17 @@ function useEditorInput(
     if (moved) slide.change((els) => setBox(els[drag.index], drag.box), drag.handle[0] !== 0 || drag.handle[1] !== 0);
     else place(drag.index, drag.start);
   };
+  const cancel = () => {
+    if (drag) place(drag.index, drag.start, nodeRises(slide.doc, drag.index));
+    stackDrop.clear();
+    setDrag(null);
+  };
   const onKey = (e: KeyboardEvent) => {
     const action = editKey(e);
     if (action === null) return;
     e.preventDefault();
     e.stopPropagation();
+    if (drag) return action === "exit" && cancel();
     if (action === "exit") return selected === null ? onExit() : setSelected(null);
     if (selected === null) return;
     if (action === "type") return (slide.parts[selected]?.kind === "text" || isTable(slide.doc, selected)) && startText(selected);
@@ -535,7 +557,7 @@ function useEditorInput(
     place(selected, box);
     slide.change((els) => setBox(els[selected], box), false);
   };
-  return { boxes, selected, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey };
+  return { boxes, selected, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey, cancel };
 }
 
 /** The container an element would drop into, and the line where it would go. */
