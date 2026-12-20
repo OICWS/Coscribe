@@ -1,4 +1,6 @@
 {
+  "renderFailed": "Something went wrong.",
+  "reload": "Reload",
   "model": "Add a model",
   "modelHint": "Pick a provider and paste its API key.",
   "folder": "Choose a work folder",
