@@ -1,3 +1,4 @@
+import { plainText } from "../../lib/plainCopy";
 import type { ReactNode } from "react";
 import { type PlainGroup, type PlainRow, plainOutline } from "./plainOutline";
 import { plainKind } from "./plainSteps";
@@ -81,7 +82,7 @@ function Row({
                 <span
                   key={note}
                   className={`rounded-full px-1.5 py-0.5 text-[11px] font-medium ${
-                    note === "Can’t be undone"
+                    note === plainText("canTBeUndone")
                       ? "bg-[color-mix(in_srgb,var(--warning)_18%,transparent)]"
                       : "bg-[var(--card-bg)] text-[var(--muted)]"
                   }`}
@@ -95,7 +96,7 @@ function Row({
         <span className="mt-px shrink-0 text-xs text-[var(--muted)] group-hover:hidden">{plainKind(step)}</span>
         <span className="mt-px hidden shrink-0 items-center gap-1 text-xs font-medium text-[var(--fg)] group-hover:flex" aria-hidden="true">
           <PencilIcon className="h-3 w-3" />
-          Change
+          {plainText("change")}
         </span>
       </button>
       {row.groups.map((group, index) => (
@@ -142,7 +143,7 @@ export function PlainStepList({
   openStepId: string | null;
 }) {
   const outline = plainOutline(workflow, useTaskNames());
-  if (outline.length === 0) return <p className="text-sm text-[var(--muted)]">No steps yet.</p>;
+  if (outline.length === 0) return <p className="text-sm text-[var(--muted)]">{plainText("noStepsYet")}</p>;
   return (
     <ol className="-mx-2 flex flex-col" data-testid="plain-step-list">
       {outline.map((row, index) => (

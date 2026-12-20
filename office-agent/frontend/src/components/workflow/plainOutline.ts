@@ -1,3 +1,4 @@
+import { plainText } from "../../lib/plainCopy";
 import type { OutputField, Workflow, WorkflowInput, WorkflowStep } from "../../types/workflow";
 import { failureLine } from "./failureWords";
 import { listWords, plainConditions, plainDetail, plainReference } from "./plainSteps";
@@ -32,8 +33,8 @@ function worksOut(fields: OutputField[]): string | null {
     const said = field.description.trim();
     return said && said.length <= 30 ? said[0].toLowerCase() + said.slice(1) : words(field.name);
   });
-  const shown = named.length > 3 ? [...named.slice(0, 3), `${named.length - 3} more`] : named;
-  return `Works out ${listWords(shown)}`;
+  const shown = named.length > 3 ? [...named.slice(0, 3), plainText("more", { v1: named.length - 3 })] : named;
+  return plainText("worksOut", { v1: listWords(shown) });
 }
 
 function detail(step: WorkflowStep, inputs: WorkflowInput[], ctx: OutlineContext): string | null {
@@ -44,14 +45,14 @@ function detail(step: WorkflowStep, inputs: WorkflowInput[], ctx: OutlineContext
       return worksOut(step.fields) ?? plainDetail(step, inputs);
     case "branch": {
       const when = plainConditions(step.conditions, step.match, inputs);
-      return when ? `If ${when}` : null;
+      return when ? plainText("if", { v1: when }) : null;
     }
     case "choice":
-      return `Depending on ${plainReference(step.value, inputs)}`;
+      return plainText("dependingOn", { v1: plainReference(step.value, inputs) });
     case "loop":
-      return `For each ${words(step.item)} in ${plainReference(step.over, inputs)}`;
+      return plainText("forEachIn", { v1: words(step.item), v2: plainReference(step.over, inputs) });
     case "parallel":
-      return "At the same time";
+      return plainText("atTheSameTime");
     default:
       return plainDetail(step, inputs, ctx.workflow.memory ?? [], ctx.taskNames);
   }
@@ -59,7 +60,7 @@ function detail(step: WorkflowStep, inputs: WorkflowInput[], ctx: OutlineContext
 
 function notes(step: WorkflowStep): string[] {
   const said: string[] = [];
-  if ("irreversible" in step && step.irreversible) said.push("Can’t be undone");
+  if ("irreversible" in step && step.irreversible) said.push(plainText("canTBeUndone"));
   const failure = failureLine(step);
   if (failure) said.push(failure);
   return said;
@@ -68,15 +69,15 @@ function notes(step: WorkflowStep): string[] {
 function groups(step: WorkflowStep, ctx: OutlineContext): PlainGroup[] {
   const of = (label: string | null, steps: WorkflowStep[]) => ({ label, rows: rows(steps, ctx) });
   const all: PlainGroup[] = [];
-  if (step.kind === "branch") all.push(of(null, step.then), of("Otherwise", step.otherwise));
+  if (step.kind === "branch") all.push(of(null, step.then), of(plainText("otherwise"), step.otherwise));
   if (step.kind === "choice") {
-    for (const path of step.cases) all.push(of(`When it is “${path.is}”`, path.steps));
-    all.push(of("Otherwise", step.otherwise));
+    for (const path of step.cases) all.push(of(plainText("whenItIs", { v1: path.is }), path.steps));
+    all.push(of(plainText("otherwise"), step.otherwise));
   }
   if (step.kind === "loop") all.push(of(null, step.steps));
   if (step.kind === "parallel") for (const lane of step.lanes) all.push(of(lane.label, lane.steps));
   const failure = "on_failure" in step ? step.on_failure : null;
-  if (failure?.then === "steps") all.push(of("If it fails", failure.steps));
+  if (failure?.then === "steps") all.push(of(plainText("ifItFails"), failure.steps));
   return all.filter((group) => group.rows.length > 0);
 }
 
