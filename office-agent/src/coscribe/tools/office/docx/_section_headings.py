@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -75,3 +75,39 @@ def paragraph_levels(document: Any) -> Callable[[Any], int | None]:
         return cached[key]
 
     return resolve
+
+
+def _wrapped_paragraphs(section: list[Any]) -> Iterator[Any]:
+    pending = [(node, False) for node in section]
+    while pending:
+        node, inside_control = pending.pop()
+        if node.tag == f"{_W}p":
+            # Don't descend into inline layout (e.g. paragraphs inside a text box).
+            if inside_control:
+                yield node
+        elif node.tag != f"{_W}tbl":
+            # Walk nested wrappers but not table cells, which are a different outline.
+            nested = inside_control or node.tag == f"{_W}sdt"
+            pending.extend((child, nested) for child in node)
+
+
+def check_content_control_boundaries(
+    document: Any, section: list[Any], level: int, what: str
+) -> None:
+    """An indivisible body-level control cannot straddle a heading boundary."""
+    from ._xml import _toc_result_paragraphs
+
+    resolve = None
+    toc_entries: set[Any] = set()
+    for node in _wrapped_paragraphs(section):
+        if resolve is None:
+            resolve = paragraph_levels(document)
+            toc_entries = _toc_result_paragraphs(document.element.body)
+        if node in toc_entries:
+            continue
+        try:
+            candidate = resolve(node)
+        except UnclearOutline as exc:
+            raise ValueError(f"{what} crosses a content control with an uncertain outline") from exc
+        if candidate is not None and candidate <= level:
+            raise ValueError(f"{what} crosses a section heading inside a content control")

@@ -10,7 +10,7 @@ from typing import Any
 
 from ..markdown_blocks import Block, parse_blocks
 from ._outline import outline_block
-from ._section_headings import UnclearOutline, paragraph_levels
+from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
 from ._tables import join_tables
 from ._xml import (
     _add_inline_runs,
@@ -263,6 +263,7 @@ def _section(document: Any, heading_text: str, what: str) -> list[Any]:
             f"{what}: the section {heading_text!r} holds a section break (a change of page "
             "layout), which this tool does not move or delete"
         )
+    check_content_control_boundaries(document, section, level, f"{what}: section {heading_text!r}")
     return section
 
 
