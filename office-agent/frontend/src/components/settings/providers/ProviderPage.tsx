@@ -175,7 +175,7 @@ function ProviderFields({
       {showName && (
         <label className={labelClass}>
           <span className={labelText}>{pc("name")}</span>
-          <input className={fieldClass} placeholder="e.g. my-gateway" value={form.name} onChange={set("name")} />
+          <input className={fieldClass} placeholder={pc("gateway")} value={form.name} onChange={set("name")} />
         </label>
       )}
       {!builtin && (

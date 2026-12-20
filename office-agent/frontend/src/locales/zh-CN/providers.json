@@ -1,4 +1,5 @@
 {
+  "gateway": "例如 my-gateway",
   "removeHint": "将移除“{name}”及已保存的密钥。重新添加之前，使用该服务的对话和自动流程将无法继续。",
   "confirm": "移除 AI 服务商？",
   "failed": "无法移除 {name}。",
