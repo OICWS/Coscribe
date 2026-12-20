@@ -1,3 +1,4 @@
+import { triggersText } from "../lib/triggersCopy";
 import { useEffect, useState } from "react";
 import { getTaskVersions, restoreTaskVersion } from "../lib/rest";
 import { formatRunTime } from "../lib/runLabels";
@@ -10,11 +11,11 @@ import { ConfirmDialog } from "./ConfirmDialog";
 // it holds now, and one comes back in a click, as a new version.
 
 const SHOWN = 5;
-const CHANGE_WORD = { added: "Added", changed: "Changed", removed: "Removed" } as const;
+const CHANGE_WORD = { get added() { return triggersText("added"); }, get changed() { return triggersText("changed"); }, get removed() { return triggersText("removed"); } } as const;
 
 function howWords(version: TaskVersion): string {
-  if (version.how === "restored" && version.from) return `Restored from version ${version.from}`;
-  return VERSION_HOW[version.how] ?? "Saved";
+  if (version.how === "restored" && version.from) return triggersText("restoredFromVersion", { v1: version.from });
+  return VERSION_HOW[version.how] ?? triggersText("saved1008");
 }
 
 function Differences({ older, current }: { older: Workflow; current: Workflow }) {
@@ -22,8 +23,8 @@ function Differences({ older, current }: { older: Workflow; current: Workflow })
   const nothing = diff.steps.length + diff.inputs.length + diff.otherwise.length === 0;
   return (
     <div className="mt-2 rounded-lg bg-[var(--card-bg)] px-3 py-2.5 text-[13px]" data-testid="version-diff">
-      <div className="mb-1.5 text-xs text-[var(--muted)]">What changed since this version</div>
-      {nothing && <p className="text-[var(--muted)]">The steps are the same.</p>}
+      <div className="mb-1.5 text-xs text-[var(--muted)]">{triggersText("whatChangedSinceThisVersion")}</div>
+      {nothing && <p className="text-[var(--muted)]">{triggersText("theStepsAreTheSame")}</p>}
       <ul className="flex flex-col gap-1">
         {diff.steps.map((change) => (
           <li key={`${change.change}-${change.id}`} className="flex items-baseline gap-2">
@@ -43,13 +44,13 @@ function Differences({ older, current }: { older: Workflow; current: Workflow })
         ))}
         {diff.inputs.length > 0 && (
           <li className="flex items-baseline gap-2">
-            <span className="w-16 shrink-0 text-xs font-medium text-[var(--muted)]">Inputs</span>
+            <span className="w-16 shrink-0 text-xs font-medium text-[var(--muted)]">{triggersText("inputs")}</span>
             <span>{diff.inputs.join(", ")}</span>
           </li>
         )}
         {diff.otherwise.length > 0 && (
           <li className="flex items-baseline gap-2">
-            <span className="w-16 shrink-0 text-xs font-medium text-[var(--muted)]">Also</span>
+            <span className="w-16 shrink-0 text-xs font-medium text-[var(--muted)]">{triggersText("also")}</span>
             <span>{diff.otherwise.join(", ")}</span>
           </li>
         )}
@@ -78,21 +79,21 @@ function VersionRow({
   return (
     <li className="rounded-md px-2 py-1.5" data-testid="version-row">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-        <span className="font-medium">Version {version.number}</span>
+        <span className="font-medium">{triggersText("version")} {version.number}</span>
         <span className="text-[var(--muted)]">
           {howWords(version)} · {formatRunTime(version.saved_at)}
         </span>
         {!current && (
-          <span className="rounded-full bg-[var(--card-bg)] px-2 py-px text-[11px] text-[var(--muted)]">Current</span>
+          <span className="rounded-full bg-[var(--card-bg)] px-2 py-px text-[11px] text-[var(--muted)]">{triggersText("current")}</span>
         )}
         <span className="flex-1" />
         {current && (
           <span className="flex gap-1">
             <button type="button" aria-expanded={comparing} className={smallButton} onClick={onCompare}>
-              {comparing ? "Hide changes" : "Compare"}
+              {comparing ? triggersText("hideChanges") : triggersText("compare")}
             </button>
             <button type="button" className={smallButton} onClick={onRestore}>
-              Restore
+              {triggersText("restore")}
             </button>
           </span>
         )}
@@ -132,7 +133,7 @@ export function TaskVersionsSection({ task, onChanged }: { task: ScheduledTask; 
   };
 
   return (
-    <section aria-label="Versions">
+    <section aria-label={triggersText("versions")}>
       <ul className="-mx-2 flex flex-col">
         {shown.map((version, index) => (
           <VersionRow
@@ -154,20 +155,20 @@ export function TaskVersionsSection({ task, onChanged }: { task: ScheduledTask; 
           className="mt-1 text-xs text-[var(--muted)] hover:text-[var(--fg)]"
           onClick={() => setAll(!all)}
         >
-          {all ? "Show fewer" : `Show all ${versions.length}`}
+          {all ? triggersText("showFewer") : triggersText("showAll", { v1: versions.length })}
         </button>
       )}
       {restoring && (
         <ConfirmDialog
-          title={`Restore version ${restoring.number}?`}
+          title={triggersText("restoreVersion", { v1: restoring.number })}
           description={
             error ? (
               <span className="text-[var(--danger)]">{error}</span>
             ) : (
-              "Its steps replace the current ones, saved as a new version, so you can go back again. Past runs keep their record."
+              triggersText("itsStepsReplaceTheCurrentOnes")
             )
           }
-          confirmLabel={error ? "OK" : "Restore"}
+          confirmLabel={error ? triggersText("ok") : triggersText("restore")}
           tone="neutral"
           onCancel={() => setRestoring(null)}
           onConfirm={error ? () => setRestoring(null) : restore}

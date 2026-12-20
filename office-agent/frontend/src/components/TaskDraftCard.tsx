@@ -1,3 +1,4 @@
+import { triggersText } from "../lib/triggersCopy";
 import { describeSchedule } from "../lib/scheduleLabels";
 import type { LogItem } from "../state/reducer";
 import type { ScheduleKind } from "../types/settings";
@@ -7,7 +8,7 @@ import { CheckCircleIcon, ClockIcon } from "./icons";
 type TaskDraftItem = Extract<LogItem, { kind: "task_draft" }>;
 
 function describeDraftSchedule(draft: TaskDraft): string {
-  if (!draft.kind) return "Manual";
+  if (!draft.kind) return triggersText("manual");
   return describeSchedule({
     kind: draft.kind as ScheduleKind,
     at: draft.at ?? "",
@@ -18,20 +19,20 @@ function describeDraftSchedule(draft: TaskDraft): string {
 }
 
 const FIELD_LABELS: Record<string, string> = {
-  name: "name",
-  kind: "schedule",
-  at: "time",
-  prompt: "instructions",
-  weekday: "day",
-  day_of_month: "day",
-  start_date: "start date",
-  model: "model",
-  approval_mode: "approval setting",
+  get name() { return triggersText("fieldName"); },
+  get kind() { return triggersText("fieldSchedule"); },
+  get at() { return triggersText("fieldTime"); },
+  get prompt() { return triggersText("fieldInstructions"); },
+  get weekday() { return triggersText("fieldDay"); },
+  get day_of_month() { return triggersText("fieldDay"); },
+  get start_date() { return triggersText("startDate"); },
+  get model() { return triggersText("fieldModel"); },
+  get approval_mode() { return triggersText("approvalSetting"); },
 };
 
 function changedFields(draft: TaskDraft): string {
   const labels = [...new Set((draft.changed ?? []).map((field) => FIELD_LABELS[field] ?? field))];
-  return labels.length > 0 ? `Changes its ${labels.join(", ")}` : "No changes";
+  return labels.length > 0 ? triggersText("changesIts", { v1: labels.join(", ") }) : triggersText("noChanges");
 }
 
 interface TaskDraftCardProps {
@@ -45,16 +46,16 @@ interface TaskDraftCardProps {
  * or dismisses it. Either way the model is told what happened. */
 export function TaskDraftCard({ item, onReview, onDismiss }: TaskDraftCardProps) {
   const isEdit = Boolean(item.draft.trigger_id);
-  const name = item.draft.name?.trim() || (isEdit ? "a task" : "Untitled task");
+  const name = item.draft.name?.trim() || (isEdit ? triggersText("aTask") : triggersText("untitledTask"));
 
   if (item.status === "saved") {
     return (
       <div className="flex items-center gap-2 text-sm">
         <CheckCircleIcon className="h-4 w-4 shrink-0" style={{ color: "var(--success)" }} />
         <span>
-          {isEdit ? "Saved the changes to " : "Saved "}
+          {isEdit ? triggersText("savedTheChangesTo") : triggersText("saved")}
           <span className="font-medium">{item.savedName ?? name}</span>
-          {isEdit ? "" : " to Scheduled"}
+          {isEdit ? "" : triggersText("toScheduled")}
         </span>
       </div>
     );
@@ -64,7 +65,7 @@ export function TaskDraftCard({ item, onReview, onDismiss }: TaskDraftCardProps)
       <div className="flex items-center gap-2 text-sm text-[var(--muted)]">
         <ClockIcon className="h-4 w-4 shrink-0" />
         <span>
-          {isEdit ? "Dismissed the changes to " : "Dismissed the draft of "}
+          {isEdit ? triggersText("dismissedTheChangesTo") : triggersText("dismissedTheDraftOf")}
           <span className="font-medium">{name}</span>
         </span>
       </div>
@@ -75,7 +76,7 @@ export function TaskDraftCard({ item, onReview, onDismiss }: TaskDraftCardProps)
     <div className="rounded-xl border border-[var(--border)] p-4">
       <div className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
         <ClockIcon className="h-3.5 w-3.5" />
-        {isEdit ? "Changes to a scheduled task" : "Scheduled task draft"}
+        {isEdit ? triggersText("changesToAScheduledTask") : triggersText("scheduledTaskDraft")}
       </div>
       <div className="font-medium">{name}</div>
       {isEdit && <div className="mt-0.5 text-[13px] text-[var(--muted)]">{changedFields(item.draft)}</div>}
@@ -95,7 +96,7 @@ export function TaskDraftCard({ item, onReview, onDismiss }: TaskDraftCardProps)
               className="rounded-md px-3 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               onClick={() => onDismiss(item)}
             >
-              Dismiss
+              {triggersText("dismiss")}
             </button>
           )}
           {onReview && (
@@ -104,7 +105,7 @@ export function TaskDraftCard({ item, onReview, onDismiss }: TaskDraftCardProps)
               className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
               onClick={() => onReview(item)}
             >
-              {isEdit ? "Review changes" : "Review & save"}
+              {isEdit ? triggersText("reviewChanges") : triggersText("reviewSave")}
             </button>
           )}
         </div>
