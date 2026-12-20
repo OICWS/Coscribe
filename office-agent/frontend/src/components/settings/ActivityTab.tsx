@@ -1,3 +1,5 @@
+import { formatDate } from "../../lib/i18n";
+import { pv } from "../../lib/privacyCopy";
 import { useEffect, useState } from "react";
 import { goToThread } from "../../lib/nav";
 import { getActivity, getScheduledTasks, getThreads } from "../../lib/rest";
@@ -44,7 +46,7 @@ function ActivityRow({ entry, chat, onNavigate }: { entry: ActivityEntry; chat?:
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="min-w-0 break-all text-[15px] font-medium">{entry.tool_name}</h3>
         <span className={`inline-flex items-center gap-1.5 text-[13px] font-medium ${approved ? "text-[var(--success)]" : "text-[var(--danger)]"}`}>
-          <Icon className="h-4 w-4" />{approved ? "Approved" : "Rejected"}
+          <Icon className="h-4 w-4" />{approved ? pv("approved") : pv("rejected")}
         </span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -52,7 +54,7 @@ function ActivityRow({ entry, chat, onNavigate }: { entry: ActivityEntry; chat?:
         <code className="rounded bg-[var(--card-bg)] px-1.5 py-0.5 text-xs text-[var(--muted)] [overflow-wrap:anywhere]">{entry.reason}</code>
       </div>
       <div className="mt-2 flex items-center gap-2 text-[13px] text-[var(--muted)]">
-        <time className="shrink-0 tabular-nums" dateTime={entry.timestamp}>{time.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" })}</time>
+        <time className="shrink-0 tabular-nums" dateTime={entry.timestamp}>{formatDate(time, { dateStyle: "medium", timeStyle: "medium" })}</time>
         <span aria-hidden="true">·</span>
         {chat ? (
           <a className="min-w-0 truncate text-[var(--accent-ink)] hover:underline" title={chat} href={`?thread=${encodeURIComponent(entry.thread_id)}`}
@@ -62,11 +64,11 @@ function ActivityRow({ entry, chat, onNavigate }: { entry: ActivityEntry; chat?:
               onNavigate();
               goToThread(entry.thread_id);
             }}>{chat}</a>
-        ) : <span className="truncate">{entry.thread_id || "Settings"}</span>}
+        ) : <span className="truncate">{entry.thread_id || pv("settings")}</span>}
       </div>
       <details className="group mt-2" onToggle={(event) => setExpanded(event.currentTarget.open)}>
         <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]">
-          <ChevronRightIcon className="h-3.5 w-3.5 group-open:rotate-90" />Arguments
+          <ChevronRightIcon className="h-3.5 w-3.5 group-open:rotate-90" />{pv("arguments")}
         </summary>
         {entry.detail && <p className="mt-2 [overflow-wrap:anywhere]">{entry.detail}</p>}
         {expanded && <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--card-bg)] p-3 text-xs leading-5 [overflow-wrap:anywhere]">{JSON.stringify(entry.arguments, null, 2)}</pre>}
@@ -83,7 +85,7 @@ export function ActivityTab({ onNavigate }: { onNavigate: () => void }) {
     void Promise.all([getThreads().catch(() => []), getScheduledTasks().catch(() => [])]).then(([threads, tasks]) => {
       const titles = new Map(threads.map((t) => [t.thread_id, t.preview || t.thread_id]));
       for (const task of tasks) {
-        for (const run of task.runs) titles.set(run.thread_id, `${task.name} · ${new Date(run.started_at).toLocaleString()}`);
+        for (const run of task.runs) titles.set(run.thread_id, `${task.name} · ${formatDate(new Date(run.started_at), { dateStyle: "short", timeStyle: "medium" })}`);
       }
       setChats(titles);
     });
@@ -93,23 +95,23 @@ export function ActivityTab({ onNavigate }: { onNavigate: () => void }) {
   if (thread && !choices.has(thread)) choices.set(thread, thread);
 
   return (
-    <SettingsSection title="Activity" description="Review tool approvals, rejections and settings changes on this computer. Times are local.">
+    <SettingsSection title={pv("activity")} description={pv("activityHint")}>
       <div className="my-4 flex flex-wrap items-center justify-between gap-3">
         <SelectMenu ariaLabel="Filter by chat" variant="field" className="w-64 max-w-full" value={thread} onChange={filter}
-          options={[{ value: "", label: "All chats" }, ...Array.from(choices, ([value, label]) => ({ value, label }))]} />
+          options={[{ value: "", label: pv("all") }, ...Array.from(choices, ([value, label]) => ({ value, label }))]} />
         {page?.has_file && (
           <a href="/api/settings/activity/file" download="audit.jsonl" className={`${secondaryButtonClass} inline-flex items-center gap-2`}>
-            <DownloadIcon className="h-4 w-4" />Open the file
+            <DownloadIcon className="h-4 w-4" />{pv("open")}
           </a>
         )}
       </div>
-      <ul aria-label="Activity" className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
+      <ul aria-label={pv("activity")} className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
         {page?.entries.map((entry, i) => <ActivityRow key={i} entry={entry} chat={chats.get(entry.thread_id)} onNavigate={onNavigate} />)}
       </ul>
-      {status === "loading" && <p role="status" className="py-4 text-sm text-[var(--muted)]">Loading activity…</p>}
-      {status === "error" && <p role="alert" className="py-4 text-sm">Couldn’t load activity. <button className="underline" onClick={retry}>Try again</button></p>}
-      {page?.entries.length === 0 && <p className="py-6 text-sm text-[var(--muted)]">{thread ? "No activity for this chat." : "No activity recorded yet."}</p>}
-      {status === "ready" && page?.next_before != null && <button className={secondaryButtonClass} onClick={more}>Load older activity</button>}
+      {status === "loading" && <p role="status" className="py-4 text-sm text-[var(--muted)]">{pv("loadingActivity")}</p>}
+      {status === "error" && <p role="alert" className="py-4 text-sm">{pv("failed")} <button className="underline" onClick={retry}>{pv("retry")}</button></p>}
+      {page?.entries.length === 0 && <p className="py-6 text-sm text-[var(--muted)]">{thread ? pv("emptyChat") : pv("empty")}</p>}
+      {status === "ready" && page?.next_before != null && <button className={secondaryButtonClass} onClick={more}>{pv("older")}</button>}
     </SettingsSection>
   );
 }

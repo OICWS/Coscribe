@@ -52,3 +52,9 @@ it("shows the latest decisions, links only existing chats and starts a fresh pag
     Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   }
 });
+
+it("uses conversational labels for chat activity in Chinese", async () => {
+  const { pv } = await import("../../lib/privacyCopy");
+  expect(pv("emptyChat", {}, "zh-CN")).toBe("此对话暂无活动记录。");
+  expect(pv("offer", { name: "demo.test" }, "zh-CN")).toBe("要为 demo.test 保存登录信息吗？");
+});
