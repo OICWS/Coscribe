@@ -16,13 +16,7 @@ import { ruleSentence } from "../lib/folderRules";
 import { readStored, writeStored } from "../lib/storage";
 import type { ScheduledRun, ScheduledTask } from "../types/settings";
 import { ApprovalCounts, Chip, ContextGroup, hasApprovals } from "./contextParts";
-import type {
-  ActivityFile,
-  ActivityToolUse,
-  FolderBrief,
-  ThreadActivity,
-  WorkspaceNotes,
-} from "../types/session";
+import type { ActivityFile, ActivityToolUse, FolderBrief, ThreadActivity, WorkspaceNotes } from "../types/session";
 import type { ProgressItem, ProgressStatus } from "../lib/workflowProgress";
 import {
   CheckIcon,
