@@ -35,8 +35,8 @@ Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installatio
 includes Excel and PDF reading, PowerPoint creation, checking and editing, and Dashboard
 validation and offline export, plus local comparison of Excel, PowerPoint and Word edits.
 
-The first public release is planned for 0.2.0. The adapter pins all five engines
-to that version. Once it is available on PyPI, install it and check the command.
+The adapter pins all five engines to its own version. Install 0.2.0 from PyPI and
+check the command.
 
 ```sh
 uv tool install coscribe-mcp==0.2.0
@@ -259,4 +259,4 @@ to summarize the opening pages with page references. The `read_pdf` result conta
 keyed by physical page number, counting from 1. Scans without a text layer yield empty
 text. The tool schema describes page selection and the truncation indicator.
 
-<!-- mcp-name: io.github.oicws/coscribe-mcp -->
+<!-- mcp-name: io.github.OICWS/coscribe-mcp -->
