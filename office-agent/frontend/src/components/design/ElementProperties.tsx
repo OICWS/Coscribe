@@ -1,36 +1,37 @@
+import { copy } from "./copy";
 import { useState } from "react";
 import { partNote, type ElementChange, type InspectedElement } from "../../lib/boardInspector";
 
-const SECTIONS: [string, [string, string][]][] = [
+const sections = (): [string, [string, string][]][] => [
   [
-    "Layout",
+    copy("layout"),
     [
-      ["display", "Display"],
-      ["position", "Position"],
-      ["flex-direction", "Direction"],
-      ["justify-content", "Justify"],
-      ["align-items", "Align"],
-      ["gap", "Gap"],
-      ["padding", "Padding"],
-      ["margin", "Margin"],
+      ["display", copy("display")],
+      ["position", copy("position")],
+      ["flex-direction", copy("direction")],
+      ["justify-content", copy("justify")],
+      ["align-items", copy("align")],
+      ["gap", copy("gap")],
+      ["padding", copy("padding")],
+      ["margin", copy("margin")],
     ],
   ],
   [
-    "Text",
+    copy("text"),
     [
-      ["font-family", "Font"],
-      ["font-size", "Size"],
-      ["font-weight", "Weight"],
-      ["line-height", "Line height"],
-      ["color", "Color"],
+      ["font-family", copy("font")],
+      ["font-size", copy("size")],
+      ["font-weight", copy("weight")],
+      ["line-height", copy("lineHeight")],
+      ["color", copy("color")],
     ],
   ],
   [
-    "Fill",
+    copy("fill"),
     [
-      ["background-color", "Background"],
-      ["border-radius", "Radius"],
-      ["opacity", "Opacity"],
+      ["background-color", copy("background")],
+      ["border-radius", copy("radius")],
+      ["opacity", copy("opacity")],
     ],
   ],
 ];
@@ -83,7 +84,7 @@ function TextField({ value, onCommit }: { value: string; onCommit: (value: strin
   const [draft, setDraft] = useState(value);
   return (
     <textarea
-      aria-label="Text"
+      aria-label={copy("text")}
       value={draft}
       rows={Math.min(6, Math.max(2, Math.ceil(value.length / 34)))}
       className="w-full resize-none rounded-md border border-[var(--border)] bg-transparent px-2 py-1.5 text-[13px] focus:border-[var(--accent)] focus:outline-none"
@@ -119,16 +120,16 @@ export function ElementProperties({ element, problem, onEdit }: { element: Inspe
       {element.part && !problem && <p className="px-3 py-2 text-[13px] text-[var(--muted)]">{partNote(element.part)}</p>}
       {element.content !== null && (
         <section className="px-3 py-2">
-          <h3 className="mb-1 text-[13px] font-semibold">Text</h3>
+          <h3 className="mb-1 text-[13px] font-semibold">{copy("text")}</h3>
           <TextField value={element.content} onCommit={(text) => onEdit({ text })} />
         </section>
       )}
       <section className="px-3 py-2">
-        <h3 className="mb-1 text-[13px] font-semibold">Size</h3>
-        <EditRow label="Width" value={`${Math.round(element.box.width)}px`} onCommit={style("width")} />
-        <EditRow label="Height" value={`${Math.round(element.box.height)}px`} onCommit={style("height")} />
+        <h3 className="mb-1 text-[13px] font-semibold">{copy("size")}</h3>
+        <EditRow label={copy("width")} value={`${Math.round(element.box.width)}px`} onCommit={style("width")} />
+        <EditRow label={copy("height")} value={`${Math.round(element.box.height)}px`} onCommit={style("height")} />
       </section>
-      {SECTIONS.map(([title, fields]) => {
+      {sections().map(([title, fields]) => {
         const shown = fields.filter(([name]) => EDITABLE.has(name) || !SAYS_NOTHING.has(element.computed[name] ?? ""));
         return (
           <section key={title} className="px-3 py-2">
