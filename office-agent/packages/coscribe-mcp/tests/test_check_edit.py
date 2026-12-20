@@ -267,3 +267,76 @@ async def test_docx_even_header_switch_changes_page_two(shared: Path) -> None:
                 unverified=[],
                 unchanged=[],
             )
+
+
+async def test_pdf_checks_are_local_bounded_and_read_only(shared: Path) -> None:
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    source = shared / "before.pdf"
+    target = shared / "after.pdf"
+    pdf = PdfWriter()
+    pdf.add_blank_page(width=500, height=700)
+    pdf.add_blank_page(width=500, height=700)
+    pdf.write(source)
+    scope = [{"page": 2, "field": "content"}]
+    async with _session(shared) as client:
+        for index in (1, 0):
+            stream = DecodedStreamObject()
+            stream.set_data(b"10 10 50 2 re f")
+            pdf.pages[index][NameObject("/Contents")] = pdf._add_object(stream)
+            pdf.write(target)
+            await _check(
+                client,
+                source,
+                target,
+                scope,
+                requested=["page 2"],
+                allowed=[],
+                unchanged=[],
+                unverified=["page order"] if index == 0 else [],
+                collateral=["page 1"] if index == 0 else [],
+            )
+        # Both blank pages were repainted. Authorizing both still cannot prove their order.
+        await _check(
+            client,
+            source,
+            target,
+            [{"page": 1, "field": "content"}, *scope],
+            requested=["page 1", "page 2"],
+            allowed=[],
+            unchanged=[],
+            unverified=["page order"],
+            collateral=[],
+        )
+        await _check(
+            client,
+            source,
+            target,
+            [
+                {"page": 2, "field": "annotations"},
+                {"outline": 1},
+                {"field_name": "recipient"},
+                {"property_name": "/Title"},
+            ],
+            requested=[],
+            allowed=[],
+            unchanged=["annotations on page 2"],
+            unverified=[
+                "page order",
+                "missing field recipient",
+                "missing outline 1",
+                "missing property /Title",
+            ],
+            collateral=["page 1", "page 2"],
+        )
+        for invalid in ({"page": 0, "field": "content"}, {"anchor": "Hello", "field": "text"}):
+            args = {"before": source.name, "after": target.name, "scope": [invalid]}
+            assert (await client.call_tool("check_edit", args)).isError
+        outside = shared.parent / source.name
+        outside.write_bytes(source.read_bytes())
+        original = [p.read_bytes() for p in (outside, source, target)]
+        for before, after in (("../before.pdf", target.name), (source.name, "../before.pdf")):
+            args = {"before": before, "after": after, "scope": scope}
+            assert (await client.call_tool("check_edit", args)).isError
+        assert [p.read_bytes() for p in (outside, source, target)] == original

@@ -1,11 +1,27 @@
 import { forwardRef, useEffect, useRef, type ReactNode } from "react";
-import { slideCanvas, type SlideInfo } from "../../lib/slides";
+import { fitZoom, slideCanvas, type SlideDeck, type SlideInfo } from "../../lib/slides";
 import { SlideThumb, type SlidesView } from "./SlideStrip";
 
 /** Room the floating toolbar takes above the slide, and the margin around it. */
-export const TOOLBAR_ROOM = 76;
-export const MARGIN = 32;
-export const CANVAS_GAP = 24;
+const TOOLBAR_ROOM = 76;
+const MARGIN = 32;
+const CANVAS_GAP = 24;
+
+export type SlideEditorKind = "source" | "native" | "viewer";
+
+export function stageLayout(deck: SlideDeck | null, view: SlidesView, stage: { width: number; height: number }, size?: string) {
+  const editor: SlideEditorKind = deck?.native ? "native" : deck?.readOnly || deck?.changed ? "viewer" : "source";
+  // Both tool groups need their own row in a narrow dock. Reserve the same
+  // area for fitting and scrolling so neither toolbar covers the slide.
+  const secondRow = view === "slide" && editor !== "viewer" && stage.width < 440;
+  const toolbarRoom = TOOLBAR_ROOM + (secondRow ? 52 : 0);
+  const columns = stage.width < 560 ? 2 : 3;
+  const width = stage.width - 2 * MARGIN;
+  const fit = view === "slide"
+    ? fitZoom(width, stage.height - toolbarRoom - MARGIN, size)
+    : fitZoom((width - (columns - 1) * CANVAS_GAP) / columns, Infinity, size);
+  return { editor, secondRow, toolbarRoom, fit };
+}
 
 function scaledSize(slide: SlideInfo, zoom: number) {
   const { width, height } = slideCanvas(slide.pageSize);
@@ -20,6 +36,7 @@ export const SlideStage = forwardRef<
     view: SlidesView;
     slides: SlideInfo[];
     current: number;
+    toolbarRoom: number;
     zoom: number;
     srcOf: (index: number) => string;
     onSelect: (index: number) => void;
@@ -30,9 +47,9 @@ export const SlideStage = forwardRef<
     overlay?: ReactNode;
     children: ReactNode;
   }
->(function SlideStage({ view, slides, current, zoom, srcOf, onSelect, onOpen, onWheelZoom, overlay, children }, ref) {
+>(function SlideStage({ view, slides, current, toolbarRoom, zoom, srcOf, onSelect, onOpen, onWheelZoom, overlay, children }, ref) {
   const slide = slides[current];
-  const padding = `${TOOLBAR_ROOM}px ${MARGIN}px ${MARGIN}px`;
+  const padding = `${toolbarRoom}px ${MARGIN}px ${MARGIN}px`;
   const scroller = useRef<HTMLDivElement>(null);
   const zoomBy = useRef(onWheelZoom);
   zoomBy.current = onWheelZoom;
@@ -52,7 +69,7 @@ export const SlideStage = forwardRef<
     <div ref={ref} className="relative min-h-0 flex-1 bg-[var(--stage-bg)]">
       {/* Both scrollbars are always there, so one appearing for an element that reaches past the slide
           does not shrink the stage and move the slide; unused, a track draws nothing. */}
-      <div ref={scroller} data-slide-stage className="slide-stage absolute inset-0 overflow-scroll">
+      <div ref={scroller} data-slide-stage data-toolbar-room={toolbarRoom} className="slide-stage absolute inset-0 overflow-scroll">
         {view === "slide" ? (
           <div className="flex min-h-full min-w-full" style={{ padding }}>
             {slide && (

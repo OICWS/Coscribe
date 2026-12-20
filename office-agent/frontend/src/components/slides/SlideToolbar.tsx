@@ -1,13 +1,41 @@
+import type { useSlideHistory } from "./useSlideHistory";
 import { zoomLabel } from "../../lib/slides";
-import { ChevronDownIcon, DownloadIcon, PlayIcon } from "../icons";
+import { ChevronDownIcon, DownloadIcon, PlayIcon, RedoIcon, UndoIcon } from "../icons";
 import { PropertiesBelowIcon, PropertiesBesideIcon } from "./slideIcons";
 
 const toolButton = "flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)]";
 const toolButtonOn = "flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-ink)]";
 
+/** Always reachable, including when the thumbnail strip is hidden. */
+export function SlideHistoryButtons({ history, step }: ReturnType<typeof useSlideHistory>) {
+  return (
+    <div role="group" aria-label="Slide history" className="flex shrink-0 items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+      {(["undo", "redo"] as const).map((action) => {
+        const Icon = action === "undo" ? UndoIcon : RedoIcon;
+        const verb = action === "undo" ? "Undo" : "Redo";
+        const label = history[action] === "coscribe" ? `${verb} Coscribe's change` : verb;
+        return (
+          <button
+            key={action}
+            type="button"
+            aria-label={label}
+            title={`${label} (${action === "undo" ? "Ctrl+Z" : "Ctrl+Shift+Z"})`}
+            disabled={!history[action]}
+            className={`${toolButton} disabled:opacity-40 disabled:hover:bg-transparent`}
+            onClick={() => step(action)}
+          >
+            <Icon className="h-4 w-4" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /** The card at the stage's top right: Download, Present, the properties panel and the zoom menu. */
 export function SlideToolbar({
   zoom,
+  secondRow,
   propertiesShown,
   beside,
   onToggleProperties,
@@ -17,10 +45,11 @@ export function SlideToolbar({
   busy,
 }: {
   zoom: number;
+  secondRow: boolean;
   propertiesShown: boolean;
   beside: boolean;
-  /** Absent where the slide cannot be edited, so there is no panel to show. */
-  onToggleProperties?: () => void;
+  /** An imported deck reserves the same slot (null). A plain viewer omits it. */
+  onToggleProperties?: (() => void) | null;
   onZoomMenu: (anchor: DOMRect) => void;
   onPresentMenu: (anchor: DOMRect) => void;
   onDownloadMenu: (anchor: DOMRect) => void;
@@ -28,7 +57,7 @@ export function SlideToolbar({
   busy: boolean;
 }) {
   return (
-    <div className="absolute right-4 top-4 z-10 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[var(--panel-shadow)]">
+    <div className={`absolute right-4 ${secondRow ? "top-[68px]" : "top-4"} z-10 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[var(--panel-shadow)]`}>
       <button
         type="button"
         title={busy ? "Preparing the download" : "Download"}
@@ -51,19 +80,21 @@ export function SlideToolbar({
       >
         <PlayIcon className="h-[16px] w-[16px]" />
       </button>
-      {onToggleProperties && (
+      {onToggleProperties !== undefined && (
         <>
           <span className="mx-1 h-5 border-l border-[var(--border)]" />
           <button
-        type="button"
-        title={propertiesShown ? "Hide the properties panel" : "Show the properties panel"}
-        aria-label="Properties panel"
-        aria-pressed={propertiesShown}
-        className={propertiesShown ? toolButtonOn : toolButton}
-        onClick={onToggleProperties}
-      >
-        {beside ? <PropertiesBesideIcon className="h-[18px] w-[18px]" /> : <PropertiesBelowIcon className="h-[18px] w-[18px]" />}
-      </button>
+            type="button"
+            title={!onToggleProperties ? "Properties unavailable for imported slides" :
+              propertiesShown ? "Hide the properties panel" : "Show the properties panel"}
+            aria-label="Properties panel"
+            aria-pressed={!!onToggleProperties && propertiesShown}
+            disabled={!onToggleProperties}
+            className={propertiesShown && onToggleProperties ? toolButtonOn : `${toolButton} disabled:opacity-40 disabled:hover:bg-transparent`}
+            onClick={onToggleProperties ?? undefined}
+          >
+            {beside ? <PropertiesBesideIcon className="h-[18px] w-[18px]" /> : <PropertiesBelowIcon className="h-[18px] w-[18px]" />}
+          </button>
         </>
       )}
       <span className="mx-1 h-5 border-l border-[var(--border)]" />

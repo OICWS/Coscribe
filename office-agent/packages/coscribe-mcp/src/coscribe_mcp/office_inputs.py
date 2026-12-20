@@ -1,4 +1,4 @@
-"""Bound the two local Office inputs before passing immutable bytes to an engine."""
+"""Bound the two local document inputs before passing immutable bytes to an engine."""
 
 from io import BytesIO
 from pathlib import Path
@@ -18,7 +18,7 @@ _FORMATS = {
     ".pptx": ("ppt/presentation.xml", "presentationml.presentation"),
     ".docx": ("word/document.xml", "wordprocessingml.document"),
 }
-EXTENSIONS = frozenset(_FORMATS)
+EXTENSIONS = frozenset(_FORMATS) | {".pdf"}
 
 
 def read_package(path: Path) -> bytes:
@@ -26,6 +26,8 @@ def read_package(path: Path) -> bytes:
         data = stream.read(MAX_FILE_BYTES + 1)
     if len(data) > MAX_FILE_BYTES:
         raise ToolError("The file exceeds the 64 MiB read limit.")
+    if path.suffix.lower() == ".pdf":
+        return data
     main, kind = _FORMATS[path.suffix.lower()]
     expected = f"application/vnd.openxmlformats-officedocument.{kind}.main+xml"
     with ZipFile(BytesIO(data)) as archive:

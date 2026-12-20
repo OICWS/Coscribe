@@ -1,5 +1,5 @@
 import { useViewerContent } from "../../lib/useOpenFile";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { openThreadFile } from "../../lib/rest";
 import { DeckNotBuilt, getSlideDeck, slideImageUrl, type SlideDeck } from "../../lib/slides";
 
@@ -7,11 +7,14 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
   const file = JSON.stringify([threadId, path]);
   const request = JSON.stringify([file, editorKey, saves]);
   const [loaded, setLoaded] = useState<{ file: string; request: string; editorKey: string; deck: SlideDeck } | null>(null);
+  const reading = useRef<{ request: string; deck: Promise<SlideDeck> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notBuilt, setNotBuilt] = useState(false);
   useEffect(() => {
     let live = true;
-    getSlideDeck(threadId, path).then(
+    const read = getSlideDeck(threadId, path);
+    reading.current = { request, deck: read };
+    read.then(
       (deck) => {
         if (!live) return;
         setLoaded({ file, request, editorKey, deck });
@@ -27,6 +30,7 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
     );
     return () => {
       live = false;
+      reading.current = null;
     };
   }, [threadId, path, file, request, editorKey]);
   const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal).then((e) => e && setError(e));
@@ -37,5 +41,12 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
   const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, imageKey), [threadId, path, imageKey]);
   // A fresh read can return the same file version. Only the request identifies when it is safe to edit again.
   const refreshing = loaded !== null && loaded.request !== request;
-  return { deck: current?.deck ?? null, editorKey: current?.editorKey ?? editorKey, refreshing, error, notBuilt, open, srcOf };
+  // A source save can finish before its preview arrives. Pin New slide to that exact
+  // read, never to a later refresh or a different editor's ordering of the slides.
+  const layoutDeck = () => {
+    if (!refreshing) return Promise.resolve(current?.deck ?? null);
+    const active = reading.current;
+    return current?.editorKey === editorKey && active?.request === request ? active.deck : Promise.resolve(null);
+  };
+  return { deck: current?.deck ?? null, layoutDeck, editorKey: current?.editorKey ?? editorKey, refreshing, error, notBuilt, open, srcOf };
 }

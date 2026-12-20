@@ -76,8 +76,27 @@ test("editing the last SVG keeps a 4:3 canvas and the text under the pointer", a
   await expect.poll(() => sources(name)).toEqual(["01-cover.html"]);
   expect(readFileSync(join(pages(name), "01-cover.html"), "utf8")).toContain("Marine survey");
   await expect.poll(async () => (await deckOf(page, name)).changed).toBe(false);
+  const notice = page.getByRole("status", { name: "Slide save" });
+  await expect(notice).toContainText("text on slide 1");
+  await expect(notice).toContainText("Not verified · Visual fidelity of slide 1 after SVG conversion");
   const saved = (await stage.boundingBox())!;
   expect(saved.width / saved.height).toBeCloseTo(4 / 3, 2);
+
+  // Submit the next text edit against an obsolete revision to the real save endpoint.
+  const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const firstSave = file();
+  await page.route("**/slides/0/source", (route) => route.continue({
+    postData: JSON.stringify({ ...route.request().postDataJSON(), version: "stale" }),
+  }), { times: 1 });
+  await page.mouse.dblclick(point.x, point.y);
+  await expect(editor).toHaveText("Marine survey");
+  await editor.fill("Rejected title");
+  const refused = page.waitForResponse("**/slides/0/source");
+  await page.keyboard.press("Escape");
+  expect((await refused).status()).toBe(409);
+  await expect(page.getByRole("alert")).toContainText("This slide changed");
+  await expect(notice).toHaveCount(0);
+  expect(file()).toEqual(firstSave);
 });
 
 test("the format bar leaves text near the top of a slide clickable", async ({ page }) => {
@@ -242,28 +261,27 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "slide", "cards", "cover"]);
     expect(sources(name)).toEqual(await slideNames());
 
+    const notice = page.getByRole("status", { name: "Slide save" });
+    await expect(notice).toContainText("move slide 1 to 4");
+    await expect(notice).not.toContainText("Not verified");
     await thumbnail(2).click({ button: "right", position: { x: 20, y: 5 } });
     await menuItem("Delete").click();
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "cards", "cover"]);
     expect(sources(name)).toEqual(await slideNames());
   });
 
-  await test.step("Undo and Redo from the zoom menu", async () => {
+  await test.step("Undo and Redo from the visible history controls", async () => {
     const deleted = await slideNames();
-    // A refreshed deck closes menus opened on the previous version. The server can
-    // finish before the panel, so wait for the thumbnails before opening each menu.
+    // The disk can change before the panel installs the new revision.
     await expect(thumbnail(4)).toHaveCount(0);
-    const zoomMenu = page.getByRole("button", { name: /^Zoom \d+%/ });
-    await zoomMenu.click();
-    await menuItem("Undo").click();
-    // The disk changes before the panel installs its new revision and closes the old menu.
+    await page.getByRole("button", { name: /^Undo/ }).click();
     await expect(thumbnail(4)).toBeVisible();
+    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("Undo saved");
     await expect.poll(async () => (await slideNames()).length).toBe(4);
     expect(sources(name)).toEqual(await slideNames());
-    await expect(thumbnail(4)).toBeVisible();
-    await zoomMenu.click();
-    await menuItem("Redo").click();
+    await page.getByRole("button", { name: /^Redo/ }).click();
     await expect.poll(slideNames).toEqual(deleted);
+    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("Redo saved");
     await expect(thumbnail(4)).toHaveCount(0);
     expect(sources(name)).toEqual(deleted);
   });

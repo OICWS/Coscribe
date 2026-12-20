@@ -10,19 +10,37 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from coscribe_pptx import MAX_DECK_BYTES, EditOperation, StaleRevision, edit_deck, inspect_deck
+from coscribe_pptx import (
+    MAX_DECK_BYTES,
+    EditOperation,
+    StaleRevision,
+    VerificationError,
+    edit_deck,
+    inspect_deck,
+)
 from pptx import Presentation
+from pptx.util import Emu
 
 from ...._file_locks import file_lock, write_atomically
+from .native_text import NativeTextStyles
 from .view import pages_folder
 from .view_edit import SlideChanged
+
+
+@dataclass(frozen=True)
+class _Revision:
+    # Undo and redo restore the exact bytes on either side of one verified edit.
+    # Both directions have the same changed field locations.
+    data: bytes
+    version: str
+    receipt: dict[str, list[str]]
 
 
 @dataclass
 class _History:
     version: str
-    undo: list[bytes] = field(default_factory=list)
-    redo: list[bytes] = field(default_factory=list)
+    undo: list[_Revision] = field(default_factory=list)
+    redo: list[_Revision] = field(default_factory=list)
 
 
 # Original files stay in memory only and never cross conversation boundaries.
@@ -42,7 +60,9 @@ def _remember(key: tuple[str, Path], history: _History) -> None:
     with _guard:
         _recent[key] = history
         _recent.move_to_end(key)
-        while sum(len(b) for h in _recent.values() for b in h.undo + h.redo) > 2 * MAX_DECK_BYTES:
+        while (
+            sum(len(r.data) for h in _recent.values() for r in h.undo + h.redo) > 2 * MAX_DECK_BYTES
+        ):
             if len(_recent) > 1:
                 _recent.popitem(last=False)
             else:
@@ -74,9 +94,11 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
         return None
     version = snapshot.revision
     history = _history((owner, deck.resolve()), version)
+    styles = NativeTextStyles(prs)
     return {
         "version": version,
         "ratio": snapshot.width_emu / snapshot.height_emu,
+        "heightPt": Emu(snapshot.height_emu).pt,
         "undo": bool(history.undo),
         "redo": bool(history.redo),
         "slides": [
@@ -88,7 +110,10 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
                         "name": obj.name,
                         "actions": list(obj.actions),
                         **_text_notice(obj, shape),
-                        **({"text": obj.text} if obj.text is not None else {}),
+                        **(
+                            {"text": obj.text, "textStyle": styles.read(shape)}
+                            if obj.text is not None else {}
+                        ),
                     }
                     for obj, shape in zip(slide.objects, page.shapes, strict=True)
                 ],
@@ -116,7 +141,6 @@ def edit_native(
             raise SlideChanged(deck.name)
         key = owner, deck.resolve()
         history = _history(key, version)
-        receipt = None
         if action in ("undo", "redo"):
             past, future = history.undo, history.redo
             if action == "redo":
@@ -124,33 +148,36 @@ def edit_native(
             if not past:
                 raise ValueError("no previous revision")
             new = past.pop()
-            Presentation(io.BytesIO(new))
-            future.append(data)
+            Presentation(io.BytesIO(new.data))
+            future.append(_Revision(data, version, new.receipt))
         else:
             op = EditOperation(
                 slide_id, action, None if action == "picture" else target, value, image
             )
             try:
                 result = edit_deck(data, version, [op])
-                new, receipt = result.data, result.receipt
+                new = _Revision(result.data, result.revision, result.receipt)
             except StaleRevision as exc:
                 raise SlideChanged(deck.name) from exc
-            history.undo.append(data)
+            history.undo.append(_Revision(data, version, new.receipt))
             history.redo.clear()
-        if len(new) > MAX_DECK_BYTES:
+        if len(new.data) > MAX_DECK_BYTES:
             raise ValueError("presentation too large")
 
         def publish(tmp: Path) -> None:
-            tmp.write_bytes(new)
+            tmp.write_bytes(new.data)
+            with tmp.open("rb") as staged:
+                if hashlib.file_digest(staged, "sha256").hexdigest() != new.version:
+                    raise VerificationError("PowerPoint save refused, the verified file changed.")
             if _digest(deck.read_bytes()) != version:
                 raise SlideChanged(deck.name)
 
         write_atomically(deck, publish)
-        history.version = _digest(new)
+        history.version = new.version
         _remember(key, history)
         return {
             "version": history.version,
             "undo": bool(history.undo),
             "redo": bool(history.redo),
-            **({"receipt": receipt} if receipt is not None else {}),
+            "receipt": {"unverified": [], **{k: v.copy() for k, v in new.receipt.items()}},
         }

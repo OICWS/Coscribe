@@ -23,7 +23,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -31,6 +31,7 @@ from ...thread_paths import script_output_dir
 from .._output_truncation import truncate_script_output
 from . import isolation as _isolation
 from ._appcontainer import ContainerProcess
+from ._script_documents import ScriptDocuments
 from .isolation import Isolation
 
 _CHUNK = 65536
@@ -97,11 +98,22 @@ class RunningCommand:
         cwd: str,
         env: Mapping[str, str],
         isolation: Isolation | None = None,
+        *,
+        documents: ScriptDocuments | None = None,
     ) -> None:
+        self._documents = documents
+        self._held = contextlib.ExitStack()
         self._proc: subprocess.Popen[bytes] | ContainerProcess
         if isolation is not None:
-            self._proc = _isolation.start(argv, cwd, env, isolation)
+            with contextlib.ExitStack() as launching:
+                if documents:
+                    job = documents.prepare(launching, isolated=True)
+                    isolation = replace(isolation, script_job=job)
+                self._proc = _isolation.start(argv, cwd, env, isolation)
+                self._held = launching.pop_all()
         else:
+            if documents:
+                documents.prepare(self._held, isolated=False)
             self._proc = subprocess.Popen(  # noqa: S603 -- the argv the approved script was given
                 list(argv),
                 cwd=cwd,
@@ -186,10 +198,17 @@ class RunningCommand:
         return code
 
     def finish(self) -> None:
+        self._held.close()
+        documents, self._documents = self._documents, None
+        if documents:
+            documents.finish()
         for pump in self._pumps:
             pump.join(_PIPE_GRACE_SECONDS)
         with self._lock:
             if self._log is not None:
+                if documents and documents.changed:
+                    note = "\n[coscribe] Changes not verified: " + ", ".join(documents.changed)
+                    self._log.write(note.encode())
                 self._log.close()
                 self._log = None
 
@@ -261,6 +280,13 @@ class Ran:
     timed_out: bool = False
     # What the tool returns when the command was let go on in the background.
     detached: dict[str, object] | None = None
+    documents: ScriptDocuments | None = None
+
+    def report(self, result: dict[str, object]) -> dict[str, object]:
+        return self.documents.report(result) if self.documents else result
+
+    def document_hint(self, stderr: str) -> str:
+        return self.documents.hint(stderr) if self.documents else ""
 
 
 _AFTER_LET_GO = (
@@ -329,9 +355,10 @@ def run_to_end(
 ) -> Ran:
     if isolation is not None:
         isolation = isolation.with_run_inputs(scratch_dir)
-    command = RunningCommand(argv, cwd, env, isolation)
-    # Without a way to hand it over there is nothing for a button to do.
     scoped = isolation is not None and isolation.edit_job is not None
+    documents = None if scoped else ScriptDocuments(Path(cwd))
+    command = RunningCommand(argv, cwd, env, isolation, documents=documents)
+    # Without a way to hand it over there is nothing for a button to do.
     key = (detachable.thread_id, object() if scoped else script) if detachable else None
     if key is not None:
         _RUNNING[key] = command
@@ -366,5 +393,9 @@ def run_to_end(
         with contextlib.suppress(subprocess.TimeoutExpired):
             command.wait_exit(_PIPE_GRACE_SECONDS)
         command.finish()
-        return Ran(None, command.stdout_text(), command.stderr_text(), timed_out=True)
-    return Ran(command.returncode, command.stdout_text(), command.stderr_text())
+        return Ran(
+            None, command.stdout_text(), command.stderr_text(), timed_out=True, documents=documents
+        )
+    return Ran(
+        command.returncode, command.stdout_text(), command.stderr_text(), documents=documents
+    )

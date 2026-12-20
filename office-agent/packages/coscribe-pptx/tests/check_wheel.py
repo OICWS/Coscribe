@@ -84,8 +84,8 @@ def test_a_placeholder_placed_by_its_layout_is_checked(tmp_path: Path) -> None:
     original = path.read_bytes()
     report = check_file(path)
     assert path.read_bytes() == original
-    assert not report.ok and any(
-        "drawn over each other" in error for error in report.pages[0].errors
+    assert report.ok and any(
+        "may overlap" in warning for warning in report.pages[0].warnings
     ), report.as_dict()
 
 

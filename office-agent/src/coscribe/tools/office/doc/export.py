@@ -6,9 +6,11 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .blocks import Block, read_doc
+from .files import read_doc_source
 
 if TYPE_CHECKING:
     from markdown_it.token import Token
@@ -251,12 +253,16 @@ def _block(block: Block, picture: _Picture | None, env: dict[str, Any]) -> str |
     return text
 
 
-def docx_markdown(source: str, *, picture: _Picture | None = None) -> str:
+def docx_markdown(
+    source: str | Path, *, picture: _Picture | None = None, expected: str | None = None
+) -> str:
     """The Doc's body as the subset `WriteDocument` takes, with marker paragraphs for what the
     subset cannot say: a callout framed in its colour, a chart drawn natively from its table, a
     task item with its box. Missing pictures keep a bracketed note."""
     from markdown_it import MarkdownIt
 
+    if isinstance(source, Path):
+        source = read_doc_source(source, expected)
     doc = read_doc(source)
     env: dict[str, Any] = {}
     if "]:" in source:

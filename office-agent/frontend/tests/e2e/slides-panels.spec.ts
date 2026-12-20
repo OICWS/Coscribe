@@ -439,11 +439,57 @@ test("replying from the active editor refreshes its revision before the next sav
   expect((await save).status()).toBe(200);
   await expect.poll(() => pageSource(name, PANELS)).toContain("font-size:44px");
 });
-for (const scenario of ["panel closes", "save reply is lost"]) {
+test("the source title and mixed text keep their in-place controls at 25% zoom", async ({ page }) => {
+  const name = freshDeckName();
+  const source = `<section>
+  <h1 id="title" style="left:120px;top:60px;width:1100px;height:120px;font-size:64px">Quarterly results</h1>
+  <p id="body" style="left:120px;top:530px;width:900px;height:200px;font-size:40px">Mixed emphasis: <b>67</b><br/>Next line</p>
+</section>`;
+  await openSectionDeck(page, name, source);
+  const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  // Both the fixture and the editor use Path.write_text, which writes CRLF on Windows.
+  const section = () => readFileSync(join(WORKSPACE!, name + "-pages", "01.html"));
+  const original = file();
+  const seeded = section();
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  const editor = page.locator('[contenteditable="true"]');
+  await clickSlide(page, 400, 100);
+  const bar = page.locator("[data-format-bar]");
+  await expect(bar.getByLabel("Text style")).toBeVisible();
+  const frame = (await page.locator("[data-selection]").boundingBox())!;
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(frame.y + frame.height);
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveText("Quarterly results");
+  await page.keyboard.press("Escape");
+  await clickSlide(page, 400, 570, { dbl: true });
+  await expect(editor).toBeFocused();
+  await expect(editor.locator("b")).toHaveText("67");
+  await expect(bar.getByLabel("Bold")).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect(file()).toEqual(original);
+  expect(section()).toEqual(seeded);
+  await clickSlide(page, 400, 100, { dbl: true });
+  await editor.fill("Annual results");
+  await page.keyboard.press("Escape");
+  await settled(page);
+  const expected = seeded.toString("utf8").replace("Quarterly results", "Annual results");
+  expect(section()).toEqual(Buffer.from(expected));
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+  await expect(page.getByLabel("Edit the slide")).toBeVisible();
+  await clickSlide(page, 400, 100, { dbl: true });
+  await expect(editor).toHaveText("Annual results");
+});
+
+for (const scenario of ["panel closes", "save fails", "save reply is lost"]) {
   test(`private slide draft survives when the ${scenario}`, async ({ page }) => {
     const name = freshDeckName();
     await openSectionDeck(page, name);
     const lost = scenario === "save reply is lost";
+    const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+    const original = file();
     await page.route("**/slides/0/source", async (route) => {
       if (lost) expect((await route.fetch()).ok()).toBeTruthy();
       await route.abort("failed");
@@ -457,7 +503,7 @@ for (const scenario of ["panel closes", "save reply is lost"]) {
       response.url().endsWith("/slides/drafts") && response.request().method() === "PUT");
     await text.fill("Sales forecast");
     expect((await recorded).ok()).toBeTruthy();
-    if (lost) {
+    if (scenario !== "panel closes") {
       await page.keyboard.press("Escape");
       await settled(page);
     }
@@ -470,6 +516,7 @@ for (const scenario of ["panel closes", "save reply is lost"]) {
       await expect(offer.getByText("Download copy")).toBeVisible();
       await offer.getByText("Discard draft").click();
     } else {
+      expect(file()).toEqual(original);
       expect(pageSource(name, PANELS)).toContain("Panel text");
       await offer.getByText("Apply draft").click();
     }
@@ -555,4 +602,140 @@ test("#1609 table entry keeps row boundaries and the nearby line fixed", async (
   await clickSlide(page, 1700, 1000);
   rows[3][0] = "Edited";
   await expect.poll(async () => (await describeSource(page, source())).cells).toEqual(rows);
+});
+
+test("source text frames follow the lines without resizing the saved box", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, `<section>
+  <h1 id="title" style="left:120px;top:180px;width:880px;height:200px;font-size:64px">专注的艺术</h1>
+  <p id="body" style="left:120px;top:430px;width:540px;height:240px;font-size:32px">每一次提示音，都在把你从手头的事里拽出来，再花时间走回去。</p>
+</section>`);
+  const source = () => pageSource(name, "01.html");
+  const before = source();
+  const frame = page.locator("[data-selection]");
+  const corners = frame.locator("[data-corner]");
+  const bar = page.locator("[data-format-bar]");
+  const editor = page.locator('[contenteditable="true"]');
+  for (const percent of [25, 50, 100]) {
+    const zoom = percent / 100;
+    await page.getByRole("button", { name: /^Zoom / }).click();
+    await page.getByRole("menuitemradio", { name: percent + "%", exact: true }).click();
+    await clickSlide(page, 320, 210);
+    await expect(corners).toHaveCount(4);
+    const selected = (await frame.boundingBox())!;
+    expect(selected.width).toBeCloseTo(880 * zoom + 2, 0);
+    expect(selected.height).toBeCloseTo(64 * 1.15 * zoom + 2, 0);
+    const tools = (await bar.boundingBox())!;
+    expect(tools.y + tools.height <= selected.y || tools.y >= selected.y + selected.height).toBe(true);
+    await clickSlide(page, 320, 210, { dbl: true });
+    await expect(editor).toBeFocused();
+    await expect(corners).toHaveCount(0);
+    await expect(editor).toHaveCSS("outline-style", "none");
+    expect(await frame.boundingBox()).toEqual(selected);
+    await page.keyboard.press("Escape");
+    await clickSlide(page, 330, 450, { dbl: true });
+    await expect(editor).toBeFocused();
+    expect((await frame.boundingBox())!.height).toBeCloseTo((await editor.boundingBox())!.height + 2, 0);
+    await page.keyboard.press("Escape");
+  }
+  await settled(page);
+  expect(source()).toBe(before);
+
+  await clickSlide(page, 320, 210);
+  const box = (await frame.boundingBox())!;
+  const right = box.x + box.width - 1;
+  const y = box.y + box.height * 0.35;
+  await page.mouse.move(right, y);
+  expect(await page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)!).cursor, [right, y])).toBe("ew-resize");
+  await page.mouse.down();
+  await page.mouse.move(right - 80, y);
+  await page.mouse.up();
+  await expect.poll(source).toContain("width:800px;height:200px");
+  expect(source()).toBe(before.replace("width:880px", "width:800px"));
+  await page.setViewportSize({ width: 426, height: 840 });
+  await bar.getByRole("button", { name: "More", exact: true }).click();
+  await expect(page.getByRole("menu", { name: "More" }).getByText("Underline")).toBeVisible();
+  const compact = (await bar.boundingBox())!;
+  expect(compact.x + compact.width).toBeLessThanOrEqual(426);
+});
+
+test("three columns keep text in its card and the floating bar off the neighbouring heading", async ({ page }) => {
+  const name = freshDeckName();
+  const cards = ["随时响起的通知", "同时开着的窗口", "写不完的清单"].map((title, i) => `
+    <x-stack id="card${i}" data-layout="column" style="flex-grow:1;gap:12px;padding:20px;background:#FFFFFF">
+      <h3 id="title${i}" style="font-size:38px">${title}</h3>
+      <p id="body${i}" style="font-size:28px">每一次提示音，都在把你从手头的事里拽出来。</p>
+    </x-stack>`).join("");
+  await openSectionDeck(page, name, `<section style="background:#F3F0E8">
+    <x-stack id="row" data-layout="row" style="left:100px;top:200px;width:1700px;height:480px;gap:40px;padding:30px">${cards}</x-stack>
+  </section>`);
+  const frame = page.locator("[data-selection]");
+  const bar = page.locator("[data-format-bar]");
+  const editor = page.locator('[contenteditable="true"]');
+  for (const percent of [25, 50, 100]) {
+    await page.getByRole("button", { name: /^Zoom / }).click();
+    await page.getByRole("menuitemradio", { name: percent + "%", exact: true }).click();
+    await clickSlide(page, 300, 325);
+    await expect(bar.getByLabel("Text style")).toBeVisible();
+    await expect(frame.locator("span")).toHaveCount(0);
+    const bounds = (await frame.boundingBox())!;
+    expect(bounds.width).toBeCloseTo(480 * percent / 100 + 2, 0);
+    const tools = (await bar.boundingBox())!;
+    expect(tools.y).toBeGreaterThan(bounds.y + bounds.height);
+    const stage = (await page.locator("[data-slide-stage]").boundingBox())!;
+    expect(tools.x).toBeGreaterThanOrEqual(stage.x);
+    expect(tools.x + tools.width).toBeLessThanOrEqual(stage.x + stage.width);
+    await clickSlide(page, 300, 325, { dbl: true });
+    await expect(editor).toBeFocused();
+    expect(await frame.boundingBox()).toEqual(bounds);
+    if (percent === 100) {
+      await page.keyboard.press("End");
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText("下一行");
+      await expect.poll(async () => (await frame.boundingBox())!.height).toBeGreaterThan(bounds.height);
+      expect((await bar.boundingBox())!.y).toBeGreaterThan(bounds.y + bounds.height);
+    }
+    await page.keyboard.press("Escape");
+  }
+  await expect.poll(() => pageSource(name, "01.html")).toContain("下一行");
+});
+
+test("at 25% both sides of one short line resize only the width", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, '<section><p id="line" style="left:320px;top:260px;width:640px;height:180px">Short</p></section>');
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  await clickSlide(page, 410, 280);
+  const frame = page.locator("[data-selection]");
+  await expect(frame.locator("[data-corner]")).toHaveCount(4);
+  const box = (await frame.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const cursor = ([x, y]: number[]) => getComputedStyle(document.elementFromPoint(x, y)!).cursor;
+  for (const x of [box.x + 1, box.x + box.width - 1]) {
+    await page.mouse.move(x, y);
+    expect(await page.evaluate(cursor, [x, y])).toBe("ew-resize");
+  }
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 19, y + 4);
+  await page.mouse.up();
+  await expect.poll(() => pageSource(name, "01.html")).toContain("left:320px;top:260px;width:720px;height:180px");
+});
+
+test("the floating bar clears both toolbar rows in a short narrow stage", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName(), `<section>
+    <h1 id="top" style="left:80px;top:20px;width:960px;height:100px">Title</h1>
+    <p id="next" style="left:80px;top:160px;width:960px;height:90px">Next line</p>
+  </section>`);
+  const zoom = page.getByRole("button", { name: /^Zoom / });
+  await zoom.click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  await page.setViewportSize({ width: 426, height: 490 });
+  // The second row shifts the canvas. Measure the click from the two-row layout.
+  const insert = (await page.getByRole("button", { name: "Add a text box" }).boundingBox())!;
+  await expect.poll(async () => (await zoom.boundingBox())!.y).toBeGreaterThan(insert.y + insert.height);
+  await clickSlide(page, 220, 60);
+  const bar = page.locator("[data-format-bar]");
+  await expect(bar.getByLabel("Text style")).toBeVisible();
+  const controls = (await zoom.boundingBox())!;
+  expect((await bar.boundingBox())!.y).toBeGreaterThan(controls.y + controls.height);
 });

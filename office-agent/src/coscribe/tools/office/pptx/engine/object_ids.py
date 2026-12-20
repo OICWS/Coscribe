@@ -65,3 +65,28 @@ def matches(source: str, original: list[str], removed: list[str]) -> bool:
         and known - kept == deleted
         and all(re.fullmatch(r"new-[0-9a-f]{32}", key) for key in kept - known)
     )
+
+
+def changes(original: str, edited: str, number: int) -> list[str]:
+    """Name the objects changed by the submitted section, before the compiler runs."""
+
+    def objects(source: str) -> dict[str, etree._Element]:
+        root = etree.fromstring(source.encode(), etree.XMLParser(resolve_entities=False))
+        return {item.get("id") or f"#{i}": item for i, item in enumerate(_objects(root), 1)}
+
+    before, after = objects(original), objects(edited)
+    fields = []
+    for key in sorted(before.keys() | after.keys()):
+        a, b = before.get(key), after.get(key)
+        if a is None:
+            field = "insert"
+        elif b is None:
+            field = "delete"
+        elif etree.tostring(a, method="c14n") == etree.tostring(b, method="c14n"):
+            continue
+        elif "".join(a.itertext()) != "".join(b.itertext()):
+            field = "text"
+        else:
+            field = "edit"
+        fields.append(f"{field} slide {number} object {key}")
+    return fields

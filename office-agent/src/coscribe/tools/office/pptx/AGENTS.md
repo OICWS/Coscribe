@@ -24,8 +24,8 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon`. Reopen parts after a change. Never index the section to find a child.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
-- For an imported deck, use `coscribe_pptx.inspect_deck` for the revision, IDs and available
-  operations. Keep the preview, file lock, publication and conversation history in the app.
+- For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
+  Keep the preview, file lock, publication and conversation history in the app.
 - Bind slide uploads to the page index and version. `AddSlideImage` and panel insertions use
   the same validated picture record in `engine/view_edit.py`. Create uploads exclusively so two pictures cannot claim one name. Keep the digests of
   local pictures consumed by the build. Check retained inputs on edit and the target on undo.
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-18 (PowerPoint media, XML, notes and theme receipts, #1381).
+2026-12-19 (imported title typography in the Slides editor, #1666).

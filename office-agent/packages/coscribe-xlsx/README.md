@@ -24,3 +24,21 @@ whether to commit. Only after checking staged caches can the writer use
 `verified_caches=True`. A standalone caller must leave that flag unset. When the
 snapshots differ, the read-only report treats even unchanged cache bytes as
 unverified because an input could have changed.
+
+## Read saved cells
+
+`read_sheet(path.read_bytes())` lists worksheets. Pass a worksheet and range
+to read values and formulas in row order, including blank cells.
+
+```python
+from pathlib import Path
+from coscribe_xlsx import read_sheet
+
+data = Path("budget.xlsx").read_bytes()
+for cell in read_sheet(data, "Sales", "B2:C2").cells:
+    print(cell.address, cell.value, cell.formula, cell.cached_value, cell.cache_status)
+```
+
+Read up to 1,000 cells and 160,000 characters of cell content per call.
+Dates and times use ISO format. A formula's cache is either missing or
+unverified. The reader does not recalculate the workbook.
