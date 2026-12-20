@@ -307,6 +307,7 @@
   "office-agent/frontend/src/components/EnvironmentDialog.tsx": 17,
   "office-agent/frontend/src/components/EnvironmentPicker.tsx": 16,
   "office-agent/frontend/src/components/ErrorBoundary.tsx": 2,
+  "office-agent/frontend/src/components/FailedTurnDialog.tsx": 13,
   "office-agent/frontend/src/components/FindInPage.tsx": 5,
   "office-agent/frontend/src/components/FirstWorkspaceDialog.tsx": 4,
   "office-agent/frontend/src/components/ImageAnnotator.tsx": 17,
