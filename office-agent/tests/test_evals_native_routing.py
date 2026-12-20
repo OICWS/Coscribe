@@ -7,11 +7,14 @@ from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 from langchain_core.messages import AIMessage
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
+from pypdf import PdfReader, PdfWriter
+from reportlab.pdfgen.canvas import Canvas
 
 from evals.agentic import replay, routing, run, tasks
 from evals.agentic.routing import Observation
@@ -227,3 +230,62 @@ def test_corrected_chart_must_keep_the_original_orientation(tmp_path: Path) -> N
     direction.set("val", "bar")
     changed.save(sample.output)
     assert not sample.valid()
+
+
+def test_corrected_chart_must_not_hide_the_tx_row(tmp_path: Path) -> None:
+    [task] = tasks.select("route-chart")
+    task.setup(tmp_path)
+    assert task.route
+    sample = Observation(task.route, tmp_path)
+    correct = base64.b64decode(_chart_response(tmp_path)["files"][sample.output.name])
+    sample.output.write_bytes(correct)
+    assert sample.valid()
+    changed = Presentation(BytesIO(correct))
+    part = changed.slides[1].shapes[0].chart.part.chart_workbook.xlsx_part
+    out = BytesIO()
+    with ZipFile(BytesIO(part.blob)) as original, ZipFile(out, "w") as modified:
+        for member in original.namelist():
+            data = original.read(member)
+            if member == "xl/worksheets/sheet1.xml":
+                assert data.count(b'<row r="3"') == 1
+                data = data.replace(b'<row r="3"', b'<row r="3" hidden="1"')
+            modified.writestr(member, data)
+    part.blob = out.getvalue()
+    changed.save(sample.output)
+    assert not sample.valid()
+
+
+@pytest.mark.parametrize("cover_left", [250, 315], ids=["whole-footer", "last-digit"])
+async def test_correct_pdf_footer_must_remain_visible(tmp_path: Path, cover_left: int) -> None:
+    [task] = tasks.select("route-footer")
+    assert task.route
+    result = await _scripted(task, tmp_path)
+    assert result["completed"], result
+    sample = Observation(task.route, tmp_path / task.name / "workspace")
+    assert sample.valid()
+    writer = PdfWriter(clone_from=sample.output)
+    overlay = BytesIO()
+    pdf = Canvas(overlay, pagesize=(612, 792))
+    pdf.setFillColorRGB(1, 1, 1)
+    pdf.rect(cover_left, 15, 365 - cover_left, 30, fill=1, stroke=0)
+    pdf.save()
+    for page in writer.pages[1:]:
+        page.merge_page(PdfReader(overlay).pages[0])
+    writer.write(sample.output)
+    assert PdfReader(sample.output).pages[1].extract_text().splitlines()[-1] == "Page 11"
+    assert not sample.valid()
+
+
+def test_correct_pdf_footer_accepts_a_different_font_and_position(tmp_path: Path) -> None:
+    [task] = tasks.select("route-footer")
+    task.setup(tmp_path)
+    assert task.route
+    sample = Observation(task.route, tmp_path)
+    pdf = Canvas(str(sample.output), pagesize=(612, 792))
+    for i, footer in enumerate(("Page 1", "Page 11", "Page 12"), start=1):
+        pdf.drawString(60, 690, f"Warehouse {i} - see Page 2 and Page 3 in the handbook.")
+        pdf.setFont("Helvetica" if i == 1 else "Times-Bold", 9 if i == 1 else 11)
+        pdf.drawCentredString(306 if i == 1 else 314, 30 if i == 1 else 33, footer)
+        pdf.showPage()
+    pdf.save()
+    assert sample.valid()

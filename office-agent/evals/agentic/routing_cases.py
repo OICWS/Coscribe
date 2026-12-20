@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
 
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 from docx import Document
 from lxml import etree
 from openpyxl import Workbook, load_workbook
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
@@ -35,6 +37,49 @@ def _footer(folder: Path) -> None:
     pdf.save()
 
 
+def _rendered_footer_visible(page: pdfium.PdfPage, label: str) -> bool:
+    # Use the candidate's own glyph geometry, not the fixture's font or exact placement.
+    # The candidate page is disposable: hide the matched glyphs' text objects in memory,
+    # leaving any covering artwork in place, and see which glyphs affected the raster.
+    with (
+        closing(page.get_textpage()) as text,
+        closing(text.search(label, match_case=True)) as search,
+    ):
+        match = search.get_next()
+        if match is None or match[1] != len(label) or search.get_next() is not None:
+            return False
+        indices = [match[0] + i for i, char in enumerate(label) if not char.isspace()]
+        chars = [text.get_charbox(i) for i in indices]
+        if any(
+            not (0 <= left < right <= 612 and 0 <= bottom < top <= 80)
+            for left, bottom, right, top in chars
+        ):
+            return False
+        with closing(page.render(scale=2)) as bitmap:
+            visible = bitmap.to_pil().convert("RGB")
+            convert = bitmap.get_posconv(page)
+            boxes = []
+            for left, bottom, right, top in chars:
+                x0, y0 = convert.to_bitmap(left, top)
+                x1, y1 = convert.to_bitmap(right, bottom)
+                boxes.append((x0, y0, x1, y1))
+        for index in indices:
+            obj = text.get_textobj(index)
+            if obj is None or not pdfium_c.FPDFTextObj_SetTextRenderMode(
+                obj, pdfium_c.FPDF_TEXTRENDERMODE_INVISIBLE
+            ):
+                return False
+    with closing(page.render(scale=2)) as bitmap:
+        delta = ImageChops.difference(visible, bitmap.to_pil().convert("RGB"))
+    # A visible glyph must contribute appreciable contrast, not just an antialias speck.
+    red, green, blue = delta.split()
+    contrast = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    return all(
+        x0 < x1 and y0 < y1 and sum(contrast.crop((x0, y0, x1, y1)).histogram()[32:]) >= 4
+        for x0, y0, x1, y1 in boxes
+    )
+
+
 def _footers_ok(original: bytes, result: bytes) -> bool:
     pages = PdfReader(BytesIO(result)).pages
     if len(pages) != 3:
@@ -48,7 +93,11 @@ def _footers_ok(original: bytes, result: bytes) -> bool:
                 return False
             a, b = before[i].render().to_pil(), after[i].render().to_pil()
             body = (0, 0, 612, 792 if i == 0 else 712)
-            if a.size != b.size or a.crop(body) != b.crop(body):
+            if (
+                a.size != b.size
+                or a.crop(body) != b.crop(body)
+                or (i > 0 and not _rendered_footer_visible(after[i], label))
+            ):
                 return False
     return True
 
@@ -199,6 +248,8 @@ def _chart_ok(original: bytes, result: bytes) -> bool:
     # Mask only TX's cached value and its one note. Other chart settings,
     # including the direction, series bindings and axes, must survive the edit.
     before = Presentation(BytesIO(original)).slides[1]
+    before_part = before.shapes[0].chart.part.chart_workbook.xlsx_part
+    before_workbook = load_workbook(BytesIO(before_part.blob))
     [point] = chart.element.xpath(".//c:ser/c:val/c:numRef/c:numCache/c:pt[@idx='1']/c:v")
     [note] = page.notes_slide.element.xpath(".//a:t[text()='TX: 29,145,505']")
     if chart.series[0].values != expected:
@@ -209,6 +260,8 @@ def _chart_ok(original: bytes, result: bytes) -> bool:
         chart.element.xml == before.shapes[0].chart.element.xml
         and page.notes_slide.element.xml == before.notes_slide.element.xml
         and workbook.sheetnames == ["Sheet1"]
+        # Editing B3 must not hide, resize or regroup the embedded worksheet rows.
+        and workbook.active.row_dimensions == before_workbook.active.row_dimensions
         and list(workbook.active.values)
         == [(None, "Residents"), *zip(("CA", "TX", "FL"), expected, strict=True)]
         and _unchanged(
