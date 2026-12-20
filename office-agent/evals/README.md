@@ -36,7 +36,7 @@ it scored 1.0, 0.98 and 0.68 with the prompt cache hitting as directly (about 95
 The allowance resets in 5-hour and weekly windows, so a full pass may need splitting.
 
 Long runs go off-peak on DeepSeek (weekdays 9:00-12:00 and 14:00-18:00 Beijing time cost double;
-see `CLAUDE.md`). The default reasoning effort is `low` (`--effort none` leaves the model's own).
+see `CLAUDE.md`). The default reasoning effort is `low`; `--effort` takes `low`, `medium`, `high`, `extra`, `max` or `ultra`.
 `evals/runs/` is gitignored.
 
 ### Preservation on edits
@@ -67,7 +67,9 @@ original have no score. Re-check saved outputs with `--check-only`.
 ### Edit fidelity on real files
 
 Use `evals/fidelity/tasks.toml` for edits to public Word, Excel and PowerPoint files.
-The manifest starts empty. A split with no matching tasks stops before a model call.
+The manifest holds 60 tasks, 30 `dev` and 30 `held`, ten of each per format (#1692). A split with
+no matching tasks stops before a model call. Held-out tasks get no development, tests, debugging,
+tuning or dev scores (#1510).
 Follow [the eval cost rules](AGENTS.md) and the container precautions above. Work on
 `dev` only during development. Reserve `held` for an approved run on a frozen version.
 
@@ -186,8 +188,8 @@ the new version and its licence before revising the manifest.
 ### OpenCode baselines
 
 For an approved comparison, keep the same task selection, `--model` and `--effort`
-across arms. Use a separate output directory for each arm. For example, once the
-manifest has dev tasks, set `OPENCODE_GO_API_KEY` as above and run from `office-agent`:
+across arms. Use a separate output directory for each arm. For example, set
+`OPENCODE_GO_API_KEY` as above and run from `office-agent`:
 
 ```bash
 args=(--suite fidelity --split dev --model opencode:deepseek-v4.1-flash --effort low)
