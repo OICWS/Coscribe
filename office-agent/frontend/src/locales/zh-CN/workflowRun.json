@@ -54,7 +54,6 @@
   "theRunGoesOnByItself": "，随后会自动继续。",
   "runningWithStep": "正在执行{v1}",
   "stopRun": "停止执行",
-  "nothingToDo": "无需处理",
   "theLastRunsFoundNothing": " 最近 {v1} 次执行都没有需要处理的内容，仅保留本次记录。",
   "nothingNew": "没有新内容",
   "found": "“{v1}”检查后发现",

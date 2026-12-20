@@ -54,7 +54,6 @@
   "theRunGoesOnByItself": "-- the run goes on by itself.",
   "runningWithStep": "Running{v1}",
   "stopRun": "Stop run",
-  "nothingToDo": "Nothing to do",
   "theLastRunsFoundNothing": " The last {v1} runs found nothing; only this one is kept.",
   "nothingNew": "Nothing new",
   "found": "“{v1}” found",
