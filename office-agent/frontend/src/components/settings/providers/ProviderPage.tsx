@@ -1,3 +1,4 @@
+import { pc } from "../../../lib/providersCopy";
 import { useState, type ChangeEvent } from "react";
 import type { ProviderCatalogEntry, ProviderFormat, ProviderInfo } from "../../../types/settings";
 import { ArrowLeftIcon, CheckIcon, ExternalLinkIcon } from "../../icons";
@@ -5,7 +6,7 @@ import { fieldClass, primaryButtonClass, secondaryButtonClass } from "../Setting
 import type { ProviderHeader } from "./catalog";
 import { ExtraHeaders } from "./ExtraHeaders";
 import { ProviderIcon } from "./ProviderIcon";
-import { providerKind } from "./kind";
+import { isLocalProvider } from "./kind";
 import { ModelsSection } from "./ModelsSection";
 import { ProviderChecks } from "./ProviderChecks";
 
@@ -52,7 +53,7 @@ export function ProviderPage({
 }) {
   const isNewCustom = !entry && !name;
   const builtin = entry?.builtin ?? false;
-  const title = entry?.title ?? name ?? "Custom provider";
+  const title = entry?.title ?? name ?? pc("customProvider");
   const [form, setForm] = useState<ProviderForm>(savedForm ?? {
     name: entry?.name ?? name ?? "",
     baseUrl: info?.base_url ?? entry?.base_url ?? "",
@@ -77,13 +78,13 @@ export function ProviderPage({
   return (
     <div className="flex flex-col gap-6">
       <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-        <ArrowLeftIcon className="h-4 w-4" /> Providers
+        <ArrowLeftIcon className="h-4 w-4" /> {pc("title")}
       </button>
 
       <ProviderSummary
         name={entry?.name ?? name ?? ""}
         title={title}
-        description={entry?.description ?? "Connect your own model service."}
+        description={entry?.description ?? pc("connect")}
         onRemove={info ? onRemove : undefined}
       />
 
@@ -91,7 +92,7 @@ export function ProviderPage({
 
       <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-[17px] font-medium">{info ? "Settings" : "Add it"}</h3>
+          <h3 className="text-[17px] font-medium">{info ? pc("settings") : pc("addIt")}</h3>
           {entry?.key_url && (
             <a
               href={entry.key_url}
@@ -99,7 +100,7 @@ export function ProviderPage({
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-sm text-[var(--accent)] underline-offset-2 hover:underline"
             >
-              {providerKind(entry) === "On this computer" ? `Get ${entry.title}` : "Get an API key"}
+              {isLocalProvider(entry) ? pc("get", { name: entry.title }) : pc("getKey")}
               <ExternalLinkIcon className="h-3.5 w-3.5" />
             </a>
           )}
@@ -122,7 +123,7 @@ export function ProviderPage({
           </span>
         )}
         <button type="button" className={primaryButtonClass} disabled={saving} onClick={() => void save()}>
-          {info ? "Save changes" : "Add provider"}
+          {info ? pc("save") : pc("addProvider")}
         </button>
       </div>
     </div>
@@ -142,10 +143,10 @@ function ProviderSummary({
       {onRemove && (
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1.5 px-2 text-sm text-[var(--muted)]">
-            <CheckIcon className="h-4 w-4" /> Added
+            <CheckIcon className="h-4 w-4" /> {pc("added")}
           </span>
           <button type="button" className={secondaryButtonClass} onClick={onRemove}>
-            Remove
+            {pc("remove")}
           </button>
         </div>
       )}
@@ -173,42 +174,42 @@ function ProviderFields({
     <div className="grid grid-cols-1 gap-x-3 gap-y-3 md:grid-cols-2">
       {showName && (
         <label className={labelClass}>
-          <span className={labelText}>Name</span>
+          <span className={labelText}>{pc("name")}</span>
           <input className={fieldClass} placeholder="e.g. my-gateway" value={form.name} onChange={set("name")} />
         </label>
       )}
       {!builtin && (
         <label className={labelClass}>
-          <span className={labelText}>Base URL</span>
+          <span className={labelText}>{pc("url")}</span>
           <input className={fieldClass} placeholder={form.apiFormat === "azure" ? "https://my-resource.openai.azure.com" : "https://api.example.com/v1"} value={form.baseUrl} onChange={set("baseUrl")} />
         </label>
       )}
       <label className={labelClass}>
-        <span className={labelText}>API key</span>
+        <span className={labelText}>{pc("key")}</span>
         <input
           type="password"
           autoComplete="off"
           className={fieldClass}
-          placeholder={maskedKey ? `Saved (ends in ${maskedKey.slice(-4)}). Leave blank to keep it.` : ""}
+          placeholder={maskedKey ? pc("masked", { name: maskedKey.slice(-4) }) : ""}
           value={form.apiKey}
           onChange={set("apiKey")}
         />
       </label>
       {!builtin && (
         <label className={labelClass}>
-          <span className={labelText}>API format</span>
+          <span className={labelText}>{pc("api")}</span>
           <select className={fieldClass} value={form.apiFormat ?? "chat_completions"} onChange={(e) => onChange({ ...form, apiFormat: e.target.value as ProviderFormat })}>
-            <option value="chat_completions">OpenAI compatible (Chat Completions)</option>
+            <option value="chat_completions">{pc("compatible")}</option>
             <option value="responses">OpenAI Responses</option>
-            <option value="azure">Azure OpenAI (versioned deployments)</option>
+            <option value="azure">{pc("versioned")}</option>
           </select>
         </label>
       )}
       {!builtin && form.apiFormat === "azure" && (
         <label className={labelClass}>
-          <span className={labelText}>Azure API version</span>
+          <span className={labelText}>{pc("version")}</span>
           <input className={fieldClass} placeholder="2024-10-21" value={form.apiVersion ?? ""} onChange={set("apiVersion")} />
-          <span className="text-[13px] text-[var(--muted)]">For an endpoint ending in /openai/v1, choose OpenAI compatible instead. It needs no API version.</span>
+          <span className="text-[13px] text-[var(--muted)]">{pc("versionHint")}</span>
         </label>
       )}
     </div>
