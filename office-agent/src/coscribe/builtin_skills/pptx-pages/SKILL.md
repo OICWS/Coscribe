@@ -34,9 +34,10 @@ references (MIT licence, copyright Hugo He).
    every error it reports by editing the named page, then build again; at most two repair rounds.
    Fix the warnings that are real (an invented number, faint body text) in the same edits; do not
    rebuild for a warning you decide to keep (an axis tick, a watermark).
-6. **Look once**: when the build has no errors, PreviewSlides(path) once, open every preview
-   with ViewImage in one reply (the calls sent together, not one per reply), and change only
-   what is clearly wrong, with one more build at most. No ReviewWork and no second look: the
+6. **Look once**: when the build has no errors, PreviewSlides(path) once, open its
+   `contact_sheets` with ViewImage in one reply (nine slides to a sheet; a single slide's preview
+   only for a detail a sheet doesn't show), and change only what is clearly wrong, with one
+   more build at most. No ReviewWork and no second look: the
    build has checked every page, and each extra reply re-sends the whole conversation.
 
 To redesign a deck the user made ("美化", a rough draft to make presentable): Read gives

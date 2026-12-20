@@ -15,7 +15,7 @@ from coscribe_pptx.template import describe
 
 from .....runtime import tool_metadata
 from ...._file_locks import file_lock
-from ...._revisions import mark_office_tools
+from ...._revisions import mark_office_tools, marked_this_turn
 from ...._workspace import WorkspaceScope
 from ....design_systems import DesignSystemStore
 from .build import DeckChangedError, build_deck, page_files
@@ -24,9 +24,16 @@ from .design_system import seed_design_system
 # A reviewer round sends every slide image to a vision model: on a deck the build has checked, it
 # cost about as much time as all the rest of the checking together.
 _AFTER_A_CLEAN_BUILD = (
-    "PreviewSlides once, open every preview with ViewImage in one reply, and change only what "
-    "is clearly wrong, with one more build at most; this deck needs no ReviewWork, the build "
-    "has checked every page"
+    "PreviewSlides once, open its contact_sheets with ViewImage in one reply, and change only "
+    "what is clearly wrong, with one more build at most; this deck needs no ReviewWork, the "
+    "build has checked every page"
+)
+# Without a ReviewWork the model kept its own loop going instead: after one look it edited,
+# rebuilt and looked at every slide again, adding about ten minutes to a 17-slide deck (#1341).
+AFTER_THE_LOOK = (
+    "You have looked at this deck once in this request: deliver it now (CheckDocument, then "
+    "send it). Don't preview or edit it again unless the build reports an error or the user "
+    "asks; name anything you would still change in your answer."
 )
 _REBUILD_CONFLICT = (
     "Use the edit_pptx_* tools on the original if they can preserve its existing edits. "
@@ -137,6 +144,8 @@ def build_engine_tools(
             except DeckChangedError as e:
                 raise ValueError(f"{e}. {_REBUILD_CONFLICT}") from e
         result = {**report.as_dict(), "path": scope.relative(out)}
+        if report.ok and marked_this_turn("looked at deck", out.resolve()):
+            return {**result, "next": AFTER_THE_LOOK}
         clean = report.ok and not report.warning_count()
         return {**result, "next": _AFTER_A_CLEAN_BUILD} if clean else result
 
