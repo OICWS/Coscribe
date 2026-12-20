@@ -1,3 +1,4 @@
+import { valuesText } from "../../lib/valuesCopy";
 import { useState } from "react";
 import { controlClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { MEMORY_TYPE_LABEL, memoryFromText, memoryPreview, memoryText } from "./memoryWords";
@@ -31,7 +32,7 @@ function ReadOnlyMemory({ memory }: { memory: MemoryEntry[] }) {
   if (memory.length === 0) {
     return (
       <p className="text-[13px] text-[var(--muted)]">
-        Nothing -- each run starts fresh. Add a value for a task that should only handle what is new since the last run.
+        {valuesText("nothingEachRunStartsFreshAdd")}
       </p>
     );
   }
@@ -48,7 +49,7 @@ function ReadOnlyMemory({ memory }: { memory: MemoryEntry[] }) {
           </span>
           <span className="flex-1" />
           <span className="flex items-center gap-2 text-[13px]">
-            <span className="text-[var(--muted)]">First run reads</span>
+            <span className="text-[var(--muted)]">{valuesText("firstRunReads")}</span>
             <span className="rounded-md bg-[var(--card-bg)] px-2 py-0.5">{memoryPreview(entry.initial)}</span>
           </span>
         </li>
@@ -79,7 +80,7 @@ function MemoryRowFields({
   return (
     <div className={`${GRID} items-start`}>
       <input
-        aria-label={`Remembered value ${index + 1} name`}
+        aria-label={valuesText("rememberedValueName", { v1: index + 1 })}
         aria-invalid={!IDENTIFIER.test(row.name)}
         spellCheck={false}
         className={`${controlClass} min-w-0 font-mono text-[12.5px]`}
@@ -87,26 +88,26 @@ function MemoryRowFields({
         onChange={(e) => onChange({ name: e.target.value.trim() })}
       />
       <input
-        aria-label={`Remembered value ${index + 1} label`}
+        aria-label={valuesText("rememberedValueLabel", { v1: index + 1 })}
         className={`${controlClass} min-w-0`}
-        placeholder="e.g. Invoices already filed"
+        placeholder={valuesText("eGInvoicesAlreadyFiled")}
         value={row.label}
         onChange={(e) => onChange({ label: e.target.value })}
       />
       <SelectMenu
-        ariaLabel={`Remembered value ${index + 1} type`}
+        ariaLabel={valuesText("rememberedValueType", { v1: index + 1 })}
         variant="field"
         value={row.type}
         options={Object.entries(MEMORY_TYPE_LABEL).map(([type, label]) => ({ value: type as MemoryEntry["type"], label }))}
         onChange={(type) => onChange({ type, text: "" })}
       />
       <AutoTextarea
-        label={`Remembered value ${index + 1} starting value`}
-        placeholder={row.type === "list" ? "Empty, or one item per line" : "Empty"}
+        label={valuesText("rememberedValueStartingValue", { v1: index + 1 })}
+        placeholder={row.type === "list" ? valuesText("emptyOrOneItemPerLine") : valuesText("empty")}
         value={row.text}
         onChange={(text) => onChange({ text })}
       />
-      <RemoveButton label={`Remove remembered value ${row.name || index + 1}`} onClick={onRemove} />
+      <RemoveButton label={valuesText("removeRememberedValue", { v1: row.name || index + 1 })} onClick={onRemove} />
     </div>
   );
 }
@@ -114,7 +115,7 @@ function MemoryRowFields({
 function blankRow(index: number): Row {
   return {
     name: index === 0 ? "seen" : `value${index + 1}`,
-    label: index === 0 ? "Already handled" : "",
+    label: index === 0 ? valuesText("alreadyHandled") : "",
     type: index === 0 ? "list" : "text",
     original: null,
     text: "",
@@ -155,22 +156,22 @@ export function MemorySection({ memory, onSave }: MemorySectionProps) {
               className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               onClick={startEditing}
             >
-              {memory.length === 0 ? "Add a value" : "Edit"}
+              {memory.length === 0 ? valuesText("addAValue") : valuesText("edit")}
             </button>
           )
         }
       >
-        Remembered between runs
+        {valuesText("rememberedBetweenRuns")}
       </SectionHeading>
       {rows === null ? (
         <ReadOnlyMemory memory={memory} />
       ) : (
         <div className="flex flex-col gap-2 rounded-xl border border-[color-mix(in_srgb,var(--accent)_70%,transparent)] p-3">
           <div className={`${GRID} px-1 text-xs text-[var(--muted)]`}>
-            <span>Name</span>
-            <span>Shown as</span>
-            <span>Type</span>
-            <span>First run reads</span>
+            <span>{valuesText("name")}</span>
+            <span>{valuesText("shownAs")}</span>
+            <span>{valuesText("type")}</span>
+            <span>{valuesText("firstRunReads")}</span>
             <span />
           </div>
           {rows.map((row, index) => (
@@ -182,15 +183,14 @@ export function MemorySection({ memory, onSave }: MemorySectionProps) {
               onRemove={() => setRows(rows.filter((_, i) => i !== index))}
             />
           ))}
-          <AddRowButton onClick={() => setRows([...rows, blankRow(rows.length)])}>Add a value</AddRowButton>
+          <AddRowButton onClick={() => setRows([...rows, blankRow(rows.length)])}>{valuesText("addAValue")}</AddRowButton>
           <p className="text-xs text-[var(--muted)]">
-            Steps read each as <span className="font-mono">{"{{memory.name}}"}</span>, and when the run started as{" "}
-            <span className="font-mono">{"{{run.started_at}}"}</span>. A Remember step keeps a new value, only once the
-            run finishes.
+            {valuesText("stepsReadEachAs")} <span className="font-mono">{"{{memory.name}}"}</span>{valuesText("andWhenTheRunStartedAs")}{" "}
+            <span className="font-mono">{"{{run.started_at}}"}</span>{valuesText("aRememberStepKeepsANew")}
           </p>
           {invalidName && (
             <p className="text-xs text-[var(--danger)]">
-              Names use lowercase letters, digits and _, starting with a letter.
+              {valuesText("namesUseLowercaseLettersDigitsAnd")}
             </p>
           )}
           {error && (
@@ -200,10 +200,10 @@ export function MemorySection({ memory, onSave }: MemorySectionProps) {
           )}
           <div className="flex justify-end gap-2">
             <button type="button" className={secondaryButton} onClick={() => setRows(null)}>
-              Cancel
+              {valuesText("cancel")}
             </button>
             <button type="button" disabled={saving || invalidName} className={primaryButton} onClick={save}>
-              {saving ? "Saving…" : "Save"}
+              {saving ? valuesText("saving") : valuesText("save")}
             </button>
           </div>
         </div>
@@ -217,26 +217,26 @@ export function RememberEditor({ step, onChange, context }: EditorProps<Remember
   return (
     <>
       <div className="max-w-xs">
-        <FieldLabel htmlFor={`${step.id}-name`}>Keep as</FieldLabel>
+        <FieldLabel htmlFor={`${step.id}-name`}>{valuesText("keepAs")}</FieldLabel>
         <SelectMenu
           id={`${step.id}-name`}
           variant="field"
           invalid={!memory.some((m) => m.name === step.name)}
           value={step.name}
-          placeholder="Choose a value"
+          placeholder={valuesText("chooseAValue")}
           options={memory.map((m) => ({ value: m.name, label: m.label || m.name }))}
           onChange={(name) => onChange({ ...step, name })}
         />
         {memory.length === 0 && (
-          <p className="mt-1 text-xs text-[var(--danger)]">Add a value under “Remembered between runs” first.</p>
+          <p className="mt-1 text-xs text-[var(--danger)]">{valuesText("addAValueUnderRememberedBetween")}</p>
         )}
       </div>
       <div>
         <FieldLabel
           htmlFor={`${step.id}-value`}
-          hint="Kept only once the run finishes; later steps still read the old one"
+          hint={valuesText("keptOnlyOnceTheRunFinishes")}
         >
-          What to keep
+          {valuesText("whatToKeep")}
         </FieldLabel>
         <AutoTextarea id={`${step.id}-value`} value={step.value} onChange={(value) => onChange({ ...step, value })} />
         <ValuesHint context={context} />
