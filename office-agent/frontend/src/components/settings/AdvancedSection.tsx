@@ -1,3 +1,4 @@
+import { adv } from "../../lib/advancedCopy";
 import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import {
@@ -18,7 +19,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { secondaryButtonClass, SettingRow, SettingRows, SettingsSection } from "./SettingRow";
 
 function megabytes(bytes: number): string {
-  return `${Math.round(bytes / 1_000_000)} MB`;
+  return adv("mb", { name: Math.round(bytes / 1_000_000) });
 }
 
 const pathClass = "mt-1 block break-all font-mono text-xs";
@@ -27,25 +28,25 @@ const problemClass = "mt-1 block text-[var(--danger)]";
 function LibreOfficeRow({ active }: { active: boolean }) {
   const libreOffice = useLibreOffice(active);
   const office = libreOffice.status;
-  let text = "Checking…";
+  let text = adv("check");
   if (office) {
     if (office.working)
-      text = `Getting it ready${office.step === "download" && office.total > 0 ? `… ${Math.round((office.done / office.total) * 100)}%` : "…"} This takes a few minutes.`;
-    else if (office.found) text = `LibreOffice ${office.version ?? ""} ${office.source === "system" ? "is installed on this computer" : "is downloaded"}.`;
-    else if (office.offer) text = `Not downloaded. ${megabytes(office.offer.download_bytes)} to download, ${megabytes(office.offer.installed_bytes)} on disk.`;
-    else text = "Not found. It can be downloaded here on 64-bit Windows only.";
+      text = adv("gettingReady", { name: office.step === "download" && office.total > 0 ? `… ${Math.round((office.done / office.total) * 100)}%` : "…" });
+    else if (office.found) text = adv("found", { name: office.version ?? "", detail: office.source === "system" ? adv("installed") : adv("downloaded") });
+    else if (office.offer) text = adv("downloadSize", { name: megabytes(office.offer.download_bytes), detail: megabytes(office.offer.installed_bytes) });
+    else text = adv("unavailable");
   }
   let control = null;
   if (office && !office.found && office.offer) {
     control = (
       <button type="button" className={secondaryButtonClass} disabled={office.working} onClick={() => void libreOffice.download()}>
-        Download
+        {adv("download")}
       </button>
     );
   } else if (office?.found && office.source === "own") {
     control = (
       <button type="button" className={secondaryButtonClass} onClick={() => void libreOffice.remove()}>
-        Remove
+        {adv("remove")}
       </button>
     );
   }
@@ -54,7 +55,7 @@ function LibreOfficeRow({ active }: { active: boolean }) {
       label={t("libreOffice")}
       description={
         <>
-          Lets Coscribe show Word, Excel and PowerPoint files as pages and check their layout. {text}
+          {adv("officeHint")} {text}
           {office?.found && office.path && <span className={pathClass}>{office.path}</span>}
           {(libreOffice.error || office?.problem) && <span className={problemClass}>{libreOffice.error ?? office?.problem}</span>}
         </>
@@ -71,21 +72,21 @@ function CodexRow({ code, folder, runsSandbox }: { code: ReturnType<typeof useCo
   const older = status?.older ?? [];
   const update = Boolean(status && !status.installed && status.size !== null && older.length > 0);
   const size = status?.size == null ? "" : megabytes(status.size);
-  let text = "Checking…";
+  let text = adv("check");
   if (status) {
-    if (code.preparing) text = status.progress === null ? "Getting it ready…" : `Downloading… ${Math.round(status.progress * 100)}%`;
+    if (code.preparing) text = status.progress === null ? adv("preparing") : adv("progress", { name: Math.round(status.progress * 100) });
     else if (status.installed)
-      text = `Codex ${status.version} is downloaded${size ? `, ${size} on disk` : ""}.${older.length > 0 ? " An older version is still on disk; Remove takes both." : ""}`;
-    else if (status.size === null) text = "No Codex build for this computer.";
-    else if (update) text = `Codex ${older.map((old) => old.version).join(", ")} is downloaded; this Coscribe uses ${status.version}, ${size} on disk.`;
-    else text = `Not downloaded. ${size} on disk.`;
+      text = adv("installedVersion", { name: status.version, detail: size ? adv("onDisk", { name: size }) : "", total: older.length > 0 ? adv("older") : "" });
+    else if (status.size === null) text = adv("unsupported");
+    else if (update) text = adv("updateHint", { name: older.map((old) => old.version).join(", "), detail: status.version, total: size });
+    else text = adv("sizeHint", { name: size });
   }
   return (
     <SettingRow
       label={t("codex")}
       description={
         <>
-          OpenAI's coding agent. Code runs on it{runsSandbox ? ", and so does the command sandbox" : ""}. {text}
+          {adv("agent")}{runsSandbox ? adv("sandbox") : ""}{adv("period")} {text}
           {status?.installed && folder && <span className={pathClass}>{folder}</span>}
           {code.error && <span className={problemClass}>{code.error}</span>}
         </>
@@ -93,7 +94,7 @@ function CodexRow({ code, folder, runsSandbox }: { code: ReturnType<typeof useCo
       control={
         status && (status.installed || status.size !== null) ? (
           <button type="button" className={secondaryButtonClass} disabled={code.preparing} onClick={() => void (status.installed ? code.remove() : code.install())}>
-            {status.installed ? "Remove" : update ? `Update to ${status.version}` : "Download"}
+            {status.installed ? adv("remove") : update ? adv("update", { name: status.version }) : adv("download")}
           </button>
         ) : null
       }
@@ -104,15 +105,15 @@ function CodexRow({ code, folder, runsSandbox }: { code: ReturnType<typeof useCo
 function PackagesDialog({ folders, onClose }: { folders: CapabilityFolders | null; onClose: () => void }) {
   return (
     <SettingsDialog
-      title="Packages for scripts"
-      description="Python and Node.js libraries that scripts can use, beyond the ones that come with Coscribe."
+      title={adv("packages")}
+      description={adv("packagesHint")}
       onClose={onClose}
     >
       <div className="[&>:first-child]:pt-0">
         <PackageListSection
-          title="Python packages"
-          description={folders ? `Kept in ${folders.python_packages}.` : ""}
-          placeholder="Library name, e.g. numpy"
+          title={adv("pythonPackages")}
+          description={folders ? adv("savedIn", { name: folders.python_packages }) : ""}
+          placeholder={adv("libraryName")}
           emptyStateText="None yet -- scripts can use Python's standard library only."
           active
           getPackages={getScriptEnvPackages}
@@ -120,9 +121,9 @@ function PackagesDialog({ folders, onClose }: { folders: CapabilityFolders | nul
           removePackage={removeScriptEnvPackage}
         />
         <PackageListSection
-          title="Node.js packages"
-          description={`Node.js scripts need Node.js installed on this computer.${folders ? ` Kept in ${folders.node_packages}.` : ""}`}
-          placeholder="Package name, e.g. sharp"
+          title={adv("nodePackages")}
+          description={adv("nodeHint", { name: folders ? adv("location", { name: folders.node_packages }) : "" })}
+          placeholder={adv("packageName")}
           emptyStateText="None added beyond pptxgenjs."
           active
           getPackages={getNodeEnvPackages}
@@ -155,16 +156,16 @@ export function AdvancedSection({ active, code, codexRunsSandbox }: AdvancedSect
     </button>
   );
   return (
-    <SettingsSection title="Advanced" description="What scripts run on, and optional downloads. You choose when to download, update or remove each one.">
+    <SettingsSection title={adv("title")} description={adv("description")}>
       <SettingRows>
         <SettingRow
           label={t("python")}
-          description="Which Python runs scripts. Coscribe picks one that works; choose another, or download Coscribe's own, if scripts can't start."
-          control={opener("python", "Choose")}
+          description={adv("pick")}
+          control={opener("python", adv("choose"))}
         />
         <SettingRow
           label={t("packages")}
-          description="Python and Node.js libraries that scripts can use, beyond the ones that come with Coscribe."
+          description={adv("packagesHint")}
           control={opener("packages", "Manage")}
         />
         <LibreOfficeRow active={active} />
