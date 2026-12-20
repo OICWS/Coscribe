@@ -13,7 +13,7 @@ export function SecretPicker({
   if (secrets.length === 0) return null;
   return (
     <SelectMenu
-      ariaLabel="Insert a secret"
+      ariaLabel={cx("insert").replace(/…$/, "")}
       variant="field"
       className="w-fit"
       value=""
