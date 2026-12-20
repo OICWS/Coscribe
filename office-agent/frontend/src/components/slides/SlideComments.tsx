@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -37,7 +38,7 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
           setComments(loaded);
           setFailed(null);
         },
-        (e: unknown) => setFailed(`Comments could not be read: ${e instanceof Error ? e.message : String(e)}`),
+        (e: unknown) => setFailed(copy("read", { reason: e instanceof Error ? e.message : String(e) })),
       ),
     [threadId, path],
   );
@@ -60,7 +61,7 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
     job.then(() => {
       onSaved();
       return refresh();
-    }, (e: unknown) => setFailed(`The comment could not be saved: ${e instanceof Error ? e.message : String(e)}`));
+    }, (e: unknown) => setFailed(copy("save", { reason: e instanceof Error ? e.message : String(e) })));
   return { comments, failed, refresh, act };
 }
 
@@ -133,7 +134,7 @@ export function SlideComments({
       <span ref={layerRef} hidden />
       {commenting && (
         <div
-          aria-label="Click to comment"
+          aria-label={copy("clickToComment")}
           className="absolute inset-0 cursor-crosshair"
           onPointerMove={(e) => {
             const { x, y } = point(e);
@@ -197,7 +198,7 @@ function CommentPin({ comment, onOpen }: { comment: SlideComment; onOpen: (slide
   return (
     <button
       type="button"
-      aria-label={`Comment by ${comment.author}: ${comment.text}`}
+      aria-label={copy("by", { author: comment.author, text: comment.text })}
       className={`absolute z-[5] flex h-7 w-7 -translate-y-full items-center justify-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold text-white shadow ${comment.resolved ? "bg-[var(--muted)]" : "bg-[var(--accent)]"}`}
       style={{ left: `${comment.x * 100}%`, top: `${comment.y * 100}%` }}
       onClick={(e) => {
@@ -294,21 +295,21 @@ function NewComment({
         autoFocus
         rows={2}
         value={text}
-        aria-label="Comment"
-        placeholder="Add a comment"
+        aria-label={copy("comment")}
+        placeholder={copy("addAComment")}
         className="w-full resize-none bg-transparent text-[15px] text-[var(--fg)] outline-none placeholder:text-[var(--muted)]"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={onKeyDown}
       />
       <div className="flex items-center gap-2 pt-1.5">
         {canSend && (
-          <ToggleRow className="items-center text-sm text-[var(--fg)]" label="Send to Coscribe" on={send} onChange={setSend} />
+          <ToggleRow className="items-center text-sm text-[var(--fg)]" label={copy("sendToCoscribe")} on={send} onChange={setSend} />
         )}
         <div className="flex-1" />
         <button
           type="button"
-          aria-label="Post comment"
-          title="Post (Enter)"
+          aria-label={copy("postComment")}
+          title={copy("postEnter")}
           disabled={!text.trim()}
           className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-40"
           onClick={post}
@@ -346,13 +347,13 @@ function Thread({
         <button
           type="button"
           className={iconButton}
-          title={comment.resolved ? "Reopen" : "Resolve"}
-          aria-label={comment.resolved ? "Reopen" : "Resolve"}
+          title={comment.resolved ? copy("reopen") : copy("resolve")}
+          aria-label={comment.resolved ? copy("reopen") : copy("resolve")}
           onClick={onResolve}
         >
           <CheckIcon className="h-4 w-4" />
         </button>
-        <button type="button" className={iconButton} title="Delete" aria-label="Delete comment" onClick={onDelete}>
+        <button type="button" className={iconButton} title={copy("delete")} aria-label={copy("deleteComment")} onClick={onDelete}>
           <TrashIcon className="h-4 w-4" />
         </button>
       </div>
@@ -363,12 +364,12 @@ function Thread({
             <div className="whitespace-pre-wrap text-sm text-[var(--fg)]">{entry.text}</div>
           </div>
         ))}
-        {waiting && <div className="text-[13px] text-[var(--muted)]">Sent to Coscribe; its answer appears here.</div>}
+        {waiting && <div className="text-[13px] text-[var(--muted)]">{copy("sentToCoscribeItsAnswerAppearsHere")}</div>}
       </div>
       <input
         value={reply}
-        aria-label="Reply"
-        placeholder="Reply"
+        aria-label={copy("reply")}
+        placeholder={copy("reply")}
         className="mt-2.5 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2.5 text-sm text-[var(--fg)] outline-none"
         onChange={(e) => setReply(e.target.value)}
         onKeyDown={(e) => {
