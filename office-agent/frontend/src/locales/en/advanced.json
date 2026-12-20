@@ -39,7 +39,6 @@
   "description": "What scripts run on, and optional downloads. You choose when to download, update or remove each one.",
   "title": "Advanced",
   "packageName": "Package name, e.g. sharp",
-  "location": " Kept in {name}.",
   "nodeHint": "Node.js scripts need Node.js installed on this computer.{name}",
   "nodePackages": "Node.js packages",
   "libraryName": "Library name, e.g. numpy",

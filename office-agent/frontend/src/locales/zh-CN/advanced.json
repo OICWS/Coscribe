@@ -39,7 +39,6 @@
   "description": "设置脚本运行环境，选择何时下载、更新或移除可选组件。",
   "title": "高级",
   "packageName": "扩展包名称，例如 sharp",
-  "location": "保存在 {name}。",
   "nodeHint": "运行 Node.js 脚本需要在这台电脑上安装 Node.js。{name}",
   "nodePackages": "Node.js 扩展包",
   "libraryName": "扩展包名称，例如 numpy",

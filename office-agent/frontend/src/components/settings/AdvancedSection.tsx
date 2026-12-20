@@ -123,7 +123,7 @@ function PackagesDialog({ folders, onClose }: { folders: CapabilityFolders | nul
         />
         <PackageListSection
           title={adv("nodePackages")}
-          description={adv("nodeHint", { name: folders ? adv("location", { name: folders.node_packages }) : "" })}
+          description={adv("nodeHint", { name: folders ? ` ${adv("savedIn", { name: folders.node_packages })}` : "" })}
           placeholder={adv("packageName")}
           emptyStateText="None added beyond pptxgenjs."
           active
