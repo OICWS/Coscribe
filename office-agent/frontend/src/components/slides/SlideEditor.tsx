@@ -17,6 +17,7 @@ import { useStackDrop } from "./useStackDrop";
 import { slideWriter } from "./SlideRecovery";
 import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
+import { useTextFrame, type TextFrame } from "./useTextFrame";
 import { useTypingWindow } from "./useTypingWindow";
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
@@ -33,6 +34,30 @@ interface Drag {
   clientY: number;
   active: boolean;
   box: Box;
+}
+
+interface SlideEditorProps {
+  threadId: string;
+  path: string;
+  index: number;
+  zoom: number;
+  /** Changes when coscribe rebuilt the deck: the slide is read again. */
+  refreshKey: string;
+  pageVersion: string;
+  /** Where the click that started editing was (canvas px), to select what is there. */
+  firstPoint: { x: number; y: number } | null;
+  onSaved: (saved: SavedSlide) => void;
+  onProblem: (message: string | null) => void;
+  /** Opens a new comment on an element, at its centre. */
+  onComment: (at: CommentStart) => void;
+  /** The selected text element, for the properties panel; null when nothing or no text is. */
+  onSelection: (selection: EditorSelection | null) => void;
+  /** The format bar's ⋮: shows the properties panel. */
+  onMore: () => void;
+  /** An element to add from the toolbar; each new object is added once. */
+  insert: { what: Insert | File } | null;
+  onInserted: () => void;
+  onExit: () => void;
 }
 
 /** The slide being edited, drawn as the page's own elements over its picture: click to select,
@@ -55,29 +80,7 @@ export function SlideEditor({
   insert,
   onInserted,
   onExit,
-}: {
-  threadId: string;
-  path: string;
-  index: number;
-  zoom: number;
-  /** Changes when coscribe rebuilt the deck: the slide is read again. */
-  refreshKey: string;
-  pageVersion: string;
-  /** Where the click that started editing was (canvas px), to select what is there. */
-  firstPoint: { x: number; y: number } | null;
-  onSaved: (saved: SavedSlide) => void;
-  onProblem: (message: string | null) => void;
-  /** Opens a new comment on an element, at its centre. */
-  onComment: (at: CommentStart) => void;
-  /** The selected text element, for the properties panel; null when nothing or no text is. */
-  onSelection: (selection: EditorSelection | null) => void;
-  /** The format bar's ⋮: shows the properties panel. */
-  onMore: () => void;
-  /** An element to add from the toolbar; each new object is added once. */
-  insert: { what: Insert | File } | null;
-  onInserted: () => void;
-  onExit: () => void;
-}) {
+}: SlideEditorProps) {
   const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem);
   const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const layerRef = useRef<HTMLDivElement>(null);
@@ -101,7 +104,13 @@ export function SlideEditor({
   useInsert(command, slide, input.select, text.start, finish, focusLayer);
 
   const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
-  const placedByLayout = selected !== null && !!slide.doc && inStack(elementsOf(slide.doc)[selected] ?? slide.doc.documentElement);
+  const element = selected !== null && slide.doc ? elementsOf(slide.doc)[selected] : null;
+  const placedByLayout = element && inStack(element);
+  const isText = element && KINDS[element.localName] === "text";
+  const frame = useTextFrame(
+    nodes, isText ? selected : null, hostRef, zoom, text.typing !== null,
+    slide.drawn, slide.parts, drag?.active ? drag.box : undefined,
+  );
   const selectedLine = lineAt(slide.doc, selected);
   // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
   const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active);
@@ -128,11 +137,19 @@ export function SlideEditor({
         {drag?.active && !drop && !drag.handle[0] && !drag.handle[1] && slide.doc && <MoveGuides doc={slide.doc} boxes={boxes} moving={drag} zoom={zoom} />}
         {drop && <DropMark drop={drop} zoom={zoom} />}
         {shown && (
-          <Selection box={shown} zoom={zoom} handles={!placedByLayout} line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }} onHandle={(e, handle) => startDrag(e, selected, handle)} onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)} />
+          <Selection
+            box={frame?.box ?? shown}
+            zoom={zoom}
+            handles={!placedByLayout && text.typing === null}
+            text={!!isText}
+            line={selectedLine && { rises: drag?.rises ?? selectedLine.rises }}
+            onHandle={(e, handle) => startDrag(e, selected, handle)}
+            onEnd={(e, fixed) => startDrag(e, selected, [1, 1], fixed)}
+          />
         )}
       </div>
       {shown && !drag?.active && selected !== null && (
-        <EditorBar slide={slide} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore} />
+        <EditorBar key={selected} slide={slide} at={selected} box={shown} frame={frame} zoom={zoom} text={text} onComment={onComment} onMore={onMore} />
       )}
     </div>
   );
@@ -350,6 +367,7 @@ function EditorBar({
   slide,
   at,
   box,
+  frame,
   zoom,
   text,
   onComment,
@@ -358,6 +376,7 @@ function EditorBar({
   slide: ReturnType<typeof useEditedSlide>;
   at: number;
   box: Box;
+  frame: TextFrame | null;
   zoom: number;
   text: ReturnType<typeof useTextEditing>;
   onComment: (at: CommentStart) => void;
@@ -366,13 +385,15 @@ function EditorBar({
   const { format, actions } = useFormatting(slide.doc, at, text.typing === at, text.stop, slide.change);
   const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
   const colours = slide.doc ? sourceColours(writeSection(slide.doc)) : [];
-  const [x, y, w, h] = box;
+  const [x, y, , h] = frame?.box ?? box;
   return (
     <>
       <SlideFormatBar
         x={x * zoom}
         y={y * zoom}
         bottom={(y + h) * zoom}
+        frame={frame}
+        zoom={zoom}
         width={canvas.width * zoom}
         text={format}
         colours={colours}
@@ -380,8 +401,8 @@ function EditorBar({
           ...actions,
           comment: () => {
             const el = slide.doc && elementsOf(slide.doc)[at];
-            const box: CommentStart["box"] = [x / canvas.width, y / canvas.height, w / canvas.width, h / canvas.height];
-            onComment({ x: box[0] + box[2] / 2, y: box[1] + box[3] / 2, element: el ? labelOf(el) : "", box });
+            const anchor: CommentStart["box"] = [box[0] / canvas.width, box[1] / canvas.height, box[2] / canvas.width, box[3] / canvas.height];
+            onComment({ x: anchor[0] + anchor[2] / 2, y: anchor[1] + anchor[3] / 2, element: el ? labelOf(el) : "", box: anchor });
           },
           more: onMore,
         }}
@@ -567,6 +588,7 @@ export function Selection({
   box,
   zoom,
   handles,
+  text = false,
   line,
   onHandle,
   onEnd,
@@ -574,6 +596,7 @@ export function Selection({
   box: Box;
   zoom: number;
   handles: boolean;
+  text?: boolean;
   /** A line is selected by its two ends, not by a frame with eight handles. */
   line: { rises: boolean } | null;
   onHandle?: (e: PointerEvent, handle: [number, number]) => void;
@@ -606,17 +629,27 @@ export function Selection({
         <span
           key={`${hx}${hy}`}
           aria-hidden
-          className="pointer-events-auto absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 border-2 border-[var(--accent)] bg-white"
+          data-corner={text && hx && hy ? "" : undefined}
+          className={`pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 ${text
+            ? hx && hy ? "z-10 grid size-5 place-items-center" : hx ? "z-20 w-2" : "h-2 w-full"
+            : "size-2.5 border-2 border-[var(--accent)] bg-white"}`}
           style={{
             left: `${(hx + 1) * 50}%`,
             top: `${(hy + 1) * 50}%`,
+            marginLeft: text ? hx * (hy ? 2 : 4) : 0,
+            // At low zoom a whole line can be shorter than a corner hit area.
+            // Leave a reachable middle strip between the two corner centres.
+            height: text && hx && !hy ? Math.max(6, h - 18) : undefined,
+            marginTop: text ? hy * (hx ? Math.max(2, (18 - h) / 2) : 4) : 0,
             cursor: hx === 0 ? "ns-resize" : hy === 0 ? "ew-resize" : hx === hy ? "nwse-resize" : "nesw-resize",
           }}
           onPointerDown={(e) => {
             e.stopPropagation();
             onHandle?.(e, [hx, hy]);
           }}
-        />
+        >
+          {text && hx !== 0 && hy !== 0 && <span className="pointer-events-none size-3 rounded-[3px] border-2 border-[var(--accent)] bg-white" />}
+        </span>
       ))}
     </div>
   );
