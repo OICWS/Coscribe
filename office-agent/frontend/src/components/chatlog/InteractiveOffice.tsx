@@ -67,7 +67,7 @@ export function ComparisonTable({ data }: { data: Comparison }) {
       <tbody>{data.rows.map((row, i) => <tr key={i}>
         <th scope="row">{row.label}</th>
         {row.values.map((value, j) => <td key={j} data-best={j === row.best || undefined}>
-          {value}{j === row.best && <span className="visual-best"> ✓<span className="sr-only"> {chat(chat("best"))}</span></span>}
+          {value}{j === row.best && <span className="visual-best"> ✓<span className="sr-only"> {chat("best")}</span></span>}
         </td>)}
       </tr>)}</tbody>
     </table></div>
