@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { ActivityFile } from "../types/session";
-import { deliverables, deliveryEvidence, EMPTY_OUTPUTS } from "./taskDeliverables";
+import { taskReferences, deliverables, deliveryEvidence, EMPTY_OUTPUTS } from "./taskDeliverables";
 
 const file = (path: string, presentation_source = false): ActivityFile =>
   ({ path, name: path.split("/").pop()!, exists: true, openable: true, modified_at: null, presentation_source });
@@ -64,4 +64,19 @@ it("matches an unquoted absolute Windows request only on the named drive", () =>
   }));
   const items = [user("Create C:\\Work\\summary.md")];
   expect(deliverables({ outputs, references: [] }, deliveryEvidence(items))).toEqual([outputs[0]]);
+});
+
+it("hides only deck working reads, keeping inputs, requested and sent sources and the full history", () => {
+  const tool = (toolName: string, path: string): LogItem => ({ id: path, kind: "tool", toolName, arguments: { path }, result: "ok" });
+  const references = ["pages/1.svg", "design.md", "input.svg", "prior.md", "notes.md", "icons/1.svg", "draft.bin"].map(p => file(p));
+  const items = [
+    user("Please include notes.md"), tool("Read", "prior.md"),
+    ...references.map(f => tool("Write", f.path)), tool("Read", "design.md"),
+    tool("BuildPresentation", "deck.pptx"), handoff("icons/1.svg"),
+  ];
+  const activity = { references, attachments: [file("input.svg")], tasks: [], tools: [], connectors: [], skills: [], outputs: [] };
+  expect(taskReferences(activity, deliveryEvidence(items)).map(f => f.path))
+    .toEqual(["input.svg", "prior.md", "notes.md", "icons/1.svg"]);
+  expect(activity.references).toHaveLength(7);
+  expect(taskReferences(activity, deliveryEvidence([...items.slice(0, -2), user("new turn"), tool("BuildPresentation", "deck.pptx")]))).toEqual(references);
 });
