@@ -2,7 +2,7 @@
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import type { ReactNode } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { setLocale } from "../lib/i18n";
 window.matchMedia ??= (query) => ({
   matches: false,
@@ -43,4 +43,26 @@ it("updates the effort choice, plan attribution and capacity hint without changi
   expect(render(usage)).not.toContain("缓存命中");
   setLocale("en");
   expect(render(usage)).toContain("Context window");
+});
+
+it("switches copy labels on an already rendered Markdown reply", async () => {
+  const { Markdown } = await import("./Markdown");
+  const { setAppearance } = await import("../lib/appearance");
+  const rest = await import("../lib/rest");
+  const save = vi.spyOn(rest, "updateConfig").mockResolvedValue({ rejected: {}, restart_required: false });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const labels = () => [...container.querySelectorAll("button")].map((button) => button.title);
+  try {
+    const text = "~~~\nhello\n~~~\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n$$\nx = 1\n$$";
+    flushSync(() => root.render(<Markdown text={text} />));
+    expect(labels()).toEqual(["Copy code", "Copy table", "Copy LaTeX"]);
+    await setAppearance("uiLanguage", "zh-CN");
+    expect(labels()).toEqual(["复制代码", "复制表格", "复制 LaTeX"]);
+    expect(container.querySelector("pre")?.textContent).toContain("hello");
+  } finally {
+    root.unmount();
+    await setAppearance("uiLanguage", "en");
+    save.mockRestore();
+  }
 });

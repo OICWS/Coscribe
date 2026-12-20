@@ -69,7 +69,7 @@ function FileCard({ path, view, calls, sent, building }: {
   return (
     <button
       type="button"
-      title={`Open ${name}`}
+      title={chat("open", { file: name })}
       className="flex w-full max-w-[460px] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:bg-[var(--card-bg)]"
       onClick={() => (building || shown ? openMentioned(view, threadId, path) : void openThreadFile(threadId, path, false))}
     >

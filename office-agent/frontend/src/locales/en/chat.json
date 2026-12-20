@@ -441,6 +441,8 @@
   "locationLine": "Line {n}",
   "match": "Match",
   "codeCopy": "Copy code",
+  "sendFailed": "Your message wasn't sent. Try again.",
+  "plainText": "text",
   "tableCopy": "Copy table",
   "mathCopy": "Copy LaTeX",
   "up": "Move step {index} up",

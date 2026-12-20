@@ -604,7 +604,7 @@ export function Composer({
         )}
       </div>
 
-      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">Your message wasn't sent. Try again.</p>}
+      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">{chat("sendFailed")}</p>}
       <div className="flex items-center justify-between gap-2 whitespace-nowrap pt-2">
         {/* ml-1.5 puts the + under the first letter typed in the box above. */}
         <div className="ml-1.5 flex min-w-0 items-center gap-0.5">
