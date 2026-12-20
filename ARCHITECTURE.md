@@ -198,8 +198,10 @@ files, companions and recovery. The user's unacknowledged edits stay with their 
 Single-file writers now share `SingleFileCommit` (`tools/_document_commit.py`). Under
 [decision 0084](docs/decisions/0084-verified-office-edits.md) the Excel, Word, PowerPoint and PDF
 tools and scoped RunPython and RunNode edits stage a private candidate, compare it with the
-original object by object and field by field, and publish only when every change was requested
-or follows from one. The tool result carries a receipt of what changed. The Slides panel binds
+original object by object and field by field, and refuse to publish a collateral change among
+the fields the format engine models. What it cannot model is listed as unverified in the
+receipt, not checked: a PDF edit can publish with page order or other running-text content
+unverified. The tool result carries the receipt. The Slides panel binds
 its staged pages to the deck and returns receipts too. A receipt lasts for the call: only the
 one approved PDF insertion (decision 0074) can reconcile an interrupted save after a restart.
 The Doc editor checks blocks and a file version. Their remaining limits and the order for
