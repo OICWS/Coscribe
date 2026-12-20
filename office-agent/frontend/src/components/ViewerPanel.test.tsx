@@ -4,7 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { PANEL_TITLES } from "../lib/dockLayout";
 
-vi.mock("./SpreadsheetPreview", () => ({ default: () => null }));
+vi.mock("./SpreadsheetPreview", () => ({
+  default: ({ refreshKey }: { refreshKey: string }) => <span data-testid="sheet-preview">{refreshKey}</span>,
+}));
 vi.mock("./files", async (importOriginal) => ({
   ...await importOriginal<typeof import("./files")>(),
   loadWordPreview: async () => ({ default: () => null }),
@@ -98,13 +100,26 @@ it.each([
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   const root = createRoot(host);
-  const show = (result: unknown, isError = false) => act(async () => root.render(
-    <ViewerPanel path={path} threadId="chat" refreshKey="0"
+  const show = (result: unknown, isError = false, refreshKey = "revision-a") => act(async () => root.render(
+    <ViewerPanel path={path} threadId="chat" refreshKey={refreshKey}
       items={[{ toolName, arguments: { path }, result, isError }]} />,
   ));
   try {
-    await show({ path, receipt: { requested: [field], allowed_consequences: [], collateral: [] } });
+    const scope = "Last save · later file changes not checked";
+    const save = { path, receipt: { requested: [field], allowed_consequences: [], collateral: [] } };
+    await show(undefined);
+    expect(host.textContent).not.toContain(scope);
+    await show(save);
+    expect(host.textContent).toContain(scope);
     expect(host.textContent).toContain(`Saved · ${field}`);
+    if (path.endsWith(".xlsx")) {
+      const preview = () => host.querySelector('[data-testid="sheet-preview"]')?.textContent;
+      expect(preview()).toBe("revision-a");
+      await show(save, false, "revision-b");
+      expect(preview()).toBe("revision-b");
+      expect(host.textContent).toContain(scope);
+      expect(host.textContent).toContain(`Saved · ${field}`);
+    }
     await show({ path, receipt: { requested: [field], unverified: ["Fonts"] } });
     expect(host.textContent).toContain("Not verified · Fonts");
     await show("Version changed", true);

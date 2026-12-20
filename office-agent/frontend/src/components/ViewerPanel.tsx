@@ -58,7 +58,10 @@ export function ViewerPanel({
       <div className="flex-1" />
       {controls}
     </div>
-    {notice && <div className="shrink-0 px-4 py-1"><SaveNoticeLine label="Last file save" notice={notice} /></div>}
+    {notice && <div className="shrink-0 px-4 py-1">
+      <p className="text-xs leading-4 text-[var(--muted)]">Last save · later file changes not checked</p>
+      <SaveNoticeLine label="Last save" notice={notice} />
+    </div>}
     {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} onFileChanged={onFileChanged} onClose={() => setMenu(null)} />}
   </> : null;
   if (isDocx(path)) {
