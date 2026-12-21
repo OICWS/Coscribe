@@ -165,3 +165,13 @@ def test_reopen_after_interruption_keeps_package_source_and_history_together(
     assert writer.exitcode == 73
     assert "Alpha" in slide_parts(deck, 0, tmp_path, bind_objects=True)["source"]
     assert _snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("anchor", ["middle", "end"])
+def test_title_whose_width_moves_its_left_edge_uses_full_save(tmp_path: Path, anchor: str) -> None:
+    title = _TITLE.replace('x="80"', f'x="640" text-anchor="{anchor}"')
+    deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
+    result = save_slide(deck, 0, **_change(deck))
+    assert result["name"] == "01.html"
+    assert "Bravo" in slide_parts(deck, 0, tmp_path)["source"]
+    assert result["receipt"]["unverified"] == ["Visual fidelity of slide 1 after SVG conversion"]

@@ -131,6 +131,15 @@ def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, s
     if len(titles) != 1 or len(titles[0]) or len(root.xpath("//*[@id='title']")) != 1:
         return None
     title = titles[0]
+    # Only a plain start anchor keeps the same left edge when the run grows.
+    # Reject uncertain positioning before planning, never after verification.
+    for node in (root, title):
+        if (
+            node.get("text-anchor", "start") != "start"
+            or "text-anchor" in node.get("style", "").lower()
+            or "transform" in node.attrib
+        ):
+            return None
     old = title.text
     if not old or old != before.findtext("p[@id='title']"):
         return None
