@@ -47,4 +47,10 @@ A folder can bring its own connectors in `.coscribe/mcp.json`. They apply only i
 
 ## Use Coscribe tools in another app {#coscribe-mcp-server}
 
-The Windows beta includes a connector client so Coscribe can use other services. To give another app access to Coscribe’s tools, build the [standalone Coscribe MCP server](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server) from source. The portable Windows beta does not include this preview.
+The Windows beta includes a connector client so Coscribe can use other services. To let another app use Coscribe’s tools, install the standalone [Coscribe MCP 0.2.0 server from PyPI](https://pypi.org/project/coscribe-mcp/0.2.0/). It is not part of the Windows portable ZIP. With [uv](https://docs.astral.sh/uv/), run:
+
+```bash
+uv tool install coscribe-mcp==0.2.0
+```
+
+Then follow the [client setup guide](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server).
