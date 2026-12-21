@@ -206,3 +206,16 @@ def test_mixed_script_title_changing_direction_uses_full_save(tmp_path: Path) ->
     assert result["name"] == "01.html"
     assert "مرحبا Alpha" in slide_parts(deck, 0, tmp_path)["source"]
     assert Presentation(str(deck)).slides[0].shapes.title.text == "مرحبا Alpha"
+
+
+def test_title_mixing_font_slots_uses_full_save(tmp_path: Path) -> None:
+    title = _TITLE.replace('id="title"', 'id="title" font-family="Segoe UI, SimSun"').replace(
+        "Alpha", "中文"
+    )
+    deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
+    request = _change(deck)
+    request["source"] = request["source"].replace("中文", "中文 Alpha")
+    result = save_slide(deck, 0, **request)
+    assert result["name"] == "01.html"
+    assert "中文 Alpha" in slide_parts(deck, 0, tmp_path)["source"]
+    assert Presentation(str(deck)).slides[0].shapes.title.text == "中文 Alpha"
