@@ -330,12 +330,12 @@ def save_slide(
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
                 raise SectionError("an edit cannot change the deck size")
             target = _stage_page(work, deck, page, check, index, original, source, svg)
-            report = (
-                local_title.stage(
+            if local:
+                report, receipt = local_title.stage(
                     check, index, local, target, candidate, manifest, folder, resource_root
                 )
-                if local
-                else build_deck(
+            else:
+                report = build_deck(
                     work,
                     candidate,
                     panel_assets=folder,
@@ -347,18 +347,19 @@ def save_slide(
                         else check.capture
                     ),
                 )
-            )
-            result = {}
-            if picture_edit is not None:
-                if report.changed != [target.name] or target.read_text(encoding="utf-8") != source:
-                    raise SlideChanged(target.name)
-                result["receipt"] = picture_edit.verify_picture_page(candidate)
-            else:
-                result["receipt"] = check.verify(candidate)
+                if picture_edit is not None:
+                    if (
+                        report.changed != [target.name]
+                        or target.read_text(encoding="utf-8") != source
+                    ):
+                        raise SlideChanged(target.name)
+                    receipt = picture_edit.verify_picture_page(candidate)
+                else:
+                    receipt = check.verify(candidate)
         _, saved_base, identity, _ = _page(deck, index)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
-        **result,
+        "receipt": receipt,
         "name": target.name,
         "version": page_version(saved_base, identity),
         "problems": built.errors if built else [],
