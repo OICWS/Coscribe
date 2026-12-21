@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getThreadActivity } from "../../lib/rest";
 import { refKey, sameRef, workspaceFileRef, type FileRef, type WorkspaceRoot } from "../../lib/workspaceFiles";
 import type { ActivityFile, ThreadActivity } from "../../types/session";
+import { ListSkeleton } from "../Skeleton";
 
 type FileAction = NonNullable<ActivityFile["action"]>;
 const labels: Record<FileAction, string> = { created: "Created", edited: "Edited", read: "Read" };
@@ -80,9 +81,10 @@ export function ConversationFiles({ threadId, roots, refreshKey, selected, onOpe
   return (
     <div className="px-2 pb-3">
       {failed && <p role="status" className="px-2 py-2 text-sm text-[var(--muted)]">Could not load recorded files.</p>}
-      {!failed && shown.length === 0 && (
+      {!failed && !activity && <ListSkeleton label="Loading files" rows={5} />}
+      {!failed && activity && shown.length === 0 && (
         <p className="px-2 py-2 text-sm text-[var(--muted)]">
-          {!activity ? "Loading files…" : query ? "No files match the filter." : isRun ? "No files recorded in this run yet." : "No files recorded in this conversation yet."}
+          {query ? "No files match the filter." : isRun ? "No files recorded in this run yet." : "No files recorded in this conversation yet."}
         </p>
       )}
       {shown.map(({ ref, path, tags, key }) => {

@@ -15,6 +15,7 @@ import {
   type PageKind,
 } from "../../lib/artifacts";
 import { FilterIcon, SearchIcon } from "../icons";
+import { ListSkeleton, Skeleton, SkeletonBar } from "../Skeleton";
 import { SlideMenu, type MenuEntry } from "../slides";
 import { ArtifactCard, ArtifactRow } from "./ArtifactItems";
 import { ArtifactMenu } from "./ArtifactMenu";
@@ -232,7 +233,7 @@ function Results({
       </p>
     );
   }
-  if (items === null) return <p className="text-sm text-[var(--muted)]">Loading…</p>;
+  if (items === null) return <ArtifactsSkeleton grid={layout === "grid"} />;
   if (shown.length === 0) return <p className="text-sm text-[var(--muted)]">{emptyText(items.length, filters)}</p>;
   if (layout === "grid") {
     return (
@@ -254,6 +255,24 @@ function Results({
         </section>
       ))}
     </div>
+  );
+}
+
+/** Cards or rows in the shape the library will take, so nothing shifts when it arrives. */
+function ArtifactsSkeleton({ grid }: { grid: boolean }) {
+  if (!grid) return <ListSkeleton label="Loading artifacts" rows={6} />;
+  return (
+    <Skeleton label="Loading artifacts" className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-x-5 gap-y-6">
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="overflow-hidden rounded-2xl border border-[var(--border)]">
+          <SkeletonBar className="aspect-[16/9] w-full rounded-none" />
+          <div className="flex flex-col gap-2 px-4 pb-4 pt-5">
+            <SkeletonBar className="h-4 w-3/5" />
+            <SkeletonBar className="h-3 w-2/5" />
+          </div>
+        </div>
+      ))}
+    </Skeleton>
   );
 }
 

@@ -73,6 +73,9 @@ Use the shared control; a screen that draws its own looks like another product.
   (`components/settings/SettingsDialog.tsx`) for a setting of its own; any other dialog sits on
   `DIALOG_BACKDROP_CLASS` (`lib/titleBar.ts`).
 - Menus: `menuClass` for the popup and `itemClass` for each item (`components/menuStyle.ts`).
+- Content still loading: a skeleton from `components/Skeleton.tsx` (`ListSkeleton`, `DocumentSkeleton`,
+  or `Skeleton` with `SkeletonBar` for another shape), not a "Loading…" line. It waits 200 ms before
+  it draws, so a fast load shows nothing. A spinner is for work under way, not for content on its way.
 
 ## Tests
 Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:

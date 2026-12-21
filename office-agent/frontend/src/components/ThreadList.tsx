@@ -38,6 +38,7 @@ import {
   SearchIcon,
   TrashIcon,
 } from "./icons";
+import { ListSkeleton } from "./Skeleton";
 import { BatchBar, MoveToGroupItem } from "./BatchBar";
 import { ExportItems, FailedTurnDialog } from "./FailedTurnDialog";
 import { itemClass, menuClass } from "./menuStyle";
@@ -526,6 +527,8 @@ export interface ThreadListProps {
   onRenamed: (threadId: string, title: string) => void;
   onDeleteRequest: (threads: ThreadSummary[]) => void;
   onEditEnvironment: (thread: ThreadSummary) => void;
+  /** The first list hasn't arrived: an empty list would wrongly say there are no sessions. */
+  loading?: boolean;
 }
 
 /** The conversations in the sidebar: grouped, each with its status, with a
@@ -536,7 +539,7 @@ export function ThreadList({
   onChanged,
   onRenamed,
   onDeleteRequest,
-  onEditEnvironment,
+  onEditEnvironment, loading = false,
 }: ThreadListProps) {
   const [groups, setGroups] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<Record<string, ThreadStatus>>({});
@@ -642,7 +645,7 @@ export function ThreadList({
         />
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-        {threads.length === 0 && <div className="px-2 py-1 text-sm text-[var(--muted)]">No sessions yet.</div>}
+        {threads.length === 0 && (loading ? <ListSkeleton label="Loading sessions" rows={7} /> : <div className="px-2 py-1 text-sm text-[var(--muted)]">No sessions yet.</div>)}
         {threads.length > 0 && shown.length === 0 && !hasGroups && (
           <div className="px-2 py-1 text-sm text-[var(--muted)]">
             {filter === "archived" ? "Nothing archived." : total === 0 ? "Everything is archived." : "No matches."}

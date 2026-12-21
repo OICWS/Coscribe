@@ -24,23 +24,33 @@ export function InvestigationHandoff({ error }: { error: string | null }) {
 
 // Module-level so it outlives the heading, which remounts each time home opens.
 let lastShown = "";
+// The last name read, so a later New session greets at once instead of popping in late.
+let knownName: string | null = null;
+
+function freshGreeting(name: string): string {
+  lastShown = pickGreeting(new Date(), name, Math.random, lastShown);
+  return lastShown;
+}
 
 /** The new-conversation heading above the centered message box. */
 export function HomeGreeting() {
   // Picked once per mount, after the name is known, so the line doesn't change once shown.
-  const [greeting, setGreeting] = useState("");
+  const [greeting, setGreeting] = useState(() => (knownName === null ? "" : freshGreeting(knownName)));
   useEffect(() => {
+    const waiting = knownName === null;
     getConfig()
       .then((config) => config.COSCRIBE_USER_NAME ?? "")
-      .catch(() => "")
+      .catch(() => knownName ?? "")
       .then((name) => {
-        lastShown = pickGreeting(new Date(), name, Math.random, lastShown);
-        setGreeting(lastShown);
+        // A name changed in Settings shows from the next new conversation, not mid-greeting.
+        knownName = name;
+        if (waiting) setGreeting(freshGreeting(name));
       });
   }, []);
   return (
+    // The minimum height is one line, held while the name loads, so the message box below stays put.
     <h1
-      className="mb-7 px-4 text-center text-[40px] font-normal leading-tight text-[var(--fg)]"
+      className="mb-7 min-h-[1.25em] px-4 text-center text-[40px] font-normal leading-tight text-[var(--fg)]"
       style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
     >
       {greeting}

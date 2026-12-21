@@ -6,6 +6,7 @@ import { headingFace, isChineseDoc, loadLook, type DocLook } from "../../lib/doc
 import { docContent, editorExtensions } from "../../lib/docModel";
 import { pictureUrl } from "../../lib/docPictures";
 import { DocTableLook } from "../../lib/docTableLook";
+import { DocumentSkeleton } from "../Skeleton";
 
 export function DocReading({ threadId, path, blocks }: { threadId: string; path: string; blocks: DocBlock[] }) {
   const [look] = useState(loadLook);
@@ -54,7 +55,8 @@ export function DocFileReading({ threadId, path, revision, markdown }: {
   }, [threadId, path, revision]);
   if (plain) return markdown;
   return <div className="h-full overflow-auto [overflow-anchor:none]">
-    {error || !blocks ? <p className="p-4 text-sm text-[var(--muted)]">{error || "Loading document…"}</p>
+    {error ? <p className="p-4 text-sm text-[var(--muted)]">{error}</p>
+      : !blocks ? <DocumentSkeleton label="Loading document" />
       : <DocReading threadId={threadId} path={path} blocks={blocks} />}
   </div>;
 }

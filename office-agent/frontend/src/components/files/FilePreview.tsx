@@ -1,6 +1,7 @@
 import { lazy, Suspense, useContext, useEffect, useState } from "react";
 import { useViewerContent, ViewerAdopted } from "../../lib/useOpenFile";
 import { type FileKind, type FileRef, looksBinary, MAX_TEXT_BYTES, rawUrl, readsText, splitCsv } from "../../lib/workspaceFiles";
+import { DocumentSkeleton } from "../Skeleton";
 
 type MarkdownModule = typeof import("../Markdown");
 // Held once loaded so a later file renders it directly: React.lazy suspends on every new mount,
@@ -29,7 +30,7 @@ async function loadText(url: string): Promise<Loaded> {
 }
 
 const note = "flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]";
-const loading = <p className="px-5 py-4 text-sm text-[var(--muted)]">Loading...</p>;
+const loading = <DocumentSkeleton />;
 
 function PdfPreview({ threadId, path, title, url }: { threadId: string; path?: string; title: string; url: string }) {
   const [pdf, setPdf] = useState<{ src: string; revision: string } | null>();

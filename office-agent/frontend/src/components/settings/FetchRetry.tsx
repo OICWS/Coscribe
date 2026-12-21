@@ -1,4 +1,5 @@
 import type { FetchOnActiveStatus } from "../../lib/useFetchOnActive";
+import { ListSkeleton } from "../Skeleton";
 
 /** Shared "couldn't load -- Retry" row for a useFetchOnActive-backed list
  * -- renders nothing for "idle"/"success" (the caller's own content covers
@@ -13,7 +14,7 @@ export function FetchRetry({
   onRetry: () => void;
 }) {
   if (status === "loading") {
-    return <p className="text-sm text-[var(--muted)]">Loading&hellip;</p>;
+    return <ListSkeleton label="Loading" rows={4} />;
   }
   if (status === "error") {
     return (

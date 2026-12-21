@@ -1,0 +1,25 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import * as rest from "../lib/rest";
+import type { ConfigResponse } from "../types/settings";
+
+it("greets a later new conversation at once instead of waiting for the name again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let answer!: (config: ConfigResponse) => void;
+  vi.spyOn(rest, "getConfig").mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  const { HomeGreeting } = await import("./EmptyState");
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  act(() => root.render(<HomeGreeting key="first" />));
+  expect(container.querySelector("h1")?.textContent).toBe("");
+  await act(async () => answer({ COSCRIBE_USER_NAME: "Collins" } as ConfigResponse));
+  expect(container.querySelector("h1")?.textContent).not.toBe("");
+
+  act(() => root.render(<HomeGreeting key="second" />));
+  // The second heading has its line in the first render, before the config request returns.
+  expect(container.querySelector("h1")?.textContent).not.toBe("");
+  act(() => root.unmount());
+});
