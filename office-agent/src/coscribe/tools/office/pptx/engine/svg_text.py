@@ -144,6 +144,11 @@ def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, s
     old = title.text
     if not old or old != before.findtext("p[@id='title']"):
         return None
+    # A leading marker can become paragraph metadata. The local writer only
+    # owns literal, single-line words with ordinary spacing.
+    text = edits["title"]
+    if not text[0].isalnum() or text != " ".join(text.split()):
+        return None
     if detect_text_lang(old) != detect_text_lang(edits["title"]):
         return None
     title.text = edits["title"]

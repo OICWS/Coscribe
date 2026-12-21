@@ -185,3 +185,13 @@ def test_title_language_change_uses_full_save(tmp_path: Path) -> None:
     assert result["name"] == "01.html"
     assert "中文" in slide_parts(deck, 0, tmp_path)["source"]
     assert Presentation(str(deck)).slides[0].shapes.title.text == "中文"
+
+
+def test_title_promoted_to_bullet_uses_full_save(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    request = _change(deck)
+    request["source"] = request["source"].replace("Bravo", "• Bravo")
+    result = save_slide(deck, 0, **request)
+    assert result["name"] == "01.html"
+    assert "• Bravo" in slide_parts(deck, 0, tmp_path)["source"]
+    assert "Bravo" in Presentation(str(deck)).slides[0].shapes.title.text
