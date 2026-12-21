@@ -30,6 +30,7 @@
   "noTasksMatchTheSearch": "No tasks match the search.",
   "noTasksInThisWorkspace": "No tasks in this workspace.",
   "workflow": "Workflow · {v1}",
+  "noStepsYet": "no steps yet",
   "paused": "Paused",
   "currentWorkspace": "Current workspace",
   "scheduledWorkspace": "Scheduled workspace",
