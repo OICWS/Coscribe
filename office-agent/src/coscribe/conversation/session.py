@@ -78,6 +78,7 @@ from ..runtime_lg import extract_text as _extract_text
 from ..tools import (
     BROWSER_HOST,
     QUESTION_TOOL_NAMES,
+    SCHEDULED_THREAD_PREFIX,
     TASK_DRAFT_TOOL_NAMES,
     BackgroundTask,
     ScheduledTriggerStore,
@@ -261,6 +262,7 @@ class ChatSessionLG(PermissionModes):
         # turn on this thread_id forever, including a genuine reconnect's
         # own attempt to redeliver that same pending approval.
         self._current_turn_task: asyncio.Task[None] | None = None
+        self._prune_task: asyncio.Task[None] | None = None
         # None = no /create-skill curation in progress; otherwise awaiting the
         # user's answer to a clarifying question or confirmation of a
         # proposed save -- see _handle_pending_skill_save_proposal.
@@ -520,6 +522,22 @@ class ChatSessionLG(PermissionModes):
         # The turn ended before its next model step could read them.
         if not active and self._steers:
             asyncio.get_running_loop().create_task(self._send_unread_steers())
+        if not active:
+            self._schedule_checkpoint_prune()
+
+    def _schedule_checkpoint_prune(self) -> None:
+        # Scheduled and workflow runs retry from older checkpoints; only a chat prunes.
+        if self.thread_id.startswith(SCHEDULED_THREAD_PREFIX):
+            return
+        if self._prune_task is not None and not self._prune_task.done():
+            return
+        self._prune_task = asyncio.get_running_loop().create_task(self._prune_checkpoints())
+
+    async def _prune_checkpoints(self) -> None:
+        try:
+            await CheckpointConversations.prune(self._checkpointer, self.thread_id)
+        except Exception:  # noqa: BLE001 -- storage upkeep never fails the conversation
+            logger.warning("Could not prune old checkpoints of %s", self.thread_id, exc_info=True)
 
     async def _send_unread_steers(self) -> None:
         if not self._steers or self._turn_lock.locked():
