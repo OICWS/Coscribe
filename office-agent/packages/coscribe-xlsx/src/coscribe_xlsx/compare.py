@@ -105,6 +105,7 @@ def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
         _xml(sheet.page_setup),
         _xml(sheet.page_margins),
         sheet.print_title_rows,
+        sheet.print_title_cols,
         # The sheet is already in the key. Its name changes on rename, the ranges do not.
         tuple(sorted(area.coord for area in sheet._print_area.ranges)),
     )
