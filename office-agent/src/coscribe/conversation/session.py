@@ -102,10 +102,9 @@ from .agent_assembly import (
 )
 from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
-from .checkpoint_upkeep import CheckpointUpkeep
 from .edit_preview import build_document_edit_preview
 from .events import EventSink, QueuedSteer, TurnSocket, deliver_steers, keeps_running
-from .history import ConversationHistory
+from .history import CheckpointUpkeep, ConversationHistory
 from .prompts import INIT_PROMPT
 from .reconfigure import SessionReconfigurer
 from .skill_save import SkillSave

@@ -11,7 +11,7 @@ database without bound.
   the latest checkpoint (an open approval resumes from it) and the last checkpoint before each
   removal (/compact, automatic compaction, /clear, edit, rewind), which is what paging back
   reads. Only the root namespace of the one thread is touched.
-- A conversation prunes in the background (`conversation/checkpoint_upkeep.py`) each time a turn lets go of the turn lock. Scheduled
+- A conversation prunes in the background (`CheckpointUpkeep` in `conversation/history.py`) each time a turn lets go of the turn lock. Scheduled
   and workflow run threads (`scheduled-…`) are never pruned: they retry from older checkpoints.
 - Measured in `tests/test_checkpoint_pruning.py`: 16 turns of 8 KiB results store under twice
   the latest checkpoint's size (was over six times); a web chat of five turns and a compact
