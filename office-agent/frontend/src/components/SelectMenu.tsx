@@ -5,6 +5,8 @@ import { CheckIcon, ChevronDownIcon } from "./icons";
 export interface SelectOption<T extends string | number> {
   value: T;
   label: ReactNode;
+  /** Secondary text shown in the popup only. */
+  description?: string;
   disabled?: boolean;
   /** A heading shown above the first option of a run with the same group. */
   group?: string;
@@ -69,7 +71,14 @@ function OptionRow<T extends string | number>({
         } ${option.group ? "pl-5" : ""}`}
         onClick={onPick}
       >
-        <span className="flex-1">{option.label}</span>
+        <span className={option.description ? "min-w-0 flex-1 text-[15px]" : "flex-1"}>
+          {option.label}
+          {option.description && (
+            <span className="mt-0.5 block whitespace-normal text-sm leading-5 text-[var(--muted)]">
+              {option.description}
+            </span>
+          )}
+        </span>
         {checked && <CheckIcon className="h-4 w-4 shrink-0 text-[var(--focus)]" />}
       </button>
     </div>

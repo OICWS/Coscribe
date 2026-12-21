@@ -1,11 +1,13 @@
 import { createElement, Fragment, type ReactNode } from "react";
 import common from "../locales/en/common.json";
 import commonZh from "../locales/zh-CN/common.json";
+import permissions from "../locales/en/permissions.json";
+import permissionsZh from "../locales/zh-CN/permissions.json";
 import settings from "../locales/en/settings.json";
 import settingsZh from "../locales/zh-CN/settings.json";
 
-const english = { ...common, ...settings };
-const chinese = { ...commonZh, ...settingsZh };
+const english = { ...common, ...settings, ...permissions };
+const chinese = { ...commonZh, ...settingsZh, ...permissionsZh };
 
 export type UiLanguage = "en" | "zh-CN";
 export type MessageKey = keyof typeof english;
