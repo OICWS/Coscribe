@@ -125,7 +125,7 @@ export function TurnView({
           <LogItemView key={entry.id} item={entry} reaction={entry.kind === "user" ? reaction : null} />
         ),
       )}
-      {!waiting && <FileCards items={calls} pending={filesPending(turn.items, live)} building={building} />}
+      {(!waiting || (live && !!building?.length)) && <FileCards items={calls} pending={filesPending(turn.items, live)} building={building} />}
       <SystemCards items={calls} />
       {simple && live && !waitsOnThePerson(turn) && <SimpleStatus turn={turn} />}
       {canFooter && !(simple && live) && (
