@@ -90,6 +90,11 @@ function generatedDecks(entries: (Call | { kind: string })[]) {
       }
       continue;
     }
+    if ((id === "copy_file" || id === "move_file") && typeof destination === "string") {
+      const target = decks.get(deckKey(destination));
+      if (target && entry.result !== undefined) target.revision = revision;
+      if (target && entry.result === undefined && entry.arguments.overwrite === true) target.writing = true;
+    }
     if (entry.result !== undefined && (id === "move_file" || id === "delete_file")) {
       const from = id === "move_file" ? source : path;
       if (typeof from !== "string") continue;

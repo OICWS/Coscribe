@@ -59,3 +59,11 @@ it("tracks successful moves and drops deleted decks without losing failed or pen
   expect(previewPaths([built, move, remove])).toEqual([]);
   expect(previewPaths([built, { ...remove, arguments: { path: "deck.pptx" } }])).toEqual([]);
 });
+
+it.each(["MoveFile", "CopyFile"])("refreshes a generated destination overwritten by %s", toolName => {
+  const built = { ...build, id: "first", result: "built" };
+  const replace = { toolName, id: "replace", arguments: { source: "other.pptx", destination: "./DECK.pptx", overwrite: true } };
+  expect(liveDeck([built, replace], "deck.pptx")?.writing).toBe(true);
+  expect(liveDeck([built, { ...replace, result: "ok" }], "deck.pptx")?.revision).toBe("replace");
+  expect(liveDeck([built, { ...replace, isError: true, result: "failed" }], "deck.pptx")?.revision).toBe("first");
+});
