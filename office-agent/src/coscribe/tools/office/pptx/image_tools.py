@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Optional
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
 )

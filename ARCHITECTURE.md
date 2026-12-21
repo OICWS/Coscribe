@@ -71,7 +71,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
 - **Office engines** in `office-agent/packages/` import neither the app nor a transport.
   The app and the `coscribe-mcp` adapter share all three: `coscribe-pdf` reads PDFs;
   `coscribe-pptx`, also a command of its own, does page discovery, compilation, slide checks and
-  the build manifest; `coscribe-dashboard`, also a command of its own, reads a page's companion data and renders its HTML with
+  the build manifest. Its wheel also carries `coscribe_ooxml`, the standalone schema checks used by Word and PowerPoint.
+  `coscribe-dashboard`, also a command of its own, reads a page's companion data and renders its HTML with
   embedded datasets, source details and optional d3. The PPTX Pages and Dashboard plugins in
   `plugins/` hold the guides other agents follow with those tools. The app reads source documents, keeps history and runs the editor
   ([decision 0069](docs/decisions/0069-office-engines-are-packages-the-app-and-plugins-share.md)).
@@ -102,8 +103,10 @@ standing roster of agents.
   its model calls: the person watching stops one that runs on, as in Claude Code
   and Codex (`COSCRIBE_MAX_TURNS` can still set one). A scheduled task's run,
   which nobody watches, stops at the task's own number of steps; sub-agents and
-  the reviewer have their own budgets, and each file gets one review and one
-  re-check per turn.
+  the reviewer have their own budgets, and each file gets one review per turn and
+  one re-check, only after a review that found an error. A deck built from pages
+  is looked at once (its previews nine to a sheet) and then delivered, with no
+  `ReviewWork`.
 
 ### Approvals, and a sandbox where it holds
 

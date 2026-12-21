@@ -68,6 +68,23 @@ def test_incompatible_canvas_on_an_untouched_slide_blocks_save(tmp_path: Path) -
     assert _snapshot(tmp_path) == before
 
 
+def test_save_identifies_an_incompatible_submitted_canvas(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _page()))
+    slide = slide_parts(deck, 0, tmp_path)
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError) as refused:
+        save_slide(
+            deck,
+            0,
+            version=slide["version"],
+            resource_root=tmp_path,
+            source=slide["source"].replace("<section", '<section data-page-size="1600x900"', 1),
+        )
+    assert refused.value.reason == "slide_canvas"
+    assert refused.value.slide == 1
+    assert _snapshot(tmp_path) == before
+
+
 def test_missing_asset_blocks_save_until_restored(tmp_path: Path) -> None:
     image = '<image href="assets/photo.png" width="190" height="150" x="400" y="320"/>'
     deck = _deck(tmp_path, ("01.svg", _page(body=image)))
@@ -263,3 +280,32 @@ def test_agent_rebuilds_converted_template_with_the_same_artwork(tmp_path: Path)
     with pytest.raises(SectionError):
         tool("pages", "deck.pptx", template="t.pptx")
     assert deck.read_bytes() == before
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_save_identifies_the_broken_picture_without_exposing_its_path(
+    tmp_path: Path, index: int
+) -> None:
+    import asyncio
+    import json
+
+    from coscribe.web.routes.slides import _run
+
+    image = '<image href="assets/photo.png" width="190" height="150" x="400" y="320"/>'
+    pages = [(f"{i}.svg", _page(body=image if index == i else "")) for i in range(2)]
+    deck = _deck(tmp_path, *pages)
+    photo = tmp_path / "pages/assets/photo.png"
+    original = photo.read_bytes()
+    photo.unlink()
+    before = _snapshot(tmp_path)
+    response = asyncio.run(_run(_edit, deck))
+    assert response.status_code == 400
+    assert _snapshot(tmp_path) == before
+    assert json.loads(response.body) == {
+        "reason": "slide_picture",
+        "slide": index + 1,
+        "error": f"Change not saved. Check the picture on slide {index + 1} and try again.",
+    }
+    photo.write_bytes(original)
+    _edit(deck)
+    assert "Edited" in slide_parts(deck, 0, tmp_path)["source"]
