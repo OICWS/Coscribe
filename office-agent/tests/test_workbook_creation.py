@@ -79,6 +79,29 @@ def test_creation_refuses_a_changed_input_or_an_occupied_destination(
     }
 
 
+@pytest.mark.parametrize("fault", ["source disappeared", "candidate changed"])
+def test_guarded_copy_needs_the_original_and_the_checked_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    source = _with_sparklines(_table(tmp_path / "book.xlsx"))
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    publish = build._publish_new
+
+    def intervene(path, target, temporary, base, edit):
+        if fault == "source disappeared":
+            source.unlink()
+        else:
+            temporary.write_bytes(b"not the verified workbook")
+        return publish(path, target, temporary, base, edit)
+
+    monkeypatch.setattr(build, "_publish_new", intervene)
+    with pytest.raises(ValueError, match="revision conflict"):
+        _save(source, "WriteCells")
+    if fault == "source disappeared":
+        del before[source]
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
 @pytest.mark.parametrize("tool", ["WriteCells", "EditSpreadsheet", "ConvertFile"])
 @pytest.mark.parametrize("operation", ["write", "replace"])
 def test_source_change_at_exclusive_publication(
@@ -146,9 +169,9 @@ def test_already_open_writer_blocks_copy_until_closed(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX link publication")
-@pytest.mark.parametrize("replace", [False, True])
-def test_late_source_conflict_keeps_someone_elses_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replace: bool
+@pytest.mark.parametrize("action", ["modify", "replace", "remove"])
+def test_late_source_conflict_respects_an_outside_change_to_the_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
     source = _with_sparklines(_table(tmp_path / "book.xlsx"))
     target = source.with_name("sparkline (coscribe).xlsx")
@@ -157,21 +180,27 @@ def test_late_source_conflict_keeps_someone_elses_output(
     def intervene(path: Path, staged: Path) -> None:
         source.write_bytes(b"external source")
         link(path, staged)
-        if replace:
+        if action != "modify":
             path.unlink()
-        path.write_bytes(b"external output")
+        if action != "remove":
+            path.write_bytes(b"external output")
 
     monkeypatch.setattr(Path, "hardlink_to", intervene)
     with pytest.raises(ValueError, match="revision conflict"):
         _save(source, "WriteCells")
     assert source.read_bytes() == b"external source"
-    assert target.read_bytes() == b"external output"
+    if action == "remove":
+        assert not target.exists()
+    else:
+        assert target.read_bytes() == b"external output"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX link publication")
+@pytest.mark.parametrize("rollback", ["restore", "occupied", "blocked"])
 def test_copy_rollback_does_not_unlink_a_last_moment_replacement(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    rollback: str,
 ) -> None:
     source = _with_sparklines(_table(tmp_path / "book.xlsx"))
     target = source.with_name("sparkline (coscribe).xlsx")
@@ -191,12 +220,29 @@ def test_copy_rollback_does_not_unlink_a_last_moment_replacement(
     def before_move(src, dst):
         if src == target:
             replace(incoming, target)
+            if rollback == "blocked":
+                raise PermissionError("cannot move the output")
         replace(src, dst)
+        if src == target and rollback == "occupied":
+            target.write_bytes(b"second writer")
 
     monkeypatch.setattr(Path, "hardlink_to", intervene)
     monkeypatch.setattr(Path, "unlink", before_unlink)
     monkeypatch.setattr(os, "replace", before_move)
-    with pytest.raises(ValueError, match="revision conflict"):
-        _save(source, "WriteCells")
-    assert target.read_bytes() == b"someone else's file"
+    if rollback == "blocked":
+        with pytest.raises(PermissionError, match="cannot move the output"):
+            _save(source, "WriteCells")
+    else:
+        with pytest.raises(ValueError, match="revision conflict") as conflict:
+            _save(source, "WriteCells")
     assert not incoming.exists()
+    assert source.read_bytes() == b"external source"
+    recovered = list(tmp_path.glob(".coscribe-recovery-*"))
+    if rollback == "occupied":
+        [held] = recovered
+        assert held.name in str(conflict.value)
+        assert held.read_bytes() == b"someone else's file"
+        assert target.read_bytes() == b"second writer"
+    else:
+        assert not recovered
+        assert target.read_bytes() == b"someone else's file"
