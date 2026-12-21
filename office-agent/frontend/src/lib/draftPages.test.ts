@@ -40,3 +40,22 @@ it("separates preview lifetime from file-specific editing and ends it at the tur
   expect(previewPaths([{ ...first, isError: true }])).toEqual([]);
   expect(previewPaths([{ ...first, arguments: { ...first.arguments, template: "theme.pptx" } }])).toEqual([]);
 });
+
+it.each(["RunNode", "RunPython"])("refreshes only the decks reported by %s", toolName => {
+  const built = { ...build, id: "first", result: "built" };
+  const script = { toolName, id: "fix", arguments: {}, result: JSON.stringify({ files_written: ["./DECK.pptx", "other.pptx"] }) };
+  expect(liveDeck([built, script], "deck.pptx")?.revision).toBe("fix");
+  expect(previewPaths([built, script])).toEqual(["deck.pptx"]);
+  expect(liveDeck([built, { ...script, result: { files_written: ["other.pptx"] } }], "deck.pptx")?.revision).toBe("first");
+});
+
+it("tracks successful moves and drops deleted decks without losing failed or pending operations", () => {
+  const built = { ...build, result: "built" };
+  const move = { toolName: "MoveFile", arguments: { source: "deck.pptx", destination: "slides/new.pptx" }, result: "ok" };
+  const remove = { toolName: "DeleteFile", arguments: { path: "slides/new.pptx" }, result: "ok" };
+  expect(previewPaths([built, { ...move, isError: true }])).toEqual(["deck.pptx"]);
+  expect(previewPaths([built, move])).toEqual(["slides/new.pptx"]);
+  expect(previewPaths([built, move, { ...remove, result: undefined }])).toEqual(["slides/new.pptx"]);
+  expect(previewPaths([built, move, remove])).toEqual([]);
+  expect(previewPaths([built, { ...remove, arguments: { path: "deck.pptx" } }])).toEqual([]);
+});

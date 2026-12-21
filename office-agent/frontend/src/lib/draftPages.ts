@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import { looksOnly } from "./fileMentions";
+import { looksOnly, scriptFiles } from "./fileMentions";
 import { originalToolId } from "./toolLabels";
 
 interface Call {
@@ -80,9 +80,30 @@ function generatedDecks(entries: (Call | { kind: string })[]) {
       continue;
     }
     if (entry.isError || (entry.status && entry.status !== "approved")) continue;
-    const { path, pages_dir } = entry.arguments;
-    if (typeof path !== "string" || looksOnly(entry.toolName)) continue;
     const id = originalToolId(entry.toolName);
+    const { path, pages_dir, source, destination } = entry.arguments;
+    const revision = entry.id ?? String(index);
+    if (id === "run_python_script" || id === "run_node_script") {
+      for (const file of scriptFiles(entry.result)) {
+        const deck = decks.get(deckKey(file));
+        if (deck) deck.revision = revision;
+      }
+      continue;
+    }
+    if (entry.result !== undefined && (id === "move_file" || id === "delete_file")) {
+      const from = id === "move_file" ? source : path;
+      if (typeof from !== "string") continue;
+      const key = deckKey(from).replace(/\/$/, "");
+      for (const [old, deck] of [...decks]) {
+        if (old !== key && !old.startsWith(key + "/")) continue;
+        decks.delete(old);
+        if (id !== "move_file" || typeof destination !== "string") continue;
+        const next = normalize(destination).replace(/\/$/, "") + normalize(deck.path).slice(key.length);
+        if (/\.pptx$/i.test(next)) decks.set(deckKey(next), { ...deck, path: next, revision });
+      }
+      continue;
+    }
+    if (typeof path !== "string" || looksOnly(entry.toolName)) continue;
     if (entry.arguments.template) continue;
     const build = id === "build_pptx_from_pages" && typeof pages_dir === "string";
     if (!build && !id.includes("_pptx")) continue;
@@ -90,7 +111,7 @@ function generatedDecks(entries: (Call | { kind: string })[]) {
     const deck = decks.get(key) ?? (build ? { path, revision: "", writing: false } : null);
     if (!deck) continue;
     if (entry.result === undefined) deck.writing = true;
-    else deck.revision = entry.id ?? String(index);
+    else deck.revision = revision;
     decks.set(key, deck);
   }
   return decks;
