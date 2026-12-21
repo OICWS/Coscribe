@@ -172,9 +172,9 @@ Verify that a live model declares the required write tool when it delegates a fi
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
    as the smallest engine (#1261, #1273). The PPTX Pages plugin and local build and check tools followed (#1280).
-   Open for the server: a real client run, PyPI and Registry publication (#1275, release checks
-   [prepared](log/2026-12-15-mcp-release-preparation.md) by #1456), and per-user
-   authorization before any writable HTTP tool.
+   `coscribe-mcp` 0.2.0 and its five engines are on PyPI and the MCP Registry since 2026-12-21
+   ([log](log/2026-12-21-mcp-0.2.0-published.md), #1275). Open for the server: checking GitHub's
+   MCP directory listing (#1275), and per-user authorization before any writable HTTP tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 
