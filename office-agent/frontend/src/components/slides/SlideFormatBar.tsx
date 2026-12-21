@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { PRESETS, type Preset } from "../../lib/slideSource";
-import { CheckIcon, ChevronDownIcon, CloseIcon, MoreIcon } from "../icons";
-import { textBarPosition, type TextFrame } from "./useTextFrame";
+import { CheckIcon, ChevronDownIcon, CloseIcon, FilterIcon, MoreIcon } from "../icons";
+import { cornerSpread, textBarPosition, visibleSlide, type TextFrame } from "./useTextFrame";
 import { SlideMenu } from "./SlideMenu";
 import { AlignIcon, BoldIcon, CommentPlusIcon, ItalicIcon, ListIcon, UnderlineIcon } from "./formatIcons";
 
@@ -45,6 +45,7 @@ export function SlideFormatBar({
   zoom,
   text,
   colours,
+  objectTools,
   actions,
 }: {
   /** The selection's top-left and its bottom edge, and the editor's width, in the editor's px:
@@ -59,6 +60,7 @@ export function SlideFormatBar({
   /** Null when the element is not text. */
   text: TextFormat | null;
   colours: string[];
+  objectTools?: ReactNode;
   actions: FormatActions;
 }) {
   const [open, setOpen] = useState<{ kind: "preset" | "colour"; anchor: DOMRect } | null>(null);
@@ -66,7 +68,7 @@ export function SlideFormatBar({
   const [more, setMore] = useState<DOMRect | null>(null);
   const noList = text?.preset === "Title" || text?.preset === "Heading";
   return (
-    <FormatBarFrame x={x} y={y} bottom={bottom} width={width} anchor={frame && { frame, zoom, setCompact }}>
+    <FormatBarFrame x={x} y={y} bottom={bottom} width={width} anchor={frame && { frame, zoom, setCompact }} object={!!objectTools}>
       {text && (
         <>
           <button
@@ -114,7 +116,8 @@ export function SlideFormatBar({
           </>}
         </>
       )}
-      {(!compact || !text) && <SelectionTools actions={actions} />}
+      {objectTools}
+      {(!compact || !text) && <SelectionTools actions={actions} object={!!objectTools} />}
       {more && compact && text && (
         <SlideMenu label="More" anchor={more} onClose={() => setMore(null)} entries={[
           { label: "Italic", checked: text.italic, onSelect: () => actions.toggle("italic") },
@@ -130,21 +133,22 @@ export function SlideFormatBar({
 }
 
 /** The same trailing slots in both editors. Imports have no page source for these tools. */
-export function SelectionTools({ actions }: { actions?: Pick<FormatActions, "comment" | "more"> }) {
+export function SelectionTools({ actions, object }: { actions?: Pick<FormatActions, "comment" | "more">; object?: boolean }) {
   return (
     <>
       <Toggle label="Comment" on={false} onClick={actions?.comment}>
-        <CommentPlusIcon className="h-4 w-4" />
+        <CommentPlusIcon className={object ? "size-[18px]" : "h-4 w-4"} />
       </Toggle>
       <Toggle label="Properties" on={false} onClick={actions?.more}>
-        <MoreIcon className="h-4 w-4" />
+        {object ? <FilterIcon className="size-[18px]" /> : <MoreIcon className="h-4 w-4" />}
       </Toggle>
     </>
   );
 }
 
-export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, children }: {
+export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, object, children }: {
   x: number; y: number; bottom: number; width: number; wrap?: boolean; children: ReactNode;
+  object?: boolean;
   anchor?: { frame: TextFrame; zoom: number; setCompact: (compact: boolean) => void } | null;
 }) {
   const bar = useRef<HTMLDivElement>(null);
@@ -158,15 +162,11 @@ export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, children }: 
     if (anchor && element && stage && slide) {
       const { frame, zoom, setCompact } = anchor;
       const position = () => {
-        const origin = slide.getBoundingClientRect();
-        const viewport = stage.getBoundingClientRect();
-        const left = Math.max(0, viewport.left - origin.left);
-        const top = viewport.top + Number(stage.dataset.toolbarRoom) - origin.top;
-        const right = Math.min(width, viewport.left + stage.clientWidth - origin.left);
-        const end = Math.min(origin.height, viewport.top + stage.clientHeight - origin.top);
-        setCompact(right - left < 460);
-        const pos = textBarPosition([x, y, frame.box[2] * zoom, bottom - y], frame.neighbours,
-          [left, top, right - left, end - top], element.offsetWidth, element.offsetHeight, frame.typing ? side.current : undefined);
+        const visible = visibleSlide(stage, slide);
+        setCompact(visible[2] < 460);
+        const extra = object ? cornerSpread(bottom - y) : 0;
+        const pos = textBarPosition([x, y - extra, frame.box[2] * zoom, bottom - y + 2 * extra], frame.neighbours,
+          visible, element.offsetWidth, element.offsetHeight, frame.typing ? side.current : undefined);
         if (!frame.typing || side.current === undefined) side.current = pos.above;
         element.style.left = pos.left + "px";
         element.style.top = pos.top + "px";
@@ -183,14 +183,15 @@ export function FormatBarFrame({ x, y, bottom, width, wrap, anchor, children }: 
     }
     setBarWidth(bar.current?.offsetWidth ?? 0);
     if (wrap) setHeight(bar.current?.offsetHeight ?? BAR_HEIGHT);
-  }, [children, wrap, anchor, x, y, bottom, width]);
+  }, [children, wrap, anchor, object, x, y, bottom, width]);
   const above = !anchor && y - 8 - height >= 0;
   const top = above ? y - 8 : Math.max(0, bottom + 8);
   return (
     <div
       ref={bar}
       data-format-bar
-      className={`absolute z-20 flex ${wrap ? "min-h-10 w-max flex-wrap py-0.5" : "h-10"} ${above ? "-translate-y-full" : ""} items-center gap-0.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]`}
+      className={`absolute z-20 flex ${wrap ? "min-h-10 w-max flex-wrap py-0.5" : "h-10"} ${above ? "-translate-y-full" : ""} items-center gap-0.5 whitespace-nowrap rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[0_4px_16px_rgba(0,0,0,0.12)]
+        ${object ? "motion-safe:animate-[slide-enter-fade_90ms_ease-out] [&>button]:transition-colors [&>button]:duration-100" : ""}`}
       style={anchor ? { width: "max-content" } : { maxWidth: wrap ? width - 8 : undefined, left: Math.max(4, Math.min(x, width - barWidth - 4)), top }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.preventDefault()}
@@ -243,7 +244,7 @@ function BarPopup({
   );
 }
 
-const Divider = () => <span className="mx-1 h-5 border-l border-[var(--border)]" />;
+export const Divider = () => <span className="mx-1 h-5 border-l border-[var(--border)]" />;
 
 export function Toggle({
   label,

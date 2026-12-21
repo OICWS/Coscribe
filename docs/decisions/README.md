@@ -94,4 +94,5 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
 | [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (proposed, Excel first) |
 | [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078) |
+| [0086](0086-app-language.md) | The UI is offered in English and Simplified Chinese (accepted) |
 | [0087](0087-the-2026-12-19-roles-replace-duet-as-planner-and-merger.md) | The 2026-12-19 roles replace Duet as planner and merger (accepted; supersedes 0070, 0078, 0080 and 0081) |

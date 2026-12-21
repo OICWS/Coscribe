@@ -1,14 +1,19 @@
 """Small helpers of a conversation's turns: reply and title text, the usage event, the design
 system a Slides conversation starts with, the note that a question card is still open, and the
-mode pill's state with the note each mode puts in front of a turn."""
+mode pill's state with the note each mode puts in front of a turn, and what a failed turn shows."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import unicodedata
 from collections.abc import Sequence
 from typing import Any, Protocol
+
+import httpx
+import httpx2
+import openai
 
 from ..config import Settings
 from ..runtime_lg import (
@@ -24,6 +29,8 @@ from ..tools import DesignSystemStore, WorkspaceScope
 from .events import EventSink
 from .open_file import still_open
 from .wire import AgentMessageEvent, ErrorEvent
+
+logger = logging.getLogger(__name__)
 
 
 class _Starting(Protocol):
@@ -346,3 +353,46 @@ class PermissionModes:
         if self.auto_mode:
             self._auto_blocks_in_row = 0
             self._auto_paused = False
+
+
+# A request that timed out, or a connection dropped once it was up: sending again can work.
+# A refused connect, a proxy or a malformed request stays visible: only a setting fixes it.
+_DROPPED = (
+    TimeoutError,
+    httpx.TimeoutException,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.CloseError,
+    httpx.RemoteProtocolError,
+    httpx2.TimeoutException,
+    httpx2.ReadError,
+    httpx2.WriteError,
+    httpx2.CloseError,
+    httpx2.RemoteProtocolError,
+)
+
+
+def turn_error_text(exc: BaseException) -> str:
+    """What the chat shows for a turn that failed with `exc`; "" shows nothing. A model that
+    times out or drops its connection isn't the person's mistake, and the library's message
+    (constructor arguments, environment variables) is advice for developers: the turn just
+    ends and sending again starts a new request. The provider SDKs already retried the request
+    before it opened; a stream cut later isn't retried, since its first part is on screen."""
+    seen: BaseException | None = exc
+    while seen is not None:
+        if isinstance(seen, _DROPPED):
+            return ""
+        # The openai SDK wraps the transport error it gave up on; look at what it wrapped.
+        if not isinstance(seen, openai.APIConnectionError):
+            break
+        if isinstance(seen, openai.APITimeoutError):
+            return ""
+        seen = seen.__cause__
+    return str(exc)
+
+
+def failed_turn_event(exc: BaseException) -> ErrorEvent:
+    """The event that ends a turn that failed with `exc`. The chat may show nothing for it, so
+    the log keeps the whole error."""
+    logger.warning("Turn failed: %s", exc, exc_info=exc)
+    return ErrorEvent(type="error", message=turn_error_text(exc))

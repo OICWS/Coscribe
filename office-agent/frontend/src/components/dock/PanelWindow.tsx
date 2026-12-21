@@ -179,7 +179,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
           threadId={state.threadId}
           path={state.path}
           at={state.at}
-          draft={state.draft}
+          draft={state.draft} generated={state.generated}
           refreshKey={state.refreshKey}
         />
       </ViewerAdopted.Provider>
