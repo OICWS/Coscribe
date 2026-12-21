@@ -125,7 +125,7 @@ export function ElementProperties({ element, problem, onEdit }: { element: Inspe
         </section>
       )}
       <section className="px-3 py-2">
-        <h3 className="mb-1 text-[13px] font-semibold">{copy("size")}</h3>
+        <h3 className="mb-1 text-[13px] font-semibold">{copy("dimensions")}</h3>
         <EditRow label={copy("width")} value={`${Math.round(element.box.width)}px`} onCommit={style("width")} />
         <EditRow label={copy("height")} value={`${Math.round(element.box.height)}px`} onCommit={style("height")} />
       </section>

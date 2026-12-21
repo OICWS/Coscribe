@@ -4,6 +4,7 @@
   "export": "Export",
   "height": "Height",
   "width": "Width",
+  "dimensions": "Dimensions",
   "size": "Size",
   "text": "Text",
   "opacity": "Opacity",
