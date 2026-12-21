@@ -79,6 +79,8 @@ export function ProvidersTab({ active }: { active: boolean }) {
     <ConfirmDialog
       title={pc("confirm")}
       description={pc("removeHint", { name: removeTarget })}
+      cancelLabel={pc("cancel")}
+      confirmLabel={pc("remove")}
       onCancel={() => setRemoveTarget(null)}
       onConfirm={confirmRemove}
     />

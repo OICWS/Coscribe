@@ -2,6 +2,7 @@
   "gateway": "例如 my-gateway",
   "removeHint": "将移除“{name}”及已保存的密钥。重新添加之前，使用该服务的对话和自动流程将无法继续。",
   "confirm": "移除 AI 服务商？",
+  "cancel": "取消",
   "failed": "无法移除 {name}。",
   "notSaved": "未能保存。请重试。",
   "saved": "已保存。",

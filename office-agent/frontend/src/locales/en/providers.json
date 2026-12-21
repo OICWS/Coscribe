@@ -2,6 +2,7 @@
   "gateway": "e.g. my-gateway",
   "removeHint": "\"{name}\" and its stored API key will be removed. Any thread or workflow still using it will fail until you add it again.",
   "confirm": "Remove provider?",
+  "cancel": "Cancel",
   "failed": "Couldn't remove {name}.",
   "notSaved": "Not saved.",
   "saved": "Saved.",
