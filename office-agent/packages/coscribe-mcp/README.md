@@ -59,6 +59,9 @@ done
 uv tool install dist/coscribe_mcp-*-py3-none-any.whl --find-links dist
 ```
 
+Maintainers publish new versions with the `MCP release` workflow; the steps are in
+[RELEASING.md](RELEASING.md).
+
 ### Configure the shared folder
 
 The MCP client launches the installed `coscribe-mcp` command. Use its absolute path if the
