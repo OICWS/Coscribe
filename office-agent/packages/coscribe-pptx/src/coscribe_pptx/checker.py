@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from coscribe_ooxml import ooxml_errors
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
@@ -31,7 +32,6 @@ from ._native_svg.svg_to_pptx.drawingml.utils import (
     estimate_text_cluster_widths,
     estimate_text_width,
 )
-from ._ooxml_validate import ooxml_errors
 from ._placement import place_shapes
 from .compiler import EMU_PER_PX, CompileReport, PageReport
 

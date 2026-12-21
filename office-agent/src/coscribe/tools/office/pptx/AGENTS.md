@@ -13,7 +13,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._panel_commit`, `coscribe.tools._file_locks`,
-`coscribe_pptx` (compiler, checker, OOXML validation and converters), `coscribe.tools._office_com`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
+`coscribe_pptx` (compiler, checker, rendering, formula and converters), `coscribe_ooxml`, `coscribe.tools._office_com`, `coscribe.tools._output_truncation`, `coscribe.tools._pdfium`, `coscribe.tools._pptx_shapes`,
 `coscribe.tools._pptx_text`, `coscribe.tools._presentation_record`, `coscribe.tools._svg_slide`, `coscribe.tools._thumbnail`,
 `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.design_systems` (the conversation's system a build checks against), `coscribe.tools.libreoffice`, `coscribe.tools.office.markdown_blocks`, `coscribe_pdf` (the PDF engine, for the checker's page text),
 `coscribe.tools.pptx_templates`.

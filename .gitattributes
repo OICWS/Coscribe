@@ -1,7 +1,7 @@
 docs/history/*.md -text
 office-agent/tests/golden/** -text
 office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_animation_presets/animation_presets.json linguist-generated=true
-office-agent/packages/coscribe-pptx/src/coscribe_pptx/_ooxml_schemas/**/*.xsd linguist-generated=true
+office-agent/packages/coscribe-pptx/src/coscribe_ooxml/_ooxml_schemas/**/*.xsd linguist-generated=true
 office-agent/frontend/package-lock.json linguist-generated=true
 office-agent-desktop/package-lock.json linguist-generated=true
 office-agent/uv.lock linguist-generated=true

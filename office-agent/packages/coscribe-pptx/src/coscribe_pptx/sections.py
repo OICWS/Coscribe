@@ -199,7 +199,7 @@ def project_section(
         prs, ET.Element("section", section.template_binding), report, examples
     )
     drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {canvas[0]} {canvas[1]}")
-    planned = [_plan(e, style, section, drawing, report) for e, style in section.elements]
+    planned = [plan_element(e, style, section, drawing, report) for e, style in section.elements]
     ctx = _context(drawing, report, resource_root, folder, canvas)
     keys: dict[int, str] = {}
     frames = []
@@ -252,7 +252,7 @@ def _compile(
     build_ins: list[str | None] = []
     for elem, style in section.elements:
         try:
-            planned.append(_plan(elem, style, section, drawing, report))
+            planned.append(plan_element(elem, style, section, drawing, report))
         except SectionError as e:
             report.errors.append(str(e))
             continue
@@ -293,9 +293,10 @@ def _append_drawings(
     _motion(slide, section.transition, animated)
 
 
-def _plan(
+def plan_element(
     elem: ET.Element, style: Style, section: Section, drawing: ET.Element, report: PageReport
 ) -> Planned:
+    """Plan one section element for both compilation and preview, adding drawings in place."""
     tag = local(elem)
     if tag in TEXT_TAGS:
         return "text", _text(text_element(elem, style, section), report)

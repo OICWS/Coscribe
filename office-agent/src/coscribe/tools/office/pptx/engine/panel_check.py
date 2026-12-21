@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from coscribe_pptx._page_scale import scale_charts, scale_drawing
 from coscribe_pptx.compiler import EMU_PER_PX, add_page
+from coscribe_pptx.rendering import scale_charts, scale_drawing
 from coscribe_pptx.section_format import CANVAS, Section, UnsafeRebuild, local
 from coscribe_pptx.sections import PAGE_CANVAS, project_section
 from coscribe_pptx.verification import EditScope, VerificationError
