@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from coscribe_pptx import convert_page, inspect_page
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import detect_text_lang
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import detect_text_lang, text_uses_rtl
 from coscribe_pptx.section_format import SectionError
 from lxml import etree
 
@@ -149,7 +149,7 @@ def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, s
     text = edits["title"]
     if not text[0].isalnum() or text != " ".join(text.split()):
         return None
-    if detect_text_lang(old) != detect_text_lang(edits["title"]):
+    if detect_text_lang(old) != detect_text_lang(text) or text_uses_rtl(old) != text_uses_rtl(text):
         return None
     title.text = edits["title"]
     return etree.tostring(root, encoding="unicode"), old, edits["title"]

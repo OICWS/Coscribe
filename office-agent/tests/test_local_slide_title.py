@@ -202,3 +202,14 @@ def test_title_promoted_to_bullet_uses_full_save(tmp_path: Path) -> None:
     assert result["name"] == "01.html"
     assert "• Bravo" in slide_parts(deck, 0, tmp_path)["source"]
     assert "Bravo" in Presentation(str(deck)).slides[0].shapes.title.text
+
+
+def test_mixed_script_title_changing_direction_uses_full_save(tmp_path: Path) -> None:
+    title = _TITLE.replace("Alpha", "Alpha مرحبا")
+    deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
+    request = _change(deck)
+    request["source"] = request["source"].replace("Bravo مرحبا", "مرحبا Alpha")
+    result = save_slide(deck, 0, **request)
+    assert result["name"] == "01.html"
+    assert "مرحبا Alpha" in slide_parts(deck, 0, tmp_path)["source"]
+    assert Presentation(str(deck)).slides[0].shapes.title.text == "مرحبا Alpha"
