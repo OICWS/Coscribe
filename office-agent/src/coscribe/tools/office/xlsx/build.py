@@ -17,7 +17,7 @@ from typing import Any
 from coscribe_xlsx import full_calc_on_load, snapshot
 from coscribe_xlsx.columns import explicit_width_starts
 
-from ..._document_commit import CommitFiles, reserve_files
+from ..._document_commit import CommitFiles, publish_copy, reserve_files
 from ..._file_locks import write_atomically
 from .blocks import Block, parse_blocks, parse_ops
 from .calc import recalculate
@@ -216,15 +216,17 @@ def _publish_new(
     if edit and digest != edit.checked.hex():
         raise ValueError("Document revision conflict. The checked workbook changed.")
 
-    def stage(candidate: Path) -> None:
-        temporary.replace(candidate)
-        if base is not None and CommitFiles({}, path).snapshot()["target"] != base:
-            raise ValueError("Document revision conflict. The source workbook changed.")
-
-    # The reservation coordinates app writers. Exclusive publication also
-    # protects a file created by another program after we chose this name.
     with reserve_files(path, target):
-        write_atomically(target, stage, create_only=True)
+        if base is None:
+            write_atomically(target, temporary.replace, create_only=True)
+        else:
+            try:
+                publish_copy(path, target, temporary, base, digest)
+            except FileExistsError as exc:
+                raise ValueError(
+                    f"Document revision conflict. {target.name} was created while saving. "
+                    "Read it again."
+                ) from exc
     changes = (
         edit.changes
         if edit
