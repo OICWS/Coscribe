@@ -175,3 +175,13 @@ def test_title_whose_width_moves_its_left_edge_uses_full_save(tmp_path: Path, an
     assert result["name"] == "01.html"
     assert "Bravo" in slide_parts(deck, 0, tmp_path)["source"]
     assert result["receipt"]["unverified"] == ["Visual fidelity of slide 1 after SVG conversion"]
+
+
+def test_title_language_change_uses_full_save(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    request = _change(deck)
+    request["source"] = request["source"].replace("Bravo", "中文")
+    result = save_slide(deck, 0, **request)
+    assert result["name"] == "01.html"
+    assert "中文" in slide_parts(deck, 0, tmp_path)["source"]
+    assert Presentation(str(deck)).slides[0].shapes.title.text == "中文"

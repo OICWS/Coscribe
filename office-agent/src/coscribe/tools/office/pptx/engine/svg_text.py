@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from coscribe_pptx import convert_page, inspect_page
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import detect_text_lang
 from coscribe_pptx.section_format import SectionError
 from lxml import etree
 
@@ -142,6 +143,8 @@ def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, s
             return None
     old = title.text
     if not old or old != before.findtext("p[@id='title']"):
+        return None
+    if detect_text_lang(old) != detect_text_lang(edits["title"]):
         return None
     title.text = edits["title"]
     return etree.tostring(root, encoding="unicode"), old, edits["title"]
