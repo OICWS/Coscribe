@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatDate, formatNumber, formatRelative, setLocale, t, Trans } from "./i18n";
-import chinese from "../locales/zh-CN/common.json";
 
 afterEach(() => {
   setLocale("en");
@@ -31,14 +30,17 @@ describe("UI language", () => {
     expect(formatRelative(-2, "hour")).toBe("2小时前");
   });
 
-  it("falls back to English with English plurals and warns on an unknown key", () => {
+  it("falls back to English with English plurals and warns on an unknown key", async () => {
     setLocale("zh-CN");
-    const { archiveAfter } = chinese;
+    vi.resetModules();
+    vi.doMock("../locales/zh-CN/common.json", () => ({ default: {} }));
     try {
-      Reflect.deleteProperty(chinese, "archiveAfter");
-      expect(t("archiveAfter", { count: 1 })).toBe("After 1 day");
+      const partial = await import("./i18n");
+      partial.setLocale("zh-CN");
+      expect(partial.t("archiveAfter", { count: 1 })).toBe("After 1 day");
     } finally {
-      chinese.archiveAfter = archiveAfter;
+      vi.doUnmock("../locales/zh-CN/common.json");
+      vi.resetModules();
     }
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(t("unknown" as Parameters<typeof t>[0])).toBe("unknown");

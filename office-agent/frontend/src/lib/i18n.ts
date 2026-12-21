@@ -1,12 +1,17 @@
 import { createElement, Fragment, type ReactNode } from "react";
-import english from "../locales/en/common.json";
-import chinese from "../locales/zh-CN/common.json";
+import common from "../locales/en/common.json";
+import commonZh from "../locales/zh-CN/common.json";
+import settings from "../locales/en/settings.json";
+import settingsZh from "../locales/zh-CN/settings.json";
+
+const english = { ...common, ...settings };
+const chinese = { ...commonZh, ...settingsZh };
 
 export type UiLanguage = "en" | "zh-CN";
-type Key = keyof typeof english;
+export type MessageKey = keyof typeof english;
 type Vars = Record<string, string | number>;
 type Message = string | { one: string; other: string };
-const catalogs: Record<UiLanguage, Partial<Record<Key, Message>>> = { en: english, "zh-CN": chinese };
+const catalogs: Record<UiLanguage, Partial<Record<MessageKey, Message>>> = { en: english, "zh-CN": chinese };
 let locale: UiLanguage = "en";
 
 // Keep the formatters off the render path of long lists.
@@ -40,7 +45,7 @@ export function formatRelative(value: number, unit: Intl.RelativeTimeFormatUnit,
   return intl[style].format(value, unit);
 }
 
-function template(key: Key, count: unknown, lang: UiLanguage): string {
+function template(key: MessageKey, count: unknown, lang: UiLanguage): string {
   if (!Object.hasOwn(english, key)) {
     if (import.meta.env.DEV) console.warn(`Missing English translation: ${key}`);
     return key;
@@ -54,13 +59,13 @@ function template(key: Key, count: unknown, lang: UiLanguage): string {
   return rules.select(Number(count)) === "one" ? message.one : message.other;
 }
 
-export function t(key: Key, vars: Vars = {}, lang = locale): string {
+export function t(key: MessageKey, vars: Vars = {}, lang = locale): string {
   return template(key, vars.count, lang).replace(/\{(\w+)\}/g, (token, name) =>
     Object.hasOwn(vars, name) ? String(vars[name]) : token);
 }
 
 // Slots stay React nodes, so translated text can position a link without controlling its URL.
-export function Trans({ id, values }: { id: Key; values: Record<string, ReactNode> }) {
+export function Trans({ id, values }: { id: MessageKey; values: Record<string, ReactNode> }) {
   return template(id, values.count, locale).split(/(\{\w+\})/).map((part, index) => {
     const name = part.slice(1, -1);
     return index % 2 && Object.hasOwn(values, name)

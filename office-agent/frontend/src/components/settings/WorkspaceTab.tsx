@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useState } from "react";
 import { folderName } from "../../lib/folderName";
 import { AllowedFoldersDialog } from "./AllowedFoldersDialog";
@@ -26,7 +27,7 @@ export function WorkspaceTab({ dirEntries, onDirEntriesChange }: WorkspaceTabPro
       <EnvironmentsSection active />
       <SettingRows>
         <SettingRow
-          label="Allowed folders"
+          label={t("allowedFolders")}
           description={allowedSummary(dirEntries)}
           control={
             <button type="button" className={secondaryButtonClass} onClick={() => setManaging(true)}>

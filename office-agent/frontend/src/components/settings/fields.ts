@@ -1,26 +1,4 @@
-export interface SettingsField {
-  key: string;
-  label: string;
-  placeholder: string;
-  /** Shown under the label, SettingRow-style -- what this actually does
-   * and its consequence, not a restatement of the label. The old
-   * layout crammed this into the input's own placeholder text (see e.g.
-   * Max Turns' old "20 (caps a single agent loop's tool-calling
-   * turns)"), which meant it vanished the moment you typed a value. */
-  description: string;
-}
-
-/** These key names are also what POST /api/config expects and what BLANK_UNSAFE_ENV_VARS
- * validates server-side (see coscribe/web/app.py). */
-export const GENERAL_FIELDS: SettingsField[] = [
-  {
-    key: "COSCRIBE_DEFAULT_MODEL",
-    label: "Default model",
-    placeholder: "provider:model",
-    description: "What a new conversation starts with. Each conversation can switch from its own model picker.",
-  },
-];
-
+export const DEFAULT_MODEL_KEY = "COSCRIBE_DEFAULT_MODEL";
 export const USER_NAME_KEY = "COSCRIBE_USER_NAME";
 
 export const CODE_MODEL_KEY = "COSCRIBE_CODE_MODEL";
@@ -56,12 +34,7 @@ export const PERMISSION_MODES = [
   { value: "auto", label: "Auto" },
 ] as const;
 
-/** Desktop-shell-only toggle -- see ConfigResponse's own doc in
- * types/settings.ts and office-agent-desktop's lib.rs
- * (should_keep_running_in_background). Not in GENERAL_FIELDS: it's a
- * ToggleSwitch, not a text SettingsField, and deliberately excluded
- * from restart_required server-side (see web/app.py's
- * DESKTOP_ENV_VARS), unlike everything in that list. */
+/** Only "false" disables the desktop tray on close. */
 export const BACKGROUND_ON_CLOSE_KEY = "COSCRIBE_BACKGROUND_ON_CLOSE";
 
 /** Desktop-shell-only, like BACKGROUND_ON_CLOSE_KEY: which finished task

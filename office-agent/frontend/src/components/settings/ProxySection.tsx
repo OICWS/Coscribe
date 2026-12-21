@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { getProxySettings, saveProxySettings, testProxySettings } from "../../lib/rest";
 import type { ProxyMode, ProxySettings, ProxyUpdate } from "../../types/proxy";
@@ -159,7 +160,7 @@ export function ProxySection() {
       <div onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && void apply(draft)}>
         <SettingRows>
           <SettingRow
-            label="Proxy"
+            label={t("proxy")}
             description={
               <>
                 {modeDescription(saved, draft.mode)}
