@@ -80,7 +80,7 @@ function FileCard({ path, view, calls, sent, building }: {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{stem}</span>
         <span className="block truncate text-xs text-[var(--muted)]">
-          {type} · {building ? "In progress" : name.slice(stem.length)}
+          {type} · {building ? "AI is working" : name.slice(stem.length)}
         </span>
         {!building && <SaveNoticeLine label="Last file save" notice={documentNotice(calls, path)} />}
       </span>

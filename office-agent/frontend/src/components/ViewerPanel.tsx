@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import type { LiveDoc } from "../lib/docDrafts";
-import { DraftPages, draftPages, type DraftPage } from "../lib/draftPages";
+import { DraftPages, draftPages, type DraftPage, type GeneratedDeck } from "../lib/draftPages";
 import type { CommentLink } from "../lib/slideComments";
 import { isPptx } from "../lib/slides";
 import { isDesignCanvas } from "../lib/designCanvas";
@@ -32,6 +32,7 @@ export function ViewerPanel({
   onFileChanged,
   busy = false,
   items = [],
+  generated,
 }: {
   threadId: string;
   path: string;
@@ -39,6 +40,7 @@ export function ViewerPanel({
   at?: FilePlace;
   refreshKey: string;
   draft?: LiveDoc;
+  generated?: GeneratedDeck;
   onSendComment?: (text: string, link?: CommentLink) => void;
   /** The file was renamed (its new path) or deleted (null) from the menu under its name. */
   onFileChanged?: (path: string | null) => void;
@@ -85,7 +87,7 @@ export function ViewerPanel({
   if (isPptx(path)) {
     return (
       <DraftPages.Provider value={busy ? draftPages(items, path) : NO_DRAFTS}>
-        <SlidesPanel threadId={threadId} path={path} at={at} refreshKey={refreshKey} onSendComment={onSendComment} onFileChanged={onFileChanged} />
+        <SlidesPanel threadId={threadId} path={path} at={at} writing={generated?.writing} refreshKey={generated ? `build:${generated.revision}` : refreshKey} onSendComment={onSendComment} onFileChanged={onFileChanged} />
       </DraftPages.Provider>
     );
   }

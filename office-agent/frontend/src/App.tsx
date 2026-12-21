@@ -34,6 +34,7 @@ import { SideChatPanel } from "./components/SideChatPanel";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { PlanPanel } from "./components/PlanPanel";
 import { FilesPanel } from "./components/files";
+import { liveDeck } from "./lib/draftPages";
 import { deliveryEvidence } from "./lib/taskDeliverables";
 import { TaskPanel } from "./components/TaskPanel";
 import { usePlanState } from "./lib/planState";
@@ -723,6 +724,7 @@ function App() {
     if (panel === "background") setSubAgentFocus(null);
   };
   const refreshKey = `${state.turnTick}:${finishedToolCalls}`;
+  const generated = state.turnInFlight ? liveDeck(state.items, viewerFiles[threadId]) : undefined;
   const viewerKey = `${refreshKey}:${opened.opening}`;
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
@@ -735,7 +737,7 @@ function App() {
       task: { panel: "task", ...taskProps, busy: state.turnInFlight, canSaveAsWorkflow: !threadTask },
       browser: { panel: "browser", threadId },
       background: { panel: "background", ...backgroundProps },
-      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey: viewerKey, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
+      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey: viewerKey, generated, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
       plan: { panel: "plan", threadId, ...plans.panelState, busy: state.turnInFlight },
       files: { panel: "files", threadId, refreshKey: refreshSignal },
       side: { panel: "side", threadId },
@@ -851,7 +853,7 @@ function App() {
     }
     if (panel === "viewer" && viewerFile) {
       return <ViewerAdopted.Provider value={opened.adopt}>
-        <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={viewerKey} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
+        <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={viewerKey} generated={generated} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
       </ViewerAdopted.Provider>;
     }
     if (panel === "browser") {

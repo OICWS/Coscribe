@@ -47,6 +47,9 @@ not reinvented.
 
 ## What was changed
 
+`_norm` maps each character of a case-fold expansion back to its original slot.
+`_resolve` refuses a match that would split a source character.
+
 `tracks.py`'s import line (`from .base import ...` →
 `from ._constants import ...`), and `_widen_insertion`, which `replace_text` runs on
 `_collapse_diff`'s result: upstream placed a pure insertion ("north" → "far north") by a

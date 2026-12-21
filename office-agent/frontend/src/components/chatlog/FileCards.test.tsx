@@ -235,7 +235,7 @@ it("shows only the active build as a preview, even before its target exists", as
     </ViewFile.Provider>,
   );
   expect(html).toContain("Open deck.pptx");
-  expect(html).toContain("In progress");
+  expect(html).toContain("AI is working");
   expect(html).not.toContain('aria-label="Result"');
   for (const path of ["copy.pptx", "trial.pdf", "render.png"]) expect(html).not.toContain(`Open ${path}`);
 });
