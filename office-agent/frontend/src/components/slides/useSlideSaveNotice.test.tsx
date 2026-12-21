@@ -26,6 +26,9 @@ it("keeps unchecked fields visible and never reuses a receipt after a refusal or
     expect(status.notice?.summary).toBe("Saved · text on slide 1, shape 2");
     expect(status.notice?.warning).toBe("Not verified · Visual fidelity, Layout");
     expect(status.notice?.detail).toContain("Modified date");
+    act(() => status.show({ receipt: { ...receipt, requested: ["text slide 3 object obj-private"] } }));
+    expect(status.notice?.summary).toBe("Saved · text on slide 3");
+    expect(status.notice?.detail).not.toContain("obj-private");
     act(() => status.setProblem("Another slide changed"));
     expect(status.notice).toBeNull();
     act(() => status.setProblem(null));
@@ -34,7 +37,24 @@ it("keeps unchecked fields visible and never reuses a receipt after a refusal or
     act(() => status.show({ receipt: { ...receipt, requested: [], allowed_consequences: [] } }));
     expect(status.notice?.summary).toContain("No changes reported");
     expect(status.notice?.warning).toContain("Visual fidelity");
+    const old = status;
+    act(() => old.setProblem("Previous failure"));
     await act(async () => root.render(<Panel revision="second" />));
+    expect(status.problem).toBeNull();
+    act(() => status.show({ receipt }));
+    act(() => {
+      old.show({ receipt: { ...receipt, requested: ["late"] } });
+      old.setProblem("Late failure");
+      old.clear();
+    });
+    expect(status.problem).toBeNull();
+    expect(status.notice?.summary).toContain("shape 2");
+    act(() => status.setProblem("Save refused"));
+    act(() => status.setProblem(null));
+    expect(status.notice).toBeNull();
+    act(() => status.show({ receipt }));
+    expect(status.notice?.label).toBe("Saved");
+    await act(async () => root.render(<Panel revision="first" />));
     expect(status.notice).toBeNull();
   } finally {
     act(() => root.unmount());

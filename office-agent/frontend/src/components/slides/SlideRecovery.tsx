@@ -32,15 +32,27 @@ async function store(thread: string, path: string, draft: Draft) {
 export function slideWriter(thread: string, path: string, report: (message: string) => void) {
   const ids = new Map<string, string>();
   let sequence = 0;
-  const fail = (error: Error) => report(error.message);
+  const latest = new Map<string, number>();
   return (version: string, edit: Edit) => {
     const key = `${edit.index}:${edit.target ?? "section"}`;
     const id = ids.get(key) ?? crypto.randomUUID();
     ids.set(key, id);
     const draft = { id, version, sequence: ++sequence, edits: [edit] };
     pending.set(id, { thread, path, draft });
-    void store(thread, path, draft).catch(fail);
-    return () => { void store(thread, path, { ...draft, edits: [] }).catch(fail); };
+    latest.set(id, draft.sequence);
+    let committed = false;
+    const warn = () => {
+      if (!committed && latest.get(id) === draft.sequence) {
+        report("Could not keep a private slide draft. Keep this panel open.");
+      }
+    };
+    void store(thread, path, draft).then(accepted => { if (!accepted) warn(); }, warn);
+    return () => {
+      committed = true;
+      void store(thread, path, { ...draft, edits: [] }).catch(() => {
+        if (latest.get(id) === draft.sequence) report("Could not clear the previous slide draft. Review it before applying.");
+      });
+    };
   };
 }
 
