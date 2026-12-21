@@ -72,14 +72,15 @@ def check(packages: Path = PACKAGES) -> tuple[str, list[str]]:
 
     name = manifest.get("name", "")
     readme = (adapter / "README.md").read_text(encoding="utf-8")
-    if f"mcp-name: {name}" not in readme:
+    # The Registry requires the name to end at a boundary, so a longer name does not count.
+    if not re.search(rf"mcp-name: {re.escape(name)}(?![\w.-])", readme):
         problems.append(f"README.md has no 'mcp-name: {name}' line")
 
     changelog = (adapter / "CHANGELOG.md").read_text(encoding="utf-8")
-    heading = re.search(rf"^## {re.escape(version)}\b(.*)$", changelog, re.MULTILINE)
+    heading = re.search(rf"^## {re.escape(version)}(?:[ \t]+(.*))?$", changelog, re.MULTILINE)
     if not heading:
         problems.append(f"CHANGELOG.md has no '## {version}' heading")
-    elif "unreleased" in heading[1].lower():
+    elif "unreleased" in (heading[1] or "").lower():
         problems.append(f"CHANGELOG.md still marks {version} unreleased")
     return version, problems
 

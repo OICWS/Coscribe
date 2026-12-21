@@ -83,3 +83,18 @@ def test_a_readme_without_the_registry_name_is_named(packages: Path) -> None:
     _edit(readme, line, line.lower())
     _, problems = release.check(packages)
     assert problems == ["README.md has no 'mcp-name: io.github.OICWS/coscribe-mcp' line"]
+
+
+def test_a_longer_registry_name_in_the_readme_does_not_count(packages: Path) -> None:
+    line = "mcp-name: io.github.OICWS/coscribe-mcp"
+    _edit(packages / "coscribe-mcp/README.md", line, line + "-other")
+    _, problems = release.check(packages)
+    assert problems == ["README.md has no 'mcp-name: io.github.OICWS/coscribe-mcp' line"]
+
+
+def test_a_heading_for_a_longer_version_does_not_count(packages: Path) -> None:
+    changelog = packages / "coscribe-mcp/CHANGELOG.md"
+    version, _ = release.check(packages)
+    _edit(changelog, f"## {version} ", f"## {version}.post1 ")
+    _, problems = release.check(packages)
+    assert problems == [f"CHANGELOG.md has no '## {version}' heading"]
