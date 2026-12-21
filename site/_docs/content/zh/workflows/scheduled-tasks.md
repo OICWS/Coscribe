@@ -1,61 +1,62 @@
 ---
-title: 定时任务
-description: 让 Coscribe 按时间表完成工作，比如每天早上的简报，并查看每次运行的报告。
+title: 定时整理日报和周报
+description: 写一次要求，先试一次，再让 Coscribe 每周按时准备报告。每次的结果都可以单独查看。
 ---
 
-定时任务是 Coscribe 不需要你在场就能完成的工作：在设定的时间、每小时一次，或者在你启动它的时候。每次运行都是一个单独的对话，并以一份报告结束。
+想在周一开会前看到上周的销售简报？进入 **Scheduled › New task › Set up manually**，把任务命名为「周一销售简报」。在 **Instructions** 中写明要用的文件和想看到的结果。
 
-任务有两种。**定时任务**按照写好的指令执行，每一步都由模型现场决定。**工作流**执行你保存好的固定步骤，并在运行中逐步检查，见[工作流](workflows.md)。本页讲的是两者共有的部分。
+> 从「每周销售」文件夹读取上周的销售表。按门店列出销售额和上周退款笔数。缺数据的地方标为「待核实」，保留原表。
 
 ## 创建任务 {#create-a-task}
 
-在导航里打开 **Scheduled**，点 **New task**：
+1. 在 **Workspace** 选择能读取销售表的[工作区](../workspaces/workspaces.md)。**Model** 选 **Default model** 就会使用设置里的默认模型。
+2. 先把 **Frequency** 设为 **Manual**，检查 **Permissions** 后保存。点 **Run now** 试一次。
+3. 打开这次的报告，核对日期和金额。点铅笔图标编辑任务，把频率改成 **Weekly**，选择周一和开会前的时间，保存。
 
-- **Create with Coscribe** 开一个对话，让你描述这项工作，或者带它做一遍。然后 Coscribe 会在一张卡片里起草任务；**Review & save** 打开草稿，保存之前什么都可以改。
-- **Set up manually** 打开表单，名称、指令和时间表都由你自己填写。
-- **Build a workflow** 新建一个空的工作流，见[工作流](workflows.md)。
+按文字说明创建的任务，每次执行时由模型决定具体步骤。想通过对话起草，可以在 **New task** 下选 **Create with Coscribe**，描述工作或带着它做一遍，再点卡片上的 **Review & save** 检查并保存。
 
-在对话里做完一项工作后，Coscribe 也可能提示 **Save this job?**。**Save as workflow** 把它变成可以重跑或定时运行的固定步骤；**Save as skill** 把它存成下次照着做的说明（见[技能和插件](../customize/skills.md)）。
+如果每次都要按同一套步骤处理，选 **Build a workflow** 建立[工作流](workflows.md)。在对话完成工作后，**Save this job?** 卡片也可能提供 **Save as workflow**。只想把做法存成说明供下次参考，可选 **Save as skill**，详见[技能](../customize/skills.md)。
 
-## 选择什么时候运行 {#choose-when-it-runs}
+## 选择运行时间 {#choose-when-it-runs}
 
-**Frequency** 可以是 **Manual**（只在你启动时运行）、**Hourly**、**Daily**、**Weekdays**、**Weekly** 或 **Monthly**。每天、工作日和每周运行需要设定时间，每周运行还要选星期几。工作流还可以每隔几分钟运行一次，或者在某件事发生时运行，见[在事件发生时启动工作流](workflows.md#start-on-an-event)。
-
-任务还有一个 **Workspace**，决定它运行时能用哪些文件夹和网站（见[工作区](../workspaces/workspaces.md)），以及一个 **Model**。**Default model** 使用设置里的默认模型。
-
-## 选择它不问你就能做什么 {#choose-what-it-may-do-without-you}
-
-运行时没人看着，所以每个任务有自己的 **Permissions**：
-
-| 设置 | 会怎样 |
+| **Frequency** | 什么时候运行 |
 |---|---|
-| **Ask before every action** | 遇到需要批准的操作，运行会暂停，等你批准。 |
-| **Automatically approve** | 自动新建和修改文件。运行代码或使用连接器前，由审核模型判断操作是否为任务所需，并跳过未获批准的操作。 |
-| **Never ask** | 运行代码和使用连接器时也不会暂停等待批准，拦截规则仍然有效。需要在 **Settings › General** 开启 **Allow bypass permissions mode**，关闭时按 **Automatically approve** 运行。 |
+| **Manual** | 仅在你手动启动时 |
+| **Hourly** | 每小时一次 |
+| **Daily** 或 **Weekdays** | 每天或每周一至周五，在指定时间 |
+| **Weekly** | 每周选定的一天和时间 |
+| **Monthly** | 按选定的起始日期和时间每月运行 |
 
-**Most steps** 规定运行到多少步就结束，这样出错的运行不会一直跑下去。
+工作流还可以每隔几分钟启动，或在[收到新文件等事件发生时启动](workflows.md#start-on-an-event)。
+
+## 哪些操作要等你批准 {#choose-what-it-may-do-without-you}
+
+按文字说明运行的任务有自己的 **Permissions** 和 **Most steps**。后者是每次运行的步数上限。
+
+| 设置 | 遇到需要批准的操作时 |
+|---|---|
+| **Ask before every action** | 暂停，等你批准。 |
+| **Automatically approve** | 自动创建和编辑文件。运行代码或使用连接器前，由审核模型判断任务是否需要这项操作，未获批准的操作会跳过。 |
+| **Never ask** | 不暂停询问，拦截规则仍然有效。只有在 **Settings › General** 开启 **Allow bypass permissions mode** 后才生效，否则按 **Automatically approve** 运行。 |
 
 > [!WARNING]
-> 选 **Never ask** 时，运行可以不经询问就运行代码、使用你的连接器。只对你信得过其指令的任务使用它。
+> 选择 **Never ask** 后，任务可以不经询问就运行代码或使用连接器。只有在你确认任务指令可信时，才使用这个设置。
 
-## 让应用保持运行 {#keep-the-app-running}
+## 到点时保持应用运行 {#keep-the-app-running}
 
-关掉 Coscribe 的窗口后，它会留在系统托盘里继续运行，任务照常执行。要退出，在托盘图标的菜单里选 **Quit**。如果在 **Settings** › **General** 里关掉 **Keep running in the background**，关窗口就会退出 Coscribe，任务也随之停止。
+在 Windows 上，默认关闭窗口后 Coscribe 仍在系统托盘里运行，任务也会继续。托盘菜单里的 **Quit** 会退出应用。如果关闭 **Settings › General** 里的 **Keep running in the background**，关闭窗口就会退出应用。
 
-Coscribe 关闭期间到点的运行，会在 Coscribe 再次启动时补跑一次。
+应用退出期间错过的定时运行，会在下次启动时补跑一次。
 
-## 跟进运行情况 {#follow-the-runs}
+## 看报告、处理暂停的任务 {#follow-the-runs}
 
-任务页面显示下次运行的时间、最近的运行及其状态：**Running**、**Completed**、**Failed**、**Needs approval**、**Waiting** 或 **Stopped**。打开一次运行可以看到它的对话和报告。需要批准的运行会在那里等你。
+打开 **Scheduled**，选择任务就能看到下次运行时间和最近记录。默认只显示当前工作区，选 **All workspaces** 可以查看其他工作区。用任务状态旁的开关暂停或恢复时间表，点铅笔图标修改名称或时间。
 
-**Scheduled** 默认显示当前工作区的任务，选 **All workspaces** 可以查看其他工作区。在某次运行的 **Files** 面板里，**This run** 显示记录到的输入、读取过的文件和产出。这里链接到原文件，打开时按当前文件夹权限检查。
+打开一条记录查看对话和报告。**Needs approval** 表示等你批准，**Waiting** 表示仍在等待。其他状态有 **Running**（运行中）、**Completed**（完成）、**Failed**（失败）和 **Stopped**（已停止）。
 
-- **Run now** 立即运行一次，用来试试任务。
-- 状态旁边的开关可以暂停或恢复任务。
-- 铅笔图标用来改名或修改运行时间。
+- 在 **Files › This run** 里查看记录到的输入、读取和生成的文件。这里链接到原文件，打开时按当前文件夹权限检查。
+- 在 **Settings › General › Notifications** 选择每次结束都通知，或只在任务失败、需要你处理时通知。点击通知打开对应记录。
 
-**Settings** › **General** 里的 **Notifications** 决定 Coscribe 是每次运行结束都通知你，还是只在出问题时通知：运行失败或在等你。点击通知会打开那次运行。
+## 让下次接着做 {#remember-between-runs}
 
-## 让运行之间记住东西 {#remember-between-runs}
-
-在定时任务的页面上打开 **Remember between runs**，每次运行都会给下一次留笔记：进度、停在哪里、有什么变化。关掉时，每次运行都从零开始。
+例如，只想跟进上周未解决的问题，可以在定时任务页面打开 **Remember between runs**。每次运行会给下次留下进度、停下的位置和变化。关闭后，下次运行不会带上这些笔记。
