@@ -12,7 +12,7 @@ from typing import Any
 from langchain_core.messages import AIMessage, ToolMessage
 
 from ..tool_titles import current_tool_name, original_tool_id
-from .messages import extract_text, starts_a_turn
+from .messages import extract_text, starts_a_turn, tool_result_value
 
 _PLACES = ("page", "slide", "sheet", "cell", "part")
 
@@ -27,6 +27,15 @@ not a vague "could be better": an error is something the request needs \
 fixed, a warning something to judge. An empty findings list says the work \
 looks right.
 """
+
+
+# Measured on two decks (#1341, 2026-12-20): every review came back with warnings only, and each
+# one still cost a full edit, rebuild and preview round of the main model, which re-sends the
+# whole conversation per call; that loop, not the reviewer, was most of a deck's time.
+NO_ERRORS_NEXT = (
+    "No errors: deliver without another build or review. A warning is yours to judge; "
+    "name any you leave in your answer."
+)
 
 
 def review_report(
@@ -54,6 +63,8 @@ def review_report(
     }
     if isinstance(body.get("summary"), str) and body["summary"].strip():
         report["summary"] = body["summary"].strip()
+    if not any(finding and finding["severity"] == "error" for finding in findings):
+        report["next"] = NO_ERRORS_NEXT
     return report
 
 
@@ -104,6 +115,34 @@ def _review_key(file_path: str) -> str:
 def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
     """The file each finished ReviewWork call since the user's last
     request checked ("" for none), oldest first."""
+    return [key for key, _ in _reviews_this_turn(messages)]
+
+
+def last_review_found_no_errors(messages: Sequence[Any], file_path: str) -> bool:
+    """Whether this turn's latest review of `file_path` came back as a report with no error
+    finding: reviewing it again could only repeat warnings the model may leave."""
+    key = _review_key(file_path)
+    if not key:
+        # Reviews without a file (a sub-agent's work, a risky action) are not of the same work.
+        return False
+    results = [result for reviewed, result in _reviews_this_turn(messages) if reviewed == key]
+    if not results:
+        return False
+    report = tool_result_value(results[-1].content)
+    # Only a report this tool validated says "clean": a reviewer's own JSON passed on as text
+    # (findings in another shape) may still name a problem.
+    return (
+        isinstance(report, dict)
+        and report.get("next") == NO_ERRORS_NEXT
+        and isinstance(report.get("findings"), list)
+        and all(
+            isinstance(finding, dict) and finding.get("severity") == "warning"
+            for finding in report["findings"]
+        )
+    )
+
+
+def _reviews_this_turn(messages: Sequence[Any]) -> list[tuple[str, ToolMessage]]:
     start = next(
         (i + 1 for i in range(len(messages) - 1, -1, -1) if starts_a_turn(messages[i])),
         0,
@@ -116,7 +155,7 @@ def reviews_this_turn(messages: Sequence[Any]) -> list[str]:
         for call in message.tool_calls
     }
     return [
-        _review_key(str(calls.get(message.tool_call_id, {}).get("file_path", "")))
+        (_review_key(str(calls.get(message.tool_call_id, {}).get("file_path", ""))), message)
         for message in turn
         if isinstance(message, ToolMessage)
         and current_tool_name(message.name or "") == "ReviewWork"
