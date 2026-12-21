@@ -8,9 +8,9 @@
 Word, Excel, PowerPoint and PDF files, the web and your tools, on your own computer with only a model API key.</p>
 
 <p>
-<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/OfficeVal-0.66%20mean%20·%2024%20dev%20tasks-2a78d6?style=flat-square" alt="OfficeVal: 0.66 mean completion on 24 dev tasks"></a>
-<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/SpreadsheetBench-85%2F100%20dev-2f7d4a?style=flat-square" alt="SpreadsheetBench Verified: 85 of 100 dev tasks"></a>
-<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/DocOps-21%2F40%20dev-6a4db3?style=flat-square" alt="DocOps: 21 of 40 dev tasks"></a>
+<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/OfficeVal-0.69%20mean%20·%2034%20dev%20tasks-2a78d6?style=flat-square" alt="OfficeVal: 0.69 mean completion on 34 dev tasks"></a>
+<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/SpreadsheetBench-88%2F100%20dev-2f7d4a?style=flat-square" alt="SpreadsheetBench Verified: 88 of 100 dev tasks"></a>
+<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/DocOps-66%2F106%20dev-6a4db3?style=flat-square" alt="DocOps: 66 of 106 dev tasks"></a>
 <br>
 <a href="https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OICWS/coscribe/office-agent-ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
 <a href="https://github.com/OICWS/coscribe/releases"><img src="https://img.shields.io/github/v/release/OICWS/coscribe?include_prereleases&style=flat-square&label=release" alt="Latest release"></a>
@@ -28,15 +28,15 @@ Word, Excel, PowerPoint and PDF files, the web and your tools, on your own compu
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/scores/office-dark.svg">
-  <img src="docs/scores/office-light.svg" width="100%" alt="OfficeVal 0.66 mean completion on 24 of 34 dev tasks; SpreadsheetBench Verified 85 of 100 dev tasks; DocOps 21 of 40 dev tasks">
+  <img src="docs/scores/office-light.svg" width="100%" alt="OfficeVal 0.69 mean completion on all 34 dev tasks; SpreadsheetBench Verified 88 of 100 dev tasks; DocOps 66 of 106 dev tasks">
 </picture>
 
 | Benchmark | Score | Sample | Date | Record |
 |---|---|---|---|---|
-| OmegaUse OfficeVal | 0.66 mean completion | 24 of 34 dev tasks; picture-to-slide tasks left out | 2026‑12‑02 | [scores](docs/scores/README.md#officeval-24-dev-tasks-2026-12-02) |
+| OmegaUse OfficeVal | 0.69 mean completion | all 34 dev tasks | 2026‑12‑20 | [scores](docs/scores/README.md#all-dev-tasks-2026-12-20) |
 | OmegaUse OfficeVal | 0.48 mean completion | all 93 gradable tasks, on older code | 2026‑11‑25 | [log](docs/log/2026-11-25-external-benchmarks.md) |
-| SpreadsheetBench Verified | 85 of 100 correct | 100 dev tasks, first attempt at each | 2026‑11‑28 | [log](docs/log/2026-11-28-spreadsheetbench-all-dev.md) |
-| DocOps | 21 of 40 pass | 40 of 106 dev tasks | 2026‑12‑03 | [log](docs/log/2026-12-03-docops-sample.md) |
+| SpreadsheetBench Verified | 88 of 100 correct | 100 dev tasks, first attempt at each | 2026‑12‑20 | [scores](docs/scores/README.md#all-dev-tasks-2026-12-20) |
+| DocOps | 66 of 106 pass | all 106 dev tasks | 2026‑12‑20 | [scores](docs/scores/README.md#all-dev-tasks-2026-12-20) |
 
 <sub>Every run uses DeepSeek V4.1 Flash with reasoning effort <code>low</code> (the eval runner's default), and each
 benchmark's own checker grades the files. Dev tasks are the ones we tune against; the held-out tasks run once, when a

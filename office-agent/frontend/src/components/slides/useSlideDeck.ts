@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openThreadFile } from "../../lib/rest";
 import { DeckNotBuilt, getSlideDeck, slideImageUrl, type SlideDeck } from "../../lib/slides";
 
-export function useSlideDeck(threadId: string, path: string, editorKey: string, saves: number) {
+export function useSlideDeck(threadId: string, path: string, editorKey: string, saves: number, liveBuild = false) {
   const file = JSON.stringify([threadId, path]);
   const request = JSON.stringify([file, editorKey, saves]);
   const [loaded, setLoaded] = useState<{ file: string; request: string; editorKey: string; deck: SlideDeck } | null>(null);
@@ -23,7 +23,8 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
       },
       (e: unknown) => {
         if (!live) return;
-        setLoaded(null);
+        // A failed refresh does not invalidate the last readable preview.
+        if (!liveBuild) setLoaded(null);
         setNotBuilt(e instanceof DeckNotBuilt);
         setError(e instanceof DeckNotBuilt ? null : e instanceof Error ? e.message : String(e));
       },
@@ -32,7 +33,7 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
       live = false;
       reading.current = null;
     };
-  }, [threadId, path, file, request, editorKey]);
+  }, [threadId, path, file, request, editorKey, liveBuild]);
   const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal).then((e) => e && setError(e));
   // Remount the editor for an outside edit only once its preview has arrived.
   const current = loaded?.file === file ? loaded : null;
@@ -48,5 +49,5 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
     const active = reading.current;
     return current?.editorKey === editorKey && active?.request === request ? active.deck : Promise.resolve(null);
   };
-  return { deck: current?.deck ?? null, layoutDeck, editorKey: current?.editorKey ?? editorKey, refreshing, error, notBuilt, open, srcOf };
+  return { deck: current?.deck ?? null, layoutDeck, editorKey: current?.editorKey ?? editorKey, refreshing, error, notBuilt: notBuilt && !current, open, srcOf };
 }

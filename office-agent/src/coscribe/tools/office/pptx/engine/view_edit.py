@@ -2,7 +2,7 @@
 places, and a slide written back as a section, after which the deck is built again.
 
 An SVG page is read as the section it converts to and becomes that section only when the edit is
-saved. A grouped icon action instead retains the SVG and its source keys.
+saved. Grouped icon actions and reversible text edits retain the SVG and its source keys.
 A save is refused when the slide's file
 changed since it was read (coscribe wrote it meanwhile), or when the .pptx was changed outside
 coscribe, whose changes a build from the pages would throw away.
@@ -26,14 +26,20 @@ from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.editing import ASSET_FORMATS as _ASSET_FORMATS
 from coscribe_pptx.editing import LEGACY_RASTERS as _LEGACY_RASTERS
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import TEMPLATE_SIZES, SectionError, TemplateEdit, parse_section
+from coscribe_pptx.section_format import (
+    TEMPLATE_SIZES,
+    SectionError,
+    TemplateEdit,
+    UnsafeRebuild,
+    parse_section,
+)
 from coscribe_pptx.text_box import EMU_PER_PX
 from PIL import Image
 from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
-from . import object_ids
+from . import object_ids, svg_text
 from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
 from .history import read_log, record_state, remember_archive, slide_id
 from .panel_check import PanelCheck
@@ -190,6 +196,35 @@ class IconChange(TypedDict):
     color: NotRequired[str | None]
 
 
+def _stage_page(
+    work: Path,
+    deck: Path,
+    page: Path,
+    check: PanelCheck,
+    index: int,
+    original: str,
+    source: str,
+    svg: str | None,
+) -> Path:
+    # The pages as they are before the change, so it can be undone even when no build was
+    # recorded since they were written.
+    record_state(work, page_files(work, (".svg", ".html")), "coscribe")
+    page = work / page.name
+    if svg is not None:
+        remember_archive(work, deck)
+    target = page if svg is not None else page.with_suffix(".html")
+    write_atomically(target, lambda tmp: tmp.write_text(svg or source, encoding="utf-8"))
+    if page != target:
+        page.unlink()
+    if not check.requested and source != original:
+        check.requested.append(f"edit slide {index + 1}")
+    if page != target:
+        if not check.requested:
+            check.requested.append(f"convert slide {index + 1} from SVG")
+        check.unverified.append(f"Visual fidelity of slide {index + 1} after SVG conversion")
+    return target
+
+
 def save_slide(
     deck: Path,
     index: int,
@@ -232,37 +267,34 @@ def save_slide(
             check = PanelCheck.page(
                 deck, len(manifest["pages"]), index, object_ids.changes(original, source, index + 1)
             )
-            check.bind_section(
-                parse_section(original),
-                section,
-                manifest["pages"][index].get("template_shapes", 0),
-                resource_root,
-                folder,
-                template=(
-                    _panel_template(manifest["template"], folder, resource_root, candidate)
-                    if manifest.get("template")
-                    else None
-                ),
-            )
+            svg = None
+            if (
+                page.suffix.lower() == ".svg"
+                and not manifest.get("template")
+                and picture_edit is None
+            ):
+                svg = svg_text.edit_text(page, identity, original, source, resource_root)
+            if svg is not None:
+                check.bind_svg(svg, resource_root, folder)
+            else:
+                check.bind_section(
+                    parse_section(original),
+                    section,
+                    manifest["pages"][index].get("template_shapes", 0),
+                    resource_root,
+                    folder,
+                    template=(
+                        _panel_template(manifest["template"], folder, resource_root, candidate)
+                        if manifest.get("template")
+                        else None
+                    ),
+                )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
-                raise SectionError("an edit cannot change the deck size")
-            # The pages as they are before the change, so it can be undone even when no build was
-            # recorded since they were written.
-            record_state(work, page_files(work, (".svg", ".html")), "coscribe")
-            page = work / page.name
-            target = page.with_suffix(".html")
-            write_atomically(target, lambda tmp: tmp.write_text(source, encoding="utf-8"))
-            if page != target:
-                page.unlink()
-            if not check.requested and source != original:
-                check.requested.append(f"edit slide {index + 1}")
-            if page != target:
-                if not check.requested:
-                    check.requested.append(f"convert slide {index + 1} from SVG")
-                check.unverified.append(
-                    f"Visual fidelity of slide {index + 1} after SVG conversion"
+                raise UnsafeRebuild(
+                    "an edit cannot change the deck size", slide=index + 1, canvas=True
                 )
+            target = _stage_page(work, deck, page, check, index, original, source, svg)
             report = build_deck(
                 work,
                 candidate,
@@ -342,7 +374,7 @@ def _save_icon(
             check = PanelCheck.page(
                 deck, len(pages), index, [f"{action} slide {index + 1} icon {key}"]
             )
-            check.bind_icon(changed, resource_root, folder)
+            check.bind_svg(changed, resource_root, folder)
             target.write_bytes(changed.encode())
             report = build_deck(
                 work,
