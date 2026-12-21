@@ -66,6 +66,25 @@ describe("the files at the end of a reply", () => {
     expect(failure).not.toContain(field);
   });
 
+  it("warns about new formula errors on saved Excel copies without claiming they were refused", () => {
+    const path = "office-summary.xlsx";
+    const handoff = call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    const saved = (field: string, newErrors: string[], unverified: string[] = []) => render([
+      call("WriteCells", { path }, { path, receipt: { requested: [field], new_errors: newErrors, unverified } }),
+      handoff,
+    ]);
+    const title = "Sheet!C1 value";
+    expect(saved(title, [])).not.toContain("New formula error");
+    expect(saved(title, ["Sheet!B1 #NAME?"])).toContain("New formula error · Sheet!B1 #NAME?");
+    const precedent = saved("Sheet!A1 value", ["Sheet!B1 #DIV/0!"]);
+    expect(precedent).toContain("Saved · Sheet!A1 value");
+    expect(precedent).toContain("New formula error · Sheet!B1 #DIV/0!");
+    expect(precedent).not.toContain("Save refused");
+    const partial = saved(title, ["Sheet!B1 #NAME?"], ["Calculation coverage"]);
+    expect(partial).toContain("New formula error · Sheet!B1 #NAME?");
+    expect(partial).toContain("Not verified · Calculation coverage");
+  });
+
   it.each(["Edit", "MultiEdit"])("uses the last %s Word write, including a refusal without a result path", (tool) => {
     const path = "out/report.docx";
     const handoff = call("SendUserFile", { paths: [path] }, { sent: [{ path }] });

@@ -7,14 +7,20 @@ type Receipt = {
   allowed_consequences?: string[];
   collateral?: string[];
   unverified?: string[];
+  new_errors?: string[];
   outcome?: string;
 };
 
-export function saveNotice(label: string, { requested = [], allowed_consequences: related = [], unverified = [] }: Receipt) {
+export function saveNotice(
+  label: string, { requested = [], allowed_consequences: related = [], unverified = [], new_errors: newErrors = [] }: Receipt,
+) {
   const fields = requested.map((item) => item.replace(/^(text|fill) (slide [0-9]+) (.+)$/, "$1 on $2, $3"));
   const changed = fields.join(", ") || (related.length ? "Related changes only" : "No changes reported");
   const summary = `${label} · ${changed}`;
-  const warning = unverified.length ? `Not verified · ${unverified.join(", ")}` : "";
+  const warning = [
+    newErrors.length ? `New formula error${newErrors.length === 1 ? "" : "s"} · ${newErrors.join(", ")}` : "",
+    unverified.length ? `Not verified · ${unverified.join(", ")}` : "",
+  ].filter(Boolean).join(" · ");
   const detail = [summary, warning, ...related].filter(Boolean).join(" · ");
   return { summary, warning, detail };
 }
@@ -69,7 +75,8 @@ export function documentNotice(items: (Write | { kind: string })[], path: string
     if (!receipt || (script && receipt.outcome !== "verified")) return null;
     const { requested, allowed_consequences = [], unverified = [] } = receipt;
     if (!strings(requested) || !strings(allowed_consequences) || !strings(unverified)) return null;
-    return saveNotice("Saved", { requested, allowed_consequences, unverified });
+    const new_errors = isXlsx(path) && strings(receipt.new_errors) ? receipt.new_errors : [];
+    return saveNotice("Saved", { requested, allowed_consequences, unverified, new_errors });
   }
   return null;
 }
