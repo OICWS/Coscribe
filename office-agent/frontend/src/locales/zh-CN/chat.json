@@ -115,6 +115,7 @@
   "doStep": "执行步骤 {index}",
   "step": "步骤 {index}",
   "deleteStep": "删除步骤 {index}",
+  "up": "上移步骤 {index}",
   "down": "下移步骤 {index}",
   "describe": "描述这个步骤",
   "addStep": "添加步骤",

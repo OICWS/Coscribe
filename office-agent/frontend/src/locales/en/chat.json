@@ -115,6 +115,7 @@
   "doStep": "Do step {index}",
   "step": "Step {index}",
   "deleteStep": "Delete step {index}",
+  "up": "Move step {index} up",
   "down": "Move step {index} down",
   "describe": "Describe the step",
   "addStep": "Add a step",
