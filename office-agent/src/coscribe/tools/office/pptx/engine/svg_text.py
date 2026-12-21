@@ -118,3 +118,21 @@ def edit_text(
     if _canonical(actual) != _canonical(requested):
         raise SectionError("The SVG cannot preserve this text edit.")
     return result
+
+
+def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, str] | None:
+    """Only the compiler's explicit top-level title can own this single text delta."""
+    before = _parse(original)
+    edits = _changes(before, _parse(submitted))
+    if not edits or edits.keys() != {"title"}:
+        return None
+    root = _parse(page.read_text(encoding="utf-8"))
+    titles = root.findall("{http://www.w3.org/2000/svg}text[@id='title']")
+    if len(titles) != 1 or len(titles[0]) or len(root.xpath("//*[@id='title']")) != 1:
+        return None
+    title = titles[0]
+    old = title.text
+    if not old or old != before.findtext("p[@id='title']"):
+        return None
+    title.text = edits["title"]
+    return etree.tostring(root, encoding="unicode"), old, edits["title"]

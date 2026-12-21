@@ -1,0 +1,167 @@
+"""One generated title changes without converting its SVG or republishing other parts."""
+
+import multiprocessing
+import os
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import pytest
+from PIL import Image
+from pptx import Presentation
+
+from coscribe.tools.office.pptx import (
+    DeckChangedError,
+    SectionError,
+    SlideChanged,
+    save_slide,
+    slide_parts,
+    step_history,
+)
+from coscribe.tools.office.pptx.engine import build_deck, local_title
+from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
+
+from .test_deck_edit import _deck
+from .test_deck_edit_safety import _snapshot
+from .test_deck_package import _change as external_change
+
+_TITLE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<text id="title" x="80" y="200" font-size="44">Alpha</text>
+<rect id="ring" x="90" y="310" width="100" height="70" fill="#ffaa00"/>
+</svg>"""
+_OTHER = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<image href="assets/photo.png" x="80" y="80" width="90" height="90"/></svg>"""
+
+
+def _parts(deck: Path) -> dict[str, bytes]:
+    with ZipFile(deck) as z:
+        return {name: z.read(name) for name in z.namelist()}
+
+
+def _change(deck: Path) -> dict:
+    slide = slide_parts(deck, 0, deck.parent, bind_objects=True)
+    return dict(
+        source=slide["source"].replace("Alpha", "Bravo"),
+        version=slide["version"],
+        resource_root=deck.parent,
+        removed_ids=[],
+    )
+
+
+def test_one_svg_title_reopens_rebuilds_and_round_trips(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    before = _parts(deck)
+    request = _change(deck)
+    result = save_slide(deck, 0, **request)
+    assert result["name"] == "01.svg"
+    assert result["receipt"]["requested"] == ["text slide 1 object title"]
+    assert not result["receipt"]["unverified"]
+    assert "Bravo" in slide_parts(deck, 0, tmp_path, bind_objects=True)["source"]
+    assert Presentation(deck).slides[0].shapes.title.text == "Bravo"
+    after = _parts(deck)
+    assert before.keys() == after.keys()
+    assert [k for k in before if before[k] != after[k]] == ["ppt/slides/slide1.xml"]
+    with pytest.raises(SlideChanged):
+        save_slide(deck, 0, **request)
+    step_history(deck, -1, resource_root=tmp_path)
+    assert _parts(deck) == before
+    step_history(deck, 1, resource_root=tmp_path)
+    assert _parts(deck) == after
+    assert build_deck(tmp_path / "pages", deck, resource_root=tmp_path).ok
+    assert _parts(deck) == after
+
+
+@pytest.mark.parametrize("damage", ["missing", "replacement", "target"])
+def test_title_never_adopts_an_unverified_asset(tmp_path: Path, damage: str) -> None:
+    title = _TITLE
+    if damage == "target":
+        title = title.replace(
+            "</svg>", '<image href="assets/photo.png" x="400" y="80" width="90" height="90"/></svg>'
+        )
+    deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
+    request = _change(deck)
+    photo = tmp_path / "pages/assets/photo.png"
+    if damage != "replacement":
+        photo.unlink()
+    else:
+        Image.new("RGB", (96, 44), "red").save(photo)
+    before = _snapshot(tmp_path)
+    with pytest.raises(SectionError):
+        save_slide(deck, 0, **request)
+    assert _snapshot(tmp_path) == before
+
+
+def test_two_title_edits_undo_to_the_exact_first_revision(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    save_slide(deck, 0, **_change(deck))
+    first = deck.read_bytes()
+    request = _change(deck)
+    request["source"] = request["source"].replace("Bravo", "Charlie")
+    save_slide(deck, 0, **request)
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == first
+
+
+def test_compiler_cannot_change_the_neighbouring_rectangle(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    before = _snapshot(tmp_path)
+    compile_page = local_title.compile_sources
+
+    def unexpected_fill(texts, *args, **kwargs):
+        name, svg = texts[0]
+        return compile_page([(name, svg.replace("#ffaa00", "#0000ff"))], *args, **kwargs)
+
+    with patch.object(local_title, "compile_sources", side_effect=unexpected_fill):
+        with pytest.raises(UnexpectedChange, match="unexpected title"):
+            save_slide(deck, 0, **_change(deck))
+    assert _snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("concurrent", [False, True])
+def test_local_title_refuses_collateral_or_a_new_external_revision(
+    tmp_path: Path, concurrent: bool
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    before = _snapshot(tmp_path)
+    write = local_title.write_parts
+
+    def changed(package, result, changes):
+        if concurrent:
+            external_change(deck, "size")
+            before[Path("deck.pptx")] = deck.read_bytes()
+        else:
+            changes["ppt/slides/slide2.xml"] = package.read("ppt/slides/slide2.xml") + b" "
+        write(package, result, changes)
+
+    with patch.object(local_title, "write_parts", side_effect=changed):
+        with pytest.raises(DeckChangedError if concurrent else UnexpectedChange):
+            save_slide(deck, 0, **_change(deck))
+    assert _snapshot(tmp_path) == before
+
+
+def _stop_during_publish(deck: Path) -> None:
+    replace = os.replace
+
+    def halt(src, dst):
+        replace(src, dst)
+        if Path(dst) == deck.parent / "pages/build.json":
+            os._exit(73)
+
+    with patch.object(os, "replace", halt):
+        save_slide(deck, 0, **_change(deck))
+
+
+def test_reopen_after_interruption_keeps_package_source_and_history_together(
+    tmp_path: Path,
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    before = _snapshot(tmp_path)
+    writer = multiprocessing.get_context("spawn").Process(target=_stop_during_publish, args=(deck,))
+    writer.start()
+    writer.join(60)
+    if writer.is_alive():
+        writer.kill()
+        writer.join()
+    assert writer.exitcode == 73
+    assert "Alpha" in slide_parts(deck, 0, tmp_path, bind_objects=True)["source"]
+    assert _snapshot(tmp_path) == before
