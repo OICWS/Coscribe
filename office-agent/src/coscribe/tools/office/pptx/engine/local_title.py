@@ -19,12 +19,11 @@ from coscribe_pptx.section_format import UnsafeRebuild
 from coscribe_pptx.verification import VerificationError
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
+from . import retained_png
 from .history import record_state
 from .panel_check import PanelCheck
 from .picture_inputs import check_pictures
 from .svg_text import simple_title
-
-_SIMPLE = {f"{{{SVG_NS}}}{tag}" for tag in ("svg", "rect", "text", "image")}
 
 
 @dataclass(frozen=True)
@@ -33,15 +32,23 @@ class Title:
     text: str
 
 
-def _inputs(files: list[Path], folder: Path, root: Path) -> dict[str, str] | None:
+def _inputs(
+    files: list[Path],
+    folder: Path,
+    root: Path,
+    original: bytes,
+    manifest: dict[str, Any],
+    target: int,
+) -> dict[str, str] | None:
     # Re-read only references in the actual SVGs, never paths from the manifest.
     pages = []
-    for path in files:
+    recovered = False
+    for i, path in enumerate(files):
         page = PageReport(path.name)
         pages.append(page)
         svg = ET.fromstring(path.read_bytes())
         for node in svg.iter():
-            if node.tag not in _SIMPLE:
+            if node.tag not in retained_png.SIMPLE:
                 return None
             if node.tag == f"{{{SVG_NS}}}image":
                 href = node.get("href")
@@ -50,8 +57,14 @@ def _inputs(files: list[Path], folder: Path, root: Path) -> dict[str, str] | Non
                 try:
                     data = load_project_image_source(node, folder, root).img_data
                 except ValueError:
-                    return None
+                    retained = retained_png.recover(original, manifest, i, path, folder, root, href)
+                    if i == target or retained is None:
+                        raise retained_png.UnavailablePicture(i + 1) from None
+                    recovered = True
+                    data = retained
                 page.image_inputs.append((href, hashlib.sha256(data).hexdigest()))
+    if recovered and sum(len(p.image_inputs) for p in pages) != 1:
+        return None
     return picture_inputs(pages)
 
 
@@ -92,7 +105,7 @@ def plan(
             or source_hash(file.read_text(encoding="utf-8")) != entry["source"]
         ):
             return None
-    inputs = _inputs(files, page.parent, root)
+    inputs = _inputs(files, page.parent, root, check.original, manifest, index)
     if inputs is None:
         return None
     check_pictures(manifest, inputs, restoring=True)
@@ -151,13 +164,20 @@ def stage(
     pages = [PageReport(name) for name, _ in texts]
     pages[index] = page
     report = BuildReport(candidate, pages)
-    pictures = _inputs(files, folder, root)
+    pictures = _inputs(files, folder, root, check.original, manifest, index)
     if pictures is None:
         raise UnsafeRebuild("unavailable picture")
     check_pictures(manifest, pictures, restoring=True)
     record = build_manifest(report, candidate, texts, manifest, pictures)
     if report.changed != [target.name]:
         raise VerificationError("PowerPoint save refused, unexpected source change.")
+    for old, new in zip(manifest["pages"], record["pages"], strict=True):
+        if (
+            old.get("picture_inputs")
+            and new["source"] == old["source"]
+            and new["slide"] == old["slide"]
+        ):
+            new["picture_inputs"] = old["picture_inputs"]
     record["slide_ids"] = manifest["slide_ids"]
     write_manifest(work, record)
     record_state(work, files, "you")

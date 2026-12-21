@@ -39,7 +39,7 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
-from . import local_title, object_ids, svg_text
+from . import local_title, object_ids, retained_png, svg_text
 from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
 from .history import read_log, record_state, remember_archive, slide_id
 from .panel_check import PanelCheck
@@ -130,7 +130,12 @@ def _slide_parts(
     root = section_drawing(source, found)
     _make_safe(root)
     expand_icons(root)
-    _inline_images(root, folder, resource_root.resolve())
+    _inline_images(
+        root,
+        folder,
+        resource_root.resolve(),
+        lambda href: retained_png.recover(deck, manifest, index, page, folder, resource_root, href),
+    )
     slides = prs.slides
     backdrop = None
     if index < len(slides):
