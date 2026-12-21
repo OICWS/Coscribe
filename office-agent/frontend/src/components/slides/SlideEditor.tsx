@@ -1,3 +1,4 @@
+import { dragStarter, useSlideSelection, SelectionFrames } from "./useSlideSelection";
 import { tableEntry } from "./tableEntry";
 import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
 import { slideCanvas } from "../../lib/slides";
@@ -95,7 +96,7 @@ export function SlideEditor({
   );
   useInsert(command, slide, input.select, text.start, finish, focusLayer);
 
-  const shown = drag ? drag.box : selected !== null ? boxes[selected] : null;
+  const shown = drag && !drag.members && !drag.marquee ? drag.box : selected !== null ? boxes[selected] : null;
   const element = selected !== null && slide.doc ? elementsOf(slide.doc)[selected] : null;
   const placedByLayout = element && inStack(element);
   const isText = element && KINDS[element.localName] === "text";
@@ -126,10 +127,11 @@ export function SlideEditor({
         className={`absolute inset-0 select-none outline-none ${drag?.active ? "cursor-grabbing" : "cursor-default"} ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
         {...first}
       >
-        {!drag && text.typing === null && table.editing === null && <SlideHover boxes={boxes} zoom={zoom} selected={selected} />}
-        {drag?.active && !drop && !drag.handle[0] && !drag.handle[1] && slide.doc && <MoveGuides doc={slide.doc} boxes={boxes} moving={drag} zoom={zoom} />}
+        {!drag && !input.selection.frame && text.typing === null && table.editing === null && <SlideHover boxes={boxes} zoom={zoom} selected={selected} />}
+        {drag?.active && !drag.marquee && !drop && !drag.handle[0] && !drag.handle[1] && slide.doc && <MoveGuides doc={slide.doc} boxes={boxes} moving={drag} zoom={zoom} />}
         {drop && <DropMark drop={drop} zoom={zoom} />}
-        {shown && (
+        <SelectionFrames {...input.selection} boxes={boxes} drag={drag} zoom={zoom} />
+        {shown && !drag?.marquee && (
           <Selection
             box={frame?.box ?? shown}
             zoom={zoom}
@@ -175,6 +177,10 @@ function recordTyping(
   slide.record(writeSection(doc));
 }
 
+function marqueeBox(x: number, y: number, end: { x: number; y: number }): Box {
+  return [Math.min(x, end.x), Math.min(y, end.y), Math.abs(x - end.x), Math.abs(y - end.y)];
+}
+
 type MovePoint = Pick<PointerEvent, "pointerId" | "clientX" | "clientY" | "shiftKey">;
 
 function useFirstGesture(
@@ -187,7 +193,7 @@ function useFirstGesture(
 ) {
   const { boxes, point, startDrag } = input;
   const pressed = useRef<{ x: number; y: number; move?: MovePoint } | null>(firstPoint);
-  const pending = useRef<{ x: number; y: number; typing: boolean } | null>(null);
+  const pending = useRef<{ x: number; y: number; typing: boolean; area?: Box } | null>(null);
   const applied = useRef<object | null>(null);
   const typeAt = (hit: { x: number; y: number }) => {
     const at = elementIndexAt(boxes, hit.x, hit.y);
@@ -216,7 +222,9 @@ function useFirstGesture(
     if (!point) return;
     layerRef.current?.focus({ preventScroll: true });
     if (pressed.current?.move) return beginMove(pressed.current, pressed.current.move);
-    input.select(elementIndexAt(boxes, point.x, point.y));
+    const target = elementIndexAt(boxes, point.x, point.y);
+    if (hit?.area && target === null) return input.selection.marquee(hit.area);
+    input.select(target);
     if (hit?.typing) typeAt(hit);
   });
 
@@ -243,11 +251,21 @@ function useFirstGesture(
       pressed.current = { ...hit, move: { pointerId, clientX, clientY, shiftKey } };
     },
     onPointerLeave() { pressed.current = null; },
-    onPointerUp() { pressed.current = null; input.onUp(); },
+    onPointerUp(e: PointerEvent) {
+      // A first marquee can finish before we know whether it began on empty space.
+      const hit = pressed.current;
+      if (!slide.doc && hit?.move) {
+        const area = marqueeBox(hit.x, hit.y, point(e));
+        if (Math.hypot(area[2], area[3]) * zoom >= DRAG_FROM) pending.current = { ...hit, area, typing: false };
+      }
+      pressed.current = null;
+      input.onUp();
+    },
     onPointerCancel() { pressed.current = null; input.cancel(); },
     // A drag of the browser's DOM selection would cancel our pointer capture.
     onDragStart(e: React.DragEvent) { e.preventDefault(); },
     onDoubleClick(e: React.MouseEvent) {
+      if (input.selection.frame || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (slide.doc) typeAt(point(e));
       else pending.current = { ...point(e), typing: true };
     },
@@ -489,6 +507,16 @@ function movedDrag(drag: Drag, event: MovePoint, zoom: number, now: Point): Drag
   return { ...drag, box, active: true };
 }
 
+function restoreFocus(layerRef: { current: HTMLDivElement | null }) {
+  // A change redraws the slide, which drops focus; the keys (Ctrl+Z, arrows, Delete) need it back.
+  // Only when it was dropped: a cell or a text box being typed into holds it, inside the shadow
+  // root, where the page's active element is the root's host, not the body.
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) layerRef.current?.focus({ preventScroll: true });
+  });
+}
+
 /** Selecting, dragging and the keys, over the slide's elements in canvas px. */
 function useEditorInput(
   slide: ReturnType<typeof useEditedSlide>,
@@ -498,9 +526,10 @@ function useEditorInput(
   onExit: () => void,
   startText: (at: number) => void,
 ) {
-  const [selected, setSelected] = useState<number | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const boxes = slide.doc ? nodeBoxes(slide.doc, slide.parts) : [];
+  const selection = useSlideSelection(slide.doc, boxes, slide.change);
+  const { selected, select: setSelected } = selection;
   const stackDrop = useStackDrop(slide.doc, boxes, slide.change, setSelected);
   useDeselectOnStageClick(layerRef, () => setSelected(null));
   const place = (at: number, box: Box, rises?: boolean) => {
@@ -511,28 +540,22 @@ function useEditorInput(
     const rect = layerRef.current!.getBoundingClientRect();
     return { x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom };
   };
-  /** Selects `at`; with a pointer down, also starts dragging it by `handle`. */
-  const startDrag = useCallback(
-    (e: Pick<PointerEvent, "currentTarget" | "pointerId" | "clientX" | "clientY"> | null, at: number | null, handle: [number, number], fixed?: Point) => {
-      setSelected(at);
-      const el = at === null ? null : elementsOf(slide.doc!)[at];
-      const box = el ? boxOnSlide(el, slide.parts[at!]?.box) : null;
-      // What a container places can be moved (into, within or out of containers) but not resized by hand.
-      if (!e || !el || !box || (inStack(el) && (handle[0] !== 0 || handle[1] !== 0))) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
-      layerRef.current?.focus({ preventScroll: true });
-      const rises = el.getAttribute("data-direction") === "up";
-      const press = { index: at as number, handle, fixed, rises, start: box, box, clientX: e.clientX, clientY: e.clientY, active: false };
-      setDrag(press);
-      return press;
-    },
-    [slide.doc, slide.parts, layerRef],
-  );
+  const startDrag = dragStarter(selection, boxes, slide.doc, layerRef, point, setDrag);
   const onMove = (e: MovePoint, drag: Drag | null) => {
     if (!drag) return;
     const now = point(e);
     const next = movedDrag(drag, e, zoom, [now.x, now.y]);
     if (!next) return;
+    if (drag.marquee) {
+      const [x, y] = drag.start;
+      next.box = marqueeBox(x, y, now);
+      selection.marquee(next.box);
+      return setDrag(next);
+    }
+    if (drag.members) {
+      selection.preview(next.box[0] - drag.start[0], next.box[1] - drag.start[1], place);
+      return setDrag(next);
+    }
     place(next.index, next.box, next.rises);
     setDrag(next);
     if (drag.handle[0] === 0 && drag.handle[1] === 0) stackDrop.track(drag.index, now.x, now.y);
@@ -540,15 +563,11 @@ function useEditorInput(
   const onUp = () => {
     if (!drag) return;
     setDrag(null);
-    if (!drag.active) return;
-    // A change redraws the slide, which drops focus; the keys (Ctrl+Z, arrows, Delete) need it back.
-    // Only when it was dropped: a cell or a text box being typed into holds it, inside the shadow
-    // root, where the page's active element is the root's host, not the body.
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!active || active === document.body) layerRef.current?.focus({ preventScroll: true });
-    });
+    if (drag.marquee) return;
+    if (!drag.active) return setSelected(drag.index);
+    restoreFocus(layerRef);
     const moved = drag.box.some((value, i) => value !== drag.start[i]);
+    if (drag.members) return moved && selection.move(drag.box[0] - drag.start[0], drag.box[1] - drag.start[1]);
     if (drag.fixed) {
       const rises = drag.rises;
       // Both ends on one point is no line: it goes back to where it was.
@@ -565,7 +584,9 @@ function useEditorInput(
     else place(drag.index, drag.start);
   };
   const cancel = () => {
-    if (drag) place(drag.index, drag.start, nodeRises(slide.doc, drag.index));
+    if (drag?.marquee) setSelected(null);
+    else if (drag?.members) selection.preview(0, 0, place);
+    else if (drag) place(drag.index, drag.start, nodeRises(slide.doc, drag.index));
     stackDrop.clear();
     setDrag(null);
   };
@@ -575,7 +596,12 @@ function useEditorInput(
     e.preventDefault();
     e.stopPropagation();
     if (drag) return action === "exit" && cancel();
-    if (action === "exit") return selected === null ? onExit() : setSelected(null);
+    if (action === "exit") return selection.members.length ? setSelected(null) : onExit();
+    if (selection.frame) {
+      if (action === "delete") selection.remove();
+      else if (Array.isArray(action)) selection.move(...action);
+      return;
+    }
     if (selected === null) return;
     if (action === "type") return (slide.parts[selected]?.kind === "text" || isTable(slide.doc, selected)) && startText(selected);
     if (action === "delete") {
@@ -587,7 +613,7 @@ function useEditorInput(
     place(selected, box);
     slide.change((els) => setBox(els[selected], box), false);
   };
-  return { boxes, selected, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey, cancel };
+  return { selection, boxes, selected, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey, cancel };
 }
 
 /** The container an element would drop into, and the line where it would go. */
