@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from coscribe_pptx._page_scale import scale_charts, scale_drawing
 from coscribe_pptx.compiler import EMU_PER_PX, add_page
+from coscribe_pptx.rendering import scale_charts, scale_drawing
 from coscribe_pptx.section_format import CANVAS, Section, UnsafeRebuild, local
 from coscribe_pptx.sections import PAGE_CANVAS, project_section
 from coscribe_pptx.verification import EditScope, VerificationError
@@ -280,13 +280,13 @@ class PanelCheck:
         self.submitted_pictures: list[bytes] | None = None
         self.template_shapes = 0
         self.inserted = False
-        self.icon_slide: bytes | None = None
+        self.svg_slide: bytes | None = None
 
     @classmethod
     def page(cls, deck: Path, count: int, index: int, fields: list[str]) -> PanelCheck:
         return cls(deck, [i if i != index else None for i in range(count)], fields)
 
-    def bind_icon(self, source: str, resource_root: Path, folder: Path) -> None:
+    def bind_svg(self, source: str, resource_root: Path, folder: Path) -> None:
         """Project the edited SVG independently, before writing the staged page.
 
         Deleting an icon can renumber its neighbours. The source projection
@@ -301,7 +301,7 @@ class PanelCheck:
         size = width // EMU_PER_PX, height // EMU_PER_PX
         report, _ = add_page(
             detached,
-            "icon.svg",
+            "edited.svg",
             source,
             size,
             resource_root,
@@ -309,8 +309,13 @@ class PanelCheck:
             section_canvas=CANVAS if size == PAGE_CANVAS else None,
         )
         if report.errors:
-            raise UnsafeRebuild("unsafe rebuild")
-        self.icon_slide = detached.slides[0].part.blob
+            raise UnsafeRebuild(
+                "unsafe rebuild",
+                slide=self.retained.index(None) + 1,
+                canvas=report.canvas_mismatch,
+                picture=report.picture_error,
+            )
+        self.svg_slide = detached.slides[0].part.blob
 
     def bind_section(
         self,
@@ -323,7 +328,9 @@ class PanelCheck:
     ) -> None:
         self.template_shapes = template_shapes
         self.inserted = original is None
-        projected, self.source_keys = project_section(section, resource_root, folder, template)
+        projected, self.source_keys = project_section(
+            section, resource_root, folder, template, slide_number=self.retained.index(None) + 1
+        )
         self.projection = projected
         # The drawing may be rebuilt, but only changed inputs can authorize
         # replacing the actual chart, notes or picture data.
@@ -415,7 +422,7 @@ class PanelCheck:
         for number, (prior, slide) in enumerate(zip(self.retained, slides, strict=True), 1):
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
-            if prior is None and self.projection is None and self.icon_slide is None:
+            if prior is None and self.projection is None and self.svg_slide is None:
                 continue  # History snapshot.
             # Inserts have no original, even if they occupy a previous slide's
             # position. Compare them solely with the independent projection.
@@ -440,7 +447,7 @@ class PanelCheck:
                 self._check_objects(original, slide, number)
                 continue
             old = original.part
-            drawing = self.icon_slide if prior is None else old.blob
+            drawing = self.svg_slide if prior is None else old.blob
             if drawing is None or not _same_slide(drawing, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
             self._check_retained_pictures(old, slide.part, number)

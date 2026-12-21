@@ -1,36 +1,42 @@
 ---
-title: 添加模型服务商
-description: 填入一个模型服务的 API Key，选好要用的模型。
+title: 接入 AI 服务
+description: 用密钥连接在线服务，或用 Ollama、LM Studio 在自己的电脑上运行模型。
 ---
 
-Coscribe 本身不带模型。它调用你选择的模型服务来思考和写作，所以开始之前需要添加至少一个 **服务商**（provider），并填入你在那家服务开的 API Key。
+Coscribe 需要用 AI 模型回答你的问题。下面两种方式选一种就好。如果已经在用 Ollama 或 LM Studio，可以直接看[本机设置](#run-a-model-on-your-pc)。
 
-## 添加一个服务商 {#add-a-provider}
+## 连接在线服务 {#add-a-provider}
 
-1. 点窗口右上角的齿轮图标打开 **Settings**，进入 **Providers**。
-2. 在列表里找到你要用的服务，点它打开设置页。没有现成的，就选 **Custom provider**。
-3. 在 **API key** 里粘贴你的 Key。还没有 Key 的话，点 **Get an API key** 会打开那家服务的申请页面。
-4. 列出可用的模型后，打开你想用的模型（至少要打开一个），再选一个 **Default model**（默认模型）。
-5. 点 **Add provider** 保存。
+1. 点窗口右上角的齿轮，打开 **Settings › Providers**。
+2. 选你要用的服务。如果还没有密钥，点 **Get an API key**，到服务商的网站申请。
+3. 把密钥粘贴到 **API key** 一栏。Coscribe 用它连接你的账户。
+4. 在 **Models** 下点 **List models**，打开至少一个模型的开关。如果列表里没有你要的模型，在 **Model ID** 输入完整的模型名称，再点 **Add**。
+5. 带 **Default** 标记的是默认模型。想换一个，把鼠标移到另一个已启用的模型上，点 **Make default**。最后点 **Add provider** 保存。
 
 > [!IMPORTANT]
-> API Key 只保存在你自己的电脑上（通常存放在 Windows 凭据管理器里），模型看不到它，聊天记录里也不会出现。
+> 请勿把密钥发到对话里。你在设置里填的密钥保存在自己的电脑上，通常由 Windows 凭据管理器保管。Coscribe 不会把它写进发给模型的消息或聊天记录。
+
+现在可以[开始第一次对话](first-conversation.md)了。
+
+## 在自己的电脑上运行模型 {#run-a-model-on-your-pc}
+
+1. 如果用 [Ollama](https://ollama.com)，启动后运行 `ollama pull <模型名>` 下载模型，把 `<模型名>` 换成实际名称。如果用 [LM Studio](https://lmstudio.ai)，先加载模型，再启动本地服务器。
+2. 打开 **Settings › Providers**，在 **On this computer** 下选择刚启动的服务。
+3. **API key** 不能为空。本地服务不要求密钥时，可填 `ollama` 或 `lmstudio` 占位。已开启身份验证时，请填服务器的令牌。
+4. 在 **Model ID** 输入刚下载或加载的模型的完整名称，点 **Add**。确认模型已启用并带有 **Default** 标记。需要时点 **Make default**，最后点 **Add provider** 保存。
+
+本地模型在你的电脑上处理请求。搜索、浏览器操作、连接器和能联网的脚本仍可能[向其他服务发送数据](../help/privacy-and-safety.md#what-leaves-your-computer)。
+
+## 更换模型 {#switch-models}
+
+点输入框下方的模型名称，可以为当前对话换一个模型。要设置新对话使用的默认模型，打开 **Settings › General › Default model**。
 
 ## 可以用哪些服务 {#which-services-you-can-use}
 
-| 类型 | 服务 |
+| 服务类型 | 举例 |
 |---|---|
 | 内置支持 | Anthropic（Claude）、OpenAI（GPT）、Google Gemini |
-| 国内服务 | DeepSeek、Kimi、GLM（智谱）、Qwen（阿里云百炼）、Doubao（火山方舟）、MiniMax、SiliconFlow（硅基流动） |
-| 国外服务 | OpenRouter、Mistral AI、xAI、Groq、Together AI、Fireworks AI、Cerebras |
+| 其他在线服务 | DeepSeek、Kimi、GLM（智谱）、Qwen（阿里云百炼）、Doubao（火山方舟）、MiniMax、SiliconFlow（硅基流动）、OpenRouter、Mistral AI、xAI、Groq、Together AI、Fireworks AI、Cerebras |
 | 在本机运行 | Ollama、LM Studio |
 
-列表里没有的服务，只要兼容 OpenAI 的接口，都可以用 **Custom provider** 添加：填一个名字、服务的 **Base URL**（接口地址）和 API Key 即可。
-
-## 在本机运行模型 {#run-a-model-on-your-pc}
-
-如果你不希望任何内容离开电脑，可以先安装 [Ollama](https://ollama.com) 或 [LM Studio](https://lmstudio.ai) 并下载一个模型，再在 Providers 里选 **On this computer** 下面对应的一项。这种方式不产生 API 费用，但对电脑配置要求较高，效果取决于你下载的模型。
-
-## 换一个模型 {#switch-models}
-
-每个对话都可以单独换模型：点输入框下方的模型名称，从列表里选。新对话默认用哪个模型，在 **Settings › General** 的 **Default model** 里设置。
+如果服务没列出来，但兼容 OpenAI 接口，点 **Add › Add custom provider**。填好 **Name**（名称）、**Base URL**（接口地址）和 **API key**（密钥），再选模型并保存。
