@@ -2,7 +2,7 @@ import { triggersText } from "../lib/triggersCopy";
 import { useEffect, useState } from "react";
 import { getTaskVersions, restoreTaskVersion } from "../lib/rest";
 import { formatRunTime } from "../lib/runLabels";
-import { compareVersions, VERSION_HOW } from "../lib/versionDiff";
+import { compareVersions } from "../lib/versionDiff";
 import type { ScheduledTask, TaskVersion } from "../types/settings";
 import type { Workflow } from "../types/workflow";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -14,8 +14,16 @@ const SHOWN = 5;
 const CHANGE_WORD = { get added() { return triggersText("added"); }, get changed() { return triggersText("changed"); }, get removed() { return triggersText("removed"); } } as const;
 
 function howWords(version: TaskVersion): string {
-  if (version.how === "restored" && version.from) return triggersText("restoredFromVersion", { v1: version.from });
-  return VERSION_HOW[version.how] ?? triggersText("saved1008");
+  switch (version.how) {
+    case "created": return triggersText("versionCreated");
+    case "edited": return triggersText("versionEdited");
+    case "conversation": return triggersText("versionSavedFromConversation");
+    case "restored": return version.from
+      ? triggersText("restoredFromVersion", { v1: version.from })
+      : triggersText("versionRestored");
+    case "found": return triggersText("versionFound");
+    default: return triggersText("saved1008");
+  }
 }
 
 function Differences({ older, current }: { older: Workflow; current: Workflow }) {
