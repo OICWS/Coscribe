@@ -196,11 +196,6 @@ class _Writer:
         self.origins[source] = self.offset + len(self.parts)
         self.parts.append(markup)
 
-    def _flat(self, group: ET.Element, shapes: list[str]) -> None:
-        sources = (c for c in group if _local(c) not in _NON_VISUAL and _local(c) != "text")
-        for child, shape in zip(sources, shapes, strict=True):
-            self._emit(child, shape)
-
     def element(self, elem: ET.Element, ctx: ConvertContext | None = None) -> None:
         tag = _local(elem)
         if tag in _NON_VISUAL:
@@ -217,8 +212,9 @@ class _Writer:
                 self._split_group(elem, ctx)
                 return
             shapes = _group_shapes(elem, self.scale, ctx)
-            if shapes is not None:
-                self._flat(elem, shapes)
+            if shapes:
+                for child, markup in shapes.items():
+                    self._emit(child, markup)
                 return
         self._drawing(elem)
 
@@ -238,23 +234,29 @@ class _Writer:
         raise _Unsupported("")
 
     def _split_group(self, group: ET.Element, ctx: ConvertContext) -> None:
-        """A card: its shapes stay one drawing, its texts become text boxes over it. When one
-        of its texts cannot be said exactly, the whole group stays a drawing."""
+        """Emit plain cards in paint order, keeping complex graphics together."""
         try:
-            boxes = [(t, _text(t, tctx, self.scale)) for t, tctx in _texts_in(group, ctx)]
+            paints = _paint_in(group, ctx)
+            boxes = [(t, _text(t, tc, self.scale)) for t, tc in paints if _local(t) == "text"]
         except _Unsupported as why:
             self.kept.append(f"{_label(group)}: {why}")
             self._drawing(group)
             return
-        flat = _group_shapes(group, self.scale, ctx)
+        flat = _group_shapes(group, self.scale, ctx, nested=True)
         if flat is not None:
-            self._flat(group, flat)
-        else:
-            shapes = copy.deepcopy(group)
-            _remove_texts(shapes)
-            if any(_local(c) not in _NON_VISUAL for c in shapes.iter() if c is not shapes):
-                self._drawing(shapes, source=group)
-        for text, markup in boxes:
+            flat.update(boxes)
+            for leaf in (item for item in group.iter() if item in flat):
+                self._emit(leaf, flat[leaf])
+            return
+        # Leading text belongs below the composite, even when it overlaps a later path.
+        prefix = next((i for i, (e, _) in enumerate(paints) if _local(e) != "text"), len(boxes))
+        for text, markup in boxes[:prefix]:
+            self._emit(text, markup)
+        shapes = copy.deepcopy(group)
+        _remove_texts(shapes)
+        if any(_local(c) not in _NON_VISUAL for c in shapes.iter() if c is not shapes):
+            self._drawing(shapes, source=group)
+        for text, markup in boxes[prefix:]:
             self._emit(text, markup)
 
     def _drawing(self, elem: ET.Element, *, source: ET.Element | None = None) -> None:
@@ -513,29 +515,42 @@ def _shape(
     return f'<x-shape{ident} data-shape="{kind}"{attrs} style="{box};{css}{extra}"/>'
 
 
-def _group_shapes(group: ET.Element, scale: float, ctx: ConvertContext) -> list[str] | None:
-    """A group that only moves (a translate) and holds nothing but plain shapes and texts, as
-    its shapes one by one; None when anything in it needs the drawing."""
+def _group_shapes(
+    group: ET.Element,
+    scale: float,
+    ctx: ConvertContext,
+    *,
+    nested: bool = False,
+    dx: float = 0.0,
+    dy: float = 0.0,
+) -> dict[ET.Element, str] | None:
+    """Map plain authored shapes to section members; never split an unsupported graphic."""
     if set(group.attrib) - {"id", "transform"}:
         return None
-    dx = dy = 0.0
     if group.get("transform"):
         moved = _TRANSLATE.fullmatch(group.get("transform", ""))
         if moved is None:
             return None
-        dx, dy = float(moved.group(1)), float(moved.group(2) or 0)
-    shapes = []
+        dx += float(moved.group(1))
+        dy += float(moved.group(2) or 0)
+    shapes = {}
     for child in group:
         tag = _local(child)
         if tag in _NON_VISUAL or tag == "text":
             continue
-        if tag not in _SHAPE_ATTRS:
+        if tag == "g" and nested:
+            part = _group_shapes(child, scale, ctx, nested=True, dx=dx, dy=dy)
+            if part is None:
+                return None
+            shapes.update(part)
+        elif tag in _SHAPE_ATTRS:
+            try:
+                shapes[child] = _shape(child, scale, ctx, dx, dy)
+            except _Unsupported:
+                return None
+        else:
             return None
-        try:
-            shapes.append(_shape(child, scale, ctx, dx, dy))
-        except _Unsupported:
-            return None
-    return shapes or None
+    return shapes
 
 
 def _icon(elem: ET.Element, scale: float) -> str:
@@ -721,17 +736,18 @@ def _group_context(group: ET.Element, ctx: ConvertContext) -> ConvertContext:
     return child
 
 
-def _texts_in(group: ET.Element, ctx: ConvertContext) -> list[tuple[ET.Element, ConvertContext]]:
-    """Every text under `group`, with the context the compiler converts it in."""
+def _paint_in(group: ET.Element, ctx: ConvertContext) -> list[tuple[ET.Element, ConvertContext]]:
+    """Text and graphic runs in source order; never descend into a native chart or table."""
     inner = _group_context(group, ctx)
     found: list[tuple[ET.Element, ConvertContext]] = []
     for child in group:
-        if _local(child) == "text":
-            found.append((child, inner))
-        elif _local(child) == "g" and any(_local(d) == "text" for d in child.iter()):
+        tag = _local(child)
+        if tag == "g" and any(_local(d) == "text" for d in child.iter()):
             if native.native_kind(child):
                 raise _Unsupported("a chart or table inside a group with text")
-            found.extend(_texts_in(child, inner))
+            found.extend(_paint_in(child, inner))
+        elif tag not in _NON_VISUAL:
+            found.append((child, inner))
     return found
 
 
