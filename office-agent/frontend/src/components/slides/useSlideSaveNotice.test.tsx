@@ -20,7 +20,9 @@ it("keeps unchecked fields visible and never reuses a receipt after a refusal or
     collateral: [],
     unverified: ["Visual fidelity", "Layout"],
   };
+  const lang = document.documentElement.lang;
   try {
+    document.documentElement.lang = "zh-CN";
     await act(async () => root.render(<Panel revision="first" />));
     act(() => status.show({ receipt }));
     expect(status.notice?.summary).toBe("Saved · text on slide 1, shape 2");
@@ -57,6 +59,7 @@ it("keeps unchecked fields visible and never reuses a receipt after a refusal or
     await act(async () => root.render(<Panel revision="first" />));
     expect(status.notice).toBeNull();
   } finally {
+    document.documentElement.lang = lang;
     act(() => root.unmount());
   }
 });

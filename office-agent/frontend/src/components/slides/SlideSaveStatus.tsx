@@ -10,10 +10,9 @@ export function SlideSaveStatus({ notice }: { notice: Notice }) {
   const id = useId();
   const details = useRef<HTMLDivElement>(null);
   if (!notice) return null;
-  const chinese = document.documentElement.lang.startsWith("zh");
-  const label = chinese ? "保存详情" : "Save details";
+  const label = "Save details";
   return (
-    <div role="status" aria-live="off" aria-label={chinese ? "幻灯片保存" : "Slide save"}
+    <div role="status" aria-live="off" aria-label="Slide save"
       className="shrink-0" onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}>
       <button type="button" aria-label={label} title={label} popoverTarget={id}
