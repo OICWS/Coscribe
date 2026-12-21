@@ -219,3 +219,16 @@ def test_title_mixing_font_slots_uses_full_save(tmp_path: Path) -> None:
     assert result["name"] == "01.html"
     assert "中文 Alpha" in slide_parts(deck, 0, tmp_path)["source"]
     assert Presentation(str(deck)).slides[0].shapes.title.text == "中文 Alpha"
+
+
+def test_title_run_becoming_bidi_uses_full_save_even_when_paragraph_stays_ltr(
+    tmp_path: Path,
+) -> None:
+    title = _TITLE.replace("Alpha", "中文 Alpha")
+    deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
+    request = _change(deck)
+    request["source"] = request["source"].replace("中文 Bravo", "中文 مرحبا")
+    result = save_slide(deck, 0, **request)
+    assert result["name"] == "01.html"
+    assert "中文 مرحبا" in slide_parts(deck, 0, tmp_path)["source"]
+    assert Presentation(str(deck)).slides[0].shapes.title.text == "中文 مرحبا"
