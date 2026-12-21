@@ -65,8 +65,15 @@ yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
 ## Use Coscribe from another agent
 
-**Source preview.** The Windows beta does not include the standalone server. Build it from
-[the repository](office-agent/packages/coscribe-mcp/README.md#install-the-server) to try it before its first PyPI release.
+The standalone server is released separately from the Windows beta. With [uv](https://docs.astral.sh/uv/),
+install [Coscribe MCP 0.2.0 from PyPI](https://pypi.org/project/coscribe-mcp/0.2.0/):
+
+```bash
+uv tool install coscribe-mcp==0.2.0
+```
+
+See the [client setup guide](office-agent/packages/coscribe-mcp/README.md#install-the-server)
+to connect your MCP client.
 
 The [standalone Coscribe MCP server](office-agent/packages/coscribe-mcp/README.md) lets other
 agents read PDFs, check presentations and validate Dashboard sources. Over local stdio they can
