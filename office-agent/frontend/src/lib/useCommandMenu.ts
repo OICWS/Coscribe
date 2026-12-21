@@ -58,15 +58,15 @@ export function appCommand(text: string, handlers: Record<string, (rest: string)
 export function useCommandMenu(commands: CommandInfo[], text: string) {
   // One state, so a list fetched again and an arrow key pressed in the same moment both apply
   // to the latest highlight instead of one overwriting the other.
-  const [menu, setMenu] = useState<{ matches: CommandInfo[]; index: number }>({ matches: [], index: -1 });
+  const [menu, setMenu] = useState<{ matches: CommandInfo[]; index: number; dismissed: boolean }>({ matches: [], index: -1, dismissed: false });
   const { matches, index } = menu;
   const listRef = useRef<HTMLDivElement | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<(HTMLElement | null)[]>([]);
   const [tipTop, setTipTop] = useState(0);
 
-  const closed = { matches: [], index: -1 };
-  const hide = () => setMenu(closed);
+  const closed = { matches: [], index: -1, dismissed: false };
+  const hide = () => setMenu({ ...closed, dismissed: true });
 
   const listFor = (next: string, keep?: string) => {
     if (!next.startsWith("/") || next.includes(" ")) return closed;
@@ -74,13 +74,13 @@ export function useCommandMenu(commands: CommandInfo[], text: string) {
     const found = commands.filter((cmd) => cmd.name.toLowerCase().startsWith(prefix));
     // Nothing left to complete once the typed prefix is the only candidate's full name.
     if (found.length === 1 && found[0].name.toLowerCase() === prefix) return closed;
-    return { matches: found, index: Math.max(keep ? found.findIndex((cmd) => cmd.name === keep) : -1, found.length > 0 ? 0 : -1) };
+    return { ...closed, matches: found, index: Math.max(keep ? found.findIndex((cmd) => cmd.name === keep) : -1, found.length > 0 ? 0 : -1) };
   };
   const update = (next: string) => setMenu(listFor(next));
 
-  // A refetch can change the list under an open menu; the highlight stays on its command.
+  // A refetch can populate the menu or refresh its highlight, but cannot undo a dismissal.
   useEffect(() => {
-    setMenu((m) => listFor(text, m.matches[m.index]?.name));
+    setMenu((m) => m.dismissed ? m : listFor(text, m.matches[m.index]?.name));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commands]);
 
