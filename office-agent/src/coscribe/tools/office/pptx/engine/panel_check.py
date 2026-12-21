@@ -309,7 +309,12 @@ class PanelCheck:
             section_canvas=CANVAS if size == PAGE_CANVAS else None,
         )
         if report.errors:
-            raise UnsafeRebuild("unsafe rebuild")
+            raise UnsafeRebuild(
+                "unsafe rebuild",
+                slide=self.retained.index(None) + 1,
+                canvas=report.canvas_mismatch,
+                picture=report.picture_error,
+            )
         self.svg_slide = detached.slides[0].part.blob
 
     def bind_section(
@@ -323,7 +328,9 @@ class PanelCheck:
     ) -> None:
         self.template_shapes = template_shapes
         self.inserted = original is None
-        projected, self.source_keys = project_section(section, resource_root, folder, template)
+        projected, self.source_keys = project_section(
+            section, resource_root, folder, template, slide_number=self.retained.index(None) + 1
+        )
         self.projection = projected
         # The drawing may be rebuilt, but only changed inputs can authorize
         # replacing the actual chart, notes or picture data.
