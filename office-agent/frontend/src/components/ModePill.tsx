@@ -131,12 +131,12 @@ function PermissionMenu({ modes, current, defaultMode, canBypass, onSelect, onSe
             onClick={() => onSelect(mode)}
           >
             <span className={danger ? "min-w-0 text-[var(--danger)]" : "min-w-0"}>
-              <span className="flex items-center gap-2 text-sm leading-5 [&:lang(zh)]:text-[15px]">
+              <span className="flex items-center gap-2 text-sm leading-5 [&:lang(zh)]:text-base">
                 {label}
                 {mode === "auto" && !selected && <Badge text={t("modeRecommended")} />}
                 {mode === defaultMode && <Badge text={t("modeDefault")} />}
               </span>
-              <span className={`block text-[13px] leading-[1.3] [&:lang(zh)]:mt-0.5 [&:lang(zh)]:text-sm [&:lang(zh)]:leading-5 ${danger ? "" : "text-[var(--muted)]"}`}>
+              <span className={`block text-[13px] leading-[1.3] [&:lang(zh)]:mt-0.5 [&:lang(zh)]:text-sm [&:lang(zh)]:leading-5 ${danger ? "" : "zh-hint text-[var(--muted)]"}`}>
                 {description}
               </span>
             </span>

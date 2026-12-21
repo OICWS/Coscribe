@@ -1,3 +1,4 @@
+import { useAppearance } from "../../lib/appearance";
 import { t, type MessageKey } from "../../lib/i18n";
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -44,6 +45,7 @@ interface CategoryDef {
   id: SettingsCategory;
   label: MessageKey;
   keywords?: MessageKey;
+  description?: MessageKey;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -51,9 +53,9 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
   {
     label: "settings",
     categories: [
-      { id: "general", label: "general", icon: SettingsIcon },
+      { id: "general", label: "general", keywords: "generalKeywords", icon: SettingsIcon },
       { id: "workspace", label: "workspaces", icon: FolderIcon },
-      { id: "providers", label: "providers", icon: KeyIcon },
+      { id: "providers", label: "providers", keywords: "providersKeywords", icon: KeyIcon },
       { id: "capabilities", label: "capabilities", icon: BriefcaseIcon },
       { id: "secrets", label: "secrets", keywords: "secretsKeywords", icon: LockIcon },
       { id: "browser", label: "browser", icon: GlobeIcon },
@@ -63,12 +65,39 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
   {
     label: "customize",
     categories: [
-      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", icon: BookOpenIcon },
-      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", icon: LinkIcon },
-      { id: "design-systems", label: "designSystems", icon: SparkIcon },
+      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", description: "skillsInfo", icon: BookOpenIcon },
+      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", description: "pluginsInfo", icon: LinkIcon },
+      { id: "design-systems", label: "designSystems", keywords: "designKeywords", icon: SparkIcon },
     ],
   },
 ];
+
+function CategoryButton({ cat, selected, help, onPick }: {
+  cat: CategoryDef;
+  selected: boolean;
+  help?: MessageKey;
+  onPick: (category: SettingsCategory) => void;
+}) {
+  const helpId = `settings-${cat.id}-help`;
+  return (
+    <button
+      type="button" data-tour={`settings-${cat.id}`}
+      aria-current={selected ? "page" : undefined}
+      aria-label={t(cat.label)}
+      aria-describedby={help ? helpId : undefined}
+      className={`flex min-h-9 items-center gap-3 rounded-lg px-3 text-left text-[15px] [&:lang(zh)]:text-base ${
+        selected ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
+      }`}
+      onClick={() => onPick(cat.id)}
+    >
+      <cat.icon className="h-[18px] w-[18px] shrink-0" />
+      <span className="min-w-0">
+        {t(cat.label)}
+        {help && <span id={helpId} className="zh-hint block pb-1 text-sm font-normal leading-5">{t(help)}</span>}
+      </span>
+    </button>
+  );
+}
 
 // Every key a tab edits must be here, or Save never sees the change.
 const CONFIG_KEYS = [
@@ -118,6 +147,7 @@ function useAllowedFoldersReload(open: boolean, setConfig: (config: ConfigRespon
 }
 
 export function SettingsModal({ open, initialCategory, start, onDescribeDesignSystem, onCreateSkill, onClose }: SettingsModalProps) {
+  const chinese = useAppearance().uiLanguage === "zh-CN";
   const [category, setCategory] = useState<SettingsCategory>(initialCategory ?? "general");
   const [config, setConfig] = useState<ConfigResponse | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -164,14 +194,18 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   useEffect(() => {
     if (!open || Object.keys(dirty).length === 0) return;
     const timer = window.setTimeout(async () => {
-      const result = await updateConfig(dirty);
+      const result = await updateConfig(dirty).catch(() => null);
+      if (!result) {
+        setStatus({ text: "saveInterrupted", error: true });
+        return;
+      }
       const rejected = Object.entries(result.rejected);
       if (rejected.length > 0) {
         setStatus({ text: "saveError", reason: rejected[0][1], error: true });
         return;
       }
       setStatus({ text: result.restart_required ? "savedRestart" : "saved", error: false });
-      setConfig(await getConfig());
+      void getConfig().then(setConfig, () => setStatus({ text: "saveInterrupted", error: true }));
     }, 700);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,18 +271,10 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
               <div key={group.label} className="flex flex-col gap-0.5">
                 {group.label !== "settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)]">{t(group.label)}</div>}
                 {group.categories.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button" data-tour={`settings-${cat.id}`}
-                    aria-current={category === cat.id ? "page" : undefined}
-                    className={`flex h-9 items-center gap-3 rounded-lg px-3 text-left text-[15px] ${
-                      category === cat.id ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
-                    }`}
-                    onClick={() => setCategory(cat.id)}
-                  >
-                    <cat.icon className="h-[18px] w-[18px] shrink-0" />
-                    {t(cat.label)}
-                  </button>
+                  <CategoryButton
+                    key={cat.id} cat={cat} selected={category === cat.id}
+                    help={chinese ? cat.description : undefined} onPick={setCategory}
+                  />
                 ))}
               </div>
             ))}
@@ -285,7 +311,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
               role="status"
               className={`pointer-events-none absolute bottom-4 right-6 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-1.5 text-sm shadow-[var(--shadow)] ${status.error ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}
             >
-              {t(status.text, { reason: status.reason ?? "" })}
+              {t(status.text, { reason: chinese ? t("recheckSettings") : status.reason ?? "" })}
             </div>
           )}
         </div>

@@ -169,7 +169,7 @@ export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments, 
             <SubRows>
               <SettingRow
                 label={t("artifacts")}
-                description="Docs, designs and dashboards that open beside the conversation. Off, Coscribe answers in the conversation or writes an Office file; the ones already made still open."
+                description={t("artifactsInfo")}
                 control={<ToggleSwitch label={t("artifacts")} on={capabilities.artifacts} onClick={() => set("artifacts", !capabilities.artifacts)} />}
               />
             </SubRows>

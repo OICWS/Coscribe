@@ -104,7 +104,7 @@ export function EnvironmentsSection({ active }: { active: boolean }) {
   return (
     <SettingsSection
       title={environments ? t("workspaceCount", { count: environments.length }) : t("workspaces")}
-      description="A workspace is a folder you work in. Its conversations and tasks reach that folder, the allowed folders below, and the sites and secrets you give it. Choose one for a conversation under the message box."
+      description={t("workspaceInfo")}
       action={
         <button type="button" className={`${secondaryButtonClass} flex items-center gap-1.5`} onClick={() => setEditing(null)}>
           <PlusIcon className="h-4 w-4" />

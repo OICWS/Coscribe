@@ -126,3 +126,6 @@ still hold.
 and the original download URLs against the code (#1643).
 2026-12-20: checked Slides selection, resize, drag guides and their browser coverage against
 #1719 after syncing with #1715; documented generated and native editing boundaries.
+2026-12-21: read against the code with the Settings language preview (#1720); the paths, files and
+tests it names, the wire contract, the launch-token rule and the bilingual catalog rule
+(`src/lib/i18n.ts`, `src/locales/`) still hold.
