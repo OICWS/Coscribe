@@ -491,6 +491,26 @@ body {
 :root[data-interface-font="simplified-chinese"] {
   --font-sans: "Figtree", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", system-ui, "Segoe UI", sans-serif;
 }
+/* Keep mixed Chinese and Latin text in one face by default. The explicit
+   Figtree + Simplified Chinese choice still uses Figtree for Latin. */
+:root[lang="zh-CN"][data-default-font] {
+  --font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+}
+:root[lang="zh-CN"] .setting-row [data-setting-name] {
+  font-size: 16px;
+}
+:root[lang="zh-CN"] .setting-row [data-setting-name] + span {
+  font-size: 14px;
+  line-height: 1.6;
+}
+/* Let wide choices sit below their explanation before it becomes a narrow column. */
+:root[lang="zh-CN"] .setting-row:has(button[aria-pressed]) {
+  flex-wrap: wrap;
+  row-gap: 0.75rem;
+  > :first-child {
+    flex-basis: 19rem;
+  }
+}
 :root[data-interface-font="system"] {
   --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
 }

@@ -16,6 +16,7 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
   startAppearance();
   expect(root.lang).toBe("zh-CN");
   expect(root.dataset.interfaceFont).toBe("simplified-chinese");
+  expect(root.hasAttribute("data-default-font")).toBe(true);
   await Promise.resolve();
   expect(root.lang).toBe("en");
   expect(setUiLanguage).toHaveBeenCalledWith("en");
@@ -35,6 +36,7 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
   await setAppearance("uiLanguage", "zh-CN");
   expect(updateConfig).toHaveBeenLastCalledWith({ COSCRIBE_UI_LANGUAGE: "zh-CN" });
   expect(root.dataset.interfaceFont).toBe("system");
+  expect(root.hasAttribute("data-default-font")).toBe(false);
   expect(root.lang).toBe("zh-CN");
   localStorage.setItem("coscribe-appearance", JSON.stringify({ uiLanguage: "en" }));
   window.dispatchEvent(new StorageEvent("storage", { key: "coscribe-appearance" }));

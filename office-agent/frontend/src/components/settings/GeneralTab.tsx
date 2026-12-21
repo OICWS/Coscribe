@@ -1,4 +1,5 @@
-import { t } from "../../lib/i18n";
+import type { SaveStatus } from "./SettingsModal";
+import { t, Trans, type MessageKey } from "../../lib/i18n";
 import { setAppearance, useAppearance } from "../../lib/appearance";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
 import { MonitorIcon, MoonIcon, SunIcon } from "../icons";
@@ -15,7 +16,7 @@ interface GeneralTabProps {
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
   /** Shows a save's result where the rest of Settings shows its own. */
-  onStatus: (status: { text: string; error: boolean }) => void;
+  onStatus: (status: SaveStatus) => void;
 }
 
 type PermissionMode = (typeof PERMISSION_MODES)[number]["value"];
@@ -27,7 +28,7 @@ function DefaultModelSelect({ value, onChange }: { value: string; onChange: (val
     <SelectMenu
       ariaLabel={t("defaultModel")}
       value={value}
-      placeholder="Set up a provider first"
+      placeholder={t("setProvider")}
       options={options.map((model) => ({
         value: model,
         label: `${model.split(":").slice(1).join(":")} · ${model.split(":")[0]}`,
@@ -42,49 +43,76 @@ function currentPermissionMode(raw: string | undefined): PermissionMode {
 }
 
 const THEMES = [
-  { value: "system", label: <MonitorIcon className="h-4 w-4" />, title: "Match the system" },
-  { value: "light", label: <SunIcon className="h-4 w-4" />, title: "Light" },
-  { value: "dark", label: <MoonIcon className="h-4 w-4" />, title: "Dark" },
+  { value: "system", label: <MonitorIcon className="h-4 w-4" />, title: "matchSystem" },
+  { value: "light", label: <SunIcon className="h-4 w-4" />, title: "light" },
+  { value: "dark", label: <MoonIcon className="h-4 w-4" />, title: "dark" },
 ] as const;
 
 const INTERFACE_FONTS = [
-  { value: "default", label: "Figtree", title: "Figtree" },
-  { value: "simplified-chinese", label: "Figtree + Simplified Chinese", title: "Figtree with Simplified Chinese fallback" },
-  { value: "system", label: "System", title: "The system's own font" },
-  { value: "dyslexic", label: "OpenDyslexic", title: "OpenDyslexic" },
+  { value: "default", label: "defaultFont" },
+  { value: "simplified-chinese", label: "chineseFont" },
+  { value: "system", label: "system" },
+  { value: "dyslexic", label: "dyslexic" },
 ] as const;
 
 const MOTION = [
-  { value: "system", label: "System" },
-  { value: "reduced", label: "Reduced" },
+  { value: "system", label: "motionSystem" },
+  { value: "reduced", label: "reduced" },
 ] as const;
 
 const CONVERSATION_VIEWS = [
-  { value: "detailed", label: "Detailed" },
-  { value: "simple", label: "Simple" },
+  { value: "detailed", label: "detailed" },
+  { value: "simple", label: "simple" },
 ] as const;
 
-/** Applied the moment it's picked, not with Save. */
-function AppearanceSection() {
+function choices<T extends string>(options: readonly { value: T; label: MessageKey }[]) {
+  return options.map(({ value, label }) => ({ value, label: t(label) }));
+}
+
+function AppearanceSection({ onStatus }: Pick<GeneralTabProps, "onStatus">) {
   const appearance = useAppearance();
   return (
-    <SettingsSection title="Appearance">
+    <SettingsSection title={t("appearance")}>
       <SettingRows>
-        <SettingRow label={t("theme")} control={<SegmentedControl value={appearance.theme} options={THEMES} onChange={(v) => void setAppearance("theme", v)} />} />
+        <SettingRow
+          label={t("appLanguage")}
+          description={t("appLanguageInfo")}
+          control={
+            <SelectMenu
+              ariaLabel={t("appLanguage")}
+              value={appearance.uiLanguage}
+              options={[{ value: "en", label: t("english") }, { value: "zh-CN", label: t("simplifiedChinese") }]}
+              onChange={(lang) => void setAppearance("uiLanguage", lang).then(
+                () => onStatus({ text: "saved", error: false }),
+                () => onStatus({ text: "languageError", error: true }),
+              )}
+            />
+          }
+        />
+        <SettingRow
+          label={t("theme")}
+          control={
+            <SegmentedControl
+              value={appearance.theme}
+              options={THEMES.map((theme) => ({ ...theme, title: t(theme.title) }))}
+              onChange={(v) => void setAppearance("theme", v)}
+            />
+          }
+        />
         <SettingRow
           label={t("font")}
-          description="Font for the whole interface: menus, sidebars, panels and conversations. Figtree and OpenDyslexic are open-source (SIL Open Font License)."
-          control={<SelectMenu ariaLabel={t("font")} value={appearance.interfaceFont} options={INTERFACE_FONTS} onChange={(v) => void setAppearance("interfaceFont", v)} />}
+          description={t("fontInfo")}
+          control={<SelectMenu ariaLabel={t("font")} value={appearance.interfaceFont} options={choices(INTERFACE_FONTS)} onChange={(v) => void setAppearance("interfaceFont", v)} />}
         />
         <SettingRow
           label={t("motion")}
-          description="Reduce animation in streaming responses and other parts of the interface."
-          control={<SelectMenu ariaLabel={t("motion")} value={appearance.motion} options={MOTION} onChange={(v) => void setAppearance("motion", v)} />}
+          description={t("motionInfo")}
+          control={<SelectMenu ariaLabel={t("motion")} value={appearance.motion} options={choices(MOTION)} onChange={(v) => void setAppearance("motion", v)} />}
         />
         <SettingRow
           label={t("view")}
-          description="Simple shows each reply without the steps behind it, and one line saying what Coscribe is doing while it works. Detailed shows every step."
-          control={<SegmentedControl value={appearance.conversationView} options={CONVERSATION_VIEWS} onChange={(v) => void setAppearance("conversationView", v)} />}
+          description={t("viewInfo")}
+          control={<SegmentedControl value={appearance.conversationView} options={choices(CONVERSATION_VIEWS)} onChange={(v) => void setAppearance("conversationView", v)} />}
         />
       </SettingRows>
     </SettingsSection>
@@ -93,17 +121,17 @@ function AppearanceSection() {
 
 function ProfileSection({ values, onChange }: Omit<GeneralTabProps, "onStatus">) {
   return (
-    <SettingsSection title="Profile">
+    <SettingsSection title={t("profile")}>
       <SettingRows>
         <SettingRow
           label={t("profileName")}
-          description="Used in the greeting on the home screen."
+          description={t("nameInfo")}
           control={
             <input
-              aria-label="Your name"
+              aria-label={t("yourName")}
               className={`${fieldClass} w-48`}
               value={values[USER_NAME_KEY] ?? ""}
-              placeholder="Your name"
+              placeholder={t("yourName")}
               onChange={(e) => onChange(USER_NAME_KEY, e.target.value)}
             />
           }
@@ -118,9 +146,9 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
     <div className="flex flex-col gap-10">
       <ProfileSection values={values} onChange={onChange} />
 
-      <AppearanceSection />
+      <AppearanceSection onStatus={onStatus} />
 
-      <SettingsSection title="Model">
+      <SettingsSection title={t("model")}>
         <SettingRows>
           <SettingRow
             label={t("defaultModel")}
@@ -129,21 +157,18 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
           />
           <SettingRow
             label={t("defaultMode")}
-            description="The permission mode a new conversation starts in. Auto lets a reviewer model approve routine work and stop risky actions; Manual asks before every change."
-            control={<SegmentedControl value={currentPermissionMode(values[PERMISSION_MODE_KEY])} options={PERMISSION_MODES} onChange={(v) => onChange(PERMISSION_MODE_KEY, v)} />}
+            description={t("modeInfo")}
+            control={<SegmentedControl value={currentPermissionMode(values[PERMISSION_MODE_KEY])} options={choices(PERMISSION_MODES)} onChange={(v) => onChange(PERMISSION_MODE_KEY, v)} />}
           />
           <SettingRow
             label={t("bypass")}
             description={
-              <>
-                Lets conversations and scheduled tasks use Bypass permissions, where Coscribe skips approval prompts.
-                That&apos;s risky: it can lead to data loss, damage to your system, or data leaks, for example through
-                prompt injection. Hooks and workspace rules can still refuse an action.{" "}
+              <Trans id="bypassInfo" values={{ link: (
                 <a href="https://github.com/OICWS/Coscribe/blob/main/SECURITY.md#what-the-project-does-and-does-not-promise"
                   target="_blank" rel="noreferrer" className="text-[var(--accent)] underline underline-offset-2">
-                  See best practices for safe usage
+                  {t("safetyLink")}
                 </a>
-              </>
+              ) }} />
             }
             control={
               <ToggleSwitch
@@ -158,17 +183,18 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
 
       <SessionsTab values={values} onChange={onChange} />
 
-      <SettingsSection title="Instructions">
+      <SettingsSection title={t("instructionsTitle")}>
         <GlobalInstructionsSection active onStatus={onStatus} />
       </SettingsSection>
 
-      <SettingsSection title="Desktop app">
+      <SettingsSection title={t("desktopApp")}>
         <SettingRows>
           <SettingRow
             label={t("background")}
-            description="Closing the window keeps Coscribe in the tray, so scheduled tasks still run. Turn off to quit when you close it."
+            description={t("backgroundInfo")}
             control={
               <ToggleSwitch
+                label={t("background")}
                 on={values[BACKGROUND_ON_CLOSE_KEY] !== "false"}
                 onClick={() => onChange(BACKGROUND_ON_CLOSE_KEY, values[BACKGROUND_ON_CLOSE_KEY] === "false" ? "true" : "false")}
               />
@@ -176,11 +202,11 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
           />
           <SettingRow
             label={t("notifications")}
-            description="When a task run finishes. Problems only: when a run fails or is waiting for you. Clicking one opens the run."
+            description={t("notificationsInfo")}
             control={
               <SegmentedControl
                 value={NOTIFICATION_LEVELS.find((level) => level.value === values[NOTIFICATIONS_KEY])?.value ?? "all"}
-                options={NOTIFICATION_LEVELS}
+                options={choices(NOTIFICATION_LEVELS)}
                 onChange={(v) => onChange(NOTIFICATIONS_KEY, v)}
               />
             }

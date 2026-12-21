@@ -10,6 +10,7 @@ interface SettingEntry {
 // Tabs mount only while open, so their rows can't be read from the page: this
 // lists them, and a row missing here is simply not searchable.
 const SETTING_ENTRIES: SettingEntry[] = [
+  { category: "general", label: "appLanguage", keywords: "appLanguageKeywords" },
   { category: "general", label: "theme", keywords: "themeKeywords" },
   { category: "general", label: "font", keywords: "fontKeywords" },
   { category: "general", label: "motion", keywords: "motionKeywords" },

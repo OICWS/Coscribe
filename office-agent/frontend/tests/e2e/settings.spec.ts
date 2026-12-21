@@ -274,3 +274,64 @@ test("the permission menu offers Bypass only after it is allowed in Settings", a
     await set(earlier ?? "false");
   }
 });
+
+test.describe("App language", () => {
+  test.afterEach(async ({ request }) => {
+    // All specs in this shard share one backend, even when a failed test has lost its page.
+    const response = await request.post("/api/config", { data: { updates: { COSCRIBE_UI_LANGUAGE: "en" } } });
+    expect(await response.json()).toMatchObject({ rejected: {}, restart_required: false });
+    expect((await (await request.get("/api/config")).json()).COSCRIBE_UI_LANGUAGE).toBe("en");
+  });
+
+  test("General changes language in place and restores it from the server on reload", async ({ page }) => {
+    await page.goto(freshThreadPath("app-language"));
+    await waitForConnected(page);
+    const root = page.locator("html");
+    await expect(root).toHaveAttribute("lang", "en");
+    const open = page.getByRole("button", { name: "Settings", exact: true });
+    await open.click();
+    await page.getByRole("button", { name: "App language" }).click();
+    await expect(page.getByRole("menuitemradio")).toHaveText(["English", "简体中文（预览）"]);
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
+    await page.getByRole("menuitemradio", { name: "简体中文（预览）" }).click();
+    await expect(root).toHaveAttribute("lang", "zh-CN");
+    await expect(root).toHaveAttribute("data-interface-font", "simplified-chinese");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"Microsoft YaHei UI"/);
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"Microsoft YaHei UI"/);
+    await expect(page.getByRole("button", { name: "界面字体" })).toHaveText("默认");
+    await expect(page.getByRole("heading", { name: "外观" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "通用", exact: true })).toHaveAttribute("aria-current", "page");
+    expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
+
+    const search = page.getByRole("combobox", { name: "搜索设置" });
+    await search.fill("App language");
+    await page.getByRole("option", { name: /应用语言/ }).click();
+    await expect(page.locator('[data-setting-label="应用语言"]')).toHaveClass(/setting-flash/);
+    await expect(page.locator('[data-tour="settings-skills"]')).toHaveText("技能");
+    await expect(page.locator('[data-tour="settings-connectors"]')).toHaveText("插件");
+    for (const term of ["插件", "Plugins", "Connectors", "MCP"]) {
+      await search.fill(term);
+      await expect(page.getByRole("option", { name: "插件", exact: true })).toBeVisible();
+    }
+    await search.fill("令牌");
+    await expect(page.getByRole("option", { name: "密钥", exact: true })).toBeVisible();
+    await search.fill("Providers");
+    await expect(page.getByRole("option", { name: "模型提供商", exact: true })).toBeVisible();
+
+    await page.evaluate(() => localStorage.removeItem("coscribe-appearance"));
+    await page.reload();
+    await expect(root).toHaveAttribute("lang", "zh-CN");
+    await open.click();
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveText("简体中文（预览）");
+    await expect(page.getByRole("heading", { name: "对话", exact: true })).toBeVisible();
+    const mode = page.locator('[data-setting-label="默认权限模式"]');
+    await expect(mode.getByRole("button")).toHaveText(["每次询问", "自动接受编辑", "先出方案", "帮我判断"]);
+    await expect(mode).toContainText("删除工作区文件");
+    await page.getByRole("button", { name: "应用语言" }).click();
+    await page.getByRole("menuitemradio", { name: "English" }).click();
+    await expect(root).toHaveAttribute("lang", "en");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^Figtree/);
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(page.getByRole("status")).toHaveText("Saved");
+  });
+});

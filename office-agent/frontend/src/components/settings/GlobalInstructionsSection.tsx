@@ -1,4 +1,5 @@
-import { t } from "../../lib/i18n";
+import type { SaveStatus } from "./SettingsModal";
+import { formatNumber, t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { getMemory, updateMemory } from "../../lib/rest";
 import { SettingRow, fieldClass, secondaryButtonClass } from "./SettingRow";
@@ -6,14 +7,12 @@ import { SettingRow, fieldClass, secondaryButtonClass } from "./SettingRow";
 /** They go into every conversation's instructions, so they are kept short. */
 const LIMIT = 2000;
 
-type Status = { text: string; error: boolean };
-
 /** Direct editor for MEMORY.md's content, the preferences injected into
  * every conversation's instructions. Saved as you type, once typing
  * pauses, like the rest of Settings; the Settings window shows the result
  * in its own corner. Text already over the limit stays as it is until the
  * person shortens it: nothing over the limit is saved, and nothing is cut. */
-export function GlobalInstructionsSection({ active, onStatus }: { active: boolean; onStatus: (status: Status) => void }) {
+export function GlobalInstructionsSection({ active, onStatus }: { active: boolean; onStatus: (status: SaveStatus) => void }) {
   const [content, setContent] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -36,9 +35,9 @@ export function GlobalInstructionsSection({ active, onStatus }: { active: boolea
       try {
         await updateMemory(draft);
         setContent(draft);
-        onStatus({ text: "Saved", error: false });
+        onStatus({ text: "saved", error: false });
       } catch {
-        onStatus({ text: "Couldn't save Global instructions -- keep typing to try again.", error: true });
+        onStatus({ text: "instructionsRetry", error: true });
       }
     }, 700);
     return () => window.clearTimeout(timer);
@@ -55,9 +54,9 @@ export function GlobalInstructionsSection({ active, onStatus }: { active: boolea
       void updateMemory(draft).then(
         () => {
           setContent(draft);
-          onStatus({ text: "Saved", error: false });
+          onStatus({ text: "saved", error: false });
         },
-        () => onStatus({ text: "Couldn't save Global instructions.", error: true }),
+        () => onStatus({ text: "instructionsError", error: true }),
       );
     setEditing(false);
   };
@@ -68,16 +67,16 @@ export function GlobalInstructionsSection({ active, onStatus }: { active: boolea
     <div className="flex flex-col">
       <SettingRow
         label={t("instructions")}
-        description="Preferences, conventions or context Coscribe should always know. Applies to every new conversation."
+        description={t("globalInfo")}
         control={
           <button
             type="button"
             className={secondaryButtonClass}
             disabled={editing && unsavable}
-            title={editing && unsavable ? `Shorten to ${LIMIT.toLocaleString("en-US")} characters to save` : undefined}
+            title={editing && unsavable ? t("limitTitle", { limit: formatNumber(LIMIT) }) : undefined}
             onClick={editing ? stopEditing : startEditing}
           >
-            {editing ? "Done" : "Edit"}
+            {t(editing ? "done" : "edit")}
           </button>
         }
       />
@@ -87,19 +86,19 @@ export function GlobalInstructionsSection({ active, onStatus }: { active: boolea
             aria-label={t("instructions")}
             className={`${fieldClass} h-auto min-h-36 w-full resize-y py-2.5 leading-relaxed`}
             value={draft}
-            placeholder="e.g. Always write dates as YYYY-MM-DD. I prefer decks with no more than 6 bullets per slide."
+            placeholder={t("exampleInstructions")}
             onChange={(e) => setDraft(e.target.value)}
             autoFocus
           />
           <div aria-live="polite" className={`flex justify-end gap-3 text-[13px] tabular-nums ${over ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
-            {over && <span className="mr-auto">Too long to save. Shorten it to {LIMIT.toLocaleString("en-US")} characters.</span>}
+            {over && <span className="mr-auto">{t("limitMessage", { limit: formatNumber(LIMIT) })}</span>}
             <span>
-              {draft.length.toLocaleString("en-US")} / {LIMIT.toLocaleString("en-US")}
+              {formatNumber(draft.length)} / {formatNumber(LIMIT)}
             </span>
           </div>
         </div>
       )}
-      {loadError && <p className="pb-2 text-[13px] text-[var(--danger)]">Couldn't load Global instructions.</p>}
+      {loadError && <p className="pb-2 text-[13px] text-[var(--danger)]">{t("loadInstructions")}</p>}
     </div>
   );
 }
