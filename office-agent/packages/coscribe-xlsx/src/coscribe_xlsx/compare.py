@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .columns import explicit_width_starts, sheet_spans
-from .parts import REL_ID, rels_path, resolve_part, sheet_parts
+from .parts import NAMESPACE, REL_ID, rels_path, resolve_part, sheet_parts
 
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
 Key = tuple[str, str, str]
@@ -94,6 +94,11 @@ def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
         layout = copy(layout)
         layout.outlineLevelCol = None
     fields[name, "layout", ""] = _xml(layout)
+    # Omitted rightToLeft and explicit false both mean left-to-right. A sheet
+    # can have a different direction in each workbook window.
+    rtl_views = sorted(view.workbookViewId for view in sheet.views.sheetView if view.rightToLeft)
+    if rtl_views:
+        fields[name, "direction", ""] = rtl_views
     fields[name, "freeze", ""] = sheet.freeze_panes
     fields[name, "tab_color", ""] = str(sheet.sheet_properties.tabColor)
     fields[name, "print", ""] = (
@@ -191,12 +196,12 @@ def _charts(
                 if node.text == "None":
                     node.text = None
             _series(tree, sheet, address, fields)
-            fields[sheet, "chart", address] = (_chart_fields(tree), geometry)
+            fields[sheet, "chart", address] = (_xml_fields(tree), geometry)
 
 
-def _chart_fields(node: Any) -> tuple[Any, ...]:
+def _xml_fields(node: Any) -> tuple[Any, ...]:
     """Use expanded names and ordered children. Ignore XML prefixes and indentation."""
-    children = tuple(_chart_fields(child) for child in node if isinstance(child.tag, str))
+    children = tuple(_xml_fields(child) for child in node if isinstance(child.tag, str))
     return node.tag, dict(node.attrib), None if children else node.text, children
 
 
@@ -205,7 +210,7 @@ def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
         key = f"{at} #{i}"
         caches = []
         for node in series.findall(".//{*}numCache") + series.findall(".//{*}strCache"):
-            caches.append(_chart_fields(node))
+            caches.append(_xml_fields(node))
             node.getparent().remove(node)
         if caches:
             fields[sheet, "chart cache", key] = caches
@@ -213,7 +218,7 @@ def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
         # the cache type on save. Compare the category binding, including its formula.
         for category in series.findall("{*}cat/{*}numRef"):
             category.tag = category.tag.removesuffix("numRef") + "strRef"
-        fields[sheet, "series", key] = _chart_fields(series)
+        fields[sheet, "series", key] = _xml_fields(series)
         series.getparent().remove(series)
 
 
@@ -295,6 +300,91 @@ def _pivots(
             fields[title, "pivot cache", name] = members
 
 
+_X14 = "{http://schemas.microsoft.com/office/spreadsheetml/2009/9/main}"
+_XM = "{http://schemas.microsoft.com/office/excel/2006/main}"
+
+
+def _rule_links(sheet: Any, name: str) -> dict[str, list[tuple[Key, str, str, str]]]:
+    from openpyxl.worksheet.cell_range import MultiCellRange
+
+    # openpyxl groups repeated ranges and drops the extension IDs. Recover the
+    # same ordinal from the worksheet, counting ordinary rules as well.
+    positions: dict[str, int] = {}
+    links: dict[str, list[tuple[Key, str, str, str]]] = {}
+    for group in sheet.findall(f"{NAMESPACE}conditionalFormatting"):
+        area = str(MultiCellRange(group.get("sqref", "")))
+        for base in group.findall(f"{NAMESPACE}cfRule"):
+            positions[area] = positions.get(area, 0) + 1
+            key = (name, "rule", f"{area} #{positions[area]}")
+            ids = base.findall(f"{NAMESPACE}extLst/{NAMESPACE}ext/{_X14}id")
+            for link in ids:
+                uri = link.getparent().get("uri", "")
+                identifier = link.text if len(ids) == 1 else None
+                links.setdefault(identifier or "", []).append((key, area, base.get("type"), uri))
+    return links
+
+
+def _extended_rules(sheet: Any, name: str, fields: Fields, gaps: _Gaps | None) -> None:
+    """Join worksheet extensions to the original rule, never by extension order."""
+    from openpyxl.worksheet.cell_range import MultiCellRange
+
+    def uncertain(key: Key) -> None:
+        if gaps is None:
+            raise ValueError(f"Cannot verify the x14 extension for {describe(key)}")
+        gaps[key] = "ambiguous_x14_rule"
+
+    modern: dict[str, list[Any]] = {}
+    for rule in sheet.iter(f"{_X14}cfRule"):
+        modern.setdefault(rule.get("id", ""), []).append(rule)
+
+    if not modern and sheet.find(f".//{_X14}id") is None:
+        return
+
+    for identifier, owners in _rule_links(sheet, name).items():
+        matches = modern.pop(identifier, [])
+        if not identifier or len(owners) != 1 or len(matches) != 1:
+            for owner, *_ in owners:
+                uncertain(owner)
+            continue
+        owner, area, kind, uri = owners[0]
+        extension = matches[0]
+        parent = extension.getparent()
+        ranges = parent.findall(f"{_XM}sqref")
+        try:
+            target = str(MultiCellRange(ranges[0].text or "")) if len(ranges) == 1 else ""
+        except (TypeError, ValueError):
+            target = ""
+        if (
+            owner not in fields
+            or parent.tag != f"{_X14}conditionalFormatting"
+            or not target
+            or target != area
+            or extension.get("type") != kind
+        ):
+            uncertain(owner)
+            continue
+        container = parent.getparent()
+        if container.tag != f"{_X14}conditionalFormattings" or container.getparent() is None:
+            uncertain(owner)
+            continue
+        fields[owner] = (
+            fields[owner],
+            uri,
+            container.getparent().get("uri"),
+            dict(parent.attrib),
+            _xml_fields(extension),
+        )
+
+    # Standalone extensions have no reliable ordinal in the legacy rule list.
+    standalone: dict[str, int] = {}
+    for rules in modern.values():
+        for rule in rules:
+            parent = rule.getparent()
+            area = parent.findtext(f"{_XM}sqref") or "unknown range"
+            index = standalone[area] = standalone.get(area, 0) + 1
+            uncertain((name, "rule", f"{area} #x14-{index}"))
+
+
 def _package_fields(
     path: Path | BytesIO, workbook: Any, fields: Fields, gaps: _Gaps | None
 ) -> None:
@@ -308,6 +398,7 @@ def _package_fields(
         for name, part in parts.items():
             _charts(archive, part, name, fields, gaps)
             sheet = etree.fromstring(archive.read(part))
+            _extended_rules(sheet, name, fields, gaps)
             for formula in sheet.iterfind(".//{*}c/{*}f"):
                 cell = formula.getparent()
                 value = cell.findtext("{*}v")

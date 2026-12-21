@@ -111,6 +111,16 @@ class PageReport:
     warnings: list[str] = field(default_factory=list)
     image_inputs: list[tuple[str, str]] = field(default_factory=list, repr=False)
 
+    # Public classification is independent of diagnostic strings containing author data.
+    canvas_mismatch: bool = False
+    picture_error: bool = False
+
+    def check_pictures(self, drawing: ET.Element, folder: Path, resource_root: Path | None) -> None:
+        errors = elements.project_image_errors(drawing, folder, resource_root=resource_root)
+        if errors:
+            self.picture_error = True
+            self.errors.extend(errors)
+
 
 @dataclass
 class CompileReport:
@@ -132,6 +142,7 @@ def compile_pages(
     resource_root: Path | None = None,
     svg_dir: Path | None = None,
     template: Path | None = None,
+    before_save: Callable[[Any], None] | None = None,
 ) -> CompileReport:
     """Write `out` from `(name, svg_text)` pages, one slide each, in order.
 
@@ -154,6 +165,8 @@ def compile_pages(
         )
         reports.append(report)
     out.parent.mkdir(parents=True, exist_ok=True)
+    if before_save is not None:
+        before_save(prs)
     write_atomically(out, lambda tmp: prs.save(str(tmp)))
     return CompileReport(out, reports)
 
@@ -188,6 +201,7 @@ def add_page(
         # Apply its scale at conversion, leaving the unedited SVG intact.
         scale = size[0] / width
     elif (width, height) != size:
+        report.canvas_mismatch = True
         report.errors.append(f"canvas {width}x{height} differs from the deck's {size[0]}x{size[1]}")
     _compile_page(prs, root, report, resource_root, svg_dir, list(examples), scale)
     return report, size
@@ -247,9 +261,7 @@ def _compile_page(
     for check in PAGE_CHECKS:
         report.errors.extend(check(root))
     if svg_dir is not None:
-        report.errors.extend(
-            elements.project_image_errors(root, svg_dir, resource_root=resource_root)
-        )
+        report.check_pictures(root, svg_dir, resource_root)
     _join_stacked_lines(root)
     tree = ET.ElementTree(root)
     tspan_flattener.flatten_positional_tspans(

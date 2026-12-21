@@ -15,7 +15,7 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
-from coscribe_pptx._ooxml_validate import assert_wml_valid
+from coscribe_ooxml import assert_wml_valid
 from lxml import etree
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"

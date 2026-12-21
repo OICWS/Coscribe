@@ -518,7 +518,9 @@ def test_the_slides_edit_routes_read_parts_and_save_a_section_lg(
         "format": "PNG",
     }
     assert not_one.status_code == 400
-    assert copied.json() == {"index": 1} and last.json() == {"index": 0}
+    assert copied.json()["index"] == 1 and last.json()["index"] == 0
+    assert copied.json()["receipt"]["requested"] == ["duplicate slide 1"]
+    assert last.json()["receipt"]["requested"] == ["delete slide 2"]
     assert only.status_code == 400
 
 

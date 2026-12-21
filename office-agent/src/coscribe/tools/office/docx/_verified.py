@@ -17,7 +17,7 @@ from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W
 from ._review import _changes
-from ._xml import _locate_paragraph, _TrackedDocxHost
+from ._xml import _locate_paragraph, _locate_replacement, _TrackedDocxHost
 
 _ASSETS = ("word/media/", "word/embeddings/", "word/charts/")
 _RELATIONS = {
@@ -188,7 +188,7 @@ class WordEdit(SingleFileCommit):
                 self.planned[f"relationship {rel.get('Id')}"] = dict(rel.attrib)
 
     def _plan_document(self) -> None:
-        from coscribe_pptx._ooxml_validate import assert_wml_valid
+        from coscribe_ooxml import assert_wml_valid
 
         doc = self.document
         assert_wml_valid(doc.element, self.action)
@@ -300,7 +300,8 @@ class ParagraphEdit(WordEdit):
     ) -> tuple[_TrackedDocxHost, str]:
         host = _TrackedDocxHost(self.document)
         root = self.document.element
-        para_id = _locate_paragraph(root, find, before, after, ignore_case=ignore_case)
+        locate = _locate_replacement if self.action == "ReplaceDocumentText" else _locate_paragraph
+        para_id = locate(root, find, before, after, ignore_case=ignore_case)
         self.targets.add(host._find_para(root, para_id))
         return host, para_id
 

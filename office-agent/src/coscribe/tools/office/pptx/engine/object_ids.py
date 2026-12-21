@@ -37,6 +37,12 @@ def identify(source: str, slide: str) -> tuple[str, list[str]]:
     their elements, including through reordering, style changes and history restore.
     """
     root = etree.fromstring(source.encode(), etree.XMLParser(resolve_entities=False))
+    ids, changed = bind_ids(root, slide)
+    return (etree.tostring(root, encoding="unicode") if changed else source), ids
+
+
+def bind_ids(root: etree._Element, slide: str) -> tuple[list[str], bool]:
+    """Bind in place so a converter can retain the source owner of each element."""
     ids = []
     changed = False
     for position, element in enumerate(_objects(root)):
@@ -49,7 +55,7 @@ def identify(source: str, slide: str) -> tuple[str, list[str]]:
         ids.append(key)
     if len(set(ids)) != len(ids):
         raise AmbiguousObject()
-    return (etree.tostring(root, encoding="unicode") if changed else source), ids
+    return ids, changed
 
 
 def matches(source: str, original: list[str], removed: list[str]) -> bool:
@@ -65,3 +71,28 @@ def matches(source: str, original: list[str], removed: list[str]) -> bool:
         and known - kept == deleted
         and all(re.fullmatch(r"new-[0-9a-f]{32}", key) for key in kept - known)
     )
+
+
+def changes(original: str, edited: str, number: int) -> list[str]:
+    """Name the objects changed by the submitted section, before the compiler runs."""
+
+    def objects(source: str) -> dict[str, etree._Element]:
+        root = etree.fromstring(source.encode(), etree.XMLParser(resolve_entities=False))
+        return {item.get("id") or f"#{i}": item for i, item in enumerate(_objects(root), 1)}
+
+    before, after = objects(original), objects(edited)
+    fields = []
+    for key in sorted(before.keys() | after.keys()):
+        a, b = before.get(key), after.get(key)
+        if a is None:
+            field = "insert"
+        elif b is None:
+            field = "delete"
+        elif etree.tostring(a, method="c14n") == etree.tostring(b, method="c14n"):
+            continue
+        elif "".join(a.itertext()) != "".join(b.itertext()):
+            field = "text"
+        else:
+            field = "edit"
+        fields.append(f"{field} slide {number} object {key}")
+    return fields

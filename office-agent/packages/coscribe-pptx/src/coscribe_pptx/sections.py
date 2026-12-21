@@ -20,7 +20,7 @@ from pptx.util import Emu
 
 from . import section_objects
 from ._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
-from ._native_svg.svg_to_pptx.drawingml import elements, utils
+from ._native_svg.svg_to_pptx.drawingml import utils
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
 from ._output import write_atomically
 from .animation import add_animation_step
@@ -55,6 +55,7 @@ from .section_format import (
     SectionError,
     Style,
     TextElement,
+    UnsafeRebuild,
     colour,
     label,
     local,
@@ -157,6 +158,7 @@ def compile_sections(
             prs, ET.Element("section", section.template_binding), report, examples
         )
         if section.page_size and section.page_size != size:
+            report.canvas_mismatch = True
             report.errors.append("section canvas differs from the deck")
         _compile(slide, section, report, resource_root, folder, canvas)
         renumber(slide, copied)
@@ -177,6 +179,72 @@ def check_sections(report: CompileReport, sources: Sequence[str] | None = None) 
     check_deck(report, sources, emu_per_px=units)
 
 
+def project_section(
+    section: Section,
+    resource_root: Path,
+    folder: Path,
+    template: Path | None,
+    *,
+    slide_number: int | None = None,
+) -> tuple[Any, dict[int, str]]:
+    """Project the submitted drawing on a separate slide before the deck build.
+
+    Each native member retains its source key for reporting. A line's display
+    name can be generated, and a drawing may yield several members. The same
+    verified template supplies the layout, artwork and custom notes master.
+    """
+    report = PageReport("section intent")
+    examples: list[Example] = []
+    if template is not None:
+        prs, examples = open_template(template)
+        canvas = section_canvas(template_canvas(prs))
+    else:
+        prs = Presentation()
+        canvas = section_canvas(section.page_size) if section.page_size else CANVAS
+    slide, copied = start_slide(
+        prs, ET.Element("section", section.template_binding), report, examples
+    )
+    drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {canvas[0]} {canvas[1]}")
+    planned = [plan_element(e, style, section, drawing, report) for e, style in section.elements]
+    ctx = _context(drawing, report, resource_root, folder, canvas)
+    keys: dict[int, str] = {}
+    frames = []
+    builds = []
+    for (element, _), (kind, item) in zip(section.elements, planned, strict=True):
+        key = element.get("id") or "(anonymous)"
+        if kind == "text":
+            item.shape_id = ctx.next_id()
+            xml = text_box_xml(item)
+        else:
+            result = _convert(item[0], item[1], ctx, report)
+            if result is None:
+                # Shared SVG gradients and filters have no native object.
+                if (
+                    local(element) == "svg"
+                    and len(element)
+                    and all(local(c) == "defs" for c in element)
+                ):
+                    continue
+                raise UnsafeRebuild(
+                    f"{label(element)} could not be drawn",
+                    slide=slide_number,
+                    picture=report.picture_error,
+                )
+            xml = result.xml
+        for shape in etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>"):
+            if (
+                local(element) == "table"
+                and shape.find("./{*}graphic/{*}graphicData/{*}tbl") is None
+            ):
+                raise UnsafeRebuild(f"{label(element)} has no native table", slide=slide_number)
+            keys[_shape_id(shape)] = key
+        frames.append(xml)
+        builds.append(BUILD_INS.get(element.get("data-build-in", "")))
+    _append_drawings(slide, section, ctx, frames, builds, report)
+    renumber(slide, copied)
+    return slide, keys
+
+
 def _compile(
     slide: Any,
     section: Section,
@@ -194,7 +262,7 @@ def _compile(
     build_ins: list[str | None] = []
     for elem, style in section.elements:
         try:
-            planned.append(_plan(elem, style, section, drawing, report))
+            planned.append(plan_element(elem, style, section, drawing, report))
         except SectionError as e:
             report.errors.append(str(e))
             continue
@@ -210,6 +278,17 @@ def _compile(
         else:
             continue
         builds.append(build)
+    _append_drawings(slide, section, ctx, shapes, builds, report)
+
+
+def _append_drawings(
+    slide: Any,
+    section: Section,
+    ctx: ConvertContext,
+    shapes: list[str],
+    builds: list[str | None],
+    report: PageReport,
+) -> None:
     sp_tree = slide.shapes._spTree
     animated: list[tuple[Any, str]] = []
     for xml, build in zip(attach_relationships(slide, ctx, shapes, report), builds, strict=True):
@@ -224,9 +303,10 @@ def _compile(
     _motion(slide, section.transition, animated)
 
 
-def _plan(
+def plan_element(
     elem: ET.Element, style: Style, section: Section, drawing: ET.Element, report: PageReport
 ) -> Planned:
+    """Plan one section element for both compilation and preview, adding drawings in place."""
     tag = local(elem)
     if tag in TEXT_TAGS:
         return "text", _text(text_element(elem, style, section), report)
@@ -478,9 +558,7 @@ def _context(
     for check in PAGE_CHECKS:
         report.errors.extend(check(drawing))
     if folder is not None:
-        report.errors.extend(
-            elements.project_image_errors(drawing, folder, resource_root=resource_root)
-        )
+        report.check_pictures(drawing, folder, resource_root)
     tspan_flattener.flatten_positional_tspans(
         ET.ElementTree(drawing), merge_paragraphs=True, preserve_line_breaks=True
     )
