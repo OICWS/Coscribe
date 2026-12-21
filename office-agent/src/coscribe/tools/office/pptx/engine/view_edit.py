@@ -26,7 +26,13 @@ from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.editing import ASSET_FORMATS as _ASSET_FORMATS
 from coscribe_pptx.editing import LEGACY_RASTERS as _LEGACY_RASTERS
 from coscribe_pptx.icons import expand_icons
-from coscribe_pptx.section_format import TEMPLATE_SIZES, SectionError, TemplateEdit, parse_section
+from coscribe_pptx.section_format import (
+    TEMPLATE_SIZES,
+    SectionError,
+    TemplateEdit,
+    UnsafeRebuild,
+    parse_section,
+)
 from coscribe_pptx.text_box import EMU_PER_PX
 from PIL import Image
 from pptx import Presentation
@@ -285,7 +291,9 @@ def save_slide(
                 )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
-                raise SectionError("an edit cannot change the deck size")
+                raise UnsafeRebuild(
+                    "an edit cannot change the deck size", slide=index + 1, canvas=True
+                )
             target = _stage_page(work, deck, page, check, index, original, source, svg)
             report = build_deck(
                 work,

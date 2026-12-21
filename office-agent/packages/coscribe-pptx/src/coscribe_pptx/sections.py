@@ -20,7 +20,7 @@ from pptx.util import Emu
 
 from . import section_objects
 from ._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
-from ._native_svg.svg_to_pptx.drawingml import elements, utils
+from ._native_svg.svg_to_pptx.drawingml import utils
 from ._native_svg.svg_to_pptx.drawingml.context import ConvertContext, ShapeResult
 from ._output import write_atomically
 from .animation import add_animation_step
@@ -158,6 +158,7 @@ def compile_sections(
             prs, ET.Element("section", section.template_binding), report, examples
         )
         if section.page_size and section.page_size != size:
+            report.canvas_mismatch = True
             report.errors.append("section canvas differs from the deck")
         _compile(slide, section, report, resource_root, folder, canvas)
         renumber(slide, copied)
@@ -179,7 +180,12 @@ def check_sections(report: CompileReport, sources: Sequence[str] | None = None) 
 
 
 def project_section(
-    section: Section, resource_root: Path, folder: Path, template: Path | None
+    section: Section,
+    resource_root: Path,
+    folder: Path,
+    template: Path | None,
+    *,
+    slide_number: int | None = None,
 ) -> tuple[Any, dict[int, str]]:
     """Project the submitted drawing on a separate slide before the deck build.
 
@@ -219,14 +225,18 @@ def project_section(
                     and all(local(c) == "defs" for c in element)
                 ):
                     continue
-                raise UnsafeRebuild(f"{label(element)} could not be drawn")
+                raise UnsafeRebuild(
+                    f"{label(element)} could not be drawn",
+                    slide=slide_number,
+                    picture=report.picture_error,
+                )
             xml = result.xml
         for shape in etree.fromstring(f"<p:wrap {NSDECL}>{xml}</p:wrap>"):
             if (
                 local(element) == "table"
                 and shape.find("./{*}graphic/{*}graphicData/{*}tbl") is None
             ):
-                raise UnsafeRebuild(f"{label(element)} has no native table")
+                raise UnsafeRebuild(f"{label(element)} has no native table", slide=slide_number)
             keys[_shape_id(shape)] = key
         frames.append(xml)
         builds.append(BUILD_INS.get(element.get("data-build-in", "")))
@@ -547,9 +557,7 @@ def _context(
     for check in PAGE_CHECKS:
         report.errors.extend(check(drawing))
     if folder is not None:
-        report.errors.extend(
-            elements.project_image_errors(drawing, folder, resource_root=resource_root)
-        )
+        report.check_pictures(drawing, folder, resource_root)
     tspan_flattener.flatten_positional_tspans(
         ET.ElementTree(drawing), merge_paragraphs=True, preserve_line_breaks=True
     )
