@@ -5,7 +5,8 @@ the people who build it. One Markdown file per page in `content/<language>/`, in
 `nav.toml` gives. Its `topics` list groups the article sections used in the sidebar and the
 mobile drawer. `build.py` adds the topic navigation, page sidebar, outline, search and language
 menu, then writes `site/docs/`, which is not committed. `docs/` itself opens the reader's
-language. The overview uses the titles and descriptions from its linked guides.
+language. The overview uses the titles and descriptions from its linked guides. Its search and
+book illustration live in `cover.html`. The handbook and shared icons live in `content/images/`.
 
 ## Languages
 
@@ -35,6 +36,7 @@ the same pull request. Search `content/` for the label the UI shows.
   In Chinese guides, keep each label in English until that part of the UI is translated.
 - Link another page by its file, relative to this one (`../get-started/providers.md#anchor`), so
   the link works on GitHub too. A `## Heading {#id}` sets an anchor by hand.
+- Use a plain blockquote for a reusable example request. The page adds a copy button.
 - Callouts: a quote starting with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]` or `[!WARNING]`.
 - Pictures go in `content/images/`, shared by every language, and are linked relative to the page.
 - Anchors that other pages link to are set by hand in every language (`## 权限模式 {#permission-modes}`),
@@ -43,5 +45,5 @@ the same pull request. Search `content/` for the label the UI shows.
   stable anchors in `GUIDE_STEPS`. Keep reference sections and links to the next guide separate
   from those steps.
 - Say only what the app does now; check it in the code or the running app, not in a log.
-- Leave a space after bold UI labels that end in punctuation, such as **Browse…**, so Markdown
+- Leave a space after bold UI labels that end in punctuation, such as **Change…**, so Markdown
   recognizes the closing marker.
