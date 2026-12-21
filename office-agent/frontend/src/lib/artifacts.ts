@@ -1,3 +1,4 @@
+import { formatDate, formatRelative, t } from "./i18n";
 import { goToThread, startNewThread } from "./nav";
 import { readStored, writeStored } from "./storage";
 
@@ -176,9 +177,9 @@ const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 function dayTitle(date: Date, now: Date): string {
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (sameDay(date, now)) return "Today";
-  if (sameDay(date, yesterday)) return "Yesterday";
-  return date.toLocaleDateString(undefined, {
+  if (sameDay(date, now)) return t("today");
+  if (sameDay(date, yesterday)) return t("yesterday");
+  return formatDate(date, {
     month: "short",
     day: "numeric",
     ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
@@ -200,13 +201,18 @@ export function dayGroups(items: PageItem[], pins: ReadonlySet<string>, now: Dat
 
 /** "Edited 9m ago", "Edited 17h ago", then the day. */
 export function editedLabel(iso: string, now: Date): string {
+  const when = editedWhen(iso, now);
+  return when ? t("editedAt", { when }) : "";
+}
+
+export function editedWhen(iso: string, now: Date): string {
   const date = new Date(iso);
   const minutes = Math.floor((now.getTime() - date.getTime()) / 60000);
-  if (minutes < 1) return "Edited just now";
-  if (minutes < 60) return `Edited ${minutes}m ago`;
-  if (minutes < 24 * 60) return `Edited ${Math.floor(minutes / 60)}h ago`;
+  if (minutes < 1) return t("justNow");
+  if (minutes < 60) return formatRelative(-minutes, "minute", "narrow");
+  if (minutes < 24 * 60) return formatRelative(-Math.floor(minutes / 60), "hour", "narrow");
   const day = dayTitle(date, now);
-  return `Edited ${day === "Yesterday" ? "yesterday" : day}`;
+  return day === t("yesterday") ? day.toLowerCase() : day;
 }
 
 /** What the page does with an artifact or a kind: `showFile` shows a file in its panel,

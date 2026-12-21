@@ -5,7 +5,7 @@
 <h1>Coscribe</h1>
 
 <p><b>A local assistant for office work that checks what it makes.</b><br>
-Word, Excel, PowerPoint and PDF files, the web and your tools, on your own computer with only a model API key.</p>
+Word, Excel, PowerPoint and PDF files, the web and your tools, on your PC with a local model or a provider API key.</p>
 
 <p>
 <a href="docs/scores/README.md"><img src="https://img.shields.io/badge/OfficeVal-0.69%20mean%20·%2034%20dev%20tasks-2a78d6?style=flat-square" alt="OfficeVal: 0.69 mean completion on 34 dev tasks"></a>
@@ -18,7 +18,7 @@ Word, Excel, PowerPoint and PDF files, the web and your tools, on your own compu
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555?style=flat-square" alt="MIT license"></a>
 </p>
 
-<p><a href="https://github.com/OICWS/coscribe/releases">Download</a> · <a href="https://oicws.github.io/Coscribe/">Website</a> · <a href="https://oicws.github.io/Coscribe/docs/">User docs, in English and Chinese</a> · <a href="docs/scores/README.md">How the scores were measured</a></p>
+<p><a href="https://github.com/OICWS/coscribe/releases/tag/beta">Download</a> · <a href="https://oicws.github.io/Coscribe/">Website</a> · <a href="https://oicws.github.io/Coscribe/docs/">User docs, in English and Chinese</a> · <a href="docs/scores/README.md">How the scores were measured</a></p>
 
 <img src="site/media/coscribe-film-poster.jpg" width="100%" alt="Coscribe beside a sales workbook it built: a chart, a key figure and its findings">
 
@@ -44,22 +44,36 @@ version is frozen. <a href="docs/scores/README.md">How the scores were measured<
 
 ## Get started on Windows
 
-1. Download the portable build from [GitHub Releases](https://github.com/OICWS/coscribe/releases)
-   (currently the `beta` pre-release), unzip it anywhere and start `Coscribe.exe`. Nothing is
-   installed. The build is not code-signed yet, so Windows SmartScreen warns on the first start:
-   choose **More info → Run anyway**.
+1. Under **Assets** on the [Windows beta release page](https://github.com/OICWS/coscribe/releases/tag/beta),
+   download `coscribe-desktop-windows-portable.zip`. The **Source code (zip)** archive is for developers.
+   Extract the portable ZIP and open `Coscribe.exe`. The build is unsigned. If Windows SmartScreen
+   warns you, check the download source before choosing **More info → Run anyway**.
 2. Choose a **workspace**, the folder you work in (`Documents\Coscribe` is suggested). Another
    can be picked under the message box later.
-3. A short tour points out the sidebar, the message box and the model picker, and ends in
-   **Settings › Providers**: pick a model service and paste its API key (or add any
-   OpenAI-compatible service yourself). Then ask. **Getting started** at the foot of the sidebar
-   runs the tour again.
+3. The optional tour ends in **Settings › Providers**. Add a hosted provider with its API key
+   or [set up a local model](https://oicws.github.io/Coscribe/docs/en/get-started/providers/#run-a-model-on-your-pc)
+   with Ollama or LM Studio. Choose a default model and start a conversation.
+   Replay the tour from **Getting started** at the bottom of the sidebar.
+
+A hosted model receives your messages, relevant file contents and tool results. Local inference
+keeps model requests on your PC. Web searches, browser actions, connectors and scripts with
+network access can still [send data to other services](https://oicws.github.io/Coscribe/docs/en/help/privacy-and-safety/).
 
 The desktop app adds what a browser tab can't: the built-in browser panel, the taskbar flashing
 when a conversation needs you, and keeping the computer awake while a task runs. To build it
 yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
 ## Use Coscribe from another agent
+
+The standalone server is released separately from the Windows beta. With [uv](https://docs.astral.sh/uv/),
+install [Coscribe MCP 0.2.0 from PyPI](https://pypi.org/project/coscribe-mcp/0.2.0/):
+
+```bash
+uv tool install coscribe-mcp==0.2.0
+```
+
+See the [client setup guide](office-agent/packages/coscribe-mcp/README.md#install-the-server)
+to connect your MCP client.
 
 The [standalone Coscribe MCP server](office-agent/packages/coscribe-mcp/README.md) lets other
 agents read PDFs, check presentations and validate Dashboard sources. Over local stdio they can
@@ -98,7 +112,7 @@ README says how.
 </td>
 <td valign="top">
 <h3>🛡️ You stay in control</h3>
-<p>Manual, Accept Edits, Plan, Auto and Bypass modes, per-workspace rules in <code>.coscribe/settings.json</code>, scripts in a sandbox on Windows, and an audit log of every decision.</p>
+<p>Manual, Accept Edits, Plan, Auto and Bypass modes, per-workspace rules in <code>.coscribe/settings.json</code>, and an audit log of every decision. If Windows <a href="https://oicws.github.io/Coscribe/docs/en/workspaces/workspaces/#scripts-and-isolation">script isolation</a> fails, scripts stay off unless you opt in to running them with your account’s permissions.</p>
 </td>
 </tr>
 <tr>

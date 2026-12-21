@@ -1,30 +1,30 @@
 ---
-title: 内置浏览器
-description: 让 Coscribe 在一个你看得见的浏览器里使用网站，你随时可以接手，并逐个网站控制权限。
+title: 在浏览器里核对网页
+description: 打开订货页，选中要核对的金额发到对话里。用桌面版时，还能随时接手操作。
 ---
 
-桌面应用有自己的浏览器，显示在 **Browser** 面板里。Coscribe 当着你的面使用它：打开网页、填完整张表单、上传和下载文件、把表格（跨多页）存成 CSV、把网页存成 PDF。登录状态会保留，所以一个网站只需登录一次。
+假设你想核对一笔订货。打开对话工具栏的 **Browser**，进入订货页，选中合计金额，点 **Add to chat** 附到输入框。再写上「请对照我上传的订货单核对这个金额」，和订货单一起发送。
 
-> [!NOTE]
-> 浏览器是桌面应用的一部分。如果你在自己的网页浏览器里使用 Coscribe，就没有 Browser 面板。
+- 在 Windows 桌面版，可以请 Coscribe 在同一个浏览器里打开网页、填表、上传或下载文件，也能把跨页表格存成 CSV、把网页存成 PDF。桌面浏览器会保留登录状态，网站仍可能要求你重新登录。
+- 在网页版，**Browser** 显示一个由你手动操作的独立页面。运行 Coscribe 的电脑需要有可用的 Chrome 或 Edge 等浏览器。这个面板不展示 AI 自动操作，也没有桌面版的接管和标注按钮。
 
-## 允许一个网站 {#allow-a-site}
+## 允许桌面版使用网站 {#allow-a-site}
 
-Coscribe 第一次要用某个网站时，Browser 面板会问你：
+桌面版询问能否使用某个网站时，先看清域名，再选择。
 
-- **Allow for this chat** 允许在这个对话里使用这个网站。
-- **Always allow** 把这个网站加到工作区，之后使用时不再询问。
-- **Don't allow** 拒绝。
+- **Allow for this chat** 只允许在这次对话中使用。
+- **Always allow** 把网站加入当前工作区，以后使用时不再询问。
+- **Don't allow** 拒绝这次请求。
 
-每个工作区在 **Edit workspace › Sites** 里为每个网站保存一个级别：**Use without asking**、**Ask each time** 或 **Not in the browser**。最具体的条目优先，所以可以允许 `example.com`，同时把 `admin.example.com` 挡在外面。
+在 **Edit workspace › Sites** 可以为每个网站选 **Use without asking**（直接使用）、**Ask each time**（每次询问）或 **Not in the browser**（不在浏览器中使用）。更具体的设置优先。例如，可以允许 `example.com`，同时禁止 `admin.example.com`。
 
-## 接手 {#take-over}
+## 自己登录或接手操作 {#take-over}
 
-点 **Take over** 自己操作页面，Coscribe 会等着。点 **Allow AI** 交还给它。
+桌面版中点 **Take over** 就可以自己操作，Coscribe 会等你。完成后点 **Allow AI** 交还操作权。
 
-网站要求输入密码、一次性验证码或人机验证时，Coscribe 会停下来请你处理。它从不输入你没有给它的密码或验证码。
+需要密码、一次性验证码或人机验证时，Coscribe 会请你处理。直接在网站上完成验证，避免把密码或验证码发到对话里。
 
-## 指给它看 {#point-at-something}
+## 选中内容或标注截图 {#point-at-something}
 
-- **Select element** 让你点选页面的某个部分，发送到对话里。
-- **Annotate** 给页面截一张图，你可以在上面标注，再用 **Add to chat** 发送。
+- 桌面版点 **Select element**，网页版点 **Select**，再点页面上要核对的内容。检查预览后点 **Add to chat**。
+- 桌面版还可以点 **Annotate**，在截图上圈出问题，再点 **Add to chat**。发送前检查截图里是否有无关的个人信息。

@@ -17,7 +17,6 @@ export function FileChip({ path }: { path: string }) {
   const view = useContext(ViewFile);
   const threadId = useContext(ThreadIdContext);
   const [found, setFound] = useState<ArtifactSummary | null | undefined>(undefined);
-  const [edited, setEdited] = useState("");
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const kind = kindOfFile(path);
@@ -31,10 +30,7 @@ export function FileChip({ path }: { path: string }) {
     setAnchor(event.currentTarget.getBoundingClientRect());
     if (found === undefined) {
       lookupArtifact(threadId, path).then(
-        (item) => {
-          setFound(item);
-          if (item) setEdited(editedLabel(item.modified_at, new Date()));
-        },
+        setFound,
         () => setFound(null),
       );
     }
@@ -70,7 +66,7 @@ export function FileChip({ path }: { path: string }) {
                 <span style={{ color }}>{xlsx ? <FileSheetIcon className="h-3.5 w-3.5" /> : <KindIcon kind={kind} className="h-3.5 w-3.5" />}</span>
                 {xlsx ? "Excel" : KIND_WORDS[kind]}
               </span>
-              {edited && <span>{edited}</span>}
+              {found && <span>{editedLabel(found.modified_at, new Date())}</span>}
             </div>
             <div className="mt-1.5 break-words font-medium">{found?.name ?? name.replace(/\.[^.]+$/, "")}</div>
           </div>,

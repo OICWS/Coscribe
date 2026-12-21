@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useState } from "react";
 import { canClearBrowsingData, clearBrowsingData } from "../../lib/electron";
 import { deleteSecret, getSecrets, saveSecret } from "../../lib/rest";
@@ -83,7 +84,7 @@ function ClearBrowsingData() {
   };
   return (
     <SettingRow
-      label="Browsing data"
+      label={t("browsing")}
       description="Signs you out of every site in Coscribe's browser by clearing its cookies and site data. Your own browser and the saved logins aren't affected."
       control={
         <div className="flex items-center gap-3">
@@ -123,7 +124,7 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
 
   return (
     <div className="flex flex-col gap-5">
-      <div data-setting-label="Saved logins" className="flex items-center gap-3">
+      <div data-setting-label={t("logins")} className="flex items-center gap-3">
         <h2 className="mr-1 text-[22px] font-semibold">Browser</h2>
         <div className="flex-1" />
         <button type="button" className={`${primaryButtonClass} flex items-center gap-1.5`} disabled={!loaded || form !== null} onClick={() => setForm({ login: null })}>
@@ -161,7 +162,7 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
       <FetchRetry status={status} error={error} onRetry={retry} />
       {status === "success" && logins.length === 0 && !form && <p className="py-6 text-center text-sm text-[var(--muted)]">No saved logins yet.</p>}
       {logins.length > 0 && (
-        <ul className="divide-y divide-[var(--border)]" aria-label="Saved logins">
+        <ul className="divide-y divide-[var(--border)]" aria-label={t("logins")}>
           {logins.map((login) => (
             <li key={login.name} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
               <div className="min-w-0 flex-1">

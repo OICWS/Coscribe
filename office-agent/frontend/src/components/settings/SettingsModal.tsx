@@ -1,3 +1,4 @@
+import { t, type MessageKey } from "../../lib/i18n";
 import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getConfig, updateConfig } from "../../lib/rest";
@@ -12,7 +13,7 @@ import {
   NOTIFICATIONS_KEY,
   CODE_MODEL_KEY,
   CODE_MODULE_ENABLED_KEY,
-  GENERAL_FIELDS,
+  DEFAULT_MODEL_KEY,
   PERMISSION_MODE_KEY,
   ALLOW_BYPASS_KEY,
   ARCHIVE_INACTIVE_DAYS_KEY,
@@ -41,49 +42,37 @@ export type SettingsCategory = "general" | "workspace" | "providers" | "skills" 
 
 interface CategoryDef {
   id: SettingsCategory;
-  label: string;
+  label: MessageKey;
+  keywords?: MessageKey;
   icon: ComponentType<{ className?: string }>;
 }
 
-// Scheduled Tasks no longer lives here -- moved to the Run mode's own
-// "Scheduled" sub-tab (see RunPanel.tsx) as part of the "Nav rail,
-// Create/Run split" design pass; Settings is reachable from the nav
-// rail's own Settings icon now, not a top-bar gear (see NavRail.tsx).
-//
-// Grouped like Claude's settings modal: a plain "Settings" group for
-// the core config categories, then "Customize" pulled out specifically
-// for Skills/Connectors -- the one thing the roadmap explicitly called
-// out to align on. The reference's third "Platform" group (an "API
-// keys" external link) and its "Plugins" Customize item both have no
-// coscribe equivalent yet (no plugin system, no separate platform
-// console) -- deliberately not added as empty/placeholder groups or
-// nav items; add them for real once there's something behind them.
-const GROUPS: { label: string; categories: CategoryDef[] }[] = [
+const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
   {
-    label: "Settings",
+    label: "settings",
     categories: [
-      { id: "general", label: "General", icon: SettingsIcon },
-      { id: "workspace", label: "Workspaces", icon: FolderIcon },
-      { id: "providers", label: "Providers", icon: KeyIcon },
-      { id: "capabilities", label: "Capabilities", icon: BriefcaseIcon },
-      { id: "secrets", label: "Secrets", icon: LockIcon },
-      { id: "browser", label: "Browser", icon: GlobeIcon },
-      { id: "activity", label: "Activity", icon: ClockIcon },
+      { id: "general", label: "general", icon: SettingsIcon },
+      { id: "workspace", label: "workspaces", icon: FolderIcon },
+      { id: "providers", label: "providers", icon: KeyIcon },
+      { id: "capabilities", label: "capabilities", icon: BriefcaseIcon },
+      { id: "secrets", label: "secrets", keywords: "secretsKeywords", icon: LockIcon },
+      { id: "browser", label: "browser", icon: GlobeIcon },
+      { id: "activity", label: "activity", icon: ClockIcon },
     ],
   },
   {
-    label: "Customize",
+    label: "customize",
     categories: [
-      { id: "skills", label: "Plugins", icon: BookOpenIcon },
-      { id: "connectors", label: "Connectors", icon: LinkIcon },
-      { id: "design-systems", label: "Design systems", icon: SparkIcon },
+      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", icon: BookOpenIcon },
+      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", icon: LinkIcon },
+      { id: "design-systems", label: "designSystems", icon: SparkIcon },
     ],
   },
 ];
 
 // Every key a tab edits must be here, or Save never sees the change.
 const CONFIG_KEYS = [
-  ...GENERAL_FIELDS.map((f) => f.key),
+  DEFAULT_MODEL_KEY,
   PERMISSION_MODE_KEY,
   ALLOW_BYPASS_KEY,
   BACKGROUND_ON_CLOSE_KEY,
@@ -98,6 +87,8 @@ const CONFIG_KEYS = [
   ARCHIVE_INACTIVE_DAYS_KEY,
   USER_NAME_KEY,
 ];
+
+export type SaveStatus = { text: MessageKey; reason?: string; error: boolean };
 
 interface SettingsModalProps {
   open: boolean;
@@ -131,7 +122,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   const [config, setConfig] = useState<ConfigResponse | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [dirEntries, setDirEntries] = useState<DirEntry[]>([]);
-  const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const [status, setStatus] = useState<SaveStatus | null>(null);
 
   const { setTarget, content } = useSettingTarget(category);
 
@@ -140,7 +131,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
     setCategory(initialCategory ?? "general");
     setStatus(null);
     setTarget(initialCategory === "general" && start === "bypass"
-      ? { category: "general", label: "Allow bypass permissions mode" }
+      ? { category: "general", label: t("bypass") }
       : null);
     getConfig().then((cfg) => {
       setConfig(cfg);
@@ -176,10 +167,10 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
       const result = await updateConfig(dirty);
       const rejected = Object.entries(result.rejected);
       if (rejected.length > 0) {
-        setStatus({ text: `Not saved -- ${rejected[0][1]}`, error: true });
+        setStatus({ text: "saveError", reason: rejected[0][1], error: true });
         return;
       }
-      setStatus({ text: result.restart_required ? "Saved. Restart Coscribe to apply." : "Saved", error: false });
+      setStatus({ text: result.restart_required ? "savedRestart" : "saved", error: false });
       setConfig(await getConfig());
     }, 700);
     return () => window.clearTimeout(timer);
@@ -198,7 +189,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   }, [open, close]);
 
   useEffect(() => {
-    if (status?.text !== "Saved") return;
+    if (status?.text !== "saved") return;
     const timer = window.setTimeout(() => setStatus(null), 2000);
     return () => window.clearTimeout(timer);
   }, [status]);
@@ -222,7 +213,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
       >
         <button
           type="button"
-          aria-label="Close settings"
+          aria-label={t("closeSettings")}
           className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
           onClick={close}
         >
@@ -244,7 +235,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
           <div className="mb-3 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-2 pt-2">
             {GROUPS.map((group) => (
               <div key={group.label} className="flex flex-col gap-0.5">
-                {group.label !== "Settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)]">{group.label}</div>}
+                {group.label !== "settings" && <div className="mb-1 px-3 text-[13px] text-[var(--muted)]">{t(group.label)}</div>}
                 {group.categories.map((cat) => (
                   <button
                     key={cat.id}
@@ -256,7 +247,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
                     onClick={() => setCategory(cat.id)}
                   >
                     <cat.icon className="h-[18px] w-[18px] shrink-0" />
-                    {cat.label}
+                    {t(cat.label)}
                   </button>
                 ))}
               </div>
@@ -294,7 +285,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
               role="status"
               className={`pointer-events-none absolute bottom-4 right-6 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] px-3 py-1.5 text-sm shadow-[var(--shadow)] ${status.error ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}
             >
-              {status.text}
+              {t(status.text, { reason: status.reason ?? "" })}
             </div>
           )}
         </div>

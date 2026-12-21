@@ -1,3 +1,4 @@
+import { formatNumber } from "./i18n";
 /** A Doc's chart block drawn as SVG: a fenced `chart` block whose first line is the kind (`bar`, `line` or `pie`)
  * and an optional title, and whose other lines are a pipe table (category column, then one column per series).
  * The server parses the same text (`tools/office/doc/chart.py`); a block this cannot draw is shown as its source. */
@@ -38,7 +39,7 @@ const COLORS = ["#4f6ef7", "#12a88a", "#f59f00", "#e0508a", "#8a63e8", "#6b7280"
 const W = 640;
 const H = 300;
 const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
-const num = (value: number) => (Math.abs(value) >= 1000 ? value.toLocaleString("en-US", { maximumFractionDigits: 1 }) : String(Math.round(value * 100) / 100));
+const num = (value: number) => (Math.abs(value) >= 1000 ? formatNumber(value, { maximumFractionDigits: 1 }) : String(Math.round(value * 100) / 100));
 
 function legend(names: string[]): string {
   if (names.length < 2) return "";

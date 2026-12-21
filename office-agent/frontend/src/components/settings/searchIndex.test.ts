@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GENERAL_FIELDS } from "./fields";
+import { t, setLocale, type MessageKey } from "../../lib/i18n";
 import { findSettings } from "./searchIndex";
 
 // Settings tabs mount only while open, so search lists its rows by hand; this reads every
@@ -7,57 +7,55 @@ import { findSettings } from "./searchIndex";
 const sources = import.meta.glob("./*.tsx", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 // A row shown only in some state (a manual proxy) is found through the row that is always there.
-const FOUND_THROUGH: Record<string, string> = {
-  Address: "Proxy",
-  "Do not use for": "Proxy",
-  "User name": "Proxy",
-  Password: "Proxy",
-};
-
-// Rows whose label is computed, with what each one shows. A new computed label fails the test
-// until its labels are listed here and in searchIndex.ts.
-const fieldLabel = (fields: { key: string; label: string }[], key: string) => fields.find((f) => f.key === key)!.label;
-const COMPUTED: Record<string, string[]> = {
-  "GeneralTab.tsx field(DEFAULT_MODEL_KEY).label": [fieldLabel(GENERAL_FIELDS, "COSCRIBE_DEFAULT_MODEL")],
-};
+const PROXY_FIELDS: MessageKey[] = ["address", "bypassHosts", "userName", "password"];
 
 function rowLabels() {
-  const literal: string[] = [];
-  const computed: string[] = [];
+  const translated: MessageKey[] = [];
   const unread: string[] = [];
   for (const [path, source] of Object.entries(sources)) {
     for (const match of source.matchAll(/<SettingRow\b([\s\S]*?)\/?>/g)) {
       const props = match[1];
-      const text = props.match(/\blabel="([^"]+)"/);
-      const expression = props.match(/\blabel=\{([^}]+)\}/);
-      if (text) literal.push(text[1]);
-      else if (expression) computed.push(`${path.replace("./", "")} ${expression[1].trim()}`);
+      const expression = props.match(/\slabel=\{t\("([^"]+)"\)\}/);
+      if (expression) translated.push(expression[1] as MessageKey);
       else unread.push(path);
     }
   }
-  return { literal, computed, unread };
+  return { translated, unread };
 }
 
 const finds = (query: string, label: string) => findSettings(query, 1000).some((entry) => entry.label === label);
 
 describe("settings search index", () => {
-  const { literal, computed, unread } = rowLabels();
+  const { translated, unread } = rowLabels();
 
   it("reads the label of every row of the settings tabs", () => {
-    expect(literal.length).toBeGreaterThan(20);
-    expect(unread, "a SettingRow whose label this test can't read: put label first").toEqual([]);
+    expect(translated.length).toBeGreaterThan(20);
+    expect(unread, "give each SettingRow a translated label first").toEqual([]);
   });
 
   it("finds every row by its label", () => {
-    const missing = literal.filter((label) => !finds(label, FOUND_THROUGH[label] ?? label));
+    const missing = translated.filter((key) => !finds(t(key), t(PROXY_FIELDS.includes(key) ? "proxy" : key)));
     expect(missing, "add these rows to searchIndex.ts").toEqual([]);
   });
 
-  it("knows every computed label, and finds what each one shows", () => {
-    expect([...new Set(computed)].sort()).toEqual(Object.keys(COMPUTED).sort());
-    const missing = Object.values(COMPUTED)
-      .flat()
-      .filter((label) => !finds(label, label));
-    expect(missing, "add these rows to searchIndex.ts").toEqual([]);
+  it("finds translated rows by both labels and English aliases in Chinese", () => {
+    setLocale("zh-CN");
+    try {
+      for (const key of translated) {
+        const target = t(PROXY_FIELDS.includes(key) ? "proxy" : key);
+        expect(finds(t(key), target), key).toBe(true);
+        expect(finds(t(key, {}, "en"), target), key).toBe(true);
+      }
+      expect(finds("dark", "主题")).toBe(true);
+      expect(finds("深色", "主题")).toBe(true);
+      expect(finds("减弱动态效果", "动态效果")).toBe(true);
+      expect(finds("自动接受编辑", "默认权限模式")).toBe(true);
+      expect(finds("计划模式", "默认权限模式")).toBe(true);
+      expect(finds("Artifact", "作品")).toBe(true);
+      expect(finds("Proxy", "网络代理")).toBe(true);
+      expect(finds("提问", "输入建议")).toBe(true);
+    } finally {
+      setLocale("en");
+    }
   });
 });
