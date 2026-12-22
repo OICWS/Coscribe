@@ -54,5 +54,6 @@
  "pages": [
   1,
   1
- ]
+ ],
+ "edit_checks": ["facts", "pages", "style_uses"]
 }

@@ -6,14 +6,50 @@ import json
 import os
 import subprocess
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Any
+
+# What the browser tests cover: a candidate that changes one of these runs e2e.yml too.
+E2E_PATHS = (
+    ".github/workflows/e2e.yml",
+    "office-agent/frontend/src/*",
+    "office-agent/frontend/tests/e2e/*",
+    "office-agent/scripts/stub_llm.py",
+    "office-agent/src/coscribe/conversation/*",
+    "office-agent/src/coscribe/tools/office/*",
+    "office-agent/src/coscribe/web/*",
+    "office-agent/src/coscribe/workflows/*",
+)
 
 
 def git(*args: str) -> str:
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
-def plan(requested: str) -> list[dict[str, str]]:
+def needs_e2e(number: int, changed: int) -> bool:
+    """Whether it changes what the browser tests cover, or too much for the API to list."""
+    names: set[str] = set()
+    listed = 0
+    for page in range(1, 31):
+        files = json.loads(
+            subprocess.check_output(
+                [
+                    "gh",
+                    "api",
+                    f"repos/{{owner}}/{{repo}}/pulls/{number}/files?per_page=100&page={page}",
+                ]
+            )
+        )
+        listed += len(files)
+        names.update(file["filename"] for file in files)
+        names.update(file.get("previous_filename", "") for file in files)
+        if len(files) < 100:
+            break
+    return listed < changed or any(fnmatchcase(n, p) for n in names for p in E2E_PATHS)
+
+
+def plan(requested: str) -> list[dict[str, Any]]:
     """Pin all heads before the first test. Only numbers and full git IDs cross jobs."""
     numbers = requested.split()
     if not numbers or not all(n.isascii() and n.isdecimal() and int(n) for n in numbers):
@@ -22,6 +58,7 @@ def plan(requested: str) -> list[dict[str, str]]:
         raise ValueError("A pull request may appear only once")
     batch = []
     heads = []
+    e2e = False
     for number in numbers:
         pr = json.loads(
             subprocess.check_output(["gh", "api", f"repos/{{owner}}/{{repo}}/pulls/{int(number)}"])
@@ -29,7 +66,9 @@ def plan(requested: str) -> list[dict[str, str]]:
         if pr["state"] != "open" or pr["base"]["ref"] != "main":
             raise ValueError(f"#{number} must be open against main")
         heads.append(f"{number}:{pr['head']['sha']}")
-        batch.append({"through": number, "heads": " ".join(heads)})
+        # Once an earlier pull request needs them, every later one is tested on top of its change.
+        e2e = e2e or needs_e2e(int(number), pr["changed_files"])
+        batch.append({"through": number, "heads": " ".join(heads), "e2e": e2e})
     return batch
 
 

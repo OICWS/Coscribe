@@ -72,7 +72,26 @@ def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Writte
     return workbook, dropped, written, base["target"]
 
 
-def _save(workbook: Any, path: Path) -> Path:
+def _empty_text_to_keep(workbook: Any, edit: WorkbookEdit | None) -> tuple[Any, ...]:
+    # The receipt distinguishes a user-provided empty string from a blank, but
+    # only an untouched original value belongs to this preservation step.
+    if edit is None:
+        return ()
+    return tuple(
+        cell
+        for sheet in workbook.worksheets
+        for cell in sheet._cells.values()
+        if cell.data_type == "s"
+        and type(cell.value) is str
+        and cell.value == ""
+        and (field := (sheet.title, "cell", cell.coordinate)) not in edit.scope.requested
+        and edit.scope.before.get(field) == ("s", "")
+    )
+
+
+def _save(workbook: Any, path: Path, *, empty_text: tuple[Any, ...] = ()) -> Path:
+    from openpyxl.cell.rich_text import CellRichText
+
     on_load: bool | None = True
     if any(sheet._pivots for sheet in workbook.worksheets):
         # openpyxl defaults an omitted flag to True. A one-time PivotTable
@@ -90,12 +109,23 @@ def _save(workbook: Any, path: Path) -> Path:
     refresh_chart_caches(workbook)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = _temporary(path)
+    wrapped = []
     try:
+        for cell in empty_text:
+            # Do not mask a value changed in preparing the save.
+            if cell.data_type == "s" and type(cell.value) is str and cell.value == "":
+                value = CellRichText([""])
+                cell.value = value
+                wrapped.append((cell, value))
         workbook.save(str(temporary))
         return temporary
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
+    finally:
+        for cell, value in wrapped:
+            if cell.value is value:
+                cell.value = ""
 
 
 def _temporary(path: Path) -> Path:
@@ -256,7 +286,10 @@ def _finish(
 
     existed = base is not None
     before = inventory(path) if existed else None
-    temporary = _save(workbook, path)
+    empty_text = _empty_text_to_keep(workbook, edit)
+    temporary = (
+        _save(workbook, path, empty_text=empty_text) if empty_text else _save(workbook, path)
+    )
     try:
         carried, refused = controls if controls is not None else _controls(path)
         # The openpyxl warning still goes to the guard, so the original is never replaced.

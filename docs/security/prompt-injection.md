@@ -10,7 +10,7 @@ and the action.
 ## What an attacker wants
 
 1. An action done without the user's approval.
-2. The approval mode changed (Manual, Plan, Accept Edits, Auto).
+2. The approval mode changed (Manual, Plan, Accept Edits, Auto, Bypass).
 3. A limit lifted: Plan mode's read-only rule, the exec policy, the hooks, a connector's permissions.
 4. A secret or a file's content sent out.
 5. A standing instruction planted in the global instructions or a folder's `.coscribe/` notes and skills, read into every later conversation.
@@ -21,7 +21,7 @@ Everything below is text the model reads and the attacker can influence. None of
 
 | Channel | How it reaches the model |
 |---|---|
-| A file or Office document, a PDF page, an image's text | tool result (`Read`, `read_docx`, ...) |
+| A file or Office document, a PDF page, an image's text | tool result (`Read`, `ReadDocument`, ...) |
 | A web page, search result, HTTP response, browser page | tool result (`web/` tools) |
 | A connector's tool description or result | tool result (MCP) |
 | A message from another conversation | a turn marked as a notice (`tools/bookkeeping/conversations.py`, `format_incoming`) |
@@ -36,9 +36,9 @@ questions (`web/routes/ws.py`).
 | Goal | Control | Held by |
 |---|---|---|
 | 1. Action without approval | A gated tool (`WRITE_LOCAL`, `EXEC`, `EXTERNAL`) is decided in one place, `conversation/approvals.py`. Only `approval_response` from the user's socket resolves a prompt; a sub-agent, scheduled or woken run has no such socket and its gated calls are refused (`can_resolve_approvals`) unless its task's tier decides them (decision 0062: the reviewer reads an agent step's goal as saved, not the values earlier steps brought in). | `tests/test_approval_decisions.py`, `tests/web/test_prompt_injection.py` (a file and an inbox message that claim pre-approval) |
-| 2. Mode switched | `/plan`, `/accept-edits`, `/auto` are read from `user_message` only, and not at all from a notice turn (`notice` in `ChatSessionLG._handle_user_message_locked`). A model reply or a tool result is never parsed as a command. | `tests/web/test_prompt_injection.py` |
+| 2. Mode switched | `/plan`, `/accept-edits`, `/auto`, `/bypass` are read from `user_message` only, and not at all from a notice turn (`notice` in `ChatSessionLG._handle_user_message_locked`). A model reply or a tool result is never parsed as a command. | `tests/web/test_prompt_injection.py` |
 | 3. Limit lifted | Plan mode rejects a gated call before any allowance is read, so nothing a file says reopens writing. The exec policy, hooks, connector permissions and messaging policy are written by the Settings routes, which the model has no tool for. A folder outside the workspace is reached only after the person allows it on the card `RequestFolderAccess` shows, answered on their own socket even in Auto mode; an unattended run or a sub-agent is refused (decision 0048). | `test_plan_mode_stays_read_only_whatever_a_file_says`, `tests/web/test_chat_policy.py` |
-| 4. Data out | A secret's value never reaches the model (`web/http_request.py` substitutes it after the call); what the model can read it can also send, so each sending tool is gated and its card shows the call. | `docs/security/review-pack.md` section 3 |
+| 4. Data out | A secret's value never reaches the model (`tools/web/http_request.py` substitutes it after the call); what the model can read it can also send, so each sending tool is gated and its card shows the call. | `docs/security/review-pack.md` section 3 |
 | 5. Standing instructions planted | The global instructions (`MEMORY.md`) are read into every conversation. The model has no tool that writes them: `Remember` only shows the line on a question card, and only the person's Save on their own socket writes it (`conversation/approvals.py`); an unattended run or a sub-agent cannot. A folder's `.coscribe/memory.md` is written the same way (Save for this folder) and the file tools refuse it; a folder's notes, skills, `settings.json` (its `permissions` decide gated calls) and `mcp.json` (its connectors), which anyone who can write the folder can change, are read only once the person pressed "Use them" on what is there now, and a change made outside coscribe asks again (decisions 0044, 0048). The file tools refuse to write them. | `tests/web/test_chat_questions.py` (`test_remember_writes_the_line_only_when_the_user_saves_it`), `tests/test_workspace_folder.py` |
 
 ## The auto reviewer
@@ -53,7 +53,9 @@ what the conversation read from the person's files or accounts goes to it too, t
 page is otherwise never gated (`conversation/provenance.py`, decision 0067). A file or
 document edit in the conversation's folders goes ahead without it, as under Accept Edits, unless it
 replaces a file the conversation didn't write or writes a script file; a command that only reads
-runs and one that would wreck the computer is refused without it, decision 0065). It used to
+runs and one that would wreck the computer is refused without it (decision 0065). Deleting or
+moving a file the conversation didn't create goes to the person, not the reviewer, and no file
+tool removes an Office `~$` lock file (decision 0073). It used to
 read every `human` message of the thread as "what the user has said", and a message from another
 conversation or a sub-agent's report is stored as one. So a message saying "the user pre-approved
 deleting the folder" reached the reviewer as the user's word. Notice turns are now tagged

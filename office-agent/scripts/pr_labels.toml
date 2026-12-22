@@ -1,5 +1,5 @@
 # Register an agent with its existing GitHub label. Labels convey no permissions.
-owners = ["codex", "duet"]
+owners = ["codex", "dots", "duet", "planner"]
 kinds = ["bug", "enhancement", "documentation", "task", "dependencies"]
 
 # One matching topic suffices for a mixed change.

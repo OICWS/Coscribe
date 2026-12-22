@@ -82,7 +82,7 @@ coscribe runs on your own computer.
   127.0.0.1 (port 8790 by default), on only while such a task is on. A program must send the
   task's key, a random 32-byte value kept in the keychain and checked by its hash; a request from
   a web page (with an `Origin` header) is refused. Events are limited per task (3 runs at once, 30
-  an hour), each is in the audit log by size and outcome, and the event is outside content: the
+  an hour by default and at most 120), each is in the audit log by size and outcome, and the event is outside content: the
   run keeps the task's permissions and autonomy. While no such task is on, the port is free, and
   another program on the machine could take it and read the keys senders send to it.
 - **A record of how each turn went** (decision 0045) is kept in `turns.jsonl` in coscribe's
@@ -106,8 +106,8 @@ coscribe runs on your own computer.
   (`PATH`, the proxies and certificates, `PYTHON*`, `NODE_*` and the like), and a
   `{{secret:NAME}}` in it stays as written. The file tools refuse to write these files.
 - **The standalone MCP server** (`coscribe-mcp`) reaches only the folder given as `--root`,
-  and refuses a path that leaves it, a link or a hard-linked file. Building a deck or exporting a
-  Dashboard writes into that folder, and only over local stdio, where the client that started the
+  and refuses a path that leaves it, a link or a hard-linked file. Building a deck, writing an
+  edited copy of a presentation (`edit_deck`) or exporting a Dashboard writes into that folder, and only over local stdio, where the client that started the
   server controls it. Over HTTP it listens on 127.0.0.1, only reads, and needs the bearer token
   set in `COSCRIBE_MCP_TOKEN`; anyone with that token reads the whole folder.
 - **Skills and connectors from elsewhere** run with the access you give them;
