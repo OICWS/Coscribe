@@ -70,6 +70,8 @@ test("table: a cell is typed into, and rows, columns and the header are set from
 
   await test.step("a double-click types into a cell and a click away saves it", async () => {
     await clickSlide(page, 385, 500, { dbl: true });
+    // A visible table may still be its preview; type only once the intended cell is editing.
+    await expect(page.locator('td[contenteditable="true"]').filter({ hasText: /^Alpha$/ })).toBeFocused();
     await page.keyboard.type("Gamma");
     await clickSlide(page, 1700, 1000);
     await expect.poll(cells).toEqual([["Name", "Value"], ["Gamma", "1"], ["Beta", "2"]]);
