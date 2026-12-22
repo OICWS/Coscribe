@@ -24,23 +24,35 @@ export function InvestigationHandoff({ error }: { error: string | null }) {
 
 // Module-level so it outlives the heading, which remounts each time home opens.
 let lastShown = "";
+// The last name read, so a later New session greets at once instead of popping in late.
+let knownName: string | null = null;
+
+function freshGreeting(name: string): string {
+  lastShown = pickGreeting(new Date(), name, Math.random, lastShown);
+  return lastShown;
+}
 
 /** The new-conversation heading above the centered message box. */
 export function HomeGreeting() {
   // Picked once per mount, after the name is known, so the line doesn't change once shown.
-  const [greeting, setGreeting] = useState("");
+  // The name this heading was greeted with: null while it still waits for one.
+  const [greeted] = useState(() => knownName);
+  const [greeting, setGreeting] = useState(() => (greeted === null ? "" : freshGreeting(greeted)));
   useEffect(() => {
     getConfig()
       .then((config) => config.COSCRIBE_USER_NAME ?? "")
-      .catch(() => "")
+      .catch(() => knownName ?? "")
       .then((name) => {
-        lastShown = pickGreeting(new Date(), name, Math.random, lastShown);
-        setGreeting(lastShown);
+        knownName = name;
+        // Compared with this heading's own name, not the cache: another heading may have filled the
+        // cache meanwhile. Re-picked only when the name changed in Settings, which is rare.
+        if (name !== greeted) setGreeting(freshGreeting(name));
       });
-  }, []);
+  }, [greeted]);
   return (
+    // The minimum height is one line, held while the name loads, so the message box below stays put.
     <h1
-      className="mb-7 px-4 text-center text-[40px] font-normal leading-tight text-[var(--fg)]"
+      className="mb-7 min-h-[1.25em] px-4 text-center text-[40px] font-normal leading-tight text-[var(--fg)]"
       style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
     >
       {greeting}
