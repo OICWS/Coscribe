@@ -15,6 +15,20 @@ class Differences:
     collateral: list[str] = field(default_factory=list)
     unverified: dict[Key, str] = field(default_factory=dict)
     new_errors: list[str] = field(default_factory=list)
+    # The keys behind `collateral`, for a writer that can say what it could not keep.
+    outside: list[Key] = field(default_factory=list)
+
+
+# Settings of the printer, the program or the note boxes. A save that cannot keep one still has
+# every value, object and rule of the workbook.
+_INCIDENTAL = {
+    ("related", "comments"),
+    ("related", "thumbnail"),
+    ("setting", "legacyDrawing"),
+    ("setting", "pageSetup"),
+    ("setting", "workbookPr"),
+}
+_WITH_CELL = ("rich text", "cell metadata", "link text")
 
 
 @dataclass
@@ -52,13 +66,51 @@ class Scope:
             return "requested"
         if key in self.requested:
             return "requested"
-        if kind in ("chart", "series") and (sheet, address.split()[0]) in self.charts:
+        if kind in ("chart", "series", "chart frame") and (
+            (sheet, address.split()[0]) in self.charts
+        ):
             return "requested"
         if kind in ("recalculated", "chart cache") or key in self.allowed:
+            return "allowed_consequences"
+        # A new value replaces the runs inside the old one.
+        if kind in _WITH_CELL and (sheet, "cell", address) in self.requested:
+            return "allowed_consequences"
+        if kind == "pivot data" and any(
+            name == sheet and what == "cell" for name, what, _ in self.requested
+        ):
+            # A refresh writes the report's cells and the rows behind them together.
+            return "allowed_consequences"
+        if kind == "sheet order":
+            old, new = self.before.get(key, ()), after.get(key, ())
+            # Adding or removing a sheet is reported by name. Only a move is a change here.
+            moved = [s for s in old if s in new] != [s for s in new if s in old]
+            return "collateral" if moved else "allowed_consequences"
+        if kind == "active sheet" and set(self.before.get(key, ())) & self.removed:
+            return "allowed_consequences"
+        if kind == "table format" and (sheet, "table", address) in self.requested:
             return "allowed_consequences"
         if sheet in self.added and kind in ("visibility", "layout", "freeze", "print", "tab_color"):
             return "allowed_consequences"
         return "collateral"
+
+    def incidental(self, key: Key, after: Fields) -> bool:
+        """Whether losing this change to a writer's limits leaves the content whole.
+
+        A writer names these and still saves. Every other change outside the scope means that
+        content or a rule is gone, including any setting this list does not know.
+        """
+        _, kind, address = key
+        old, new = self.before.get(key), after.get(key)
+        if kind in ("document property", "active sheet", "chart frame"):
+            return True
+        if (kind, address) in _INCIDENTAL:
+            # Without its drawing a note or a form control has lost its box, not its look.
+            return address not in ("legacyDrawing", "comments") or new is not None
+        if (kind, address) == ("setting", "headerFooter"):
+            # The attributes only align the text. The children are the text.
+            texts = [[part[3] for part in value or () if part[3]] for value in (old, new)]
+            return texts[0] == texts[1]
+        return kind in ("object", "pivot layout") and old is not None and new is not None
 
     def differences(self, after: Fields, *, verified_caches: bool = False) -> Differences:
         """Compare every field, retaining uncertainty alongside collateral changes.
@@ -104,10 +156,20 @@ class Scope:
             if key in report.unverified:
                 continue
             group = self.classify(key, after)
+            # The chart or the freeze is on the list already.
+            if kind == "chart frame" and group == "requested":
+                continue
+            if kind == "setting" and address in ("panes", "selection"):
+                frozen = (sheet, "freeze", "")
+                if self.before.get(frozen, absent) != after.get(frozen, absent):
+                    continue
             if group == "unverified":
                 report.unverified[key] = "missing_chart_cache"
                 continue
             groups[group].append(describe(key))
+            if group == "collateral":
+                report.outside.append(key)
         for names in (*groups.values(), report.new_errors):
             names.sort()
+        report.outside.sort()
         return report

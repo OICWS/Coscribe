@@ -12,7 +12,7 @@ from openpyxl.pivot import cache, record, table
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
 from coscribe.tools.office.xlsx.blocks import Block, Cell
-from coscribe.tools.office.xlsx.build import _save
+from coscribe.tools.office.xlsx.build import _save, link_pivot_records, write_cells
 from coscribe.tools.office.xlsx.calc import recalculate
 from coscribe.tools.office.xlsx.guard import WorkbookEdit
 
@@ -118,6 +118,7 @@ def _sales(path: Path, multiple: bool = True, on_load: bool | None = None) -> No
     else:
         checks["B2"] = "=SUM(Orders!D2:D6)"
         checks["B3"] = "=Dashboard!B6"
+    link_pivot_records(book)
     book.save(path)
 
 
@@ -305,3 +306,14 @@ def test_shared_reports_follow_sheet_operations_and_keep_on_load_settings(
     assert "All" not in book.sheetnames
     assert book.calculation.fullCalcOnLoad is rename
     assert book["Dashboard"]._pivots[0].cache.refreshOnLoad is rename
+
+
+def test_each_pivot_cache_keeps_its_own_rows_through_a_save(tmp_path: Path) -> None:
+    path = tmp_path / "sales.xlsx"
+    _sales(path)
+    rows = snapshot(path)["Prior", "pivot data", "Prior"]
+    result = write_cells(path, [{"sheet": "Checks", "at": "B1", "rows": [["Seen"]]}], None, True)
+    assert result["saved_as_copy"] is False
+    saved = snapshot(path)
+    assert saved["Prior", "pivot data", "Prior"] == rows
+    assert saved["Dashboard", "pivot data", "ApprovedByRegion"] != rows

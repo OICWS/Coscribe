@@ -112,7 +112,28 @@ def load_watching(path: Path) -> tuple[Any, list[str]]:
             if "will be removed" in str(w.message)
         }
     )
+    _keep_properties(path, workbook)
     return workbook, dropped
+
+
+def _keep_properties(path: Path, workbook: Any) -> None:
+    """The document's own title, author and dates. openpyxl looks for them in one fixed place,
+    and signs the file as its author when they are elsewhere or missing."""
+    from coscribe_xlsx.parts import resolve_part
+    from lxml import etree
+    from openpyxl.packaging.core import DocumentProperties
+
+    creator = None
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        links = archive.read("_rels/.rels") if "_rels/.rels" in names else b"<none/>"
+        for link in etree.fromstring(links):
+            part = resolve_part("", link.get("Target", "")).lstrip("/")
+            if link.get("Type", "").endswith("/core-properties") and part in names:
+                root = etree.fromstring(archive.read(part))
+                workbook.properties = DocumentProperties.from_tree(root)
+                creator = root.findtext("{http://purl.org/dc/elements/1.1/}creator")
+    workbook.properties.creator = creator
 
 
 def losses(
