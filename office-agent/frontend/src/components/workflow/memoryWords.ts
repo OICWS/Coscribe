@@ -14,11 +14,17 @@ function itemText(item: unknown): string {
   return typeof item === "string" ? item : JSON.stringify(item);
 }
 
-/** A list item on its own line. Text a bare line can't carry (a line break, spaces at an end, or
- * what would read as JSON) is quoted. */
-function itemLine(item: unknown): string {
-  const bare = typeof item !== "string" || (item !== "" && item === item.trim() && !/[\r\n]|^["[{]/.test(item));
-  return bare ? itemText(item) : JSON.stringify(item);
+/** Text a bare line can't carry: a line break, spaces at an end, or what would read as JSON. */
+const needsQuotes = (text: string) => text === "" || text !== text.trim() || /[\r\n]|^["[{]/.test(text);
+const READS_AS_VALUE = /^(-?\d.*|true|false|null)$/;
+
+/** A list, one line per item. Text is quoted where it has to be, and where another item of the
+ * list is the number or true/false that would look the same. */
+function itemLines(items: unknown[]): string[] {
+  const values = new Set(items.filter((item) => typeof item !== "string").map(itemText));
+  return items.map((item) =>
+    typeof item === "string" && (needsQuotes(item) || values.has(item)) ? JSON.stringify(item) : itemText(item),
+  );
 }
 
 function lineItem(line: string): unknown {
@@ -26,7 +32,7 @@ function lineItem(line: string): unknown {
   try {
     const item = JSON.parse(line) as unknown;
     // Quotes a person typed around plain words are part of the words.
-    return typeof item === "string" && itemLine(item) !== line ? line : item;
+    return typeof item === "string" && !needsQuotes(item) && !READS_AS_VALUE.test(item) ? line : item;
   } catch {
     return line;
   }
@@ -35,7 +41,7 @@ function lineItem(line: string): unknown {
 /** The value as text to edit: a list one item per line. */
 export function memoryText(value: unknown, type: MemoryEntry["type"]): string {
   if (value === null || value === undefined) return "";
-  if (type === "list" && Array.isArray(value)) return value.map(itemLine).join("\n");
+  if (type === "list" && Array.isArray(value)) return itemLines(value).join("\n");
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
@@ -47,15 +53,13 @@ export function memoryFromText(text: string, type: MemoryEntry["type"], was: unk
   if (!trimmed) return type === "list" ? [] : null;
   if (type === "number") return Number.isFinite(Number(trimmed)) ? Number(trimmed) : trimmed;
   if (type !== "list") return trimmed;
-  const before = Array.isArray(was) ? was.map((item) => ({ line: itemLine(item), item: item as unknown })) : [];
+  const items: unknown[] = Array.isArray(was) ? was : [];
+  const before = new Map(itemLines(items).map((line, i) => [line, items[i]]));
   return trimmed
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((line) => {
-      const at = before.findIndex((kept) => kept.line === line);
-      return at < 0 ? lineItem(line) : before.splice(at, 1)[0].item;
-    });
+    .map((line) => (before.has(line) ? before.get(line) : lineItem(line)));
 }
 
 const PREVIEW_ITEMS = 3;

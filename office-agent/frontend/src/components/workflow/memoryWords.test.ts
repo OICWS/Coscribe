@@ -43,6 +43,14 @@ describe("what a task remembers, as a person reads and edits it", () => {
     expect(memoryFromText(`${text}\nnew`, "list", list)).toEqual([...list, "new"]);
   });
 
+  it("tells a number from the same digits as text, whichever is edited or removed", () => {
+    expect(memoryText(["127", 127], "list")).toBe('"127"\n127');
+    expect(memoryFromText("changed\n127", "list", ["127", 127])).toEqual(["changed", 127]);
+    expect(memoryFromText('"127"', "list", [127, "127"])).toEqual(["127"]);
+    expect(memoryFromText('"128"\n127', "list", ["127", 127])).toEqual(["128", 127]);
+    expect(memoryText(["127"], "list")).toBe("127");
+  });
+
   it("reads typed lines as text, and a quoted line break as one item", () => {
     expect(memoryFromText('127\n"hello"\n"two\\nlines"', "list", [])).toEqual(["127", '"hello"', "two\nlines"]);
     expect(memoryFromText(" 007 ", "text", " 007 ")).toBe(" 007 ");
