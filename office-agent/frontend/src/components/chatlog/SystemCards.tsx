@@ -19,7 +19,7 @@ export function SystemCards({ items }: { items: ToolOrApprovalItem[] }) {
         <button
           key={system.id}
           type="button"
-          title={`Open ${system.name}`}
+          title={chat("open", { file: system.name })}
           className="flex w-full max-w-[460px] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:bg-[var(--card-bg)]"
           onClick={() => open(system.id)}
         >

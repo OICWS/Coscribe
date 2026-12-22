@@ -18,6 +18,15 @@ interface ContextRingProps {
 const RADIUS = 9;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
+function ringUsage(totalTokens: number, contextWindow: number) {
+  const fraction = Math.min(1, totalTokens / contextWindow);
+  return {
+    percent: fraction * 100,
+    used: formatNumber(fraction, { style: "percent" }),
+    offset: CIRCUMFERENCE * (1 - fraction),
+  };
+}
+
 /** Viewport-bound usage details, independent of the conversation panel's clipping. */
 export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }: ContextRingProps) {
   const [open, setOpen] = useState(false);
@@ -60,9 +69,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }
   }, [open]);
 
   if (!contextWindow || totalTokens === 0) return null;
-  const percent = Math.min(100, (totalTokens / contextWindow) * 100);
-  const used = formatNumber(percent / 100, { style: "percent" });
-  const offset = CIRCUMFERENCE * (1 - percent / 100);
+  const { percent, used, offset } = ringUsage(totalTokens, contextWindow);
 
   return (
     // mr-2.5 puts the ring's centre under the Send button's, which sits inside

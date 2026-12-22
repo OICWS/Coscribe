@@ -49,8 +49,26 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   `src/components/featureIndexes.test.ts` loads each index first and fails on such a cycle.
   Import `chatlog` as `./chatlog/index`: on Windows `./chatlog` finds `ChatLog.tsx` first (the
   same test fails otherwise).
-- UI text is English only. Unused files and exports fail `knip` (`knip.json`).
+- Add matching English and Simplified Chinese entries for every new UI string in the area's
+  JSON files (decision 0086). Store keys in constants and translate at render time so switching
+  languages updates the UI. Never call a translation function at module scope.
+- Unused files and exports fail `knip` (`knip.json`).
+- In the generated Slides source editor, free pictures and shapes show four corner grips.
+  Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
+  live badge reports slide pixels. Lines keep two endpoints, and layout-owned children do not
+  get free resize handles. Move guides are hints, not snap targets. Native PowerPoint cards
+  keep their own edit and save path. `tests/e2e/slides-panels.spec.ts` covers object resize.
 - A build must pass `tsc -b`, not only `tsc --noEmit`: use `npm run build`.
+
+## Simplified Chinese copy
+- Use the [glossary](https://github.com/OICWS/Coscribe/issues/1701) and short, everyday
+  labels. Name the task. Give similar choices one line each explaining what will happen.
+- Put a necessary technical name in parentheses after the familiar term or in a tooltip.
+  Keep jargon such as “token”, “context length”, “API key”, “rate limit”, “timeout” and
+  “401” out of visible copy. Search aliases, identifiers and server diagnostics stay separate.
+- Explain what went wrong and what the user can do next. In an empty view, say what will
+  appear and how to get started. Check the actual behavior before describing permissions,
+  retries or what the assistant will do.
 
 ## Controls
 Use the shared control; a screen that draws its own looks like another product.
@@ -106,3 +124,8 @@ exist (the first-start dialog's path corrected), and the wire, launch-token and 
 still hold.
 2026-12-18: checked the entry points, launch-token handling, named source and test paths
 and the original download URLs against the code (#1643).
+2026-12-20: checked Slides selection, resize, drag guides and their browser coverage against
+#1719 after syncing with #1715; documented generated and native editing boundaries.
+2026-12-21: read against the code with the Settings language preview (#1720); the paths, files and
+tests it names, the wire contract, the launch-token rule and the bilingual catalog rule
+(`src/lib/i18n.ts`, `src/locales/`) still hold.

@@ -1,31 +1,33 @@
 ---
-title: Commands and shortcuts
-description: The commands you can type in the message box, and Coscribe's keyboard shortcuts.
+title: Commands and keyboard shortcuts
+description: Find the keys to start a new line, copy a conversation, stop a reply or switch workspaces.
 ---
 
-## Commands
+Press <kbd>Shift</kbd> + <kbd>Enter</kbd> to start a new line without sending. To try another approach and keep the original conversation, type `/fork` and continue in the copy.
 
-Type <kbd>/</kbd> in the message box for the list of commands; type more to filter it, and <kbd>Enter</kbd> runs the highlighted one.
+## Find a command in the message box {#commands}
 
-| Command | What it does |
+Type <kbd>/</kbd> and a few letters to narrow the list. Press <kbd>Enter</kbd> to run the highlighted command. In the table, a name in square brackets is optional. Replace text in angle brackets with your own. Leave out the brackets when typing.
+
+| To do this | Type |
 |---|---|
-| `/compact` | Summarizes the conversation to free up context. See [Models, effort and context](../use/models.md#watch-the-context). |
-| `/clear` | Archives the conversation and starts a new one in the same workspace. |
-| `/fork [name]` | Copies the conversation into a new one and opens it. See [Copy a conversation](../use/conversations.md#copy-a-conversation). |
-| `/init` | Explores the workspace and writes or refreshes `OVERVIEW.md` at its root. |
-| `/create-skill <name>` | Turns the conversation into a reusable skill. See [Skills and plugins](../customize/skills.md). |
-| `/doctor` | Checks what Coscribe needs on this computer. See [Troubleshooting](../help/troubleshooting.md). |
-| `/<skill>` | Uses that skill for your request. Each of your skills is in the list under its name. |
+| Summarize earlier messages to make room for more. See [Conversation length](../use/models.md#watch-the-context). | `/compact` |
+| Archive the conversation and start a new one in the same workspace. | `/clear` |
+| Copy the conversation into a new one and open it. See [Copy a conversation](../use/conversations.md#copy-a-conversation). | `/fork [name]` |
+| Explore the workspace and write or refresh `OVERVIEW.md` at its root. | `/init` |
+| Turn the conversation into a reusable skill. See [Skills and plugins](../customize/skills.md). | `/create-skill <name>` |
+| Check your setup. This sends one short test request to your default model if configured. See [Troubleshooting](../help/troubleshooting.md). | `/doctor` |
+| Use that skill for your request. Each of your skills is in the list under its name. | `/<skill>` |
 
-A few commands aren't in the list because a button does the same, but they work when typed:
+You can also type these commands directly. They have buttons in the app and do not appear in the list.
 
-| Command | What it does |
+| To do this | Type |
 |---|---|
-| `/plan` | Turns **Plan** mode on, or back to **Manual** if it is on. |
-| `/accept-edits` | Turns **Accept Edits** mode on, or back to **Manual**. |
-| `/auto` | Turns **Auto** mode on, or back to **Manual**. |
-| `/stop` | Stops the running reply. |
-| `/saveworkflow [name]` | Drafts a workflow from the conversation. See [Workflows](../workflows/workflows.md). |
+| Turn **Plan** mode on, or back to **Manual** if it is on. | `/plan` |
+| Turn **Accept Edits** mode on, or back to **Manual**. | `/accept-edits` |
+| Turn **Auto** mode on, or back to **Manual**. | `/auto` |
+| Stop the running reply. | `/stop` |
+| Draft a workflow from the conversation. See [Workflows](../workflows/workflows.md). | `/saveworkflow [name]` |
 
 ## Keyboard shortcuts
 
@@ -60,6 +62,6 @@ Press <kbd>?</kbd> anywhere outside a text box, or click the keyboard icon at th
 | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>O</kbd> | Choose a workspace. |
 | <kbd>Ctrl</kbd> + <kbd>,</kbd> | Open settings. |
 | <kbd>Ctrl</kbd> + <kbd>W</kbd> | Leave the conversation and start a new one. |
-| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Find in the page; <kbd>F3</kbd> and <kbd>Shift</kbd> + <kbd>F3</kbd> go to the next and previous match. |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Find in the page. <kbd>F3</kbd> and <kbd>Shift</kbd> + <kbd>F3</kbd> go to the next and previous match. |
 | <kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>Alt</kbd> + <kbd>→</kbd> | Back to the previous page, or forward again. |
 | <kbd>Ctrl</kbd> + <kbd>/</kbd> | Show the shortcuts list. |

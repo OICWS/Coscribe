@@ -1,3 +1,4 @@
+import { useAppearance } from "../lib/appearance";
 import { chat } from "../lib/chatCopy";
 import { memo, isValidElement, useContext, useMemo, useRef, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
@@ -27,7 +28,7 @@ function CodeBlock({ node: _node, children, ...props }: ComponentPropsWithoutRef
   return (
     <div className="code-block group/code">
       <div className="flex h-8 items-center justify-between pl-3.5 pr-1.5 text-xs text-[var(--muted)]">
-        <span className="font-mono">{languageOf(children) ?? "text"}</span>
+        <span className="font-mono">{languageOf(children) ?? chat("plainText")}</span>
         <CopyButton
           getText={() => preRef.current?.textContent ?? ""}
           title={chat("codeCopy")}
@@ -122,6 +123,8 @@ function copyWithTex(event: ClipboardEvent<HTMLDivElement>) {
 /** Assistant text as GitHub-flavored markdown plus LaTeX math. No
  * rehype-raw: raw HTML in a message is never rendered as markup. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  // The parent may render with unchanged text and files when only the app language changes.
+  useAppearance();
   const files = useContext(ThreadFiles);
   const chips = useMemo(() => remarkFileChips(files), [files]);
   return (

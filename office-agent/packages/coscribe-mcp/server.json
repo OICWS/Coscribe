@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.oicws/coscribe-mcp",
+  "name": "io.github.OICWS/coscribe-mcp",
   "title": "Coscribe Office MCP",
   "description": "Compare Office edits, read PDFs, build and edit PowerPoint copies, and check or export dashboards.",
   "repository": {"url": "https://github.com/OICWS/Coscribe", "source": "github"},
