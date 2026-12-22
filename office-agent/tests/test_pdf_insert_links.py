@@ -5,7 +5,14 @@ from typing import Any
 
 import pytest
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import ArrayObject, FloatObject, NameObject, NumberObject, TextStringObject
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    FloatObject,
+    NameObject,
+    NumberObject,
+    TextStringObject,
+)
 from reportlab.pdfgen import canvas
 
 from coscribe.tools.office.document_tools import build_document_tools
@@ -105,6 +112,27 @@ def test_a_link_nobody_can_mistake_does_not_stop_the_insertion(root: Path) -> No
     _pdf(root / "plain.pdf", ["Plain"], None)
     pdf = _edit(root, {"op": "insert", "from": "enclosure.pdf", "pages": "1"}, path="plain.pdf")
     assert len(pdf.pages) == 2 and "details" not in pdf.named_destinations
+
+
+def test_two_actions_may_lead_to_the_same_next_one(root: Path) -> None:
+    def go(uri: str, following: Any = None) -> Any:
+        action = DictionaryObject()
+        action[NameObject("/S")] = NameObject("/URI")
+        action[NameObject("/URI")] = TextStringObject(f"https://example.org/{uri}")
+        if following is not None:
+            action[NameObject("/Next")] = following
+        return writer._add_object(action)
+
+    writer = PdfWriter(clone_from=root / "enclosure.pdf")
+    last = go("last")
+    first = go("first", ArrayObject([go("left", last), go("right", last)]))
+    writer.pages[0].annotations[0].get_object()[NameObject("/A")] = first
+    writer.write(root / "enclosure.pdf")
+    pdf = _edit(root, {"op": "insert", "from": "enclosure.pdf"})
+    link = pdf.pages[1].annotations[0].get_object()["/A"]
+    assert [step.get_object()["/Next"]["/URI"] for step in link["/Next"]] == [
+        "https://example.org/last"
+    ] * 2
 
 
 def test_the_receipt_says_that_a_lock_is_gone(root: Path) -> None:

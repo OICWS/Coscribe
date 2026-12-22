@@ -139,14 +139,22 @@ def _types(package: ZipFile) -> dict[str, str | None]:
 
 
 def _linked(package: ZipFile) -> set[str]:
-    found = set()
-    for name in package.namelist():
-        folder, _, own = name.rpartition("_rels/")
-        if not own.endswith(".rels"):
+    """Every part a reader reaches from the package itself, with its relationships."""
+    names = set(package.namelist())
+    found: set[str] = set()
+    waiting = [""]
+    while waiting:
+        folder, own = posixpath.split(waiting.pop())
+        rels = posixpath.join(folder, "_rels", own + ".rels")
+        if rels not in names or rels in found:
             continue
-        found.add(name)
-        for rel in _parse(package.read(name)):
-            found.add(posixpath.normpath(posixpath.join(folder, rel.get("Target", ""))).lstrip("/"))
+        found.add(rels)
+        for rel in _parse(package.read(rels)):
+            if rel.get("TargetMode") == "External":
+                continue
+            target = posixpath.join("/", folder, rel.get("Target", ""))
+            waiting.append(posixpath.normpath(target).lstrip("/"))
+            found.add(waiting[-1])
     return found
 
 
