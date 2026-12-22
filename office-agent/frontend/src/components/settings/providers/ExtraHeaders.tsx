@@ -1,3 +1,4 @@
+import { pc } from "../../../lib/providersCopy";
 import { useState } from "react";
 import { ChevronRightIcon, PlusIcon, TrashIcon } from "../../icons";
 import { fieldClass, secondaryButtonClass } from "../SettingRow";
@@ -22,43 +23,41 @@ export function ExtraHeaders({
     <details className="group" open={openAtFirst}>
       <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-[15px] text-[var(--muted)] hover:text-[var(--fg)]">
         <ChevronRightIcon className="h-4 w-4 group-open:rotate-90" />
-        Advanced
+        {pc("advanced")}
       </summary>
       <div className="mt-3 flex flex-col gap-3">
         <div>
-          <div className="text-[13px] text-[var(--muted)]">Extra request headers</div>
+          <div className="text-[13px] text-[var(--muted)]">{pc("headers")}</div>
           <p className="mt-1 text-[13px] text-[var(--muted)]">
-            Sent with every request to this provider. Write {"{session_id}"} in a value for an id that stays the same
-            within a conversation and holds nothing about you. Values are saved as plain text, so don't put an API key
-            here.
+            {pc("sent")} {"{session_id}"} {pc("format")}
           </p>
           {isOpenCodeGo(baseUrl) && (
             <p className="mt-1 text-[13px] text-[var(--muted)]">
-              OpenCode Go needs x-opencode-session. Coscribe sends it for you.
+              {pc("autoHeader")}
             </p>
           )}
         </div>
         {headers.map((header, index) => (
           <div key={index} className="flex items-center gap-2">
             <input
-              aria-label={`Header ${index + 1} name`}
+              aria-label={pc("headerName", { name: index + 1 })}
               className={`${fieldClass} w-48`}
-              placeholder="Name"
+              placeholder={pc("name")}
               value={header.name}
               onChange={(e) => setRow(index, { name: e.target.value })}
             />
             <input
-              aria-label={`Header ${index + 1} value`}
+              aria-label={pc("headerValue", { name: index + 1 })}
               className={`${fieldClass} min-w-0 flex-1`}
-              placeholder="Value"
+              placeholder={pc("value")}
               value={header.value}
               onChange={(e) => setRow(index, { value: e.target.value })}
             />
             <button
               type="button"
               className="rounded-md p-2 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
-              aria-label={`Remove header ${index + 1}`}
-              title="Remove"
+              aria-label={pc("removeHeader", { name: index + 1 })}
+              title={pc("remove")}
               onClick={() => onChange(headers.filter((_, i) => i !== index))}
             >
               <TrashIcon className="h-4 w-4" />
@@ -70,7 +69,7 @@ export function ExtraHeaders({
           className={`${secondaryButtonClass} flex w-fit items-center gap-1.5`}
           onClick={() => onChange([...headers, { name: "", value: "" }])}
         >
-          <PlusIcon className="h-4 w-4" /> Add header
+          <PlusIcon className="h-4 w-4" /> {pc("addHeader")}
         </button>
       </div>
     </details>

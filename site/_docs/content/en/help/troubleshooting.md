@@ -1,50 +1,54 @@
 ---
-title: Troubleshooting
-description: Check what Coscribe needs on your PC with /doctor, fix common problems, and report one.
+title: Fix common problems
+description: Find out why a reply stopped, a file won’t open or a scheduled task didn’t run. Check your settings or share a failure report.
 ---
 
-## Run a check
+Start with the symptom below. To check your setup, type `/doctor` in a conversation. **If you have a default model, this check sends it one short test request.**
 
-Type `/doctor` in any conversation. Coscribe checks what it needs on this computer and shows a card with each result, problems first, and how to fix each one. A fix that is a setting links to its page.
+## Common problems {#common-problems}
+
+### A reply fails or never comes {#a-reply-fails-or-never-comes}
+
+1. Open **Settings › Providers** and check the model name, service address and API key. For a local model, check that its server is running.
+2. If your company network requires a proxy, check **Settings › General › Proxy**. Ask your IT team if you’re unsure whether the network allows access to the provider.
+3. Type `/doctor` and check **Model**. It tests the default model.
+
+### A file won’t open or changes are missing {#coscribe-cant-open-a-file-or-folder}
+
+Save your changes in Word, Excel or PowerPoint before asking Coscribe to continue. It can see only saved changes. When it detects a change, it reads the file again and edits the updated version.
+
+If access is denied, check the file location. Coscribe’s file tools use the workspace and folders you allow. If the prompt names the right folder, grant access there or [add the folder to the workspace](../use/approvals.md#give-access-to-another-folder).
+
+### Scripts don’t run {#scripts-dont-run}
+
+Check **Run scripts** in **Settings › Capabilities**. Type `/doctor` and look at **Python for scripts** and **Script isolation**. If the isolation check failed, run it again in workspace settings. Running scripts without isolation gives them your Windows account’s permissions.
+
+### A connector stops working {#a-connector-stops-working}
+
+Open the service in **Settings › Connectors**. Choose **Retry** if it is disconnected or **Sign in** if your sign-in expired.
+
+### A scheduled task didn’t run {#a-scheduled-task-didnt-run}
+
+Check that the task is active. Coscribe must be running in a window or the system tray. To keep it running when you close the window, enable **Keep running in the background** in **Settings › General**. If a task was due while Coscribe was closed, it runs once at the next start. See [Scheduled tasks](../workflows/scheduled-tasks.md).
+
+## Read the check results {#run-a-check}
+
+Type `/doctor` in a conversation. The results card lists problems first and links to the settings you can change.
 
 | Check | What it looks at |
 |---|---|
-| **Model** | Whether the default model answers. If not: check the provider's key, address and model name, or the network and [proxy](../reference/settings.md#general). |
+| **Model** | Whether the default model answers. If it fails, check the provider's key, address and model name, or the network and [proxy](../reference/settings.md#general). |
 | **Python for scripts** | Whether a Python is there for scripts. If not, download Coscribe's own under **Settings** › **Capabilities**. |
 | **Node.js for scripts** | Whether `node` and `npm` are installed, for scripts in Node.js. Install them from [nodejs.org](https://nodejs.org) if you need them. |
 | **Office conversion** | Whether Microsoft Office or LibreOffice is there to make page previews and convert documents. If neither is, install Office or download LibreOffice under **Settings** › **Capabilities**. |
 | **Browser** | Whether Microsoft Edge or Google Chrome is installed, for the browser panel and page pictures. |
-| **Script isolation** | Whether scripts can run in their isolated container. Until the self-test passes, scripts are off; run it again in the workspace's settings. |
-| **Command sandbox** | Whether commands run in the sandbox. If it isn't set up, each command runs as you, after you approve it. |
+| **Script isolation** | Shows the last test result. If it failed, scripts are off by default. Run the test again in workspace settings. |
+| **Command sandbox** | Shows whether commands run in a sandbox. Commands outside it run with your Windows permissions. |
 
-## Common problems
+## Report a problem {#report-a-problem}
 
-### A reply fails or never comes
+On [GitHub](https://github.com/OICWS/coscribe/issues/new), describe what you wanted, what happened and what `/doctor` showed. Leave out API keys and private files.
 
-Run `/doctor` and look at **Model**. A key that expired, a wrong model name, or a network that needs a proxy are the usual causes. Some company networks block AI services; ask your IT team, or set the proxy in **Settings** › **General** › **Proxy**.
+To include a failure record, right-click the conversation in the sidebar and select **Export a failed turn…**. The file includes the model, tool calls and failures, usage, elapsed time and the start of each tool error. Coscribe omits conversation text. Check the error excerpts and any notes you entered before sharing. You save the file and decide who receives it.
 
-### Coscribe can't open a file or folder
-
-Coscribe only works in its workspace and the folders you allowed. When it asks for another folder, allow it, or add the folder to the workspace. See [Give access to another folder](../use/approvals.md#give-access-to-another-folder).
-
-If you're editing the same Word, Excel or PowerPoint file, save your changes before you ask. Coscribe notices when a file changed since it last read it, reads it again and makes its change on your version, but it can only see what you saved.
-
-### Scripts don't run
-
-Make sure **Run scripts** is on in **Settings** › **Capabilities**, then run `/doctor` and look at **Python for scripts** and **Script isolation**.
-
-### A connector stops working
-
-Open it in **Settings** › **Connectors**. If it says it isn't connected, click **Retry**, or **Sign in** when its sign-in ran out.
-
-### A scheduled task didn't run
-
-Tasks run only while Coscribe is running, in the window or the tray. Check that **Keep running in the background** is on in **Settings** › **General** and that the task isn't paused. A run that was due while Coscribe was closed runs once when it starts again. See [Scheduled tasks](../workflows/scheduled-tasks.md).
-
-## Report a problem
-
-Report it on [GitHub](https://github.com/OICWS/coscribe/issues/new). Say what you asked for, what happened instead, and what `/doctor` shows.
-
-To show how a turn went wrong without sharing your words, right-click the conversation in the sidebar and choose **Export a failed turn…**. The file says how the turn went: the model, its tool calls and failures, tokens and time, and the start of each tool error. It holds none of the conversation's words, and nothing is sent: you save the file and decide who gets it.
-
-The server's log is `%APPDATA%\Coscribe\logs\coscribe-server.log`.
+If you need the server log, look in `%APPDATA%\Coscribe\logs\coscribe-server.log`.

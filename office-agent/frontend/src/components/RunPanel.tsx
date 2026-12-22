@@ -1,4 +1,4 @@
-import { panelsText } from "../lib/panelsCopy";
+import { panelsText } from "../lib/taskPanelsCopy";
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { deleteScheduledTask, getEnvironments, pauseScheduledTask, resumeScheduledTask } from "../lib/rest";
 import { useClickOutside } from "../lib/useClickOutside";
@@ -413,7 +413,7 @@ export function RunPanel({
                 </div>
                 <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">
                   {task.workflow
-                    ? panelsText("workflow", { v1: task.workflow.steps.map((step) => step.title).join(" → ") || "no steps yet" })
+                    ? panelsText("workflow", { v1: task.workflow.steps.map((step) => step.title).join(" → ") || panelsText("noStepsYet") })
                     : task.prompt}
                 </p>
                 <div className="mt-3 flex items-center justify-between gap-3">

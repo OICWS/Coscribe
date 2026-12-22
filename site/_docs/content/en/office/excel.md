@@ -1,30 +1,31 @@
 ---
-title: Excel workbooks
-description: Have Coscribe read, clean, total and reconcile spreadsheets, and build workbooks with formulas and charts.
+title: Summarize and reconcile data in Excel
+description: Match payments to invoices, total sales by month or build an Excel budget with formulas and charts.
 ---
 
-Coscribe reads `.xlsx` files sheet by sheet and writes real workbooks: cells, styles, formulas and native Excel charts.
+Attach the workbooks and name the sheets to compare. Say which column links the records and where you want the results.
 
-## What to ask for
+> Match the Payments and Invoices sheets by invoice number. List missing payments and amount differences on a new sheet called Exceptions. Leave both source sheets unchanged.
 
-- **Clean and total**: "Remove the rows without a shipping address and total the amounts by supplier."
-- **Reconcile**: "Match the bank export against our ledger and list what doesn't agree."
-- **Build a model**: "Make a 12-month budget with a summary sheet that adds up the departments."
-- **Chart it**: "Add a column chart of revenue by region next to the table."
+## More ways to work with a spreadsheet {#what-to-ask-for}
 
-Name the files and the sheets if a workbook has several, and say what the result should be: a new file, a new sheet, or a change to the existing one.
+Coscribe reads `.xlsx` files sheet by sheet. Ask for a new workbook, a new sheet or changes to the original.
 
-## Preview a workbook
+- “Put orders with missing addresses on a separate sheet. Total the rest by supplier.”
+- “Build a 12-month budget. Use formulas to total each department on a summary sheet.”
+- “Format the sales figures as currency and add an editable Excel column chart of revenue by region.”
 
-Open an `.xlsx` file from a conversation or select it in **Files**. Use the tabs to switch sheets and select a cell to see its formula or value in the formula bar. For editing, choose **Open in Excel** in the viewer.
+## Check the workbook {#preview-a-workbook}
 
-## Formulas stay formulas
+Open the `.xlsx` in the conversation or select it in **Files**. Switch sheets with the tabs. Select a cell to see its value or formula in the formula bar. To edit the workbook yourself, choose **Open in Excel** from the file name menu.
 
-When a value depends on other cells, Coscribe writes it as an Excel formula, so the workbook keeps working when you change a number. It also calculates the formulas and saves their results in the file, so the values show even in programs that don't recalculate on opening.
+## Keep totals up to date {#formulas-stay-formulas}
 
-## Large or unusual jobs
+Ask for totals that refer to the source cells. When you change a number in Excel, the formula can recalculate. Coscribe also saves results for formulas it can calculate, so previews can show the values. If a formula could not be checked, recalculate it in Excel before relying on the total.
 
-For work the built-in tools don't cover, Coscribe can write a Python script (with `pandas` and `openpyxl`, for example) and run it, with your approval. See [Approvals and permission modes](../use/approvals.md).
+## Large or unusual jobs {#large-or-unusual-jobs}
+
+For jobs beyond the built-in spreadsheet tools, Coscribe can write and run a Python script using libraries such as `pandas` or `openpyxl`. Your [permission mode](../use/approvals.md) determines when it asks for approval.
 
 > [!TIP]
-> Want Coscribe to follow your team's conventions, such as colors for inputs and outputs or a number format? Put them in your [instructions](../customize/instructions.md) or a [skill](../customize/skills.md).
+> Put recurring rules, such as number formats or colors for input cells, in your [instructions](../customize/instructions.md) or a [skill](../customize/skills.md).

@@ -255,8 +255,10 @@ still enforce shared limits across processes and catch hidden retries.
 ## What a run writes
 
 Under `--out`, one folder per task: `result.json` (status, wall time, model calls, input / cached /
-output / reasoning tokens, cost, every tool call by name, tool errors, the agent's last message),
-`checks.json`, `workspace/` (inputs and what the agent made) and `render/` (one PNG per page); and
+output / reasoning tokens, cost, every tool call by name, tool errors, the agent's last message,
+and `phases`: seconds, model calls and tokens up to a deck's first successful build and after it),
+`checks.json`, `workspace/` (inputs and what the agent made), `first-build.pptx` (the deck as that
+first build left it, to judge against the final one) and `render/` (one PNG per page); and
 `summary.md` / `summary.json` for the whole run.
 
 How a session is built: `ChatSessionLG` with the configured model and the built-in skills, in a

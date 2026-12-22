@@ -21,6 +21,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | What is open, the order of work and the project's direction | `docs/plan.md` and the Plan issue it names |
 | Why the system is shaped as it is | `ARCHITECTURE.md`, `docs/decisions/` (index in its `README.md`) |
 | What shipped | `docs/log/` (format in its `README.md`) |
+| Publishing a Coscribe MCP release (PyPI, MCP Registry) | `office-agent/packages/coscribe-mcp/RELEASING.md` |
 | A human contributor's first change | `CONTRIBUTING.md`, `docs/start-guide.md` |
 
 A rule goes in the narrowest document above that covers it, and only there; this file names it.
@@ -69,8 +70,9 @@ Each is checked by a test or a decision record; the detail is where the line poi
 - **Documents say what is true now, and where to read more.** A document names a tool's docstring
   or a skill, never copies it. A decision that changes another lists the sentences it makes false
   (`docs/decisions/README.md`); `office-agent/tests/test_doc_freshness.py` checks it.
-- **UI text is English only.** Code comments explain WHY, never WHAT or history (history goes
-  in the commit message).
+- **Add English and Simplified Chinese entries together for all new UI text** (decision 0086).
+  Never call a translation function at module scope. Store the key and translate when the UI renders.
+- Code comments explain WHY, never WHAT or history (history goes in the commit message).
 - **Verify vendor facts live** (model names, API limits, endpoints) before they go into code or
   docs.
 
@@ -96,7 +98,8 @@ a "Generated with" line, even where your session adds one by default.
   a task is now, its PR says how it was done. Read `docs/workflow.md` before you claim a task,
   before you open a PR and when the plan looks wrong.
 - Check `git log origin/main` and the open PRs before you start. Never push to `main`, and
-  never merge a PR unless `docs/workflow.md` gives your role that merge.
+  never merge a PR: only Duet does. Stop a bad one with the `hold` label (`docs/workflow.md`,
+  "Review and merge").
 - Keep a change in one area. Record what you notice outside it in the PR's "Follow-ups" or
   `docs/plan.md` instead of fixing it in passing. Stop when the issue's done-when holds.
 - Answer each review finding in its own thread, then Resolve it, or say why not and leave it

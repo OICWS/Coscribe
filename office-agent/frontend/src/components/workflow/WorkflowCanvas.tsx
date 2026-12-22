@@ -169,6 +169,13 @@ function cannotUndo(step: WorkflowStep): boolean {
   return (step.kind === "tool" || step.kind === "agent") && step.irreversible;
 }
 
+/** Tool IDs keep the icon and color independent of translated display labels. */
+function isFileStep(step: WorkflowStep): boolean {
+  if (step.kind !== "tool") return false;
+  const id = originalToolId(step.tool);
+  return !id.startsWith("browser_") && /(file|xlsx|docx|pptx|pdf)/.test(id);
+}
+
 /** A step for someone who reads the task rather than builds it: what kind of thing it is, its
  * title, and one sentence on what it does. */
 // The simple view colours a step by what a person sees it touch; a program is background work,
@@ -177,12 +184,12 @@ export function plainColor(step: WorkflowStep): string {
   if (step.kind === "script") return KIND_COLOR.tool;
   if (step.kind !== "tool") return KIND_COLOR[step.kind];
   if (originalToolId(step.tool).startsWith("browser_")) return "var(--kind-web)";
-  return plainKind(step) === canvasText("file") ? "var(--kind-file)" : KIND_COLOR.tool;
+  return isFileStep(step) ? "var(--kind-file)" : KIND_COLOR.tool;
 }
 
 export function PlainTile({ step, color }: { step: WorkflowStep; color: string }) {
   const web = step.kind === "tool" && originalToolId(step.tool).startsWith("browser_");
-  const file = step.kind === "tool" && plainKind(step) === canvasText("file");
+  const file = isFileStep(step);
   if (!web && !file && step.kind !== "script") return <StepKindTile step={step} size="sm" />;
   const Glyph = web ? GlobeIcon : file ? FileTextIcon : TerminalIcon;
   return (

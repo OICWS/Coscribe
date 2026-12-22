@@ -1,3 +1,4 @@
+import { setLocale } from "./i18n";
 import { describe, expect, it } from "vitest";
 import { askedBecauseLabel, askedBecauseText } from "./askedBecause";
 
@@ -19,4 +20,15 @@ describe("askedBecause", () => {
     expect(askedBecauseLabel("workspace_rule")).toBe("Workspace rule");
     expect(askedBecauseLabel("something_new")).toBe("something new");
   });
+});
+
+it("explains the file risk in Chinese without overriding a reviewer note", () => {
+  try {
+    setLocale("zh-CN");
+    expect(askedBecauseText("command_online", null)).toContain("可能把你的文件发出去");
+    expect(askedBecauseText("command_online", "Explanation")).toBeNull();
+    expect(askedBecauseLabel("workflow_confirm")).toBe("此步骤需要确认");
+  } finally {
+    setLocale("en");
+  }
 });

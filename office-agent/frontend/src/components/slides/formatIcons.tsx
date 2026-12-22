@@ -85,3 +85,16 @@ export const ShapesIcon = (props: Icon) => (
     <circle cx="15" cy="15" r="5" />
   </svg>
 );
+
+export const BorderIcon = (props: Icon) => (
+  <svg {...stroke} {...props}>
+    <path d="M4 4h16M4 9h16" />
+    <rect x="4" y="14" width="16" height="6" rx="1.5" />
+  </svg>
+);
+
+export const LayersIcon = (props: Icon) => (
+  <svg {...stroke} {...props}>
+    <path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5" />
+  </svg>
+);

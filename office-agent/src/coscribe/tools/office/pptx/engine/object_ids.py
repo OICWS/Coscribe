@@ -37,6 +37,12 @@ def identify(source: str, slide: str) -> tuple[str, list[str]]:
     their elements, including through reordering, style changes and history restore.
     """
     root = etree.fromstring(source.encode(), etree.XMLParser(resolve_entities=False))
+    ids, changed = bind_ids(root, slide)
+    return (etree.tostring(root, encoding="unicode") if changed else source), ids
+
+
+def bind_ids(root: etree._Element, slide: str) -> tuple[list[str], bool]:
+    """Bind in place so a converter can retain the source owner of each element."""
     ids = []
     changed = False
     for position, element in enumerate(_objects(root)):
@@ -49,7 +55,7 @@ def identify(source: str, slide: str) -> tuple[str, list[str]]:
         ids.append(key)
     if len(set(ids)) != len(ids):
         raise AmbiguousObject()
-    return (etree.tostring(root, encoding="unicode") if changed else source), ids
+    return ids, changed
 
 
 def matches(source: str, original: list[str], removed: list[str]) -> bool:

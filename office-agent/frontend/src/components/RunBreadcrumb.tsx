@@ -1,4 +1,4 @@
-import { panelsText } from "../lib/panelsCopy";
+import { panelsText } from "../lib/taskPanelsCopy";
 import { useRef, useState } from "react";
 import { goToThread } from "../lib/nav";
 import { capitalize, formatRunTime, RUN_STATUS_LABEL, runSourceLabel } from "../lib/runLabels";

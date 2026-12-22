@@ -30,6 +30,7 @@
   "noTasksMatchTheSearch": "没有符合搜索条件的任务。",
   "noTasksInThisWorkspace": "这个工作文件夹里没有任务。",
   "workflow": "自动流程 · {v1}",
+  "noStepsYet": "尚未添加步骤",
   "paused": "已暂停",
   "currentWorkspace": "当前工作文件夹",
   "scheduledWorkspace": "定时任务的工作文件夹",
@@ -46,8 +47,6 @@
   "waitForTheReplyToFinish": "请等回复完成",
   "saveAsWorkflow": "保存为自动流程",
   "turnWhatThisConversationDidInto": "把对话中的操作变成固定步骤，以后可以再次执行。",
-  "of": "/",
-  "done": "已完成",
   "openPlan": "打开方案",
   "seeTaskProgressForLongerTasks": "较长任务的进度会显示在这里。",
   "stopped": " · 已停止",
@@ -84,9 +83,18 @@
   "couldnTReadItAgain": "无法重新读取，请检查文件夹是否可用",
   "filesRead": "已读取的文件",
   "tools": "工具",
-  "skill": { "one": "{count} 项技能", "other": "{count} 项技能" },
-  "connector": { "one": "{count} 个插件", "other": "{count} 个插件" },
+  "skill": {
+    "one": "{count} 项技能",
+    "other": "{count} 项技能"
+  },
+  "connector": {
+    "one": "{count} 个插件",
+    "other": "{count} 个插件"
+  },
   "settings": "设置",
   "created": "创建于",
-  "edited": "修改于"
+  "edited": "修改于",
+  "completedCount": "已完成 {done}/{total}",
+  "stepsCount": "已完成 {done}/{total} 个步骤",
+  "file": "文件"
 }

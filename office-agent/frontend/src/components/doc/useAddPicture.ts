@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { Mapping } from "@tiptap/pm/transform";
@@ -21,7 +22,7 @@ export function useAddPicture(addRef: RefObject<(file: File) => void>, editor: E
         const { src } = await uploadPicture(threadId, path, file);
         if (!active || editor.isDestroyed || !editor.isEditable) return;
         const anchor = mapping.mapResult(selection.from, -1);
-        if (anchor.deletedAcross) return onProblem("The paste location was removed. Paste the picture again.");
+        if (anchor.deletedAcross) return onProblem(copy("thePasteLocationWasRemovedPasteThe"));
         // Never replace a newer selection or steal focus from the person's next edit.
         const unchanged = mapping.maps.length === 0 && selection.eq(editor.state.selection);
         editor.commands.insertContentAt(

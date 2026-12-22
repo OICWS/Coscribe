@@ -10,7 +10,7 @@ import { WorkflowPermissions } from "./WorkflowPermissions";
 
 type DraftState =
   | { status: "drafting" }
-  | { status: "failed"; error: string }
+  | { status: "failed"; failure: { kind: "connection" } | { kind: "server"; message: string } }
   | ({ status: "ready" } & WorkflowDraftResult);
 
 interface WorkflowDraftPageProps {
@@ -100,10 +100,10 @@ export function WorkflowDraftPage({
     draftWorkflowFromThread(threadId, nameHint)
       .then((result) => {
         if (!current) return;
-        setDraft("error" in result ? { status: "failed", error: result.error } : { status: "ready", ...result });
+        setDraft("error" in result ? { status: "failed", failure: { kind: "server", message: result.error } } : { status: "ready", ...result });
       })
       .catch(() => {
-        if (current) setDraft({ status: "failed", error: runText("couldnTReachCoscribeCheckThat") });
+        if (current) setDraft({ status: "failed", failure: { kind: "connection" } });
       });
     return () => {
       current = false;
@@ -133,7 +133,7 @@ export function WorkflowDraftPage({
               {runText("couldnTDraftAWorkflow")}
             </h1>
             <p role="alert" className="mt-1.5 max-w-md text-sm text-[var(--muted)]">
-              {draft.error}
+              {draft.failure.kind === "connection" ? runText("couldnTReachCoscribeCheckThat") : draft.failure.message}
             </p>
             <div className="mt-5 flex gap-2">
               <button type="button" className={secondaryButton} onClick={onBack}>

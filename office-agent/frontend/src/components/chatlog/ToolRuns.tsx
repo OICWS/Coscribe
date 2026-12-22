@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState } from "react";
 import { blockedWriteOf, groupHasPendingApproval, isRunning, summarizeGroupParts, summarizeItemParts, type ToolRunGroup } from "../../lib/transcriptGrouping";
 import { type LogItem } from "../../state/reducer";
@@ -79,15 +80,15 @@ export function ToolRunGroupView({
         <span className="min-w-0">
           {header.shown.map((parts, index) => (
             <span key={index}>
-              {index > 0 && ", "}
+              {index > 0 && chat("listSeparator")}
               <SummaryLabel parts={inSentence(parts, index, group.items)} />
             </span>
           ))}
           {header.more > 0 &&
-            `${header.shown.length > 0 ? ", and " : "And "}${header.more} more action${header.more === 1 ? "" : "s"}`}
+            chat(header.shown.length > 0 ? "plusActions" : "moreActions", { count: header.more })}
           {header.active && (
             <>
-              {header.shown.length > 0 && ", "}
+              {header.shown.length > 0 && chat("listSeparator")}
               <SummaryLabel parts={inSentence(header.active, header.shown.length, group.items)} />
             </>
           )}
@@ -213,7 +214,7 @@ function ToolDetail({
     <div className="flex flex-col">
       <ArgLines args={item.arguments} />
       {item.result === undefined ? (
-        <p className="px-3 py-2 text-[var(--muted)]">No result yet.</p>
+        <p className="px-3 py-2 text-[var(--muted)]">{chat("noResult")}</p>
       ) : (
         <ResultText result={item.result} />
       )}
@@ -228,7 +229,7 @@ function CommandDetail({ item, command }: { item: Extract<ToolOrApprovalItem, { 
     <div className="flex flex-col gap-1.5 px-3 py-2">
       <CommandBox command={command} maxHeight="max-h-40" />
       {item.result === undefined ? (
-        <p className="text-[var(--muted)]">No result yet.</p>
+        <p className="text-[var(--muted)]">{chat("noResult")}</p>
       ) : (
         <CommandOutput result={item.result} />
       )}
@@ -337,9 +338,9 @@ function ApprovalDetail({
           <CommandBox command={typeof scriptText === "string" ? scriptText : JSON.stringify(scriptText)} />
           <div className="text-xs text-[var(--muted)]">
             {item.toolName === "run_code_command"
-              ? "The code module runs this with this app's own access and no sandbox: it can read and change any file this app can and use the network. Review it before approving."
+              ? chat("codeWarning")
               : isShellCommand
-                ? "This command runs through your shell with this app's own access and no sandbox: it can read and change any file this app can and use the network. Unlike a script, nothing limits where it writes. Review it before approving."
+                ? chat("commandWarning")
                 : <ScriptIsolationNote />}
           </div>
         </div>
@@ -350,7 +351,7 @@ function ApprovalDetail({
         <ApprovalButtons item={item} codeAction={codeAction} onApprove={onApprove} />
       ) : (
         <>
-          <div className="mt-1 text-xs text-[var(--muted)]">{item.status === "approved" ? "Approved" : item.reply ? "Denied, with your reply:" : "Denied"}</div>
+          <div className="mt-1 text-xs text-[var(--muted)]">{item.status === "approved" ? chat("approved") : item.reply ? chat("deniedReply") : chat("denied")}</div>
           {item.reply && <div className="mt-1 whitespace-pre-wrap text-sm">{item.reply}</div>}
           {item.result !== undefined && (
             <div className="mt-1">
@@ -382,7 +383,7 @@ function ApprovalButtons({
         className="rounded-md bg-[var(--accent)] px-3 py-1 text-sm text-[var(--accent-fg)]"
         onClick={() => onApprove(item.id, true)}
       >
-        Approve
+        {chat("approve")}
       </button>
       {codeAction && (
         <button
@@ -390,7 +391,7 @@ function ApprovalButtons({
           className="rounded-md border border-[var(--border)] px-3 py-1 text-sm"
           onClick={() => onApprove(item.id, true, "task")}
         >
-          Allow for this task
+          {chat("taskAllow")}
         </button>
       )}
       {item.allowSimilar && (
@@ -407,7 +408,7 @@ function ApprovalButtons({
         className="rounded-md border border-[var(--border)] px-3 py-1 text-sm"
         onClick={() => onApprove(item.id, false)}
       >
-        Deny
+        {chat("denyAction")}
       </button>
     </div>
   );

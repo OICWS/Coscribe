@@ -30,6 +30,7 @@
   "noTasksMatchTheSearch": "No tasks match the search.",
   "noTasksInThisWorkspace": "No tasks in this workspace.",
   "workflow": "Workflow · {v1}",
+  "noStepsYet": "no steps yet",
   "paused": "Paused",
   "currentWorkspace": "Current workspace",
   "scheduledWorkspace": "Scheduled workspace",
@@ -46,8 +47,6 @@
   "waitForTheReplyToFinish": "Wait for the reply to finish",
   "saveAsWorkflow": "Save as workflow",
   "turnWhatThisConversationDidInto": "Turn what this conversation did into fixed steps you can rerun.",
-  "of": "of",
-  "done": "done",
   "openPlan": "Open plan",
   "seeTaskProgressForLongerTasks": "See task progress for longer tasks.",
   "stopped": " · stopped",
@@ -84,9 +83,18 @@
   "couldnTReadItAgain": "Couldn't read it again",
   "filesRead": "Files read",
   "tools": "Tools",
-  "skill": { "one": "{count} skill", "other": "{count} skills" },
-  "connector": { "one": "{count} connector", "other": "{count} connectors" },
+  "skill": {
+    "one": "{count} skill",
+    "other": "{count} skills"
+  },
+  "connector": {
+    "one": "{count} connector",
+    "other": "{count} connectors"
+  },
   "settings": "settings",
   "created": "Created",
-  "edited": "Edited"
+  "edited": "Edited",
+  "completedCount": "{done} of {total} done",
+  "stepsCount": "{done} of {total} steps",
+  "file": "file"
 }

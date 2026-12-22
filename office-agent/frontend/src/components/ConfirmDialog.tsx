@@ -1,3 +1,4 @@
+import { copy } from "../lib/onboardingCopy";
 import { useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DIALOG_INSET_CLASS } from "../lib/titleBar";
@@ -20,8 +21,8 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   description,
-  confirmLabel = "Delete",
-  cancelLabel = "Cancel",
+  confirmLabel = copy("delete"),
+  cancelLabel = copy("cancel"),
   onCancel,
   onConfirm,
   tone = "danger",

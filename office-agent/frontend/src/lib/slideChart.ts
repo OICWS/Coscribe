@@ -2,11 +2,11 @@
  * into the native PowerPoint chart (title, legend, data labels, series colours, type). */
 
 export type ChartType = "column" | "bar" | "line" | "area";
-export const CHART_TYPES: { value: ChartType; label: string }[] = [
-  { value: "column", label: "Column" },
-  { value: "bar", label: "Bar" },
-  { value: "line", label: "Line" },
-  { value: "area", label: "Area" },
+export const CHART_TYPES: { value: ChartType; label: `chart${Capitalize<ChartType>}` }[] = [
+  { value: "column", label: "chartColumn" },
+  { value: "bar", label: "chartBar" },
+  { value: "line", label: "chartLine" },
+  { value: "area", label: "chartArea" },
 ];
 
 /** PowerPoint's own series colours, which the chart takes when the JSON names none. */
@@ -129,7 +129,7 @@ export const setAxisTitle = (el: Element, axis: Axis, title: string) =>
 
 /** Number formats the value axis offers, as Excel writes them; the chart may carry another one. */
 export const NUMBER_FORMATS: { value: string | null; label: string }[] = [
-  { value: null, label: "Automatic" },
+  { value: null, label: "automaticFormat" },
   { value: "#,##0", label: "1,234" },
   { value: "#,##0.0", label: "1,234.5" },
   { value: "0%", label: "12%" },
