@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { filesPending } from "../lib/fileMentions";
 import { previewPaths } from "../lib/draftPages";
@@ -160,7 +161,7 @@ export function ChatLog({
     <div data-testid="chat-log" className="flex-1 overflow-y-auto" ref={scrollRef} onScroll={onScroll}>
       <div className="mx-auto flex w-full max-w-[880px] flex-col gap-3 px-4 py-4">
         {olderStatus === "loading" && (
-          <p className="self-center text-xs text-[var(--muted)]">Loading earlier messages...</p>
+          <p className="self-center text-xs text-[var(--muted)]">{chat("earlier")}</p>
         )}
         {olderTurns.map((turn, i) => (
           // Read-only: the server's history starts after the compaction, so these can't be cut.
