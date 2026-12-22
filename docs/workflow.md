@@ -329,8 +329,8 @@ keep the relevant status, label or dependency current. Notifications alone are u
    numbers. Open the run under Actions. It tests `main` with all of them merged, once, on Linux and
    Windows with the candidate's `scripts/ci_scope.py` selection, and in the browser when a path in
    `scripts/merge_candidate.py` `E2E_PATHS` changed. It puts the result on every PR's head commit
-   as the `full-checks` status. Group 3 to 5 PRs that are ready. A new run cancels the one before
-   it. If the group fails and the log does not name the PR at fault, add `-f separately=true`: that
+   as the `full-checks` status. Group up to 10 ready PRs that are small and don't touch the same
+   files, and at most 5 when one is large or risky. A new run cancels the one before it. If the group fails and the log does not name the PR at fault, add `-f separately=true`: that
    tests after each PR in turn. Leave out the PR that fails and dispatch the rest again.
 
    Before the first merge compare `gh api repos/{owner}/{repo}/commits/main --jq .sha`

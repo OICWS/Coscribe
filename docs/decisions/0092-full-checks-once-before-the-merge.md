@@ -11,7 +11,7 @@ again on `main` before the merge. Every agent posts as one GitHub account.
 
 ## Decision
 - A push runs the quick checks. The browser tests and Windows run once per PR, in the merge
-  candidate that Duet starts. It tests a group of 3 to 5 ready PRs together, on `main` as it will
+  candidate that Duet starts. It tests a group of up to 10 ready PRs together, on `main` as it will
   be once all of them have merged.
 - The merge candidate puts its result on the PR's head commit as the `full-checks` status, which
   becomes required. A new push has no such status, so GitHub refuses the merge until it runs again.
