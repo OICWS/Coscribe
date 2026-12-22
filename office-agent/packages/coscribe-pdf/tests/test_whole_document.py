@@ -96,3 +96,35 @@ def test_a_name_tree_split_into_levels_is_the_same_tree() -> None:
 
     assert _collateral(_pdf(), _pdf(split)) == []
     assert len(PdfReader(BytesIO(_pdf(split))).attachments) == 2
+
+
+def test_tags_that_point_at_a_form_field_do_not_change_with_its_value() -> None:
+    def tagged(value: str, title: str = "Order", tag: str = "/Form") -> bytes:
+        def form(writer: Any) -> None:
+            name, page = NameObject, writer.pages[0]
+            field = writer._add_object(
+                DictionaryObject(
+                    {
+                        name("/Type"): name("/Annot"),
+                        name("/Subtype"): name("/Widget"),
+                        name("/FT"): name("/Tx"),
+                        name("/T"): TextStringObject(title),
+                        name("/V"): TextStringObject(value),
+                        name("/Rect"): ArrayObject([NumberObject(n) for n in (0, 0, 90, 20)]),
+                    }
+                )
+            )
+            page[name("/Annots")] = ArrayObject([field])
+            root = writer.root_object
+            root[name("/AcroForm")] = DictionaryObject({name("/Fields"): ArrayObject([field])})
+            link = DictionaryObject({name("/Type"): name("/OBJR"), name("/Obj"): field})
+            root[name("/StructTreeRoot")] = DictionaryObject(
+                {name("/K"): DictionaryObject({name("/S"): name(tag), name("/K"): link})}
+            )
+
+        return _pdf(form)
+
+    report = compare(tagged("7"), tagged("8"), Scope(fields={"Order"}))
+    assert report.requested and report.collateral == []
+    changed = compare(tagged("7"), tagged("7", tag="/P"), Scope(fields={"Order"}))
+    assert changed.collateral == ["document /StructTreeRoot"]
