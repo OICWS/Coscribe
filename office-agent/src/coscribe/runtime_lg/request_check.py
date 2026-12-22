@@ -31,7 +31,7 @@ REQUEST_CHECK = (
 )
 ABSENT = (
     "\n\nQuoted in the request and not found in these files, which is right only for what it "
-    "asked to remove or replace: {quotes}"
+    "asked to remove or replace, or a number or date stored in another form: {quotes}"
 )
 
 # A request with fewer parts than this is held in mind whole; one more step would only cost.
@@ -42,6 +42,7 @@ _WHOLE_CHARS = 4000
 _OUTLINE_LINES = 60
 _FILES = 3
 _MAX_CELLS = 20_000
+_NOT_READ = "[the rest of the workbook was not read]"
 _PART_ENDS = re.compile(r"[\n;；。，、]|,\s|[.!?]\s|\band\b")
 _WORD = re.compile(r"[^\W_]+")
 _QUOTED = re.compile(
@@ -118,6 +119,7 @@ def _workbook(path: Path) -> tuple[list[str], list[str]]:
         for row in sheet.iter_rows():
             cells += len(row)
             if cells > _MAX_CELLS:
+                text.append(_NOT_READ)
                 break
             values = [str(cell.value) for cell in row if cell.value is not None]
             if values:
@@ -205,10 +207,12 @@ def request_note(
         return None
     shown: list[str] = []
     everything: list[str] = []
+    all_read = True
     seen: set[Path] = set()
     # The last files a turn writes are the ones it hands over; the first can be working copies.
     for name in reversed(names):
         if len(shown) == _FILES:
+            all_read = False
             break
         try:
             path = resolve_file(name)
@@ -218,10 +222,13 @@ def request_note(
             outline, text = _READERS[path.suffix.lower()](path)
         except Exception:
             # A file these libraries can't read is the delivery check's to report.
+            all_read = False
             continue
         whole = "\n".join(text)
         everything.append(whole)
-        if len(whole) <= _WHOLE_CHARS:
+        partly = _NOT_READ in text
+        all_read = all_read and not partly
+        if len(whole) <= _WHOLE_CHARS and not partly:
             shown.append(f'<file path="{name}">\n{whole}\n</file>')
             continue
         lines = outline[:_OUTLINE_LINES]
@@ -232,7 +239,8 @@ def request_note(
     if not shown:
         return None
     held = _plain("\n".join(everything))
-    absent = [q for q in _quoted(request) if _plain(q) not in held]
+    # What was not read can hold the words.
+    absent = [q for q in _quoted(request) if _plain(q) not in held] if all_read else []
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
     note = REQUEST_CHECK.format(
