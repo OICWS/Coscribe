@@ -125,6 +125,7 @@ export function splitCsv(text: string, separator: string, maxRows = 1000): strin
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  let rowStart = 0;
   for (let i = 0; i < text.length && rows.length < maxRows; i++) {
     const ch = text[i];
     if (quoted) {
@@ -141,11 +142,12 @@ export function splitCsv(text: string, separator: string, maxRows = 1000): strin
       if (ch === "\r" && text[i + 1] === "\n") i++;
       row.push(field);
       rows.push(row);
+      rowStart = i + 1;
       row = [];
       field = "";
     } else field += ch;
   }
-  if ((field || row.length) && rows.length < maxRows) rows.push([...row, field]);
+  if (rowStart < text.length && rows.length < maxRows) rows.push([...row, field]);
   return rows;
 }
 
