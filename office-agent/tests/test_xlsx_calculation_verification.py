@@ -45,6 +45,7 @@ def _write(path: Path, sheet: str, at: str, row: list[Any]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("mac", [True, False])
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_date_system_applies_to_functions_and_dependents(tmp_path: Path, mac: bool) -> None:
     path = tmp_path / "dates.xlsx"
     book = Workbook()
@@ -168,6 +169,7 @@ def test_1904_date_warning_does_not_spread_to_independent_table_caches(tmp_path:
     assert path.read_bytes() == before
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_unrelated_edit_keeps_structured_formula_caches(tmp_path: Path) -> None:
     path = tmp_path / "purchases.xlsx"
     _purchases(path, False)
@@ -343,6 +345,7 @@ def test_long_table_does_not_hide_the_unverified_summary(tmp_path: Path) -> None
     [(("n", "42"), 42), (("str", "saved text"), "saved text"), (("b", "1"), True)],
     ids=["number", "text", "boolean"],
 )
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_refuses_to_replace_saved_value_with_new_name_error(
     tmp_path: Path, tool: str, cached: tuple[str, str], value: Any
 ) -> None:
@@ -370,6 +373,7 @@ def test_refuses_to_replace_saved_value_with_new_name_error(
 
 
 @pytest.mark.parametrize("existing_copy", [False, True])
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_unverified_name_error_prevents_a_guarded_copy(tmp_path: Path, existing_copy: bool) -> None:
     from .test_xlsx_blocks import _table, _with_sparklines
 

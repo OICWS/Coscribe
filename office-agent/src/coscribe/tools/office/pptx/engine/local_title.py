@@ -174,7 +174,9 @@ def stage(
     if pictures is None:
         raise UnsafeRebuild("unavailable picture")
     check_pictures(manifest, pictures, restoring=True)
-    record = build_manifest(report, candidate, texts, manifest, pictures)
+    record = build_manifest(
+        report, candidate, texts, manifest, pictures, fonts=manifest.get("fonts")
+    )
     if report.changed != [target.name]:
         raise VerificationError("PowerPoint save refused, unexpected source change.")
     for old, new in zip(manifest["pages"], record["pages"], strict=True):

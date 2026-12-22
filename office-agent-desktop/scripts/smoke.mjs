@@ -110,6 +110,15 @@ try {
     if (platform !== process.platform) throw new Error(`the preload says ${platform}`);
   });
 
+  await step("the preload switches native menu labels in both directions", async () => {
+    const menuLabel = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].label);
+    if (await menuLabel() !== "File") throw new Error("Expected English by default");
+    for (const [language, label] of [["zh-CN", "文件"], ["en", "File"]]) {
+      await window.evaluate(value => window.coscribeDesktop.setUiLanguage(value), language);
+      await until(`native menu to show ${label}`, 5000, async () => (await menuLabel()) === label);
+    }
+  });
+
   await step("Context usage preserves the browser and Settings stays in front", () => checkBrowserOverlay(app, window, until));
 
   await step("closing the window quits the app and the sidecar", async () => {

@@ -1,6 +1,7 @@
 import type { LogItem } from "../state/reducer";
 import type { ActivityFile, ThreadActivity } from "../types/session";
-import { writtenFiles } from "./fileMentions";
+import { scriptFiles, writtenFiles } from "./fileMentions";
+import { originalToolId } from "./toolLabels";
 import { sentPaths } from "./madeOutputs";
 import { groupTurns } from "./transcriptGrouping";
 
@@ -19,7 +20,58 @@ export function deliveryEvidence(items: LogItem[]) {
       if (/\.[a-z0-9]+$/i.test(name)) requested.push(key(name));
     }
   }
-  return { ...handoffs(items), requested };
+  return { ...handoffs(items), requested, working: deckWorkingFiles(items) };
+}
+
+// A tool can name one file by its workspace path or its absolute path.
+const absolute = (path: string) => /^(\/|[a-z]:\/)/.test(path);
+const sameFile = (a: string, b: string) =>
+  a === b || (absolute(a) && !absolute(b) && a.endsWith(`/${b}`)) || (absolute(b) && !absolute(a) && b.endsWith(`/${a}`));
+const includesFile = (paths: Set<string>, path: string) => [...paths].some((other) => sameFile(other, path));
+
+// Arguments naming a file the call reads, as conversation/activity.py lists them.
+const INPUT_ARGS = ["source_path", "template_path", "image_path", "audio_path"];
+
+// A replay can list a tool's output as a read when the original writer is no
+// longer in the catalog. Only count first writes in the same turn as a build.
+function deckWorkingFiles(items: LogItem[]) {
+  const inputs = new Set<string>();
+  const written = new Set<string>();
+  const working = new Set<string>();
+  for (const item of items) {
+    if (item.kind === "user") {
+      written.clear();
+      for (const path of item.files ?? []) inputs.add(key(path));
+    }
+    if ((item.kind !== "tool" && item.kind !== "approval") || item.isError || item.result === undefined) continue;
+    const id = originalToolId(item.toolName);
+    const args = item.arguments;
+    for (const path of [id === "write_file" ? undefined : args.path, ...INPUT_ARGS.map((name) => args[name])]) {
+      if (typeof path === "string" && !includesFile(written, key(path))) inputs.add(key(path));
+    }
+    if (id === "write_file" && typeof args.path === "string") written.add(key(args.path));
+    if (item.toolName === "RunPython" || item.toolName === "RunNode") {
+      for (const file of scriptFiles(item.result)) written.add(key(file));
+    }
+    if (id === "build_pptx_from_pages") {
+      for (const file of written) if (!includesFile(inputs, file)) working.add(file);
+    }
+  }
+  return [...working];
+}
+
+export function taskReferences(activity: ThreadActivity, evidence: DeliveryEvidence) {
+  if (!evidence.working.length || activity.run_files !== undefined) return activity.references;
+  const working = new Set(evidence.working);
+  const keep = new Set([...evidence.sent, ...evidence.requested]);
+  for (const file of activity.attachments ?? []) {
+    keep.add(key(file.path));
+    if (file.absolute_path) keep.add(key(file.absolute_path));
+  }
+  return activity.references.filter((file) => {
+    const ids = [key(file.path), key(file.absolute_path ?? file.path)];
+    return !ids.some(id => working.has(id)) || ids.some(id => keep.has(id)) || keep.has(key(file.name));
+  });
 }
 
 /** What each turn handed over, and what it wrote beside that: a handoff says which of its own
