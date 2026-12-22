@@ -1,7 +1,7 @@
 name: Candidate
 
-# Every check of one merge candidate, called by merge-candidate.yml for each pull request of a
-# batch. Its result goes onto that pull request's head commit as the `full-checks` status.
+# Every check of one merge candidate, called by merge-candidate.yml. Its result goes onto the head
+# commits of the pull requests it stands for, as the `full-checks` status.
 "on":
   workflow_call:
     inputs:
@@ -16,6 +16,10 @@ name: Candidate
       e2e:
         description: Whether the candidate changes what the browser tests cover
         type: boolean
+        required: true
+      report:
+        description: The head commits this candidate's result goes onto, separated by spaces
+        type: string
         required: true
 
 permissions:
@@ -92,10 +96,10 @@ jobs:
     permissions:
       statuses: write
     steps:
-      - name: Put the result on the pull request's head commit
+      - name: Put the result on the head commits
         env:
           GH_TOKEN: ${{ github.token }}
-          HEADS: ${{ inputs.heads }}
+          REPORT: ${{ inputs.report }}
           E2E_NEEDED: ${{ inputs.e2e }}
           LINUX: ${{ needs.linux.result }}
           WINDOWS: ${{ needs.windows.result }}
@@ -107,9 +111,11 @@ jobs:
               true:success|false:skipped) conclusion=success ;;
             esac
           fi
-          gh api "repos/$GITHUB_REPOSITORY/statuses/${HEADS##*:}" \
-            -f context=full-checks -f state="$conclusion" \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            -f description="Linux $LINUX, Windows $WINDOWS, browser $E2E, on main ${GITHUB_SHA:0:10}" \
-            --silent
+          for sha in $REPORT; do
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+              -f context=full-checks -f state="$conclusion" \
+              -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              -f description="Linux $LINUX, Windows $WINDOWS, browser $E2E, on main ${GITHUB_SHA:0:10}" \
+              --silent
+          done
           test "$conclusion" = success

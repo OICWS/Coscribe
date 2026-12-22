@@ -49,8 +49,12 @@ def needs_e2e(number: int, changed: int) -> bool:
     return listed < changed or any(fnmatchcase(n, p) for n in names for p in E2E_PATHS)
 
 
-def plan(requested: str) -> list[dict[str, Any]]:
-    """Pin all heads before the first test. Only numbers and full git IDs cross jobs."""
+def plan(requested: str, separately: bool = False) -> list[dict[str, Any]]:
+    """Pin all heads before the first test. Only numbers and full git IDs cross jobs.
+
+    One candidate holds every pull request and reports to each. `separately` tests a candidate per
+    pull request, on top of the earlier ones, to find the one that breaks a group.
+    """
     numbers = requested.split()
     if not numbers or not all(n.isascii() and n.isdecimal() and int(n) for n in numbers):
         raise ValueError("Supply space-separated pull request numbers")
@@ -68,8 +72,13 @@ def plan(requested: str) -> list[dict[str, Any]]:
         heads.append(f"{number}:{pr['head']['sha']}")
         # Once an earlier pull request needs them, every later one is tested on top of its change.
         e2e = e2e or needs_e2e(int(number), pr["changed_files"])
-        batch.append({"through": number, "heads": " ".join(heads), "e2e": e2e})
-    return batch
+        batch.append(
+            {"through": number, "heads": " ".join(heads), "e2e": e2e, "report": pr["head"]["sha"]}
+        )
+    if separately:
+        return batch
+    shas = " ".join(entry["report"] for entry in batch)
+    return [{**batch[-1], "report": shas}]
 
 
 def candidate(base: str, heads: str) -> str:
@@ -100,7 +109,10 @@ def prepare(base: str, heads: str) -> None:
     tree = git("rev-parse", f"{commit}^{{tree}}")
     evidence = (
         f"Base `{base}`\n\nOrdered heads `{heads}`\n\n"
-        f"Expected main tree before this merge `{parent}`\n\nCandidate tree `{tree}`\n"
+        f"Expected main tree before this merge `{parent}`\n\nCandidate tree `{tree}`\n\n"
+        "Main's tree after each merge, oldest first:\n\n"
+        + git("log", "--reverse", "--format=- %s: `%T`", f"{base}..{commit}")
+        + "\n"
     )
     print(evidence)
     Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(evidence, encoding="utf-8")
@@ -109,6 +121,6 @@ def prepare(base: str, heads: str) -> None:
 
 if __name__ == "__main__":
     if sys.argv[1] == "plan":
-        print("batch=" + json.dumps(plan(sys.argv[2])))
+        print("batch=" + json.dumps(plan(sys.argv[2], sys.argv[3] == "true")))
     else:
         prepare(os.environ["GITHUB_SHA"], os.environ["HEADS"])
