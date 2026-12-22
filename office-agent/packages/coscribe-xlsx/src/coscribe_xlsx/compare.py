@@ -444,6 +444,14 @@ def _package_fields(
             _charts(archive, part, name, fields, gaps)
             sheet = etree.fromstring(archive.read(part))
             _extended_rules(sheet, name, fields, gaps)
+            # openpyxl has no round-trip representation for these worksheet settings.
+            for tag, label in (
+                ("cellWatches", "watched cells"),
+                ("ignoredErrors", "ignored errors"),
+            ):
+                node = sheet.find(NAMESPACE + tag)
+                if node is not None:
+                    fields[name, label, ""] = _xml_fields(node)
             for formula in sheet.iterfind(".//{*}c/{*}f"):
                 cell = formula.getparent()
                 value = cell.findtext("{*}v")
