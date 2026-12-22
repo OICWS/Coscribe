@@ -4,7 +4,7 @@ Why: the Word comparison called 4 of 7 unrequested changes clean (#1341, batch 4
 
 ## Shipped
 - `coscribe_docx/remainder.py` compares every setting, property and part without a field of its own
-  by content (decision 0090). The mutation test's unreported Word changes go from 480 to 65 of 805.
+  by content (decision 0090). The mutation test's unreported Word changes go from 495 to 65 of 827.
   What is left is editing-session IDs, proofing state, counts and dates that each save writes.
 - A bookmark whose start and end no longer both exist is reported by name, also when the two were in
   different sections.

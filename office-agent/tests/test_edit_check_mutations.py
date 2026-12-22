@@ -320,6 +320,9 @@ def package_mutations(data: bytes) -> Iterator[tuple[str, bytes]]:
     seen: set[str] = set()
     for part, original in parts.items():
         kind = re.sub(r"\d+(?=\.)", "", part)
+        if f"{kind} dropped" not in seen:
+            seen.add(f"{kind} dropped")
+            yield f"{kind} dropped", _package({k: v for k, v in parts.items() if k != part})
         if part.endswith((".xml", ".rels", ".vml")):
             for index, change, apply in _xml_mutations(original):
                 label = f"{kind} {change}"

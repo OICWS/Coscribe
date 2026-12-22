@@ -78,6 +78,25 @@ def test_a_part_nothing_links_to_is_told_apart_from_a_linked_one() -> None:
     assert compare(_document(**notes), _document(**changed)).collateral == ["word/notes.xml"]
 
 
+def test_what_only_a_leftover_part_links_to_is_left_over_too() -> None:
+    parts = {
+        "customXml/item9.xml": "<data/>",
+        "customXml/_rels/item9.xml.rels": f'{_RELS}<Relationship Id="r1" '
+        f'Type="{_REL}/customXmlProps" Target="itemProps9.xml"/></Relationships>',
+        "customXml/itemProps9.xml": "<props/>",
+    }
+    assert sorted(compare(_document(**parts), _document()).collateral) == sorted(
+        f"unlinked part {name}" for name in parts
+    )
+    parts["word/_rels/document.xml.rels"] = (
+        f'{_RELS}<Relationship Id="r1" Type="{_REL}/settings" Target="settings.xml"/>'
+        f'<Relationship Id="r2" Type="{_REL}/customXml" Target="/customXml/item9.xml"/>'
+        "</Relationships>"
+    )
+    lost = compare(_document(**parts), _document()).collateral
+    assert "customXml/itemProps9.xml" in lost and not any("unlinked" in key for key in lost)
+
+
 def test_a_part_that_changes_its_type_is_reported() -> None:
     def typed(kind: str) -> bytes:
         types = "http://schemas.openxmlformats.org/package/2006/content-types"
