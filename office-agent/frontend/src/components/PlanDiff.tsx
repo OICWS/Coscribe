@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useMemo, useState } from "react";
 import { diffLines, diffStat, withContext, type DiffRow } from "../lib/lineDiff";
 import { Disclosure } from "./chatlog/index";
@@ -35,7 +36,7 @@ export function PlanDiff({ before, after }: { before: string; after: string }) {
         className="inline-flex max-w-full items-center gap-1.5 text-left text-[var(--muted)] hover:text-[var(--fg)]"
         onClick={() => setOpen(!open)}
       >
-        {before === "" ? "Created plan" : "Updated plan"}
+        {before === "" ? chat("createdPlan") : chat("updatedPlan")}
         <span className="font-mono text-[0.85em] tabular-nums">
           {added > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{added}</span>}
           {removed > 0 && <span className="ml-1 text-[var(--danger)]">-{removed}</span>}
@@ -47,7 +48,7 @@ export function PlanDiff({ before, after }: { before: string; after: string }) {
           {entries.map((entry, index) =>
             entry.kind === "gap" ? (
               <div key={index} className="px-3 py-0.5 text-[var(--muted)]">
-                ⋯ {entry.hidden} unchanged {entry.hidden === 1 ? "line" : "lines"}
+                ⋯ {chat("unchanged", { count: entry.hidden })}
               </div>
             ) : (
               <div key={index} className={`flex ${ROW_TINT[entry.kind]}`}>

@@ -184,8 +184,21 @@ for (const ext of ["pptx", "xlsx"]) {
     unlinkSync(path);
     const downloads: string[] = [];
     page.on("download", file => downloads.push(file.suggestedFilename()));
-    await click();
-    await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    if (ext === "xlsx") {
+      const originalUrl = page.url();
+      const missing = page.waitForResponse(response => response.url() === current && response.status() === 404);
+      await click();
+      expect((await missing).request().isNavigationRequest()).toBe(false);
+      const files = page.getByRole("region", { name: "Files", exact: true });
+      await expect(files.getByRole("alert")).toContainText("moved or deleted");
+      expect(page.url()).toBe(originalUrl);
+      await expect(files.getByRole("tab", { name })).toBeVisible();
+      await files.getByTitle("More").click();
+      await expect(files.getByRole("menuitem", { name: "Download" })).toBeVisible();
+    } else {
+      await click();
+      await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    }
     expect(downloads).toEqual([]);
     expect(requests).toEqual([current, current, current, current]);
   });

@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { forwardRef, useEffect, useRef, type ReactNode } from "react";
 import { fitZoom, slideCanvas, type SlideDeck, type SlideInfo } from "../../lib/slides";
 import { SlideThumb, type SlidesView } from "./SlideStrip";
@@ -69,7 +70,7 @@ export const SlideStage = forwardRef<
     <div ref={ref} className="relative min-h-0 flex-1 bg-[var(--stage-bg)]">
       {/* Both scrollbars are always there, so one appearing for an element that reaches past the slide
           does not shrink the stage and move the slide; unused, a track draws nothing. */}
-      <div ref={scroller} data-slide-stage className="slide-stage absolute inset-0 overflow-scroll">
+      <div ref={scroller} data-slide-stage data-toolbar-room={toolbarRoom} className="slide-stage absolute inset-0 overflow-scroll">
         {view === "slide" ? (
           <div className="flex min-h-full min-w-full" style={{ padding }}>
             {slide && (
@@ -117,7 +118,7 @@ function CanvasGrid({
         <button
           key={s.name}
           type="button"
-          aria-label={`Slide ${i + 1}`}
+          aria-label={copy("slideNumber", { number: i + 1 })}
           aria-current={i === current}
           className="text-left"
           onClick={() => onSelect(i)}

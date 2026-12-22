@@ -509,3 +509,29 @@ def test_external_width_is_refused_before_rebuild_preparation(
             tool("pages", path.name)
     assert path.read_bytes() == external
     assert Presentation(path).slide_width == 7315200
+
+
+def test_after_one_look_in_a_request_the_deck_is_delivered(tmp_path: Path) -> None:
+    """Without a reviewer the model kept looking, editing and rebuilding on its own."""
+    from coscribe.tools import WorkspaceScope
+    from coscribe.tools.office.pptx.engine.tool import AFTER_THE_LOOK
+    from coscribe.tools.office.pptx.toolkit import PresentationToolkit
+
+    _write(tmp_path / "deck-pages", "01.svg", _title_page("季度回顾"))
+    build = _tool(tmp_path)
+    preview = PresentationToolkit(tmp_path, state_dir=tmp_path / "state").render_pptx_preview
+
+    with WorkspaceScope.track_extra_folders([]):
+        assert "no ReviewWork" in build("deck-pages", "deck.pptx")["next"]
+        # A preview that drew nothing is not a look.
+        assert "next" not in preview("deck.pptx", 0)
+        assert "no ReviewWork" in build("deck-pages", "deck.pptx")["next"]
+        first = preview("deck.pptx", 8)
+        assert "next" not in first and first["contact_sheets"]
+        assert build("deck-pages", "deck.pptx")["next"] == AFTER_THE_LOOK
+        assert preview("deck.pptx", 8)["next"] == AFTER_THE_LOOK
+    # A new request starts with no look; outside one, nothing is counted.
+    with WorkspaceScope.track_extra_folders([]):
+        assert "next" not in preview("deck.pptx", 8)
+    assert "next" not in preview("deck.pptx", 8)
+    assert "no ReviewWork" in build("deck-pages", "deck.pptx")["next"]

@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useState, type RefObject } from "react";
 import "./interactiveVisuals.css";
 
@@ -145,13 +146,13 @@ function htmlSnapshot(title: string, markup: string) {
 }
 
 export function VisualExport({ title, body }: { title: string; body: RefObject<HTMLElement | null> }) {
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState<Parameters<typeof chat>[0] | null>(null);
   async function handle(format: Format) {
-    setStatus("");
+    setStatus(null);
     const root = body.current;
     const visual = root?.querySelector<SVGSVGElement>("svg");
     if (!root || !visual) {
-      setStatus("Open the chart view to export it.");
+      setStatus("needChart");
       return;
     }
     const file = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").trim() || "visual";
@@ -164,25 +165,25 @@ export function VisualExport({ title, body }: { title: string; body: RefObject<H
         const image = png(svg, width, height);
         if (format === "copy") {
           await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
-          setStatus("Image copied.");
+          setStatus("copiedImage");
         } else save(await image, `${file}.png`);
       }
     } catch {
-      setStatus("Could not export this visual.");
+      setStatus("exportError");
     }
   }
   return <details className="visual-export">
-    <summary aria-label="Export visual" title="Export visual">
+    <summary aria-label={chat("export")} title={chat("export")}>
       <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
         <circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" />
       </svg>
     </summary>
     <div className="visual-export-menu">
-      <button type="button" onClick={() => void handle("copy")}>Copy as image</button>
-      <button type="button" onClick={() => void handle("svg")}>Download SVG</button>
-      <button type="button" onClick={() => void handle("png")}>Download PNG</button>
-      <button type="button" onClick={() => void handle("html")}>Download HTML snapshot</button>
-      {status && <span role="status">{status}</span>}
+      <button type="button" onClick={() => void handle("copy")}>{chat("asImage")}</button>
+      <button type="button" onClick={() => void handle("svg")}>{chat("svg")}</button>
+      <button type="button" onClick={() => void handle("png")}>{chat("png")}</button>
+      <button type="button" onClick={() => void handle("html")}>{chat("snapshotHtml")}</button>
+      {status && <span role="status">{chat(status)}</span>}
     </div>
   </details>;
 }

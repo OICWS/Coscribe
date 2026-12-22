@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { commandOutput, describeArgs, describeResult, rawJson, type FieldLine } from "./toolFieldLines";
 
 function Lines({ lines }: { lines: FieldLine[] }) {
@@ -45,7 +46,7 @@ export function ResultText({ result, pad = true }: { result: unknown; pad?: bool
 export function RawFold({ args, result, pad = true }: { args: Record<string, unknown>; result?: unknown; pad?: boolean }) {
   return (
     <details className={`${pad ? "px-3 pb-2" : "mt-1"} text-xs text-[var(--muted)]`}>
-      <summary className="cursor-pointer select-none hover:text-[var(--fg)]">Raw</summary>
+      <summary className="cursor-pointer select-none hover:text-[var(--fg)]">{chat("raw")}</summary>
       <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all font-mono">
         {rawJson(result === undefined ? { arguments: args } : { arguments: args, result })}
       </pre>
@@ -71,8 +72,8 @@ export function CommandOutput({ result }: { result: unknown }) {
   const { output, exitCode } = commandOutput(result);
   return (
     <pre className="max-h-60 overflow-y-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">
-      {output || "(no output)"}
-      {exitCode ? `\n(exit code ${exitCode})` : ""}
+      {output || chat("emptyOutput")}
+      {exitCode ? chat("exitCode", { code: exitCode }) : ""}
     </pre>
   );
 }

@@ -1,3 +1,4 @@
+import { msg } from "../lib/workspaceCopy";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useComposerAction } from "../lib/menuCommands";
@@ -51,10 +52,10 @@ function EnvironmentMenu({
       <div className="flex items-center gap-2 px-2.5 py-1.5">
         <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         <input
-          aria-label="Search workspaces"
+          aria-label={msg("search")}
           autoFocus
           className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
-          placeholder="Search workspaces"
+          placeholder={msg("search")}
           value={query}
           onChange={(e) => onQuery(e.target.value)}
         />
@@ -77,7 +78,7 @@ function EnvironmentMenu({
             </button>
             <button
               type="button"
-              aria-label={`Edit ${environment.name}`}
+              aria-label={msg("editName", { name: environment.name })}
               className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--bg)] hover:text-[var(--fg)]"
               onClick={() => onEdit(environment.id)}
             >
@@ -85,7 +86,7 @@ function EnvironmentMenu({
             </button>
           </li>
         ))}
-        {shown.length === 0 && <li className="px-2.5 py-2 text-sm text-[var(--muted)]">No workspace matches.</li>}
+        {shown.length === 0 && <li className="px-2.5 py-2 text-sm text-[var(--muted)]">{msg("noMatches")}</li>}
       </ul>
       <div className="mx-1 my-1 border-t border-[var(--border)]" />
       <button
@@ -94,7 +95,7 @@ function EnvironmentMenu({
         onClick={() => onEdit(null)}
       >
         <PlusIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-        New workspace
+        {msg("new")}
       </button>
     </div>
   );
@@ -143,7 +144,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
   });
 
   const chosen = environments.find((e) => e.id === current);
-  const label = chosen?.name ?? (current === DEFAULT_ENVIRONMENT ? "Default" : "Workspace");
+  const label = chosen?.name ?? (current === DEFAULT_ENVIRONMENT ? msg("default") : msg("workspace"));
   const pick = (id: string) => {
     setOpen(false);
     setQuery("");
@@ -159,10 +160,10 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
         disabled={disabled}
         title={
           forTask
-            ? "Choose the workspace this task's runs use"
+            ? msg("chooseTask")
             : disabled
-              ? "The workspace can't change while a reply is running"
-              : "Choose this conversation's workspace"
+              ? msg("busy")
+              : msg("chooseChat")
         }
         aria-expanded={open}
         className="flex h-8 max-w-full items-center rounded-lg px-2 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-50 disabled:hover:bg-transparent"
@@ -182,7 +183,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
       {update && <>
         <button type="button" aria-expanded={preview} onClick={() => { setOpen(false); setPreview(!preview); }}
           className="shrink-0 rounded-lg px-2 text-xs font-medium text-[var(--fg)] hover:bg-[var(--card-bg)]">
-          Update available
+          {msg("available")}
         </button>
         {preview && <WorkspaceUpdate update={update} folder={folder} disabled={disabled} apply={() => onPick(current, update.saved)} />}
       </>}
@@ -227,16 +228,16 @@ function WorkspaceUpdate({ update, folder, disabled, apply }: {
   apply: () => void;
 }) {
   return (
-    <div role="region" aria-label="Workspace update" className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[85vw] rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-sm text-[var(--fg)] shadow-[var(--shadow)]">
-      <p className="font-medium">Saved, not applied to this chat</p>
+    <div role="region" aria-label={msg("updateLabel")} className="absolute bottom-full left-0 z-20 mb-2 w-80 max-w-[85vw] rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-sm text-[var(--fg)] shadow-[var(--shadow)]">
+      <p className="font-medium">{msg("saved")}</p>
       <dl className="my-3 space-y-2 break-all text-xs">
-        <div><dt className="text-[var(--muted)]">Current folder</dt><dd>{folder}</dd></div>
-        <div><dt className="text-[var(--muted)]">Saved folder</dt><dd>{update.folder}</dd></div>
-        <div><dt className="text-[var(--muted)]">Changes</dt><dd>{update.changes}</dd></div>
+        <div><dt className="text-[var(--muted)]">{msg("current")}</dt><dd>{folder}</dd></div>
+        <div><dt className="text-[var(--muted)]">{msg("savedFolder")}</dt><dd>{update.folder}</dd></div>
+        <div><dt className="text-[var(--muted)]">{msg("changes")}</dt><dd>{update.changes}</dd></div>
       </dl>
       <button type="button" disabled={disabled} onClick={() => apply()}
         className="w-full rounded-lg bg-[var(--fg)] p-2 text-sm text-[var(--bg)] disabled:opacity-50">
-        {disabled ? "Wait for the reply to finish" : "Apply to current chat"}
+        {disabled ? msg("wait") : msg("apply")}
       </button>
     </div>
   );

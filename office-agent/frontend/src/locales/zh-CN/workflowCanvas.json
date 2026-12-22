@@ -1,7 +1,6 @@
 {
   "ifItFails": "失败时",
   "then": "如果成立",
-  "file": "文件",
   "canTBeUndone": "无法撤销",
   "done": "完成",
   "waitingForYou": "等你处理",

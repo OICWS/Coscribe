@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { designFileUrl } from "../../lib/artifacts";
 import type { CanvasBoard, CanvasNote } from "../../lib/designCanvas";
@@ -47,14 +48,14 @@ function ToolButton({ label, active, onClick, children }: { label: string; activ
 /** The tools at the canvas's top-left: Select, Hand, Note. */
 export function CanvasTools({ tool, onTool }: { tool: Tool; onTool: (tool: Tool) => void }) {
   return (
-    <div className={`${BAR} left-3 top-3`} role="toolbar" aria-label="Canvas tools">
-      <ToolButton label="Select" active={tool === "select"} onClick={() => onTool("select")}>
+    <div className={`${BAR} left-3 top-3`} role="toolbar" aria-label={copy("canvasTools")}>
+      <ToolButton label={copy("select")} active={tool === "select"} onClick={() => onTool("select")}>
         <CursorClickIcon className="h-4 w-4" />
       </ToolButton>
-      <ToolButton label="Hand" active={tool === "hand"} onClick={() => onTool("hand")}>
+      <ToolButton label={copy("hand")} active={tool === "hand"} onClick={() => onTool("hand")}>
         <HandIcon className="h-4 w-4" />
       </ToolButton>
-      <ToolButton label="Note" active={tool === "note"} onClick={() => onTool("note")}>
+      <ToolButton label={copy("note")} active={tool === "note"} onClick={() => onTool("note")}>
         <NoteIcon className="h-4 w-4" />
       </ToolButton>
     </div>
@@ -83,26 +84,26 @@ export function CanvasZoom({ zoom, scheme, variablesOpen, propertiesOpen, onPlay
   return (
     <div className={`${BAR} right-3 top-3`}>
       {variablesOpen !== undefined && (
-        <ToolButton label="Variables" active={variablesOpen} onClick={onVariables}>
+        <ToolButton label={copy("variables")} active={variablesOpen} onClick={onVariables}>
           <SlidersIcon className="h-4 w-4" />
         </ToolButton>
       )}
-      <ToolButton label={dark ? "Show light" : "Show dark"} active={false} onClick={() => onScheme(dark ? "light" : "dark")}>
+      <ToolButton label={dark ? copy("showLight") : copy("showDark")} active={false} onClick={() => onScheme(dark ? "light" : "dark")}>
         {dark ? <SunIcon className="h-4 w-4" /> : <MoonIcon className="h-4 w-4" />}
       </ToolButton>
-      <ToolButton label="Properties" active={propertiesOpen} onClick={onProperties}>
+      <ToolButton label={copy("properties")} active={propertiesOpen} onClick={onProperties}>
         <PanelRightIcon className="h-4 w-4" />
       </ToolButton>
-      <ToolButton label="Present" active={false} onClick={onPlay}>
+      <ToolButton label={copy("present")} active={false} onClick={onPlay}>
         <PlayIcon className="h-4 w-4" />
       </ToolButton>
-      <button type="button" aria-label="Zoom out" className={plain} onClick={() => onZoom(1 / 1.25)}>
+      <button type="button" aria-label={copy("zoomOut")} className={plain} onClick={() => onZoom(1 / 1.25)}>
         −
       </button>
-      <button type="button" title="Fit everything" className={`${plain} min-w-14 text-sm tabular-nums`} onClick={onFit}>
+      <button type="button" title={copy("fitEverything")} className={`${plain} min-w-14 text-sm tabular-nums`} onClick={onFit}>
         {Math.round(zoom * 100)}%
       </button>
-      <button type="button" aria-label="Zoom in" className={plain} onClick={() => onZoom(1.25)}>
+      <button type="button" aria-label={copy("zoomIn")} className={plain} onClick={() => onZoom(1.25)}>
         +
       </button>
     </div>
@@ -169,10 +170,10 @@ export function BoardFrame({
     <div className="absolute" style={{ left: board.x, top: board.y, width: board.width, height: board.height }}>
       <div className="absolute bottom-full left-0 z-10 mb-2.5 flex origin-bottom-left items-center gap-2" style={{ transform: `scale(${1 / zoom})`, width: board.width * zoom }}>
         <span className={`min-w-0 flex-1 truncate text-[13px] ${selected ? "text-[var(--accent)]" : "text-[var(--muted)]"}`}>{board.title}</span>
-        <BoardIconButton label="Present from here" onClick={() => onPlay("full")}>
+        <BoardIconButton label={copy("presentFromHere")} onClick={() => onPlay("full")}>
           <ExpandIcon className="h-3 w-3" />
         </BoardIconButton>
-        <BoardIconButton label="Download PNG" onClick={onDownload}>
+        <BoardIconButton label={copy("downloadPNG")} onClick={onDownload}>
           <DownloadIcon className="h-3 w-3" />
         </BoardIconButton>
         <BoardPlayButton live={live} onPlay={onPlay} onEdit={onEdit} />
@@ -244,7 +245,7 @@ export function NoteCard({
     >
       {editing ? (
         <textarea
-          aria-label="Note text"
+          aria-label={copy("noteText")}
           autoFocus
           defaultValue={note.text}
           className="block min-h-16 w-full resize-none bg-transparent outline-none"
