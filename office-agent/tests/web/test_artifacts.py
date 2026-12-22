@@ -4,6 +4,7 @@
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -131,6 +132,79 @@ def test_the_menu_renames_copies_and_deletes_an_artifact_lg(
     assert deleted.status_code == 200 and sent == [str(tmp_path / "workspace" / "plan.pptx")]
     assert names == {"Q3 report", "Q3 report copy"}
     assert missing.status_code == 404
+
+
+def _outputs(client: Any, thread: str) -> list[str]:
+    return [o["path"] for o in client.get(f"/api/threads/{thread}/activity").json()["outputs"]]
+
+
+def test_a_conversation_follows_its_renamed_file_never_the_one_at_the_old_path_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            _made("report.pptx"),
+            *_DONE_TWICE,
+            AIMessage(content="", tool_calls=[_tool_call("r1", "Read", {"path": "report.pptx"})]),
+            AIMessage(content="read"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+
+        def download(path: str, thread: str = "t_one", **more: Any) -> Any:
+            url = f"/api/threads/{thread}/files/download"
+            return client.get(url, params={"path": path, **more})
+
+        _run_turn(client, "t_one", "make the report")
+        (made,) = client.get("/api/artifacts").json()
+        rename = f"/api/artifacts/{made['id']}/rename"
+        assert client.post(rename, json={"name": "approved"}).status_code == 200
+        after_rename = _outputs(client, "t_one")
+        (workspace / "report.pptx").write_bytes(b"UNRELATED DRAFT")
+
+        assert after_rename == _outputs(client, "t_one") == ["approved.pptx"]
+        assert download("approved.pptx").content == b"x"
+        assert download("report.pptx").status_code == 404
+        opened = client.post("/api/threads/t_one/files/open", json={"path": "report.pptx"})
+        assert opened.status_code == 404
+        # A file browser shows what is there now, and the unrelated deck is nobody's artifact.
+        assert download("report.pptx", current=True).content == b"UNRELATED DRAFT"
+        assert [a["name"] for a in client.get("/api/artifacts").json()] == ["approved"]
+
+        # Another conversation that opens the new file means that one.
+        _run_turn(client, "t_two", "read the draft")
+        assert download("report.pptx", "t_two").content == b"UNRELATED DRAFT"
+
+
+def test_a_renamed_path_written_again_is_the_conversations_new_file_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "workspace").mkdir()
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            _made("page.html"),
+            AIMessage(content="done"),
+            AIMessage(content="", tool_calls=[_tool_call("r1", "Read", {"path": "page.html"})]),
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("again", "Write", {"path": "page.html", "content": "new"})],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        _run_turn(client, "t_one", "make a page")
+        (made,) = client.get("/api/artifacts").json()
+        client.post(f"/api/artifacts/{made['id']}/rename", json={"name": "approved"})
+        (tmp_path / "workspace" / "page.html").write_text("theirs", encoding="utf-8")
+        _run_turn(client, "t_one", "replace what is there now")
+        old_path = client.get("/api/threads/t_one/files/download", params={"path": "page.html"})
+
+        assert _outputs(client, "t_one") == ["page.html", "approved.html"]
+        assert old_path.status_code == 200
+        assert {a["name"] for a in client.get("/api/artifacts").json()} == {"page", "approved"}
 
 
 def test_a_system_error_is_not_shown_to_the_page_lg(

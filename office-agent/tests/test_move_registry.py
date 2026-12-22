@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 from langchain_core.messages import AIMessage
 
-from coscribe.conversation import ArtifactRegistry
+from coscribe.conversation import ArtifactRegistry, rename_file
+from coscribe.conversation.file_moves import FileMoves, Followed
+from coscribe.tools import WorkspaceScope
 
 from .web.helpers import FakeToolCallingChatModel, _client_lg, _run_turn, _tool_call
 
@@ -40,6 +42,38 @@ def test_move_preserves_the_registered_identity_when_the_path_is_reused(
     registry.adopt([str(source)], [str(source.parent)], "second")
     rows = {r["location"]: r["id"] for r in registry.entries()}
     assert rows[str(target)] == identity != rows[str(source)]
+
+
+def test_a_failed_record_of_the_rename_rolls_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry, source, _ = _registered(tmp_path)
+    before = registry.entries()
+
+    def locked(*_: object) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(FileMoves, "replace", locked)
+    with pytest.raises(OSError):
+        rename_file(source, "archive", registry.mover())
+    assert registry.entries() == before and source.read_bytes().endswith(b"Original")
+    assert not source.with_name("archive.md").exists()
+
+
+def test_a_path_follows_each_rename_made_after_the_call(tmp_path: Path) -> None:
+    def row(source: str, target: str, minute: int) -> dict[str, str]:
+        at = f"2026-12-22T10:0{minute}:00+00:00"
+        return {"from": str(tmp_path / source), "to": str(tmp_path / target), "at": at}
+
+    moves = [row("a", "b", 1), row("b", "c", 2), row("a", "d", 4), row("c", "a", 5)]
+    followed = Followed(moves, WorkspaceScope(tmp_path))
+    old, between, late = (
+        followed.since(at)("a")
+        for at in (None, "2026-12-22T10:03:00+00:00", "2026-12-22T10:06:00+00:00")
+    )
+    # Renamed twice and then back again; the second file of that name; the one there now.
+    assert (old, between, late) == ("a", str(tmp_path / "d"), "a")
+    assert followed.renamed == {}
 
 
 def test_a_failed_registry_write_rolls_back_the_rename(

@@ -23,6 +23,7 @@ from ..runtime_lg import CheckpointConversations
 from ..tool_titles import current_tool_name, tool_title
 from ..tools import ScheduledTriggerStore, WorkspaceScope, parse_run_thread_id
 from ..workflow_spec import raw_child_lists
+from .file_moves import FileMoves, Followed, path_key
 
 if TYPE_CHECKING:
     from .session import ChatSessionLG
@@ -72,6 +73,7 @@ def _succeeded_calls(messages: list[BaseMessage]) -> list[dict[str, Any]]:
                     "args": call["args"],
                     "result": result.content,
                     "inherited": bool(result.response_metadata.get(FORKED_ACTIVITY)),
+                    "at": CheckpointConversations.called_at(result),
                 }
             )
     return calls
@@ -219,9 +221,35 @@ def _attached_files(messages: list[BaseMessage], scope: WorkspaceScope) -> list[
     return files
 
 
+def _touched(call: dict[str, Any], metadata: ToolMetadata | None) -> list[tuple[str, str]]:
+    """The files a call read, edited or wrote whole, by the paths it gave or reported."""
+    name, args = call["name"], call["args"]
+    touches: list[tuple[str, str]] = []
+    if name in _FILE_REPORTING_TOOLS:
+        touches.extend((p, "write") for p in _script_files(call["result"]))
+    path = args.get("path")
+    if isinstance(path, str) and path:
+        if metadata is None or metadata.risk_category not in _OUTPUT_RISKS:
+            touches.append((path, "read"))
+        elif _writes_whole(name) and _lines_removed(call["result"]) == 0:
+            touches.append((path, "write"))
+        else:
+            touches.append((path, "edit"))
+    if name == "SendUserFile":
+        # A file sent as it was, untouched, is still the result the notices lead with.
+        sent = args.get("paths")
+        touches.extend((p, "read") for p in sent or () if isinstance(p, str) and p)
+    touches.extend((a, "read") for k in _INPUT_PATH_ARGS if isinstance(a := args.get(k), str) and a)
+    return touches
+
+
 def summarize_activity(
-    messages: list[BaseMessage], catalog: dict[str, ToolMetadata], scope: WorkspaceScope
+    messages: list[BaseMessage],
+    catalog: dict[str, ToolMetadata],
+    scope: WorkspaceScope,
+    moves: FileMoves | None = None,
 ) -> dict[str, Any]:
+    followed = Followed(moves.rows() if moves else [], scope)
     touches: list[tuple[str, str, bool]] = []
     # Paths a call wrote whole (a script, or a write_/build_ tool, over what was there): their
     # content is what coscribe made, whether or not the file existed before.
@@ -235,6 +263,7 @@ def summarize_activity(
     for call in _succeeded_calls(messages):
         presentation_sources.update(_presentation_sources(call, scope))
         name, args, inherited = call["name"], call["args"], call["inherited"]
+        follow = followed.since(call["at"])
         metadata = catalog.get(name)
         category = metadata.category if metadata is not None else None
         if name in _SKILL_TOOLS:
@@ -248,29 +277,10 @@ def summarize_activity(
             continue
         if name not in _UNLISTED_TOOLS:
             tool_counts[name] = tool_counts.get(name, 0) + 1
-        if name in _FILE_REPORTING_TOOLS:
-            paths = _script_files(call["result"])
-            touches.extend((p, "write", inherited) for p in paths)
-            if name == "SaveConnectorFile":
-                connector_downloads.update(paths)
-        written_whole.update(_written_whole(call, metadata))
-        path = args.get("path")
-        if isinstance(path, str) and path:
-            if metadata is None or metadata.risk_category not in _OUTPUT_RISKS:
-                touches.append((path, "read", inherited))
-            elif _writes_whole(name) and _lines_removed(call["result"]) == 0:
-                touches.append((path, "write", inherited))
-            else:
-                touches.append((path, "edit", inherited))
-        if name == "SendUserFile":
-            # A file sent as it was, untouched, is still the result the notices lead with.
-            sent = args.get("paths")
-            touches.extend((p, "read", inherited) for p in sent or () if isinstance(p, str) and p)
-        touches.extend(
-            (a, "read", inherited)
-            for k in _INPUT_PATH_ARGS
-            if isinstance(a := args.get(k), str) and a
-        )
+        if name == "SaveConnectorFile":
+            connector_downloads.update(follow(p) for p in _script_files(call["result"]))
+        written_whole.update(follow(p) for p in _written_whole(call, metadata))
+        touches.extend((follow(p), touch, inherited) for p, touch in _touched(call, metadata))
 
     actions, first_touch, entries, last_touched = _file_actions(scope, touches)
     whole_keys = {
@@ -313,6 +323,7 @@ def summarize_activity(
             for server, used in connectors.items()
         ],
         "skills": skills,
+        "renamed": followed.renamed,
     }
 
 
@@ -463,6 +474,19 @@ async def query_activity(
     messages = view.messages if scope else []
     folders = session._assembly.shown_folders() if scope else []
     return {
-        **summarize_activity(messages, catalog, scope or session.workspace_scope()),
+        **summarize_activity(
+            messages,
+            catalog,
+            scope or session.workspace_scope(),
+            FileMoves(session.settings.state_dir),
+        ),
         "folders": folders,
     }
+
+
+async def renamed_away(session: ChatSessionLG, path: Path) -> bool:
+    """Whether the file this conversation knew at `path` was renamed, so that what is there now
+    is another file."""
+    if not FileMoves(session.settings.state_dir).left(path):
+        return False
+    return path_key(path) in (await session.get_activity()).get("renamed", {})

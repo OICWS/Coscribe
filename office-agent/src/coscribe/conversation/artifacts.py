@@ -32,6 +32,7 @@ from ..tools import NotADoc, WorkspaceScope, read_doc_file
 from .activity import summarize_activity
 from .artifact_files import recover_trash
 from .design_canvas import canvas_name, in_canvas_folder, is_canvas
+from .file_moves import FileMoves, move_row
 
 ARTIFACT_KINDS = {
     ".pptx": "slides",
@@ -61,10 +62,13 @@ def _made(output: dict[str, Any]) -> bool:
 
 
 def artifact_paths(
-    messages: list[BaseMessage], catalog: dict[str, ToolMetadata], scope: WorkspaceScope
+    messages: list[BaseMessage],
+    catalog: dict[str, ToolMetadata],
+    scope: WorkspaceScope,
+    moves: FileMoves | None = None,
 ) -> list[str]:
     """The artifacts the messages made, most recently touched first."""
-    outputs = summarize_activity(messages, catalog, scope)["outputs"]
+    outputs = summarize_activity(messages, catalog, scope, moves)["outputs"]
     return [o["path"] for o in outputs if o["exists"] and _made(o)]
 
 
@@ -107,6 +111,7 @@ class ArtifactRegistry:
 
     def __init__(self, state_dir: str | Path) -> None:
         self._path = Path(state_dir) / "artifacts.json"
+        self.moves = FileMoves(state_dir)
         try:
             tools.document_files.recover_doc_rename(self._path.parent, self._registered_path)
         except OSError as error:
@@ -222,7 +227,17 @@ class ArtifactRegistry:
             if entry is None:
                 return
             entry["location"] = str(target)
+            before = self.moves.rows(strict=True)
             self._save(entries)
+            if source == target:
+                return
+            # After the registry, whose location decides how an interrupted rename is repaired.
+            try:
+                self.moves.replace([*before, move_row(source, target)])
+            except OSError:
+                entry["location"] = str(source)
+                self._save(entries)
+                raise
 
     def remove(self, artifact: str) -> None:
         with self._lock:
@@ -244,7 +259,7 @@ async def adopt_thread(
     """Register what the conversation created, read from its checkpoint."""
     state = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
     messages = list(state.checkpoint["channel_values"].get("messages", [])) if state else []
-    paths = await asyncio.to_thread(artifact_paths, messages, catalog, scope)
+    paths = await asyncio.to_thread(artifact_paths, messages, catalog, scope, registry.moves)
     found = [d["location"] for path in paths if (d := describe_artifact(scope, path))]
     registry.adopt(found, folders, thread_id)
 
