@@ -46,6 +46,11 @@ class Block:
     like: tuple[int, int] | None = None
 
 
+def _check_position(row: int, col: int, where: str) -> None:
+    if not (1 <= row <= 1_048_576 and 1 <= col <= 16_384):
+        raise ValueError(f"{where}: cell lies outside Excel's A1:XFD1048576 worksheet")
+
+
 def split_cell(ref: str) -> tuple[int, int]:
     """`B3` -> (row 3, column 2)."""
     from openpyxl.utils import column_index_from_string
@@ -53,7 +58,9 @@ def split_cell(ref: str) -> tuple[int, int]:
     match = _CELL.fullmatch(ref.strip())
     if not match:
         raise ValueError(f"{ref!r} is not a cell address like 'B3'")
-    return int(match.group(2)), column_index_from_string(match.group(1).upper())
+    row, col = int(match.group(2)), column_index_from_string(match.group(1).upper())
+    _check_position(row, col, ref)
+    return row, col
 
 
 def _hex(value: Any, where: str) -> str:
@@ -175,6 +182,9 @@ def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block
     row, col = split_cell(str(raw.get("at", "A1")))
     rows = [r if isinstance(r, list) else [r] for r in raw["rows"]]
     width = max((len(r) for r in rows), default=0)
+    # A trailing empty row contains no cell to write.
+    last_row = next((row + i for i in reversed(range(len(rows))) if rows[i]), row)
+    _check_position(last_row, col + max(0, width - 1), where)
     # A cell's "s" is sometimes put one level up. Never silently discard it or
     # spread a single cell's formatting across an entire table.
     if "s" in raw and (len(rows) != 1 or width != 1 or "style" in raw):
@@ -190,9 +200,15 @@ def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block
         for i, values in enumerate(rows)
     ]
     fill_down_to = raw.get("fill_down_to")
-    if fill_down_to is not None and int(fill_down_to) < row + len(rows) - 1:
-        raise ValueError(f"{where}: fill_down_to must be below the block's last row")
+    if fill_down_to is not None:
+        fill_down_to = int(fill_down_to)
+        _check_position(fill_down_to, col, f"{where}.fill_down_to")
+        if fill_down_to < row + len(rows) - 1:
+            raise ValueError(f"{where}: fill_down_to must be below the block's last row")
     like_row = raw.get("like_row")
+    if like_row is not None:
+        like_row = int(like_row)
+        _check_position(like_row, col, f"{where}.like_row")
     like = raw.get("like")
     if like_row is not None and like is not None:
         raise ValueError(f"{where}: give `like_row` (each column's look) or `like` (one cell's)")
@@ -201,8 +217,8 @@ def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block
         row,
         col,
         cells,
-        None if like_row is None else int(like_row),
-        None if fill_down_to is None else int(fill_down_to),
+        like_row,
+        fill_down_to,
         None if like is None else split_cell(str(like)),
     )
 
