@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from contextlib import closing
 from dataclasses import dataclass
@@ -80,7 +81,8 @@ def _restore_empty_text(
     metadata = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
     with ZipFile(BytesIO(data)) as archive:
         part = sheet_parts({name: archive.read(name) for name in metadata})[sheet]
-        with archive.open(part) as stream:
+        # ZIP member names are POSIX paths, including on Windows.
+        with archive.open(posixpath.normpath(part)) as stream:
             last = max(pending)
             row_number = 0
             for _, row in etree.iterparse(

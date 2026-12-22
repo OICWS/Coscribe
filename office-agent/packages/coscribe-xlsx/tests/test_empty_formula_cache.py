@@ -4,23 +4,33 @@ from io import BytesIO
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from coscribe_xlsx import read_sheet
+import pytest
+from coscribe_xlsx import SheetReadError, read_sheet
 from openpyxl import Workbook
 
 
-def _workbook() -> bytes:
+def _workbook(target: str | None = None, *, external: bool = False) -> bytes:
     book = Workbook()
     sheet = book.create_sheet("Sales")
     for address in ("B2", "C2", "D2", "E2", "F2", "G2", "H2"):
         sheet[address] = '=IF(TRUE,"","no")'
     sheet["A2"] = 0
     book.active["B2"] = "unrelated"
+    book.active["A1"].hyperlink = "https://example.invalid/ordinary-external-link"
     original = BytesIO()
     book.save(original)
     out = BytesIO()
     with ZipFile(original) as before, ZipFile(out, "w") as after:
         for info in before.infolist():
             content = before.read(info)
+            if target and info.filename == "xl/_rels/workbook.xml.rels":
+                root = ET.fromstring(content)
+                sheet_rel = root.find(".//{*}Relationship[@Target='/xl/worksheets/sheet2.xml']")
+                assert sheet_rel is not None
+                sheet_rel.set("Target", target)
+                if external:
+                    sheet_rel.set("TargetMode", "External")
+                content = ET.tostring(root, encoding="utf-8")
             if info.filename == "xl/worksheets/sheet2.xml":
                 root = ET.fromstring(content)
                 for address, kind, value in [
@@ -79,3 +89,24 @@ def test_empty_cache_in_an_implicitly_addressed_cell_on_the_selected_sheet() -> 
             out.writestr(info, content)
     result = read_sheet(changed.getvalue(), "Sales", "B2").cells[0]
     assert (result.address, result.cached_value, result.cache_status) == ("B2", "", "unverified")
+
+
+@pytest.mark.parametrize("target", ["./worksheets/sheet2.xml", "parts/../worksheets/sheet2.xml"])
+def test_cache_inspection_follows_the_selected_worksheets_resolved_part(target: str) -> None:
+    data = _workbook(target)
+    assert read_sheet(data).sheets == ["Sheet", "Sales"]
+    assert read_sheet(data, "Sheet", "B2").cells[0].value == "unrelated"
+    empty, missing = read_sheet(data, "Sales", "B2:C2").cells
+    assert (empty.cached_value, empty.cache_status) == ("", "unverified")
+    assert (missing.cached_value, missing.cache_status) == (None, "missing")
+
+
+@pytest.mark.parametrize(
+    ("target", "external"), [("urn:example:external-sheet", True), ("missing-sheet.xml", False)]
+)
+def test_cache_inspection_does_not_read_an_unavailable_sheet(target: str, external: bool) -> None:
+    data = _workbook(target, external=external)
+    assert read_sheet(data).sheets == ["Sheet"]
+    with pytest.raises(SheetReadError, match="Choose a worksheet"):
+        read_sheet(data, "Sales", "B2")
+    assert read_sheet(data, "Sheet", "B2").cells[0].value == "unrelated"
