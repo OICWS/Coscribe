@@ -1,3 +1,4 @@
+import { chat } from "./chatCopy";
 import type { ArtifactKind } from "./artifacts";
 import { isPptx } from "./slides";
 import { isDesignCanvas } from "./designCanvas";
@@ -77,7 +78,7 @@ export function madeFiles(calls: Iterable<Call>): string[] {
 /** The artifact kind a file belongs to, for its icon and its words. */
 export const kindOfFile = (path: string): ArtifactKind => (isPptx(path) ? "slides" : isDesign(path) || isDesignCanvas(path) ? "design" : "docs");
 
-export const KIND_WORDS: Record<ArtifactKind, string> = { docs: "Document", slides: "Presentation", design: "Design", dashboard: "Dashboard" };
+const KIND_KEYS: Record<ArtifactKind, Parameters<typeof chat>[0]> = { docs: "fileDocument", slides: "filePresentation", design: "fileDesign", dashboard: "fileDashboard" };
 
 /** The files this conversation made or changed, by their file names, for turning a mention in a
  * reply into a chip. Two files with one name keep the later. */
@@ -137,4 +138,8 @@ export function remarkFileChips(files: ReadonlyMap<string, string>) {
   return () => (tree: Node) => {
     if (pattern || files.size) walk(tree);
   };
+}
+
+export function kindName(kind: ArtifactKind) {
+  return chat(KIND_KEYS[kind]);
 }

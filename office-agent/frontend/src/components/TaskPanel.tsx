@@ -1,4 +1,4 @@
-import { panelsText } from "../lib/panelsCopy";
+import { panelsText } from "../lib/taskPanelsCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
 import { useDockPanel } from "./dock";
@@ -355,17 +355,17 @@ function ProgressSection({ tasks, steps, onOpenPlan }: { tasks: ProgressItem[] |
         onClick={onOpenPlan}
       >
         <span className="tabular-nums text-[var(--muted)]">
-          {tasks.filter((t) => t.status === "completed").length} {panelsText("of")} {tasks.length} {panelsText("done")}
+          {panelsText("completedCount", { done: tasks.filter((t) => t.status === "completed").length, total: tasks.length })}
         </span>
         <span>{panelsText("openPlan")}</span>
       </button>
     );
   }
-  if (tasks) return <ProgressView tasks={tasks} unit={steps ? "steps" : undefined} />;
+  if (tasks) return <ProgressView tasks={tasks} showSteps={!!steps} />;
   return <EmptyState art={<ProgressArt />} text={panelsText("seeTaskProgressForLongerTasks")} />;
 }
 
-function ProgressView({ tasks, unit }: { tasks: ProgressItem[]; unit?: string }) {
+function ProgressView({ tasks, showSteps }: { tasks: ProgressItem[]; showSteps: boolean }) {
   const done = tasks.filter((t) => t.status === "completed").length;
   const stopped = tasks.some((t) => t.status === "failed");
   return (
@@ -379,7 +379,7 @@ function ProgressView({ tasks, unit }: { tasks: ProgressItem[]; unit?: string })
         ))}
       </div>
       <p className="mt-2.5 text-xs tabular-nums text-[var(--muted)]">
-        {done} {panelsText("of")} {tasks.length} {unit ?? "done"}
+        {panelsText(showSteps ? "stepsCount" : "completedCount", { done, total: tasks.length })}
         {stopped && panelsText("stopped")}
       </p>
       <ol className="mt-2 flex flex-col gap-1.5">
@@ -420,7 +420,7 @@ function FileBadge({ name, small }: { name: string; small?: boolean }) {
       className={`flex shrink-0 items-center justify-center rounded-md font-semibold uppercase tracking-wide ${small ? "h-6 w-6 text-[8px]" : "h-8 w-8 text-[9px]"}`}
       style={{ color, backgroundColor: `color-mix(in srgb, ${color} 14%, transparent)` }}
     >
-      {ext.slice(0, 4) || "file"}
+      {ext.slice(0, 4) || panelsText("file")}
     </span>
   );
 }

@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { useRef, useState } from "react";
 import { exportSkill } from "../../../lib/rest";
 import { saveBlob } from "../../../lib/slides";
@@ -29,7 +30,7 @@ export function SkillMenu({
     <div className="relative" ref={ref} onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
-        aria-label={`Options for ${label}`}
+        aria-label={sk("options", { name: label })}
         aria-haspopup="menu"
         aria-expanded={open}
         className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
@@ -51,7 +52,7 @@ export function SkillMenu({
               onToggle();
             }}
           >
-            {enabled ? "Turn off" : "Turn on"}
+            {enabled ? sk("disable") : sk("enable")}
           </button>
           <button
             type="button"
@@ -61,10 +62,10 @@ export function SkillMenu({
               setOpen(false);
               exportSkill(label, plugin)
                 .then(({ blob, name }) => saveBlob(blob, name))
-                .catch((error: unknown) => console.error("Export failed", error));
+                .catch((error: unknown) => console.error(sk("exportError"), error));
             }}
           >
-            Export as .zip
+            {sk("export")}
           </button>
           {removable && (
             <button
@@ -76,7 +77,7 @@ export function SkillMenu({
                 onRemove();
               }}
             >
-              Remove
+              {sk("remove")}
             </button>
           )}
         </div>

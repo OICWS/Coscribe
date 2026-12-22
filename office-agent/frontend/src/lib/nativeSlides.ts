@@ -1,3 +1,5 @@
+import type { SlideSave } from "./slideEditing";
+
 /** IDs are local to the package and slide. The server rechecks them and the package digest. */
 interface NativeObject {
   id: number;
@@ -47,5 +49,5 @@ export async function editNative(threadId: string, path: string, version: string
     const body = await response.json().catch(() => null);
     throw new Error(body?.error ?? "The presentation could not be saved.");
   }
-  return (await response.json()) as { version: string };
+  return (await response.json()) as SlideSave & { version: string };
 }

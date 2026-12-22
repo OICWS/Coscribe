@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { Mapping } from "@tiptap/pm/transform";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -141,9 +142,9 @@ function useExportVersion(
     do {
       await save();
       if (!ready()) {
-        throw new Error("Word export stopped. Resolve the save problem and try again.");
+        throw new Error(copy("wordExportStoppedResolveTheSaveProblem"));
       }
-      if (requested !== generation.current) throw new Error("Word export stopped. The text changed. Try again.");
+      if (requested !== generation.current) throw new Error(copy("wordExportStoppedTheTextChangedTry"));
     } while (dirty.current);
     return version.current;
   }, [save, version, ready, generation, dirty]);

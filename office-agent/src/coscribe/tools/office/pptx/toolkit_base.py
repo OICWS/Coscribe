@@ -97,7 +97,7 @@ class ToolkitBase:
         if single is not None:
             result = change(edit, path, **single)
         else:
-            from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+            from coscribe_ooxml import assert_ooxml_valid
 
             entries = json.loads(edits)
             if not isinstance(entries, list) or not entries:

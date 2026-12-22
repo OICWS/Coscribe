@@ -12,6 +12,7 @@ from coscribe_pdf import readable
 
 from .navigation import keep_navigation
 from .running_text import apply_running_text, page_label, running_header
+from .tags import prune_tags, verify_tags
 
 _PROPERTIES = {
     "title": "/Title",
@@ -373,6 +374,7 @@ def apply_edits(
     if extract or any(op["op"] == "delete" for op in page_ops):
         _prune_deleted_widgets(writer, order)
         keep_navigation(writer, order, extract=extract)
+    tags = prune_tags(writer, order)
     kept = {id(page) for page in order} if extract else set()
     for i in range(len(writer.pages) - 1, -1, -1):
         # Also break less common references to an omitted page, such as an opening action.
@@ -391,6 +393,7 @@ def apply_edits(
         writer = PdfWriter(clone_from=PdfReader(extracted))
     with target.open("wb") as handle:
         writer.write(handle)
+    verify_tags(target, tags)
     info: dict[str, Any] = dict(writer.metadata or {})
     return {
         "pages": len(order),

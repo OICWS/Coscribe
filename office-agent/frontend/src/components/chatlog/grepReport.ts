@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import type { FilePlace } from "../../lib/viewers";
 import { placeOf } from "./findingsReport";
 
@@ -61,12 +62,12 @@ export function readGrepReport(result: unknown): GrepReport | null {
 /** Where a match is, in words: "Slide 3", "Page 2", "Data!B4", "Paragraph 5", "Line 12". */
 export function matchLabel(where: Record<string, unknown>): string {
   const place = placeOf(where);
-  if (place?.slide) return `Slide ${place.slide}`;
-  if (place?.page) return `Page ${place.page}`;
+  if (place?.slide) return chat("locationSlide", { n: place.slide });
+  if (place?.page) return chat("locationPage", { n: place.page });
   if (place?.sheet) return typeof where.cell === "string" && where.cell ? `${place.sheet}!${where.cell}` : place.sheet;
-  if (typeof where.paragraph === "number") return `Paragraph ${where.paragraph}`;
-  if (typeof where.table === "number") return typeof where.row === "number" ? `Table ${where.table}, row ${where.row}` : `Table ${where.table}`;
-  return typeof where.line === "number" ? `Line ${where.line}` : "Match";
+  if (typeof where.paragraph === "number") return chat("locationParagraph", { n: where.paragraph });
+  if (typeof where.table === "number") return typeof where.row === "number" ? chat("locationRow", { table: where.table, row: where.row }) : chat("locationTable", { n: where.table });
+  return typeof where.line === "number" ? chat("locationLine", { n: where.line }) : chat("match");
 }
 
 /** Where a click on a match opens its file: at the slide, page or cell; at a Word paragraph's or
