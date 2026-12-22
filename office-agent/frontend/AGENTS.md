@@ -86,6 +86,9 @@ Use the shared control; a screen that draws its own looks like another product.
   (`components/settings/SettingsDialog.tsx`) for a setting of its own; any other dialog sits on
   `DIALOG_BACKDROP_CLASS` (`lib/titleBar.ts`).
 - Menus: `menuClass` for the popup and `itemClass` for each item (`components/menuStyle.ts`).
+- Content still loading: a skeleton from `components/Skeleton.tsx` (`ListSkeleton`, `DocumentSkeleton`,
+  or `Skeleton` with `SkeletonBar` for another shape), not a "Loading…" line. It waits 200 ms before
+  it draws, so a fast load shows nothing. A spinner is for work under way, not for content on its way.
 
 ## Tests
 Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
@@ -129,3 +132,6 @@ and the original download URLs against the code (#1643).
 2026-12-21: read against the code with the Settings language preview (#1720); the paths, files and
 tests it names, the wire contract, the launch-token rule and the bilingual catalog rule
 (`src/lib/i18n.ts`, `src/locales/`) still hold.
+2026-12-22: read against the code with the Chinese UI area pull requests (#1736, #1739, #1740,
+#1741, #1743, #1758); the files and tests it names exist, and the per-area catalogs under
+`src/locales/`, the wire contract and the launch-token rule still hold.

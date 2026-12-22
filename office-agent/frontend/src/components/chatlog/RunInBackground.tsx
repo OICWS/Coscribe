@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState } from "react";
 import { isRunning } from "../../lib/transcriptGrouping";
 import { DetachScript } from "./contexts";
@@ -22,7 +23,7 @@ export function RunInBackground({ item, live }: { item: ToolOrApprovalItem; live
         detach(script);
       }}
     >
-      {sent ? "Moving to background…" : "Run in background"}
+      {sent ? chat("moving") : chat("runInBackground")}
     </button>
   );
 }

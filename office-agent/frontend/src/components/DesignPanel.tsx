@@ -1,3 +1,5 @@
+import { formatDate } from "../lib/i18n";
+import { copy } from "../lib/artifactCopy";
 import { useViewerContent } from "../lib/useOpenFile";
 import { useEffect, useState, type ReactNode } from "react";
 import { dashboardInfo, designFileUrl, type DashboardInfo } from "../lib/artifacts";
@@ -10,9 +12,9 @@ import { useDockPanel } from "./dock";
 import { CodeIcon, DownloadIcon, ReloadIcon } from "./icons";
 import type { MenuEntry } from "./slides";
 
-const EXPORTS: { kind: DesignExport; label: string; description: string; icon: ReactNode; download: boolean }[] = [
-  { kind: "html", label: "HTML", description: "Standalone web page", icon: <CodeIcon className="h-5 w-5" />, download: true },
-  { kind: "pdf", label: "PDF", description: "Opens your browser\u2019s print dialog", icon: <span className="text-[10px] font-bold text-[var(--file-pdf)]">PDF</span>, download: false },
+const exportChoices = (): { kind: DesignExport; label: string; description: string; icon: ReactNode; download: boolean }[] => [
+  { kind: "html", label: "HTML", description: copy("standalone"), icon: <CodeIcon className="h-5 w-5" />, download: true },
+  { kind: "pdf", label: "PDF", description: copy("print"), icon: <span className="text-[10px] font-bold text-[var(--file-pdf)]">PDF</span>, download: false },
 ];
 
 /** When a dashboard's data was made: the oldest of its datasets, so a stale one is not hidden. */
@@ -20,7 +22,7 @@ function dataTime(info: DashboardInfo): string | null {
   const times = info.datasets.map((d) => d.updated).filter((t): t is string => !!t).sort();
   if (!times.length) return null;
   const at = new Date(times[0]);
-  return Number.isNaN(at.getTime()) ? times[0] : at.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(at.getTime()) ? times[0] : formatDate(at, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** A design page or a dashboard coscribe made, beside the conversation: the HTML file drawn in a
@@ -63,9 +65,9 @@ export function DesignPanel({
   }, [threadId, path, revision, manual]);
   const exports: MenuEntry[] = [
     {
-      label: "Export",
+      label: copy("export"),
       icon: <DownloadIcon className="h-4 w-4" />,
-      submenu: EXPORTS.map(({ kind, label, description, icon, download }) => ({
+      submenu: exportChoices().map(({ kind, label, description, icon, download }) => ({
         label,
         description,
         icon: <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)]">{icon}</span>,
@@ -86,7 +88,7 @@ export function DesignPanel({
         <div className="flex-1" />
         {info && (
           <span className="truncate text-xs text-[var(--muted)]" title={info.datasets.map((d) => `${d.title}: ${d.source ?? "source not named"}`).join("\n")}>
-            {info.error ? "The data could not be read" : dataTime(info) ? `Data from ${dataTime(info)}` : "Data time not given"}
+            {info.error ? copy("noData") : dataTime(info) ? copy("from", { when: dataTime(info)! }) : copy("unknown")}
           </span>
         )}
         {info && onSend && (
@@ -94,14 +96,14 @@ export function DesignPanel({
             type="button"
             disabled={busy}
             className="flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 text-xs hover:bg-[var(--card-bg)] disabled:opacity-50"
-            title="Ask coscribe to read the sources again and rewrite the data"
+            title={copy("reload")}
             onClick={() => {
               setManual(n => n + 1);
               onSend(`Refresh the dashboard ${path}: read its sources again and rewrite its data files, leaving the page as it is.`);
             }}
           >
             <ReloadIcon className="h-3.5 w-3.5" />
-            Refresh
+            {copy("refresh")}
           </button>
         )}
         {problem && (
