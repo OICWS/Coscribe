@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { HANDLES, type Box } from "../../lib/slideSource";
 import { lineEnds, type Point } from "../../lib/slideLine";
@@ -106,7 +107,7 @@ export function ResizeSize({ box, zoom, fromTop }: { box: Box; zoom: number; fro
         left: Math.max(left + 56, Math.min((x + w / 2) * zoom, left + width - 56)),
         top: Math.max(top, Math.min(desired, top + height - 24)),
       }}>
-      {Math.round(w)} × {Math.round(h)} px
+      {copy("dimensions", { width: Math.round(w), height: Math.round(h) })}
     </span>
   );
 }

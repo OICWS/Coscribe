@@ -135,3 +135,5 @@ tests it names, the wire contract, the launch-token rule and the bilingual catal
 2026-12-22: read against the code with the Chinese UI area pull requests (#1736, #1739, #1740,
 #1741, #1743, #1758); the files and tests it names exist, and the per-area catalogs under
 `src/locales/`, the wire contract and the launch-token rule still hold.
+2026-12-22: read again with the slide properties and conversation progress in Chinese (#1748, #1749);
+the files and tests it names exist, and the per-area catalogs, wire contract and launch-token rule hold.

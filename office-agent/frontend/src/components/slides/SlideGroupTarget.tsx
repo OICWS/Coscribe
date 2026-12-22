@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { getSlideParts, SavedSlide } from "../../lib/slideEditing";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -38,7 +39,7 @@ function useGroupFocus(popup: Popup | null) {
 }
 
 function targetName(groups: Groups, item: Target) {
-  const kind = item.kind === "group" ? "Group" : "Icon";
+  const kind = item.kind === "group" ? copy("group") : copy("icon");
   const label = item.key.startsWith("svg:") ? item.key.slice(4) : groups.children(groups.parent(item)).indexOf(item) + 1;
   return `${kind} · ${label}`;
 }
@@ -115,28 +116,28 @@ function TargetFrame({ groups, node, zoom, width, colours, select, saved, failed
       />
       {!drag && !busy && (
         <FormatBarFrame x={barX} y={top} bottom={top + h * zoom} width={width}>
-          <Toggle label="Layers" on={popup?.type === "layers"} onClick={e => setPopup({ type: "layers", anchor: e.currentTarget.getBoundingClientRect() })}>
+          <Toggle label={copy("layers")} on={popup?.type === "layers"} onClick={e => setPopup({ type: "layers", anchor: e.currentTarget.getBoundingClientRect() })}>
             <ListIcon className="h-4 w-4" />
           </Toggle>
-          {group && <Toggle label="Enter group" on={false} onClick={() => select(groups.navigate(node, "Enter"))}>
+          {group && <Toggle label={copy("enterGroup")} on={false} onClick={() => select(groups.navigate(node, "Enter"))}>
             <ChevronRightIcon className="h-4 w-4" />
           </Toggle>}
-          {!group && node.refusal && <span role="status" className="px-2 text-xs">Read-only icon</span>}
-          {node.actions.includes("tint") && <Toggle label="Icon colour" on={popup?.type === "colour"} onClick={e => setPopup({ type: "colour", anchor: e.currentTarget.getBoundingClientRect() })}>
+          {!group && node.refusal && <span role="status" className="px-2 text-xs">{copy("readOnlyIcon")}</span>}
+          {node.actions.includes("tint") && <Toggle label={copy("iconColour")} on={popup?.type === "colour"} onClick={e => setPopup({ type: "colour", anchor: e.currentTarget.getBoundingClientRect() })}>
             <span className="h-[18px] w-[18px] rounded border border-black/15 bg-[conic-gradient(red,yellow,lime,aqua,blue,magenta,red)]" />
           </Toggle>}
-          {node.actions.includes("delete") && <Toggle label="Delete icon" on={false} onClick={() => setPopup({ type: "delete" })}>
+          {node.actions.includes("delete") && <Toggle label={copy("deleteIcon")} on={false} onClick={() => setPopup({ type: "delete" })}>
             <TrashIcon className="h-4 w-4" />
           </Toggle>}
         </FormatBarFrame>
       )}
-      {popup?.type === "layers" && <SlideMenu anchor={popup.anchor} label="Layers" onClose={close}
+      {popup?.type === "layers" && <SlideMenu anchor={popup.anchor} label={copy("layers")} onClose={close}
         entries={[...siblings].reverse().map(item => ({
           label: targetName(groups, item), checked: item === node, disabled: !groups.box(item), onSelect: () => select(item),
         }))} />}
       {popup?.type === "colour" && <ColourPicker anchor={popup.anchor} current="" colours={colours}
         onPick={color => void change({ action: "tint", color })} onClose={close} />}
-      {popup?.type === "delete" && <ConfirmDialog title="Delete icon?" description={targetName(groups, node)} confirmLabel="Confirm delete"
+      {popup?.type === "delete" && <ConfirmDialog title={copy("deleteIconQuestion")} description={targetName(groups, node)} confirmLabel={copy("confirmDelete")}
         onCancel={close} onConfirm={() => void change({ action: "delete" })} />}
     </>
   );
