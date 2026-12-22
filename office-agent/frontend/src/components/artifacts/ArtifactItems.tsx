@@ -1,3 +1,4 @@
+import { copy } from "../../lib/artifactCopy";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { editedLabel, type PageItem } from "../../lib/artifacts";
 import { MoreIcon } from "../icons";
@@ -17,7 +18,7 @@ interface ItemProps {
 const asLink = (item: PageItem, onOpen: () => void) => ({
   role: "button",
   tabIndex: 0,
-  "aria-label": `Open ${item.name}`,
+  "aria-label": copy("open", { name: item.name }),
   onClick: onOpen,
   onKeyDown: (e: KeyboardEvent) => {
     if (e.key === "Enter" && e.target === e.currentTarget) onOpen();
@@ -28,7 +29,7 @@ function MenuButton({ item, onMenu, className }: { item: PageItem; onMenu: (anch
   return (
     <button
       type="button"
-      aria-label={`Options for ${item.name}`}
+      aria-label={copy("options", { name: item.name })}
       aria-haspopup="menu"
       className={`flex h-8 w-8 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)] focus-visible:opacity-100 ${className}`}
       onClick={(e: MouseEvent<HTMLButtonElement>) => {

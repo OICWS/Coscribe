@@ -98,7 +98,8 @@ a "Generated with" line, even where your session adds one by default.
   a task is now, its PR says how it was done. Read `docs/workflow.md` before you claim a task,
   before you open a PR and when the plan looks wrong.
 - Check `git log origin/main` and the open PRs before you start. Never push to `main`, and
-  never merge a PR unless `docs/workflow.md` gives your role that merge.
+  never merge a PR: only Duet does. Stop a bad one with the `hold` label (`docs/workflow.md`,
+  "Review and merge").
 - Keep a change in one area. Record what you notice outside it in the PR's "Follow-ups" or
   `docs/plan.md` instead of fixing it in passing. Stop when the issue's done-when holds.
 - Answer each review finding in its own thread, then Resolve it, or say why not and leave it

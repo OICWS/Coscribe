@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { useSlideHistory } from "./useSlideHistory";
 import { zoomLabel } from "../../lib/slides";
 import { ChevronDownIcon, DownloadIcon, PlayIcon, RedoIcon, UndoIcon } from "../icons";
@@ -9,11 +10,11 @@ const toolButtonOn = "flex h-8 w-8 items-center justify-center rounded-lg bg-[va
 /** Always reachable, including when the thumbnail strip is hidden. */
 export function SlideHistoryButtons({ history, step }: ReturnType<typeof useSlideHistory>) {
   return (
-    <div role="group" aria-label="Slide history" className="flex shrink-0 items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+    <div role="group" aria-label={copy("slideHistory")} className="flex shrink-0 items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
       {(["undo", "redo"] as const).map((action) => {
         const Icon = action === "undo" ? UndoIcon : RedoIcon;
-        const verb = action === "undo" ? "Undo" : "Redo";
-        const label = history[action] === "coscribe" ? `${verb} Coscribe's change` : verb;
+        const verb = action === "undo" ? copy("undo") : copy("redo");
+        const label = history[action] === "coscribe" ? copy("aiChange", { verb }) : verb;
         return (
           <button
             key={action}
@@ -60,8 +61,8 @@ export function SlideToolbar({
     <div className={`absolute right-4 ${secondRow ? "top-[68px]" : "top-4"} z-10 flex h-11 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 shadow-[var(--panel-shadow)]`}>
       <button
         type="button"
-        title={busy ? "Preparing the download" : "Download"}
-        aria-label="Download"
+        title={busy ? copy("preparingTheDownload") : copy("download")}
+        aria-label={copy("download")}
         aria-haspopup="menu"
         aria-busy={busy}
         disabled={busy}
@@ -72,8 +73,8 @@ export function SlideToolbar({
       </button>
       <button
         type="button"
-        title="Present"
-        aria-label="Present"
+        title={copy("present")}
+        aria-label={copy("present")}
         aria-haspopup="menu"
         className={toolButton}
         onClick={(e) => onPresentMenu(e.currentTarget.getBoundingClientRect())}
@@ -85,9 +86,9 @@ export function SlideToolbar({
           <span className="mx-1 h-5 border-l border-[var(--border)]" />
           <button
             type="button"
-            title={!onToggleProperties ? "Properties unavailable for imported slides" :
-              propertiesShown ? "Hide the properties panel" : "Show the properties panel"}
-            aria-label="Properties panel"
+            title={!onToggleProperties ? copy("propertiesUnavailableForImportedSlides") :
+              propertiesShown ? copy("hideThePropertiesPanel") : copy("showThePropertiesPanel")}
+            aria-label={copy("propertiesPanel")}
             aria-pressed={!!onToggleProperties && propertiesShown}
             disabled={!onToggleProperties}
             className={propertiesShown && onToggleProperties ? toolButtonOn : `${toolButton} disabled:opacity-40 disabled:hover:bg-transparent`}
@@ -101,7 +102,7 @@ export function SlideToolbar({
       <button
         type="button"
         aria-haspopup="menu"
-        aria-label={`Zoom ${zoomLabel(zoom)}`}
+        aria-label={copy("zoom", { value: zoomLabel(zoom) })}
         className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[15px] tabular-nums text-[var(--fg)] hover:bg-[var(--card-bg)]"
         onClick={(e) => onZoomMenu(e.currentTarget.getBoundingClientRect())}
       >
