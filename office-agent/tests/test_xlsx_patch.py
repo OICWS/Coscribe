@@ -142,8 +142,30 @@ def test_only_the_formulas_the_new_number_reaches_get_a_new_value(path: Path) ->
 @pytest.mark.usefixtures("no_rebuild")
 def test_an_input_the_calculator_does_not_know_keeps_its_saved_value(path: Path) -> None:
     _put(path, _cell("D1", "<f>ZZTESTFAKE(B2)</f><v>40</v>"))
-    _write(path, "C1", 5)
+    result = _write(path, "C1", 5)
     assert load_workbook(path, data_only=True)["Sales"]["E1"].value == 45
+    # An add-in can read cells that its call does not name, so the kept result is named.
+    assert result["recalc"]["unchanged"] == ["Sales!D1"]
+
+
+@pytest.mark.parametrize(
+    ("formula", "foreign"),
+    [
+        ("ReadRate()", True),
+        ("_xll.ReadRate(C1)", True),
+        ("[1]!GetRate(C1)", True),
+        ("Macro(C1)", True),
+        ("SUM(C1)", False),
+        ("_xlfn.XLOOKUP(1,C1:C2,D1:D2)", False),
+        ("_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1),_xlpm.f(C1))", False),
+    ],
+)
+def test_a_call_to_an_add_in_is_told_from_a_function_of_excel(formula: str, foreign: bool) -> None:
+    book = Workbook()
+    book.defined_names["Macro"] = DefinedName("Macro", attr_text="#N/A", function=True)
+    references = affected.References(book)
+    references.read(formula, ("Sheet", 9, 9))
+    assert references.foreign == ({("Sheet", 9, 9)} if foreign else set())
 
 
 def test_a_new_input_of_an_unknown_function_is_still_refused(path: Path) -> None:

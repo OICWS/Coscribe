@@ -1,7 +1,10 @@
 """Which formulas a changed cell can reach, from what each formula reads.
 
 The answer may name a formula too many, never one too few: what cannot be read from the text of
-a formula counts as affected, as Excel itself treats the volatile functions."""
+a formula counts as affected, as Excel itself treats the volatile functions.
+
+An add-in or a macro is the exception. It counts by the cells its call names, because Excel works it
+out again for those alone unless its code asks for more. `foreign` lists the formulas with one."""
 
 from __future__ import annotations
 
@@ -47,12 +50,16 @@ class References:
             for sheet in workbook.worksheets
             for table in sheet.tables.values()
         }
+        # The cells read so far whose formula calls something that Excel itself does not have.
+        self.foreign: set[Cell] = set()
         # Each name with its text by the sheet it belongs to, "" for the whole workbook.
         self._names: dict[str, dict[str, str]] = defaultdict(dict)
         for sheet, names in [("", workbook.defined_names)] + [
             (sheet.title, sheet.defined_names) for sheet in workbook.worksheets
         ]:
             for name, defined in names.items():
+                if defined.function or defined.vbProcedure:
+                    continue
                 self._names[name.casefold()][sheet] = defined.attr_text
 
     def read(self, formula: str, owner: Cell | None = None) -> Reads:
@@ -66,6 +73,7 @@ class References:
     ) -> None:
         from openpyxl.formula import Tokenizer
         from openpyxl.formula.tokenizer import TokenizerError
+        from openpyxl.utils import FORMULAE
 
         try:
             tokens = Tokenizer("=" + formula).items
@@ -75,13 +83,16 @@ class References:
         stretch = False
         for token in tokens:
             if token.type == "FUNC" and token.subtype == "OPEN":
-                name = token.value[:-1].upper().removeprefix("_XLFN.").removeprefix("_XLWS.")
+                called = token.value[:-1].upper()
+                name = called.removeprefix("_XLFN.").removeprefix("_XLWS.")
                 stretch |= name in _STRETCHING
                 # `A1:INDEX(` is a range whose end only the calculation knows.
                 found.unknown |= name in _VOLATILE or name.startswith("GET.") or ":" in name
                 if name.rpartition("!")[2].casefold() in self._names:
                     # A name can stand for a LAMBDA with inputs of its own.
                     self._operand(token.value[:-1], owner, found, inside)
+                elif owner and name not in FORMULAE and not called.startswith(("_XLFN.", "_XLPM.")):
+                    self.foreign.add(owner)
             elif token.type == "OPERAND" and token.subtype == "RANGE":
                 self._operand(token.value, owner, found, inside)
         # Inside a name, the ranges it is called with are not known here.
@@ -256,9 +267,14 @@ def formulas(workbook: Any) -> Iterator[tuple[Cell, str, Area | None]]:
             yield (sheet.title, row, column), str(value).removeprefix("="), area
 
 
-def reached(workbook: Any, changed: Iterable[Cell], stale: Iterable[Cell]) -> set[Cell]:
+def reached(
+    workbook: Any,
+    changed: Iterable[Cell],
+    stale: Iterable[Cell],
+    references: References | None = None,
+) -> set[Cell]:
     """The formulas that `changed` cells can reach. `stale` ones have to be worked out anyway."""
-    references = References(workbook)
+    references = references or References(workbook)
     hits = Reached({*changed, *(stale := set(stale))})
     waiting: list[tuple[Cell, set[tuple[str, Area]]]] = []
     found = set(stale)

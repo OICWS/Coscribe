@@ -16,10 +16,11 @@ file already has: the sheet, the results of the formulas the new values reach, a
 that show them. Every other member of the package keeps its bytes.
 
 - What a formula reads comes from its text (`xlsx/affected.py`). A formula whose inputs its text
-  does not settle, such as `INDIRECT`, always counts as affected. The set may be too large, never
-  too small.
+  does not settle, such as `INDIRECT`, always counts as affected. The set may be too large. It
+  can be too small only for an add-in or a macro.
 - The affected formulas are calculated from the saved values of all others. An unknown function
-  matters only where the edit reaches it.
+  matters only where the edit reaches it. An add-in or a macro can read cells that its call does
+  not name, so its kept result is listed in `recalc.unchanged`, as the rebuild does.
 - What the patch cannot settle, such as an affected array formula, a label shape or a control that
   shows the cell, or a formula the calculator cannot check, goes to the rebuild, with its checks
   and its refusals. Nothing is estimated.

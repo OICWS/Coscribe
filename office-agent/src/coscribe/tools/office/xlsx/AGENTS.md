@@ -32,7 +32,8 @@ or PowerPoint, or how the viewer draws a workbook.
   it is only a printer, program or note-display setting (0090).
 - New plain values for existing cells are patched into the file, and every other part keeps its
   bytes (`patch.py`, 0091). What it cannot settle raises `Unsupported` and goes to the rebuild.
-  `affected.py` may name a formula too many, never one too few. A test of the rebuild with a
+  `affected.py` may name a formula too many, never one too few, except for an add-in or a
+  macro, whose kept result `recalc.unchanged` lists. A test of the rebuild with a
   plain value uses the `workbook_rebuild` fixture.
 
 ## Tests

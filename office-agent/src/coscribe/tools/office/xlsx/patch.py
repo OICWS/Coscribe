@@ -112,7 +112,7 @@ class CellPatch:
         stale = {
             cell for cell in self.texts if (cell[0], "recalculated", _address(cell)) not in before
         }
-        self.affected = reached(workbook, self.values, stale)
+        self.affected = reached(workbook, self.values, stale, self.references)
         self.changed = Reached({*self.values, *self.affected})
         with zipfile.ZipFile(path) as archive:
             self.infos = archive.infolist()
@@ -170,7 +170,10 @@ class CellPatch:
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
             for info in self.infos:
                 archive.writestr(info, self.entries[info.filename])
-        return report_errors(results, len(self.texts), self.before)
+        report = report_errors(results, len(self.texts), self.before)
+        if kept := sorted(self.references.foreign - self.affected):
+            report["unchanged"] = [f"{cell[0]}!{_address(cell)}" for cell in kept]
+        return report
 
     def _keep(self, sheet: str, root: Any) -> None:
         from lxml import etree

@@ -46,7 +46,9 @@ def _no_carried_over_blanking(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def workbook_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
     """Send plain value edits through openpyxl too, the way every other workbook edit is saved."""
-    monkeypatch.setattr("coscribe.tools.office.xlsx.build._patch", lambda *_: None)
+    from coscribe.tools.office.xlsx import build
+
+    monkeypatch.setattr(build, "_patch", lambda *_: None)
 
 
 @pytest.fixture(autouse=True)
