@@ -4,6 +4,7 @@ import json
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
@@ -59,7 +60,7 @@ def report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _call(report: Path, name: str, **kwargs: Any) -> dict[str, Any]:
     tools = {tool.__name__: tool for tool in build_docx_tools(DocxToolkit(report.parent))}
-    return tools[name](path=report.name, **_CASES[name], **kwargs)
+    return tools[name](path=report.name, **_CASES.get(name, {}), **kwargs)
 
 
 @pytest.mark.parametrize("name", _CASES)
@@ -326,3 +327,26 @@ def test_insert_design_sends_staged_footer_and_reports_unfilled_fields(
     monkeypatch.setattr(_designs._office_com, "run_job", run_job)
     missing = _designs.insert_design(staged, "footer", "Annual", "", fields, tmp_path)
     assert missing == ["Client"]
+
+
+def test_a_leftover_part_is_named_and_does_not_stop_the_edit(report: Path) -> None:
+    with ZipFile(report, "a") as package:
+        package.writestr("customXml/item9.xml", "<old/>")
+    result = _call(report, "ReplaceDocumentText", find="Keep this", replace="Keep that")
+    assert result["receipt"]["not_kept"] == ["unlinked part customXml/item9.xml"]
+    assert result["receipt"]["collateral"] == []
+
+
+def test_a_lost_setting_stops_the_save(report: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = report.read_bytes()
+    save = WordDocument.save
+
+    def lossy(self: WordDocument, target: Any) -> None:
+        settings = self.settings.element
+        settings.remove(settings.find(qn("w:zoom")))
+        save(self, target)
+
+    monkeypatch.setattr(WordDocument, "save", lossy)
+    with pytest.raises(ValueError, match="collateral changes to setting zoom"):
+        _call(report, "ReplaceDocumentText", find="Keep this", replace="Keep that")
+    assert report.read_bytes() == original
