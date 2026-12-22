@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Editor } from "@tiptap/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import type { DocBlock } from "./docFile";
 import { docContent, docEdits, docExtensions, loadedOf } from "./docModel";
 
@@ -13,6 +13,7 @@ const blocks: DocBlock[] = [
 
 function open() {
   const editor = new Editor({ extensions: docExtensions, content: docContent(blocks) });
+  onTestFinished(() => editor.destroy());
   return { editor, loaded: loadedOf(editor.state.doc, blocks) };
 }
 

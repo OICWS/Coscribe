@@ -248,7 +248,7 @@ def set_slide_transition(slide_element: Any, transition: str, duration: float) -
 
 
 def mark_mce_ignorable(root_element: Any, prefix: str) -> None:
-    """Add `prefix` to `mc:Ignorable`, which lets `_ooxml_validate.py` tell a real OOXML defect
+    """Add `prefix` to `mc:Ignorable`, which lets `coscribe_ooxml` tell a real OOXML defect
     from declared p14:/a14: extension content. Registering `mc` makes lxml spell the prefix as
     PowerPoint does instead of an `ns0` that depends on what else the root declares.
 

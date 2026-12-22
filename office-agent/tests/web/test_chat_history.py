@@ -428,3 +428,45 @@ def test_a_replayed_message_says_when_it_was_sent(
 
     assert [entry["text"] for entry in entries] == ["hello", "one", "again", "two"]
     assert all(datetime.fromisoformat(entry["sent_at"]).tzinfo is not None for entry in entries)
+
+
+def test_a_finished_turn_prunes_superseded_checkpoints_and_paging_still_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+    import time
+
+    def count() -> int:
+        (db,) = tmp_path.rglob("runtime_lg_checkpoints.sqlite")
+        with sqlite3.connect(db) as conn:
+            return conn.execute(
+                "SELECT COUNT(*) FROM checkpoints WHERE thread_id = 't_prune'"
+            ).fetchone()[0]
+
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content=f"reply {i}") for i in range(4)]
+        + [AIMessage(content="summary"), AIMessage(content="after")]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_prune") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            for i in range(4):
+                ws.send_json({"type": "user_message", "text": f"turn {i}"})
+                _receive_until(ws, "tasks_changed")
+            ws.send_json({"type": "user_message", "text": "/compact"})
+            assert ws.receive_json()["type"] == "compacted"
+            ws.send_json({"type": "user_message", "text": "turn after"})
+            _receive_until(ws, "tasks_changed")
+            # The prune runs in the background once the turn lets go of the lock.
+            deadline = time.monotonic() + 10
+            while count() > 3 and time.monotonic() < deadline:
+                time.sleep(0.05)
+            remaining = count()
+            ws.send_json({"type": "load_older_messages"})
+            older = ws.receive_json()
+
+    assert remaining <= 3
+    assert [e["text"] for e in older["entries"] if e["kind"] == "user"] == [
+        f"turn {i}" for i in range(4)
+    ]

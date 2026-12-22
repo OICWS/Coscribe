@@ -1,30 +1,32 @@
 ---
-title: A folder's own notes and rules
-description: Let a folder tell Coscribe what it holds, which skills and connectors to use, and what may run without asking.
+title: Reuse instructions in a folder
+description: Save report formats and file naming conventions once. Review the rules in a shared folder before accepting them.
 ---
 
-A folder can carry instructions for Coscribe in a `.coscribe` folder inside it. Coscribe reads them for any conversation that uses the folder, once you have accepted them.
+If your team follows the same format every month, add a note to `.coscribe/memory.md` in the project folder. For example, “Show amounts in units of 10,000 yuan. Name each file with the year, month and store.” Once you accept the notes, Coscribe reads them at the start of each new conversation in that folder.
 
-## What a folder can hold
+## Review the folder’s settings first {#accept-a-folders-settings}
+
+Open **Task details** and find **What Coscribe knows about this folder**. Anyone who can write to a shared folder can change its settings. Coscribe waits for your agreement before using them.
+
+1. Check the skills, connectors and variables supplied to scripts.
+2. Review the actions listed under **Runs without asking**, **Always asks first** and **Never runs**.
+3. Click **Use them** if you agree. If someone changes these files outside Coscribe, it asks again.
+
+## Find the files behind the settings {#what-a-folder-can-hold}
 
 | File | What it does |
 |---|---|
-| `.coscribe/memory.md` | Notes Coscribe reads at the start of each conversation in this folder: what the folder is for, conventions, names. |
+| `.coscribe/memory.md` | Notes on the folder’s purpose, conventions and names. Coscribe reads them at the start of each conversation. |
 | `.coscribe/skills/<name>/SKILL.md` | [Skills](../customize/skills.md) that apply only in this folder. |
 | `.coscribe/settings.json` | Permission rules (`allow`, `ask`, `deny`) and environment variables for scripts. |
 | `.coscribe/mcp.json` | [Connectors](../customize/connectors.md) this folder uses. |
 
-Coscribe itself never writes `memory.md`, `settings.json` or `mcp.json`; only you edit them. Attachments you send are kept in `.coscribe/uploads/`.
+You maintain `memory.md`, `settings.json` and `mcp.json`. Coscribe never writes to them on its own. Conversation attachments go in `.coscribe/uploads/`.
 
-## Accept a folder's settings
+## Set rules for actions that need approval {#permission-rules}
 
-Settings from a folder could come from anyone who could write to it, so Coscribe doesn't follow them until you agree. The **Task details** panel shows **What Coscribe knows about this folder**, listing the skills, connectors and rules the folder brings, grouped as **Runs without asking**, **Always asks** and **Never runs**, and any variables for scripts. Click **Use them** to accept.
-
-If any of these files changes outside Coscribe, it asks again.
-
-## Permission rules
-
-`.coscribe/settings.json` uses the same shape as Claude Code's settings file:
+Skip this section if you only need writing guidelines. To control which actions can proceed, edit `.coscribe/settings.json`. This example allows edits in `reports`, asks before background commands and blocks file deletion and reading matching `.env` files.
 
 ```json
 {
@@ -39,14 +41,14 @@ If any of these files changes outside Coscribe, it asks again.
 }
 ```
 
-A rule is a Coscribe tool name, a `*` pattern of names, or either with a pattern of its main argument in brackets, such as `Write(docs/*)`. As in Claude Code, `Read` also covers Grep and Glob, and `Edit` also covers Write and MultiEdit; a path pattern may start with `./` and use `**`. A rule that names a tool by its name before the rename to these ids, such as `write_file`, still works. The rules decide only actions that would otherwise wait for your approval. **deny** wins over **ask**, and **ask** over **allow**.
+The rules affect only actions that would otherwise need approval. If rules overlap, `deny` takes priority over `ask`, and `ask` over `allow`. Three limits apply.
 
-Some limits always hold:
-
-- A rule never allows an action that leaves your computer, such as sending a message through a connector; those still ask.
+- An `allow` rule cannot waive approval for an external action such as sending a message through a connector.
 - A bare `*` allows nothing.
 - An `ask` rule asks even in **Auto** mode.
 
-## Variables for scripts
+The format follows Claude Code’s settings. Use a tool name, match names with `*` or narrow the main argument in parentheses, as in `Write(docs/*)`. Paths may start with `./` and use `**`. `Read` covers `Grep` and `Glob`. `Edit` covers `Write` and `MultiEdit`. Earlier tool names such as `write_file` still work.
 
-The `env` values in `settings.json` are passed to scripts and commands in the folder. A folder can't set variables that change which programs run or where traffic goes, such as `PATH`, proxy settings or `PYTHONPATH`.
+## Pass a region or other value to scripts {#variables-for-scripts}
+
+The example sets `REPORT_REGION` to `East` under `env` for scripts and commands in this folder. A folder cannot set variables that change which programs run or where traffic goes, such as `PATH`, proxy settings or `PYTHONPATH`.
