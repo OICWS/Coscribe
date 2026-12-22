@@ -1,5 +1,6 @@
 import { filesCopy } from "../../lib/filesCopy";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { saveBlob } from "../../lib/slides";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
 import { useClickOutside } from "../../lib/useClickOutside";
@@ -163,7 +164,7 @@ function ThreadFiles({ threadId, refreshKey, onView, onPreview }: FilesPanelProp
         <button type="button" title={treeOpen ? filesCopy("hideList") : filesCopy("showList")} aria-pressed={treeOpen} className={iconButton(treeOpen)} onClick={() => showTree(!treeOpen)}>
           <TreeToggleIcon className="h-[18px] w-[18px]" />
         </button>
-        <FileMenu threadId={threadId} path={active && roots ? appPath(roots, active) : null} previewAllowed={availability !== "too-large"} onView={onView} view={view} onCollapse={() => setExpanded(new Set())} />
+        <FileMenu key={JSON.stringify([threadId, active?.root, active?.path])} threadId={threadId} path={active && roots ? appPath(roots, active) : null} previewAllowed={availability !== "too-large"} onView={onView} view={view} onCollapse={() => setExpanded(new Set())} />
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="min-h-0 min-w-0 flex-1">
@@ -283,6 +284,21 @@ function Breadcrumb({ roots, file }: { roots: WorkspaceRoot[] | null; file: File
 function FileMenu(props: { threadId: string; path: string | null; previewAllowed: boolean; onView: (path: string) => boolean; view: ViewSettings; onCollapse: () => void }) {
   const { threadId, path, previewAllowed, onView, view, onCollapse } = props;
   const [open, setOpen] = useState(false);
+  const [failure, setFailure] = useState<"" | "missingDownload" | "failedDownload">("");
+  async function download(file: string) {
+    try {
+      // Check the same response we save. The file can move between a HEAD and a GET.
+      const response = await fetch(threadFileDownloadUrl(threadId, file), { cache: "no-store" });
+      if (response.status === 404) {
+        setFailure("missingDownload");
+        return;
+      }
+      if (!response.ok) throw new Error("Download failed");
+      saveBlob(await response.blob(), baseName(file.replaceAll("\\", "/")));
+    } catch {
+      setFailure("failedDownload");
+    }
+  }
   const ref = useRef<HTMLDivElement>(null);
   useClickOutside(ref, () => setOpen(false), open);
   const item = (label: string, action: () => void, end?: React.ReactNode) => (
@@ -296,9 +312,17 @@ function FileMenu(props: { threadId: string; path: string | null; previewAllowed
   const line = <div className="my-1 border-t border-[var(--border)]" />;
   return (
     <div ref={ref} className="relative">
-      <button type="button" title={filesCopy("more")} aria-expanded={open} className={iconButton(open)} onClick={() => setOpen(!open)}>
+      <button type="button" title={filesCopy("more")} aria-expanded={open} className={iconButton(open)} onClick={() => { setFailure(""); setOpen(!open); }}>
         <MoreIcon className="h-[18px] w-[18px]" />
       </button>
+      {failure && !open && (
+        <div role="alert" className={`${menuClass} absolute right-0 top-9 flex w-64 items-start gap-2 px-3 py-2`}>
+          {filesCopy(failure)}
+          <button type="button" aria-label={filesCopy("dismissDownload")} onClick={() => setFailure("")}>
+            <CloseIcon className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {open && (
         <div role="menu" className={`${menuClass} absolute right-0 top-9 w-64`}>
           {item(filesCopy("goToFile"), view.goToFile, hint("Ctrl+P"))}
@@ -314,7 +338,7 @@ function FileMenu(props: { threadId: string; path: string | null; previewAllowed
               {item(filesCopy("openApp"), () => void openThreadFile(threadId, path, false))}
               {item(filesCopy("showFolder"), () => void openThreadFile(threadId, path, true))}
               {item(filesCopy("copyPath"), () => void navigator.clipboard.writeText(path))}
-              <a role="menuitem" className={itemClass} href={threadFileDownloadUrl(threadId, path)} onClick={() => setOpen(false)}>{filesCopy("download")}</a>
+              {item(filesCopy("download"), () => void download(path))}
             </>
           )}
         </div>

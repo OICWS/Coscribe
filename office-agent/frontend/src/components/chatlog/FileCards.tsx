@@ -78,7 +78,7 @@ function FileCard({ path, view, calls, sent, building }: {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{stem}</span>
         <span className="block truncate text-xs text-[var(--muted)]">
-          {type} · {building ? "In progress" : name.slice(stem.length)}
+          {type} · {building ? "AI is working" : name.slice(stem.length)}
         </span>
       </span>
       <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />

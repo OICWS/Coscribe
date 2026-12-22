@@ -1,21 +1,20 @@
 from __future__ import annotations
 
 from functools import cached_property
-from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
 from coscribe_pdf import read_pages
 
-from ..._file_locks import file_lock, locked_by_path
+from ..._file_locks import locked_by_path
 from ..._revisions import Revisions, _digest, observations
 from ..._thumbnail import render_thumbnail
 from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
 from .approved import _active
-from .edit import apply_edits
 from .fonts import _pdf_cjk_font
+from .verified import PdfEdit, PdfWrite
 
 
 class PdfToolkit(WorkspaceToolkit):
@@ -42,9 +41,6 @@ class PdfToolkit(WorkspaceToolkit):
         return "\n\n".join(pages)
 
     def modify_pdf(self, path: str, ops: list[dict[str, Any]], save_as: str = "") -> dict[str, Any]:
-        import os
-        import tempfile
-
         # A copy needs only to read the source, which may be in a folder shared read-only.
         source = self._check_readable(path) if save_as else self._check_editable(path)
         target = self._check_writable(save_as, overwrite=True) if save_as else source
@@ -55,27 +51,13 @@ class PdfToolkit(WorkspaceToolkit):
         if approved := _active.get():
             report = approved.apply(source, target, self._check_readable(ops[0]["from"]))
             return {"path": self._scope.relative(target), **report}
-        with file_lock(source):
-            revisions = observations(self._pdf_revisions)
-            positioned = any(
-                op.get("op") in ("delete", "keep") or (op.get("op") == "insert" and "at" in op)
-                for op in ops
-            )
-            stale = source in revisions and _digest(source) != revisions[source]
-            if positioned and stale:
-                raise ValueError(f"{path} changed since it was read. Read it again to check pages.")
-            handle, name = tempfile.mkstemp(suffix=".pdf", dir=target.parent)
-            os.close(handle)
-            stage = Path(name)
-            try:
-                report = apply_edits(source, stage, ops, self._check_readable)
-                revision = _digest(stage)
-                stage.replace(target)
-                # Changing metadata or appending pages does not revalidate a stale selection.
-                if target != source or not stale:
-                    revisions[target] = revision
-            finally:
-                stage.unlink(missing_ok=True)
+        write = PdfEdit(self._scope, path, save_as, ops)
+        revisions = observations(self._pdf_revisions)
+        for key, file in {**write.files.inputs, "target": target}.items():
+            if file in revisions and revisions[file].hex() != write.evidence["base"][key]:
+                raise ValueError(write.changed)
+        report = write.commit(write.files)
+        revisions[target] = bytes.fromhex(write.evidence["expected"])
         return {"path": self._scope.relative(target), **report}
 
     def write_pdf(self, path: str, content: str, overwrite: bool = True) -> dict[str, object]:
@@ -91,6 +73,13 @@ class PdfToolkit(WorkspaceToolkit):
         )
 
         file_path = self._check_writable(path, overwrite)
+        write = PdfWrite(self._scope, path, "WritePdf", overwrite, "")
+        revisions = observations(self._pdf_revisions)
+        if (
+            file_path in revisions
+            and revisions[file_path].hex() != write.evidence["base"]["target"]
+        ):
+            raise ValueError(write.changed)
         styles = getSampleStyleSheet()
         # reportlab's built-in fonts have no Chinese/Japanese/Korean glyphs:
         # such text came out as black boxes with no error.
@@ -147,11 +136,14 @@ class PdfToolkit(WorkspaceToolkit):
                 flowables.append(Paragraph(rich(block.text), normal))
             flowables.append(Spacer(1, 6))
 
-        SimpleDocTemplate(str(file_path)).build(flowables)
+        SimpleDocTemplate(write.package).build(flowables)
+        report = write.commit(write.files)
+        revisions[file_path] = bytes.fromhex(write.evidence["expected"])
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir)
         return {
             "path": self._scope.relative(file_path),
             "bytes_written": file_path.stat().st_size,
+            **report,
             "preview_path": preview_path,
             "preview_skipped_reason": preview_skipped_reason,
         }

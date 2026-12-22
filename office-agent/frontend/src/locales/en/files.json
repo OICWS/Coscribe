@@ -1,4 +1,7 @@
 {
+  "missingDownload": "Can't download this file. It may have been moved or deleted.",
+  "failedDownload": "Download failed. Please try again.",
+  "dismissDownload": "Dismiss download error",
   "created": "Created",
   "edited": "Edited",
   "read": "Read",
