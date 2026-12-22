@@ -470,8 +470,75 @@ def _with_added_slides(source: Path, result: Path) -> set[str]:
     return allowed
 
 
+def _chart_series(package: ZipFile, name: str) -> list[Any]:
+    """What a reader takes from each series of a chart: its name and each point's label with its
+    number, in order. The last item says whether the chart's own workbook holds the same: Edit
+    Data shows the workbook, not the numbers cached for display."""
+    from openpyxl import load_workbook
+    from openpyxl.utils.cell import range_boundaries
+
+    folder, _, file = name.rpartition("/")
+    sheets: dict[str, Any] = {}
+    links = f"{folder}/_rels/{file}.rels"
+    for link in ET.fromstring(package.read(links)) if links in package.namelist() else ():
+        if link.get("Type", "").endswith("/package"):
+            path = posixpath.normpath(posixpath.join(folder, link.get("Target", ""))).lstrip("/")
+            book = load_workbook(BytesIO(package.read(path)), data_only=True)
+            sheets = {sheet.title: sheet for sheet in book}
+
+    def text(value: Any) -> str:
+        try:
+            return repr(float(value))
+        except (TypeError, ValueError):
+            return str(value)
+
+    def backed(reference: Any) -> bool:
+        sheet, _, area = (reference.findtext("{*}f") or "").rpartition("!")
+        sheet = sheet.strip("'").replace("''", "'")
+        if sheet not in sheets:
+            return False
+        left, top, right, bottom = range_boundaries(area)
+        cells = [
+            sheets[sheet].cell(row, column).value
+            for row in range(top, bottom + 1)
+            for column in range(left, right + 1)
+        ]
+        shown = {int(p.get("idx")): p.findtext("{*}v") for p in reference.iterfind(".//{*}pt")}
+        return {i: text(v) for i, v in enumerate(cells) if v is not None} == {
+            i: text(v) for i, v in shown.items()
+        }
+
+    return [
+        [
+            *(
+                [(p.get("idx"), text(p.findtext("{*}v"))) for p in series.iterfind(path)]
+                for path in ("{*}tx//{*}pt", "{*}cat//{*}pt", "{*}val//{*}pt")
+            ),
+            all(backed(node) for node in series.iter() if node.find("{*}f") is not None),
+        ]
+        for series in ET.fromstring(package.read(name)).iterfind(".//{*}ser")
+    ]
+
+
+def _place(clause: str, text: str) -> tuple[str, int]:
+    """Take the clause out of the text: as a paragraph of its own if there is one, else wherever
+    paragraphs now start and end inside it. A figure that ends the clause may also stand right
+    before it, as on a card with a large number."""
+    letters = "\0*".join(map(re.escape, clause))
+    patterns = [rf"(?<![^\0]){re.escape(clause)}(?![^\0])", rf"(?<![0-9]){letters}(?![0-9])"]
+    figure = re.search(r"[+-]?[0-9][0-9.]*[^0-9]{0,2}$", clause)
+    if figure and figure.start():
+        words = "\0*".join(map(re.escape, clause[: figure.start()]))
+        patterns.append(rf"(?<![0-9]){re.escape(figure.group())}\0+{words}")
+    for pattern in patterns:
+        text, found = re.subn(pattern, "\0", text, count=1)
+        if found:
+            return text, found
+    return text, 0
+
+
 def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
-    """A redesign may rebuild every slide, so it is held to the content: each paragraph is still
+    """A redesign may rebuild every slide, so it is held to the content: each clause is still
     readable somewhere and each native chart series still has its labels and numbers.
     `pictures_of` compares the pictures as they look."""
     from .text_checks import normalise
@@ -485,37 +552,29 @@ def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
                     for paragraph in root.iterfind(".//{*}p"):
                         texts.append("".join(t.text or "" for t in paragraph.iterfind(".//{*}t")))
                 elif name.startswith("ppt/charts/chart"):
-                    for node in ET.fromstring(package.read(name)).iterfind(".//{*}ser"):
-                        # What a reader takes from a series: its name and each point's label
-                        # with its number, in order.
-                        series.append(
-                            [
-                                [(p.get("idx"), p.findtext("{*}v")) for p in node.iterfind(path)]
-                                for path in ("{*}tx//{*}pt", "{*}cat//{*}pt", "{*}val//{*}pt")
-                            ]
-                        )
+                    series += _chart_series(package, name)
         return [t for t in texts if t.strip()], series
 
     (old, old_series), (new, new_series) = content(source), content(result)
     keys, changed = set(), set()
     # Each occurrence needs its own place in the result: a table label is not kept because the
-    # same word is also in a sentence. Whole paragraphs match first. Then the longest text takes
-    # its place in what is left, where a redesign may have joined or split paragraphs.
-    left = Counter(normalise(text) for text in new)
+    # same word is also in a sentence. A paragraph that is no longer whole is looked for clause by
+    # clause, as a redesign may cut it into cards. The longest text takes its place first.
+    text = "\0".join(normalise(paragraph) for paragraph in new)
+    whole = set(text.split("\0"))
     seen: Counter[str] = Counter()
-    moved = []
-    for text in old:
-        seen[text] += 1
-        key = f"slide text {text!r}" + (f" #{seen[text]}" if seen[text] > 1 else "")
+    wanted = []
+    for paragraph in old:
+        seen[paragraph] += 1
+        key = f"slide text {paragraph!r}"
+        if seen[paragraph] > 1:
+            key += f" #{seen[paragraph]}"
         keys.add(key)
-        if left[normalise(text)]:
-            left[normalise(text)] -= 1
-        else:
-            moved.append((normalise(text), key))
-    rest = "\0".join(left.elements())
-    for text, key in sorted(moved, key=lambda item: -len(item[0])):
-        pattern = "\0*".join(re.escape(letter) for letter in text)
-        rest, found = re.subn(rf"(?<![0-9]){pattern}(?![0-9])", "\0", rest, count=1)
+        plain = normalise(paragraph)
+        clauses = [plain] if plain in whole else re.split(r"[,;:、。]", plain)
+        wanted += [(clause, key) for clause in clauses if clause]
+    for clause, key in sorted(wanted, key=lambda item: -len(item[0])):
+        text, found = _place(clause, text)
         if not found:
             changed.add(key)
     for i, values in enumerate(old_series, 1):

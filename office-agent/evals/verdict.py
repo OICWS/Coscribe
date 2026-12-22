@@ -43,6 +43,9 @@ def split_checks(task: Task, report: dict[str, Any]) -> tuple[list[str], list[st
         return edit, []
     kept = [k for k in _KEPT if k in report and k not in task.edit_checks]
     lost = _failed(report, tuple(kept))
+    # A redesign may add words of its own, so nothing else notices a figure it made up.
+    if "appearance:*" in (task.expect.may_change or []) and report["inventions"]["count"]:
+        lost.append("inventions")
     if "facts" in edit and "missing" in report.get("facts", {}):
         expect, facts = task.expect, report["facts"]
         absent_before = check_facts(input_text(_original(task)), expect.facts, [])["missing"]

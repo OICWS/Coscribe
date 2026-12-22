@@ -14,7 +14,7 @@ Scoring for #1510, batch 43 item D1. No model calls, nothing under `src/` or `pa
   PowerPoint development files and 15 on own task 11. That would have favoured Coscribe over the
   baselines, which edit with that library. Now all of them score zero, and so do the Word files.
 - The slide that own task 07 asks for is no longer collateral. Rebuilding the slides of task 15 is
-  allowed as long as the text and the chart numbers survive.
+  allowed as long as every clause and the chart numbers survive and no new figure appears.
 - A replaced title (the finding on #1699) is reported as the missing title, and a deleted slide as
   a loss. Both used to end as an unverified comparison with no reason.
 

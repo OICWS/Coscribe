@@ -6,6 +6,7 @@ import json
 import shutil
 import warnings
 from collections.abc import Callable
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -321,6 +322,37 @@ def test_a_rebuilt_redesign_is_held_to_its_content(tmp_path: Path) -> None:
     slide.shapes.title.text = ""
     deck.save(str(answer))
     assert preservation(task, answer)["preservation"]["changed"] == {}
+
+    # So does cutting a sentence into cards with the figure on top. New wording doesn't.
+    def cards(*words: str) -> dict[str, int]:
+        deck = Presentation(str(source))
+        frame = next(
+            s.text_frame for s in _leaves(deck.slides[5]) if s.has_text_frame and "15 家" in s.text
+        )
+        paragraph = next(p for p in frame.paragraphs if "15 家" in p.text)
+        paragraph.text = words[0]
+        for word in words[1:]:
+            frame.add_paragraph().text = word
+        deck.save(str(answer))
+        return preservation(task, answer)["preservation"]["changed"]
+
+    assert cards("15 家", "新开门店", "重点在杭州和苏州") == {}
+    assert cards("15 家", "新店", "重点在杭州和苏州")
+    report = {check: {"ok": True} for check in ("opens", "facts", "pages", "restyled")}
+    assert split_checks(task, {**report, "inventions": {"count": 0}}) == ([], [])
+    assert split_checks(task, {**report, "inventions": {"count": 1}}) == ([], ["inventions"])
+
+    # Edit Data opens the chart's workbook, so its numbers have to survive as well.
+    deck = Presentation(str(source))
+    chart = next(s.chart for slide in deck.slides for s in slide.shapes if s.has_chart)
+    part = chart.part.chart_workbook.xlsx_part
+    book = load_workbook(BytesIO(part.blob))
+    book.worksheets[0]["B2"] = 999999
+    saved = BytesIO()
+    book.save(saved)
+    part._blob = saved.getvalue()
+    deck.save(str(answer))
+    assert preservation(task, answer)["preservation"]["changed"] == {"chart series 1": 1}
 
     deck = Presentation(str(source))
     chart = next(s.chart for slide in deck.slides for s in slide.shapes if s.has_chart)
