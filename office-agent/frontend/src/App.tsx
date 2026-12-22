@@ -933,7 +933,7 @@ function App() {
                 </div>
               )}
               {pageView === "sessions" ? (
-                <SessionsPage threads={threads ?? []} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
+                <SessionsPage threads={threadsUnavailable ? [] : threads} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
               ) : artifactsOpen ? (
                 <ArtifactsPage onOpen={artifacts.open} onMake={artifacts.make} />
               ) : navMode === "create" && threadWorkflow && threadTask && threadRun ? (
@@ -984,7 +984,7 @@ function App() {
                     onPptxShapePicked={onPptxShapePicked}
                     olderItems={state.olderItems}
                     olderStatus={state.olderStatus}
-                    onLoadOlder={onLoadOlderMessages}
+                    onLoadOlder={onLoadOlderMessages} loading={!state.historyReceived}
                   />
                   {/* Aligned with the chat column (ChatLog's wrapper and Composer's root), not the window. */}
                   {state.error && (
@@ -1062,7 +1062,7 @@ function App() {
         pinned={navPinned}
         onPinnedChange={setNavPinned}
         showToggle
-        threads={threads ?? []}
+        threads={threadsUnavailable ? [] : threads}
         onThreadsChanged={refreshThreads}
         onThreadRenamed={renameThreadLocally}
         mode={showingScheduled ? "run" : "create"}

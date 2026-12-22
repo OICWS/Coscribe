@@ -1,5 +1,6 @@
 import { navCopy, type NavigationKey } from "../../lib/navigationCopy";
 import { useEffect, useState } from "react";
+import { ListSkeleton } from "../Skeleton";
 import { goToThread, startNewThread } from "../../lib/nav";
 import { getEnvironments } from "../../lib/rest";
 import { listSessions, timeAgo, type SessionTab } from "../../lib/sessionList";
@@ -17,7 +18,7 @@ const toolButton = "flex h-9 w-9 items-center justify-center rounded-lg text-[va
 
 /** Every session as one list, opened from the sidebar's "View all": its title, the environment it
  * works in and when it last changed. */
-export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[]; workspaceId: string | null }) {
+export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[] | null; workspaceId: string | null }) {
   const [allWorkspaces, setAllWorkspaces] = useState(false);
   const [tab, setTab] = useState<SessionTab>("active");
   const [searching, setSearching] = useState(false);
@@ -35,7 +36,7 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
   }, []);
 
   const environmentName = (id: string) => names[id] ?? (id === DEFAULT_ENVIRONMENT ? navCopy("default") : id);
-  const shown = listSessions(threads, tab, query, environmentName, allWorkspaces ? null : workspaceId);
+  const shown = listSessions(threads ?? [], tab, query, environmentName, allWorkspaces ? null : workspaceId);
   const closeSearch = () => {
     setSearching(false);
     setQuery("");
@@ -94,6 +95,7 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
           </div>
         </div>
         {workspaceId && <WorkspaceFilter name={environmentName(workspaceId)} all={allWorkspaces} onChange={setAllWorkspaces} />}
+        {threads === null ? <ListSkeleton label={navCopy("loadingSessions")} rows={8} className="mt-6" /> : (
         <div className="mt-6" role="list" aria-label={navCopy("sessions")}>
           {shown.length === 0 && (
             <p className="px-1 py-6 text-sm text-[var(--muted)]">
@@ -104,6 +106,7 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
             <SessionRow key={thread.thread_id} thread={thread} environment={environmentName(thread.environment)} now={now} />
           ))}
         </div>
+        )}
       </div>
     </div>
   );

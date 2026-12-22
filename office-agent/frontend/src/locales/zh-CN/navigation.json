@@ -33,6 +33,7 @@
   "noResults": "没找到相关对话。试试其他关键词。",
   "nothingArchived": "还没有归档的对话。",
   "noSessions": "还没有对话。点击“新建对话”开始。",
+  "loadingSessions": "正在加载对话",
   "workspaceFilter": "按工作区筛选",
   "allWorkspaces": "所有工作区",
   "deleteChats": "删除这 {amount} 个对话？",

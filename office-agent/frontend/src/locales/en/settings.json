@@ -184,5 +184,7 @@
   "saveInterrupted": "Could not confirm the save. Reopen Settings and check your changes.",
   "proxyNotSaved": "Could not save the proxy. Check the connection and proxy settings and try again.",
   "proxyRetry": "Check your connection and proxy settings, then try again.",
-  "proxyCredentials": "Check your proxy user name and password."
+  "proxyCredentials": "Check your proxy user name and password.",
+  "loadingList": "Loading",
+  "loadingWorkspaces": "Loading workspaces"
 }

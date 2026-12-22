@@ -13,6 +13,7 @@ import { DownloadIcon } from "../icons";
 import type { MenuEntry } from "../slides";
 import { DocEditor } from "./DocEditor";
 import { DocStepControl } from "./DocNotices";
+import { DocumentSkeleton } from "../Skeleton";
 
 interface PanelProps {
   threadId: string;
@@ -140,7 +141,8 @@ export function DocPanel(props: PanelProps) {
       {loaded ? (
         <DocEditor key={loaded.round} {...props} scroll={scroll} frame={frame} previewing={!!visibleDraft} doc={loaded.doc} unsaved={unsaved} wordVersion={wordVersion} version={version} onReload={reload} onDismissStep={dismissStep} />
       ) : !visibleDraft && (
-        <div className="px-4 py-3 text-sm text-[var(--muted)]">{notADoc ? copy("thisMarkdownFileIsNotADoc") : (error ?? copy("loading"))}</div>
+        notADoc || error ? <div className="px-4 py-3 text-sm text-[var(--muted)]">{notADoc ? copy("thisMarkdownFileIsNotADoc") : error}</div>
+          : <DocumentSkeleton label={copy("loadingDocument")} />
       )}
       <div ref={setFrame} className="relative min-h-0 flex-1">
         <div ref={setScroll} data-doc-scroll className="h-full overflow-auto bg-[var(--bg)] [overflow-anchor:none]">
