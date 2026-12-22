@@ -1,3 +1,5 @@
+import { formatNumber } from "../lib/i18n";
+import { chat } from "../lib/chatCopy";
 import { useEffect, useState } from "react";
 import { getContextBreakdown } from "../lib/rest";
 import type { ContextBreakdown } from "../types/session";
@@ -13,7 +15,7 @@ import { formatTokenCount } from "../lib/format";
  * tones instead of a 6th/7th saturated hue -- matches the reference
  * screenshot's own visual treatment (those two rows read as distinctly
  * lighter than the colorful "used" ones). */
-const CATEGORY_STYLE: Record<string, string> = {
+const CATEGORY_STYLE = {
   messages: "bg-[#2a78d6] dark:bg-[#3987e5]",
   system_tools: "bg-[#eb6834] dark:bg-[#d95926]",
   mcp_tools: "bg-[#1baf7a] dark:bg-[#199e70]",
@@ -22,7 +24,14 @@ const CATEGORY_STYLE: Record<string, string> = {
   autocompact_buffer: "bg-[var(--border)]",
   free_space: "bg-[var(--card-bg)] border border-[var(--border)]",
 };
+const styles: Record<string, string> = CATEGORY_STYLE;
 const DEFAULT_STYLE = "bg-[var(--muted)]";
+
+function categoryName(category: ContextBreakdown["categories"][number]) {
+  return Object.hasOwn(CATEGORY_STYLE, category.key)
+    ? chat(category.key as keyof typeof CATEGORY_STYLE)
+    : category.label;
+}
 
 interface ContextBreakdownPanelProps {
   threadId: string;
@@ -56,10 +65,10 @@ export function ContextBreakdownPanel({ threadId, refreshKey }: ContextBreakdown
   }, [threadId, refreshKey]);
 
   if (error) {
-    return <div className="mt-2 border-t border-[var(--border)] pt-2 text-xs text-[var(--muted)]">Couldn't load breakdown.</div>;
+    return <div className="mt-2 border-t border-[var(--border)] pt-2 text-xs text-[var(--muted)]">{chat("loadError")}</div>;
   }
   if (!breakdown) {
-    return <div className="mt-2 border-t border-[var(--border)] pt-2 text-xs text-[var(--muted)]">Loading...</div>;
+    return <div className="mt-2 border-t border-[var(--border)] pt-2 text-xs text-[var(--muted)]">{chat("loading")}</div>;
   }
 
   const denominator = Math.max(1, breakdown.context_window);
@@ -79,8 +88,8 @@ export function ContextBreakdownPanel({ threadId, refreshKey }: ContextBreakdown
           return (
             <div
               key={category.key}
-              title={`${category.label}: ${formatTokenCount(category.tokens)}`}
-              className={CATEGORY_STYLE[category.key] ?? DEFAULT_STYLE}
+              title={`${categoryName(category)}: ${formatTokenCount(category.tokens)}`}
+              className={styles[category.key] ?? DEFAULT_STYLE}
               style={{ width: `${width}%` }}
             />
           );
@@ -92,11 +101,11 @@ export function ContextBreakdownPanel({ threadId, refreshKey }: ContextBreakdown
           const percent = (category.tokens / denominator) * 100;
           return (
             <div key={category.key} className="col-span-4 grid grid-cols-subgrid items-start">
-              <span className={`mt-1 h-2.5 w-2.5 rounded-sm ${CATEGORY_STYLE[category.key] ?? DEFAULT_STYLE}`} />
-              <span className="min-w-0 break-words text-[var(--muted)]">{category.label}</span>
+              <span className={`mt-1 h-2.5 w-2.5 rounded-sm ${styles[category.key] ?? DEFAULT_STYLE}`} />
+              <span className="min-w-0 break-words text-[var(--muted)]">{categoryName(category)}</span>
               <span className="text-right tabular-nums">{formatTokenCount(category.tokens)}</span>
               <span className="text-right tabular-nums text-[var(--muted)]">
-                {percent.toFixed(1)}%
+                {formatNumber(percent / 100, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 })}
               </span>
             </div>
           );
@@ -105,7 +114,7 @@ export function ContextBreakdownPanel({ threadId, refreshKey }: ContextBreakdown
 
       {breakdown.total_is_estimated && (
         <div className="mt-2 text-[11px] text-[var(--muted)]">
-          Estimated -- no real usage reported for this thread yet.
+          {chat("estimated")}
         </div>
       )}
     </div>

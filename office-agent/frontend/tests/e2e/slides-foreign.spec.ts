@@ -168,6 +168,43 @@ test("the imported fill swatch stays with Apply and only commits on confirmation
   expect(writes[0]).toContain("#254769");
 });
 
+for (const refusal of ["line break", "stale revision", "rejected draft"]) {
+  test("an imported slide clears the previous save notice on " + refusal, async ({ page }) => {
+    if (refusal === "rejected draft") {
+      await page.route(/\/slides\/drafts\?path=/, (route) => route.fulfill({ json: [{
+        id: "draft", sequence: 1, version: "base-revision", edits: [{ index: 0, target: 91, text: "Private title" }],
+      }] }));
+    }
+    const name = await openNativeDeck(page);
+    const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+    const original = file();
+    // This preview has no Office renderer. Supply one receipt with an unchecked field,
+    // then let the real editor or server refuse the next edit.
+    await page.route("**/slides/native", (route) => route.fulfill({ json: {
+      version: "base-revision",
+      receipt: { requested: ["fill slide 1 shape 91"], allowed_consequences: [], collateral: [], unverified: ["Layout"] },
+    } }), { times: 1 });
+    const title = page.getByLabel("Select Heading");
+    await title.click();
+    await page.getByLabel("Apply fill").click();
+    const notice = page.getByRole("status", { name: "Slide save" });
+    await expect(notice).toContainText("Saved · fill on slide 1, shape 91");
+    await expect(notice).toContainText("Not verified · Layout");
+    const local = refusal === "line break";
+    if (refusal === "rejected draft") {
+      await page.getByRole("button", { name: "Apply draft" }).click();
+    } else {
+      await title.dblclick();
+      const text = page.getByLabel("Object text");
+      await text.fill(local ? "Two\nlines" : "New title");
+      await text.press("Enter");
+    }
+    await expect(page.getByRole("alert")).toContainText(local ? "Remove the line breaks" : "Presentation changed.");
+    await expect(notice).toHaveCount(0);
+    expect(file()).toEqual(original);
+  });
+}
+
 test("a line break in a native text run stays intact and does not create a draft", async ({ page }) => {
   await openNativeDeck(page);
   const text = page.getByLabel("Object text");
@@ -320,6 +357,9 @@ print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "",
   await page.getByLabel("PowerPoint objects").click({ position: { x: 10, y: 10 } });
   await done();
   expect(state()).toEqual([2, "Annual results", "Second"]);
+  const notice = page.getByRole("status", { name: "Slide save" });
+  await expect(notice).toContainText("text on slide 1, shape");
+  await expect(notice).not.toContainText("Not verified");
   await select();
   await page.getByLabel("Apply fill").click();
   await done();
@@ -337,7 +377,9 @@ print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "",
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await done();
   expect(state()).toEqual([3, "Annual results", "Second"]);
+  await expect(notice).toContainText("Undo saved");
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await done();
   expect(state()).toEqual([2, "", "Second"]);
+  await expect(notice).toContainText("Redo saved");
 });

@@ -1,3 +1,5 @@
+import { copy, type CopyKey } from "../../lib/onboardingCopy";
+import { formatNumber } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentConversationModel, onGettingStartedRefresh, requestFromApp, type GettingStartedRequest } from "./requests";
 import { doneSteps, type DoneSteps, type StepId } from "./steps";
@@ -9,21 +11,17 @@ import { itemClass, menuClass } from "../menuStyle";
 
 interface Step {
   id: StepId;
-  label: string;
-  hint: string;
+  label: CopyKey;
+  hint: CopyKey;
   optional?: boolean;
-  request: GettingStartedRequest;
+  request: GettingStartedRequest | "example";
 }
 
-// Needs no file of the person's: the first result shows what Coscribe makes, not what it reads.
-const FIRST_TASK =
-  "Make a 5-slide PowerPoint deck that introduces Coscribe to my team: what it does, three example tasks it can take off our hands, and how to get started.";
-
 const STEPS: Step[] = [
-  { id: "model", label: "Add a model", hint: "Pick a provider and paste its API key.", request: { kind: "settings", category: "providers" } },
-  { id: "folder", label: "Choose a work folder", hint: "Where Coscribe saves what it makes.", request: { kind: "settings", category: "workspace" } },
-  { id: "task", label: "Try your first task", hint: "Start from a ready-made request for a short deck.", request: { kind: "draft", text: FIRST_TASK } },
-  { id: "app", label: "Connect an app", hint: "Let Coscribe read your mail, calendar or files.", optional: true, request: { kind: "settings", category: "connectors" } },
+  { id: "model", label: "model", hint: "modelHint", request: { kind: "settings", category: "providers" } },
+  { id: "folder", label: "folder", hint: "folderHint", request: { kind: "settings", category: "workspace" } },
+  { id: "task", label: "task", hint: "taskHint", request: "example" },
+  { id: "app", label: "app", hint: "appHint", optional: true, request: { kind: "settings", category: "connectors" } },
 ];
 
 const HIDDEN_KEY = "coscribe-getting-started-hidden";
@@ -68,7 +66,7 @@ function MoreMenu({ onHide }: { onHide: () => void }) {
     <div className="relative" ref={ref}>
       <button
         type="button"
-        aria-label="More"
+        aria-label={copy("more")}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -77,7 +75,7 @@ function MoreMenu({ onHide }: { onHide: () => void }) {
         <MoreIcon className="h-4 w-4" />
       </button>
       {open && (
-        <div role="menu" aria-label="Getting started" className={`${menuClass} absolute right-0 top-full z-30 mt-1 w-40`}>
+        <div role="menu" aria-label={copy("start")} className={`${menuClass} absolute right-0 top-full z-30 mt-1 w-40`}>
           <button
             type="button"
             role="menuitem"
@@ -88,11 +86,11 @@ function MoreMenu({ onHide }: { onHide: () => void }) {
             }}
           >
             <SparkIcon className="h-4 w-4 text-[var(--muted)]" />
-            Take the tour
+            {copy("tour")}
           </button>
           <button type="button" role="menuitem" className={`${itemClass} text-[var(--fg)]`} onClick={onHide}>
             <EyeIcon className="h-4 w-4 text-[var(--muted)]" />
-            Hide
+            {copy("hide")}
           </button>
         </div>
       )}
@@ -115,13 +113,13 @@ function Checklist({
   onRun: (step: Step) => void;
 }) {
   return (
-    <section aria-label="Getting started" className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-sm">
+    <section aria-label={copy("start")} className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-sm">
       <header className="flex items-center gap-1">
-        <h2 className="mr-auto pl-1.5 text-sm font-semibold">Getting started</h2>
+        <h2 className="mr-auto pl-1.5 text-sm font-semibold">{copy("start")}</h2>
         <MoreMenu onHide={onHide} />
         <button
           type="button"
-          aria-label="Collapse Getting started"
+          aria-label={copy("collapse")}
           onClick={onCollapse}
           className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         >
@@ -150,17 +148,17 @@ function Checklist({
                 </span>
                 <span className="min-w-0">
                   <span className={`block text-sm ${isDone ? "text-[var(--muted)] line-through" : ""}`}>
-                    {step.label}
-                    {step.optional && !isDone && <span className="ml-1.5 text-xs text-[var(--muted)]">Optional</span>}
+                    {copy(step.label)}
+                    {step.optional && !isDone && <span className="ml-1.5 text-xs text-[var(--muted)]">{copy("optional")}</span>}
                   </span>
-                  {!isDone && <span className="block text-xs text-[var(--muted)]">{step.hint}</span>}
+                  {!isDone && <span className="block text-xs text-[var(--muted)]">{copy(step.hint)}</span>}
                 </span>
               </button>
             </li>
           );
         })}
       </ul>
-      {count === STEPS.length && <p className="mt-1 px-1.5 text-xs text-[var(--muted)]">You're all set. Hide this from the ... menu.</p>}
+      {count === STEPS.length && <p className="mt-1 px-1.5 text-xs text-[var(--muted)]">{copy("doneAll")}</p>}
     </section>
   );
 }
@@ -209,7 +207,7 @@ export function GettingStarted() {
   return (
     <div className="mt-1 shrink-0">
       {open ? (
-        <Checklist done={done} count={count} onCollapse={() => setOpen(false)} onHide={hide} onRun={(step) => requestFromApp(step.request)} />
+        <Checklist done={done} count={count} onCollapse={() => setOpen(false)} onHide={hide} onRun={(step) => requestFromApp(step.request === "example" ? { kind: "draft", text: copy("firstTask") } : step.request)} />
       ) : (
         <button
           type="button"
@@ -218,9 +216,9 @@ export function GettingStarted() {
           className="flex w-full items-center gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left shadow-sm hover:bg-[var(--card-bg)]"
         >
           <ProgressRing done={count} total={STEPS.length} />
-          <span className="text-sm font-medium">Getting started</span>
+          <span className="text-sm font-medium">{copy("start")}</span>
           <span className="ml-auto text-sm text-[var(--muted)]">
-            {count}/{STEPS.length}
+            {formatNumber(count)}/{formatNumber(STEPS.length)}
           </span>
         </button>
       )}
