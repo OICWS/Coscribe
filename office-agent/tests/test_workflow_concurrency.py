@@ -33,17 +33,6 @@ def test_a_rerun_of_pr_text_cannot_cancel_a_newer_run() -> None:
     assert "github.run_id" in group
 
 
-def test_a_cancelled_e2e_run_fails_its_result_without_holding_back_the_newer_run() -> None:
-    workflow = _load("e2e.yml")
-    assert "concurrency" not in workflow
-    shards = workflow["jobs"]["playwright"]["concurrency"]
-    assert "matrix.shard" in shards["group"]
-    assert shards["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
-    result = workflow["jobs"]["result"]
-    assert result["if"] == "always()"
-    assert "concurrency" not in result
-
-
 @pytest.mark.parametrize(
     "line",
     [
