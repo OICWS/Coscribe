@@ -12,7 +12,8 @@ worse, "No sessions yet." before the first list arrived.
 - An existing conversation shows a conversation-shaped skeleton (`ChatLog`'s `loading`) until
   its history arrives; a new one shows its empty page at once.
 - The new-session greeting keeps one line of height while the name loads, and remembers the
-  name, so a later New session greets at once (a name changed in Settings shows next time).
+  name, so a later New session greets at once (a name changed in Settings re-picks the line when
+  it arrives).
 - `components/Skeleton.tsx`: `Skeleton`, `SkeletonBar`, `ListSkeleton`, `DocumentSkeleton`,
   `ConversationSkeleton`. Each waits 200 ms before it draws, so a fast load shows nothing.
 - Skeletons replace "Loading…" in the sidebar list and the Sessions page (which no longer say

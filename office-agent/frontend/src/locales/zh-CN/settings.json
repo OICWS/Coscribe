@@ -184,5 +184,7 @@
   "saveInterrupted": "暂时无法确认是否已保存。请重新打开设置，检查刚才的改动。",
   "proxyNotSaved": "未能保存网络代理。请检查网络连接和代理设置，再试一次。",
   "proxyRetry": "请检查网络连接和代理设置，再试一次。",
-  "proxyCredentials": "请核对代理的用户名和密码。"
+  "proxyCredentials": "请核对代理的用户名和密码。",
+  "loadingList": "正在加载",
+  "loadingWorkspaces": "正在加载工作区"
 }

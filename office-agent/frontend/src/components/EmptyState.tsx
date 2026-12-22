@@ -37,14 +37,14 @@ export function HomeGreeting() {
   // Picked once per mount, after the name is known, so the line doesn't change once shown.
   const [greeting, setGreeting] = useState(() => (knownName === null ? "" : freshGreeting(knownName)));
   useEffect(() => {
-    const waiting = knownName === null;
     getConfig()
       .then((config) => config.COSCRIBE_USER_NAME ?? "")
       .catch(() => knownName ?? "")
       .then((name) => {
-        // A name changed in Settings shows from the next new conversation, not mid-greeting.
+        // Greeted from the cache; re-picked only when the name changed (in Settings), which is rare.
+        if (name === knownName) return;
         knownName = name;
-        if (waiting) setGreeting(freshGreeting(name));
+        setGreeting(freshGreeting(name));
       });
   }, []);
   return (

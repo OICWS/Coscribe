@@ -21,5 +21,12 @@ it("greets a later new conversation at once instead of waiting for the name agai
   act(() => root.render(<HomeGreeting key="second" />));
   // The second heading has its line in the first render, before the config request returns.
   expect(container.querySelector("h1")?.textContent).not.toBe("");
+
+  // A name changed in Settings reaches the first new conversation after the change.
+  act(() => root.render(<HomeGreeting key="third" />));
+  const greetings = await import("../lib/greetings");
+  const pick = vi.spyOn(greetings, "pickGreeting");
+  await act(async () => answer({ COSCRIBE_USER_NAME: "Ada" } as ConfigResponse));
+  expect(pick).toHaveBeenLastCalledWith(expect.any(Date), "Ada", expect.any(Function), expect.any(String));
   act(() => root.unmount());
 });

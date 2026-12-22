@@ -123,7 +123,7 @@ export function EnvironmentsSection({ active }: { active: boolean }) {
           </span>
         </div>
         {environments === null ? (
-          <ListSkeleton label="Loading workspaces" rows={3} className="px-2 py-2" />
+          <ListSkeleton label={t("loadingWorkspaces")} rows={3} className="px-2 py-2" />
         ) : (
           environments.map((environment) => {
             const [main, ...others] = environment.folders;

@@ -154,7 +154,7 @@ export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments, 
   const code = useCodeStatus();
 
   if (capabilities === null) {
-    return error ? <p className="text-sm text-[var(--muted)]">{error}</p> : <ListSkeleton label="Loading" rows={4} />;
+    return error ? <p className="text-sm text-[var(--muted)]">{error}</p> : <ListSkeleton label={t("loadingList")} rows={4} />;
   }
   return (
     <div className="flex flex-col gap-10">
