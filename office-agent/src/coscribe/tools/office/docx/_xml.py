@@ -578,17 +578,18 @@ def _write_comments_part(file_path: Path | BytesIO, comments_xml: bytes) -> None
 
 
 def _declare_w14(document_element: Any) -> None:
-    """Bind ``w14`` on the root in place, since python-docx holds the element."""
+    """Bind ``w14`` on the root in place, since python-docx holds the element.
+
+    Setting an attribute is what binds it: ``cleanup_namespaces`` and moving the content to a
+    new root both merge a prefix that only an attribute value names, such as
+    ``Requires="wps"``, into another prefix for the same namespace."""
     from lxml import etree
 
-    namespace = _tracks_constants.W14.strip("{}")
-    if document_element.nsmap.get("w14") == namespace:
+    if document_element.nsmap.get("w14") == _tracks_constants.W14.strip("{}"):
         return
-    # An attribute value such as ``Requires="wps"`` names a prefix that lxml sees as unused.
-    in_use = {prefix for element in document_element.iter() for prefix in element.nsmap if prefix}
-    etree.cleanup_namespaces(
-        document_element, top_nsmap={"w14": namespace}, keep_ns_prefixes=sorted(in_use | {"w14"})
-    )
+    etree.register_namespace("w14", _tracks_constants.W14.strip("{}"))
+    document_element.set(f"{_tracks_constants.W14}paraId", "")
+    del document_element.attrib[f"{_tracks_constants.W14}paraId"]
 
 
 def _ensure_para_ids(document_element: Any) -> None:

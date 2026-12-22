@@ -830,7 +830,8 @@ def test_a_word_2007_file_takes_a_tracked_replacement(tmp_path: Path) -> None:
     Document().save(path)
     with zipfile.ZipFile(path) as package:
         parts = {name: package.read(name) for name in package.namelist()}
-    parts["word/document.xml"] = f"""<w:document xmlns:ve="{mc}" xmlns:w="{w}"><w:body>
+    parts["word/document.xml"] = f"""<w:document xmlns:ve="{mc}" xmlns:w="{w}"
+xmlns:shape="urn:shape"><w:body>
 <w:p><w:r><w:t>Delivery of 100 widgets</w:t></w:r></w:p>
 <w:p><w:r><ve:AlternateContent><ve:Choice xmlns:wps="urn:shape" Requires="wps"/>
 <ve:Fallback><w:t>shape</w:t></ve:Fallback></ve:AlternateContent></w:r></w:p>
