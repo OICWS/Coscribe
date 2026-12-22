@@ -29,6 +29,7 @@ class PageState:
     links: tuple[bytes, ...]
     widgets: tuple[Widget, ...]
     label: str | None
+    other: bytes
 
     @property
     def paint(self) -> tuple[tuple[bytes, ...], bytes, bytes]:
@@ -46,6 +47,7 @@ class Snapshot:
     destinations: dict[str, bytes]
     outlines: tuple[bytes, ...]
     properties: dict[str, bytes]
+    catalog: dict[str, bytes]
     unverified: tuple[str, ...]
 
 
@@ -101,6 +103,11 @@ class _Objects:
             if value in self.numbers:
                 return f"page {self.numbers[value]}".encode()
             value = value.get_object()
+        if isinstance(value, int | float):
+            # Writers spell a number their own way, such as 595 or 595.0, and round the last digits.
+            number = float(value)
+            text = str(int(number)) if number.is_integer() else f"{number:.7g}"
+            return sha256(b"number" + text.encode()).digest()
         if not isinstance(value, dict | list):
             return sha256((type(value).__name__ + repr(value)).encode()).digest()
         key = id(value)
@@ -174,6 +181,13 @@ def _body(page: Any) -> bytes | None:
     return sha256("\n".join(lines).encode()).digest() if lines else None
 
 
+# What `_page` reads by itself, and what only says where the page is kept.
+_PAGE_FIELDS = (
+    *("/Type", "/Parent", "/Contents", "/Annots", "/AA", "/Tabs", "/Resources", "/Group"),
+    *("/MediaBox", "/CropBox", "/ArtBox", "/BleedBox", "/TrimBox", "/Rotate", "/UserUnit"),
+)
+
+
 def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     streams = page["/Contents"] if "/Contents" in page else []
     links: list[bytes] = []
@@ -207,6 +221,7 @@ def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
         tuple(links),
         tuple(widgets),
         label,
+        objects.attributes(page, _PAGE_FIELDS),
     )
 
 
@@ -229,6 +244,52 @@ def _outlines(root: Any, objects: _Objects) -> tuple[bytes, ...]:
     if "/Outlines" in root:
         walk(root["/Outlines"], 0)
     return tuple(result)
+
+
+def _name_tree(tree: Any, objects: _Objects) -> bytes:
+    """The named entries, however many levels a writer spread them over."""
+    entries: list[bytes] = []
+    pending = [tree]
+    seen: set[int] = set()
+    while pending:
+        node = pending.pop().get_object()
+        if id(node) in seen:
+            raise ValueError("Circular PDF name tree")
+        seen.add(id(node))
+        if "/Kids" in node:
+            pending.extend(node["/Kids"])
+        if "/Names" in node:
+            pairs = iter(node["/Names"])
+            entries.extend(
+                objects.digest(name) + objects.digest(value)
+                for name, value in zip(pairs, pairs, strict=True)
+            )
+    return sha256(b"".join(sorted(entries))).digest()
+
+
+# Read by `snapshot` itself, or the same in every PDF.
+_CATALOG_FIELDS = frozenset(
+    {
+        *("/Type", "/Pages", "/AcroForm", "/OCProperties", "/Metadata", "/Outlines"),
+        *("/PageLabels", "/Dests", "/Names"),
+    }
+)
+
+
+def _catalog(reader: Any, root: Any, objects: _Objects) -> dict[str, bytes]:
+    """Everything else that belongs to the whole document, under the key the file gives it."""
+    found = {
+        str(key): objects.digest(value) for key, value in root.items() if key not in _CATALOG_FIELDS
+    }
+    names: Any = root["/Names"] if "/Names" in root else {}
+    for key in names:
+        if key != "/Dests":
+            found[f"/Names{key}"] = _name_tree(names[key], objects)
+    if "/Encrypt" in reader.trailer:
+        # The keys are new in each file. The permissions are what the owner chose.
+        lock = reader.trailer["/Encrypt"]
+        found["/Encrypt"] = objects.digest(lock.get("/P"))
+    return found
 
 
 def snapshot(data: bytes) -> Snapshot:
@@ -291,5 +352,6 @@ def snapshot(data: bytes) -> Snapshot:
         destinations,
         _outlines(root, objects),
         props,
+        _catalog(reader, root, objects),
         tuple(gaps),
     )

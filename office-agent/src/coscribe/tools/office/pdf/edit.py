@@ -10,7 +10,7 @@ from typing import Any
 
 from coscribe_pdf import readable
 
-from .navigation import keep_navigation
+from .navigation import keep_navigation, pin_inserted_links
 from .running_text import apply_running_text, page_label, running_header
 from .tags import prune_tags, verify_tags
 
@@ -370,6 +370,7 @@ def apply_edits(
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
+    pin_inserted_links(writer, order)
     extract = any(op["op"] == "keep" for op in page_ops)
     if extract or any(op["op"] == "delete" for op in page_ops):
         _prune_deleted_widgets(writer, order)

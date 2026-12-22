@@ -123,6 +123,59 @@ def _prune_links(order: list[Any], names: dict[str, Any], removed: set[Any]) -> 
                 del annotations[index]
 
 
+def _actions(item: Any) -> list[Any]:
+    """The link itself and every action it runs, in order."""
+    found = [item]
+    pending = [item["/A"]] if "/A" in item else []
+    while pending:
+        action = pending.pop(0).get_object()
+        if any(action is known for known in found):
+            raise ValueError("Cycle in PDF link actions")
+        found.append(action)
+        following = action["/Next"] if "/Next" in action else []
+        pending.extend(following if isinstance(following, list) else [following])
+    return found
+
+
+def pin_inserted_links(writer: Any, order: list[Any]) -> None:
+    """Point the named links of inserted pages at their own document's pages.
+
+    A name means something only in the document that defines it. Two documents can use one name
+    for different pages, and the writer keeps the first.
+    """
+    from pypdf.generic import NameObject
+
+    own: set[str] | None = None
+    for page in order:
+        source = page.pdf
+        if source is writer or not page.annotations:
+            continue
+        kept = {p.indirect_reference for p in order if p.pdf is source}
+        for ref in page.annotations:
+            item = ref.get_object()
+            if item.get("/Subtype") != "/Link":
+                continue
+            for depth, holder in enumerate(_actions(item)):
+                key = "/D" if depth else "/Dest"
+                if key not in holder or (depth and holder.get("/S") != "/GoTo"):
+                    continue
+                name = holder[key]
+                if not isinstance(name, str | bytes):
+                    continue
+                target = source.named_destinations.get(name)
+                # pypdf moves the target of a link's first action along with its page, no other.
+                if target and depth < 2 and target.raw_get("/Page") in kept:
+                    holder[NameObject(key)] = target.dest_array
+                    continue
+                own = set(writer.named_destinations) if own is None else own
+                if name in own or isinstance(name, bytes):
+                    raise ValueError(
+                        f"PDF save refused: a link on an inserted page goes to {name!r}, which is "
+                        "not among the inserted pages, and this document uses that name for "
+                        "another page. Insert the page it goes to as well."
+                    )
+
+
 def _prune_extract_destinations(writer: Any, names: dict[str, Any], removed: set[Any]) -> None:
     # Catalog entries can also pull discarded pages and widgets into an extract.
     lost = {name for name, dest in names.items() if dest.raw_get("/Page") in removed}
