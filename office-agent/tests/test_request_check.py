@@ -182,6 +182,32 @@ def test_a_failed_reader_of_one_file_leaves_the_others(tmp_path: Path) -> None:
     assert "b.xlsx" in note and "broken.docx" not in note
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"path": "old.docx", "save_as": "new.docx"},
+        {"path": "new.docx", "template_path": "old.docx"},
+        {"source": "old.docx", "destination": "new.docx"},
+        {"path": "old.docx", "output_path": "new.docx", "to_format": "docx"},
+        {"path": "new.doc", "to_format": "docx"},
+    ],
+)
+def test_a_file_the_call_only_read_is_not_taken_for_its_output(
+    tmp_path: Path, arguments: dict[str, str]
+) -> None:
+    for name, words in (("old", "Final"), ("new", "Draft Decision Register")):
+        document = Document()
+        document.add_paragraph(words)
+        document.save(str(tmp_path / f"{name}.docx"))
+    turn = [_call("c1", "Save", **arguments)]
+    messages = [HumanMessage(content=_REQUEST), *turn]
+
+    note = request_note(messages, turn, {"Save"}, lambda name: tmp_path / name, None) or ""
+
+    assert "old.docx" not in note
+    assert "words in a picture: Final\n" in note
+
+
 def test_nothing_is_sent_for_a_short_request_or_a_file_that_is_gone_or_broken(
     tmp_path: Path,
 ) -> None:

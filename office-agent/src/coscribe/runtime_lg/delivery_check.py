@@ -19,10 +19,26 @@ from .tool_deferral import unwrap_use_tool_call
 OFFICE_SUFFIXES = (".docx", ".xlsx", ".pptx")
 
 
+# Where a call writes, the first of these it gives. Its other files (a template, a picture, the
+# source of a copy, the `path` that `save_as` leaves alone) are only read.
+_DESTINATIONS = ("save_as", "output_path", "destination", "path")
+
+
+def _destinations(args: dict[str, Any]) -> list[Any]:
+    key = next((key for key in _DESTINATIONS if args.get(key)), None)
+    if key is None:
+        return []
+    # A conversion that names no output saves beside its source, under the new suffix.
+    if key == "path" and isinstance(args.get("to_format"), str):
+        suffix = args["to_format"].strip().lower().lstrip(".")
+        return [f"{str(args['path']).rpartition('.')[0]}.{suffix}"]
+    return [args[key]]
+
+
 def written_files(
     turn: Sequence[Any], writers: set[str], suffixes: tuple[str, ...] = OFFICE_SUFFIXES
 ) -> list[str]:
-    """The files of these kinds named by this turn's writing calls that didn't fail, and those a
+    """The files of these kinds that this turn's writing calls saved without failing, and those a
     script reported in its result's `files_written`, in order and once each."""
 
     def matching(values: Any) -> list[str]:
@@ -35,7 +51,7 @@ def written_files(
         for call in getattr(message, "tool_calls", None) or []:
             name, args = unwrap_use_tool_call(call["name"], call.get("args") or {})
             if name in writers and call.get("id") not in failed:
-                paths += matching(args.values())
+                paths += matching(_destinations(args))
         if isinstance(message, ToolMessage) and "files_written" in str(message.content):
             try:
                 result = json.loads(str(message.content))
