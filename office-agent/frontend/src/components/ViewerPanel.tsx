@@ -7,6 +7,7 @@ import { isDesignCanvas } from "../lib/designCanvas";
 import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/viewers";
 import { SaveNoticeLine } from "./SaveNoticeLine";
 import { documentNotice } from "../lib/saveNotice";
+import { filesCopy } from "../lib/filesCopy";
 import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu, PanelTitleButton } from "./artifacts";
 import { DesignPanel } from "./DesignPanel";
@@ -61,8 +62,8 @@ export function ViewerPanel({
       {controls}
     </div>
     {notice && <div className="shrink-0 px-4 py-1">
-      <p className="text-xs leading-4 text-[var(--muted)]">Last save · later file changes not checked</p>
-      <SaveNoticeLine label="Last save" notice={notice} />
+      <p className="text-xs leading-4 text-[var(--muted)]">{filesCopy("saveLastScope")}</p>
+      <SaveNoticeLine label={filesCopy("saveLast")} notice={notice} />
     </div>}
     {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} onFileChanged={onFileChanged} onClose={() => setMenu(null)} />}
   </> : null;

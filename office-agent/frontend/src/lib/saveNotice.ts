@@ -1,6 +1,7 @@
 import { looksOnly } from "./fileMentions";
 import { originalToolId } from "./toolLabels";
 import { isDocx, isXlsx } from "./viewers";
+import { filesCopy } from "./filesCopy";
 
 type Receipt = {
   requested?: string[];
@@ -15,11 +16,11 @@ export function saveNotice(
   label: string, { requested = [], allowed_consequences: related = [], unverified = [], new_errors: newErrors = [] }: Receipt,
 ) {
   const fields = requested.map((item) => item.replace(/^(text|fill) (slide [0-9]+) (.+)$/, "$1 on $2, $3"));
-  const changed = fields.join(", ") || (related.length ? "Related changes only" : "No changes reported");
+  const changed = fields.join(", ") || filesCopy(related.length ? "saveRelatedOnly" : "saveNoChanges");
   const summary = `${label} · ${changed}`;
   const warning = [
-    newErrors.length ? `New formula error${newErrors.length === 1 ? "" : "s"} · ${newErrors.join(", ")}` : "",
-    unverified.length ? `Not verified · ${unverified.join(", ")}` : "",
+    newErrors.length ? filesCopy("saveNewErrors", { count: newErrors.length, list: newErrors.join(", ") }) : "",
+    unverified.length ? filesCopy("saveNotVerifiedList", { list: unverified.join(", ") }) : "",
   ].filter(Boolean).join(" · ");
   const detail = [summary, warning, ...related].filter(Boolean).join(" · ");
   return { summary, warning, detail };
@@ -39,7 +40,8 @@ function parse(result: unknown): Result {
   return (result ?? {}) as Result;
 }
 
-/** Excel and Word previews are read-only. Their saves come from the thread's tool results.
+/** Call it while rendering, so its words follow the current language.
+ * Excel and Word previews are read-only. Their saves come from the thread's tool results.
  * A copy belongs to its returned destination. A later failed write supersedes a success. */
 export function documentNotice(items: (Write | { kind: string })[], path: string) {
   if (!isDocx(path) && !isXlsx(path)) return null;
@@ -62,21 +64,23 @@ export function documentNotice(items: (Write | { kind: string })[], path: string
     if (script && !destination) {
       // An untargeted script may list several changed paths, even on a nonzero exit.
       if (receipt?.outcome === "unverified" && strings(receipt.unverified) && receipt.unverified.some((file) => normalized(file) === key)) {
-        return { summary: "File changed", warning: "Not verified", detail: "File changed · Not verified" };
+        const summary = filesCopy("saveFileChanged");
+        const warning = filesCopy("saveNotVerified");
+        return { summary, warning, detail: `${summary} · ${warning}` };
       }
       if (strings(result.files_written) && result.files_written.some((file) => normalized(file) === key)) return null;
       continue;
     }
     if (normalized(result.path || destination) !== key) continue;
-    if (receipt?.outcome === "pending") return { summary: "Save unconfirmed", warning: "", detail: "Save unconfirmed" };
+    if (receipt?.outcome === "pending") return { summary: filesCopy("saveUnconfirmed"), warning: "", detail: filesCopy("saveUnconfirmed") };
     if (item.isError || result.error || receipt?.outcome === "refused" || receipt?.collateral?.length) {
-      return { summary: "Save refused", warning: "", detail: "Save refused" };
+      return { summary: filesCopy("saveRefused"), warning: "", detail: filesCopy("saveRefused") };
     }
     if (!receipt || (script && receipt.outcome !== "verified")) return null;
     const { requested, allowed_consequences = [], unverified = [] } = receipt;
     if (!strings(requested) || !strings(allowed_consequences) || !strings(unverified)) return null;
     const new_errors = isXlsx(path) && strings(receipt.new_errors) ? receipt.new_errors : [];
-    return saveNotice("Saved", { requested, allowed_consequences, unverified, new_errors });
+    return saveNotice(filesCopy("saveSaved"), { requested, allowed_consequences, unverified, new_errors });
   }
   return null;
 }

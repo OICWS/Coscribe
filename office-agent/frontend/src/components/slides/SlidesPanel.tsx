@@ -29,6 +29,7 @@ import { deckEntries, downloadEntries, presentEntries, zoomEntries } from "./sli
 import { PanelCommentButton, PanelFileMenu, PanelTitleButton } from "../artifacts";
 import { setNotes, type Insert } from "../../lib/slideSource";
 import { SaveNoticeLine } from "../SaveNoticeLine";
+import { filesCopy } from "../../lib/filesCopy";
 import { useSlideSaveNotice } from "./useSlideSaveNotice";
 import { editSlide, getSlideParts, type SlideSave } from "../../lib/slideEditing";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
@@ -354,7 +355,7 @@ function DeckNotices({ changed, readOnly, error, notice }: {
       {!error && !changed && !readOnly && notice && (
         <div className="relative h-0 shrink-0">
           <div className="absolute inset-x-4 top-0 z-20">
-            <SaveNoticeLine label="Slide save" notice={notice} />
+            <SaveNoticeLine label={filesCopy("saveSlide")} notice={notice} />
           </div>
         </div>
       )}

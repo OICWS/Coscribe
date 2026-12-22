@@ -116,5 +116,24 @@
   "copied": "Copied",
   "copy": "Copy",
   "prevPicture": "Previous picture",
-  "nextPicture": "Next picture"
+  "nextPicture": "Next picture",
+  "saveLastScope": "Last save · later file changes not checked",
+  "saveLast": "Last save",
+  "saveLastFile": "Last file save",
+  "saveSlide": "Slide save",
+  "saveSaved": "Saved",
+  "saveUndo": "Undo saved",
+  "saveRedo": "Redo saved",
+  "saveDiscarded": "Edits discarded",
+  "saveRelatedOnly": "Related changes only",
+  "saveNoChanges": "No changes reported",
+  "saveNewErrors": {
+    "one": "New formula error · {list}",
+    "other": "New formula errors · {list}"
+  },
+  "saveNotVerifiedList": "Not verified · {list}",
+  "saveNotVerified": "Not verified",
+  "saveFileChanged": "File changed",
+  "saveUnconfirmed": "Save unconfirmed",
+  "saveRefused": "Save refused"
 }

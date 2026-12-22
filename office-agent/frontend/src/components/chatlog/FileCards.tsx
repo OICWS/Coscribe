@@ -2,6 +2,7 @@ import { chat } from "../../lib/chatCopy";
 import { useContext } from "react";
 import { SaveNoticeLine } from "../SaveNoticeLine";
 import { documentNotice } from "../../lib/saveNotice";
+import { filesCopy } from "../../lib/filesCopy";
 import { KINDS } from "../../lib/artifacts";
 import { baseName, kindName, kindOfFile, madeFiles } from "../../lib/fileMentions";
 import { ChevronRightIcon } from "../icons";
@@ -83,7 +84,7 @@ function FileCard({ path, view, calls, sent, building }: {
         <span className="block truncate text-xs text-[var(--muted)]">
           {type} · {building ? chat("building") : name.slice(stem.length)}
         </span>
-        {!building && <SaveNoticeLine label="Last file save" notice={documentNotice(calls, path)} />}
+        {!building && <SaveNoticeLine label={filesCopy("saveLastFile")} notice={documentNotice(calls, path)} />}
       </span>
       <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
     </button>
