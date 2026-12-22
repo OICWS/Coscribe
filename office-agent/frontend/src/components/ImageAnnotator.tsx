@@ -190,6 +190,24 @@ function AnnotatorToolbar({
   );
 }
 
+function useDrawingSize(fill: boolean) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 0, height: 0, drawingWidth: 0 });
+  const displayScale = size.drawingWidth && size.width ? size.width / size.drawingWidth : 1;
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width), height = Math.round(entry.contentRect.height);
+      // A fitted attachment changes display scale as the window changes; its marks stay in one space.
+      setSize((prev) => ({ width, height, drawingWidth: fill ? width : prev.drawingWidth || width }));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fill]);
+  return { boxRef, size, displayScale };
+}
+
 /** What is drawn over a picture: pen, line, arrow, rectangle, ellipse, numbered steps, a box that
  * blacks out what is under it, and text. `fill` stretches the picture over its parent (the browser
  * screenshot, drawn at the page's own size); otherwise it sits in the middle of the window at the size
@@ -207,10 +225,9 @@ export function ImageAnnotator({
   onClose: () => void;
   onSave: (dataUrl: string, notes: string[]) => void;
 }) {
-  const boxRef = useRef<HTMLDivElement>(null);
+  const { boxRef, size, displayScale } = useDrawingSize(fill);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const draftRef = useRef<Shape | null>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
   const [tool, setTool] = useState<AnnotationTool>("pen");
   const [color, setColor] = useState(ANNOTATION_COLORS[0].value);
   const [width, setWidth] = useState(STROKE_WIDTH);
@@ -245,16 +262,8 @@ export function ImageAnnotator({
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawShapes(ctx, draftRef.current ? [...shapes, draftRef.current] : shapes, dpr);
+    drawShapes(ctx, draftRef.current ? [...shapes, draftRef.current] : shapes, dpr * displayScale);
   };
-
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setSize({ width: Math.round(entry.contentRect.width), height: Math.round(entry.contentRect.height) }));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(redraw);
 
@@ -287,7 +296,7 @@ export function ImageAnnotator({
 
   const pointAt = (e: React.PointerEvent) => {
     const box = canvasRef.current!.getBoundingClientRect();
-    return { x: e.clientX - box.left, y: e.clientY - box.top };
+    return { x: (e.clientX - box.left) / displayScale, y: (e.clientY - box.top) / displayScale };
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -326,7 +335,7 @@ export function ImageAnnotator({
   const save = async () => {
     setSaving(true);
     try {
-      const dataUrl = await renderAnnotated(src, shapes, size.width || 1);
+      const dataUrl = await renderAnnotated(src, shapes, size.drawingWidth || 1);
       onSave(dataUrl, shapes.flatMap((s) => (s.kind === "text" ? [`"${s.text}"`] : [])));
     } catch {
       // The drawing stays open, so nothing is lost and Save can be retried.
@@ -356,7 +365,7 @@ export function ImageAnnotator({
           autoFocus
           aria-label={filesCopy("annotation")}
           className="absolute min-w-24 border-b border-dashed bg-transparent p-0 font-semibold outline-none"
-          style={{ left: textDraft.x, top: textDraft.y, color, borderColor: color, fontSize: TEXT_SIZE, lineHeight: 1.2, width: Math.max(96, (textDraft.value.length + 2) * TEXT_SIZE * 0.6) }}
+          style={{ left: textDraft.x * displayScale, top: textDraft.y * displayScale, transform: `scale(${displayScale})`, transformOrigin: "top left", color, borderColor: color, fontSize: TEXT_SIZE, lineHeight: 1.2, width: Math.max(96, (textDraft.value.length + 2) * TEXT_SIZE * 0.6) }}
           value={textDraft.value}
           onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
           onBlur={commitText}
