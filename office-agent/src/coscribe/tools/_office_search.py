@@ -84,6 +84,10 @@ def _pdf(path: Path) -> Generator[Item, None, None]:
 
     # One page past the limit, so a longer PDF is known to be searched only in part.
     for number, text in pdf_page_texts(path, end_page=_MAX_PDF_PAGES + 1):
+        if number > _MAX_PDF_PAGES:
+            # The extra physical page marks an incomplete scan even when it has no text lines.
+            yield {"page": number}, ""
+            return
         for line in text.splitlines():
             yield {"page": number}, line
 
