@@ -75,10 +75,11 @@ def smartart_text(shape: Any) -> list[str]:
         if t_element is None:
             continue
         # Runs within one paragraph concatenate directly (no separator,
-        # same as python-pptx's own text_frame.text within a paragraph);
-        # separate paragraphs within one point get a space between them.
+        # same as python-pptx's own text_frame.text within a paragraph).
+        # A soft line break separates words and numbers just like a paragraph break.
+        text, br = qn("a:t"), qn("a:br")
         paragraphs = [
-            "".join(run.text or "" for run in paragraph.iter(qn("a:t")))
+            "".join(" " if node.tag == br else node.text or "" for node in paragraph.iter(text, br))
             for paragraph in t_element.iter(qn("a:p"))
         ]
         joined = " ".join(p for p in paragraphs if p).strip()
