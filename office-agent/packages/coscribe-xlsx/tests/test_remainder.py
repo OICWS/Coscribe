@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -20,6 +21,8 @@ _DRAWING = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 def _book() -> Workbook:
     book = Workbook()
+    # Two books made in different seconds would differ in their creation date.
+    book.properties.created = datetime(2026, 1, 1)
     book.active.title = "Sales"
     book.active["B2"] = 3
     book.create_sheet("Archive")["A1"] = "x"
