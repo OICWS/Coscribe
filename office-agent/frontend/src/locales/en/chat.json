@@ -1,4 +1,16 @@
 {
+  "vision": "Vision",
+  "audio": "Audio",
+  "video": "Video",
+  "image": "Image",
+  "webSearch": "Web search",
+  "input": "Native input",
+  "outputKinds": "Native output",
+  "unknownModel": "Not in the bundled catalog, so what it can do is unknown.",
+  "viaProvider": "Through the provider",
+  "capacityValue": "{amount} context",
+  "noTools": "No tool calls",
+  "levels": "Effort: {levels}",
   "acceptedAuto": "Accepted. Carrying it out in auto mode",
   "accepted": "Accepted",
   "revising": "Sent back with your feedback",
@@ -115,6 +127,7 @@
   "doStep": "Do step {index}",
   "step": "Step {index}",
   "deleteStep": "Delete step {index}",
+  "up": "Move step {index} up",
   "down": "Move step {index} down",
   "describe": "Describe the step",
   "addStep": "Add a step",
@@ -366,6 +379,6 @@
     "other": "{count} files could not be read."
   },
   "result": "Result",
-  "building": "In progress",
+  "building": "AI is working",
   "brand": "Design system"
 }

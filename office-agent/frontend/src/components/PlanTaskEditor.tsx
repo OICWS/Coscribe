@@ -63,7 +63,7 @@ export function PlanTaskEditor({ steps, onSteps }: { steps: DraftStep[]; onSteps
               }}
             />
             <span className="flex shrink-0 items-center opacity-60 group-focus-within:opacity-100 group-hover:opacity-100">
-              <button type="button" aria-label={`Move step ${index + 1} up`} className={ICON_BUTTON} disabled={index === 0} onClick={() => move(index, -1)}>
+              <button type="button" aria-label={chat("up", { index: index + 1 })} className={ICON_BUTTON} disabled={index === 0} onClick={() => move(index, -1)}>
                 <ArrowUpIcon className="h-3.5 w-3.5" />
               </button>
               <button
