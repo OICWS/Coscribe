@@ -319,6 +319,11 @@ def test_a_rebuilt_redesign_is_held_to_its_content(tmp_path: Path) -> None:
     moved = preservation(task, answer)["preservation"]["changed"]
     assert len(moved) == 2 and all(key.startswith("table value ") for key in moved)
 
+    # The unit from the heading may be repeated next to it.
+    first.text, second.text = second.text + " 万元", first.text
+    deck.save(str(answer))
+    assert preservation(task, answer)["preservation"]["changed"] == {}
+
     # Joining a title and a sentence into one paragraph keeps both.
     deck = Presentation(str(source))
     slide = deck.slides[1]

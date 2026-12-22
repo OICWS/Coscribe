@@ -533,6 +533,10 @@ def _table_values(slide: Any) -> list[tuple[frozenset[str], str]]:
         ]
         for row in rows[1:]:
             for label, value in zip(rows[0][1:], row[1:], strict=False):
+                # Repeating the unit from the heading next to the figure changes nothing.
+                unit = re.search(r"(?<=[0-9])[^0-9.%]+$", value)
+                if unit and unit.group() in label:
+                    value = value[: unit.start()]
                 found.append((frozenset((row[0], label)), value))
     return found
 
@@ -583,7 +587,8 @@ def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
     # Each occurrence needs its own place in the result: a table label is not kept because the
     # same word is also in a sentence. A paragraph that is no longer whole is looked for clause by
     # clause, as a redesign may cut it into cards. The longest text takes its place first.
-    text = "\0".join(normalise(paragraph) for paragraph in new)
+    # Dots and bars between the words of a cover line are decoration.
+    text = "\0".join(re.sub(r"[·•|]", "", normalise(paragraph)) for paragraph in new)
     whole = set(text.split("\0"))
     seen: Counter[str] = Counter()
     wanted = []
@@ -593,7 +598,7 @@ def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
         if seen[paragraph] > 1:
             key += f" #{seen[paragraph]}"
         keys.add(key)
-        plain = normalise(paragraph)
+        plain = re.sub(r"[·•|]", "", normalise(paragraph))
         clauses = [plain] if plain in whole else re.split(r"[,;:、。]", plain)
         wanted += [(clause, key) for clause in clauses if clause]
     for clause, key in sorted(wanted, key=lambda item: -len(item[0])):
