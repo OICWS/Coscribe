@@ -305,7 +305,7 @@ until parity and rollback have been demonstrated. Record untested limits in the 
 
 On [main at dc8faa7d](https://github.com/OICWS/Coscribe/tree/dc8faa7d) the four original
 reproductions and the four checks requested after [#1503](https://github.com/OICWS/Coscribe/pull/1503) have regression coverage.
-**Keep #1381 open for the maintainer's Windows Office check.**
+The maintainer's Windows Office check passed on 2026-12-22. #1381 lists what is left.
 
 | Stage | Merged evidence | Limit of that evidence |
 | --- | --- | --- |
@@ -314,8 +314,8 @@ reproductions and the four checks requested after [#1503](https://github.com/OIC
 | 3 · Grouped publication | [#1418](https://github.com/OICWS/Coscribe/pull/1418), [#1464](https://github.com/OICWS/Coscribe/pull/1464) and [#1480](https://github.com/OICWS/Coscribe/pull/1480) cover [Doc body, images and history](../office-agent/tests/web/test_doc_commit.py), including failed rollback. [#1426](https://github.com/OICWS/Coscribe/pull/1426) and [#1479](https://github.com/OICWS/Coscribe/pull/1479) cover [registry rollback and rename recovery](../office-agent/tests/test_move_registry.py). [#1427](https://github.com/OICWS/Coscribe/pull/1427) covers [Slides recovery](../office-agent/tests/test_slide_recovery.py). [#1455](https://github.com/OICWS/Coscribe/pull/1455) reserves copy and trash. [#1509](https://github.com/OICWS/Coscribe/pull/1509) restores [partly recycled groups](../office-agent/tests/test_trash_recovery.py). | [#1487](https://github.com/OICWS/Coscribe/pull/1487) covers cooperating processes using [symlinks](../office-agent/tests/test_doc_files.py) and [Windows aliases](../office-agent/tests/test_windows_real.py). Trash recovery scans registered folders and preserves newer names. |
 | 4 · Drafts and hosts | [#1431](https://github.com/OICWS/Coscribe/pull/1431) and [#1462](https://github.com/OICWS/Coscribe/pull/1462) cover [Doc drafts](../office-agent/tests/web/test_doc.py), [#1442](https://github.com/OICWS/Coscribe/pull/1442) and [#1493](https://github.com/OICWS/Coscribe/pull/1493) cover Slides [restart](../office-agent/tests/web/test_slide_drafts.py) and reorder, [#1435](https://github.com/OICWS/Coscribe/pull/1435) binds pictures to a page and [#1463](https://github.com/OICWS/Coscribe/pull/1463) covers [reapplying refused cells](../office-agent/tests/web/test_cell_drafts.py). [#1434](https://github.com/OICWS/Coscribe/pull/1434) migrates four routes, [#1471](https://github.com/OICWS/Coscribe/pull/1471) protects [state records](../office-agent/tests/test_atomic_app_state.py) and [#1491](https://github.com/OICWS/Coscribe/pull/1491) verifies [revocation in two chats](../office-agent/tests/web/test_thread_folders.py). | [#1508](https://github.com/OICWS/Coscribe/pull/1508) pairs a board edit with undo. [#1511](https://github.com/OICWS/Coscribe/pull/1511) checks dashboard bytes again before replacement. See [writer limits](document-entry-points.md#remaining-writers-after-the-four-route-families-in-1381). [#1456](https://github.com/OICWS/Coscribe/pull/1456) covers installation and [#1466](https://github.com/OICWS/Coscribe/pull/1466) covers [local MCP deck exclusion](../office-agent/tests/test_local_deck_publish.py) for that writer only. |
 
-The remaining acceptance check needs desktop Office. Use the same representative large
-document on Windows before and after the change. Reopen the saved and recovered copies,
-check for repair prompts and compare content. Record cold open, time to visible edit,
-peak memory, storage growth and recovery time separately. The Windows filesystem
-tests above exercise locks and process exit without launching Office.
+The maintainer opened a large file edited and saved in Coscribe, and a file recovered after
+an interrupted save, in desktop Office on Windows. Neither asked for a repair and the content
+was right. Cold open, time to visible edit, peak memory, storage growth and recovery time were
+not recorded. The Windows filesystem tests above exercise locks and process exit without
+launching Office.
