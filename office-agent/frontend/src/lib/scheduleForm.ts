@@ -1,3 +1,4 @@
+import { taskText } from "./scheduleCopy";
 import type { CreateScheduledTaskPayload, ScheduledTask, ScheduleKind } from "../types/settings";
 import type { Workflow } from "../types/workflow";
 import type { TaskDraft } from "../types/wire";
@@ -97,8 +98,8 @@ export function fileInputs(workflow: Workflow | null): string[] {
 
 /** What the form still needs before a task can start by itself, or null. */
 export function scheduleProblem(form: ScheduleForm): string | null {
-  if (form.kind === "folder" && !form.folder.trim()) return "Choose the folder to watch.";
-  if (form.kind === "connector" && !form.tool) return "Pick what to ask the connector.";
+  if (form.kind === "folder" && !form.folder.trim()) return taskText("chooseTheFolderToWatch");
+  if (form.kind === "connector" && !form.tool) return taskText("pickWhatToAskTheConnector");
   return null;
 }
 

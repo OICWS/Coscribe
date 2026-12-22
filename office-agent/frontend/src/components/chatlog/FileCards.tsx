@@ -1,8 +1,9 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext } from "react";
 import { SaveNoticeLine } from "../SaveNoticeLine";
 import { documentNotice } from "../../lib/saveNotice";
 import { KINDS } from "../../lib/artifacts";
-import { baseName, KIND_WORDS, kindOfFile, madeFiles } from "../../lib/fileMentions";
+import { baseName, kindName, kindOfFile, madeFiles } from "../../lib/fileMentions";
 import { ChevronRightIcon } from "../icons";
 import { externalType, sentInResult } from "../../lib/madeOutputs";
 import { openThreadFile } from "../../lib/rest";
@@ -37,8 +38,8 @@ export function FileCards({ items, pending = false, building = [] }: {
   const paths = pending ? building : (sent.length ? sent : madeFiles(items)).filter((path) => !building.includes(path));
   if (!view || paths.length === 0) return null;
   return (
-    <div className="mt-2 flex flex-col gap-2" aria-label={sent.length > 0 ? "Result" : undefined} role={sent.length > 0 ? "group" : undefined}>
-      {sent.length > 0 && <p className="text-xs font-medium text-[var(--muted)]">Result</p>}
+    <div className="mt-2 flex flex-col gap-2" aria-label={sent.length > 0 ? chat("result") : undefined} role={sent.length > 0 ? "group" : undefined}>
+      {sent.length > 0 && <p className="text-xs font-medium text-[var(--muted)]">{chat("result")}</p>}
       {paths.map((path) => (
         <FileCard key={path} path={path} view={view} calls={items} sent={sent.length > 0} building={pending} />
       ))}
@@ -66,11 +67,11 @@ function FileCard({ path, view, calls, sent, building }: {
   const name = baseName(path);
   const stem = name.replace(/\.[^.]+$/, "");
   // A Markdown file is a Document only when it is a Doc; any other one is just Markdown.
-  const type = xlsx ? "Excel" : isDocMarkdown(path) && !shown ? "Markdown" : externalType(path) ?? KIND_WORDS[kind];
+  const type = xlsx ? "Excel" : isDocMarkdown(path) && !shown ? "Markdown" : externalType(path) ?? kindName(kind);
   return (
     <button
       type="button"
-      title={`Open ${name}`}
+      title={chat("open", { file: name })}
       className="flex w-full max-w-[460px] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:bg-[var(--card-bg)]"
       onClick={() => (building || shown ? openMentioned(view, threadId, path) : void openThreadFile(threadId, path, false))}
     >
@@ -80,7 +81,7 @@ function FileCard({ path, view, calls, sent, building }: {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{stem}</span>
         <span className="block truncate text-xs text-[var(--muted)]">
-          {type} · {building ? "AI is working" : name.slice(stem.length)}
+          {type} · {building ? chat("building") : name.slice(stem.length)}
         </span>
         {!building && <SaveNoticeLine label="Last file save" notice={documentNotice(calls, path)} />}
       </span>

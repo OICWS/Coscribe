@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setLocale } from "../../lib/i18n";
 import { formatEnvText, parseEnvText } from "./envText";
 
 describe("parseEnvText", () => {
@@ -32,4 +33,13 @@ describe("parseEnvText", () => {
     };
     expect(parseEnvText(formatEnvText(variables))).toEqual({ variables });
   });
+});
+
+it("explains a duplicate variable in the current language without revealing its value", () => {
+  try {
+    setLocale("zh-CN");
+    expect(parseEnvText("NAME=private\nNAME=other")).toEqual({ error: "第 2 行：请删除重复的 NAME。" });
+  } finally {
+    setLocale("en");
+  }
 });

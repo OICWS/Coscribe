@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Capabilities, CommandSandbox } from "../../types/settings";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -109,14 +110,14 @@ export function CommandRows({ capabilities, set, control, onOpenEnvironments, on
   return (
     <>
       <SettingRow
-        label="Run commands"
+        label={t("commands")}
         description="Command lines in cmd or PowerShell, for what a script can't do: git, build tools, installers. You approve each one."
-        control={<ToggleSwitch label="Run commands" on={capabilities.commands} onClick={() => (capabilities.commands ? set("commands", false) : setConfirm("commands"))} />}
+        control={<ToggleSwitch label={t("commands")} on={capabilities.commands} onClick={() => (capabilities.commands ? set("commands", false) : setConfirm("commands"))} />}
       />
       {capabilities.commands && (
         <SubRows>
           <SettingRow
-            label="Command sandbox"
+            label={t("sandbox")}
             description={
               sandbox?.state === "unsupported" ? (
                 "Only available on Windows. Here a command runs as you, and you approve each one."
@@ -128,10 +129,10 @@ export function CommandRows({ capabilities, set, control, onOpenEnvironments, on
                 </>
               )
             }
-            control={supported ? <SelectMenu ariaLabel="Command sandbox" value={choice.value} options={SANDBOX_OPTIONS} onChange={pickSandbox} /> : null}
+            control={supported ? <SelectMenu ariaLabel={t("sandbox")} value={choice.value} options={SANDBOX_OPTIONS} onChange={pickSandbox} /> : null}
           />
           <SettingRow
-            label="Private folders"
+            label={t("privateFolders")}
             description="In the full sandbox a command can't read Documents, Desktop, Downloads, Pictures, OneDrive or the Users folder of another drive. The rest of another drive stays readable. To let commands read a folder there, add it to a workspace or to Allowed folders."
             control={
               <button type="button" className={secondaryButtonClass} onClick={onOpenEnvironments}>

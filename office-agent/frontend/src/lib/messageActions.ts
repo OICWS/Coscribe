@@ -1,3 +1,5 @@
+import { chat } from "./chatCopy";
+import { formatDate } from "./i18n";
 import { useMemo } from "react";
 import type { LogItem } from "../state/reducer";
 import { WAITING_ON_PERSON } from "./sessionSignals";
@@ -49,7 +51,7 @@ export function messagesLeavingChanges(items: LogItem[]): Set<number> {
 export function fullTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDate(date, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** The sent messages' Rewind and Edit for the chat: disabled while a reply runs or something waits
@@ -62,7 +64,7 @@ export function useMessageActions(
 ): MessageActions | null {
   const leavesChanges = useMemo(() => messagesLeavingChanges(items), [items]);
   if (edit && rewind) {
-    return { edit, rewind, blocked: items.some(WAITING_ON_PERSON) ? "Answer the open request first" : null, leavesChanges };
+    return { edit, rewind, blocked: items.some(WAITING_ON_PERSON) ? chat("answer") : null, leavesChanges };
   }
-  return turnInFlight ? { edit: () => {}, rewind: () => {}, blocked: "Unavailable while working", leavesChanges } : null;
+  return turnInFlight ? { edit: () => {}, rewind: () => {}, blocked: chat("busy"), leavesChanges } : null;
 }

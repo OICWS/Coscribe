@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useState } from "react";
 import { ChevronRightIcon, TerminalIcon } from "./icons";
 
@@ -15,11 +16,11 @@ interface ParsedReport {
 
 function badge(outcome: string): string | null {
   if (outcome === "finished" || outcome === "printed") return null;
-  if (outcome.startsWith("ran out of time")) return "Timed out";
-  if (outcome.startsWith("was stopped")) return "Stopped by you";
-  if (outcome.startsWith("was cut off")) return "Cut off";
+  if (outcome.startsWith("ran out of time")) return chat("timedOut");
+  if (outcome.startsWith("was stopped")) return chat("stoppedByYou");
+  if (outcome.startsWith("was cut off")) return chat("cutOff");
   const code = /exit code (-?\d+)/.exec(outcome)?.[1];
-  return code ? `Failed (exit ${code})` : "Failed";
+  return code ? chat("failedCode", { code }) : chat("failed");
 }
 
 function parseReport(text: string): ParsedReport | null {
@@ -44,14 +45,14 @@ export function BackgroundTaskReportCard({ text }: { text: string }) {
       >
         <TerminalIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         <span className="min-w-0 flex-1 truncate">
-          Background task {parsed?.outcome === "printed" ? "printed" : label ? "ended" : "finished"}: <span className="text-[var(--muted)]">{parsed?.description ?? ""}</span>
+          {chat(parsed?.outcome === "printed" ? "taskPrinted" : label ? "taskEnded" : "taskDone")}<span className="text-[var(--muted)]">{parsed?.description ?? ""}</span>
         </span>
         {label && <span className="shrink-0 text-xs text-[var(--danger)]">{label}</span>}
         <ChevronRightIcon className={`h-4 w-4 shrink-0 text-[var(--muted)] transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
       </button>
       {open && (
         <pre className="max-h-96 overflow-auto whitespace-pre-wrap border-t border-[var(--border)] px-4 py-3 font-mono text-xs [overflow-wrap:anywhere]">
-          {parsed ? parsed.output || "It printed nothing." : text}
+          {parsed ? parsed.output || chat("nothing") : text}
         </pre>
       )}
     </div>
