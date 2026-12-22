@@ -57,8 +57,8 @@ For a new person and their own Claude Code or Codex session. The rules live in
 ## Who reviews and merges
 
 Collins has final say. Follow the [merge checklist](workflow.md#review-and-merge).
-Duet is the only session that merges, one PR at a time. Anyone who finds a serious problem
-adds the `hold` label, which blocks the merge until they have rechecked the fix.
+Duet is the only agent that merges, one PR at a time. Anyone who finds a serious problem
+adds the `hold` label, which blocks the merge until they recheck the fix.
 For frontend changes, dots captures the current head and Collins sees the applicable
 screenshots before merge. Executors never merge or enable auto-merge.
 Nobody pushes to `main`. Every code PR needs a clean

@@ -95,4 +95,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (proposed, Excel first) |
 | [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078) |
 | [0086](0086-app-language.md) | The UI is offered in English and Simplified Chinese (accepted) |
-| [0089](0089-one-session-merges-and-any-session-can-hold.md) | One session merges, and any session can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081) |
+| [0089](0089-one-agent-merges-and-any-agent-can-hold.md) | One agent merges, and any agent can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081) |

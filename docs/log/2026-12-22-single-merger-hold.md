@@ -1,10 +1,10 @@
-# One session merges, and a `hold` label blocks a merge (shipped)
+# One agent merges, and a `hold` label blocks a merge (shipped)
 
 Why: Duet was merging PRs while dots was still finding problems in them, and nothing stopped the
 merge. The maintainer chose one merger and a label that blocks (2026-12-22, decision 0089).
 
 ## Shipped
-- `docs/workflow.md`: Duet is the only merger; dots and Quality report; "Stopping a merge" says who
+- `docs/workflow.md`: Duet is the only merger; roles name agents, not their sessions; "Stopping a merge" says who
   places and removes a `hold`; PRs merge one at a time, tested on the latest `main`; the planner
   splits work by component. `AGENTS.md`, `office-agent/CLAUDE.md` and `docs/start-guide.md` follow.
 - `.github/workflows/pr-text.yml`: the required `independent-review` job fails while the PR has the
