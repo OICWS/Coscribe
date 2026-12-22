@@ -65,5 +65,6 @@
    "rows_min": 3,
    "cols_min": 2
   }
- ]
+ ],
+ "edit_checks": ["facts", "headings", "toc", "style_uses"]
 }
