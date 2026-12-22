@@ -67,6 +67,7 @@ def test_default_outline_allows_only_the_requested_edit(tmp_path: Path, explicit
 
 
 @pytest.mark.parametrize("change", ["outline", "defaultRowHeight", "customHeight", "row"])
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_layout_damage_still_blocks_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
