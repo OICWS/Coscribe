@@ -4,6 +4,10 @@
 [#1381](https://github.com/OICWS/Coscribe/issues/1381). This is a migration contract.
 Today only the narrow [approved PDF insertion](decisions/0074-recovering-an-approved-pdf-insertion.md)
 has the recovery evidence described there. No application-wide receipt service exists yet.
+Interactive edits by the Excel, Word, PowerPoint and PDF tools, scoped scripts and the Slides
+panel now verify their candidate and return a receipt for the call
+([decision 0084](decisions/0084-verified-office-edits.md)); such a receipt does not authorize a
+retry after a restart.
 
 See the [entry point map](document-entry-points.md) for individual writers and their gaps.
 
@@ -30,7 +34,10 @@ Keep application policies above the format engines. The app can put the shared p
 beside its file tools, with callbacks for live authorization and persistence supplied by
 higher layers. Tools never import the agent runtime. A standalone engine
 accepts explicit inputs and output targets. An MCP host must supply equivalent authority and
-commit handling before advertising writes. Keep model-facing schemas and cached prompts
+commit handling before it replaces a person's file. `coscribe-mcp` 0.2.0 offers writes only over
+local stdio, where the client that started it controls the folder, and only to outputs it
+creates or rebuilt itself: `build_deck` refuses unrelated or edited output, `edit_deck` writes
+a new copy and `build_dashboard` exports a new page. Keep model-facing schemas and cached prompts
 stable. Carry operation context out of band.
 
 ## Five paths converge
@@ -58,8 +65,9 @@ cover an interrupted body and picture edit, a full disk and failed history rollb
 | --- | --- | --- |
 | [Doc block save](../office-agent/src/coscribe/tools/office/doc/files.py) | Compare file version and expected block text under the file lock, preserve untouched lines | Preserve grouped recovery when adding new writers. Keep the version checks and draft on conflict. |
 | [Generated Slides](../office-agent/src/coscribe/tools/office/pptx/engine/panel_revision.py) | Check the recorded package under lock before compiling, build privately, recheck page set and metadata, back up changes, publish PPTX last | Use its multi-file preparation and reversal rules. Record the manifest, dependencies, backups and progress durably before replacements. Keep [template artwork](log/2026-12-16-template-card.md) read-only and refuse changed bindings. |
-| [Imported PPTX](../office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py) | Complete package SHA-256, slide and shape IDs, locked final comparison and native validation | Preserve untouched package members. Publish through the one-file path and advance bounded undo only on confirmed success. |
+| [Imported PPTX](../office-agent/src/coscribe/tools/office/pptx/engine/native_edit.py) | Complete package SHA-256, slide and shape IDs, locked final comparison and native validation; object edits verified with a receipt (0084, #1688) | Preserve untouched package members. Publish through the one-file path (it still uses an atomic replacement with a revision recheck) and advance bounded undo only on confirmed success. |
 | [Office tool checks #1356](https://github.com/OICWS/Coscribe/pull/1356) | Recheck a known XLSX or PPTX digest under the writer's reentrant lock | Treat as a partial safeguard. Bind reads per edit and actor. A workspace scan cannot refresh that evidence. Keep independent and delegated reads separate. |
+| [Verified Office edits](decisions/0084-verified-office-edits.md) | Excel, Word, PowerPoint and PDF tools and scoped RunPython and RunNode stage a private candidate, compare fields with the original and publish through `SingleFileCommit` | Keep the comparison in the format engines. A receipt lasts for the call; a durable host must bind receipts to retries before one may repeat an edit. |
 | [Approved insert](../office-agent/src/coscribe/tools/office/pdf/approved.py) | Freeze inputs and task, persist expected output before replacement, verify bytes and page count before returning | Keep page checks in the adapter and preserve 0074 records for that exact workflow. |
 
 An incoming format extends the closest of these paths and records the differences in its
@@ -276,8 +284,8 @@ Test quota, expiry, discard, revocation and restart before enabling durable ackn
 ## Staged delivery
 
 Use the [entry point map and reproduction checks](document-entry-points.md) to choose tests.
-Codex owns the design and initial implementation under the current assignment. The component
-owners below describe responsibilities in the code. Review and merge follow
+The component owners below describe responsibilities in the code; who does the work is set by
+the roles in `docs/workflow.md`. Review and merge follow
 [the repository workflow](workflow.md). Design acceptance delivers no writer migration.
 
 | Order and owner | Deliverable | Evidence before expansion |
@@ -285,7 +293,7 @@ owners below describe responsibilities in the code. Review and merge follow
 | 1. File and Office tools, conversation registry | Keep [#1264](https://github.com/OICWS/Coscribe/issues/1264) for private drafts and shared sessions. Repair [#1356](https://github.com/OICWS/Coscribe/pull/1356) as the first guarded XLSX and PPTX writers. Independently address fresh IDs, failed moves and stale selections. | Compare both interleavings. Race Python and Node scans with a second writer before, during and after. Test real outputs inside and outside the workspace within grants. Exercise ID reuse, same-volume, cross-volume and locked moves, reordered PDF and PPTX. |
 | 2. Document and runtime adapters | Extract the single-file receipt boundary from [#1385](https://github.com/OICWS/Coscribe/issues/1385) with [#1384](https://github.com/OICWS/Coscribe/issues/1384). Keep approval and task decisions with the runtime. | Reopen old receipts. Stop before and after the claim. Kill the worker at each persistence and replacement boundary. Deny a changed grant, reused ID with different input and late attempt. |
 | 3. File, Doc and Slides adapters | [File moves and editor renames](log/2026-12-15-document-moves.md) reserve the group. Reopen interrupted Doc renames and history writes using the recorded intent. Bring callers from tools, editors and workflows under the same reservation. Keep [#1359](https://github.com/OICWS/Coscribe/issues/1359) responsible for slide fidelity. | Test aliasing, two processes, overlapping workspaces, disk full, rollback failure, external changes during repair, undo, template rebuild, native edits and asset-bearing moves. Verify unrelated bytes. |
-| 4. Editors, remaining writers and package hosts | Retain private drafts and migrate design, dashboard, cleanup, conversion and other routes. Use [#1261](https://github.com/OICWS/Coscribe/issues/1261) and [#1280](https://github.com/OICWS/Coscribe/issues/1280) for MCP and packaging. | Race paste with switching, close, loss of acknowledgement, out-of-order replies and restart. Revoke access to companions. Check standalone installations and reject writes without a participating host. |
+| 4. Editors, remaining writers and package hosts | Retain private drafts and migrate design, dashboard, cleanup, conversion and other routes. Use [#1261](https://github.com/OICWS/Coscribe/issues/1261) for MCP and [#1275](https://github.com/OICWS/Coscribe/issues/1275) for the 0.2.0 packages ([#1280](https://github.com/OICWS/Coscribe/issues/1280) split the presentation engine). | Race paste with switching, close, loss of acknowledgement, out-of-order replies and restart. Revoke access to companions. Check standalone installations and reject replacing a person's file without a participating host. |
 
 For every stage compare the previous and candidate versions on identical synthetic files.
 Record cold open, edit to visible, peak memory, storage growth and recovery time separately
