@@ -165,10 +165,12 @@ class Scope:
         }
         if source.isdisjoint(self.requested) or len(rows) != bottom - top:
             return False
+        if any(len(row) != right - left + 1 for row in rows):
+            return False
         return all(
             _same_value(known, sheet, f"{get_column_letter(left + column)}{top + number}", after)
             for number, row in enumerate(rows, 1)
-            for column, known in enumerate(row[: right - left + 1])
+            for column, known in enumerate(row)
         )
 
     def incidental(self, key: Key, after: Fields) -> bool:
