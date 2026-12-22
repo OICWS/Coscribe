@@ -42,8 +42,12 @@ _XLSX_XLFN_FUNCTIONS = (
 # Quoted text is data, including its doubled-quote escapes. Consume a quoted
 # sheet name or bracketed reference whole so a quote there cannot start a string.
 _FUNCTION_NAMES = "|".join((*_XLSX_UNSUPPORTED_FUNCTIONS, *_XLSX_XLFN_FUNCTIONS))
+# In a structured header, an apostrophe escapes a literal bracket or apostrophe.
+# A closing bracket consumed this way does not end the header.
+_BRACKETED_REFERENCE = r"\[(?:'[][']|[^][']|'(?![][']))*\]"
 _FORMULA_PART = re.compile(
-    r""" "(?:[^"]|"")*" | '(?:[^']|'')*'! | \[[^\[\]]*\] | """
+    r""" "(?:[^"]|"")*" | '(?:[^']|'')*'! | """
+    rf"{_BRACKETED_REFERENCE} | "
     rf"\b(?P<prefix>_xlfn\.)?(?P<name>{_FUNCTION_NAMES})(?P<opening>\s*\()",
     re.IGNORECASE | re.VERBOSE,
 )

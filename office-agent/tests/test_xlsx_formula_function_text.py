@@ -59,3 +59,52 @@ def test_real_calls_beside_literal_text_keep_their_single_prefix_and_spacing() -
 def test_a_genuine_dynamic_call_still_refuses_the_whole_block(formula: str) -> None:
     with pytest.raises(ValueError, match="uses FILTER"):
         parse_blocks([{"sheet": "S", "rows": [[formula]]}])
+
+
+def test_real_calls_after_an_escaped_bracket_in_a_table_header_keep_their_prefix(
+    tmp_path: Path,
+) -> None:
+    from openpyxl.worksheet.table import Table
+
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "Sales"
+    sheet.append(['a]"b', "Amount"])
+    sheet.append([1, 21])
+    sheet.append([2, 34])
+    sheet.add_table(Table(displayName="Table1", ref="A1:B3"))
+    ref = """Table1[[a']"b]]"""
+    formula = f'=IF(SUM({ref})>0,XLOOKUP(1,A2:A3,B2:B3),"XLOOKUP(")'
+    (block,) = parse_blocks([{"sheet": "Sales", "at": "D1", "rows": [[formula]]}])
+    write_block(book, block)
+    path = tmp_path / "table.xlsx"
+    book.save(path)
+    with ZipFile(path) as source:
+        table = ET.fromstring(source.read("xl/tables/table1.xml"))
+        cells = ET.fromstring(source.read("xl/worksheets/sheet1.xml"))
+    assert [c.get("name") for c in table.findall(".//{*}tableColumn")] == ['a]"b', "Amount"]
+    stored = cells.findtext(".//{*}c[@r='D1']/{*}f")
+    assert stored == f'IF(SUM({ref})>0,_xlfn.XLOOKUP(1,A2:A3,B2:B3),"XLOOKUP(")'
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        """Table1[[a']"b]]""",
+        """Table1[[a'["b]]""",
+        """Table1[[quote''name']"b]]""",
+    ],
+)
+def test_escaped_header_marks_cannot_hide_a_later_real_spill_function(ref: str) -> None:
+    with pytest.raises(ValueError, match="uses FILTER"):
+        parse_blocks(
+            [{"sheet": "Sales", "rows": [[f'=IF(SUM({ref})>0,FILTER(A2:A3,A2:A3>0),"none")']]}]
+        )
+
+
+def test_a_function_name_inside_a_table_header_or_string_is_never_normalized() -> None:
+    ref = """Table1[[a']"FILTER(]]"""
+    formula = f'=SUM({ref})+LEN("XLOOKUP(")'
+    (block,) = parse_blocks([{"sheet": "Sales", "rows": [[formula]]}])
+    assert block.cells[0][0].value == formula
