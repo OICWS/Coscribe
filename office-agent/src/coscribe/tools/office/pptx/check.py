@@ -1,7 +1,7 @@
 """A finished deck's findings for CheckDocument, by slide: what the compiled-deck checker sees on
-any deck (text off the slide, text over text, text that cannot be read, XML PowerPoint repairs),
-and what only matters once the file leaves this computer (a hidden slide, a font another machine
-may lack, heavy media)."""
+any deck (text off the slide, over other text or out of its card, text that cannot be read, XML
+PowerPoint repairs), a small line above the titles, and what only matters once the file leaves
+this computer (a hidden slide, a font another machine may lack, heavy media)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from coscribe_pptx import BuildReport, check_file
+from coscribe_pptx import BuildReport, check_file, labels_above_titles
 
 from .toolkit_helpers import DELIVERY_MEDIA_ADVISORY_BYTES, analyze_pptx_delivery
 
@@ -24,6 +24,7 @@ def deck_findings(path: Path | BuildReport) -> list[dict[str, Any]]:
         for severity, problems in (("error", page.errors), ("warning", page.warnings))
         for problem in problems
     ]
+    findings += _labels(path)
     delivery = analyze_pptx_delivery(path)
     findings += [
         _finding(
@@ -46,6 +47,25 @@ def deck_findings(path: Path | BuildReport) -> list[dict[str, Any]]:
         )
     findings += _media(path)
     return findings
+
+
+def _labels(path: Path) -> list[dict[str, Any]]:
+    # One finding for the deck: a deck with such a line has it on every slide.
+    labels = labels_above_titles(path)
+    if not labels:
+        return []
+    listed = [f'slide {n}: "{label}" above "{title}"' for n, label, title in labels[:3]]
+    more = [f"and {len(labels) - 3} more slides"] if len(labels) > 3 else []
+    return [
+        _finding(
+            "warning",
+            {"part": "titles"},
+            "a small line stands above the title, so the title is not the first text read",
+            evidence="; ".join(listed + more),
+            fix="remove the line or move it under the title or to the footer, unless the user "
+            "asked for it; a title the user gave stays word for word",
+        )
+    ]
 
 
 def _media(path: Path) -> list[dict[str, Any]]:

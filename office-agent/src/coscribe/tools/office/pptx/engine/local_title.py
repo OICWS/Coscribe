@@ -179,7 +179,9 @@ def stage(
     report = BuildReport(candidate, pages)
     # The plan already proved these inputs. Check the live files a second time
     # only after the package, receipt and history have all been prepared.
-    record = build_manifest(report, candidate, texts, manifest, manifest["pictures"])
+    record = build_manifest(
+        report, candidate, texts, manifest, manifest["pictures"], fonts=manifest.get("fonts")
+    )
     if report.changed != [target.name]:
         raise VerificationError("PowerPoint save refused, unexpected source change.")
     for old, new in zip(manifest["pages"], record["pages"], strict=True):

@@ -28,6 +28,7 @@ from .manifest import (
     write_manifest,
 )
 from .sections import check_sections, compile_sections
+from .theme import set_deck_fonts
 
 # A picture a page places: an SVG page's <image href>, a section's <img src>.
 PICTURE = re.compile(r"""(?:href|src)\s*=\s*["']([^"'#?]+)["']""")
@@ -131,7 +132,17 @@ def compile_sources(
     source_texts: Sequence[str] | None = None,
     svg_compiler: Callable[..., CompileReport] = compile_pages,
     before_save: Callable[[Any], None] | None = None,
+    fonts: dict[str, str] | None = None,
 ) -> CompileReport:
+    """`fonts` are the theme fonts an edit of one slide keeps (`set_deck_fonts`)."""
+    set_fonts: dict[str, str] = {}
+
+    def finish(prs: Any) -> None:
+        if template is None:
+            set_fonts.update(set_deck_fonts(prs, fonts))
+        if before_save is not None:
+            before_save(prs)
+
     if sections:
         compiled = compile_sections(
             texts,
@@ -139,7 +150,7 @@ def compile_sources(
             resource_root=resource_root,
             sections_dir=assets,
             template=template,
-            before_save=before_save,
+            before_save=finish,
         )
     else:
         compiled = svg_compiler(
@@ -148,8 +159,9 @@ def compile_sources(
             resource_root=resource_root,
             svg_dir=assets,
             template=template,
-            **({"before_save": before_save} if before_save else {}),
+            before_save=finish,
         )
+    compiled.fonts = set_fonts
     (check_sections if sections else check_deck)(compiled, source_texts)
     return compiled
 
@@ -161,6 +173,7 @@ def build_manifest(
     previous: dict[str, Any],
     pictures: dict[str, str],
     template: Path | None = None,
+    fonts: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Record the staged file, since another program might edit it just after publication."""
     before = {entry["page"]: entry["source"] for entry in previous.get("pages", [])}
@@ -176,6 +189,7 @@ def build_manifest(
         "failing_builds": failing,
         "pictures": pictures,
         **({"template": True} if template is not None else {}),
+        **({"fonts": fonts} if fonts else {}),
         "pages": [
             {"page": name, "source": source, "slide": slide}
             | ({"picture_inputs": picture_inputs([page])} if page.image_inputs else {})
@@ -213,7 +227,14 @@ def _build_claimed(pages_dir: Path, out: Path) -> BuildReport:
             texts, candidate, sections=sections, assets=pages_dir, resource_root=pages_dir
         )
         report = BuildReport(out, compiled.pages)
-        record = build_manifest(report, candidate, texts, previous, picture_inputs(report.pages))
+        record = build_manifest(
+            report,
+            candidate,
+            texts,
+            previous,
+            picture_inputs(report.pages),
+            fonts=compiled.fonts,
+        )
         write_manifest(Path(work), record, destination=pages_dir)
         if output_digest(out) != expected:
             raise ValueError(f"{out.name} changed during the build")

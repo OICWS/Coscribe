@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { ActivityFile } from "../types/session";
-import { deliverables, deliveryEvidence, EMPTY_OUTPUTS } from "./taskDeliverables";
+import { taskReferences, deliverables, deliveryEvidence, EMPTY_OUTPUTS } from "./taskDeliverables";
 
 const file = (path: string, presentation_source = false): ActivityFile =>
   ({ path, name: path.split("/").pop()!, exists: true, openable: true, modified_at: null, presentation_source });
@@ -64,6 +64,42 @@ it("matches an unquoted absolute Windows request only on the named drive", () =>
   }));
   const items = [user("Create C:\\Work\\summary.md")];
   expect(deliverables({ outputs, references: [] }, deliveryEvidence(items))).toEqual([outputs[0]]);
+});
+
+it("hides only deck working reads, keeping inputs, requested and sent sources and the full history", () => {
+  const tool = (toolName: string, path: string): LogItem => ({ id: path, kind: "tool", toolName, arguments: { path }, result: "ok" });
+  const references = ["pages/1.svg", "design.md", "input.svg", "prior.md", "notes.md", "icons/1.svg", "draft.bin"].map(p => file(p));
+  const items = [
+    user("Please include notes.md"), tool("Read", "prior.md"),
+    ...references.map(f => tool("Write", f.path)), tool("Read", "design.md"),
+    tool("BuildPresentation", "deck.pptx"), handoff("icons/1.svg"),
+  ];
+  const activity = { references, attachments: [file("input.svg")], tasks: [], tools: [], connectors: [], skills: [], outputs: [] };
+  expect(taskReferences(activity, deliveryEvidence(items)).map(f => f.path))
+    .toEqual(["input.svg", "prior.md", "notes.md", "icons/1.svg"]);
+  expect(activity.references).toHaveLength(7);
+  expect(taskReferences(activity, deliveryEvidence([...items.slice(0, -2), user("new turn"), tool("BuildPresentation", "deck.pptx")]))).toEqual(references);
+});
+
+it.each([
+  ["C:\\Work\\input.svg", "input.svg"], ["input.svg", "C:\\Work\\input.svg"],
+])("keeps an input read as %s and rewritten as %s, and hides a page written then read the same way", (read, write) => {
+  const tool = (toolName: string, path: string): LogItem => ({ id: toolName + path, kind: "tool", toolName, arguments: { path }, result: "ok" });
+  const references = ["input.svg", "page.svg"].map((path) => ({ ...file(path), absolute_path: `C:\\Work\\${path}` }));
+  const page = (path: string) => path.replace("input", "page");
+  const items = [user("Make a deck"), tool("Read", read), tool("Write", write), tool("Write", page(write)), tool("Read", page(read)), tool("BuildPresentation", "deck.pptx")];
+  const activity = { references, attachments: [], tasks: [], tools: [], connectors: [], skills: [], outputs: [] };
+  expect(taskReferences(activity, deliveryEvidence(items)).map((f) => f.path)).toEqual(["input.svg"]);
+});
+
+it.each(["source_path", "template_path", "image_path", "audio_path"])("keeps an input a tool read as %s before a script rewrote it", (arg) => {
+  const tool = (toolName: string, args: Record<string, unknown>, result: unknown = "ok"): LogItem => ({ id: toolName + JSON.stringify(args), kind: "tool", toolName, arguments: args, result });
+  const items = [
+    user("Make a deck"), tool("Inspect", { [arg]: "logo.png" }), tool("RunPython", {}, { files_written: ["logo.png", "chart.png"] }),
+    tool("Inspect", { [arg]: "chart.png" }), tool("BuildPresentation", { path: "deck.pptx" }),
+  ];
+  const activity = { references: ["logo.png", "chart.png"].map((path) => file(path)), attachments: [], tasks: [], tools: [], connectors: [], skills: [], outputs: [] };
+  expect(taskReferences(activity, deliveryEvidence(items)).map((f) => f.path)).toEqual(["logo.png"]);
 });
 
 const build = (path: string, result: unknown = { ok: true }): LogItem =>
