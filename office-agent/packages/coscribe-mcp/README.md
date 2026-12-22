@@ -33,17 +33,17 @@ beside the conversation.
 
 Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installation
 includes Excel and PDF reading, PowerPoint creation, checking and editing, and Dashboard
-validation and offline export, plus local comparison of Excel, PowerPoint and Word edits.
+validation and offline export, plus local comparison of Excel, PowerPoint, Word and PDF edits.
 
-The adapter pins all five engines to its own version. Install 0.2.0 from PyPI and
+The adapter pins all five engines to its own version. Install 0.2.1 from PyPI and
 check the command.
 
 ```sh
-uv tool install coscribe-mcp==0.2.0
+uv tool install coscribe-mcp==0.2.1
 coscribe-mcp --help
 ```
 
-For a single run, use `uvx coscribe-mcp@0.2.0 --root /path/to/shared-documents`.
+For a single run, use `uvx coscribe-mcp@0.2.1 --root /path/to/shared-documents`.
 
 The server is also listed in the official
 [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=coscribe) as
@@ -186,8 +186,10 @@ over local stdio only.
 | What remains uncertain? | `unverified` lists gaps and reasons to investigate. | The receipt has no `unverified` or `unchanged` field. |
 
 For `check_edit`, choose targets from the original file. An empty `scope` asks
-whether all fields the engine compares were preserved. Fields the engine does
-not model are not compared, so a clean receipt does not prove the files are identical.
+whether everything was preserved. Everything in the files is compared except save dates
+and a program's own bookkeeping, so a clean receipt does not prove the files are identical.
+Bookkeeping means values every save writes again, such as revision IDs, page and word
+counts and calculation chains.
 
 For a PDF, use `{"page": 2, "field": "content"}` for marks such as a footer,
 `{"page": 2, "field": "annotations"}` for annotations and links, `{"field_name": "customer"}`
