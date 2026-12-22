@@ -1,3 +1,5 @@
+import { filesCopy } from "../../lib/filesCopy";
+import { formatNumber } from "../../lib/i18n";
 import { lazy, Suspense, useContext, useEffect, useState } from "react";
 import { useViewerContent, ViewerAdopted } from "../../lib/useOpenFile";
 import { type FileKind, type FileRef, looksBinary, MAX_TEXT_BYTES, rawUrl, readsText, splitCsv } from "../../lib/workspaceFiles";
@@ -15,11 +17,11 @@ const PresentationPreview = lazy(() => import("./PresentationPreview"));
 const DocFileReading = lazy(() => import("../doc").then((m) => ({ default: m.DocFileReading })));
 const WordPreview = lazy(() => import("./WordPreview"));
 
-type Loaded = { text: string } | { error: string } | { tooBig: true } | { binary: true } | null;
+type Loaded = { text: string } | { error: "missing" | "readError" } | { tooBig: true } | { binary: true } | null;
 
 async function loadText(url: string): Promise<Loaded> {
   const res = await fetch(url);
-  if (!res.ok) return { error: res.status === 404 ? "This file is no longer there." : "Couldn't read this file." };
+  if (!res.ok) return { error: res.status === 404 ? "missing" : "readError" };
   if (Number(res.headers.get("content-length") ?? 0) > MAX_TEXT_BYTES) {
     void res.body?.cancel();
     return { tooBig: true };
@@ -29,7 +31,7 @@ async function loadText(url: string): Promise<Loaded> {
 }
 
 const note = "flex h-full items-center justify-center px-6 text-center text-sm text-[var(--muted)]";
-const loading = <p className="px-5 py-4 text-sm text-[var(--muted)]">Loading...</p>;
+const loading = () => <p className="px-5 py-4 text-sm text-[var(--muted)]">{filesCopy("loading")}</p>;
 
 function PdfPreview({ threadId, path, title, url }: { threadId: string; path?: string; title: string; url: string }) {
   const [pdf, setPdf] = useState<{ src: string; revision: string } | null>();
@@ -57,8 +59,8 @@ function PdfPreview({ threadId, path, title, url }: { threadId: string; path?: s
     };
   }, [url]);
 
-  if (pdf === undefined) return loading;
-  if (!pdf) return <p role="alert" className={note}>Couldn't verify this PDF. Reopen it or close the preview and attach it manually.</p>;
+  if (pdf === undefined) return loading();
+  if (!pdf) return <p role="alert" className={note}>{filesCopy("pdfError")}</p>;
   return <iframe title={title} src={pdf.src} className="h-full w-full border-0" />;
 }
 
@@ -97,7 +99,7 @@ export function FilePreview({
     const renderer = kind === "markdown" && !source && !markdownModule ? loadMarkdown().catch(() => undefined) : undefined;
     let cancelled = false;
     void Promise.all([loadText(url), renderer]).then(([text]) => text)
-      .catch(() => ({ error: "Couldn't read this file." }))
+      .catch((): Loaded => ({ error: "readError" }))
       .then((result) => !cancelled && setLoaded(result));
     return () => {
       cancelled = true;
@@ -116,18 +118,18 @@ export function FilePreview({
   if (!source && kind === "html") {
     return <iframe title={file.path} src={fresh} onLoad={ready} sandbox="allow-same-origin" className="h-full w-full border-0 bg-white" />;
   }
-  if (kind === "pptx" && path) return <Suspense fallback={loading}>
+  if (kind === "pptx" && path) return <Suspense fallback={loading()}>
     <PresentationPreview threadId={threadId} path={path} revision={refreshKey} />
   </Suspense>;
-  if (kind === "xlsx" && path) return <Suspense fallback={loading}>
+  if (kind === "xlsx" && path) return <Suspense fallback={loading()}>
     <SpreadsheetPreview threadId={threadId} path={path} refreshKey={refreshKey} />
   </Suspense>;
   if (kind === "pdf") return <PdfPreview key={url} threadId={threadId} path={path} title={file.path} url={url} />;
-  if (kind === "docx" && path) return <Suspense fallback={loading}><WordPreview key={path} threadId={threadId} path={path} /></Suspense>;
+  if (kind === "docx" && path) return <Suspense fallback={loading()}><WordPreview key={path} threadId={threadId} path={path} /></Suspense>;
   if (!readsText(kind)) return <div className={note}>{fallback}</div>;
-  if (!loaded) return loading;
-  if ("error" in loaded) return <div className={note}>{loaded.error}</div>;
-  if ("tooBig" in loaded) return <div className={note}>{fallback}<br />This file is too large to show here.</div>;
+  if (!loaded) return loading();
+  if ("error" in loaded) return <div className={note}>{filesCopy(loaded.error)}</div>;
+  if ("tooBig" in loaded) return <div className={note}>{fallback}<br />{filesCopy("tooLarge")}</div>;
   if ("binary" in loaded) return <div className={note}>{fallback}</div>;
   if (!source && kind === "markdown") {
     const markdown = <div className="h-full overflow-auto px-8 py-6">
@@ -136,12 +138,12 @@ export function FilePreview({
       </Suspense>}
     </div>;
     return path && /^\uFEFF?[ \t]*---[ \t]*\r?\n/.test(loaded.text)
-      ? <Suspense fallback={loading}><DocFileReading threadId={threadId} path={path} revision={refreshKey} markdown={markdown} /></Suspense>
+      ? <Suspense fallback={loading()}><DocFileReading threadId={threadId} path={path} revision={refreshKey} markdown={markdown} /></Suspense>
       : markdown;
   }
   if (!source && kind === "csv") return <CsvTable text={loaded.text} tabs={/\.tsv$/i.test(file.path)} />;
   return (
-    <Suspense fallback={loading}>
+    <Suspense fallback={loading()}>
       <CodeView text={loaded.text} name={file.path} wrap={wrap} />
     </Suspense>
   );
@@ -149,7 +151,7 @@ export function FilePreview({
 
 function CsvTable({ text, tabs }: { text: string; tabs: boolean }) {
   const [head, ...rows] = splitCsv(text, tabs ? "\t" : ",");
-  if (!head) return <div className={note}>This file is empty.</div>;
+  if (!head) return <div className={note}>{filesCopy("emptyFile")}</div>;
   const cell = "max-w-[320px] truncate border-b border-r border-[var(--border)] px-3 py-1.5";
   return (
     <div className="h-full overflow-auto">
@@ -163,7 +165,7 @@ function CsvTable({ text, tabs }: { text: string; tabs: boolean }) {
           ))}
         </tbody>
       </table>
-      {rows.length >= 999 && <p className="px-3 py-2 text-xs text-[var(--muted)]">Showing the first 1,000 rows.</p>}
+      {rows.length >= 999 && <p className="px-3 py-2 text-xs text-[var(--muted)]">{filesCopy("firstRows", { limit: formatNumber(1000) })}</p>}
     </div>
   );
 }
