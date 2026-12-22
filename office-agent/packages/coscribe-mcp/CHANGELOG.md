@@ -25,6 +25,9 @@ values that every save writes again.
 
 - Two PDF spellings of one number, such as 595 and 595.0, are no longer a change.
 - A Word bookmark that lost its start or its end is named.
+- A deck built from pages uses its own title and text fonts as the PowerPoint theme fonts. They
+  were always Calibri.
+- A deck check warns when the lines of a text run out of its box or the card behind it.
 - The tools and their arguments are the same. The five engines are pinned to 0.2.1.
 
 ## 0.2.0 (2026-12-21)
