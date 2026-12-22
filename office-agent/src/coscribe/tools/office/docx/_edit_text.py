@@ -46,9 +46,10 @@ def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
     return counted
 
 
-# A tab or break is a character of its own here, so a match can't join the words on either
-# side of it, and "Account Number" finds Account<tab>Number.
-_SEPARATORS = {f"{W}tab": "\t", f"{W}br": "\n", f"{W}cr": "\n"}
+# Word stores some visible characters as elements rather than w:t offsets.
+# In particular, INV<noBreakHyphen>123 must not match INV123.
+_HARD_HYPHEN = f"{W}noBreakHyphen"
+_RUN_CHARS = {f"{W}tab": "\t", f"{W}br": "\n", f"{W}cr": "\n", _HARD_HYPHEN: "\u2011"}
 _Place = tuple[Any, int | None]
 
 
@@ -66,7 +67,7 @@ def _runs(paragraph: Any) -> list[Any]:
 
 def _characters(paragraph: Any) -> tuple[str, list[_Place]]:
     """The paragraph's text, and for each character the element holding it: a `w:t` and the
-    offset in it, or a tab or break element and None. An edit changes the `w:t` in place, so
+    offset in it, or a single-character run element and None. An edit changes the `w:t` in place, so
     a run's pictures and the separators it does not replace stay."""
     text: list[str] = []
     places: list[_Place] = []
@@ -75,8 +76,8 @@ def _characters(paragraph: Any) -> tuple[str, list[_Place]]:
             if element.tag == f"{W}t":
                 text.append(element.text or "")
                 places += [(element, offset) for offset in range(len(element.text or ""))]
-            elif element.tag in _SEPARATORS:
-                text.append(_SEPARATORS[element.tag])
+            elif element.tag in _RUN_CHARS:
+                text.append(_RUN_CHARS[element.tag])
                 places.append((element, None))
     return "".join(text), places
 
@@ -92,8 +93,7 @@ def _new_text_beside(separator: Any, *, after: bool) -> tuple[Any, int]:
 def _anchor(places: list[_Place], first: int, last: int) -> tuple[Any, int]:
     """Where text inserted in place of characters `first` to `last` goes: the first `w:t`
     character it replaces, else right after the character before it, else right before the
-    first character of the paragraph. (A stretch of separators alone is never replaced:
-    whitespace diffs as equal, so a changed stretch always holds a word.)"""
+    first character of the paragraph."""
     for element, offset in places[first:last]:
         if offset is not None:
             return element, offset
@@ -124,19 +124,35 @@ def _splice(places: list[_Place], first: int, last: int, inserted: str) -> None:
         _preserve(element, changed)
 
 
-def _replace_span(places: list[_Place], begin: int, found: str, new: str) -> None:
+def _replace_span(places: list[_Place], begin: int, found: str, old: str, new: str) -> None:
     """Replace only the words of `found` (starting at character `begin`) that `new` changes,
     each changed stretch on its own and from the last back, so a word left alone between two
     changes keeps its run."""
-    old_words, new_words = re.split(r"(\s+)", found), re.split(r"(\s+)", new)
+    # Keep an existing native hyphen when only a number beside it changes, even if
+    # the caller used ordinary hyphens in both arguments. An explicit change of
+    # dash spelling is still an edit, not a successful no-op.
+    keep_hyphen = "\u2011" in found and re.findall(r"[-\u2011]", old) == re.findall(
+        r"[-\u2011]", new
+    )
+    boundary = r"(\s+|[-\u2011])" if keep_hyphen else r"(\s+)"
+    old_words, new_words = re.split(boundary, found), re.split(boundary, new)
+    if keep_hyphen:
+        # Empty boundary tokens have no document position. Matching them can
+        # leave a later insertion anchored to a native hyphen already removed.
+        old_words = [word for word in old_words if word]
+        new_words = [word for word in new_words if word]
     starts = [0]
     for word in old_words:
         starts.append(starts[-1] + len(word))
+
     # Whitespace is compared as one key: the match already ignored how much there is and of
     # which kind, and a tab the new text spells as a space must not be replaced by one.
-    old_keys, new_keys = (
-        [" " if w.isspace() else w for w in words] for words in (old_words, new_words)
-    )
+    def key(word: str) -> str:
+        if keep_hyphen and word == "\u2011":
+            return "-"
+        return " " if word.isspace() else word
+
+    old_keys, new_keys = ([key(word) for word in words] for words in (old_words, new_words))
     matcher = difflib.SequenceMatcher(None, old_keys, new_keys, autojunk=False)
     for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
         if tag != "equal":
@@ -155,7 +171,7 @@ def _apply(counted: list[tuple[Any, list[int]]], old: str, new: str) -> None:
             # A space the match ends on stands for the whole run of whitespace it collapsed.
             while text[end - 1 : end].isspace() and text[end : end + 1].isspace():
                 end += 1
-            _replace_span(places, begin, text[begin:end], new)
+            _replace_span(places, begin, text[begin:end], old, new)
 
 
 def _searchable(old: str, label: str) -> str:
