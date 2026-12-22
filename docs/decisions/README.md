@@ -99,3 +99,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0090](0090-an-unmodelled-change-is-never-clean.md) | A change the comparison does not model is never clean (accepted; extends 0084) |
 | [0091](0091-plain-cell-values-are-patched-into-the-workbook.md) | Plain cell values are patched into the workbook (accepted for this kind of edit; narrows 0011, builds on 0090) |
 | [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085) |
+| [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
