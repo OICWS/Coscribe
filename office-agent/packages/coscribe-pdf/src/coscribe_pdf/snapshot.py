@@ -174,6 +174,24 @@ def _body(page: Any) -> bytes | None:
     return sha256("\n".join(lines).encode()).digest() if lines else None
 
 
+def _box_digest(value: Any, objects: _Objects) -> bytes:
+    """A PDF rectangle accepts integer or real coordinates with the same numeric meaning."""
+    from math import isfinite
+
+    from pypdf.generic import FloatObject, NumberObject
+
+    box = value.get_object() if value is not None else None
+    if isinstance(box, list) and len(box) == 4:
+        coords = [item.get_object() for item in box]
+        if all(
+            isinstance(n, NumberObject) or isinstance(n, FloatObject) and isfinite(n)
+            for n in coords
+        ):
+            # No rounding: even a fractional shift less than one displayed pixel is collateral.
+            return sha256(repr(tuple(n.as_integer_ratio() for n in coords)).encode()).digest()
+    return objects.digest(value)
+
+
 def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
     streams = page["/Contents"] if "/Contents" in page else []
     links: list[bytes] = []
@@ -193,7 +211,9 @@ def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
         else:
             bucket = links if item.get("/Subtype") == "/Link" else annotations
             bucket.append(objects.attributes(item, ("/P", "/Parent")))
-    boxes = ("/MediaBox", "/CropBox", "/ArtBox", "/BleedBox", "/TrimBox", "/Rotate", "/UserUnit")
+    boxes = ("/MediaBox", "/CropBox", "/ArtBox", "/BleedBox", "/TrimBox")
+    geometry = b"".join(_box_digest(page.get(key), objects) for key in boxes)
+    geometry += objects.digest(page.get("/Rotate")) + objects.digest(page.get("/UserUnit"))
     return PageState(
         tuple(objects.digest(s) for s in (streams if isinstance(streams, list) else [streams])),
         _body(page),
@@ -201,7 +221,7 @@ def _page(page: Any, objects: _Objects, label: str | None) -> PageState:
         objects.digest(page.get("/Tabs")),
         objects.digest(page.get("/Resources")),
         objects.digest(page.get("/Group")),
-        sha256(b"".join(objects.digest(page.get(k)) for k in boxes)).digest(),
+        sha256(geometry).digest(),
         tuple(annotation_order),
         tuple(annotations),
         tuple(links),
