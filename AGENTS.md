@@ -21,6 +21,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | What is open, the order of work and the project's direction | `docs/plan.md` and the Plan issue it names |
 | Why the system is shaped as it is | `ARCHITECTURE.md`, `docs/decisions/` (index in its `README.md`) |
 | What shipped | `docs/log/` (format in its `README.md`) |
+| Publishing a Coscribe MCP release (PyPI, MCP Registry) | `office-agent/packages/coscribe-mcp/RELEASING.md` |
 | A human contributor's first change | `CONTRIBUTING.md`, `docs/start-guide.md` |
 
 A rule goes in the narrowest document above that covers it, and only there; this file names it.
@@ -69,8 +70,9 @@ Each is checked by a test or a decision record; the detail is where the line poi
 - **Documents say what is true now, and where to read more.** A document names a tool's docstring
   or a skill, never copies it. A decision that changes another lists the sentences it makes false
   (`docs/decisions/README.md`); `office-agent/tests/test_doc_freshness.py` checks it.
-- **UI text is English only.** Code comments explain WHY, never WHAT or history (history goes
-  in the commit message).
+- **Add English and Simplified Chinese entries together for all new UI text** (decision 0086).
+  Never call a translation function at module scope. Store the key and translate when the UI renders.
+- Code comments explain WHY, never WHAT or history (history goes in the commit message).
 - **Verify vendor facts live** (model names, API limits, endpoints) before they go into code or
   docs.
 

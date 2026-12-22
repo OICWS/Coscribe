@@ -1,3 +1,5 @@
+import { formatNumber } from "../../lib/i18n";
+import { navCopy } from "../../lib/navigationCopy";
 import { useEffect, useState } from "react";
 import { getOwnFiles, type OwnFile } from "../../lib/rest";
 import { threadLabel } from "../../lib/threadStatus";
@@ -48,29 +50,31 @@ export function DeleteChatsDialog({
   const count = files?.length ?? 0;
   return (
     <ConfirmDialog
-      title={many ? `Delete ${targets.length} chats?` : "Delete chat?"}
+      confirmLabel={navCopy("delete")}
+      cancelLabel={navCopy("cancel")}
+      title={many ? navCopy("deleteChats", { amount: formatNumber(targets.length) }) : navCopy("deleteChat")}
       description={
         <>
           {many ? (
-            <span className="block">{targets.length} chats and their history will be permanently removed.</span>
+            <span className="block">{navCopy("removeChats", { amount: formatNumber(targets.length) })}</span>
           ) : (
             <span className="block truncate" title={threadLabel(targets[0])}>
-              "{threadLabel(targets[0])}" and its history will be permanently removed.
+              {navCopy("removeChat", { name: threadLabel(targets[0]) })}
             </span>
           )}
           {files === null ? (
-            <span className="mt-3 block text-xs">Looking for files from {many ? "these chats" : "this chat"}…</span>
+            <span className="mt-3 block text-xs">{navCopy(many ? "lookingMany" : "lookingOne")}</span>
           ) : count === 0 ? (
-            <span className="mt-3 block text-xs">Files in your folders are kept.</span>
+            <span className="mt-3 block text-xs">{navCopy("kept")}</span>
           ) : (
             <span className="mt-3 block text-[var(--fg)]">
               <ToggleRow
-                label={`Also move ${count === 1 ? "the file" : `the ${count} files`} ${many ? "these chats" : "this chat"} created or uploaded to the Recycle Bin`}
+                label={navCopy(many ? "trashMany" : "trashOne", { count, amount: formatNumber(count) })}
                 on={trashFiles}
                 onChange={choose}
               />
               <details className="mt-1.5 text-xs text-[var(--muted)]">
-                <summary className="cursor-pointer">Show {count === 1 ? "file" : "files"}</summary>
+                <summary className="cursor-pointer">{navCopy("showFiles", { count })}</summary>
                 <ul className="mt-1 max-h-32 overflow-y-auto">
                   {files.map((f) => (
                     <li key={f.absolute_path} className="truncate" title={f.absolute_path}>

@@ -691,3 +691,46 @@ def test_a_script_that_only_reads_the_font_changes_nothing(tmp_path: Path) -> No
     prs.save(again)
 
     assert pptx_checks.check_unchanged(stripped, again, may_change)["ok"]
+
+
+async def test_the_recorder_splits_the_run_at_the_first_successful_build(tmp_path: Path) -> None:
+    """Most of a deck's time went to checking and fixing after its first build."""
+    usage = run.Usage(model_calls=8, input_tokens=200, output_tokens=30)
+    (tmp_path / "deck.pptx").write_bytes(b"first")
+    recorder = run.Recorder(
+        session=_FakeSession(), workspace=tmp_path, usage=usage, snapshot=tmp_path / "first.pptx"
+    )
+
+    async def built(report: dict[str, Any]) -> None:
+        await recorder.send_json(
+            {
+                "type": "tool_result",
+                "tool_name": "BuildPresentation",
+                "is_error": False,
+                "result": report,
+            }
+        )
+
+    assert recorder.phases(10.0) is None
+    await built({"ok": False, "path": "deck.pptx", "pages": []})
+    assert recorder.first_build is None
+    await built({"ok": True, "path": "deck.pptx", "pages": []})
+    (tmp_path / "deck.pptx").write_bytes(b"fixed")
+    usage.model_calls, usage.input_tokens, usage.output_tokens = 20, 900, 50
+    await built({"ok": True, "path": "deck.pptx", "pages": []})
+
+    phases = recorder.phases(recorder.first_build["seconds"] + 60)
+    assert phases["to_first_build"] | {"seconds": 0} == {
+        "seconds": 0,
+        "model_calls": 8,
+        "input_tokens": 200,
+        "output_tokens": 30,
+        "deck": "first.pptx",
+    }
+    assert phases["after_first_build"] == {
+        "seconds": 60.0,
+        "model_calls": 12,
+        "input_tokens": 700,
+        "output_tokens": 20,
+    }
+    assert (tmp_path / "first.pptx").read_bytes() == b"first"

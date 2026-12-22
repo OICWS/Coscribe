@@ -1,3 +1,4 @@
+import { copy } from "../../lib/artifactCopy";
 import { useState } from "react";
 import {
   PAGE_KINDS,
@@ -26,9 +27,9 @@ import { useArtifacts } from "./useArtifacts";
 
 type Menu = { kind: "filter"; anchor: DOMRect } | { kind: "item"; anchor: DOMRect; item: PageItem };
 
-const TABS: { value: Filters["tab"]; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "pinned", label: "Pinned" },
+const tabs = (): { value: Filters["tab"]; label: string }[] => [
+  { value: "all", label: copy("all") },
+  { value: "pinned", label: copy("pinned") },
 ];
 
 const toolButton = "flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)]";
@@ -60,7 +61,7 @@ export function ArtifactsPage({ onOpen, onMake }: { onOpen: (item: PageItem) => 
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[1180px] px-8 pb-16 pt-6">
         <h1 className="text-[34px] font-normal leading-tight" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
-          Artifacts
+          {copy("artifacts")}
         </h1>
         <Toolbar
           filters={filters}
@@ -75,7 +76,7 @@ export function ArtifactsPage({ onOpen, onMake }: { onOpen: (item: PageItem) => 
         <div className="mt-10">
           {unavailable !== null && (
             <p role="status" className="mb-4 text-sm text-[var(--danger)]">
-              "{unavailable}" is no longer available: it was moved or deleted, or its folder is no longer allowed.
+              {copy("unavailable", { name: unavailable })}
             </p>
           )}
           <Results
@@ -93,7 +94,7 @@ export function ArtifactsPage({ onOpen, onMake }: { onOpen: (item: PageItem) => 
       {menu?.kind === "filter" && (
         <SlideMenu
           anchor={menu.anchor}
-          label="Filter by type"
+          label={copy("filterByType")}
           width={230}
           entries={filterEntries(filters.kind, countsByKind(items ?? []), (kind) => change({ kind }))}
           onClose={() => setMenu(null)}
@@ -143,11 +144,11 @@ function Toolbar({
     setSearching(false);
     onChange({ query: "" });
   };
-  const layoutTitle = layout === "grid" ? "List view" : "Grid view";
+  const layoutTitle = layout === "grid" ? copy("listView") : copy("gridView");
   return (
     <div className="mt-6 flex items-center justify-between gap-4">
       <div role="tablist" className="flex gap-1">
-        {TABS.map(({ value, label }) => (
+        {tabs().map(({ value, label }) => (
           <button
             key={value}
             type="button"
@@ -164,15 +165,15 @@ function Toolbar({
         {searching && (
           <input
             autoFocus
-            aria-label="Search artifacts"
-            placeholder="Search artifacts"
+            aria-label={copy("searchArtifacts")}
+            placeholder={copy("searchArtifacts")}
             value={filters.query}
             className="mr-1 h-9 w-56 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-3 text-sm outline-none focus:border-[var(--focus)]"
             onChange={(e) => onChange({ query: e.target.value })}
             onKeyDown={(e) => e.key === "Escape" && closeSearch()}
           />
         )}
-        <button type="button" title="Search" aria-label="Search" aria-pressed={searching} className={toolButton} onClick={() => (searching ? closeSearch() : setSearching(true))}>
+        <button type="button" title={copy("search")} aria-label={copy("search")} aria-pressed={searching} className={toolButton} onClick={() => (searching ? closeSearch() : setSearching(true))}>
           <SearchIcon className="h-[18px] w-[18px]" />
         </button>
         <button type="button" title={layoutTitle} aria-label={layoutTitle} className={toolButton} onClick={onFlipLayout}>
@@ -180,8 +181,8 @@ function Toolbar({
         </button>
         <button
           type="button"
-          title="Filter by type"
-          aria-label="Filter by type"
+          title={copy("filterByType")}
+          aria-label={copy("filterByType")}
           aria-haspopup="menu"
           className={`${toolButton} ${filters.kind ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : ""}`}
           onClick={(e) => onFilterMenu(e.currentTarget.getBoundingClientRect())}
@@ -225,14 +226,14 @@ function Results({
   if (error) {
     return (
       <p className="text-sm text-[var(--muted)]">
-        Could not load the artifacts ({error}).{" "}
+        {copy("loadFailed", { error })}{" "}
         <button type="button" className="underline hover:text-[var(--fg)]" onClick={onReload}>
-          Try again
+          {copy("tryAgain")}
         </button>
       </p>
     );
   }
-  if (items === null) return <p className="text-sm text-[var(--muted)]">Loading…</p>;
+  if (items === null) return <p className="text-sm text-[var(--muted)]">{copy("loading")}</p>;
   if (shown.length === 0) return <p className="text-sm text-[var(--muted)]">{emptyText(items.length, filters)}</p>;
   if (layout === "grid") {
     return (
@@ -259,7 +260,7 @@ function Results({
 
 function filterEntries(selected: PageKind | null, counts: Record<PageKind, number>, pick: (kind: PageKind | null) => void): MenuEntry[] {
   return [
-    { label: "All types", icon: <ArtifactsIcon className="h-4 w-4" />, checked: selected === null, onSelect: () => pick(null) },
+    { label: copy("allTypes"), icon: <ArtifactsIcon className="h-4 w-4" />, checked: selected === null, onSelect: () => pick(null) },
     ...PAGE_ORDER.map((kind) => ({
       label: PAGE_KINDS[kind].label,
       icon: <KindTile kind={kind} size="sm" />,
@@ -271,7 +272,7 @@ function filterEntries(selected: PageKind | null, counts: Record<PageKind, numbe
 }
 
 function emptyText(total: number, filters: Filters): string {
-  if (total === 0) return "Nothing here yet. The decks, documents and designs Coscribe makes for you appear here.";
-  if (filters.tab === "pinned" && !filters.query && !filters.kind) return "Pin an artifact to keep it here.";
-  return "No artifact matches.";
+  if (total === 0) return copy("nothingHereYetTheDecksDocumentsAnd");
+  if (filters.tab === "pinned" && !filters.query && !filters.kind) return copy("pinAnArtifactToKeepItHere");
+  return copy("noArtifactMatches");
 }

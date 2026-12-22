@@ -445,7 +445,12 @@ async def _run(job: Callable[..., Any], *args: Any) -> Any:
     except DeckChangedError:
         return JSONResponse({"error": _DECK_CHANGED, "changed": "deck"}, status_code=409)
     except SectionError as error:
-        return JSONResponse({"error": error.user_message or _REFUSED}, status_code=400)
+        detail: dict[str, str | int] = {"error": error.user_message or _REFUSED}
+        if error.reason:
+            detail["reason"] = error.reason
+        if error.slide is not None:
+            detail["slide"] = error.slide
+        return JSONResponse(detail, status_code=400)
     except OSError:
         return JSONResponse(
             {"error": "Cannot access the presentation. Check file permissions and disk space."},
