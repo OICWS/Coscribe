@@ -87,6 +87,7 @@
   "docProps/app.xml -Application",
   "docProps/app.xml AppVersion#text",
   "docProps/app.xml Application#text",
+  "docProps/app.xml dropped",
   "docProps/core.xml -modified",
   "docProps/core.xml created#text",
   "docProps/core.xml created@type",

@@ -129,8 +129,9 @@ def _actions(item: Any) -> list[Any]:
     pending = [item["/A"]] if "/A" in item else []
     while pending:
         action = pending.pop(0).get_object()
+        # Two actions may lead to the same next one, and a damaged file can lead back.
         if any(action is known for known in found):
-            raise ValueError("Cycle in PDF link actions")
+            continue
         found.append(action)
         following = action["/Next"] if "/Next" in action else []
         pending.extend(following if isinstance(following, list) else [following])

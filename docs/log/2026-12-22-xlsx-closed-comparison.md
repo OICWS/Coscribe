@@ -4,7 +4,7 @@ Why: the Excel comparison called 12 of 12 unrequested changes clean (#1341, batc
 
 ## Shipped
 - `coscribe_xlsx/remainder.py` compares every setting, object and part without a typed field by its
-  content (decision 0090). The mutation test's unreported Excel changes go from 282 to 57 of 487,
+  content (decision 0090). The mutation test's unreported Excel changes go from 286 to 58 of 503,
   and what is left is bookkeeping, defaults and derived values.
 - WriteCells and ModifyWorkbook save to a copy when openpyxl drops content, and name lost printer
   and program settings under `not_kept` when they save in place. Both losses were silent.
