@@ -1,3 +1,4 @@
+import { findChatRanges } from "../lib/chatFindRanges";
 import { panelsCopy } from "../lib/panelsCopy";
 import { formatNumber } from "../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -9,24 +10,6 @@ const CURRENT = "coscribe-find-current";
 
 function chatLog(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-testid="chat-log"]');
-}
-
-/** Every case-insensitive occurrence of `query` in the chat's text. A
- * match split across two elements (half bold, say) isn't found. */
-function findRanges(root: HTMLElement, query: string): Range[] {
-  const needle = query.toLocaleLowerCase();
-  const ranges: Range[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = (node.nodeValue ?? "").toLocaleLowerCase();
-    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) {
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + needle.length);
-      ranges.push(range);
-    }
-  }
-  return ranges;
 }
 
 function clearHighlights() {
@@ -50,7 +33,7 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
 
   const search = useCallback(() => {
     const root = chatLog();
-    setRanges(root && query ? findRanges(root, query) : []);
+    setRanges(root && query ? findChatRanges(root, query) : []);
   }, [query]);
 
   useEffect(() => {
