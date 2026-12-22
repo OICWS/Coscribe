@@ -24,5 +24,6 @@
  "original": "plan_2026.xlsx",
  "untouched": ["Plan!A1:C7"],
  "conditional_formats_min": 1,
- "original_keeps": ["sparklineGroup"]
+ "original_keeps": ["sparklineGroup"],
+ "edit_checks": ["facts", "cells", "formulas", "number_formats", "bold", "recalc"]
 }

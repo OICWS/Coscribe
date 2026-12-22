@@ -56,6 +56,38 @@ covers = [
 added_or_removed = ["office-agent/src/coscribe/builtin_skills/"]
 
 [[doc]]
+path = "docs/document-entry-points.md"
+covers = [
+  "office-agent/src/coscribe/tools/office/",
+  "office-agent/src/coscribe/tools/_document_commit.py",
+  "office-agent/packages/",
+]
+
+[[doc]]
+path = "docs/document-lifecycle.md"
+covers = [
+  "office-agent/src/coscribe/tools/office/",
+  "office-agent/src/coscribe/tools/_document_commit.py",
+  "office-agent/packages/",
+]
+
+[[doc]]
+path = "docs/office-runtime.md"
+covers = [
+  "office-agent/src/coscribe/tools/office/",
+  "office-agent/src/coscribe/tools/_document_commit.py",
+  "office-agent/packages/",
+]
+
+[[doc]]
+path = "docs/office-runtime-validation.md"
+covers = [
+  "office-agent/src/coscribe/tools/office/",
+  "office-agent/src/coscribe/tools/_document_commit.py",
+  "office-agent/packages/",
+]
+
+[[doc]]
 path = "AGENTS.md"
 covers = [
   "docs/decisions/",

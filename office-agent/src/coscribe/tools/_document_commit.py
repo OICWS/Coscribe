@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from ._file_locks import file_lock, publish_exclusive, replace_with_retry, write_atomically
 
@@ -190,6 +191,76 @@ def _withdraw_copy(staged: Path, target: Path, expected: str) -> None:
     held.unlink()
 
 
+def publish_file(
+    path: Path,
+    fill: Callable[[Path], object],
+    *,
+    expected: bytes | None = None,
+    create_only: bool = False,
+) -> None:
+    """Replace a reserved file as a whole with the draft `fill` writes. A failed draft leaves
+    the file as it was. With `expected`, the SHA-256 of the bytes the writer read, refuse if
+    the file holds others. With `create_only`, the name must still be absent at publication."""
+
+    def stage(draft: Path) -> None:
+        fill(draft)
+        if not create_only and path.is_file():
+            shutil.copymode(path, draft)
+        # Another program does not take the reservation, so look again just before replacing.
+        if expected is not None and (not path.is_file() or file_digest(path) != expected):
+            raise ValueError(
+                f"{path.name} changed while it was being saved. Read it again and retry."
+            )
+
+    with reserve_files(path):
+        write_atomically(path, stage, create_only=create_only)
+
+
+def copy_whole(source: Path, target: Path, known: bytes | None) -> str:
+    """Copy `source` over `target` and return the SHA-256 both now have. Refuse if the target
+    is not the `known` revision the caller read, or if either file changes during the copy."""
+    with file_lock(target):
+        replaced = file_digest(target) if target.is_file() else None
+        if known is not None and replaced != known:
+            raise ValueError(
+                f"{target.name} changed since this conversation last read or saved it. "
+                "Read the current file before replacing it."
+            )
+        copied = file_digest(source)
+
+        def fill(draft: Path) -> None:
+            shutil.copy2(source, draft)
+            if file_digest(draft) != copied:
+                raise ValueError(f"{source.name} changed while it was being copied. Try again.")
+
+        publish_file(target, fill, expected=replaced, create_only=replaced is None)
+    return copied.hex()
+
+
+def publish_new(path: Path, fill: Callable[[Path], object]) -> Path:
+    """Keep a new file under `path`, or under the first of "name (1)", "name (2)" and so on
+    that is free, and return where it went. It never replaces a file, even one created since
+    the caller looked."""
+    draft = path.with_name(f".coscribe-{uuid4().hex}.tmp")
+    try:
+        fill(draft)
+        target, number = path, 0
+        while True:
+            try:
+                publish_exclusive(draft, target)
+                return target
+            except FileExistsError:
+                number += 1
+                target = path.with_name(f"{path.stem} ({number}){path.suffix}")
+    finally:
+        draft.unlink(missing_ok=True)
+
+
+def file_digest(path: Path) -> bytes:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
 def _digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -233,6 +304,35 @@ def _install(path: Path, data: bytes, rollback: ExitStack) -> None:
     rollback.callback(_restore, path, previous)
     if _digest(path) != hashlib.sha256(data).hexdigest():
         raise OSError("Could not verify a document companion")
+
+
+def publish_group(files: dict[Path, bytes]) -> None:
+    """Save files of one folder together. If one fails, the others go back to what they were."""
+    folder = next(iter(files)).parent
+    # The rollback ends first, while no other save can claim the files it puts back.
+    with reserve_files(*files), ExitStack() as rollback:
+        created = not folder.exists()
+        folder.mkdir(parents=True, exist_ok=True)
+        if created:
+            rollback.callback(folder.rmdir)
+        # Everything is on the disk before the first file changes, the earlier versions too, so
+        # neither the save nor its rollback can run out of room half way.
+        with tempfile.TemporaryDirectory(prefix=".coscribe-", dir=folder) as staging:
+            stage = Path(staging)
+            for i, (path, data) in enumerate(files.items()):
+                (stage / f"{i}.new").write_bytes(data)
+                if path.exists():
+                    shutil.copy2(path, stage / f"{i}.old")
+            with ExitStack() as undo:
+                for i, path in enumerate(files):
+                    old = stage / f"{i}.old"
+                    replace_with_retry(stage / f"{i}.new", path)
+                    if old.exists():
+                        undo.callback(replace_with_retry, old, path)
+                    else:
+                        undo.callback(path.unlink, missing_ok=True)
+                undo.pop_all()
+        rollback.pop_all()
 
 
 class SingleFileCommit(ABC):

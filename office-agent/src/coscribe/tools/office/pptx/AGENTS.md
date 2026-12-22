@@ -9,7 +9,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 
 ## Public interface
 `NEW_DECK_INSTRUCTIONS`, `PresentationToolkit`, `build_legacy_presentation_tools` (the tools that still live in
-`tool_wrappers.py`, for `tools/presentations.py`), `build_presentation_tools`; for the Slides panel, `read_deck`, `slide_svg`, `NotBuiltFromPages`, for a deck coscribe did not build `foreign_deck`, `foreign_slide_svg`, `ImportedSlides` (revision-checked native object edits, decision 0072), its downloads `deck_pdf`, `deck_html`, `deck_basic_fonts`, `deck_edits_since_coscribe`, a finished deck's findings for CheckDocument `deck_findings`, and its comments `read_comments`, `add_comment`, `reply_to_comment`, `resolve_comment`, `delete_comment`, `CommentNotFound`; its edits `slide_parts`, `save_slide`, `add_slide_asset`, `insert_slide`, `duplicate_slide`, `move_slide`, `delete_slide`, `deck_history`, `step_history`, `design_system`, the deck's files for the Artifacts menu `deck_files`, `build_records` (generated paths for chat cleanup), `move_deck`, `copy_deck`, `SlideChanged`, `SectionError`, `DeckChangedError`. Import them from `coscribe.tools.office.pptx`.
+`tool_wrappers.py`, for `tools/presentations.py`), `build_presentation_tools`; for the Slides panel, `read_deck`, `slide_svg`, `NotBuiltFromPages`, for a deck coscribe did not build `foreign_deck`, `foreign_slide_svg`, `ImportedSlides` (revision-checked native object edits, decision 0072), its downloads `deck_pdf`, `deck_html`, `deck_basic_fonts`, `deck_edits_since_coscribe`, a finished deck's findings for CheckDocument `deck_findings`, a slide as text `render_slide`, and its comments `read_comments`, `add_comment`, `reply_to_comment`, `resolve_comment`, `delete_comment`, `CommentNotFound`; its edits `slide_parts`, `save_slide`, `add_slide_asset`, `insert_slide`, `duplicate_slide`, `move_slide`, `delete_slide`, `deck_history`, `step_history`, `design_system`, the deck's files for the Artifacts menu `deck_files`, `build_records` (generated paths for chat cleanup), `move_deck`, `copy_deck`, `SlideChanged`, `SectionError`, `DeckChangedError`. Import them from `coscribe.tools.office.pptx`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._panel_commit`, `coscribe.tools._file_locks`,
@@ -23,6 +23,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
+- `engine/local_title.py` writes a proved title text change into that slide's XML only. Other title changes rebuild the deck. `engine/retained_png.py` reuses the built slide's copy of the deck's only linked PNG when the file is gone. `UnsafeRebuild` names the slide and cause for the panel.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -48,8 +49,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - `WritePresentation` and `FillTemplate` bind destination and template before rendering. `WholeFileWrite` verifies the full replacement and reports the prior slide count.
 
 ## Tests
-`tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`,
-`tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
+`tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_title.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
 
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-20 (generated text and grouped symbol ownership, #1542).
+2026-12-22 (local title saves and retained pictures, #1786).
