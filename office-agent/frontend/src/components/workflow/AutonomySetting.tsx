@@ -1,20 +1,21 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { useId, useState } from "react";
 import { neededAutonomy } from "../../lib/workflowLabels";
 import type { TaskAutonomy, Workflow } from "../../types/workflow";
 
 export const AUTONOMY_LABEL: Record<TaskAutonomy, string> = {
-  fixed: "Fixed",
-  self_healing: "Self-healing",
-  proactive: "Proactive",
-  autonomous: "Autonomous",
+  get fixed() { return controlsText("fixed"); },
+  get self_healing() { return controlsText("selfHealing"); },
+  get proactive() { return controlsText("proactive"); },
+  get autonomous() { return controlsText("autonomous"); },
 };
 
 // One line each, in what the person would notice: what happens when a step stops working.
 const SUMMARY: Record<TaskAutonomy, string> = {
-  fixed: "Only the saved steps run. If one fails, the run stops and tells you.",
-  self_healing: "If a website changed, AI does that step on the page as it is now.",
-  proactive: "AI steps decide how to do their part. If a step fails, AI may add a few steps; any that change something wait for you.",
-  autonomous: "AI may do the whole task its own way.",
+  get fixed() { return controlsText("onlyTheSavedStepsRunIf"); },
+  get self_healing() { return controlsText("ifAWebsiteChangedAiDoes"); },
+  get proactive() { return controlsText("aiStepsDecideHowToDo"); },
+  get autonomous() { return controlsText("aiMayDoTheWholeTask"); },
 };
 
 const LEVELS = Object.keys(AUTONOMY_LABEL) as TaskAutonomy[];
@@ -82,12 +83,12 @@ export function AutonomySetting({
   const needed = neededAutonomy(workflow);
   return (
     <fieldset className="flex flex-col gap-2" data-testid="autonomy-setting">
-      <legend className="sr-only">Autonomy</legend>
-      <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Autonomy">
+      <legend className="sr-only">{controlsText("autonomy")}</legend>
+      <div className="flex flex-col gap-1.5" role="radiogroup" aria-label={controlsText("autonomy")}>
         <Option
           checked={current === null}
-          name="Match the steps"
-          line={`Allow what its steps need (now ${AUTONOMY_LABEL[needed]}), and follow them as they change.`}
+          name={controlsText("matchSteps")}
+          line={controlsText("allowWhatItsStepsNeedNow", { v1: AUTONOMY_LABEL[needed] })}
           onPick={() => void choose(null)}
         />
         {LEVELS.map((level) => (
@@ -107,8 +108,8 @@ export function AutonomySetting({
 }
 
 export const PLAIN_LABEL: Record<TaskAutonomy, string> = {
-  fixed: "Stop and tell me",
-  self_healing: "Work around small website changes",
-  proactive: "Let its AI steps decide how",
-  autonomous: "Let AI do the whole task",
+  get fixed() { return controlsText("stopAndTellMe"); },
+  get self_healing() { return controlsText("workAroundSmallWebsiteChanges"); },
+  get proactive() { return controlsText("letItsAiStepsDecideHow"); },
+  get autonomous() { return controlsText("letAiDoTheWholeTask"); },
 };

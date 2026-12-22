@@ -141,3 +141,5 @@ the files and tests it names exist, and the per-area catalogs, wire contract and
 tests it names exist under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
 2026-12-22: checked again when #1761 retargeted to main after #1759 merged; the files and tests it names still
 exist under `src/`.
+2026-12-22: checked again for #1747 after it retargeted to main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
