@@ -1,0 +1,270 @@
+"""Which formulas a changed cell can reach, from what each formula reads.
+
+The answer may name a formula too many, never one too few: what cannot be read from the text of
+a formula counts as affected, as Excel itself treats the volatile functions."""
+
+from __future__ import annotations
+
+import re
+from bisect import bisect_left, insort
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field
+from typing import Any
+
+# left, top, right, bottom
+Area = tuple[int, int, int, int]
+Cell = tuple[str, int, int]
+
+_LAST_ROW, _LAST_COLUMN = 1_048_576, 16_384
+_VOLATILE = frozenset(
+    "NOW TODAY RAND RANDARRAY RANDBETWEEN CELL INDIRECT INFO OFFSET".split(),
+)
+# They read past the range they are given, up to the size of the other one.
+_STRETCHING = {"SUMIF", "AVERAGEIF"}
+_CELLS = re.compile(r"(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?::(\$?)([A-Z]{1,3})(\$?)([0-9]+))?", re.I)
+_COLUMNS = re.compile(r"(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})", re.I)
+_ROWS = re.compile(r"(\$?)([0-9]+):(\$?)([0-9]+)")
+_MAX_PASSES = 40
+
+
+class Unsupported(Exception):
+    """This edit needs the writer that rebuilds the whole workbook."""
+
+
+@dataclass
+class Reads:
+    areas: set[tuple[str, Area]] = field(default_factory=set)
+    # Some input could not be told from the text.
+    unknown: bool = False
+
+
+class References:
+    def __init__(self, workbook: Any) -> None:
+        self._sheets = {name.casefold(): name for name in workbook.sheetnames}
+        self._tables = {
+            table.displayName.casefold(): (sheet.title, table)
+            for sheet in workbook.worksheets
+            for table in sheet.tables.values()
+        }
+        self._names = {("", k.casefold()): v.attr_text for k, v in workbook.defined_names.items()}
+        for sheet in workbook.worksheets:
+            for name, defined in sheet.defined_names.items():
+                self._names[sheet.title, name.casefold()] = defined.attr_text
+
+    def read(self, formula: str, owner: Cell | None = None) -> Reads:
+        """`formula` without its `=`. A chart or a control has no owner."""
+        found = Reads()
+        self._read(formula, owner, found, ())
+        return found
+
+    def _read(
+        self, formula: str, owner: Cell | None, found: Reads, inside: tuple[str, ...]
+    ) -> None:
+        from openpyxl.formula import Tokenizer
+        from openpyxl.formula.tokenizer import TokenizerError
+
+        try:
+            tokens = Tokenizer("=" + formula).items
+        except (TokenizerError, IndexError):
+            found.unknown = True
+            return
+        stretch = False
+        for token in tokens:
+            if token.type == "FUNC" and token.subtype == "OPEN":
+                name = token.value[:-1].upper().removeprefix("_XLFN.").removeprefix("_XLWS.")
+                stretch |= name in _STRETCHING
+                # `A1:INDEX(` is a range whose end only the calculation knows.
+                found.unknown |= name in _VOLATILE or ":" in name
+            elif token.type == "OPERAND" and token.subtype == "RANGE":
+                self._operand(token.value, owner, found, inside)
+        if stretch and found.areas:
+            wide = max(right - left for _, (left, _, right, _) in found.areas)
+            tall = max(bottom - top for _, (_, top, _, bottom) in found.areas)
+            found.areas = {
+                (sheet, (left, top, max(right, left + wide), max(bottom, top + tall)))
+                for sheet, (left, top, right, bottom) in found.areas
+            }
+
+    def _operand(
+        self, text: str, owner: Cell | None, found: Reads, inside: tuple[str, ...]
+    ) -> None:
+        prefix, _, ref = text.rpartition("!")
+        prefix = prefix.removeprefix("'").removesuffix("'").replace("''", "'")
+        if re.match(r"\[[1-9]", prefix) or text.lower().startswith("_xlpm."):
+            # Another file, or a name that LET or LAMBDA gives a value inside this formula.
+            return
+        if "[" in ref and not prefix:
+            area = self._table(ref, owner)
+        elif prefix and prefix.casefold() not in self._sheets:
+            area = None
+        else:
+            sheet = self._sheets[prefix.casefold()] if prefix else owner[0] if owner else ""
+            plain = _area(ref)
+            if plain is None:
+                self._name(ref, sheet, owner, found, inside)
+                return
+            # A name keeps an address without `$` relative to the cell that uses it.
+            area = (sheet, plain) if sheet and not (inside and not _fixed(ref)) else None
+        if area is None:
+            found.unknown = True
+        else:
+            found.areas.add(area)
+
+    def _name(
+        self, name: str, sheet: str, owner: Cell | None, found: Reads, inside: tuple[str, ...]
+    ) -> None:
+        key = name.casefold()
+        if key in self._tables:
+            where, table = self._tables[key]
+            found.areas.add((where, _bounds(table.ref)))
+            return
+        text = self._names.get((sheet, key)) or self._names.get(("", key))
+        if text is None or key in inside:
+            found.unknown = True
+            return
+        self._read(text.lstrip("="), owner, found, (*inside, key))
+
+    def _table(self, ref: str, owner: Cell | None) -> tuple[str, Area] | None:
+        name, _, rest = ref.partition("[")
+        if name:
+            sheet, table = self._tables.get(name.casefold(), ("", None))
+        else:
+            sheet, table = next(
+                (
+                    (where, table)
+                    for where, table in self._tables.values()
+                    if owner and where == owner[0] and _inside(owner, _bounds(table.ref))
+                ),
+                ("", None),
+            )
+        if table is None:
+            return None
+        left, top, right, bottom = _bounds(table.ref)
+        parts = [part.removeprefix("@") for part in re.findall(r"[^\[\]]+", rest)]
+        columns = [part for part in parts if part not in (",", ":", "", ", ") and part[0] != "#"]
+        own_row = "@" in rest or "#This Row" in parts
+        if own_row and owner and sheet == owner[0] and top <= owner[1] <= bottom:
+            top = bottom = owner[1]
+        labels = [str(label) for label in table.column_names]
+        if columns and all(column in labels for column in columns):
+            numbers = [left + labels.index(column) for column in columns]
+            left, right = min(numbers), max(numbers)
+        return sheet, (left, top, right, bottom)
+
+
+def _inside(cell: Cell, area: Area) -> bool:
+    left, top, right, bottom = area
+    return top <= cell[1] <= bottom and left <= cell[2] <= right
+
+
+def _bounds(ref: str) -> Area:
+    area = _area(ref)
+    if area is None:
+        raise Unsupported(f"the range {ref}")
+    return area
+
+
+def _fixed(ref: str) -> bool:
+    return all(part.startswith("$") for part in ref.split(":")) and not re.search(
+        r"[A-Za-z][0-9]", ref
+    )
+
+
+def _area(ref: str) -> Area | None:
+    from openpyxl.utils import column_index_from_string as number
+
+    try:
+        if match := _CELLS.fullmatch(ref):
+            columns = [number(match[2]), number(match[6] or match[2])]
+            rows = [int(match[4]), int(match[8] or match[4])]
+        elif match := _COLUMNS.fullmatch(ref):
+            columns, rows = [number(match[2]), number(match[4])], [1, _LAST_ROW]
+        elif match := _ROWS.fullmatch(ref):
+            columns, rows = [1, _LAST_COLUMN], [int(match[2]), int(match[4])]
+        else:
+            return None
+    except ValueError:
+        return None
+    if max(columns) > _LAST_COLUMN or max(rows) > _LAST_ROW or min(rows) < 1:
+        return None
+    return min(columns), min(rows), max(columns), max(rows)
+
+
+class Reached:
+    """The cells whose value may differ after the edit."""
+
+    def __init__(self, cells: Iterable[Cell]) -> None:
+        self._rows: dict[str, dict[int, list[int]]] = defaultdict(lambda: defaultdict(list))
+        self.cells: set[Cell] = set()
+        for cell in cells:
+            self.add(cell)
+
+    def add(self, cell: Cell) -> None:
+        self.cells.add(cell)
+        insort(self._rows[cell[0]][cell[2]], cell[1])
+
+    def touch(self, sheet: str, area: Area) -> bool:
+        left, top, right, bottom = area
+        columns = self._rows.get(sheet)
+        if not columns:
+            return False
+        near = columns if len(columns) <= right - left else range(left, right + 1)
+        for column in near:
+            if left <= column <= right and (rows := columns.get(column)):
+                first = bisect_left(rows, top)
+                if first < len(rows) and rows[first] <= bottom:
+                    return True
+        return False
+
+
+def formulas(workbook: Any) -> Iterator[tuple[Cell, str, Area | None]]:
+    """Every formula with the range it fills, where it fills one."""
+    from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
+
+    for sheet in workbook.worksheets:
+        for (row, column), cell in sheet._cells.items():
+            if cell.data_type != "f":
+                continue
+            value, area = cell.value, None
+            if isinstance(value, DataTableFormula):
+                raise Unsupported("a what-if data table")
+            if isinstance(value, ArrayFormula):
+                value, area = value.text or "", _bounds(value.ref)
+            yield (sheet.title, row, column), str(value).removeprefix("="), area
+
+
+def reached(workbook: Any, changed: Iterable[Cell], stale: Iterable[Cell]) -> set[Cell]:
+    """The formulas that `changed` cells can reach. `stale` ones have to be worked out anyway."""
+    references = References(workbook)
+    hits = Reached({*changed, *(stale := set(stale))})
+    waiting: list[tuple[Cell, set[tuple[str, Area]]]] = []
+    found = set(stale)
+    filled = {}
+    for cell, text, area in formulas(workbook):
+        filled[cell] = area
+        if cell in found:
+            continue
+        reads = references.read(text, cell)
+        if reads.unknown:
+            found.add(cell)
+            hits.add(cell)
+        else:
+            waiting.append((cell, reads.areas))
+    # A chain usually runs one way through the sheet, so one pass in that direction ends it.
+    for _ in range(_MAX_PASSES):
+        left = []
+        for cell, areas in waiting:
+            if any(hits.touch(*area) for area in areas):
+                found.add(cell)
+                hits.add(cell)
+            else:
+                left.append((cell, areas))
+        if len(left) == len(waiting):
+            break
+        waiting = left[::-1]
+    else:
+        raise Unsupported("a long chain of formulas")
+    if any(filled.get(cell) for cell in found):
+        raise Unsupported("an affected array formula")
+    return found

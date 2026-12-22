@@ -29,14 +29,16 @@ _REFERENCE = re.compile(
 )
 _UNCHECKED = "The built-in calculator could not verify these formulas."
 NO_PREDICTIONS = "Do not report cached values or predict results for these cells."
-class _Error(str):
+
+
+class CellError(str):
     """An error value (`#DIV/0!`), written with `t="e"`."""
 
 
-def _cached(value: Any) -> tuple[str, str | None]:
+def as_cached(value: Any) -> tuple[str, str | None]:
     """A value as `<v>` text and its `t=`, as Excel stores a formula's result: `e` an error,
     `b` a boolean, a number untyped, `str` a string (never `s`, the shared-string index)."""
-    if isinstance(value, _Error):
+    if isinstance(value, CellError):
         return str(value), "e"
     if isinstance(value, bool):
         return ("1" if value else "0"), "b"
@@ -45,12 +47,12 @@ def _cached(value: Any) -> tuple[str, str | None]:
     return str(value), "str"
 
 
-def _patch(cell: Any, value: Any) -> None:
+def put_result(cell: Any, value: Any) -> None:
     """Sets the cell's cached `<v>` right after its `<f>`, the order the schema requires."""
     from lxml import etree
 
     formula = cell.find(f"{_NAMESPACE}f")
-    text, kind = value if isinstance(value, tuple) else _cached(value)
+    text, kind = value if isinstance(value, tuple) else as_cached(value)
     if kind:
         cell.set("t", kind)
     elif "t" in cell.attrib:
@@ -199,7 +201,7 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
                 ):
                     unchecked.append(f"{sheet}!{address}")
                     continue
-                value = _Error(value)
+                value = CellError(value)
             values.setdefault(sheet, {})[address] = value
     return values, unchecked, problem
 
@@ -218,7 +220,7 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
         root = etree.fromstring(entries[part])
         for cell in root.iter(f"{_NAMESPACE}c"):
             if cell.get("r") in cells and cell.find(f"{_NAMESPACE}f") is not None:
-                _patch(cell, cells[cell.get("r", "")])
+                put_result(cell, cells[cell.get("r", "")])
         entries[part] = etree.tostring(
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
@@ -229,6 +231,26 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
                 archive.writestr(info, entries[info.filename])
 
     write_atomically(path, write)
+
+
+def report_errors(
+    values: dict[str, dict[str, Any]], total: int, before: Fields | None
+) -> dict[str, Any]:
+    """What `recalculate` returns for these results: only errors the file did not have before."""
+    errors: dict[str, list[str]] = {}
+    for sheet, cells in values.items():
+        for address, value in cells.items():
+            if isinstance(value, CellError):
+                if before and before.get((sheet, "recalculated", address)) == ("e", value):
+                    continue
+                errors.setdefault(str(value), []).append(f"{sheet}!{address}")
+    total_errors = sum(len(where) for where in errors.values())
+    return {
+        "status": "errors_found" if total_errors else "success",
+        "total_formulas": total,
+        "total_errors": total_errors,
+        "error_locations": {code: where[:_ERRORS_LISTED] for code, where in errors.items()},
+    }
 
 
 def recalculate(
@@ -251,7 +273,7 @@ def recalculate(
             (sheet, "recalculated", address): (kind or "n", text)
             for sheet, cells in values.items()
             for address, value in cells.items()
-            for text, kind in [_cached(value)]
+            for text, kind in [as_cached(value)]
         }
         book = load_workbook(path)
         inputs = Precedents(book, source, computed)
@@ -270,20 +292,9 @@ def recalculate(
         unchecked = remaining
     if values:
         _write_values(path, values)
-    errors: dict[str, list[str]] = {}
-    for sheet, cells in values.items():
-        for address, value in cells.items():
-            if isinstance(value, _Error):
-                if before and before.get((sheet, "recalculated", address)) == ("e", value):
-                    continue
-                errors.setdefault(str(value), []).append(f"{sheet}!{address}")
-    total_errors = sum(len(where) for where in errors.values())
-    report: dict[str, Any] = {
-        "status": "errors_found" if total_errors else "success",
-        "total_formulas": sum(len(cells) for cells in values.values()) + len(unchecked),
-        "total_errors": total_errors,
-        "error_locations": {code: where[:_ERRORS_LISTED] for code, where in errors.items()},
-    }
+    total = sum(len(cells) for cells in values.values()) + len(unchecked)
+    report = report_errors(values, total, before)
+    total_errors = report["total_errors"]
     if unchanged:
         report["unchanged"] = unchanged
     if unchecked:
