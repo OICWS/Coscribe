@@ -26,6 +26,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from coscribe.runtime import current_agent
+from coscribe.runtime_lg.review_report import NO_ERRORS_NEXT
 from coscribe.runtime_lg.subagents import build_review_work_tool
 
 
@@ -545,6 +546,7 @@ def test_a_review_with_no_findings_is_an_empty_list_and_a_prose_review_stays_tex
         "not_checked": {},
         "summary": "Correct.",
         "findings": [],
+        "next": NO_ERRORS_NEXT,
     }
     # Prose, or JSON without a findings list, is passed on as written: an empty report would
     # read as "nothing wrong".
@@ -579,3 +581,58 @@ def test_a_review_names_what_the_reviewer_was_given(tmp_path: Path) -> None:
     )
 
     assert isinstance(result, dict) and result["checked"] == ["the previews"]
+
+
+def test_a_review_with_only_warnings_says_not_to_rebuild(tmp_path: Path) -> None:
+    """Each warnings-only review still cost a whole edit, rebuild and preview round."""
+    warnings = '{"summary": "Fine.", "findings": [{"severity": "warning", "problem": "dense"}]}'
+    review_work = build_review_work_tool(
+        _FakeModel(responses=[AIMessage(content=warnings)]), [], tmp_path
+    )
+
+    result = review_work(original_request="req", summary_of_work="s", file_path="deck.pptx")
+
+    assert result["next"] == NO_ERRORS_NEXT
+
+
+def test_a_file_is_reviewed_again_only_after_a_review_that_found_an_error(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    from langchain_core.messages import ToolMessage
+
+    def reviewed(findings: list[Any]) -> list[BaseMessage]:
+        report = {"path": "out/deck.pptx", "findings": findings, "next": NO_ERRORS_NEXT}
+        return [
+            HumanMessage("make the deck"),
+            _review_call("r1", "out/deck.pptx"),
+            ToolMessage(json.dumps(report), name="ReviewWork", tool_call_id="r1"),
+        ]
+
+    reviewer_model = _FakeModel(responses=[AIMessage(content="ok")] * 6)
+    review_work = build_review_work_tool(reviewer_model, [], tmp_path)
+    warning = {"severity": "warning", "problem": "dense"}
+    error = {"severity": "error", "problem": "a wrong total"}
+
+    clean = {"messages": reviewed([warning])}
+    refused = review_work("r", "s", file_path="./out/deck.pptx", state=clean)
+    assert refused.startswith("Not reviewed: this turn's last review of this file found no errors")
+    assert reviewer_model.i == 0
+    # Another file, and the same file after a review that found an error, are still reviewed.
+    assert review_work("r", "s", file_path="out/notes.docx", state=clean) == "ok"
+    # Work with no file is never "the same file" as an earlier review without one.
+    unnamed = reviewed([warning])
+    unnamed[1] = _review_call("r1", "")
+    assert review_work("r", "s", state={"messages": unnamed}) == "ok"
+    assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": reviewed([error])})
+    # Findings in another shape, or a report this tool did not mark, never count as clean.
+    assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": reviewed(["x"])})
+    unmarked = reviewed([warning])
+    unmarked[2] = ToolMessage('{"findings": []}', name="ReviewWork", tool_call_id="r1")
+    assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": unmarked})
+    # A prose review may hold an error, so it never counts as clean.
+    prose = reviewed([])[:2]
+    prose.append(ToolMessage("Slide 3 is wrong.", name="ReviewWork", tool_call_id="r1"))
+    assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": prose}) == "ok"
+    assert reviewer_model.i == 6

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { WORKSPACE, clickSlide, freshDeckName, openSectionDeck } from "./slides-helpers";
+import { WORKSPACE, clickSlide, dragOnSlide, partsOf, settled, freshDeckName, openSectionDeck, pageSource, slideAt } from "./slides-helpers";
 
 // The Slides stage's scrollbars, and the deck presented full screen. Playwright's Chromium hides
 // scrollbars by default, which would hide what the stage cases are about, so this file runs with them.
@@ -83,4 +83,155 @@ test("presented full screen, the slide takes the whole height and the bar only s
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
   await expect(bar).toHaveCount(0);
   await expect(presenter.getByRole("button", { name: "Next slide" })).toBeVisible();
+});
+
+test("hover previews the target and drag guides leave the pointer in charge of the saved position", async ({ page }) => {
+  const name = freshDeckName();
+  const objects = [["left", 240, 440], ["right", 1440, 440], ["move", 600, 160]].map(([id, x, y]) =>
+    `<x-shape id="${id}" data-shape="rect" style="left:${x}px;top:${y}px;width:240px;height:200px;background:#D7A657"/>`);
+  await openSectionDeck(page, name, `<section>${objects.join("")}</section>`);
+  const source = () => pageSource(name, "01.html");
+  const before = source();
+  const hover = page.locator("[data-slide-hover]");
+  const move = async (x: number, y: number) => {
+    const point = await slideAt(page, x, y);
+    await page.mouse.move(point.x, point.y);
+  };
+
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "50%", exact: true }).click();
+  await move(720, 260);
+  await expect(hover).toBeVisible();
+  await expect(page.getByLabel("Slide editor")).toHaveCount(0);
+  await expect(page.locator("[data-selection]")).toHaveCount(0);
+  await move(80, 940);
+  await expect(hover).toHaveCount(0);
+  await move(720, 260);
+  await page.mouse.down();
+  await expect(page.locator("[data-selection]")).toBeVisible();
+  await move(960, 540);
+  const guides = page.locator("[data-slide-guides]");
+  await expect(guides.locator('[data-guide="center"]')).toHaveCount(2);
+  await expect(guides.locator('[data-guide="gap"]')).toHaveCount(2);
+  await expect(page.locator("[data-format-bar]")).toHaveCount(0);
+  await expect(hover).toHaveCount(0);
+  expect(source()).toBe(before);
+  // Two canvas pixels off centre still shows a hint. Dropping must keep that offset.
+  await move(962, 540);
+  await expect(guides.locator('[data-guide="center"]')).toHaveCount(2);
+  await page.mouse.up();
+  await expect(guides).toHaveCount(0);
+  await expect(page.locator("[data-format-bar]")).toBeVisible();
+  await expect.poll(source).toBe(before.replace("left:600px;top:160px", "left:842px;top:440px"));
+
+  const saved = source();
+  await move(360, 540);
+  await expect(hover).toBeVisible();
+  await page.mouse.down();
+  await move(360, 540 + 200);
+  await expect(guides.locator('[data-guide="edge"]')).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(guides).toHaveCount(0);
+  expect(source()).toBe(saved);
+});
+
+test("Escape cancels a preview press before its first movement", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, '<section><x-shape id="box" data-shape="rect" style="left:600px;top:160px;width:240px;height:200px"/></section>');
+  const before = pageSource(name, "01.html");
+  const press = await slideAt(page, 720, 260);
+  await page.mouse.move(press.x, press.y);
+  await page.mouse.down();
+  const selection = page.locator("[data-selection]");
+  await expect(selection).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(selection).toHaveCount(0);
+  await page.mouse.move(press.x + 120, press.y);
+  await page.mouse.up();
+  await expect(selection).toHaveCount(0);
+  expect(pageSource(name, "01.html")).toBe(before);
+});
+
+test("the first drag keeps movement made while the slide is loading", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, '<section><x-shape id="box" data-shape="rect" style="left:600px;top:160px;width:240px;height:200px"/></section>');
+  const before = pageSource(name, "01.html");
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "50%", exact: true }).click();
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => { resume = resolve; });
+  await page.route(/\/slides\/0\/parts\?/, async (route) => {
+    await hold;
+    await route.continue();
+  });
+  const press = await slideAt(page, 720, 260);
+  await page.mouse.move(press.x, press.y);
+  await page.mouse.down();
+  await expect(page.getByLabel("Slide editor")).toBeVisible();
+  await page.mouse.move(press.x + 120, press.y + 140, { steps: 3 });
+  resume();
+  await expect(page.locator("[data-selection]")).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(() => pageSource(name, "01.html")).toBe(before.replace("left:600px;top:160px", "left:840px;top:440px"));
+});
+
+test("marquee moves two objects in one save and one undo", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name);
+  const writes: string[] = [];
+  page.on("request", r => {
+    if (r.method() === "PUT" && r.url().includes("/slides/0/source")) writes.push(r.postData()!);
+  });
+  const group = page.locator("[data-group-frame]");
+  const members = page.locator("[data-member]");
+  const positions = async () => (await partsOf(page, name, 0))?.parts.map(p => p.box?.slice(0, 2));
+  const before = await positions();
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/slides\/0\/parts\?/, async route => {
+    await ready;
+    await route.continue();
+  });
+  await dragOnSlide(page, [80, 80], [1480, 270]);
+  release();
+  await expect(group).toBeVisible();
+  await expect(members).toHaveCount(2);
+  await page.keyboard.press("Enter");
+  await expect(page.locator('[contenteditable="true"]')).toHaveCount(0);
+  await page.keyboard.down("Shift");
+  await clickSlide(page, 240, 460);
+  await page.keyboard.up("Shift");
+  await expect(members).toHaveCount(3);
+  await page.keyboard.down("Control");
+  await clickSlide(page, 240, 460);
+  await page.keyboard.up("Control");
+  await expect(members).toHaveCount(2);
+  const saved = page.waitForResponse(r => r.url().includes("/slides/0/source") && r.request().method() === "PUT");
+  await dragOnSlide(page, [1350, 185], [1450, 235]);
+  const response = await saved;
+  expect(await response.json()).toMatchObject({ receipt: { requested: expect.arrayContaining([
+    expect.stringContaining("note"), expect.stringContaining("card"),
+  ]) } });
+  await settled(page);
+  expect(writes).toHaveLength(1);
+  const after = await positions();
+  expect(after?.[1]).toEqual(before?.[1]);
+  for (const axis of [0, 1]) {
+    const delta = after![0]![axis] - before![0]![axis];
+    expect(delta).toBeCloseTo(axis ? 50 : 100, -1);
+    expect(after![2]![axis] - before![2]![axis]).toBeCloseTo(delta, 0);
+  }
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(positions).toEqual(before);
+  await settled(page);
+  await clickSlide(page, 80, 80);
+  await settled(page);
+  await dragOnSlide(page, [80, 80], [1480, 270]);
+  await page.keyboard.press("Shift+ArrowRight");
+  await settled(page);
+  expect(writes).toHaveLength(2);
+  await page.keyboard.press("Delete");
+  await expect.poll(positions).toEqual([before![1]]);
+  expect(writes).toHaveLength(3);
 });

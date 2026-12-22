@@ -653,9 +653,16 @@ const VIEW_NAMES_SHOWN = 3;
 
 /** "a.png, b.png, c.png, +2 more": the pictures a run of views showed, so the line still says
  * which ones (a bare count hides what the model looked at). */
+// The grouped headline keeps useful names but omits opaque thumbnail-like names.
+// This is a display heuristic, not an assertion about where a file came from.
+function opaqueViewName(name: string): boolean {
+  return /^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}\.png$/i.test(name);
+}
+
 function viewedNames(paths: string[]): string {
-  const names = paths.slice(0, VIEW_NAMES_SHOWN).map(basename);
-  const rest = paths.length - names.length;
+  const readable = paths.map(basename).filter((name) => !opaqueViewName(name));
+  const names = readable.slice(0, VIEW_NAMES_SHOWN);
+  const rest = readable.length - names.length;
   return rest > 0 ? `${names.join(", ")}, +${rest} more` : names.join(", ");
 }
 
@@ -699,11 +706,11 @@ type SummaryCategory = Category | "failedView";
 function categoryClause(category: Exclude<SummaryCategory, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
   if (items.length === 1) return partsFor(items[0], isRunning(items[0], live));
   if (category === "failedView") {
-    const paths = items.flatMap(item => filePathsArg(item.arguments));
+    const names = viewedNames(items.flatMap(item => filePathsArg(item.arguments)));
     return {
       verb: `${FAILED_VIEW} ${items.length} images`,
-      object: paths.length ? viewedNames(paths) : null,
-      ...(paths.length > 0 && { glue: ": " }),
+      object: names || null,
+      ...(names && { glue: ": " }),
       failed: true,
     };
   }
@@ -724,8 +731,10 @@ function categoryClause(category: Exclude<SummaryCategory, "other">, items: Tool
     const paths = new Set(keys);
     count = paths.size;
     if (count === 1 && !keys[0].startsWith("#")) onlyFile = basename(keys[0]);
-    const withPaths = [...paths].filter((key) => !key.startsWith("#"));
-    if (category === "view" && !onlyFile && withPaths.length > 0) named = viewedNames(withPaths);
+    if (category === "view") {
+      if (onlyFile && opaqueViewName(onlyFile)) onlyFile = undefined;
+      if (!onlyFile) named = viewedNames([...paths].filter((key) => !key.startsWith("#"))) || null;
+    }
   }
   // The count includes every attempted path, even a denied one that never ran.
   const incompleteWrite = category === "write" && (

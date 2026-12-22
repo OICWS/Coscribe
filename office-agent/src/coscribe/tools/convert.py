@@ -8,7 +8,7 @@ export a document, workbook or deck as a PDF.
 
 from __future__ import annotations
 
-import os
+import hashlib
 import shutil
 import tempfile
 from collections.abc import Callable, Sequence
@@ -19,7 +19,7 @@ from ..runtime import tool_metadata
 from . import _office_com
 from ._check_document import build_check_document_tools
 from ._compare_documents import build_compare_documents_tools
-from ._document_commit import CommitFiles, reserve_files
+from ._document_commit import CommitFiles, publish_copy, reserve_files
 from ._revisions import TurnCheck
 from ._workspace import WorkspaceScope
 from .libreoffice import convert_with_libreoffice
@@ -119,22 +119,21 @@ class ConvertToolkit:
                     "password-protected."
                 )
             size = produced.stat().st_size
-            # A second conversion may finish first. Publish the complete file in one operation
-            # that fails on collision. Windows rename already has those semantics.
+            with produced.open("rb") as stream:
+                output_digest = hashlib.file_digest(stream, "sha256").hexdigest()
             with reserve_files(source, destination):
-                if destination.exists():
+                if before["target"] is not None or destination.exists():
                     raise FileExistsError("The conversion output already exists.")
-                if files.snapshot() != before:
-                    raise ValueError("Document revision conflict. The conversion source changed.")
-                if os.name == "nt":
-                    produced.rename(destination)
-                else:
-                    destination.hardlink_to(produced)
+                publish_copy(source, destination, produced, before["source"], output_digest)
                 result = {
                     "path": self._scope.relative(destination),
                     "bytes_written": size,
                     "converted_from": self._scope.relative(source),
                     "converted_by": program,
+                    "receipt": {
+                        "source_sha256": before["source"],
+                        "output_sha256": output_digest,
+                    },
                 }
                 check.remember(result, [destination])
                 return result
