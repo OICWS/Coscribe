@@ -1,8 +1,8 @@
 """Track changes mixin: insert, delete, replace, accept, reject.
 
-Vendored verbatim (bar one import) from `SecurityRonin/docx-mcp`'s
+Adapted from `SecurityRonin/docx-mcp`'s
 `docx_mcp/document/tracks.py` -- see this directory's NOTICE.md for the
-pinned commit and MIT license. Only the `from .base import ...` line was
+pinned commit, local changes and MIT license. The `from .base import ...` line was
 changed, to `._constants` (a small extract of the three names this file
 imports at module level from docx-mcp's own `base.py`; see that module for
 the three more host-contract methods -- `_find_para`/`_next_markup_id`/
@@ -124,7 +124,13 @@ def _norm(text: str, *, ignore_case: bool = False) -> tuple[str, list[int]]:
     # Compose: norm position i → prenorm position prenorm_idx[i] → orig position
     orig_idx = [prenorm_to_orig[j] for j in prenorm_idx]
     if ignore_case:
-        ws_norm = ws_norm.casefold()
+        folded = ws_norm.casefold()
+        if len(folded) != len(ws_norm):
+            # Every character in an expansion (ß → ss) maps to the same source slot.
+            orig_idx = [
+                idx for ch, idx in zip(ws_norm, orig_idx, strict=True) for _ in ch.casefold()
+            ]
+        ws_norm = folded
     return ws_norm, orig_idx
 
 
@@ -300,6 +306,11 @@ def _resolve(
         match = m[0]
 
     ns, ne = match
+    # A match may not consume just part of one source character.
+    if (ns and orig_idx[ns - 1] == orig_idx[ns]) or (
+        ne < len(orig_idx) and orig_idx[ne - 1] == orig_idx[ne]
+    ):
+        raise ValueError("Match splits a case-folded character; provide the whole character")
     slot_s = orig_idx[ns]
     slot_e = orig_idx[ne - 1] + 1 if ne > ns else slot_s + 1
     return slot_s, slot_e, slots

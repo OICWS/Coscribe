@@ -181,8 +181,10 @@ def test_unpositioned_save_cannot_refresh_a_stale_page_selection(
     reader = _tools(tmp_path)
     reader["ReadPdf"](path=book.name)
     _tools(tmp_path)["EditPdf"](path=book.name, ops=[{"op": "insert", "from": "new.pdf", "at": 1}])
-    reader["EditPdf"](path=book.name, ops=ops)
     saved = book.read_bytes()
+    with pytest.raises(ValueError, match="changed.*Read"):
+        reader["EditPdf"](path=book.name, ops=ops)
+    assert book.read_bytes() == saved
     with pytest.raises(ValueError, match="changed.*Read"):
         reader["EditPdf"](path=book.name, ops=[{"op": "delete", "pages": "2"}])
     assert book.read_bytes() == saved

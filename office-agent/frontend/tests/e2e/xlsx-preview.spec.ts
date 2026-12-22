@@ -10,6 +10,11 @@ const workbook = fileURLToPath(new URL("./fixtures/supplier-quotes.xlsx", import
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
+test.afterEach(async ({ page }) => {
+  // A final activity refresh can still be reading its response when the page fixture closes.
+  await page.unrouteAll({ behavior: "wait" });
+});
+
 test("reads a workbook attachment and a generated workbook in the side panel", async ({ page }) => {
   const workspace = process.env.COSCRIBE_E2E_WORKSPACE;
   test.skip(!workspace, "The backend needs a workspace for the workbook.");
