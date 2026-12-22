@@ -61,3 +61,16 @@ it("translates the chart controls and accessible graphic name without changing t
     setLocale("en");
   }
 });
+
+it("draws distinct y-axis labels for a narrow revenue range without changing the displayed source values", () => {
+  const values = [12000000, 12000500, 12001000];
+  const html = render({ ...chart, kind: "line", labels: ["Mar", "Apr", "May"], label_range: "A2:A4",
+    series: [{ name: "Revenue", range: "B1:B4", values, display: values.map(String) }] });
+  const labels = Array.from(html.matchAll(/<text\b[^>]*text-anchor="end"[^>]*>([^<]+)<\/text>/g), (match) => match[1]);
+  expect(labels.length).toBeGreaterThan(2);
+  expect(new Set(labels).size).toBe(labels.length);
+  for (const [i, label] of ["Mar", "Apr", "May"].entries()) {
+    expect(html).toContain(`${label} · Revenue · ${values[i]}`);
+  }
+  expect(html).toContain("CAD");
+});
