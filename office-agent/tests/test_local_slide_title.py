@@ -1,5 +1,6 @@
 """One generated title changes without converting its SVG or republishing other parts."""
 
+import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -80,8 +81,14 @@ def test_title_never_adopts_an_unverified_asset(tmp_path: Path, damage: str) -> 
             "</svg>", '<image href="assets/photo.png" x="400" y="80" width="90" height="90"/></svg>'
         )
     deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
-    request = _change(deck)
     photo = tmp_path / "pages/assets/photo.png"
+    if damage == "missing":
+        # A deck-wide digest alone cannot prove which slide owns the missing bytes.
+        path = photo.parents[1] / "build.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["pages"][1].pop("picture_inputs")
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+    request = _change(deck)
     if damage != "replacement":
         photo.unlink()
     else:
