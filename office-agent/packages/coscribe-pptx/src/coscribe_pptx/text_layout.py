@@ -90,6 +90,18 @@ def line_count(paragraph: Paragraph, width: float) -> int:
     return lines
 
 
+def natural_width(paragraph: Paragraph) -> float:
+    """The width of the paragraph's longest line when only its own breaks end one."""
+    widths = [0.0]
+    for run in paragraph.runs:
+        for cluster, advance in _clusters(run):
+            if cluster == "\n":
+                widths.append(0.0)
+            else:
+                widths[-1] += advance
+    return paragraph.indent + max(widths)
+
+
 def lines(paragraph: Paragraph, width: float) -> list[Line]:
     """The paragraph broken into lines as `line_count` counts them, each line its text by run,
     for drawing the slide when PowerPoint is not there to draw it."""

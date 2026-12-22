@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
     from openpyxl.worksheet.worksheet import Worksheet
 
+
 def restore_inherited_widths(path: Path, sheet: Worksheet) -> None:
     """Undo openpyxl's synthetic widths before an edit can set real ones."""
     from openpyxl.utils.units import DEFAULT_COLUMN_WIDTH
@@ -172,9 +173,27 @@ def widen_for_values(
     """Widen the columns of `cells` to show each value under the cell's number format. `values`
     is the same sheet loaded with the computed values, for formula cells; without it a formula
     is not measured."""
+    spans = sheet_spans(sheet, width_starts)
+    needed = _needed(sheet, spans, values, cells, like_left)
+    if widen(spans, needed, sheet_default_width(sheet)):
+        apply_spans(sheet, spans)
+
+
+def widen_in_file(path: Path, sheet: Worksheet, cells: list[Any], width_starts: set[int]) -> None:
+    """The same for a file that was not written from `sheet`, which has the new values."""
+    needed = _needed(sheet, sheet_spans(sheet, width_starts), None, cells, None)
+    _patch_cols(path, sheet.title, needed, sheet_default_width(sheet))
+
+
+def _needed(
+    sheet: Worksheet,
+    spans: list[Span],
+    values: Any,
+    cells: list[Any],
+    like_left: set[int] | None,
+) -> dict[int, float]:
     needed: dict[int, float] = {}
     merged = [tuple(merged.bounds) for merged in sheet.merged_cells.ranges]
-    spans = sheet_spans(sheet, width_starts)
     # Use the neighbour's width as a minimum only for a new column with no own layout.
     for column in like_left or ():
         left = _span_at(spans, column - 1)
@@ -190,13 +209,12 @@ def widen_for_values(
         needed[cell.column] = max(
             needed.get(cell.column, 0.0), _cell_needed(sheet, spans, cell, value)
         )
-    if widen(spans, needed, sheet_default_width(sheet)):
-        apply_spans(sheet, spans)
+    return needed
 
 
 def _col_xml(span: Span) -> str:
-    sized = {} if span.width is None else {"width": f"{span.width:g}", "customWidth": "1"}
-    look = {k: ("1" if v is True else "0" if v is False else str(v)) for k, v in span.look.items()}
+    sized = {} if span.width is None else {"width": f"{span.width:.15g}", "customWidth": "1"}
+    look = {k: "1" if v is True else str(v) for k, v in span.look.items() if v is not False}
     attributes = {**look, "min": str(span.min), "max": str(span.max), **sized}
     return ET.tostring(ET.Element("col", attributes), encoding="unicode")
 

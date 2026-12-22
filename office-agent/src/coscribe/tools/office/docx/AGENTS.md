@@ -25,7 +25,7 @@ reaches them through `coscribe.tools.office.document_tools`.
   replacement, `WholeFileWrite` verifies the complete package and reports the prior part count.
 - For paragraph, structure, media, design and review edits, `_verified.py` uses
   `coscribe_docx` to compare the original and staged packages before `SingleFileCommit`
-  publishes (0084). Bind revision decisions by author or requested change IDs. Report
+  publishes (0084, and 0090 for everything without a field of its own). Bind revision decisions by author or requested change IDs. Report
   generated paragraph IDs separately. Preserve section properties, explicit and inherited
   header and footer bindings outside gallery targets, shared styles and numbering definitions.
 - An export may leave marker paragraphs (`§callout:…§`, `§chart:…§`) in the markdown it hands `docx_from_markdown`; `_markers.py` turns them into a framed callout and a native chart, and a `☐ `/`☑ ` list item into a box without a bullet. `WriteDocument` does not run it.

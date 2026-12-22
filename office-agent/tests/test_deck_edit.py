@@ -7,10 +7,12 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
+import coscribe_pptx.build
 import pytest
 from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from coscribe.tools.office.pptx import (
     DeckChangedError,
@@ -400,3 +402,27 @@ def test_stack_children_need_their_own_identity_when_copied_or_removed() -> None
     assert object_ids.matches(copied, ids, [])
     assert not object_ids.matches("<section/>", ids, [group])
     assert object_ids.matches("<section/>", ids, [group, child])
+
+
+def test_a_deck_built_before_its_theme_had_the_page_fonts_can_still_be_edited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def theme(deck: Path) -> bytes:
+        return Presentation(str(deck)).slide_masters[0].part.part_related_by(RT.THEME).blob
+
+    with monkeypatch.context() as older:
+        older.setattr(coscribe_pptx.build, "set_deck_fonts", lambda prs, fonts=None: {})
+        deck = _deck(tmp_path, ("01.svg", COVER), ("02.html", SECTION))
+    before = theme(deck)
+    read = slide_parts(deck, 1, tmp_path)
+
+    save_slide(
+        deck,
+        1,
+        source=read["source"].replace("<section", '<section data-transition="fade"', 1),
+        version=read["version"],
+        resource_root=tmp_path,
+    )
+
+    assert theme(deck) == before
+    assert b'typeface="Calibri"' in before
