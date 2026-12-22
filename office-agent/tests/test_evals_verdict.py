@@ -308,9 +308,16 @@ def test_a_rebuilt_redesign_is_held_to_its_content(tmp_path: Path) -> None:
     ]
     next(cell for cell in cells if cell.text == "南京").text = ""
     deck.save(str(answer))
-    assert [k.split(" #")[0] for k in preservation(task, answer)["preservation"]["changed"]] == [
-        "slide text '南京'"
-    ]
+    assert "slide text '南京'" in preservation(task, answer)["preservation"]["changed"]
+
+    # A figure that ends up in another city's row is wrong although no text is gone.
+    deck = Presentation(str(source))
+    table = next(s.table for slide in deck.slides for s in slide.shapes if s.has_table)
+    first, second = table.cell(1, 1), table.cell(2, 1)
+    first.text, second.text = second.text, first.text
+    deck.save(str(answer))
+    moved = preservation(task, answer)["preservation"]["changed"]
+    assert len(moved) == 2 and all(key.startswith("table value ") for key in moved)
 
     # Joining a title and a sentence into one paragraph keeps both.
     deck = Presentation(str(source))

@@ -520,6 +520,23 @@ def _chart_series(package: ZipFile, name: str) -> list[Any]:
     ]
 
 
+def _table_values(slide: Any) -> list[tuple[frozenset[str], str]]:
+    """Each value of the slide's tables with the labels of its row and column, so that it may
+    move with them or the table be turned, but not end up under another label."""
+    from .text_checks import normalise
+
+    found = []
+    for table in slide.iterfind(".//{*}tbl"):
+        rows = [
+            [normalise("".join(t.text or "" for t in cell.iterfind(".//{*}t"))) for cell in row]
+            for row in ([c for c in tr if c.tag.endswith("}tc")] for tr in table.iterfind("{*}tr"))
+        ]
+        for row in rows[1:]:
+            for label, value in zip(rows[0][1:], row[1:], strict=False):
+                found.append((frozenset((row[0], label)), value))
+    return found
+
+
 def _place(clause: str, text: str) -> tuple[str, int]:
     """Take the clause out of the text: as a paragraph of its own if there is one, else wherever
     paragraphs now start and end inside it. A figure that ends the clause may also stand right
@@ -539,24 +556,30 @@ def _place(clause: str, text: str) -> tuple[str, int]:
 
 def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
     """A redesign may rebuild every slide, so it is held to the content: each clause is still
-    readable somewhere and each native chart series still has its labels and numbers.
+    readable somewhere, each table value under its labels and each native chart
+    series with its labels and numbers.
     `pictures_of` compares the pictures as they look."""
     from .text_checks import normalise
 
-    def content(path: Path) -> tuple[list[str], list[Any]]:
+    def content(path: Path) -> tuple[list[str], list[Any], Counter[Any]]:
         texts, series = [], []
+        values: Counter[Any] = Counter()
         with ZipFile(path) as package:
             for name in package.namelist():
                 if name.startswith("ppt/slides/slide"):
                     root = ET.fromstring(package.read(name))
+                    values.update(_table_values(root))
                     for paragraph in root.iterfind(".//{*}p"):
                         texts.append("".join(t.text or "" for t in paragraph.iterfind(".//{*}t")))
                 elif name.startswith("ppt/charts/chart"):
                     series += _chart_series(package, name)
-        return [t for t in texts if t.strip()], series
+        return [t for t in texts if t.strip()], series, values
 
-    (old, old_series), (new, new_series) = content(source), content(result)
-    keys, changed = set(), set()
+    old, old_series, old_values = content(source)
+    new, new_series, new_values = content(result)
+    names = {item: f"table value {' / '.join(sorted(item[0]))} {item[1]}" for item in old_values}
+    keys = set(names.values())
+    changed = {names[item] for item in old_values - new_values}
     # Each occurrence needs its own place in the result: a table label is not kept because the
     # same word is also in a sentence. A paragraph that is no longer whole is looked for clause by
     # clause, as a redesign may cut it into cards. The longest text takes its place first.

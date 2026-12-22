@@ -67,7 +67,7 @@ original have no score. Re-check saved outputs with `--check-only`.
   new, moved or resized shape. `slides:added` permits an inserted slide while every original
   slide keeps its order and links. `appearance:*` allows a redesign, even one that rebuilds the
   slides: each clause of the original must still be there, whole or cut into cards but not
-  reworded, each native chart must keep its numbers and the workbook behind them, and no new
+  reworded, each table value under its row and column labels, each native chart must keep its numbers and the workbook behind them, and no new
   figure may appear.
   Differences that an ordinary save makes and no reader can see (folder entries in the package,
   unused type declarations, absolute link targets, line breaks between XML elements, an empty
