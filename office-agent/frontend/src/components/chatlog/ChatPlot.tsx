@@ -1,4 +1,5 @@
 import { formatNumber } from "../../lib/i18n";
+import { axisLabels } from "./chartTickLabels";
 import { chat } from "../../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 
@@ -42,15 +43,6 @@ function ticks(chart: PlotData, active: ActiveSeries[]) {
   const first = Math.floor(lower / step);
   const last = Math.max(first + 1, Math.ceil(upper / step));
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
-}
-
-function tickLabel(value: number, percent: boolean) {
-  const scaled = percent ? value * 100 : value;
-  const abs = Math.abs(scaled);
-  const formatted = abs !== 0 && (abs >= 1e7 || abs < 0.001)
-    ? scaled.toExponential(1)
-    : formatNumber(scaled, { maximumSignificantDigits: 12 });
-  return percent ? `${formatted}%` : formatted;
 }
 
 function shorten(value: string, limit: number) {
@@ -148,6 +140,7 @@ export function ChatPlot({ chart, hidden }: { chart: PlotData; hidden?: Readonly
   const bar = chart.kind === "bar";
   const active = chart.series.map((series, index) => ({ ...series, index })).filter((s) => !hidden?.has(s.index));
   const axis = ticks(chart, active);
+  const labels = axisLabels(axis, chart.percent);
   const low = axis[0];
   const high = axis[axis.length - 1];
   const dense = chart.labels.length > 24;
@@ -193,9 +186,9 @@ export function ChatPlot({ chart, hidden }: { chart: PlotData; hidden?: Readonly
           viewBox={`0 0 ${width} ${height}`} className="chat-chart-plot"
           onPointerMove={pickCategory} onPointerDown={pickCategory} onPointerLeave={() => setHovered(null)}>
           <g ref={yTicks.ref}>
-            {axis.map((value) => (
+            {axis.map((value, i) => (
               <text key={value} x={left - tickGap} y={y(value)} dominantBaseline="central" textAnchor="end">
-                {tickLabel(value, chart.percent)}
+                {labels[i]}
               </text>
             ))}
           </g>
