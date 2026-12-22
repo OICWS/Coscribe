@@ -537,7 +537,6 @@
   "case: document title changed",
   "case: gridlines hidden",
   "case: header text changed",
-  "case: ignored errors added",
   "case: printed gridlines dropped",
   "case: row break moved",
   "case: sheet protection removed",
