@@ -1,8 +1,8 @@
 name: Windows
 
 # What a Windows machine would catch that the Linux job cannot: paths, the code page,
-# PowerShell and cmd, the keychain. `pytest` is a required check (decision 0009, after two weeks
-# of green nights), so it runs on every pull request, nightly and by hand.
+# PowerShell and cmd, the keychain. It runs nightly, by hand and once per pull request in the merge
+# candidate, whose required `full-checks` status holds its result (decision 0092).
 "on":
   schedule:
     - cron: "17 19 * * *"
@@ -18,10 +18,6 @@ name: Windows
         description: The candidate's ordered `<number>:<sha>` entries
         type: string
         required: true
-  pull_request:
-    # No `paths:` filter: a required check that never starts would keep a pull request from
-    # ever merging.
-    branches: [main]
 
 concurrency:
   group: windows-${{ github.ref }}-${{ inputs.through }}
@@ -48,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ (github.event_name == 'pull_request' || inputs.heads) && '0' || '1' }}
+          fetch-depth: ${{ inputs.heads && '0' || '1' }}
           persist-credentials: false
 
       - uses: actions/setup-python@v5
@@ -77,9 +73,7 @@ jobs:
       - name: Decide what to check
         id: scope
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --name-only "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/changed.txt"
-          elif [ -n "${{ inputs.through }}" ]; then
+          if [ -n "${{ inputs.through }}" ]; then
             git diff --name-only "$GITHUB_SHA" HEAD > "$RUNNER_TEMP/changed.txt"
           else
             : > "$RUNNER_TEMP/changed.txt"
@@ -100,7 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ (github.event_name == 'pull_request' || inputs.heads) && '0' || '1' }}
+          fetch-depth: ${{ inputs.heads && '0' || '1' }}
           persist-credentials: false
 
       - uses: actions/setup-python@v5
@@ -190,8 +184,7 @@ jobs:
             office-agent/windows-junit.xml
             office-agent/windows-font-advances.json
 
-  # A skipped job can satisfy branch protection. Only an explicit docs plan
-  # may pass without a successful matrix.
+  # Only an explicit docs plan may pass without a successful matrix.
   pytest:
     needs: [plan, shard]
     if: always()

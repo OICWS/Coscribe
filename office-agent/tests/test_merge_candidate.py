@@ -175,5 +175,6 @@ def test_the_slow_checks_test_the_candidate_and_save_no_cache_from_it(name: str)
                 assert step["with"]["enable-cache"] == "${{ !inputs.heads }}"
 
 
-def test_a_push_does_not_start_the_browser_tests() -> None:
-    assert "pull_request" not in _load("e2e.yml")["on"]
+@pytest.mark.parametrize("name", ["windows.yml", "e2e.yml"])
+def test_a_push_does_not_start_the_slow_checks(name: str) -> None:
+    assert "pull_request" not in _load(name)["on"]

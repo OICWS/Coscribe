@@ -18,7 +18,7 @@ def _load(name: str) -> dict[str, Any]:
     return workflow
 
 
-@pytest.mark.parametrize("name", ["pr-text.yml", "pr-tests.yml", "mcp-wheel.yml", "windows.yml"])
+@pytest.mark.parametrize("name", ["pr-text.yml", "pr-tests.yml", "mcp-wheel.yml"])
 def test_a_newer_pull_request_run_cancels_the_older_one(name: str) -> None:
     concurrency = _load(name)["concurrency"]
     assert concurrency["cancel-in-progress"] in (
