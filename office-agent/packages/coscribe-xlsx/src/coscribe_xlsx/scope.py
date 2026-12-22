@@ -252,19 +252,18 @@ class Scope:
     def _refreshed(self, data: Any, after: Fields) -> bool:
         """Whether the kept rows are the source rows as they stand after a requested change."""
         from openpyxl.utils import get_column_letter, range_boundaries
+        from openpyxl.utils.cell import coordinate_to_tuple
 
         if not data or not data[1]:
             return False
         sheet, area, rows = data
+        wanted = (sheet, "cell")
         left, top, right, bottom = (int(edge or 0) for edge in range_boundaries(area))
-        source = {
-            (sheet, "cell", f"{get_column_letter(column)}{row}")
-            for row in range(top, bottom + 1)
-            for column in range(left, right + 1)
-        }
-        if source.isdisjoint(self.requested) or len(rows) != bottom - top:
+        # A source can be whole columns, so look at the records and the request, not at its cells.
+        if len(rows) != bottom - top or any(len(row) != right - left + 1 for row in rows):
             return False
-        if any(len(row) != right - left + 1 for row in rows):
+        asked = (coordinate_to_tuple(at) for on, kind, at in self.requested if (on, kind) == wanted)
+        if not any(top <= row <= bottom and left <= column <= right for row, column in asked):
             return False
         return all(
             _same_value(known, sheet, f"{get_column_letter(left + column)}{top + number}", after)
