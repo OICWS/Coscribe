@@ -83,10 +83,16 @@ class _Objects:
         # Each radio button has an export position in /Kids independently of
         # its position on the page. Track each one without following /Parent or /V.
         self.widgets: dict[int, bytes] = {}
+        # Tags point at annotations, whose own content is compared with their page.
+        self.tagged: dict[int, bytes] = {}
         for n, page in enumerate(reader.pages, 1):
             counts: dict[str, int] = {}
+            kinds: dict[str, int] = {}
             for ref in page["/Annots"] if "/Annots" in page else []:
                 item = ref.get_object()
+                kind = f"{item.get('/Subtype')} {_name(item)}"
+                kinds[kind] = kinds.get(kind, 0) + 1
+                self.tagged[id(item)] = sha256(f"{n}:{kind}:{kinds[kind]}".encode()).digest()
                 if item.get("/Subtype") == "/Widget" and "/T" not in item:
                     name = _name(item)
                     counts[name] = counts.get(name, 0) + 1
@@ -127,7 +133,10 @@ class _Objects:
                 if name in exclude:
                     continue
                 h.update(self.digest(name))
-                h.update(self.digest(item))
+                place = None
+                if name == "/Obj" and value.get("/Type") == "/OBJR":
+                    place = self.tagged.get(id(item.get_object()))
+                h.update(place or self.digest(item))
         else:
             h.update(b"array")
             for child in value:
