@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import tempfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -68,7 +68,8 @@ def _new_values(workbook: Any, blocks: list[Block]) -> dict[Cell, tuple[str, Any
                 if kind == "d":
                     if not is_date_format(old.number_format):
                         raise Unsupported("a date in a cell without a date format")
-                    kind, value = "n", to_excel(value, workbook.epoch)
+                    serial: Callable[[Any, Any], float] = to_excel
+                    kind, value = "n", serial(value, workbook.epoch)
                 if value is None or value == "":
                     kind, value = "n", None
                 values[where] = kind, value

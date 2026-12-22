@@ -226,7 +226,8 @@ def formulas(workbook: Any) -> Iterator[tuple[Cell, str, Area | None]]:
         for (row, column), cell in sheet._cells.items():
             if cell.data_type != "f":
                 continue
-            value, area = cell.value, None
+            value: Any = cell.value
+            area = None
             if isinstance(value, DataTableFormula):
                 raise Unsupported("a what-if data table")
             if isinstance(value, ArrayFormula):

@@ -21,7 +21,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0008](0008-conversations-can-message-each-other.md) | Conversations can message each other (opt-in replaced by 0023) |
 | [0009](0009-a-structure-period-then-growth-for-ai-sessions.md) | A structure period, so AI sessions can keep up with growth to 1M lines (narrowed by 0059) |
 | [0010](0010-office-files-are-compiled-from-whole-page-sources.md) | Office files are compiled from whole-page sources; open-source code is reused as owned copies |
-| [0011](0011-workbooks-are-written-as-engine-neutral-blocks.md) | Workbooks are written as engine-neutral blocks; Excel engines come in stages (stage-1 engine superseded by 0012) |
+| [0011](0011-workbooks-are-written-as-engine-neutral-blocks.md) | Workbooks are written as engine-neutral blocks; Excel engines come in stages (stage-1 engine superseded by 0012; narrowed by 0091) |
 | [0012](0012-the-product-does-not-depend-on-libreoffice.md) | The product does not depend on LibreOffice (what it forbids superseded by 0026) |
 | [0013](0013-word-documents-gain-a-document-style-not-a-script-route.md) | Word documents gain a document style, not a script route |
 | [0014](0014-office-files-are-shown-in-the-app-as-panels.md) | Office files are shown in the app as panels; changes to them go through the backend (narrowed by 0025 and 0027) |
