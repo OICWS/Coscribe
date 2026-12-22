@@ -132,6 +132,22 @@ def test_a_flattened_rich_text_cell_is_reported_unless_it_was_the_target() -> No
     assert report.collateral == []
 
 
+def test_a_new_value_may_change_the_shown_text_of_its_link_but_not_the_tooltip() -> None:
+    from openpyxl.worksheet.hyperlink import Hyperlink
+
+    def linked(value: str, tip: str) -> bytes:
+        book = _book()
+        book["Sales"]["A1"] = value
+        link = Hyperlink(ref="A1", location="Archive!A1", tooltip=tip, display=value)
+        book["Sales"]["A1"].hyperlink = link
+        return _bytes(book)
+
+    report = _report(linked("Old", "Open"), linked("New", "Open"), "A1")
+    assert (report.allowed_consequences, report.collateral) == (["link text Sales!A1"], [])
+    report = _report(linked("Old", "Open"), linked("New", "Closed"), "A1")
+    assert report.collateral == ["link text Sales!A1"]
+
+
 def test_a_moved_sheet_is_reported_and_an_added_one_is_named_once() -> None:
     book = _book()
     book.active = 0
