@@ -346,6 +346,7 @@ test.describe("App language", () => {
   test("Chinese settings explain rejected changes and a failed connection without raw errors", async ({ page, request }) => {
     await request.post("/api/config", { data: { updates: { COSCRIBE_UI_LANGUAGE: "zh-CN" } } });
     await page.goto(freshThreadPath("plain-chinese"));
+    await page.getByRole("button", { name: /固定侧栏/ }).waitFor();
     await expect(page.getByTestId("model-pill")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
     const loaded = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "GET");

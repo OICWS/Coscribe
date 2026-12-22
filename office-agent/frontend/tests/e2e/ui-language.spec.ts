@@ -26,7 +26,8 @@ test("the main window opens in Chinese and keeps navigation in Chinese", async (
   await button("筛选对话").click();
   await page.getByRole("menuitemradio", { name: "已归档", exact: true }).click();
   await button("定时任务").click();
-  await expect(button("新建任务")).toBeVisible();
+  // The task page also has a New task dropdown. Check the standalone sidebar action.
+  await expect(button("新建任务").and(page.locator("button:not([aria-expanded])"))).toBeVisible();
   await button("对话").click();
   await expect(button("新建对话")).toBeVisible();
 });
