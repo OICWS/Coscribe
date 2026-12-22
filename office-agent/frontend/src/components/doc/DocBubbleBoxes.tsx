@@ -1,8 +1,10 @@
+import { copy } from "./copy";
 import { useState } from "react";
 import { ArrowUpIcon } from "../icons";
 import { ToggleRow } from "../ToggleSwitch";
 
-const QUICK = ["Make it shorter", "Make it simpler", "Fix spelling and grammar"];
+const quickActions = () => (["makeItShorter", "makeItSimpler", "fixSpellingAndGrammar"] as const)
+  .map((key) => ({ text: copy(key), command: copy(key, {}, "en") }));
 
 /** What coscribe is asked about the selected words: they are quoted, then what to do with them. */
 export function AskBox({ onAsk, onClose }: { onAsk: (instruction: string) => void; onClose: () => void }) {
@@ -18,8 +20,8 @@ export function AskBox({ onAsk, onClose }: { onAsk: (instruction: string) => voi
         <span className="shrink-0 rounded-md bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-1.5 py-0.5 text-sm text-[var(--accent)]">@Coscribe</span>
         <input
           autoFocus
-          aria-label="Tell coscribe what to change"
-          placeholder="Tell coscribe what to change"
+          aria-label={copy("tellCoscribeWhatToChange")}
+          placeholder={copy("tellCoscribeWhatToChange")}
           value={text}
           className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
           onChange={(e) => setText(e.target.value)}
@@ -30,14 +32,14 @@ export function AskBox({ onAsk, onClose }: { onAsk: (instruction: string) => voi
         />
       </div>
       <div className="flex justify-end">
-        <button type="button" aria-label="Send" title="Send" disabled={!text.trim()} className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-40 disabled:hover:bg-transparent" onClick={() => send(text)}>
+        <button type="button" aria-label={copy("send")} title={copy("send")} disabled={!text.trim()} className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-40 disabled:hover:bg-transparent" onClick={() => send(text)}>
           <ArrowUpIcon className="h-4 w-4" />
         </button>
       </div>
       <div className="mt-1 flex flex-wrap gap-1.5">
-        {QUICK.map((label) => (
-          <button key={label} type="button" className="whitespace-nowrap rounded-lg border border-[var(--border)] px-2.5 py-1 text-sm hover:bg-[var(--card-bg)]" onClick={() => send(label)}>
-            {label}
+        {quickActions().map((label) => (
+          <button key={label.command} type="button" className="whitespace-nowrap rounded-lg border border-[var(--border)] px-2.5 py-1 text-sm hover:bg-[var(--card-bg)]" onClick={() => send(label.command)}>
+            {label.text}
           </button>
         ))}
       </div>
@@ -58,8 +60,8 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
     <div className="w-[min(340px,90vw)] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[0_8px_28px_rgba(0,0,0,0.12)]" onMouseDown={(e) => e.stopPropagation()}>
       <textarea
         autoFocus
-        aria-label="Comment"
-        placeholder="Add a comment"
+        aria-label={copy("comment")}
+        placeholder={copy("addAComment")}
         rows={3}
         value={text}
         className="w-full resize-none bg-transparent text-sm outline-none"
@@ -74,11 +76,11 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
       />
       <div className="mt-2 flex items-center gap-2">
         {canSend && (
-          <ToggleRow className="items-center text-xs text-[var(--muted)]" label="Send to coscribe" on={send} onChange={setSend} />
+          <ToggleRow className="items-center text-xs text-[var(--muted)]" label={copy("sendToCoscribe")} on={send} onChange={setSend} />
         )}
         <div className="flex-1" />
         <button type="button" className="rounded-md px-2 py-1 text-xs hover:bg-[var(--card-bg)]" onClick={onClose}>
-          Cancel
+          {copy("cancel")}
         </button>
         <button
           type="button"
@@ -86,7 +88,7 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
           className="rounded-md bg-[var(--primary)] px-2.5 py-1 text-xs text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-40"
           onClick={submit}
         >
-          Comment
+          {copy("comment")}
         </button>
       </div>
     </div>

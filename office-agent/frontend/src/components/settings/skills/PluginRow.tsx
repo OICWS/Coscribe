@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { SOURCE_BYLINE, shortDate, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
@@ -21,7 +22,7 @@ export function PluginRow({
     <div
       role="button"
       tabIndex={0}
-      aria-label={`Open ${info.name}`}
+      aria-label={sk("open", { name: info.name })}
       className="flex w-full cursor-pointer items-center gap-4 border-b border-[var(--border)] py-3.5 text-left outline-none last:border-b-0 focus-visible:bg-[var(--card-bg)]"
       onClick={onOpen}
       onKeyDown={(e) => {
@@ -36,14 +37,14 @@ export function PluginRow({
         <div className="flex items-center gap-2">
           <span className="truncate text-[15px]">{info.name}</span>
           <span className="shrink-0 rounded bg-[var(--card-bg)] px-1.5 py-0.5 text-[11px] text-[var(--muted)]">
-            {skills.length} {skills.length === 1 ? "skill" : "skills"}
+            {sk("count", { count: skills.length })}
           </span>
           {!entry.enabled && (
-            <span className="shrink-0 rounded bg-[var(--card-bg)] px-1.5 py-0.5 text-[11px] text-[var(--muted)]">Off</span>
+            <span className="shrink-0 rounded bg-[var(--card-bg)] px-1.5 py-0.5 text-[11px] text-[var(--muted)]">{sk("off")}</span>
           )}
         </div>
         <div className="truncate text-sm text-[color-mix(in_srgb,var(--fg)_60%,var(--bg))]" title={info.description}>
-          {info.author ? `by ${info.author}` : SOURCE_BYLINE[entry.source]}
+          {info.author ? sk("byAuthor", { name: info.author }) : sk(SOURCE_BYLINE[entry.source])}
           {info.description && <> &middot; {info.description}</>}
         </div>
       </div>

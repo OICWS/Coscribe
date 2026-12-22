@@ -15,12 +15,16 @@ export const pageSource = (name: string, file: string) => readFileSync(join(WORK
 
 export const freshDeckName = () => `deck-${Math.random().toString(36).slice(2, 8)}`;
 
-/** Builds `name` from section pages and opens it expanded in the Slides panel. */
-export async function openSectionDeck(page: Page, name: string, source?: string) {
+export function buildSectionDeck(name: string, source?: string) {
   execFileSync("python", [join("frontend", "tests", "e2e", "fixtures", "build_section_deck.py"), WORKSPACE ?? "", name, source ?? ""], {
     cwd: AGENT,
     env: { ...process.env, PYTHONPATH: AGENT },
   });
+}
+
+/** Builds `name` from section pages and opens it expanded in the Slides panel. */
+export async function openSectionDeck(page: Page, name: string, source?: string) {
+  buildSectionDeck(name, source);
   await page.goto(freshThreadPath("slides"));
   await waitForConnected(page);
   await page.locator("textarea").fill(`open it [[stub-tool read_pptx {"path":"${name}.pptx"}]]`);

@@ -1,6 +1,6 @@
 # 0082. An isolated grouped icon edit keeps its authored SVG
 
-Status: proposed for the approved #1542 pilot. Narrows 0016 for three icon operations.
+Status: proposed for the approved #1542 pilot. Narrows 0016 for grouped icons and reversible plain text edits.
 
 ## Context
 
@@ -10,8 +10,15 @@ Saving that section after a symbol change would lose the link to the original ch
 ## Decision
 
 For a supported grouped icon, move, tint and delete act on the inspected SVG revision.
-The page stays SVG. The generated editor still converts to a section on a regular
-section save. Old sections without source provenance stay atomic.
+The page stays SVG. On these pages a plain text replacement can also keep the
+SVG. The section is a projection. The app must recover the exact owner through
+the converter, compare the entire section before the edit and project the
+result again. Only the edited text's measured box can change with the text.
+An anonymous edited leaf takes its existing section ID. Temporary lookup IDs
+never reach the page. After a save clients read the new revision and keys.
+
+Other section edits still convert to a section. Old sections without source
+provenance stay atomic. No second editable copy or parallel history is stored.
 
 The engine resolves an authored ID or a revision-scoped key and checks the parent,
 paint order and allowed action. The app binds that edit to the current slide and

@@ -27,13 +27,15 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `pypdfium2` is not thread-safe: the engine's reader and the renderers in
   `tools/pdf_pages.py` and `pptx` hold the same process-wide lock, `coscribe_pdf.PDFIUM_LOCK`.
 - `reportlab` and `pypdf` are imported inside the method that needs them (startup time).
-- `EditPdf` writes to a temporary file next to the target and replaces it only when every op
-  succeeded, so a refused op leaves the file as it was. For direct deletes and inserts at
-  a position, compare the reader's observed revision under the source lock before editing.
+- `verified.py` checks staged `EditPdf` output against the input page plan and declared targets,
+  including save-as. `WritePdf` binds a whole replacement to the rendered bytes. Both commit
+  through `SingleFileCommit` and refuse stale revisions before publication.
 - A page extraction also checks that revision and requires a separate copy. It reuses page
   deletion's form pruning, XFA refusal and navigation rules.
+- For a tagged subset, `tags.py` checks page MCIDs against the parent tree, prunes dropped
+  branches and verifies the reading order on the staged file. Unsupported mappings stop the edit.
 - For one scheduled insertion, `ApprovedInsert` resolves files, renders the approved bytes and
-  checks the page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
+  checks the same receipt and page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
 - `copy_header` looks for a repeated top line on original pages and copies it only to
   pages inserted by this call. It uses the same content and resource copier as `running_text`.
 - `running_text` changes only the label's own text-showing ops and the line starts that place
@@ -41,8 +43,9 @@ reaches them through `coscribe.tools.office.document_tools`.
   different font, and a page it cannot change is named in the report, not drawn over.
 
 ## Tests
-`tests/test_documents_tool.py` (the PDF cases), `tests/test_pdf_edit.py`,
-`tests/test_pdf_page_forms.py`, `tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
+`tests/test_documents_tool.py` (the PDF cases), `tests/test_verified_pdf_writers.py`,
+`tests/test_pdf_edit.py`, `tests/test_pdf_tags.py`, `tests/test_pdf_page_forms.py`,
+`tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
 
 ## Verify by hand
 A written PDF with CJK text opened in a real PDF reader on Windows.
@@ -50,3 +53,4 @@ A written PDF with CJK text opened in a real PDF reader on Windows.
 ## Reviewed
 2026-11-30 (EditPdf added; running_text added). 2026-12-07 (SearchPdf merged into Grep).
 2026-12-12 (approved insertion and recovery).
+2026-12-19 (verified PDF writes).
