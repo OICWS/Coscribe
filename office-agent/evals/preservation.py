@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import posixpath
+import re
 from collections import Counter
 from io import BytesIO
 from itertools import groupby
@@ -85,18 +86,102 @@ def _heading_promotion(
         before[key] = expected
 
 
+_W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+
+
+def _toc_bookmarks(node: Any) -> dict[str, str]:
+    """The table of contents' own bookmarks inside a compared field: name to ID."""
+    tag, attributes, _, children = node
+    found = {name: id for child in children for name, id in _toc_bookmarks(child).items()}
+    if tag == _W + "bookmarkStart" and attributes.get(_W + "name", "").startswith("_Toc"):
+        found[attributes[_W + "name"]] = attributes.get(_W + "id")
+    return found
+
+
+def _without_ids(node: Any, bookmarks: set[str]) -> Any:
+    """The same field without save IDs and without the bookmarks with these IDs."""
+    tag, attributes, text, children = node
+    shown = {
+        key: value
+        for key, value in attributes.items()
+        if key not in (_W14 + "paraId", _W14 + "textId") and not key.startswith(_W + "rsid")
+    }
+    kept = tuple(
+        _without_ids(child, bookmarks)
+        for child in children
+        if child[0] not in (_W + "bookmarkStart", _W + "bookmarkEnd")
+        or child[1].get(_W + "id") not in bookmarks
+    )
+    return tag, shown, text, kept
+
+
+def _without_inserted_mark(props: Any) -> Any:
+    # Word records a paragraph inserted after this one as a tracked insertion of
+    # this one's mark. The paragraph itself says and looks the same.
+    tag, attributes, text, children = props
+    kept = []
+    for child in children:
+        if child[0] == _W + "rPr":
+            rest = tuple(mark for mark in child[3] if mark[0] != _W + "ins")
+            if not rest:
+                continue
+            child = (*child[:3], rest)
+        kept.append(child)
+    return (tag, attributes, text, tuple(kept)) if kept else None
+
+
+def _ignore_consequences(before: Fields, after: Fields, expect: DocxExpect) -> None:
+    """Leave out what no reader sees and what the requested edit brings with it."""
+    bodies = [
+        key
+        for key in before.keys() | after.keys()
+        if key.startswith("paragraph ") and not key.startswith(("paragraph ID ", "paragraph prop"))
+    ]
+    existing = {name for key in bodies if key in before for name in _toc_bookmarks(before[key])}
+    added = {
+        id
+        for key in bodies
+        if expect.toc and key in after
+        for name, id in _toc_bookmarks(after[key]).items()
+        if name not in existing
+    }
+    for fields, bookmarks in ((before, set()), (after, added)):
+        for key, value in list(fields.items()):
+            if value is None:
+                continue
+            if key in bodies:
+                fields[key] = _without_ids(value, bookmarks)
+            elif key.startswith("paragraph properties ") and expect.tracked:
+                fields[key] = _without_inserted_mark(value)
+                if fields[key] is None:
+                    del fields[key]
+            elif key.startswith(("header section ", "footer section ")):
+                part, (story, dependencies) = value
+                fields[key] = (part, (_without_ids(story, set()), dependencies))
+    if expect.toc:
+        for key in [k for k in after if k.startswith("style ") and k not in before]:
+            names = [
+                child[1].get(_W + "val", "") for child in after[key][3] if child[0] == _W + "name"
+            ]
+            if any(name.lower().startswith("toc ") for name in names):
+                del after[key]
+
+
 def _word(
     source: Path,
     result: Path,
     scope: list[str],
     *,
     allow_moves: bool,
-    headings: list[dict[str, object]],
+    expect: DocxExpect,
 ) -> tuple[Fields, Fields]:
     from coscribe_docx import compare_fields
     from docx.oxml.ns import qn
 
+    headings = expect.headings
     before, after = compare_fields(source.read_bytes(), result.read_bytes())
+    _ignore_consequences(before, after, expect)
     for path, fields in ((source, before), (result, after)):
         _extras(path, fields)
     if "body:*" in scope:
@@ -251,17 +336,41 @@ def _declare_present_parts(types: Any, names: list[str]) -> None:
             types.remove(node)
 
 
-def _compact(path: Path) -> bytes:
+_COLOURS = {"solidFill", "gradFill", "pattFill", "buClr", "highlight", "bg"}
+_COLOURS |= {"schemeClr", "srgbClr", "sysClr", "prstClr"}
+_EMPTY_ONCE_PLAIN = {"rPr", "pPr", "endParaRPr", "defRPr", "ln"}
+# What a save writes about itself, and the picture a file browser shows.
+_SAVE_RECORD = {"modified", "lastModifiedBy", "revision"}
+
+
+def _drop_colours(root: Any) -> None:
+    """Leave everything about a slide except its colours. Removing a fill is not a new colour,
+    so `noFill` stays."""
+    for node in list(root.iter()):
+        if isinstance(node.tag, str) and node.tag.rpartition("}")[2] in _COLOURS:
+            node.getparent().remove(node)
+    for node in reversed(list(root.iter())):
+        if (
+            isinstance(node.tag, str)
+            and node.tag.rpartition("}")[2] in _EMPTY_ONCE_PLAIN
+            and not len(node)
+            and not node.attrib
+        ):
+            node.getparent().remove(node)
+
+
+def _compact(path: Path, *, colours: bool = True) -> bytes:
     """The package without differences no reader of the deck can see: ZIP folder entries,
-    declarations of absent parts, relative link targets, line breaks between XML elements and
-    the empty text body of a plain shape. An ordinary library drops or adds these when it saves,
-    so counting them would score the library, not the edit."""
+    declarations of absent parts, relative link targets, line breaks between XML elements, the
+    empty text body of a plain shape and the record of the save itself. An ordinary library drops
+    or adds these when it saves, so counting them would score the library, not the edit. Without
+    `colours`, a request to recolour the deck doesn't count as damage to it either."""
     from lxml import etree
 
     output = BytesIO()
     with ZipFile(path) as package, ZipFile(output, "w") as compact:
         for entry in package.infolist():
-            if entry.is_dir():
+            if entry.is_dir() or entry.filename.startswith(("docProps/thumbnail", "docProps/app")):
                 continue
             data = package.read(entry)
             if entry.filename.endswith((".xml", ".rels")):
@@ -281,12 +390,22 @@ def _compact(path: Path) -> bytes:
                             and body.find(".//{*}fld") is None
                         ):
                             shape.remove(body)
+                if not colours and re.match(
+                    r"ppt/(slides|slideLayouts|slideMasters)/[^/]+\.xml$", entry.filename
+                ):
+                    _drop_colours(root)
+                elif entry.filename == "docProps/core.xml":
+                    for node in list(root):
+                        if node.tag.rpartition("}")[2] in _SAVE_RECORD:
+                            root.remove(node)
                 elif entry.filename == "[Content_Types].xml":
                     _declare_present_parts(root, package.namelist())
                 elif entry.filename.endswith(".rels"):
                     folder = posixpath.dirname(posixpath.dirname(f"/{entry.filename}"))
-                    for link in root:
-                        if link.get("TargetMode") != "External":
+                    for link in list(root):
+                        if link.get("Type", "").endswith(("/thumbnail", "/extended-properties")):
+                            root.remove(link)
+                        elif link.get("TargetMode") != "External":
                             target = posixpath.join(folder, link.get("Target", ""))
                             link.set("Target", posixpath.normpath(target))
                 data = etree.tostring(root)
@@ -360,9 +479,27 @@ def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
         return [t for t in texts if t.strip()], series
 
     (old, old_series), (new, new_series) = content(source), content(result)
-    shown = normalise("".join(new))
-    keys = {f"slide text {text!r}" for text in old}
-    changed = {f"slide text {text!r}" for text in old if normalise(text) not in shown}
+    keys, changed = set(), set()
+    # Each occurrence needs its own place in the result: a table label is not kept because the
+    # same word is also in a sentence. Whole paragraphs match first. Then the longest text takes
+    # its place in what is left, where a redesign may have joined or split paragraphs.
+    left = Counter(normalise(text) for text in new)
+    seen: Counter[str] = Counter()
+    moved = []
+    for text in old:
+        seen[text] += 1
+        key = f"slide text {text!r}" + (f" #{seen[text]}" if seen[text] > 1 else "")
+        keys.add(key)
+        if left[normalise(text)]:
+            left[normalise(text)] -= 1
+        else:
+            moved.append((normalise(text), key))
+    rest = "\0".join(left.elements())
+    for text, key in sorted(moved, key=lambda item: -len(item[0])):
+        pattern = "\0*".join(re.escape(letter) for letter in text)
+        rest, found = re.subn(rf"(?<![0-9]){pattern}(?![0-9])", "\0", rest, count=1)
+        if not found:
+            changed.add(key)
     for i, values in enumerate(old_series, 1):
         keys.add(f"chart series {i}")
         if values in new_series:
@@ -408,7 +545,8 @@ def _slides(
     insertion = _with_added_slides(source, result) if "slides:added" in scope else set()
     if insertion:
         edit.slide_list()
-    comparison = edit.compare(_compact(source), _compact(result))
+    colours = "colours:*" not in scope
+    comparison = edit.compare(_compact(source, colours=colours), _compact(result, colours=colours))
     kept_ids = {slide.slide_id for slide in Presentation(result).slides}
     gone = {
         str(slide.part.partname).lstrip("/")
@@ -421,7 +559,7 @@ def _slides(
         raise ValueError(", ".join(sorted(unverified)))
     keys = {f"slide {name}" for name in gone}
     for key, name in comparison.protected.items():
-        if name.startswith("ppt/theme/") and "theme:*" in scope:
+        if name.startswith("ppt/theme/") and not colours:
             continue
         if name in insertion or (insertion and key.startswith("added slide ")):
             continue
@@ -476,7 +614,7 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
                     result,
                     scope,
                     allow_moves=task.broad_scope,
-                    headings=task.expect.headings,
+                    expect=task.expect,
                 )
             else:
                 before, after = _excel(source, result, scope)

@@ -12,6 +12,9 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from lxml import etree as ET
 from openpyxl import load_workbook
 from pptx import Presentation
@@ -292,6 +295,33 @@ def test_a_rebuilt_redesign_is_held_to_its_content(tmp_path: Path) -> None:
     assert changed("no such words") == {}
     assert any("门店与团队" in key for key in changed("门店与团队"))
 
+    # A label deleted from a table is lost even though a sentence elsewhere has the word.
+    deck = Presentation(str(source))
+    cells = [
+        cell
+        for slide in deck.slides
+        for shape in slide.shapes
+        if shape.has_table
+        for row in shape.table.rows
+        for cell in row.cells
+    ]
+    next(cell for cell in cells if cell.text == "南京").text = ""
+    deck.save(str(answer))
+    assert [k.split(" #")[0] for k in preservation(task, answer)["preservation"]["changed"]] == [
+        "slide text '南京'"
+    ]
+
+    # Joining a title and a sentence into one paragraph keeps both.
+    deck = Presentation(str(source))
+    slide = deck.slides[1]
+    frame = max(
+        (s.text_frame for s in _leaves(slide) if s.has_text_frame), key=lambda f: len(f.text)
+    )
+    frame.paragraphs[0].runs[0].text = slide.shapes.title.text + frame.paragraphs[0].runs[0].text
+    slide.shapes.title.text = ""
+    deck.save(str(answer))
+    assert preservation(task, answer)["preservation"]["changed"] == {}
+
     deck = Presentation(str(source))
     chart = next(s.chart for slide in deck.slides for s in slide.shapes if s.has_chart)
     points = chart._chartSpace.xpath(".//c:ser/c:val//c:pt/c:v")
@@ -350,3 +380,98 @@ def test_a_fact_the_original_held_is_not_evidence_about_the_edit() -> None:
     assert split_checks(task, report) == ([], ["facts"])
     report["facts"]["missing"] = ["349 元"]
     assert split_checks(task, report) == (["facts"], [])
+
+
+def _changed_words(task: tasks.Task, answer: Path, edit: Callable[[Any], None]) -> list[str]:
+    document = Document(str(answer))
+    edit(document)
+    copy = answer.with_name("copy.docx")
+    document.save(str(copy))
+    return list(preservation(task, copy)["preservation"]["changed"])
+
+
+def _bookmark(paragraph: Any, name: str) -> None:
+    for tag, attributes in (("bookmarkStart", {"name": name}), ("bookmarkEnd", {})):
+        mark = OxmlElement(f"w:{tag}", {qn("w:id"): "905"})
+        for key, value in attributes.items():
+            mark.set(qn(f"w:{key}"), value)
+        paragraph._p.append(mark)
+
+
+def test_a_contents_list_may_mark_the_headings_it_points_to(tmp_path: Path) -> None:
+    task = EDITS["07-restructure"]
+    answer = _solve(task, task.inputs[0], tmp_path)
+
+    def heading(document: Any) -> Any:
+        return next(p for p in document.paragraphs if p.text == "Expenses" and p.runs)
+
+    def contents(document: Any) -> None:
+        _bookmark(heading(document), "_Toc500000005")
+        document.styles.add_style("toc 1", WD_STYLE_TYPE.PARAGRAPH)
+
+    assert _changed_words(task, answer, contents) == []
+    assert _changed_words(task, answer, lambda d: _bookmark(heading(d), "mine"))
+    assert _changed_words(
+        task, answer, lambda d: d.styles.add_style("Fancy", WD_STYLE_TYPE.PARAGRAPH)
+    ) == ["style Fancy"]
+
+
+def test_a_tracked_insertion_marks_the_paragraph_before_it(tmp_path: Path) -> None:
+    task = EDITS["03-tracked-contract"]
+    answer = _solve(task, task.inputs[0], tmp_path)
+
+    def mark(tag: str) -> Callable[[Any], None]:
+        def edit(document: Any) -> None:
+            paragraph = next(p for p in document.paragraphs if p.text.startswith("Either party"))
+            properties = OxmlElement("w:rPr")
+            properties.append(OxmlElement(f"w:{tag}"))
+            paragraph._p.get_or_add_pPr().append(properties)
+
+        return edit
+
+    assert _changed_words(task, answer, mark("ins")) == []
+    assert _changed_words(task, answer, mark("del"))
+
+
+def test_new_save_ids_in_a_header_are_not_damage(tmp_path: Path) -> None:
+    task = EDITS["04-letter-on-template"]
+    answer = _solve(task, task.inputs[0], tmp_path)
+
+    def identify(document: Any) -> None:
+        for paragraph in document.sections[0].header.paragraphs:
+            paragraph._p.set(
+                "{http://schemas.microsoft.com/office/word/2010/wordml}paraId", "0A1B2C3D"
+            )
+            paragraph._p.set(qn("w:rsidR"), "00AB12CD")
+
+    assert _changed_words(task, answer, identify) == []
+
+
+def test_a_recolour_may_change_every_colour_but_no_layout(tmp_path: Path) -> None:
+    task = EDITS["07-edit-deck"]
+    source, answer = task.inputs[0], tmp_path / "answer.pptx"
+
+    def changed(edit: Callable[[Any], None]) -> dict[str, int]:
+        deck = Presentation(str(source))
+        _edit_deck(deck)
+        for part in (deck.slide_master, *deck.slides):
+            part.background.fill.solid()
+            part.background.fill.fore_color.rgb = RGBColor.from_string("0B3B2E")
+        for slide in deck.slides:
+            for run in slide.shapes.title.text_frame.paragraphs[0].runs:
+                run.font.color.rgb = RGBColor.from_string("FFFFFF")
+        deck.core_properties.revision = 9
+        edit(deck)
+        deck.save(str(answer))
+        return preservation(task, answer)["preservation"]["changed"]
+
+    def bigger(deck: Any) -> None:
+        deck.slides[2].shapes.title.text_frame.paragraphs[0].runs[0].font.size = 508000
+
+    def move(deck: Any) -> None:
+        deck.slides[2].shapes.title.left = 914400
+
+    assert changed(lambda deck: None) == {}
+    assert changed(bigger) == {"text slide 3 shape 2": 1}
+    assert "left slide 3 shape 2" in changed(move)
+    assert changed(lambda deck: deck.slides[2].shapes.add_shape(1, 0, 0, 914400, 9144))

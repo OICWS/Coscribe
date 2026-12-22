@@ -54,18 +54,22 @@ original have no score. Re-check saved outputs with `--check-only`.
   properties, existing IDs and body structure. The original suite allows paragraph moves
   and insertions, counting each original paragraph with its formatting once. `body:*`
   permits replacing a letterhead body. Sections, header and footer references and content,
-  styles and numbering remain protected.
+  styles and numbering remain protected. What a requested table of contents needs (bookmarks in
+  the headings, `toc` styles) and the mark a tracked insertion leaves on the paragraph before it
+  are part of the edit.
 - Excel scope uses sheet-qualified cell ranges. Fitting targeted columns, recalculated
   results and refreshed chart caches are allowed. Losing a cache on a retained series
-  counts as damage. The scorer also checks worksheet extensions and names scoped to a sheet.
+  counts as damage. So does saving the workbook again through LibreOffice, which detaches the
+  cells from the theme font and sets the paper size. The scorer also checks worksheet extensions and names scoped to a sheet.
 - PowerPoint scope tokens identify whole shapes by original text or name and slide-local
   ID. The scorer checks the remaining package fields, including slide masters and notes.
-  `theme:*` permits theme changes. `slides:added` permits an inserted slide while every original
+  `colours:*` permits a recolour in the theme, the master, the layouts and the slides, but no
+  new, moved or resized shape. `slides:added` permits an inserted slide while every original
   slide keeps its order and links. `appearance:*` allows a redesign, even one that rebuilds the
   slides: each original paragraph must still be readable and each native chart keep its numbers.
   Differences that an ordinary save makes and no reader can see (folder entries in the package,
   unused type declarations, absolute link targets, line breaks between XML elements, an empty
-  text body on a plain shape) are not counted. A deleted or replaced slide counts once.
+  text body on a plain shape, the save date and thumbnail) are not counted. A deleted or replaced slide counts once.
 - Media and custom XML remain protected. Scores from the older unit counter have a
   different denominator. Recheck both sides of a comparison with the same scorer.
 
