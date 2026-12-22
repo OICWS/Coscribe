@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from coscribe_xlsx import Fields
+from coscribe_xlsx import UNTYPED_KINDS, WITH_CELL, Fields, describe
 from coscribe_xlsx import Scope as ComparisonScope
 
 from .blocks import Block
@@ -16,6 +16,9 @@ from .helpers import split_sheet_ref
 
 class Scope(ComparisonScope):
     """Bind app operations and enforce the writer’s refusal policy."""
+
+    # What the save drops although nobody asked: content, which sends it to a copy.
+    lost: list[str]
 
     def cells(self, blocks: list[Block]) -> None:
         from datetime import date
@@ -50,6 +53,22 @@ class Scope(ComparisonScope):
                             self.allowed.add((name, "style", address))
                         if cell.note and r == i:
                             self.requested.add((name, "note", address))
+                            self._boxes(name)
+
+    def controls(self, sheets: Iterable[str]) -> None:
+        for sheet in sheets:
+            self._boxes(sheet)
+
+    def _boxes(self, sheet: str) -> None:
+        # Notes and check boxes share one drawing, which is written anew with either.
+        for kind, address in (
+            ("related", "comments"),
+            ("related", "ctrlProp"),
+            ("setting", "legacyDrawing"),
+            ("setting", "AlternateContent"),
+            ("setting", "controls"),
+        ):
+            self.allowed.add((sheet, kind, address))
 
     def _sheet(self, op: dict[str, Any]) -> None:
         kind = op["op"]
@@ -78,6 +97,10 @@ class Scope(ComparisonScope):
             self.before = {
                 (new if s == old else s, k, a): v for (s, k, a), v in self.before.items()
             }
+            for key in (("", "sheet order", ""), ("", "active sheet", "")):
+                if key in self.before:
+                    names = (new if s == old else s for s in self.before[key])
+                    self.before[key] = type(self.before[key])(names)
             self.before[old, "sheet", ""] = self.before.pop((new, "sheet", ""), True)
             self.requested.update({(old, "sheet", ""), (new, "sheet", "")})
 
@@ -102,9 +125,16 @@ class Scope(ComparisonScope):
                 self._merge(sheet, area, op.get("undo", False))
 
     def _merge(self, sheet: str, area: Any, undo: bool) -> None:
+        from openpyxl.utils import get_column_letter
+
+        # The first cell keeps its text, so only the others may lose what goes with theirs.
+        first = f"{get_column_letter(area.min_col)}{area.min_row}"
         for key in self.before:
             if key[0] == sheet and key[1] in ("cell", "style", "note", "link") and key[2] in area:
                 self.allowed.add(key)
+            if key[0] == sheet and key[1] in WITH_CELL and key[2] in area:
+                if not undo and key[2] != first:
+                    self.allowed.add(key)
         if not undo:
             self._merge_edges(sheet, area)
 
@@ -171,11 +201,14 @@ class Scope(ComparisonScope):
                 self.requested.add(("", "name", op["name"]))
             elif kind != "checkboxes":
                 self.requested.add((op["sheet"], kind, ""))
+                if kind == "print":
+                    self.allowed.add((op["sheet"], "setting", "sheetPr"))
 
     def checkboxes(self, op: dict[str, Any], boxes: list[Any]) -> None:
         from openpyxl.utils import get_column_letter
         from openpyxl.utils.cell import coordinate_to_tuple
 
+        self._boxes(op["sheet"])
         for box in boxes:
             address = f"{get_column_letter(box.col + 1)}{box.row + 1}"
             self.requested.add((op["sheet"], "style", address))
@@ -200,15 +233,18 @@ class Scope(ComparisonScope):
             if reason == "missing_chart_cache":
                 raise ValueError(f"Chart value unverified at {sheet}!{address}")
             raise ValueError(f"Formula value unverified at {sheet}!{address}. {NO_PREDICTIONS}")
-        if report.collateral:
-            raise ValueError(
-                "Excel save refused, collateral changes to " + ", ".join(report.collateral[:12])
-            )
+        typed = sorted(describe(key) for key in report.outside if key[1] not in UNTYPED_KINDS)
+        if typed:
+            raise ValueError("Excel save refused, collateral changes to " + ", ".join(typed[:12]))
+        incidental = [key for key in report.outside if self.incidental(key, after)]
+        self.lost = [describe(key) for key in report.outside if key not in incidental]
         groups = {
             "requested": report.requested,
             "allowed_consequences": report.allowed_consequences,
-            "collateral": report.collateral,
+            "collateral": self.lost,
         }
+        if incidental:
+            groups["not_kept"] = [describe(key) for key in incidental]
         if report.new_errors:
             groups["new_errors"] = report.new_errors
         return groups

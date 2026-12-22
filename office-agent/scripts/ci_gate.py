@@ -4,8 +4,8 @@
     python scripts/ci_gate.py pr <number> # the first step of the `test` job: both checks
     python scripts/ci_gate.py rerun       # ci-room.yml: start again what was turned away
 
-GitHub runs about 20 jobs at a time for the whole account, and several agents share it. Without a
-limit a few minutes of pull requests filled the queue for a day (decision 0092). Needs only `gh`
+GitHub limits how many jobs run at a time for the whole account, and several agents share it.
+Without a limit a few minutes of pull requests filled the queue for a day (decision 0092). Needs only `gh`
 and the standard library: it runs before anything is installed.
 """
 

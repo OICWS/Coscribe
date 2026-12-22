@@ -703,7 +703,7 @@ def test_copy_file_leaves_source_in_place(tmp_path: Path) -> None:
     tools["Write"](path="b.txt", content="old")
     result = tools["CopyFile"](source="a.txt", destination="b.txt", overwrite=True)
 
-    assert result == {"source": "a.txt", "destination": "b.txt"}
+    assert (result["source"], result["destination"]) == ("a.txt", "b.txt")
     assert (tmp_path / "a.txt").read_text() == "hi"
     assert (tmp_path / "b.txt").read_text() == "hi"
     tools["Edit"](path="b.txt", old_text="hi", new_text="updated")

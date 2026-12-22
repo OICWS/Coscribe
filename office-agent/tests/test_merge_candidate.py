@@ -29,12 +29,16 @@ def test_plan_pins_ordered_heads(monkeypatch: pytest.MonkeyPatch) -> None:
         return json.dumps({**pr, "head": {"sha": f"{int(number):040x}"}}).encode()
 
     monkeypatch.setattr(subprocess, "check_output", get_pr)
-    batch = job.plan("3 1 4")
+    batch = job.plan("3 1 4", separately=True)
     assert [entry["through"] for entry in batch] == ["3", "1", "4"]
     # 4 changes no page, but it is tested on top of 1, which does.
     assert [entry["e2e"] for entry in batch] == [False, True, True]
     for i, stage in enumerate(batch, 1):
         assert stage["heads"].split() == [f"{n}:{n:040x}" for n in [3, 1, 4][:i]]
+    assert [entry["report"] for entry in batch] == [f"{n:040x}" for n in (3, 1, 4)]
+    # Together: only the last tree is tested, and its result stands for every pull request in it.
+    group = job.plan("3 1 4")
+    assert group == [{**batch[-1], "report": " ".join(f"{n:040x}" for n in (3, 1, 4))}]
     for bad in ("", "1 1", "1 --help"):
         with pytest.raises(ValueError):
             job.plan(bad)
@@ -72,6 +76,8 @@ def test_second_candidate_includes_first_change_and_records_parent_tree(
     assert base in evidence and feature in evidence and dependency in evidence
     assert job.git("rev-parse", f"{feature}^{{tree}}") in evidence
     assert job.git("rev-parse", f"{tip}^{{tree}}") in evidence
+    first = job.git("rev-parse", f"{tip}^1^{{tree}}")
+    assert f"- Candidate #1: `{first}`\n- Candidate #2: `" in evidence
     assert job.git("rev-parse", "HEAD") == dependency
     with pytest.raises(ValueError, match="changed"):
         job.prepare(base, f"1:{dependency}")
@@ -116,7 +122,7 @@ def _report(tmp_path: Path, **results: str) -> tuple[int, str]:
     step = _load("candidate.yml")["jobs"]["report"]["steps"][0]["run"]
     done = subprocess.run(
         ["bash", "-c", 'gh() { printf "%s\\n" "$@"; }\n' + step],
-        env={"PATH": "/usr/bin:/bin", "HEADS": "1:aaa 2:bbb", "GITHUB_SHA": "c" * 40, **results},
+        env={"PATH": "/usr/bin:/bin", "REPORT": "aaa bbb", "GITHUB_SHA": "c" * 40, **results},
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -138,13 +144,14 @@ def _report(tmp_path: Path, **results: str) -> tuple[int, str]:
         ("false", "success", "cancelled", "skipped", False),
     ],
 )
-def test_only_a_complete_run_reports_success_on_the_last_head(
+def test_only_a_complete_run_reports_success_on_every_head(
     needed: str, linux: str, windows: str, e2e: str, passed: bool, tmp_path: Path
 ) -> None:
     code, posted = _report(tmp_path, E2E_NEEDED=needed, LINUX=linux, WINDOWS=windows, E2E=e2e)
     assert (code == 0) is passed
     assert f"state={'success' if passed else 'failure'}\n" in posted
-    assert "context=full-checks\n" in posted and "/statuses/bbb\n" in posted
+    assert "context=full-checks\n" in posted and "/statuses/aaa\n" in posted
+    assert "/statuses/bbb\n" in posted
 
 
 def test_a_cancelled_candidate_reports_nothing() -> None:

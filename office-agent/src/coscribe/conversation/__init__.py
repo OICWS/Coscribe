@@ -3,7 +3,7 @@ history, and the small stores it reads. Used by the web server and the CLI,
 which is why it does not live under web/ and knows nothing of HTTP: it talks to
 whoever is connected through an EventSink."""
 
-from .activity import OPENABLE_EXTENSIONS, open_in_os
+from .activity import OPENABLE_EXTENSIONS, open_in_os, renamed_away
 from .approvals import question_answer
 from .artifact_files import ArtifactFileError, copy_file, rename_file, trash_file
 from .artifacts import ArtifactRegistry, adopt_thread, describe_artifact
@@ -85,6 +85,7 @@ __all__ = [
     "find_browser",
     "NotSquare",
     "open_in_os",
+    "renamed_away",
     "failed_turns",
     "find_turn",
     "eval_candidate",
