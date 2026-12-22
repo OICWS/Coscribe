@@ -12,13 +12,13 @@ from pathlib import PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from coscribe_ooxml import assert_ooxml_valid
 from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
-from ._ooxml_validate import assert_ooxml_valid
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .verification import EditScope
 
@@ -152,6 +152,22 @@ def _change(slide: Any, op: EditOperation) -> None:
         raise ValueError("unsupported operation")
 
 
+def write_parts(package: ZipFile, result: ZipFile, changes: dict[str, bytes]) -> None:
+    """Copy the original members and emit only planned replacements and additions."""
+    # Generated slide history restores ZIP timestamps by position. Keep replacements
+    # in their original slots so the revision can be reproduced by a later rebuild.
+    for member in package.infolist():
+        name = member.filename
+        original = package.read(member)
+        if changes.get(name) == original:
+            del changes[name]
+        result.writestr(member, changes.get(name, original))
+    for path, content in changes.items():
+        if path not in package.NameToInfo:
+            result.writestr(path, content)
+    result.comment = package.comment
+
+
 def edit_deck(
     data: bytes, expected_revision: str, operations: Sequence[EditOperation]
 ) -> EditResult:
@@ -209,14 +225,7 @@ def edit_deck(
             slide = slides[sid]
             assert_ooxml_valid(slide._element, "Imported slide")
             changes[str(slide.part.partname).lstrip("/")] = _xml(slide._element)
-        for member in package.infolist():
-            if member.filename in changes and package.read(member) == changes[member.filename]:
-                del changes[member.filename]
-            if member.filename not in changes:
-                result.writestr(member, package.read(member))
-        for path, content in changes.items():
-            result.writestr(path, content)
-        result.comment = package.comment
+        write_parts(package, result, changes)
     candidate = out.getvalue()
     if len(candidate) > MAX_DECK_BYTES:
         raise ValueError("presentation too large")

@@ -80,3 +80,43 @@ it("hides only deck working reads, keeping inputs, requested and sent sources an
   expect(activity.references).toHaveLength(7);
   expect(taskReferences(activity, deliveryEvidence([...items.slice(0, -2), user("new turn"), tool("BuildPresentation", "deck.pptx")]))).toEqual(references);
 });
+
+const build = (path: string, result: unknown = { ok: true }): LogItem =>
+  ({ id: path, kind: "tool", toolName: "BuildPresentation", arguments: { path, pages_dir: "pages" }, result });
+const decks = ["one.pptx", "two.pptx", "three.pptx"];
+const three = [file("pages/01.svg", true), ...decks.map((name) => file(name))];
+const earlier = [user("Write a report"), build("old.docx"), handoff("old.docx")];
+
+it.each([[true], [false]])("shows new decks after an earlier turn handed over another file (still there: %s)", (exists) => {
+  const old = { ...file("old.docx"), exists };
+  const items = [...earlier, user("Make three presentations"), ...decks.map((name) => build(name))];
+  expect(names([...three, old], items)).toEqual(exists ? [...decks, "old.docx"] : decks);
+});
+
+it("keeps a turn's own choice of results after later turns", () => {
+  const chosen = [user("Make decks"), ...decks.map((name) => build(name)), handoff("one.pptx")];
+  expect(names(three, chosen)).toEqual(["one.pptx"]);
+  expect(names([...three, file("new.pdf")], [...chosen, user("And a PDF"), build("new.pdf")])).toEqual(["one.pptx", "new.pdf"]);
+});
+
+it("does not carry a handoff over to a file written again", () => {
+  const again = (...rest: LogItem[]) => [...earlier, user("Once more"), build("old.docx", { ok: false }), ...rest];
+  expect(names([file("old.docx")], again())).toEqual(["old.docx"]);
+  expect(names([file("old.docx"), file("sum.pdf")], again(build("sum.pdf"), handoff("sum.pdf")))).toEqual(["sum.pdf"]);
+  const failed = { ...build("old.docx"), isError: true } as LogItem;
+  expect(names([file("old.docx")], [...earlier, user("Once more"), failed])).toEqual(["old.docx"]);
+});
+
+it("hides a file no loaded turn wrote once something was handed over", () => {
+  expect(names([file("unknown.pptx"), file("old.docx")], earlier)).toEqual(["old.docx"]);
+});
+
+it.each([
+  ["ConvertFile", { to_format: "pdf" }, { path: "draft.pdf" }],
+  ["ConvertFile", { to_format: "pdf", output_path: "out.pdf" }, JSON.stringify({ path: "out.pdf" })],
+  ["EditDocumentStructure", { output_path: "copy.docx" }, { ok: true }],
+])("keeps a draft hidden when %s only reads it later (%j)", (toolName, args, result) => {
+  const later: LogItem = { id: "c", kind: "tool", toolName, arguments: { path: "draft.docx", ...args }, result };
+  const items = [user("Report"), build("draft.docx"), build("final.pdf"), handoff("final.pdf"), user("Convert the draft"), later];
+  expect(names([file("draft.docx"), file("final.pdf")], items)).toEqual(["final.pdf"]);
+});

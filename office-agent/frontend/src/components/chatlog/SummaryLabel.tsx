@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { type SummaryParts } from "../../lib/transcriptGrouping";
 import { ChevronRightIcon } from "../icons";
 
@@ -14,7 +15,7 @@ export function SummaryLabel({ parts }: { parts: SummaryParts }) {
           {parts.object && `${parts.glue ?? " "}${parts.object}`}
         </span>
         {parts.failedCount !== undefined && (
-          <span className="ml-1 text-[var(--danger)]">({parts.failedCount} failed)</span>
+          <span className="ml-1 text-[var(--danger)]">{chat("failedCount", { count: parts.failedCount })}</span>
         )}
       </>
     );
@@ -29,7 +30,7 @@ export function SummaryLabel({ parts }: { parts: SummaryParts }) {
         </>
       )}
       {parts.failedCount !== undefined && (
-        <span className="ml-1 text-[var(--danger)]">({parts.failedCount} failed)</span>
+        <span className="ml-1 text-[var(--danger)]">{chat("failedCount", { count: parts.failedCount })}</span>
       )}
     </>
   );

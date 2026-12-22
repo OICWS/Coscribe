@@ -59,7 +59,6 @@ _REPORT_KEYS = {
     "chart_values": "charts",
     "header_has": "template",
     "footer_has": "template",
-    "style_uses": "template",
     "pictures_min": "pictures",
 }
 

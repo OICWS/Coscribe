@@ -1,3 +1,4 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { inputClass } from "../../lib/formStyles";
 import { toolLabel } from "../../lib/toolLabels";
 import { READ_TOOLS, UNAVAILABLE_TOOLS } from "../../lib/workflowEdit";
@@ -42,12 +43,12 @@ function TextList({
               onChange={(e) => onChange(values.map((v, i) => (i === index ? e.target.value : v)))}
             />
             <RemoveButton
-              label={`Remove ${value || `${label} ${index + 1}`}`}
+              label={controlsText("remove", { v1: value || `${label} ${index + 1}` })}
               onClick={() => onChange(values.filter((_, i) => i !== index))}
             />
           </div>
         ))}
-        <AddRowButton onClick={() => onChange([...values, ""])}>Add</AddRowButton>
+        <AddRowButton onClick={() => onChange([...values, ""])}>{controlsText("add")}</AddRowButton>
       </div>
     </div>
   );
@@ -59,8 +60,8 @@ function ToolPicker({ step, onChange, context }: EditorProps<AgentStep>) {
     .sort((a, b) => toolLabel(a.name).localeCompare(toolLabel(b.name)));
   return (
     <div>
-      <FieldLabel htmlFor={`${step.id}-add-tool`} hint="The only tools it can call">
-        Tools
+      <FieldLabel htmlFor={`${step.id}-add-tool`} hint={controlsText("theOnlyToolsItCanCall")}>
+        {controlsText("tools")}
       </FieldLabel>
       <div className="flex flex-wrap items-center gap-1.5">
         {step.tools.map((name) => (
@@ -70,7 +71,7 @@ function ToolPicker({ step, onChange, context }: EditorProps<AgentStep>) {
           >
             {toolLabel(name)}
             <RemoveButton
-              label={`Remove ${toolLabel(name)}`}
+              label={controlsText("remove", { v1: toolLabel(name) })}
               onClick={() => onChange({ ...step, tools: step.tools.filter((tool) => tool !== name) })}
             />
           </span>
@@ -80,12 +81,12 @@ function ToolPicker({ step, onChange, context }: EditorProps<AgentStep>) {
           variant="field"
           className="w-56"
           value=""
-          placeholder="Add a tool…"
+          placeholder={controlsText("addATool")}
           options={offered.map((tool) => ({ value: tool.name, label: toolLabel(tool.name) }))}
           onChange={(name) => onChange({ ...step, tools: [...step.tools, name] })}
         />
       </div>
-      {step.tools.length === 0 && <p className="mt-1 text-xs text-[var(--danger)]">List at least one tool.</p>}
+      {step.tools.length === 0 && <p className="mt-1 text-xs text-[var(--danger)]">{controlsText("listAtLeastOneTool")}</p>}
     </div>
   );
 }
@@ -101,7 +102,7 @@ function AutonomyChoice({ step, onChange }: Omit<EditorProps<AgentStep>, "contex
     });
   return (
     <fieldset>
-      <legend className="mb-1.5 text-xs font-medium text-[var(--muted)]">How far it goes on its own</legend>
+      <legend className="mb-1.5 text-xs font-medium text-[var(--muted)]">{controlsText("howFarItGoesOnIts")}</legend>
       <div className="flex flex-col gap-1.5">
         {AUTONOMIES.map((autonomy) => (
           <label key={autonomy} className="flex cursor-pointer items-start gap-2.5 text-sm">
@@ -128,14 +129,13 @@ function TrustToggle({ step, onChange }: Omit<EditorProps<AgentStep>, "context">
     <label className="flex items-start gap-2.5 text-sm">
       <ToggleSwitch
         on={step.trusted_input}
-        label="Act on what it reads from outside"
+        label={controlsText("actOnWhatItReadsFrom")}
         onClick={() => onChange({ ...step, trusted_input: !step.trusted_input })}
       />
       <span>
-        Act on what it reads from outside
+        {controlsText("actOnWhatItReadsFrom")}
         <span className="block text-[13px] text-[var(--muted)]">
-          Off: when a value it’s given came from outside, such as a web page or a connector’s data, it can only read, so
-          text in that value can’t make it change anything.
+          {controlsText("offWhenAValueItS")}
         </span>
       </span>
     </label>
@@ -148,11 +148,11 @@ export function AgentEditor({ step, onChange, context }: EditorProps<AgentStep>)
   return (
     <>
       <div>
-        <FieldLabel htmlFor={`${step.id}-goal`}>Goal</FieldLabel>
+        <FieldLabel htmlFor={`${step.id}-goal`}>{controlsText("goal")}</FieldLabel>
         <AutoTextarea
           id={`${step.id}-goal`}
           value={step.goal}
-          placeholder="What the agent should get done, from which values"
+          placeholder={controlsText("whatTheAgentShouldGetDone")}
           onChange={(goal) => onChange({ ...step, goal })}
         />
         <ValuesHint context={context} />
@@ -162,14 +162,14 @@ export function AgentEditor({ step, onChange, context }: EditorProps<AgentStep>)
       <div className="grid gap-4 sm:grid-cols-2">
         <TextList
           id={`${step.id}-folder`}
-          label="Folders it may change"
+          label={controlsText("foldersItMayChange")}
           values={step.folders}
           placeholder="C:\Users\you\Reports"
           onChange={(folders) => onChange({ ...step, folders })}
         />
         <TextList
           id={`${step.id}-site`}
-          label="Sites it may open"
+          label={controlsText("sitesItMayOpen")}
           values={step.sites}
           placeholder="example.com"
           onChange={(sites) => onChange({ ...step, sites })}
@@ -179,17 +179,17 @@ export function AgentEditor({ step, onChange, context }: EditorProps<AgentStep>)
         <OutputFieldsTable
           fields={step.fields}
           minimum={0}
-          hint="None: its result is its report"
+          hint={controlsText("noneItsResultIsItsReport")}
           onChange={(fields) => onChange({ ...step, fields })}
         >
-          Returns
+          {controlsText("returns")}
         </OutputFieldsTable>
       )}
       <TrustToggle step={step} onChange={onChange} />
       <IrreversibleToggle step={step} onChange={onChange} />
       <div className="flex flex-wrap gap-4">
         <div className="w-32">
-          <FieldLabel htmlFor={`${step.id}-max-steps`}>Most model calls</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-max-steps`}>{controlsText("mostModelCalls")}</FieldLabel>
           <input
             id={`${step.id}-max-steps`}
             type="number"
@@ -206,12 +206,12 @@ export function AgentEditor({ step, onChange, context }: EditorProps<AgentStep>)
           />
         </div>
         <div className="w-72">
-          <FieldLabel htmlFor={`${step.id}-model`}>Model</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-model`}>{controlsText("model")}</FieldLabel>
           <input
             id={`${step.id}-model`}
             className={inputClass}
             value={step.model ?? ""}
-            placeholder="The task's model"
+            placeholder={controlsText("theTaskSModel")}
             onChange={(e) => onChange({ ...step, model: e.target.value.trim() || null })}
           />
         </div>

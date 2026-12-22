@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { lazy, Suspense, useState } from "react";
 import { filesPending } from "../../lib/fileMentions";
 import { foldTaskCard } from "../../lib/taskCard";
@@ -125,14 +126,14 @@ export function TurnView({
           <LogItemView key={entry.id} item={entry} reaction={entry.kind === "user" ? reaction : null} />
         ),
       )}
-      {!waiting && <FileCards items={calls} pending={filesPending(turn.items, live)} building={building} />}
+      {(!waiting || (live && !!building?.length)) && <FileCards items={calls} pending={filesPending(turn.items, live)} building={building} />}
       <SystemCards items={calls} />
       {simple && live && !waitsOnThePerson(turn) && <SimpleStatus turn={turn} />}
       {canFooter && !(simple && live) && (
         <div className={`${compactAfter ? "absolute left-0 top-full mt-1" : "-mt-2"} flex items-center gap-0.5 self-start opacity-0 transition-opacity group-hover/turn:opacity-100`}>
           <CopyButton
             getText={() => splitStopped(finalAgentItem.text).said}
-            title="Copy reply"
+            title={chat("copyReply")}
             className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
           />
           {finalAgentItem.doneAt && (
@@ -160,6 +161,15 @@ const CARD_PREFIXES = [
 
 function isCardMessage(text: string): boolean {
   return CARD_PREFIXES.some((prefix) => text.startsWith(prefix)) || isAnswerMessage(text);
+}
+
+function CompactionNote({ text }: { text: string }) {
+  const { uiLanguage } = useAppearance();
+  return (
+    <div role="note" className="w-full px-7 py-1 text-center text-xs text-[var(--muted)]">
+      {uiLanguage === "zh-CN" ? chat("compacted") : text}
+    </div>
+  );
 }
 
 export function LogItemView({
@@ -211,9 +221,7 @@ export function LogItemView({
     );
   }
 
-  if (item.text.startsWith("Context compacted")) return (
-    <div role="note" className="w-full px-7 py-1 text-center text-xs text-[var(--muted)]">{item.text}</div>
-  );
+  if (item.text.startsWith("Context compacted")) return <CompactionNote text={item.text} />;
 
   return (
     <div className="self-start text-xs text-[var(--muted)]">

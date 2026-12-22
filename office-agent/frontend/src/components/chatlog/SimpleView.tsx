@@ -1,10 +1,22 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useEffect, useState } from "react";
 import { formatElapsed } from "../../lib/format";
 import { currentActivity } from "../../lib/simpleView";
-import { blockedWriteOf, type ToolRunGroup, type Turn } from "../../lib/transcriptGrouping";
+import { blockedWriteOf, type ConversationActivity, type ToolRunGroup, type Turn } from "../../lib/transcriptGrouping";
 import { BlockedFolderCard } from "../BlockedFolderCard";
 import { ActivityRobot } from "./ActivityRobot";
 import { ConnectorTools } from "./contexts";
+
+const label: Record<ConversationActivity, Parameters<typeof chat>[0]> = {
+  "Running commands": "actionRunningCommands",
+  "Writing": "actionWriting",
+  "Editing": "actionEditing",
+  "Reading": "actionReading",
+  "Searching": "actionSearching",
+  "Browsing": "actionBrowsing",
+  "Working": "actionWorking",
+  "Thinking": "actionThinking",
+};
 
 // Kept outside the component: the line unmounts while a card waits for the person, and its time
 // must go on from the turn's start when it comes back.
@@ -33,7 +45,7 @@ export function SimpleStatus({ turn }: { turn: Turn }) {
   return (
     <div role="status" data-testid="simple-status" className="flex items-baseline gap-1.5 text-sm">
       <ActivityRobot key={turn.id} activity={activity} />
-      <span className="shimmer-text">{activity}</span>
+      <span className="shimmer-text">{chat(label[activity])}</span>
       <span className="tabular-nums text-[var(--muted)]">{formatElapsed(now - start)}</span>
     </div>
   );

@@ -1,3 +1,5 @@
+import { runText } from "../../lib/runCopy";
+import { valuesText } from "../../lib/valuesCopy";
 import { inputClass } from "../../lib/formStyles";
 import type { ParallelStep } from "../../types/workflow";
 import type { EditorProps } from "./editorParts";
@@ -17,12 +19,12 @@ export function ParallelEditor({ step, onChange }: EditorProps<ParallelStep>) {
     );
   return (
     <div className="flex flex-col gap-2">
-      <FieldLabel hint="They run at the same time; the run goes on once every lane has ended">Lanes</FieldLabel>
+      <FieldLabel hint={valuesText("theyRunAtTheSameTime")}>{valuesText("lanes")}</FieldLabel>
       {step.lanes.map((lane, index) => (
         <div key={index} className="flex items-center gap-2">
-          <span className="w-14 shrink-0 text-[13px] text-[var(--muted)]">Lane {index + 1}</span>
+          <span className="w-14 shrink-0 text-[13px] text-[var(--muted)]">{valuesText("lane")} {index + 1}</span>
           <input
-            aria-label={`Lane ${index + 1} name`}
+            aria-label={valuesText("laneName", { v1: index + 1 })}
             aria-invalid={!lane.label.trim() || taken(index)}
             maxLength={60}
             className={`${inputClass} min-w-0 flex-1`}
@@ -31,11 +33,11 @@ export function ParallelEditor({ step, onChange }: EditorProps<ParallelStep>) {
           />
           {lane.steps.length > 0 || step.lanes.length <= 2 ? (
             <span className="w-16 shrink-0 text-right text-xs text-[var(--muted)]">
-              {lane.steps.length === 1 ? "1 step" : `${lane.steps.length} steps`}
+              {runText("stepCount", { count: lane.steps.length })}
             </span>
           ) : (
             <RemoveButton
-              label={`Remove lane ${index + 1}`}
+              label={valuesText("removeLane", { v1: index + 1 })}
               onClick={() => onChange({ ...step, lanes: step.lanes.filter((_, i) => i !== index) })}
             />
           )}
@@ -44,15 +46,14 @@ export function ParallelEditor({ step, onChange }: EditorProps<ParallelStep>) {
       {step.lanes.length < MAX_LANES && (
         <AddRowButton
           onClick={() =>
-            onChange({ ...step, lanes: [...step.lanes, { label: `Lane ${step.lanes.length + 1}`, steps: [] }] })
+            onChange({ ...step, lanes: [...step.lanes, { label: valuesText("lane231", { v1: step.lanes.length + 1 }), steps: [] }] })
           }
         >
-          Add a lane
+          {valuesText("addALane")}
         </AddRowButton>
       )}
       <p className="text-xs text-[var(--muted)]">
-        A lane reads only what came before this step, never another lane's results; after it, every lane's results can
-        be read. An empty lane can be taken out.
+        {valuesText("aLaneReadsOnlyWhatCame")}
       </p>
     </div>
   );

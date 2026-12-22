@@ -45,18 +45,22 @@ coscribe-mcp --help
 
 For a single run, use `uvx coscribe-mcp@0.2.0 --root /path/to/shared-documents`.
 
-To try the release before publication, build and install the six matching
-packages from the repository root.
+The server is also listed in the official
+[MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=coscribe) as
+`io.github.OICWS/coscribe-mcp`.
+
+To run unreleased changes, build the six packages from a checkout's repository root and
+install the adapter from those files.
 
 ```sh
-uv build office-agent/packages/coscribe-pdf --out-dir dist
-uv build office-agent/packages/coscribe-pptx --out-dir dist
-uv build office-agent/packages/coscribe-dashboard --out-dir dist
-uv build office-agent/packages/coscribe-docx --out-dir dist
-uv build office-agent/packages/coscribe-xlsx --out-dir dist
-uv build office-agent/packages/coscribe-mcp --out-dir dist
-uv tool install dist/coscribe_mcp-0.2.0-py3-none-any.whl --find-links dist
+for p in coscribe-pdf coscribe-pptx coscribe-dashboard coscribe-docx coscribe-xlsx coscribe-mcp; do
+  uv build office-agent/packages/$p --out-dir dist
+done
+uv tool install dist/coscribe_mcp-*-py3-none-any.whl --find-links dist
 ```
+
+Maintainers publish new versions with the `MCP release` workflow; the steps are in
+[RELEASING.md](RELEASING.md).
 
 ### Configure the shared folder
 

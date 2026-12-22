@@ -1,3 +1,5 @@
+import { filesCopy } from "../../lib/filesCopy";
+import { formatNumber } from "../../lib/i18n";
 import { useViewerContent } from "../../lib/useOpenFile";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
@@ -13,7 +15,7 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 
 const pointsToPixels = 96 / 72;
 const ZOOMS = ["fit", "75", "100", "125", "150", "200"];
-const zoomLabel = (zoom: string) => (zoom === "fit" ? "Fit width" : `${zoom}%`);
+const zoomLabel = (zoom: string) => (zoom === "fit" ? filesCopy("fit") : `${zoom}%`);
 const control = "h-7 rounded-md bg-transparent px-2 text-sm hover:bg-[var(--card-bg)] disabled:opacity-40";
 
 function WordPage({ pdf, number, zoom, fitWidth }: { pdf: PDFDocumentProxy; number: number; zoom: string; fitWidth: number }) {
@@ -74,7 +76,7 @@ function WordPage({ pdf, number, zoom, fitWidth }: { pdf: PDFDocumentProxy; numb
 
   const viewport = page?.getViewport({ scale });
   return (
-    <section aria-label={`Page ${number}`} data-word-page={number} className="relative shrink-0 bg-white shadow-sm ring-1 ring-black/10">
+    <section aria-label={filesCopy("page", { number: formatNumber(number) })} data-word-page={number} className="relative shrink-0 bg-white shadow-sm ring-1 ring-black/10">
       <div
         ref={surface}
         className="relative"
@@ -84,7 +86,7 @@ function WordPage({ pdf, number, zoom, fitWidth }: { pdf: PDFDocumentProxy; numb
           "--total-scale-factor": scale * (viewport?.userUnit ?? 1),
         } as CSSProperties}
       />
-      {failed && <p role="alert" className="absolute inset-x-0 top-0 bg-white p-4 text-black">This page could not be rendered.</p>}
+      {failed && <p role="alert" className="absolute inset-x-0 top-0 bg-white p-4 text-black">{filesCopy("pageError")}</p>}
     </section>
   );
 }
@@ -190,12 +192,12 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       {hasTrackedChanges && <p className="shrink-0 px-4 py-2 text-sm text-[var(--muted)]">
-        This preview shows the document with all tracked changes accepted. Open in Word to see them.
+        {filesCopy("changes")}
       </p>}
       <div ref={scroll} onScroll={pageAtTop} className="min-h-0 flex-1 overflow-auto bg-[var(--card-bg)]">
-        {!pdf && !error && <p role="status" className="p-6 text-center text-sm text-[var(--muted)]">Preparing Word preview…</p>}
+        {!pdf && !error && <p role="status" className="p-6 text-center text-sm text-[var(--muted)]">{filesCopy("wordLoading")}</p>}
         {error && <div role="alert" className="flex items-center justify-center gap-3 p-4 text-sm text-[var(--muted)]">
-          <span>{error}</span><button type="button" className={`${control} border border-[var(--border)]`} onClick={retry}>Retry</button>
+          <span>{error}</span><button type="button" className={`${control} border border-[var(--border)]`} onClick={retry}>{filesCopy("retry")}</button>
         </div>}
         {pdf && (
           <div className="flex w-max min-w-full flex-col items-center gap-5 p-6" key={pdf.fingerprints.join(":")}>
@@ -207,15 +209,15 @@ export default function WordPreview({ threadId, path, at }: { threadId: string; 
           the file in Word is in the menu under its name in the panel's header. */}
       <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1 text-sm shadow-[0_2px_10px_rgba(0,0,0,0.08)]">
         {pages > 0 && <span aria-live="polite" className="px-2 tabular-nums text-[var(--muted)]">
-          <span aria-hidden="true">{current} / {pages}</span><span className="sr-only">Page {current} of {pages}</span>
+          <span aria-hidden="true">{formatNumber(current)} / {formatNumber(pages)}</span><span className="sr-only">{filesCopy("pagePosition", { number: formatNumber(current), total: formatNumber(pages) })}</span>
         </span>}
-        <button type="button" aria-haspopup="menu" aria-expanded={!!zoomMenu} aria-label={`Zoom ${zoomLabel(zoom)}`}
+        <button type="button" aria-haspopup="menu" aria-expanded={!!zoomMenu} aria-label={filesCopy("zoomLabel", { zoom: zoomLabel(zoom) })}
           className={`${control} flex items-center gap-1.5 tabular-nums`}
           onClick={(event) => setZoomMenu(event.currentTarget.getBoundingClientRect())}>
           {zoomLabel(zoom)}<ChevronDownIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
         </button>
       </div>
-      {zoomMenu && <SlideMenu anchor={zoomMenu} label="Zoom" width={160} align="left" above onClose={() => setZoomMenu(null)}
+      {zoomMenu && <SlideMenu anchor={zoomMenu} label={filesCopy("zoom")} width={160} align="left" above onClose={() => setZoomMenu(null)}
         entries={ZOOMS.map((level) => ({ label: zoomLabel(level), checked: level === zoom, onSelect: () => setZoom(level) }))} />}
     </div>
   );
