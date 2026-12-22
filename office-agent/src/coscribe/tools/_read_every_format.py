@@ -37,11 +37,14 @@ class PreviewHandles:
         names = [single] if single else result.get("preview_paths")
         if not names:
             return result
-        self._names.update(names)
+        # A deck's sheets stand for its slides: one look at a sheet instead of a reply per slide.
+        sheets = result.get("contact_sheets") or []
+        self._names.update([*names, *sheets])
         return {
             **result,
             "previews": [
-                {"type": "preview", "handle": name, "tool": "ViewImage"} for name in names
+                {"type": "preview", "handle": name, "tool": "ViewImage"}
+                for name in (sheets or names)
             ],
         }
 

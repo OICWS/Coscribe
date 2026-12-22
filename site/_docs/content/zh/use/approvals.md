@@ -1,51 +1,57 @@
 ---
-title: 审批和权限模式
-description: 决定 Coscribe 能自己做多少，以及在它需要你时怎么回答它的卡片。
+title: 决定哪些操作需要你确认
+description: 分清只同意这一次、只给当前对话授权和长期允许。批准脚本前，先看它能访问哪些文件。
 ---
 
-没有你的同意，Coscribe 不会做超出范围的事。它多久问你一次取决于对话的权限模式；它到底能碰到什么，取决于[工作区](../workspaces/workspaces.md)。
+如果 Coscribe 想改销售原表，而你只要一份副本，在审批卡片出现时直接输入「请保留原表，把修改另存为新文件」。这样会拒绝当前操作，并告诉 Coscribe 怎样调整。
 
-## 四种模式 {#the-four-modes}
+权限模式决定 Coscribe 何时询问你。文件夹权限可在[工作区](../workspaces/workspaces.md)查看，脚本是否隔离运行则看审批卡片。
 
-用输入框下方的模式按钮选择。新对话的默认模式在 **Settings › General › Default mode** 里设置。
+## 选择何时询问 {#the-four-modes}
 
-| 模式 | 它会怎么做 |
+点输入框下方的模式按钮。想在改文件前先看一遍，选 **Manual**。想先看完整方案，选 **Plan**。
+
+| 常用选项 | 会发生什么 |
 |---|---|
-| **Manual** | 每次修改、运行脚本或对外操作之前都问你。 |
-| **Accept Edits** | 直接修改你文件夹里的文件；运行代码或对外操作之前仍然会问。 |
-| **Plan** | 先调研，写出计划等你批准，之后才动手。见[计划和任务清单](plans.md)。 |
-| **Auto** | 由一个审核模型批准常规操作、拦下有风险的操作，不再问你。 |
+| **Manual** | 修改文件、运行大多数命令前会询问。 |
+| **Accept edits** | 可以直接修改和删除工作区文件。运行代码或对外操作仍可能需要批准。 |
+| **Plan** | 先查阅资料，提交[计划](plans.md)等你确认，再开始修改。 |
+| **Auto** | 审核模型判断哪些操作可以继续，拦下高风险操作，拿不准时仍可能问你。 |
 
-回答进行中切换模式，新模式在这次回答结束后生效。
+回答进行中切换模式，要等这次回答结束才生效。新对话的默认选项在 **Settings › General › Default mode**。
 
-## 批准一个操作 {#approve-an-action}
+> [!WARNING]
+> 只有在 **Settings › General** 中开启 **Allow bypass permissions mode** 后，才会出现 **Bypass permissions**。选择它后，连有风险的命令也可能不经询问就执行。工作区的拦截规则仍有效。
 
-需要你批准时，对话里会出现一张卡片，写明操作（比如 “Run a command”）以及它要做什么：要写的文件、脚本或命令。看清楚后选择：
+## 回应审批卡片 {#approve-an-action}
 
-- **Approve** 允许这一次操作。
-- **Allow for this task**（只在代码模块的命令和修改上出现）允许这个任务余下的部分里同类操作不再询问。
-- **Deny** 拒绝。想说明原因，就在输入框里写下理由，Coscribe 会读到并调整。
+卡片会列出要写入的文件、要执行的脚本或命令。先核对文件名和操作内容。找不到卡片时，点输入框上方的 **Show**。
 
-如果卡片已经滚出视野，输入框上方会提示有东西在等你；点 **Show** 回到卡片。
+- **Approve** 只同意这一次。
+- **Deny** 拒绝。要说明原因，可以直接在输入框写下理由。
+- **Allow for this task** 只出现在代码模块的命令和修改卡片上，允许这项任务后续的同类操作。
+- 如果按钮写着 **Allow … in this chat**，允许的是本次对话中指定工具或程序的同类操作。只想批准当前操作时，选 **Approve**。
 
 > [!IMPORTANT]
-> 脚本的卡片会说明它怎么运行。通常脚本在隔离中运行，只能用对话的文件夹，不能删除或重命名其中的文件。联网需要在工作区选择 **Any site** 并开启 **Scripts may reach the internet too**。**Not isolated** 标记表示这个脚本会在没有隔离的情况下运行，能碰到你能碰到的任何文件；把鼠标移到标记上可以看原因，批准之前请读一下脚本。
+> Windows 上隔离运行的脚本只能使用当前对话的文件夹，不能删除或重命名其中的文件。只有工作区选择 **Any site** 并开启 **Scripts may reach the internet too**，隔离脚本才能联网。
+>
+> 如果卡片标有 **Not isolated**，脚本将以你的 Windows 账户权限运行，能访问工作区以外的文件。把鼠标移到标记上查看原因，先读脚本再决定是否批准。
 
 ## 允许访问另一个文件夹 {#give-access-to-another-folder}
 
-Coscribe 需要工作区和已允许文件夹之外的文件夹时，会用卡片来问。选好权限（**Read only**、**Read and write** 或 **Read, write and delete**），然后：
+如果只需要查一次上月的原表，在文件夹卡片上选 **Read only**（只读），再点 **Only this chat**。另外两个权限级别是 **Read and write**（读写）和 **Read, write and delete**（读写和删除）。
 
-- **Allow** 把这个文件夹永久加入已允许的文件夹。
-- **Only this chat** 只在这个对话里允许。
-- **Save in my workspace instead**（它要写文件时出现）把文件存在工作区里。
-- **Don't allow** 拒绝。
+- **Allow** 把文件夹加入当前工作区和 **Allowed folders** 共用列表，以后仍可使用。
+- **Only this chat** 只在本次对话中允许。
+- **Save in my workspace instead** 在写文件时出现，改为保存到工作区。
+- **Don’t allow** 拒绝访问。
 
-Coscribe 从不会请求整个磁盘或你的用户主文件夹。
+这张卡片不会请求整个磁盘或你的用户主文件夹。
 
-## 为脚本安装一个包 {#install-a-package-for-a-script}
+## 脚本提示需要安装软件包 {#install-a-package-for-a-script}
 
-脚本可能需要 Coscribe 还没有的 Python 或 Node.js 库。**Install a Python package**（或 Node.js）卡片会写明是哪个库、为什么需要。**Install** 把它装进 Coscribe 自己的环境，电脑上的其他程序不会用到；**Not now** 表示这个对话里不装。安装失败时，**Details** 会显示安装程序的输出。
+**Install a Python package** 或 **Install a Node.js package** 卡片会说明要安装什么、为什么需要。**Install** 安装到 Coscribe 自己的环境里。**Not now** 表示本次对话不安装。安装失败时，点 **Details** 查看安装记录。
 
-## 回答一个问题 {#answer-a-question}
+## 回答普通问题 {#answer-a-question}
 
-有时 Coscribe 会让你做选择，比如两种版式选哪个。在卡片上点一个选项，或者在输入框里写下你自己的答案。
+如果卡片问的是「用哪种版式」之类的问题，点选项或直接输入答案即可。

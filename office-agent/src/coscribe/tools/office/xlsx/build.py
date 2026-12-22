@@ -5,6 +5,7 @@ openpyxl saves the workbook. IronCalc then writes the computed values for viewer
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import tempfile
@@ -16,6 +17,7 @@ from typing import Any
 from coscribe_xlsx import full_calc_on_load, snapshot
 from coscribe_xlsx.columns import explicit_width_starts
 
+from ..._document_commit import CommitFiles, publish_copy, reserve_files
 from ..._file_locks import write_atomically
 from .blocks import Block, parse_blocks, parse_ops
 from .calc import recalculate
@@ -43,15 +45,20 @@ from .overview import sheet_layout
 _RESULTS_LISTED = 40
 
 
-def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Written]:
+def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Written, str | None]:
     from openpyxl import Workbook
 
     written = Written()
-    if not path.exists():
+    # The presence of a destination is decided before rendering. A concurrent
+    # creation must never turn this request into a replacement.
+    if not edit and (path.suffix.lower() == ".xlsx" or not path.exists()):
         workbook = Workbook()
         for sheet in list(workbook.worksheets):
             workbook.remove(sheet)
-        return workbook, [], written
+        return workbook, [], written, None
+    base = edit.evidence["base"] if edit else CommitFiles({}, path).snapshot()
+    if base["target"] is None:
+        raise ValueError("Document revision conflict. The workbook disappeared.")
     workbook, dropped = load_watching(path)
     for sheet in workbook.worksheets:
         restore_inherited_widths(path, sheet)
@@ -62,7 +69,7 @@ def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Writte
         for sheet in workbook.worksheets
         if any(cell.value is not None for row in sheet.iter_rows() for cell in row)
     }
-    return workbook, dropped, written
+    return workbook, dropped, written, base["target"]
 
 
 def _save(workbook: Any, path: Path) -> Path:
@@ -201,6 +208,37 @@ def recalculate_workbook(path: Path) -> dict[str, Any]:
         temporary.unlink(missing_ok=True)
 
 
+def _publish_new(
+    path: Path, target: Path, temporary: Path, base: str | None, edit: WorkbookEdit | None
+) -> dict[str, Any]:
+    with temporary.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if edit and digest != edit.checked.hex():
+        raise ValueError("Document revision conflict. The checked workbook changed.")
+
+    with reserve_files(path, target):
+        if base is None:
+            write_atomically(target, temporary.replace, create_only=True)
+        else:
+            try:
+                publish_copy(path, target, temporary, base, digest)
+            except FileExistsError as exc:
+                raise ValueError(
+                    f"Document revision conflict. {target.name} was created while saving. "
+                    "Read it again."
+                ) from exc
+    changes = (
+        edit.changes
+        if edit
+        else {
+            "requested": [f"create workbook {target.name}"],
+            "allowed_consequences": [],
+            "collateral": [],
+        }
+    )
+    return {**changes, "output_sha256": digest, **({"source_sha256": base} if base else {})}
+
+
 def _finish(
     path: Path,
     workbook: Any,
@@ -210,12 +248,13 @@ def _finish(
     removed: Counter[str] | None = None,
     controls: tuple[dict[str, SheetControls], list[str]] | None = None,
     *,
+    base: str | None,
     cell_edit: bool = False,
     edit: WorkbookEdit | None = None,
 ) -> dict[str, Any]:
     from openpyxl import load_workbook
 
-    existed = path.exists()
+    existed = base is not None
     before = inventory(path) if existed else None
     temporary = _save(workbook, path)
     try:
@@ -244,15 +283,12 @@ def _finish(
             fill_chart_values(temporary, saved, values)
             edit.verify(temporary, saved, recalc)
         report = _report(target, path, lost, restored, recalc, saved, values, written, temporary)
-        if edit and target == path:
+        if not existed or target != path:
+            report["receipt"] = _publish_new(path, target, temporary, base, edit)
+        elif edit:
             report.update(edit.commit(edit.files))
         else:
-            # The existing loss guard delivers a separate copy and keeps the source intact.
-            write_atomically(
-                target, lambda stage: temporary.replace(stage), create_only=target != path
-            )
-            if edit:
-                report["receipt"] = edit.changes
+            write_atomically(target, lambda stage: temporary.replace(stage))
         return report
     finally:
         temporary.unlink(missing_ok=True)
@@ -322,7 +358,7 @@ def write_cells(
     """`WriteCells`: blocks of cells with their styles, then recalculated and checked."""
     parsed = parse_blocks(blocks, styles)
     edit = _edit(path, "WriteCells")
-    workbook, dropped, written = _open(path, edit)
+    workbook, dropped, written, base = _open(path, edit)
     if edit:
         edit.scope.cells(parsed)
     like_left = _new_columns_like_left(workbook, parsed)
@@ -336,7 +372,9 @@ def write_cells(
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
     _fit(workbook, path, written, like_left)
-    return _finish(path, workbook, dropped, written, deleted=False, cell_edit=True, edit=edit)
+    return _finish(
+        path, workbook, dropped, written, deleted=False, base=base, cell_edit=True, edit=edit
+    )
 
 
 def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
@@ -345,7 +383,7 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
     if not path.exists() and not any(op["op"] == "add_sheet" for op in parsed):
         raise ValueError(f"{path.name} does not exist; write cells to it first")
     edit = _edit(path, "EditSpreadsheet")
-    workbook, dropped, written = _open(path, edit)
+    workbook, dropped, written, base = _open(path, edit)
     drawn = _drawn(workbook)
     apply_ops(workbook, [op for op in parsed if op["op"] != "checkboxes"])
     if edit:
@@ -370,7 +408,15 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
     deleted = any(op["op"] == "delete_sheet" for op in parsed)
     removed = _undrawn(drawn, workbook)
     return _finish(
-        path, workbook, dropped, written, deleted, removed, (controls, refused), edit=edit
+        path,
+        workbook,
+        dropped,
+        written,
+        deleted,
+        removed,
+        (controls, refused),
+        base=base,
+        edit=edit,
     )
 
 

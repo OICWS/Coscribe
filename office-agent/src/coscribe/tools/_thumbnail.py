@@ -247,6 +247,63 @@ def render_all_page_previews(
     return _previews(file_path, state_dir, 1, max_pages, layout)
 
 
+# Three across keeps a sheet under the 1568-pixel long edge ViewImage and the reviewer shrink
+# to, with a 16:9 slide still about 500 pixels wide: titles, layout and contrast stay readable.
+_SHEET_COLUMNS = 3
+_SHEET_PER_SHEET = 9
+_SHEET_TILE_WIDTH = 500
+_SHEET_GAP = 12
+_SHEET_LABEL = 22
+
+
+def contact_sheets(names: list[str], state_dir: Path | None) -> list[str]:
+    """`names` (previews under `state_dir/previews/`) drawn small in numbered grids, nine to a
+    sheet, saved beside them: one look at a sheet replaces nine. The model opened a deck's
+    previews one per reply, and every reply re-sends the whole conversation. `[]` when there is
+    nothing to draw or a preview cannot be read; never raises."""
+    if state_dir is None or not names:
+        return []
+    try:
+        return _contact_sheets(names, state_dir / "previews")
+    except (OSError, ValueError):
+        return []
+
+
+def _contact_sheets(names: list[str], previews_dir: Path) -> list[str]:
+    from PIL import Image, ImageDraw
+
+    sheets: list[str] = []
+    for start in range(0, len(names), _SHEET_PER_SHEET):
+        tiles = []
+        for name in names[start : start + _SHEET_PER_SHEET]:
+            with Image.open(previews_dir / name) as page:
+                tile = page.convert("RGB")
+            tile.thumbnail((_SHEET_TILE_WIDTH, _SHEET_TILE_WIDTH))
+            tiles.append(tile)
+        cell_height = max(tile.height for tile in tiles) + _SHEET_LABEL
+        rows = -(-len(tiles) // _SHEET_COLUMNS)
+        columns = min(len(tiles), _SHEET_COLUMNS)
+        sheet = Image.new(
+            "RGB",
+            (
+                columns * _SHEET_TILE_WIDTH + (columns + 1) * _SHEET_GAP,
+                rows * cell_height + (rows + 1) * _SHEET_GAP,
+            ),
+            "#9AA0A6",
+        )
+        draw = ImageDraw.Draw(sheet)
+        for index, tile in enumerate(tiles):
+            row, column = divmod(index, _SHEET_COLUMNS)
+            x = _SHEET_GAP + column * (_SHEET_TILE_WIDTH + _SHEET_GAP)
+            y = _SHEET_GAP + row * (cell_height + _SHEET_GAP)
+            draw.text((x, y + 3), f"Slide {start + index + 1}", fill="#000000")
+            sheet.paste(tile, (x, y + _SHEET_LABEL))
+        name = f"{uuid.uuid4().hex}.png"
+        sheet.save(previews_dir / name)
+        sheets.append(name)
+    return sheets
+
+
 def render_single_page_preview(
     file_path: Path, state_dir: Path | None, page: int
 ) -> tuple[str | None, str | None]:

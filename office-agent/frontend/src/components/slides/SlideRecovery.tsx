@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { editNative } from "../../lib/nativeSlides";
 import { elementsOf, parseSection, removedObjects } from "../../lib/slideSource";
-import { getSlideParts, saveSlideSource } from "../../lib/slideEditing";
+import { getSlideParts, saveSlideSource, type SlideSave } from "../../lib/slideEditing";
 import { saveBlob, type SlideDeck } from "../../lib/slides";
 
 type Edit = { index: number; text: string; target?: number };
@@ -52,8 +52,10 @@ function matches(deck: SlideDeck, draft: Draft) {
     deck.native.slides[index]?.objects.some((item) => item.id === target && item.actions.includes("text"));
 }
 
-export function SlideRecovery({ thread, path, deck, refresh }: {
-  thread: string; path: string; deck: SlideDeck; refresh: (index: number) => void;
+export function SlideRecovery({ thread, path, deck, clearNotice, refresh }: {
+  thread: string; path: string; deck: SlideDeck;
+  clearNotice: () => void;
+  refresh: (index: number, result: SlideSave) => void;
 }) {
   const [offers, setOffers] = useState<Draft[]>([]);
   const [problem, setProblem] = useState("");
@@ -85,12 +87,14 @@ export function SlideRecovery({ thread, path, deck, refresh }: {
     setBusy(true);
     try {
       if (apply && current) {
+        clearNotice();
+        let result: SlideSave;
         if (target === undefined) {
           const base = await getSlideParts(thread, path, index, draft.version);
           const ids = elementsOf(parseSection(base.source)).map((el) => el.id);
-          await saveSlideSource(thread, path, index, text, draft.version, removedObjects(ids, parseSection(text)));
-        } else await editNative(thread, path, draft.version, deck.native!.slides[index].id, { action: "text", target, value: text });
-        refresh(index);
+          result = await saveSlideSource(thread, path, index, text, draft.version, removedObjects(ids, parseSection(text)));
+        } else result = await editNative(thread, path, draft.version, deck.native!.slides[index].id, { action: "text", target, value: text });
+        refresh(index, result);
       }
       if (!await store(thread, path, { ...draft, edits: [] })) throw new Error("Draft changed. Reopen to review it.");
       setOffers((list) => list.slice(1));
