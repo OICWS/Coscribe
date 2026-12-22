@@ -18,9 +18,7 @@ def _load(name: str) -> dict[str, Any]:
     return workflow
 
 
-@pytest.mark.parametrize(
-    "name", ["pr-text.yml", "pr-tests.yml", "mcp-wheel.yml", "e2e.yml", "windows.yml"]
-)
+@pytest.mark.parametrize("name", ["pr-text.yml", "pr-tests.yml", "mcp-wheel.yml", "windows.yml"])
 def test_a_newer_pull_request_run_cancels_the_older_one(name: str) -> None:
     concurrency = _load(name)["concurrency"]
     assert concurrency["cancel-in-progress"] in (
@@ -29,8 +27,21 @@ def test_a_newer_pull_request_run_cancels_the_older_one(name: str) -> None:
     )
 
 
-def test_a_cancelled_e2e_run_does_not_wait_for_its_result_job() -> None:
-    assert _load("e2e.yml")["jobs"]["result"]["if"] == "${{ !cancelled() }}"
+def test_a_rerun_of_pr_text_cannot_cancel_a_newer_run() -> None:
+    group = _load("pr-text.yml")["concurrency"]["group"]
+    assert "github.run_attempt == 1" in group
+    assert "github.run_id" in group
+
+
+def test_a_cancelled_e2e_run_fails_its_result_without_holding_back_the_newer_run() -> None:
+    workflow = _load("e2e.yml")
+    assert "concurrency" not in workflow
+    shards = workflow["jobs"]["playwright"]["concurrency"]
+    assert "matrix.shard" in shards["group"]
+    assert shards["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
+    result = workflow["jobs"]["result"]
+    assert result["if"] == "always()"
+    assert "concurrency" not in result
 
 
 @pytest.mark.parametrize(

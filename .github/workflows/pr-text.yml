@@ -16,9 +16,11 @@ permissions:
   pull-requests: read
 
 # Opening a pull request with labels starts one run for each label. Every job reads the event or
-# the live pull request, so only the newest run says anything true.
+# the live pull request, so only the newest run says anything true. A rerun
+# (codex-review-rerun.yml) has a group of its own: it may repeat an older run, which must not
+# cancel a newer one.
 concurrency:
-  group: pr-text-${{ github.event.pull_request.number }}
+  group: pr-text-${{ github.run_attempt == 1 && github.event.pull_request.number || format('rerun-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:

@@ -60,8 +60,7 @@ jobs:
             echo "The independent-review job of run $run is $status, $conclusion: nothing to run again."
             exit 0
           fi
-          # PR text keeps one run per pull request, so running an old one again would cancel a newer
-          # one. A newer run started after this comment and reads it itself.
+          # A newer run started after this comment and reads it itself.
           if [ "$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" != "$head" ] || [ "$(newest "$head")" != "$run" ]; then
             echo "A newer PR text run replaced run $run."
             exit 0
