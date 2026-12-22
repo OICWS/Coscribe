@@ -1,7 +1,7 @@
 import { useContext, useRef, useState, type MouseEvent, type FocusEvent } from "react";
 import { createPortal } from "react-dom";
 import { editedLabel, KINDS, lookupArtifact, type ArtifactSummary } from "../../lib/artifacts";
-import { baseName, KIND_WORDS, kindOfFile } from "../../lib/fileMentions";
+import { baseName, kindName, kindOfFile } from "../../lib/fileMentions";
 import { isXlsx } from "../../lib/viewers";
 import { FileSheetIcon } from "../files";
 import { KindIcon } from "../artifacts";
@@ -64,7 +64,7 @@ export function FileChip({ path }: { path: string }) {
             <div className="flex items-center justify-between gap-3 text-xs text-[var(--muted)]">
               <span className="flex items-center gap-1.5">
                 <span style={{ color }}>{xlsx ? <FileSheetIcon className="h-3.5 w-3.5" /> : <KindIcon kind={kind} className="h-3.5 w-3.5" />}</span>
-                {xlsx ? "Excel" : KIND_WORDS[kind]}
+                {xlsx ? "Excel" : kindName(kind)}
               </span>
               {found && <span>{editedLabel(found.modified_at, new Date())}</span>}
             </div>

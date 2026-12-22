@@ -26,17 +26,20 @@ is condensed in part from ppt-master's design references (MIT licence, copyright
 4. **Write the slides** with Write into a folder next to the deck, e.g. `q3-review.slides/`,
    named so they sort in order: `01-cover.html`, `02-agenda.html`, ... Write every slide before
    the first build, and write each one carefully once: every extra round trip costs the user
-   money. Speaker notes for a talk deck, or when the user asks for them (讲稿, 演讲者备注): what
-   the presenter says on that slide, in its `<aside>`, a few sentences, not the slide's text
-   again.
+   money, so send the Write calls for several slides together in one reply. Speaker notes for a
+   talk deck, or when the user asks for them (讲稿, 演讲者备注): what the presenter says on that
+   slide, in its `<aside>`, a few sentences, not the slide's text again.
 5. **Build once**: BuildPresentation(pages_dir="q3-review.slides", path, sources=[the
    material's files]). It builds a folder of `.html` sections as it builds SVG pages; the page
    language in its own description is for SVG pages, this skill's is for sections. Fix every
    error it reports by editing the named slide, then build again; at most two repair rounds. Fix
    the warnings that are real (an invented number, faint body text) in the same edits; do not
    rebuild for a warning you decide to keep (an axis tick, a watermark).
-6. **Look once**: when the build has no errors, PreviewSlides(path) once and change only
-   what is clearly wrong, with one more build at most.
+6. **Look once**: when the build has no errors, PreviewSlides(path) once, open its
+   `contact_sheets` with ViewImage in one reply (nine slides to a sheet; a single slide's preview
+   only for a detail a sheet doesn't show), and change only what is clearly wrong, with one
+   more build at most. No ReviewWork and no second look: the
+   build has checked every slide, and each extra reply re-sends the whole conversation.
 
 To redesign a deck the user made ("美化", a rough draft to make presentable): Read gives
 every slide's text, tables, chart data and pictures; keep all of it, the pictures saved into the

@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { useRef, useState } from "react";
 import { useClickOutside } from "../../../lib/useClickOutside";
 import { ChevronDownIcon, PencilIcon, PlusIcon, UploadIcon } from "../../icons";
@@ -16,7 +17,7 @@ export function AddMenu({ onUpload, onCreate }: { onUpload: () => void; onCreate
         className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
         onClick={() => setAddMenuOpen((v) => !v)}
       >
-        <PlusIcon className="h-4 w-4" /> Add <ChevronDownIcon className="h-3.5 w-3.5" />
+        <PlusIcon className="h-4 w-4" /> {sk("add")} <ChevronDownIcon className="h-3.5 w-3.5" />
       </button>
       {addMenuOpen && (
         <div
@@ -32,7 +33,7 @@ export function AddMenu({ onUpload, onCreate }: { onUpload: () => void; onCreate
               onUpload();
             }}
           >
-            <UploadIcon className="h-3.5 w-3.5" /> Upload a plugin or skill
+            <UploadIcon className="h-3.5 w-3.5" /> {sk("upload")}
           </button>
           <button
             type="button"
@@ -43,7 +44,7 @@ export function AddMenu({ onUpload, onCreate }: { onUpload: () => void; onCreate
               onCreate();
             }}
           >
-            <PencilIcon className="h-3.5 w-3.5" /> Create with Coscribe
+            <PencilIcon className="h-3.5 w-3.5" /> {sk("create")}
           </button>
         </div>
       )}

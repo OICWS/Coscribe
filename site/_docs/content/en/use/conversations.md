@@ -1,54 +1,52 @@
 ---
-title: Work in a conversation
-description: Send messages and files, add to a request while Coscribe works, stop it, and take back or change what you sent.
+title: Send files and change a request
+description: Attach a sheet, add instructions while Coscribe works, stop a reply or try a second version in a copy of the conversation.
 ---
 
-Everything in Coscribe starts in a conversation. Each one keeps its own history, model, permission mode and folders.
+Drag a sales sheet into the conversation and ask, “List this month’s sales by store. Put the top three first and keep the original sheet.” Press <kbd>Enter</kbd>. If you forgot a detail, you can send another message such as “Show all figures in units of 10,000 yuan.”
 
-## Send messages and files
+## Send messages and files {#send-messages-and-files}
 
-Type in the message box and press <kbd>Enter</kbd>. To attach a file or a picture, click **+** at the bottom left of the message box or drag it into the window. Attached files are saved in the workspace's `.coscribe/uploads/` folder, so Coscribe can open them again later.
+You can also attach files or pictures with **+** at the bottom left of the message box. Coscribe saves uploaded files in the workspace’s `.coscribe/uploads/` folder so you can reopen them. Each conversation has its own history, model, permission mode and workspace.
 
-## Add to a request while it works
+## Add instructions while Coscribe works {#add-to-a-request-while-it-works}
 
-You don't have to wait for a reply to finish. Anything you send while Coscribe is working becomes a note it reads before its next step, pictures and files included. A waiting note has its own buttons:
+Send new instructions, pictures or files without waiting for the reply to finish. Coscribe reads your additions before its next step. While an addition is waiting, click **Send now** to send it immediately. To change it, clear the message box and click **Cancel and edit message**.
 
-- **Send now** sends it at once.
-- **Cancel and edit message** takes it back into the message box. This is only possible while the message box is empty.
+> [!IMPORTANT]
+> When a card is waiting for you, your message responds to the card. For a question, your text is the answer. For an approval, it declines the action and gives your reason.
 
-When Coscribe is waiting on a card (a question or an approval), what you type answers that card instead: a typed reply to a question is your answer, and a typed reply to an approval denies the action and tells Coscribe why.
+## Stop the current reply {#stop-a-reply}
 
-## Stop a reply
+Click **Stop** on the right of the message box. Work already done is kept. The reply ends with “Stopped · What should I do instead?” Tell Coscribe what to do next if you want to continue.
 
-Click **Stop** at the right of the message box. Whatever Coscribe already wrote and did is kept, and the reply ends with "Stopped · What should I do instead?". It won't pick the stopped work up again unless you ask.
+Background scripts and commands keep running. Click the count below the reply to open **Background tasks** and stop them separately.
 
-Stopping a reply does not stop scripts or commands it left running in the background; the line under the reply says how many are still running and opens the **Background tasks** panel, where you can stop them.
+## Change or take back a message {#rewind-or-edit-a-message}
 
-## Rewind or edit a message
+Hover over a message you sent to see the time and three buttons.
 
-Hover over a message you sent to see when you sent it and three buttons:
-
-- **Rewind to here** removes that message and everything after it, and puts its text back in the message box.
-- **Edit** lets you change the message; **Save** removes the later turns and sends the new text.
+- **Edit** changes the text. **Save** removes later exchanges and sends the new text.
+- **Rewind to here** removes that message and everything after it and puts the original text back in the box.
 - **Copy** copies the text.
 
 > [!WARNING]
-> Rewinding removes turns from the conversation, not their effects. A file Coscribe wrote, a command it ran or a message it sent through a connector stays as it is. The tooltip warns you when a turn you are about to remove did any of these.
+> Rewinding removes only the conversation history. It cannot undo file changes, reverse commands or recall messages sent through connectors. The button’s tooltip warns you about these changes.
 
-Rewind and Edit are not available while a reply is running or a card is waiting for you, nor for messages from before a `/compact`.
+You cannot rewind or edit while a reply is running or a card is waiting for you. You also cannot rewind or edit messages from before a `/compact`.
 
-## Copy a conversation
+## Try another approach in a copy {#copy-a-conversation}
 
-Type `/fork` to copy the conversation into a new one and open it; `/fork Q3 draft B` names the copy. Both conversations go on from the same point and work on the same files, so a file changed from one is changed for the other.
+Type `/fork` to copy and open the conversation. Use `/fork Q3 draft B` to name the copy. Both conversations share the same files. Choose different file names to keep both versions of a report.
 
-## Keep a long conversation going
+## Make space in a long conversation {#keep-a-long-conversation-going}
 
-Each model can only read so much at a time. When a conversation gets long, type `/compact`: Coscribe summarizes it to free room and carries on. `/clear` archives the conversation and starts a new one in the same workspace.
+Type `/compact` to summarize earlier messages and make room to continue. Type `/clear` to archive the conversation and start a new one in the same workspace.
 
-## Ask a side question
+## Ask a side question {#ask-a-side-question}
 
-The **Side chat** panel (the two speech bubbles in the toolbar) answers questions about the conversation without adding anything to it, even while a reply is running. It sees the conversation as it is right now. Its messages are kept only while the panel is open.
+Click the two speech bubbles in the toolbar to open **Side chat**. Even while a reply is running, you can ask “Which sheets have we used so far?” It sees the current conversation and keeps your side questions separate. Closing the panel clears its messages.
 
-## Simple or detailed view
+## Show or hide the details {#simple-or-detailed-view}
 
-By default a conversation shows every step Coscribe takes. In **Settings › General**, set **Conversation view** to **Simple** to see only the reply and one line saying what Coscribe is doing, such as "Reading" or "Running commands". Cards that need you, such as approvals and questions, show in both views, and switching back to **Detailed** shows every step again.
+Under **Settings › General › Conversation view**, choose **Simple** for the reply and a single progress line such as “Reading”. Choose **Detailed** to see each step. Both views show cards that need your answer or approval.

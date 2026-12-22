@@ -1,16 +1,20 @@
 ---
-title: PDF files
-description: Search and read PDFs, pull out what you need, and save documents as PDF.
+title: Find clauses and compare PDF files
+description: Check what changed between two contracts, extract figures into Excel or save a document or web page as a PDF.
 ---
 
-## Read and search
+Attach both PDFs and say which is newer. Ask for page numbers so you can check the original wording.
 
-Coscribe reads PDFs page by page and can search one for a word or phrase, which helps with long contracts, tenders and reports. Ask it to summarize, compare two versions, or pull figures into a spreadsheet.
+> Compare the May and June contracts. List changes to payment dates and late fees side by side. Quote each clause and give the page number in each PDF.
 
-## Save as PDF
+## Search a long PDF {#read-and-search}
 
-Coscribe can write a PDF directly, or convert a Word, Excel or PowerPoint file to PDF. For conversion it uses Microsoft Office or WPS on your computer, and LibreOffice when neither is there.
+Coscribe can read a PDF page by page, search for a phrase, summarize a tender or put figures from a report into a spreadsheet. For an image-only scan, keyword search can miss text. Check the relevant pages or supply a searchable copy.
 
-## From a web page
+## Save a document as a PDF {#save-as-pdf}
 
-In the [built-in browser](../use/browser.md), Coscribe can save a web page as a PDF.
+You can ask Coscribe to write a new PDF directly. To convert an existing Word, Excel or PowerPoint file, attach it and ask for a PDF copy. Conversion leaves the original in place and uses Microsoft Office or WPS on your computer, with LibreOffice as a fallback.
+
+## Save a web page {#from-a-web-page}
+
+In the desktop app, open the page in the [built-in browser](../use/browser.md) and ask Coscribe to save it as a PDF.

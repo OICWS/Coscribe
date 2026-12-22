@@ -1,3 +1,5 @@
+import { copy, type CopyKey } from "../lib/onboardingCopy";
+import { formatDate } from "../lib/i18n";
 import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { exportFailedTurn, exportThread, type FailedTurn, listFailedTurns } from "../lib/rest";
@@ -12,18 +14,18 @@ const FIELD =
 
 function when(started: string): string {
   const date = new Date(started);
-  return Number.isNaN(date.getTime()) ? started : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? started : formatDate(date, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
 }
 
 function howItEnded(turn: FailedTurn): string {
   const failed = Object.entries(turn.turn.tools ?? {}).filter(([, count]) => count.errors > 0);
-  const tools = failed.length ? `${failed.map(([name]) => name).join(", ")} failed` : "";
+  const tools = failed.length ? copy("failedTools", { names: failed.map(([name]) => name).join(", ") }) : "";
   if (turn.turn.outcome === "error") {
-    const ended = `Ended on an error${turn.turn.error ? ` (${turn.turn.error})` : ""}`;
-    return tools ? `${ended}; ${tools}` : ended;
+    const ended = copy("ended", { error: turn.turn.error ? ` (${turn.turn.error})` : "" });
+    return tools ? copy("withTools", { ended, tools }) : ended;
   }
-  if (turn.turn.outcome === "stopped") return tools ? `Stopped; ${tools}` : "Stopped";
-  return tools || "Completed";
+  if (turn.turn.outcome === "stopped") return tools ? copy("withTools", { ended: copy("stopped"), tools }) : copy("stopped");
+  return tools || copy("completed");
 }
 
 function TurnForm({
@@ -48,7 +50,7 @@ function TurnForm({
   return (
     <>
       <fieldset className="flex max-h-40 flex-col gap-1 overflow-y-auto">
-        <legend className="mb-1 text-xs text-[var(--muted)]">Turn</legend>
+        <legend className="mb-1 text-xs text-[var(--muted)]">{copy("turn")}</legend>
         {turns.map((t) => (
           <label key={t.turn.started} className="flex cursor-pointer items-start gap-2 text-sm">
             <input
@@ -66,15 +68,15 @@ function TurnForm({
         ))}
       </fieldset>
       <label className="flex flex-col gap-1 text-xs text-[var(--muted)]">
-        What did you ask for? Optional, in your own words.
+        {copy("asked")}
         <textarea rows={2} className={FIELD} value={asked} onChange={(e) => onAsked(e.target.value)} />
       </label>
       <label className="flex flex-col gap-1 text-xs text-[var(--muted)]">
-        What went wrong? Optional.
+        {copy("what")}
         <textarea rows={2} className={FIELD} value={wentWrong} onChange={(e) => onWentWrong(e.target.value)} />
       </label>
       <details className="text-xs text-[var(--muted)]">
-        <summary className="cursor-pointer">The whole file</summary>
+        <summary className="cursor-pointer">{copy("whole")}</summary>
         <pre
           data-testid="failed-turn-preview"
           className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--card-bg)] p-2 text-[var(--fg)]"
@@ -92,7 +94,7 @@ function TurnForm({
 export function FailedTurnDialog({ threadId, onClose }: { threadId: string; onClose: () => void }) {
   const titleId = useId();
   const [turns, setTurns] = useState<FailedTurn[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<CopyKey | null>(null);
   const [started, setStarted] = useState("");
   const [asked, setAsked] = useState("");
   const [wentWrong, setWentWrong] = useState("");
@@ -103,7 +105,7 @@ export function FailedTurnDialog({ threadId, onClose }: { threadId: string; onCl
         setTurns(found);
         setStarted(found[0]?.turn.started ?? "");
       })
-      .catch(() => setFailed("The record of this conversation's turns could not be read."));
+      .catch(() => setFailed("readFailed"));
   }, [threadId]);
 
   // The preview is what the server will write; it trims and cleans the words again on save.
@@ -115,7 +117,7 @@ export function FailedTurnDialog({ threadId, onClose }: { threadId: string; onCl
         saveBlob(blob, `failed-turn-${started.slice(0, 19).replace(/\D/g, "")}.json`);
         onClose();
       })
-      .catch(() => setFailed("The file could not be made. The turn may no longer be recorded."));
+      .catch(() => setFailed("fileFailed"));
   };
 
   return createPortal(
@@ -128,17 +130,15 @@ export function FailedTurnDialog({ threadId, onClose }: { threadId: string; onCl
         onClick={(e) => e.stopPropagation()}
       >
         <div id={titleId} className="text-sm font-medium">
-          Export a failed turn
+          {copy("exportFailed")}
         </div>
         <div className="text-sm text-[var(--muted)]">
-          The file says how one turn went: the model, its tool calls and failures, tokens and time, and the
-          start of each tool error. It holds none of the conversation's words. Nothing is sent: you save the
-          file and decide who gets it, for example to turn it into a test of coscribe.
+          {copy("exportInfo")}
         </div>
-        {failed && <div className="text-sm text-red-500">{failed}</div>}
-        {turns === null && !failed && <div className="text-sm text-[var(--muted)]">Reading the record…</div>}
+        {failed && <div className="text-sm text-red-500">{copy(failed)}</div>}
+        {turns === null && !failed && <div className="text-sm text-[var(--muted)]">{copy("reading")}</div>}
         {turns?.length === 0 && (
-          <div className="text-sm">No failed or stopped turns are recorded for this conversation.</div>
+          <div className="text-sm">{copy("noFailures")}</div>
         )}
         {turns && chosen && (
           <TurnForm
@@ -158,7 +158,7 @@ export function FailedTurnDialog({ threadId, onClose }: { threadId: string; onCl
             className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--card-bg)]"
             onClick={onClose}
           >
-            {turns?.length ? "Cancel" : "Close"}
+            {turns?.length ? copy("cancel") : copy("close")}
           </button>
           {chosen && (
             <button
@@ -166,7 +166,7 @@ export function FailedTurnDialog({ threadId, onClose }: { threadId: string; onCl
               className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
               onClick={save}
             >
-              Save the file
+              {copy("save")}
             </button>
           )}
         </div>
@@ -191,15 +191,15 @@ export function ExportItems({
     onDone();
     exportThread(thread.thread_id)
       .then((blob) => saveBlob(blob, `conversation-${thread.thread_id.slice(0, 8)}.md`))
-      .catch(() => window.alert("The conversation could not be exported."));
+      .catch(() => window.alert(copy("exportError")));
   };
   return (
     <>
       <button type="button" role="menuitem" className={itemClass} onClick={save}>
-        <DownloadIcon className="h-3.5 w-3.5" /> Export conversation
+        <DownloadIcon className="h-3.5 w-3.5" /> {copy("export")}
       </button>
       <button type="button" role="menuitem" className={itemClass} onClick={onFailedTurn}>
-        <DownloadIcon className="h-3.5 w-3.5" /> Export a failed turn…
+        <DownloadIcon className="h-3.5 w-3.5" /> {copy("exportFailedMore")}
       </button>
     </>
   );
