@@ -205,7 +205,7 @@ follow-ups are new commits on it; small changes in one area share one PR); at mo
 issues a day in the repository, each with evidence ("Changing the plan"); no throwaway PRs or
 branches to try CI, no closing and reopening; only the comments a person needs.
 
-All agents also share about 20 CI jobs at a time, so CI holds two limits itself (decision 0092,
+All agents also share the account's limit on running CI jobs, so CI holds two limits itself (decision 0092,
 `office-agent/scripts/ci_gate.py`). Over either one, the required `test` check fails at its first
 step and nothing is tested. `CI room` starts it again within about half an hour of there being
 room. The merge candidate is never held back, and running `test` again by hand passes the brake.
@@ -319,26 +319,29 @@ keep the relevant status, label or dependency current. Notifications alone are u
    a hold that is disputed or that nobody rechecks within a day. Smaller findings are ordinary
    comments and never hold a PR. A problem found after the merge is a new defect (#1609);
    a merged PR is not reopened.
-4. **Merge one at a time, each tested on the latest `main`.** Finish one merge before starting
-   the next. Every PR passes the merge candidate before it merges. This needs no push to the
+4. **Test a group on the latest `main`, then merge it one at a time.** Finish one merge before
+   starting the next. Every PR passes the merge candidate before it merges. This needs no push to the
    branch, so Codex's review of the head still counts. Resolving a conflict does change the head, which then needs
    CI and Codex again. Duet dispatches
    [Merge candidate](../.github/workflows/merge-candidate.yml) on `main` for one accepted PR
    or a space-separated batch in squash-merge order. For example, from a current checkout run
    `gh workflow run merge-candidate.yml --ref main -f pulls="123 124 125"` with the actual
-   numbers. Open the run under Actions. `Through PR N` tests that PR on top of every earlier
-   one, on Linux and Windows with the candidate's `scripts/ci_scope.py` selection, and in the
-   browser when a path in `scripts/merge_candidate.py` `E2E_PATHS` changed. It puts the result on
-   the PR's head commit as the `full-checks` status. Take at most 5 PRs at a time: each costs up to an
-   hour of runner time, and a new run cancels the one before it. Stop at the first conflict or
-   failed check in order.
+   numbers. Open the run under Actions. It tests `main` with all of them merged, once, on Linux and
+   Windows with the candidate's `scripts/ci_scope.py` selection, and in the browser when a path in
+   `scripts/merge_candidate.py` `E2E_PATHS` changed. It puts the result on every PR's head commit
+   as the `full-checks` status. Group 3 to 5 PRs that are ready. A new run cancels the one before
+   it. If the group fails and the log does not name the PR at fault, add `-f separately=true`: that
+   tests after each PR in turn. Leave out the PR that fails and dispatch the rest again.
 
    Before the first merge compare `gh api repos/{owner}/{repo}/commits/main --jq .sha`
-   with the recorded base. Before **each** merge compare the expected main tree with
+   with the recorded base. The run's summary lists `main`'s tree after each merge. Before
+   **each** merge compare the expected one with
    `gh api repos/{owner}/{repo}/commits/main --jq .commit.tree.sha` and the listed head
    with `gh pr view 123 --json headRefOid --jq .headRefOid`. Merge only the reviewed head
    (use `--match-head-commit` with the CLI). A different head, tree, order or intervening
-   merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
+   merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs. Only the
+   group as a whole was tested, so once its first PR is merged, merge the others right away. If
+   that is not possible, test `main` as it is by running `Windows` and `E2E` on it by hand.
    Keep the required checks and independent review. This run never merges.
 5. **Merge** each accepted PR when the checklist passes. During a batch Duet
    checks the open PRs without waiting for another prompt. Nobody pushes to `main`.
@@ -370,7 +373,7 @@ keep the relevant status, label or dependency current. Notifications alone are u
       may relax a gate.
    5. *Scope.* Read the diff independently of the executor. The changes must stay within
       the item's done-when and the PR text checks must pass.
-   6. *Full checks on the latest main.* `Through PR N` of the merge candidate passed for this
+   6. *Full checks on the latest main.* The merge candidate passed for this
       head on the current `main` (rule 4). When several PRs are ready, one run covers them in
       #1341 queue order; still merge them one by one.
    7. *Merge.* Read the labels again right before this step: a `hold` added seconds ago may
