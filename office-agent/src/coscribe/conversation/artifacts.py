@@ -185,7 +185,8 @@ class ArtifactRegistry:
     def _adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
         known = self.entries()
         have = {os.path.normcase(e["location"]) for e in known}
-        used = {e["id"] for e in known}
+        # A deleted artifact's renames stay on record under its ID, so a new file never gets it.
+        used = {e["id"] for e in known} | {m["id"] for m in self.moves.rows()}
         added = []
         for location in locations:
             key = os.path.normcase(location)
@@ -227,16 +228,17 @@ class ArtifactRegistry:
             if entry is None:
                 return
             entry["location"] = str(target)
-            before = self.moves.rows(strict=True)
-            self._save(entries)
             if source == target:
-                return
-            # After the registry, whose location decides how an interrupted rename is repaired.
-            try:
-                self.moves.replace([*before, move_row(source, target)])
-            except OSError:
-                entry["location"] = str(source)
                 self._save(entries)
+                return
+            # First: the registry's new location is what commits it (`FileMoves.rows`), so a
+            # stop in between leaves neither a rename without its record nor the reverse.
+            before = self.moves.rows(strict=True)
+            self.moves.replace([*before, move_row(entry["id"], source, target)])
+            try:
+                self._save(entries)
+            except OSError:
+                self.moves.replace(before)
                 raise
 
     def remove(self, artifact: str) -> None:

@@ -60,10 +60,23 @@ def test_a_failed_record_of_the_rename_rolls_it_back(
     assert not source.with_name("archive.md").exists()
 
 
+def test_a_deleted_artifacts_rename_stays_on_record_when_its_first_path_is_reused(
+    tmp_path: Path,
+) -> None:
+    registry, source, identity = _registered(tmp_path)
+    rename_file(source, "archive", registry.mover())
+    registry.remove(identity)
+    source.write_bytes(b"---\ncoscribe: doc\n---\n\nAnother")
+    registry.adopt([str(source)], [str(source.parent)], "second")
+    assert registry.entries()[0]["id"] != identity
+    assert [row["from"] for row in registry.moves.rows()] == [str(source)]
+
+
 def test_a_path_follows_each_rename_made_after_the_call(tmp_path: Path) -> None:
     def row(source: str, target: str, minute: int) -> dict[str, str]:
         at = f"2026-12-22T10:0{minute}:00+00:00"
-        return {"from": str(tmp_path / source), "to": str(tmp_path / target), "at": at}
+        places = {"from": str(tmp_path / source), "to": str(tmp_path / target)}
+        return {"id": source, **places, "at": at}
 
     moves = [row("a", "b", 1), row("b", "c", 2), row("a", "d", 4), row("c", "a", 5)]
     followed = Followed(moves, WorkspaceScope(tmp_path))
@@ -163,6 +176,9 @@ def test_reopen_interrupted_doc_rename(
         return
     registry = ArtifactRegistry(tmp_path / "state")
     assert registry.get(identity)["location"] == str(source)
+    # The record of the rename was written before the stop, and goes back with it.
+    assert (tmp_path / "state/artifact-moves.json").exists() is (cut == "registry")
+    assert registry.moves.rows() == []
     assert not target.exists() and not target.with_suffix(".doc").exists()
     assert {p: p.read_bytes() for p in source.parent.rglob("*") if p.is_file()} == before
     assert read_doc_asset(source, "plan.doc/assets/plot.png") == (b"original", "image/png")

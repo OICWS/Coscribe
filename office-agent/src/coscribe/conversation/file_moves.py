@@ -15,6 +15,7 @@ from pathlib import Path
 from ..tools import WorkspaceScope
 
 _Move = dict[str, str]
+_FIELDS = {"id", "from", "to", "at"}
 
 
 def path_key(path: str | Path) -> str:
@@ -26,17 +27,25 @@ class FileMoves:
 
     def __init__(self, state_dir: str | Path) -> None:
         self._path = Path(state_dir) / "artifact-moves.json"
+        self._registry = Path(state_dir) / "artifacts.json"
 
     def rows(self, *, strict: bool = False) -> list[_Move]:
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
+            rows = [m for m in data if isinstance(m, dict) and _FIELDS <= m.keys()]
+            if not rows:
+                return []
+            entries = json.loads(self._registry.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return []
         except (OSError, ValueError):
             if strict:
                 raise OSError("Cannot verify the record of renamed files") from None
             return []
-        return [m for m in data if isinstance(m, dict) and {"from", "to", "at"} <= m.keys()]
+        # An artifact's last rename did not happen if the registry still has it where it was.
+        places = {e.get("id"): e.get("location") for e in entries if isinstance(e, dict)}
+        last = {m["id"]: m for m in rows}
+        return [m for m in rows if m is not last[m["id"]] or places.get(m["id"]) != m["from"]]
 
     def left(self, path: Path) -> bool:
         return any(path_key(move["from"]) == path_key(path) for move in self.rows())
@@ -52,8 +61,9 @@ class FileMoves:
             raise
 
 
-def move_row(source: Path, target: Path) -> _Move:
-    return {"from": str(source), "to": str(target), "at": datetime.now(UTC).isoformat()}
+def move_row(artifact: str, source: Path, target: Path) -> _Move:
+    at = datetime.now(UTC).isoformat()
+    return {"id": artifact, "from": str(source), "to": str(target), "at": at}
 
 
 class Followed:
