@@ -183,15 +183,33 @@ class WorkbookEdit(SingleFileCommit):
         self.candidate = candidate
         self.checked = hashlib.sha256(candidate.read_bytes()).digest()
         after = snapshot(candidate, workbook)
-        unknown = [
-            f"{sheet}!{address}"
-            for (sheet, kind, address), value in after.items()
-            if kind == "cell"
-            and value[0] == "f"
-            and ((sheet, "recalculated", address) not in after or recalc["status"] == "skipped")
-        ]
+        before = self.scope.before
+        unknown = []
+        unresolved_names = []
+        for key, value in after.items():
+            sheet, kind, address = key
+            if kind != "cell" or value[0] != "f":
+                continue
+            cache = (sheet, "recalculated", address)
+            if cache not in after or recalc["status"] == "skipped":
+                unknown.append(f"{sheet}!{address}")
+            # A formerly usable value cannot prove a name is missing in Excel, and
+            # the calculator cannot vouch for a saved value it failed to compute.
+            elif (
+                after[cache] == ("e", "#NAME?")
+                and before.get(cache, ("e",))[0] in ("n", "str", "b")
+                and before.get(key) == value
+            ):
+                unresolved_names.append(f"{sheet}!{address}")
         if unknown:
             raise ValueError(
                 "Formula value unverified at " + ", ".join(unknown[:12]) + f". {NO_PREDICTIONS}"
+            )
+        if unresolved_names:
+            raise ValueError(
+                "Formula value unverified at "
+                + ", ".join(sorted(unresolved_names)[:12])
+                + ". The built-in calculator returned #NAME? for an unchanged formula with "
+                "a previously saved value. The original workbook was not changed. " + NO_PREDICTIONS
             )
         self.changes = self.scope.receipt(after)
