@@ -5,7 +5,7 @@ from typing import Any
 from zipfile import ZipFile
 
 import pytest
-from coscribe_xlsx import snapshot
+from coscribe_xlsx import Scope, snapshot
 from lxml import etree
 from openpyxl import Workbook, load_workbook
 from openpyxl.pivot import cache, record, table
@@ -258,6 +258,27 @@ def test_verify_pivot_state_on_an_unrelated_edit(tmp_path: Path, change: str) ->
         with pytest.raises(ValueError, match=f"collateral.*{reason}"):
             edit.verify(stage, saved, result)
     assert path.read_bytes() == original
+
+
+def test_kept_rows_change_only_with_the_source_they_copy(tmp_path: Path) -> None:
+    path = tmp_path / "sales.xlsx"
+    _sales(path, multiple=False)
+
+    def report(cells: list[tuple[str, int, int, int]], kept: int) -> list[str]:
+        book = load_workbook(path)
+        scope = Scope(snapshot(path, load_workbook(path)))
+        for sheet, row, col, value in cells:
+            book[sheet].cell(row, col).value = value
+            scope.requested.add((sheet, "cell", book[sheet].cell(row, col).coordinate))
+        book["Dashboard"]._pivots[0].cache.records.r[1]._fields[3].v = kept
+        after = snapshot(_save(book, path))
+        return [key for key in scope.differences(after).collateral if key.startswith("pivot data")]
+
+    source = ("Orders", 3, 4, 130)
+    assert report([source], 130) == []
+    # The new rows have to say what the source says, and the source has to be the target.
+    assert len(report([source], 131)) == 1
+    assert len(report([("Dashboard", 1, 9, 5)], 130)) == 1
 
 
 def test_one_time_refresh_keeps_the_saved_totals_without_on_load_flags(tmp_path: Path) -> None:

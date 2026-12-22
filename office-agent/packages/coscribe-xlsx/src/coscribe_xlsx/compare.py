@@ -265,18 +265,24 @@ def _chosen_pages(report: Any) -> set[tuple[str, str, Any]]:
     return chosen
 
 
-def _pivot_data(cache: Any) -> str:
-    """The source rows kept inside the workbook, with shared items resolved to their values."""
-    from hashlib import sha256
-
-    digest = sha256()
+def _pivot_data(workbook: Any, cache: Any) -> tuple[str, str, tuple[Any, ...]]:
+    """Where the source rows came from, and the copy of them kept inside the workbook."""
+    source = cache.cacheSource.worksheetSource if cache.cacheSource else None
+    sheet, area = (source.sheet or "", source.ref or "") if source else ("", "")
+    if source and source.name and not area:
+        for owner in workbook.worksheets:
+            if source.name in owner.tables:
+                sheet, area = owner.title, owner.tables[source.name].ref
+    rows = []
     for row in cache.records.r if cache.records else ():
+        values = []
         for column, value in enumerate(row._fields):
             known = value.tagname, getattr(value, "v", None)
             if value.tagname == "x":
                 known = _member(cache, column, value.v) or known
-            digest.update(repr(known).encode())
-    return digest.hexdigest()
+            values.append(known)
+        rows.append(tuple(values))
+    return sheet, area, tuple(rows)
 
 
 def full_calc_on_load(root: Any) -> bool | None:
@@ -329,7 +335,7 @@ def _pivots(
                 if gaps is None:
                     raise
                 gaps[sheet.title, "pivot filter", name] = "ambiguous_pivot_filter"
-            fields[sheet.title, "pivot data", name] = _pivot_data(report.cache)
+            fields[sheet.title, "pivot data", name] = _pivot_data(workbook, report.cache)
             fields[sheet.title, "refreshOnLoad", name] = bool(report.cache.refreshOnLoad)
             fields[sheet.title, "fullCalcOnLoad", name] = on_load
 
@@ -438,6 +444,14 @@ def _package_fields(
             _charts(archive, part, name, fields, gaps)
             sheet = etree.fromstring(archive.read(part))
             _extended_rules(sheet, name, fields, gaps)
+            # openpyxl has no round-trip representation for these worksheet settings.
+            for tag, label in (
+                ("cellWatches", "watched cells"),
+                ("ignoredErrors", "ignored errors"),
+            ):
+                node = sheet.find(NAMESPACE + tag)
+                if node is not None:
+                    fields[name, label, ""] = _xml_fields(node)
             for formula in sheet.iterfind(".//{*}c/{*}f"):
                 cell = formula.getparent()
                 value = cell.findtext("{*}v")

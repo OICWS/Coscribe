@@ -32,6 +32,30 @@ _INCIDENTAL = {
 _WITH_CELL = ("rich text", "cell metadata", "link text")
 
 
+def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields) -> bool:
+    """Compare a kept value with its source cell, or with the saved result of its formula."""
+    from openpyxl.utils.datetime import from_excel
+
+    kind, value = known
+    cell = after.get((sheet, "cell", address), ("n", None))
+    if cell[0] == "f":
+        cell = after.get((sheet, "recalculated", address), ("n", None))
+    current = cell[1]
+    if kind == "m" or current in (None, ""):
+        return kind == "m" and current in (None, "")
+    try:
+        if kind == "n":
+            return float(value) == float(current)
+        if kind == "d":
+            moment = from_excel(float(current)) if isinstance(current, str) else current
+            return bool(value == moment)
+    except (TypeError, ValueError):
+        return False
+    if kind == "b":
+        return bool(value) == (str(current) in ("1", "True"))
+    return str(value) == str(current)
+
+
 def _date_system(value: Any) -> set[str]:
     return {part[1].get("date1904", "0") for part in value or ()} - {"0"}
 
@@ -103,10 +127,7 @@ class Scope:
         # A new value replaces the runs inside the old one.
         if kind in _WITH_CELL and (sheet, "cell", address) in self.requested:
             return "allowed_consequences"
-        if kind == "pivot data" and any(
-            name == sheet and what == "cell" for name, what, _ in self.requested
-        ):
-            # A refresh writes the report's cells and the rows behind them together.
+        if kind == "pivot data" and self._refreshed(after.get(key), after):
             return "allowed_consequences"
         if kind == "sheet order":
             old, new = self.before.get(key, ()), after.get(key, ())
@@ -120,6 +141,27 @@ class Scope:
         if sheet in self.added and kind in ("visibility", "layout", "freeze", "print", "tab_color"):
             return "allowed_consequences"
         return "collateral"
+
+    def _refreshed(self, data: Any, after: Fields) -> bool:
+        """Whether the kept rows are the source rows as they stand after a requested change."""
+        from openpyxl.utils import get_column_letter, range_boundaries
+
+        if not data or not data[1]:
+            return False
+        sheet, area, rows = data
+        left, top, right, bottom = (int(edge or 0) for edge in range_boundaries(area))
+        source = {
+            (sheet, "cell", f"{get_column_letter(column)}{row}")
+            for row in range(top, bottom + 1)
+            for column in range(left, right + 1)
+        }
+        if source.isdisjoint(self.requested) or len(rows) != bottom - top:
+            return False
+        return all(
+            _same_value(known, sheet, f"{get_column_letter(left + column)}{top + number}", after)
+            for number, row in enumerate(rows, 1)
+            for column, known in enumerate(row[: right - left + 1])
+        )
 
     def incidental(self, key: Key, after: Fields) -> bool:
         """Whether losing this change to a writer's limits leaves the content whole.
