@@ -44,6 +44,11 @@ function CodeBlock({ node: _node, children, ...props }: ComponentPropsWithoutRef
 
 /** Tab-separated, so it pastes into Excel or Sheets as cells. */
 function tableAsTsv(table: HTMLTableElement): string {
+  // Work on a detached copy; the rendered formula must stay in the message.
+  if (table.querySelector(".katex")) {
+    table = table.cloneNode(true) as HTMLTableElement;
+    writeMathSource(table);
+  }
   return [...table.rows]
     .map((row) => [...row.cells].map((cell) => (cell.textContent ?? "").replace(/\s+/g, " ").trim()).join("\t"))
     .join("\n");
@@ -94,20 +99,26 @@ function MathSpan({ node: _node, className, ...props }: ComponentPropsWithoutRef
   );
 }
 
-/** Copying a selection that contains rendered math puts its LaTeX source
- * on the clipboard, instead of KaTeX's doubled MathML-plus-glyphs text. */
-function copyWithTex(event: ClipboardEvent<HTMLDivElement>) {
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return;
-  const fragment = selection.getRangeAt(0).cloneContents();
-  const maths = fragment.querySelectorAll(".katex");
-  if (maths.length === 0) return;
+/** Rendered math has both accessible and visual text. Copy its existing
+ * TeX source once, exactly as when copying a selected equation. */
+function writeMathSource(root: ParentNode): boolean {
+  const maths = root.querySelectorAll(".katex");
   for (const math of maths) {
     const tex = texOf(math);
     if (tex === null) continue;
     const display = math.parentElement?.classList.contains("katex-display") ?? false;
     math.replaceWith(display ? `$$${tex}$$` : `$${tex}$`);
   }
+  return maths.length > 0;
+}
+
+/** Copying a selection that contains rendered math puts its LaTeX source
+ * on the clipboard, instead of KaTeX's doubled MathML-plus-glyphs text. */
+function copyWithTex(event: ClipboardEvent<HTMLDivElement>) {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return;
+  const fragment = selection.getRangeAt(0).cloneContents();
+  if (!writeMathSource(fragment)) return;
   // innerText (unlike textContent) keeps paragraph breaks, but only for an
   // element that's laid out.
   const holder = document.createElement("div");
