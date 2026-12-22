@@ -21,8 +21,7 @@ def _text(element: Any) -> str:
 
 
 def _empty_part(element: Any) -> bool:
-    """Formatting, bookmarks and blank text only: an equation, symbol, footnote mark, picture or
-    section break is content that deleting the paragraph would lose."""
+    """Only formatting and blank text: bookmark endpoints are content, even on a blank line."""
     tag = element.tag
     if tag == _w("t"):
         return not (element.text or "").strip()
@@ -30,11 +29,11 @@ def _empty_part(element: Any) -> bool:
         return element.find(_w("sectPr")) is None
     if tag == _w("r"):
         return all(_empty_part(child) for child in element)
-    return tag in (_w("rPr"), _w("bookmarkStart"), _w("bookmarkEnd"), _w("proofErr"))
+    return tag in (_w("rPr"), _w("proofErr"))
 
 
 def is_blank(element: Any) -> bool:
-    """An empty paragraph between two tables: nothing in it but formatting and bookmarks."""
+    """An empty paragraph between two tables, safe to drop when joining their rows."""
     return element.tag == _w("p") and all(_empty_part(child) for child in element)
 
 
@@ -184,6 +183,9 @@ def join_tables(document: Any, text: str, what: str) -> str:
     while second is not None and is_blank(second):
         between.append(second)
         second = second.getnext()
+    if second is not None and second.tag == _w("p"):
+        if next(second.iter(_w("bookmarkStart"), _w("bookmarkEnd")), None) is not None:
+            raise ValueError(f"{what}: joining across this paragraph would delete a bookmark")
     if second is None or second.tag != _w("tbl"):
         raise ValueError(
             f"{what}: the table holding {text!r} is not followed by another table (only empty "

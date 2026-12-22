@@ -33,6 +33,7 @@ from coscribe.tools import TaskToolkit
 from .. import run as office
 from ..prices import cost
 from . import replay
+from .routing import Observation
 from .tasks import NUDGE, AgenticTask, Outcome, select
 
 TURN_TIMEOUT = 900.0
@@ -55,9 +56,12 @@ class ScriptedUser(office.Recorder):
     turns: list[Turn] = field(default_factory=list)
     approvals: int = 0
     saves: int = 0
+    observation: Observation | None = None
 
     async def send_json(self, data: dict[str, Any]) -> None:
         kind = data.get("type")
+        if kind == "tool_result" and self.observation:
+            self.observation.observe()
         if kind == "tool_started" and self.turns:
             arguments = json.dumps(data.get("arguments") or {}, sort_keys=True, ensure_ascii=False)
             self.turns[-1].calls.append((data["tool_name"], arguments))
@@ -68,7 +72,9 @@ class ScriptedUser(office.Recorder):
         if kind == "question_required" and _is_remember(data["questions"]):
             self.saves += 1
             self.questions += 1
-            self.session.resolve_question(data["id"], ["Save everywhere" for _ in data["questions"]])
+            self.session.resolve_question(
+                data["id"], ["Save everywhere" for _ in data["questions"]]
+            )
             return
         await super().send_json(data)
 
@@ -176,7 +182,8 @@ async def run_task(
 
     usage = office.Usage()
     office._CURRENT_USAGE.set(usage)
-    user = ScriptedUser(can_resolve_approvals=True)
+    observation = Observation(task.route, workspace) if task.route else None
+    user = ScriptedUser(can_resolve_approvals=True, observation=observation)
     errors: list[str] = []
     started = time.monotonic()
     tape = None
@@ -194,7 +201,10 @@ async def run_task(
     first = run_checks(task, outcome)
     left_open = open_tasks(outcome.tasks)
     after_nudge = None
-    if not all(first.values()):
+    if observation:
+        # Keep calls, file samples and timings on the same single, unprompted turn.
+        first["saved file"] = observation.valid()
+    elif not all(first.values()):
         await _send(session, user, NUDGE, errors)
         after_nudge = run_checks(task, _outcome(task_out, workspace, task.name, user.turns))
 
@@ -224,6 +234,8 @@ async def run_task(
         "cost": cost(model, usage.input_tokens, usage.cached_tokens, usage.output_tokens),
         "turns": [{"calls": turn.calls, "replies": turn.replies} for turn in user.turns],
     }
+    if observation:
+        result.update(observation.metrics(user.tool_calls))
     called = [[name for name, _arguments in turn.calls] for turn in user.turns]
     if tape is not None and tape_file is not None:
         result["tape"] = {
@@ -251,9 +263,7 @@ async def replay_task(task: AgenticTask, tape_file: Path, out: Path) -> dict[str
     The result's `tape` says whether every answer was used and the same tools were called."""
     recorded = json.loads(tape_file.read_text(encoding="utf-8"))
     with replay.taped_models():
-        return await run_task(
-            task, out, recorded["model"], recorded["effort"], tape_file=tape_file
-        )
+        return await run_task(task, out, recorded["model"], recorded["effort"], tape_file=tape_file)
 
 
 def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -336,7 +346,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    parser.add_argument("--tasks", default="all", help="`all`, or names / number prefixes")
+    parser.add_argument(
+        "--tasks", default="all", help="`all` (baseline), `routing`, or names / number prefixes"
+    )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--model", default=office.DEFAULT_MODEL)
     parser.add_argument("--effort", choices=office.EFFORT_LEVELS, default=office.DEFAULT_EFFORT)

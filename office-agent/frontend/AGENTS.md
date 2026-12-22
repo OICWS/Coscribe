@@ -157,5 +157,9 @@ under `src/`, and the per-area catalogs, wire contract and launch-token rule hol
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
 2026-12-22: checked again for #1752 after it retargeted to main; the files and tests it names still exist
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: checked again for #1755 after it retargeted to main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
 2026-12-22: checked again for #1751 after it retargeted to main; the files and tests it names still exist
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: read against the code with advanced setup in Chinese (#1753); every file and test it names exists,
+and the per-area catalogs, launch-token rule and size of `App.tsx` hold.

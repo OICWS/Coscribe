@@ -6,6 +6,8 @@ import json
 import shutil
 import warnings
 from collections.abc import Callable
+from dataclasses import replace
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -455,12 +457,32 @@ def test_a_contents_list_may_mark_the_headings_it_points_to(tmp_path: Path) -> N
     def contents(document: Any) -> None:
         _bookmark(heading(document), "_Toc500000005")
         document.styles.add_style("toc 1", WD_STYLE_TYPE.PARAGRAPH)
+        document.settings.element.append(OxmlElement("w:updateFields"))
 
     assert _changed_words(task, answer, contents) == []
     assert _changed_words(task, answer, lambda d: _bookmark(heading(d), "mine"))
     assert _changed_words(
         task, answer, lambda d: d.styles.add_style("Fancy", WD_STYLE_TYPE.PARAGRAPH)
     ) == ["style Fancy"]
+
+
+def test_a_library_may_sign_a_file_nobody_signed_but_not_replace_its_author(tmp_path: Path) -> None:
+    task = EDITS["05-edit-budget"]
+    source, answer = tmp_path / task.inputs[0].name, tmp_path / "answer.xlsx"
+    task = replace(task, inputs=[source])
+
+    def changed(before: str | None, after: str | None) -> list[str]:
+        book = load_workbook(EDITS["05-edit-budget"].inputs[0])
+        for path, author, year in ((source, before, 2019), (answer, after, 2026)):
+            book.properties.creator = author
+            book.properties.lastModifiedBy = author
+            book.properties.created = datetime(year, 1, 1)
+            book.save(path)
+        return list(preservation(task, answer)["preservation"]["changed"])
+
+    assert changed(None, "openpyxl") == []
+    assert changed("Finance", "openpyxl") == ["document property creator"]
+    assert changed("Finance", None) == ["document property creator"]
 
 
 def test_a_tracked_insertion_marks_the_paragraph_before_it(tmp_path: Path) -> None:

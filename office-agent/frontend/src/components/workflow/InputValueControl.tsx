@@ -1,3 +1,4 @@
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
 import { valuesText } from "../../lib/valuesCopy";
 import { controlClass } from "../../lib/formStyles";
 import { isRelativeDate, RELATIVE_DATES, resolveDate } from "./inputKinds";
@@ -32,7 +33,7 @@ function DateValue({
         value={choice}
         options={[
           { value: "", label: blank },
-          ...RELATIVE_DATES.map(([id, text]) => ({ value: id, label: text, group: valuesText("workedOutEachRun") })),
+          ...RELATIVE_DATES.map((id) => ({ value: id, label: taskFieldsText(id), group: valuesText("workedOutEachRun") })),
           { value: FIXED, label: valuesText("aFixedDate") },
         ]}
         onChange={(picked) => onChange(picked === FIXED ? resolveDate("today") : picked || null)}

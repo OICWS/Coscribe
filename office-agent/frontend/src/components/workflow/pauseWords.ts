@@ -28,7 +28,9 @@ export const TIMEOUTS = [
   { value: 168, label: "1 week" },
 ];
 
-export const FIELD_TYPE_LABEL: Record<AskField["type"], string> = { ...INPUT_TYPE_LABEL, pick: "Pick from a list" };
+export function fieldTypeLabels(): Record<AskField["type"], string> {
+  return { ...INPUT_TYPE_LABEL, pick: "Pick from a list" };
+}
 
 function askFieldQuick(field: AskField, index: number, inputs: WorkflowInput[]): QuickField[] {
   const section = `Asks for: ${field.label || field.name}`;
@@ -40,7 +42,7 @@ function askFieldQuick(field: AskField, index: number, inputs: WorkflowInput[]):
     const from = field.items ? plainReference(field.items, inputs) : "a list";
     return [label, { key: `field:${index}:items`, label: "Picked from", kind: "shown", value: `Items of ${from}` }];
   }
-  return [label, { key: `field:${index}:type`, label: "Kind", kind: "shown", value: FIELD_TYPE_LABEL[field.type] }];
+  return [label, { key: `field:${index}:type`, label: "Kind", kind: "shown", value: fieldTypeLabels()[field.type] }];
 }
 
 export function askQuickFields(step: AskStep, inputs: WorkflowInput[]): QuickField[] {

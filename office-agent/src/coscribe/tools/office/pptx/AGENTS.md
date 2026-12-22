@@ -23,7 +23,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
-- `engine/local_title.py` writes a proved title text change into that slide's XML only. Other title changes rebuild the deck. `engine/retained_png.py` reuses the built slide's copy of the deck's only linked PNG when the file is gone. `UnsafeRebuild` names the slide and cause for the panel.
+- `engine/local_title.py` writes a proved title text change into that slide's XML only. Before it returns, it checks that the staged package, sources, manifest and undo copy describe the same revision. Other title changes rebuild the deck. `engine/retained_png.py` reuses the built slide's copy of the deck's only linked PNG when the file is gone. `UnsafeRebuild` names the slide and cause for the panel.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-22 (local title saves and retained pictures, #1786).
+2026-12-22 (local title saves, staged revision check and retained pictures, #1786).
