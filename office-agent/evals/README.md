@@ -266,7 +266,9 @@ and billing warnings stop `evals.run`. Coscribe disables SDK retries and checks
 model, tool and session errors as they arrive. A warning blocks the next model
 request even if the session tries to recover. The adapter watches both stdout
 and stderr and kills OpenCode as soon as it sees the warning, even before a
-newline. The task's `result.json` records the warning in `error`.
+newline. It skips what the model or a tool wrote, except a failed tool's error: a
+document can be about billing and a picture's base64 text can contain `429`. The task's
+`result.json` records the warning in `error`.
 The runner skips retries and queued tasks, writes the partial summary and exits
 with status 1. Stop the sequence of arms on that exit. Separate invocations share
 no state, and parallel jobs may already have started when a warning arrives.
