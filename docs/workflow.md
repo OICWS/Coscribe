@@ -239,7 +239,8 @@ and handles them at once.
 Confirmed defects bypass planning triage. In [#1609](https://github.com/OICWS/Coscribe/issues/1609),
 dots keeps one row per defect with its symptom, sample file, status and PR link. A
 `[dots] Bug N` comment gives the reproduction steps and proposed fix. dots may implement the fix
-and open the PR, one per defect. It leaves alone the defects named in the current batch and the
+and open the PR. Fixes in one component share one PR, and at most 5 dots PRs are open at a time.
+It leaves alone the defects named in the current batch and the
 files a batch item is changing, so two agents never edit the same code. The Bug PR requirements in “Review and merge” apply. Feature requests,
 direction changes and proposals to relax acceptance go to the planner and Collins.
 
