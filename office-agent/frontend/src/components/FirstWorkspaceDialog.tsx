@@ -1,3 +1,4 @@
+import { copy } from "../lib/onboardingCopy";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { chooseFirstWorkspace, getFirstWorkspace } from "../lib/rest";
@@ -38,11 +39,10 @@ export function FirstWorkspaceDialog() {
       >
         <div>
           <h2 id="first-workspace-title" className="text-lg font-semibold">
-            Choose a workspace
+            {copy("choose")}
           </h2>
           <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">
-            What Coscribe makes is saved in this folder, and the files you attach go in its .coscribe folder. You can change it later in
-            Settings › Workspaces.
+            {copy("chooseHint")}
           </p>
         </div>
         <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm">
@@ -51,7 +51,7 @@ export function FirstWorkspaceDialog() {
             {folder}
           </span>
           <button type="button" className={secondaryButtonClass} onClick={() => setBrowsing(true)}>
-            Change…
+            {copy("change")}
           </button>
         </div>
         {error && (
@@ -61,7 +61,7 @@ export function FirstWorkspaceDialog() {
         )}
         <div className="flex justify-end">
           <button type="button" className={primaryButtonClass} disabled={saving} onClick={() => void choose()}>
-            Use this folder
+            {copy("use")}
           </button>
         </div>
       </div>
