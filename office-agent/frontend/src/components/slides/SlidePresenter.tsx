@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { SlideInfo } from "../../lib/slides";
 import { BookOpenIcon, ChevronRightIcon, CloseIcon, ExpandIcon, ShrinkIcon } from "../icons";
@@ -85,7 +86,7 @@ export function SlidePresenter({
       ref={rootRef}
       tabIndex={-1}
       role="dialog"
-      aria-label="Presenting"
+      aria-label={copy("presenting")}
       className="absolute inset-0 z-30 flex flex-col bg-black outline-none"
       onKeyDown={onKeyDown}
     >
@@ -98,10 +99,10 @@ export function SlidePresenter({
       </PresenterStage>
       {notesShown && slide && (
         <div
-          aria-label="Speaker notes"
+          aria-label={copy("speakerNotes")}
           className="max-h-[30%] min-h-[72px] shrink-0 overflow-auto whitespace-pre-wrap bg-[#1c1b1a] px-6 py-3 text-[15px] text-white/85"
         >
-          {slide.notes || <span className="text-white/45">No speaker notes on this slide.</span>}
+          {slide.notes || <span className="text-white/45">{copy("noSpeakerNotesOnThisSlide")}</span>}
         </div>
       )}
       {!fullScreen && bar}
@@ -180,8 +181,8 @@ function PresenterBar({
         <button
           type="button"
           className={barButton}
-          title="Previous slide"
-          aria-label="Previous slide"
+          title={copy("previousSlide")}
+          aria-label={copy("previousSlide")}
           disabled={index === 0}
           onClick={() => onGo(-1)}
         >
@@ -193,8 +194,8 @@ function PresenterBar({
         <button
           type="button"
           className={barButton}
-          title="Next slide"
-          aria-label="Next slide"
+          title={copy("nextSlide")}
+          aria-label={copy("nextSlide")}
           disabled={index >= count - 1}
           onClick={() => onGo(1)}
         >
@@ -204,8 +205,8 @@ function PresenterBar({
         <button
           type="button"
           className={`${barButton} ${notesShown ? "bg-white/15 text-white" : ""}`}
-          title={notesShown ? "Hide speaker notes" : "Show speaker notes"}
-          aria-label="Speaker notes"
+          title={notesShown ? copy("hideSpeakerNotes") : copy("showSpeakerNotes")}
+          aria-label={copy("speakerNotes")}
           aria-pressed={notesShown}
           onClick={onToggleNotes}
         >
@@ -214,13 +215,13 @@ function PresenterBar({
         <button
           type="button"
           className={barButton}
-          title={fullScreen ? "Leave full screen (F)" : "Full screen (F)"}
-          aria-label={fullScreen ? "Leave full screen" : "Full screen"}
+          title={fullScreen ? copy("leaveFullScreenF") : copy("fullScreenF")}
+          aria-label={fullScreen ? copy("leaveFullScreen") : copy("fullScreen")}
           onClick={onToggleFullScreen}
         >
           {fullScreen ? <ShrinkIcon className="h-4 w-4" /> : <ExpandIcon className="h-4 w-4" />}
         </button>
-        <button type="button" className={barButton} title="Stop presenting (Esc)" aria-label="Stop presenting" onClick={onExit}>
+        <button type="button" className={barButton} title={copy("stopPresentingEsc")} aria-label={copy("stopPresenting")} onClick={onExit}>
           <CloseIcon className="h-4 w-4" />
         </button>
       </div>

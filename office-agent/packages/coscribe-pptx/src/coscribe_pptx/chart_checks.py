@@ -13,9 +13,9 @@ from itertools import chain
 from typing import Any
 from zipfile import ZipFile
 
+from coscribe_ooxml import CHART_SCHEMA, ooxml_errors
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from ._ooxml_validate import _SCHEMA_DIR, ooxml_errors
 from .compiler import PageReport
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
@@ -209,7 +209,7 @@ def check_charts(slides: Any, pages: list[PageReport], expected: str) -> list[di
                     result["chart"] = chart.partname.lstrip("/")
                     if extended:
                         raise ValueError(f"unsupported ChartEx part {result['chart']}")
-                    errors = ooxml_errors(chart._element, _SCHEMA_DIR / "dml-chart.xsd")
+                    errors = ooxml_errors(chart._element, CHART_SCHEMA)
                     result["schema"] = "invalid" if errors else "valid"
                     if errors:
                         page.errors.append(f"{result['chart']} breaks dml-chart.xsd: {errors[0]}")

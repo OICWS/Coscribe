@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { forwardRef, useEffect, useRef, type ReactNode } from "react";
 import { fitZoom, slideCanvas, type SlideDeck, type SlideInfo } from "../../lib/slides";
 import { SlideThumb, type SlidesView } from "./SlideStrip";
@@ -117,7 +118,7 @@ function CanvasGrid({
         <button
           key={s.name}
           type="button"
-          aria-label={`Slide ${i + 1}`}
+          aria-label={copy("slideNumber", { number: i + 1 })}
           aria-current={i === current}
           className="text-left"
           onClick={() => onSelect(i)}

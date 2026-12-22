@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { copy } from "../lib/onboardingCopy";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -32,14 +33,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (!error) return this.props.children;
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-        <div className="text-sm font-medium">Something went wrong.</div>
+        <div className="text-sm font-medium">{copy("renderFailed")}</div>
         <div className="max-w-md break-words text-xs text-[var(--muted)]">{error.message}</div>
         <button
           type="button"
           className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm text-[var(--accent-fg)]"
           onClick={() => window.location.reload()}
         >
-          Reload
+          {copy("reload")}
         </button>
       </div>
     );

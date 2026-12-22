@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useRef } from "react";
 import type { DraftStep } from "../lib/planTaskDraft";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from "./icons";
@@ -38,7 +39,7 @@ export function PlanTaskEditor({ steps, onSteps }: { steps: DraftStep[]; onSteps
         {steps.map((step, index) => (
           <li key={step.key} className="group flex items-center gap-1.5 rounded-lg px-1 py-0.5 hover:bg-[var(--card-bg)]">
             <Checkbox
-              label={`Do step ${index + 1}`}
+              label={chat("doStep", { index: index + 1 })}
               checked={step.included}
               onChange={(included) => change(step.key, { included })}
             />
@@ -47,8 +48,8 @@ export function PlanTaskEditor({ steps, onSteps }: { steps: DraftStep[]; onSteps
                 if (el) inputs.current.set(step.key, el);
                 else inputs.current.delete(step.key);
               }}
-              aria-label={`Step ${index + 1}`}
-              placeholder="Describe the step"
+              aria-label={chat("step", { index: index + 1 })}
+              placeholder={chat("describe")}
               className={`min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-1 text-[15px] outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)] ${
                 step.included ? "" : "text-[var(--muted)] line-through"
               }`}
@@ -62,12 +63,12 @@ export function PlanTaskEditor({ steps, onSteps }: { steps: DraftStep[]; onSteps
               }}
             />
             <span className="flex shrink-0 items-center opacity-60 group-focus-within:opacity-100 group-hover:opacity-100">
-              <button type="button" aria-label={`Move step ${index + 1} up`} className={ICON_BUTTON} disabled={index === 0} onClick={() => move(index, -1)}>
+              <button type="button" aria-label={chat("up", { index: index + 1 })} className={ICON_BUTTON} disabled={index === 0} onClick={() => move(index, -1)}>
                 <ArrowUpIcon className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                aria-label={`Move step ${index + 1} down`}
+                aria-label={chat("down", { index: index + 1 })}
                 className={ICON_BUTTON}
                 disabled={index === steps.length - 1}
                 onClick={() => move(index, 1)}
@@ -76,7 +77,7 @@ export function PlanTaskEditor({ steps, onSteps }: { steps: DraftStep[]; onSteps
               </button>
               <button
                 type="button"
-                aria-label={`Delete step ${index + 1}`}
+                aria-label={chat("deleteStep", { index: index + 1 })}
                 className={ICON_BUTTON}
                 onClick={() => onSteps(steps.filter((other) => other.key !== step.key))}
               >
@@ -92,7 +93,7 @@ export function PlanTaskEditor({ steps, onSteps }: { steps: DraftStep[]; onSteps
         onClick={add}
       >
         <PlusIcon className="h-3.5 w-3.5" />
-        Add a step
+        {chat("addStep")}
       </button>
     </div>
   );

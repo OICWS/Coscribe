@@ -1,3 +1,4 @@
+import { formatRelative, t } from "./i18n";
 import { threadLabel } from "./threadStatus";
 
 export type SessionTab = "active" | "archived";
@@ -19,17 +20,15 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["minute", 60],
 ];
 
-const relative = new Intl.RelativeTimeFormat("en", { numeric: "always" });
-
 /** "8 minutes ago", the way the Sessions page says when a session last changed. */
 export function timeAgo(iso: string | null, now = Date.now()): string {
   if (!iso) return "";
   const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
   if (Number.isNaN(seconds)) return "";
   for (const [unit, size] of UNITS) {
-    if (seconds >= size) return relative.format(-Math.floor(seconds / size), unit);
+    if (seconds >= size) return formatRelative(-Math.floor(seconds / size), unit);
   }
-  return "just now";
+  return t("justNow");
 }
 
 /** The sessions one tab shows, newest first, narrowed by the search text

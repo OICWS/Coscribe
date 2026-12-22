@@ -1,24 +1,26 @@
 ---
-title: 指令
-description: 把 Coscribe 应该一直知道的事告诉它一次，适用于所有对话或某一个文件夹。
+title: 让 Coscribe 记住你的偏好
+description: 只说一次报告用什么语言、日期怎么写，或为一个项目单独保存说明。
 ---
 
-指令是 Coscribe 每次开始处理你的请求之前都会读的常设说明，这样你就不用一遍遍重复。
+如果每份报告都要用中文，把这条要求写进全局指令。如果只有销售部把“本月”算到每月 25 日，就把这个约定写进销售项目的文件夹。
 
-## 适用于所有对话 {#for-every-conversation}
+## 让新对话都遵守同一条要求 {#for-every-conversation}
 
-打开 **Settings** › **General**，在 **Global instructions** 里写下 Coscribe 应该一直知道的偏好、惯例或背景。比如公司名称、你用的日期格式，或者报告一律用英文。它们适用于每个新对话，而且只有你能修改，Coscribe 自己改不了。
+1. 打开 **Settings › General**，找到 **Global instructions**。
+2. 写下要求，比如“报告用中文，日期写成 2026-06-30 这样的格式”。最多可写 2,000 个字符。
+3. 停止输入，等右下角出现 **Saved**。从下一个新对话起，Coscribe 会先读这些说明。
 
-最多可以保存 2,000 个字符。暂停输入后，设置会自动保存，并在右下角显示 **Saved**。
+只有你能修改全局指令，Coscribe 无法自行更改。
 
-## 适用于一个文件夹 {#for-one-folder}
+## 只对一个项目生效 {#for-one-folder}
 
-为某个文件夹写的说明，放在它里面的 `.coscribe/memory.md`：文件夹的用途、惯例、常用的名称。你接受这个文件夹的设置之后，Coscribe 每次在这个文件夹里开始对话都会读它。见[文件夹自己的说明和规则](../workspaces/folder-settings.md)。
+在项目文件夹里，把用途、专用名词和约定写进 `.coscribe/memory.md`。接受[这个文件夹的设置](../workspaces/folder-settings.md)后，每次在该文件夹里开始对话，Coscribe 都会先读这份说明。
 
-## 让 Coscribe 描述一个文件夹 {#have-coscribe-describe-a-folder}
+## 先了解文件夹里有什么 {#have-coscribe-describe-a-folder}
 
-在对话里输入 `/init`，Coscribe 会浏览工作区，在根目录写一个 `OVERVIEW.md`：文件夹里有什么、是怎么组织的。以后再运行一次就会更新这个文件。
+在对话里输入 `/init`。Coscribe 会浏览工作区，在顶层创建 `OVERVIEW.md`，列出文件夹的内容和结构。以后再输入一次就能更新这份概览。
 
-## 你的名字 {#your-name}
+## 修改首页对你的称呼 {#your-name}
 
-**Settings** › **General** 里的 **What should Coscribe call you?** 设置首页问候语里用的名字。
+在 **Settings › General** 里找到 **What should Coscribe call you?**，填入你希望出现在首页问候语里的名字。

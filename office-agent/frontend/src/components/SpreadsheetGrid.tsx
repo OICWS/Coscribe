@@ -1,3 +1,4 @@
+import { filesCopy } from "../lib/filesCopy";
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SpreadsheetDrawing } from "./SpreadsheetDrawing";
 import type { FilePlace } from "../lib/viewers";
@@ -207,9 +208,9 @@ export function SpreadsheetGrid({ sheet, focus, onFocused }: { sheet: Sheet; foc
   const tail = sheet.rowsClipped || rows.sizes.length <= sheet.rowCount || columns.sizes.length <= sheet.columnCount;
   return <>
     <div className="spreadsheet-formula">
-      <span aria-label="Selected cell">{address(selected)}</span>
+      <span aria-label={filesCopy("selection")}>{address(selected)}</span>
       <span aria-hidden="true">ƒx</span>
-      <input readOnly aria-label="Cell formula or value" value={selectedCell?.[3] ?? ""} />
+      <input readOnly aria-label={filesCopy("formula")} value={selectedCell?.[3] ?? ""} />
     </div>
     <div ref={scroller} className="spreadsheet-scroll" role="grid" aria-label={sheet.name}
       aria-rowcount={rows.sizes.length - 1} aria-colcount={columns.sizes.length - 1}
@@ -237,6 +238,6 @@ export function SpreadsheetGrid({ sheet, focus, onFocused }: { sheet: Sheet; foc
         <GridHeaders {...{ rows, columns, visibleRows, visibleColumns, selected }} />
       </div>
     </div>
-    {tail && <div className="spreadsheet-note">This workbook has more rows or columns than the preview can show.</div>}
+    {tail && <div className="spreadsheet-note">{filesCopy("tooMany")}</div>}
   </>;
 }

@@ -49,13 +49,26 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   `src/components/featureIndexes.test.ts` loads each index first and fails on such a cycle.
   Import `chatlog` as `./chatlog/index`: on Windows `./chatlog` finds `ChatLog.tsx` first (the
   same test fails otherwise).
-- UI text is English only. Unused files and exports fail `knip` (`knip.json`).
+- Add matching English and Simplified Chinese entries for every new UI string in the area's
+  JSON files (decision 0086). Store keys in constants and translate at render time so switching
+  languages updates the UI. Never call a translation function at module scope.
+- Unused files and exports fail `knip` (`knip.json`).
 - In the generated Slides source editor, free pictures and shapes show four corner grips.
   Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
   live badge reports slide pixels. Lines keep two endpoints, and layout-owned children do not
   get free resize handles. Move guides are hints, not snap targets. Native PowerPoint cards
   keep their own edit and save path. `tests/e2e/slides-panels.spec.ts` covers object resize.
 - A build must pass `tsc -b`, not only `tsc --noEmit`: use `npm run build`.
+
+## Simplified Chinese copy
+- Use the [glossary](https://github.com/OICWS/Coscribe/issues/1701) and short, everyday
+  labels. Name the task. Give similar choices one line each explaining what will happen.
+- Put a necessary technical name in parentheses after the familiar term or in a tooltip.
+  Keep jargon such as “token”, “context length”, “API key”, “rate limit”, “timeout” and
+  “401” out of visible copy. Search aliases, identifiers and server diagnostics stay separate.
+- Explain what went wrong and what the user can do next. In an empty view, say what will
+  appear and how to get started. Check the actual behavior before describing permissions,
+  retries or what the assistant will do.
 
 ## Controls
 Use the shared control; a screen that draws its own looks like another product.
@@ -73,6 +86,9 @@ Use the shared control; a screen that draws its own looks like another product.
   (`components/settings/SettingsDialog.tsx`) for a setting of its own; any other dialog sits on
   `DIALOG_BACKDROP_CLASS` (`lib/titleBar.ts`).
 - Menus: `menuClass` for the popup and `itemClass` for each item (`components/menuStyle.ts`).
+- Content still loading: a skeleton from `components/Skeleton.tsx` (`ListSkeleton`, `DocumentSkeleton`,
+  or `Skeleton` with `SkeletonBar` for another shape), not a "Loading…" line. It waits 200 ms before
+  it draws, so a fast load shows nothing. A spinner is for work under way, not for content on its way.
 
 ## Tests
 Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
@@ -113,3 +129,17 @@ still hold.
 and the original download URLs against the code (#1643).
 2026-12-20: checked Slides selection, resize, drag guides and their browser coverage against
 #1719 after syncing with #1715; documented generated and native editing boundaries.
+2026-12-21: read against the code with the Settings language preview (#1720); the paths, files and
+tests it names, the wire contract, the launch-token rule and the bilingual catalog rule
+(`src/lib/i18n.ts`, `src/locales/`) still hold.
+2026-12-22: read against the code with the Chinese UI area pull requests (#1736, #1739, #1740,
+#1741, #1743, #1758); the files and tests it names exist, and the per-area catalogs under
+`src/locales/`, the wire contract and the launch-token rule still hold.
+2026-12-22: read again with the slide properties and conversation progress in Chinese (#1748, #1749);
+the files and tests it names exist, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: read again with the chat visuals and activity in Chinese (#1759, #1761); the files and
+tests it names exist under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: checked again when #1761 retargeted to main after #1759 merged; the files and tests it names still
+exist under `src/`.
+2026-12-22: checked again for #1747 after it retargeted to main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.

@@ -1,6 +1,7 @@
+import { setLocale } from "./i18n";
 import { describe, expect, it } from "vitest";
 import type { Workflow, WorkflowStep } from "../types/workflow";
-import { agentUsage, neededAutonomy, shortPlace } from "./workflowLabels";
+import { agentUsage, KIND_LABEL, summarizeOutput, neededAutonomy, shortPlace } from "./workflowLabels";
 
 const tool: WorkflowStep = {
   id: "a",
@@ -83,4 +84,17 @@ describe("agentUsage", () => {
     expect(agentUsage({ tool_calls: 5, sub_agents: 2 })).toBe("5 tool calls, with 2 sub-agents");
     expect(agentUsage({ tool_calls: 3, sub_agents: 1 })).toBe("3 tool calls, with 1 sub-agent");
   });
+});
+
+it("resolves step labels and results in the current language", () => {
+  expect(KIND_LABEL.agent).toBe("Agent");
+  try {
+    setLocale("zh-CN");
+    expect(KIND_LABEL.agent).toBe("助手");
+    expect(KIND_LABEL.run_task).toBe("任务");
+    expect(summarizeOutput([1, 2])).toBe("2 条结果");
+  } finally {
+    setLocale("en");
+  }
+  expect(summarizeOutput([1])).toBe("1 result");
 });
