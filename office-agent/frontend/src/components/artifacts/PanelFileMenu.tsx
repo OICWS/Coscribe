@@ -51,6 +51,7 @@ export function PanelFileMenu({
   }
   return (
     <ArtifactMenu
+      key={artifact.id}
       anchor={anchor}
       width={width}
       align="left"
