@@ -1,45 +1,45 @@
 ---
-title: 文件、产出和面板
-description: 找到 Coscribe 做出的东西，预览文件，安排对话旁边的面板。
+title: 查找和预览文件
+description: 从当前对话找到刚做好的报告，预览文件，或打开原文件继续编辑。
 ---
 
-## 对话做出了什么 {#what-a-conversation-made}
+找不到刚才的月报？点对话上方工具栏里的 **Files**，选 **This conversation**，在 **Filter files...** 里输入文件名的一部分。点文件可以预览，用 **Show in folder** 查看它存在哪里。
 
-Coscribe 新建或修改的文件会以通知的形式出现在输入框上方：
+## 打开刚生成的文件 {#what-a-conversation-made}
 
-- 文档、演示文稿或设计会在对话旁边的面板里打开。
-- 图片归在同一条通知里；**View all** 在查看器里打开全部图片。
-- 点击 Word 或 Excel 文件名即可在 Coscribe 里预览。需要编辑时，在通知上点 **Open in Word** 或 **Open in Excel**。
-- PDF 和 CSV 通知提供 **Open** 和 **Show in folder**。
+Coscribe 新建或修改文件时，输入框上方会出现通知。
 
-关掉的通知会一直关着，直到那个文件再次变化。
+- 文档、幻灯片或设计会在对话旁边打开。
+- 多张图片会放在同一条通知里，点 **View all** 一起浏览。
+- 点 Word 或 Excel 文件名可预览。要编辑，点 **Open in Word** 或 **Open in Excel**。
+- PDF 和 CSV 文件可以点 **Open** 打开，或点 **Show in folder** 找到原文件。
 
-## Files 面板 {#the-files-panel}
+关掉通知后，文件再次变化时才会出现新通知。随时可以去 **Files** 找文件。
 
-在工具栏打开 **Files**。**Whole workspace** 显示对话能访问的文件夹，**This conversation** 显示这个对话的附件和有记录的文件活动。查看定时任务的某次运行时，默认选中 **This run**。
+## 在文件面板里查找和预览 {#the-files-panel}
 
-点击文件即可预览：
+先选查找范围。**This conversation** 显示附件和这次对话有记录的文件活动。**Whole workspace** 显示对话能访问的文件夹。查看一次定时任务时默认选中 **This run**。
 
-- Markdown、HTML、SVG 和 CSV 按实际效果显示，旁边有 **View source**。
-- 代码和配置文件带语法高亮。
-- 图片和 PDF 直接显示。
-- Word（`.docx`）、Excel（`.xlsx`）和 PowerPoint（`.pptx`）支持只读预览。也可以用 **Open in Viewer** 打开专用查看器，或用 **Open in its app** 打开原文件。
+打开面板后，也可以按 <kbd>Ctrl</kbd> + <kbd>P</kbd> 查找文件。文件的 **...** 菜单可以复制路径、在文件夹中显示或下载。
 
-文本预览的上限是 2 MB。较大的 Office 文件可能需要点 **Open in Viewer** 才开始渲染。如果文件超过查看器上限，可以点 **Open in its app**。
-
-在 **Filter files...** 里输入文件名可以查找文件，面板打开时也可以按 <kbd>Ctrl</kbd> + <kbd>P</kbd>。**...** 菜单还可以复制文件路径、在文件夹中显示或下载文件。
-
-## 面板 {#panels}
-
-对话上方的工具栏可以在旁边打开这些面板：
-
-| 面板 | 显示什么 |
+| 文件 | 怎么看 |
 |---|---|
-| **Task details** | 任务清单，以及每一步启动了什么。 |
-| **Plan** | 等你确认的计划和它的步骤。 |
-| **Files** | 对话的文件夹和文件预览。 |
-| **Browser** | Coscribe 的内置浏览器（仅桌面应用）。见[内置浏览器](browser.md)。 |
-| **Background tasks** | 仍在运行的脚本和命令，可以在这里停掉。 |
-| **Side chat** | 关于这个对话、但不会成为对话一部分的提问。见[在对话里工作](conversations.md#ask-a-side-question)。 |
+| Word（`.docx`）、Excel（`.xlsx`）、PowerPoint（`.pptx`） | 面板预览为只读。点 **Open in Viewer** 用专用查看器打开，或点 **Open in its app** 用原应用打开。 |
+| 图片、PDF | 直接预览。 |
+| Markdown、HTML、SVG、CSV | 查看排版效果，点 **View source** 看源文件内容。 |
+| 代码和配置文件 | 用颜色区分不同内容。 |
 
-面板可以并排摆放，大多数还能在单独的窗口里打开。后台脚本或命令结束时，Coscribe 会自己在对话里报告结果。
+文本预览上限为 2 MB。较大的 Office 文件可能需要先点 **Open in Viewer**。超过查看器上限时，用 **Open in its app** 打开。
+
+## 一边聊天，一边查看进度 {#panels}
+
+在对话上方工具栏打开需要的面板。可以把面板并排放，大多数也能单独开窗。
+
+| 想查看什么 | 打开哪个面板 |
+|---|---|
+| 任务清单和每一步启动的工作 | **Task details** |
+| 等你确认的计划及步骤 | **Plan** |
+| 文件夹和文件预览 | **Files** |
+| 网页 | [**Browser**](browser.md) 桌面版可与 AI 交替操作，网页版由你手动操作。 |
+| 仍在运行的脚本或命令 | 在 **Background tasks** 里可以停止脚本或命令。结束时，Coscribe 会在对话里报告结果。 |
+| 临时提问，不加入主对话 | [**Side chat**](conversations.md#ask-a-side-question) |

@@ -94,3 +94,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
 | [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (proposed, Excel first) |
 | [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078) |
+| [0086](0086-app-language.md) | The UI is offered in English and Simplified Chinese (accepted) |

@@ -9,14 +9,14 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from ..._document_commit import CommitFiles, SingleFileCommit
+from ..._document_commit import CommitFiles
 from ..._workspace import WorkspaceScope
-from .edit import apply_edits
+from .verified import CheckedPdfEdit
 
 _active: ContextVar[ApprovedInsert | None] = ContextVar("approved_pdf", default=None)
 
 
-class ApprovedInsert(SingleFileCommit):
+class ApprovedInsert(CheckedPdfEdit):
     changed = "PDF conflict: the approved files changed. Review them and start a new run."
     unknown = (
         "Recovery required: could not verify the PDF insertion. Inspect the file before a new run."
@@ -57,10 +57,9 @@ class ApprovedInsert(SingleFileCommit):
         return self.commit(CommitFiles({"source": source, "insert": insert}, target))
 
     def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
-        return apply_edits(inputs["source"], stage, self.args["ops"], lambda _: inputs["insert"])
-
-    def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
-        from pypdf import PdfReader
-
-        pages: int = report["pages"]
-        return len(PdfReader(data).pages) == pages
+        return self.checked_edit(
+            inputs["source"],
+            stage,
+            self.args["ops"],
+            lambda _: BytesIO(inputs["insert"].getvalue()),
+        )

@@ -1,31 +1,32 @@
 ---
-title: Word documents
-description: Draft and revise Word files, with tracked changes and comments your colleagues can review.
+title: Draft and review Word documents
+description: Use a Word template, mark edits for review and check the pages before sharing a .docx file.
 ---
 
-Coscribe writes real `.docx` files: headings, tables, pictures, native charts, a table of contents, comments and tracked changes.
+Attach the Word document and name the section you want changed. If colleagues need to see every edit, ask for tracked changes.
 
-## Word file or Doc?
+> Shorten the introduction in the attached proposal. Keep the dates and prices unchanged. Save a separate Word file with tracked changes and explain any cuts in comments.
 
-For writing you mainly want to read and edit in Coscribe, it makes a **Doc**, its own editable document shown beside the conversation (see [Docs, designs and dashboards](artifacts.md)). Ask for **Word** or a **.docx** when you need a Word file: to send it, to use your template, or to track changes.
+## When to use a Doc or a Word file {#word-file-or-doc}
 
-## Preview a Word file
+For a new draft, Coscribe usually makes a [Doc](artifacts.md) you can edit and comment on beside the conversation. To share a Word copy later, click the Doc’s title and choose **Export as Word**.
 
-Open a `.docx` attachment or select one in **Files** to read the saved document page by page. Use **Fit width** or a zoom level, and **Open in Word** to edit the original. Coscribe creates the preview locally using Microsoft Word, WPS, or LibreOffice. The first preview may take a moment.
+Ask for **Word** or `.docx` from the start if you need a Word template, tracked changes or an existing Word file revised. You can include headings, a table of contents, tables, pictures and native Word charts.
 
-The preview follows the saved file. If you save it in Word or Coscribe changes it,
-the new pages appear at your current page and zoom when they are ready.
+## Preview a Word file {#preview-a-word-file}
 
-## Revise with tracked changes
+Open the saved `.docx` attachment or select it in **Files**. Choose **Fit width** or a zoom level. After you or Coscribe save changes, the preview refreshes at the same page and zoom.
 
-Ask Coscribe to revise a document "with tracked changes" and each insertion and deletion is marked as in Word's Track Changes, with your comments where it explains a change. Your colleagues can then accept or reject each one in Word.
+**The preview shows how the document would look with all changes accepted.** It leaves the revisions in the file. To see the marks or edit the original, open the file name menu and choose **Open in Word**.
 
-Coscribe can also read the tracked changes and comments already in a document, answer them, and accept or reject changes you name.
+## Review tracked changes and comments {#revise-with-tracked-changes}
 
-## Use your own template
+In Word, reviewers can accept or reject each marked insertion or deletion. Coscribe can also read existing revisions and comments, reply to comments and accept or reject the changes you specify.
 
-Attach a `.docx` template, or name one in the workspace, and ask Coscribe to build on it. The new document starts from the template's styles and page setup.
+## Use your own template {#use-your-own-template}
 
-## It checks the pages
+Attach a `.docx` template or name it in your workspace. A new document uses the template’s styles and page setup and replaces its body. If you need to keep existing text or tables, ask Coscribe to edit a copy of the original and name the parts to change.
 
-After writing a Word file, Coscribe lays it out with Microsoft Word, WPS or LibreOffice (whichever is on your computer) and checks the pages: an empty page, a table or line that runs past the edge of the paper, or a last page with only a line or two. It sees what it finds, so it can fix the document before handing it to you.
+## Check the page layout {#it-checks-the-pages}
+
+Previews and page checks need Microsoft Word, WPS or LibreOffice on your computer. The first preview may take a moment. When a check runs, it can flag blank pages, text or tables past the paper edge and a final page with only a line or two. If the check was unavailable, open the file in Word to check the layout before sharing.

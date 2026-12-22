@@ -210,6 +210,7 @@ def test_preview_tracks_the_build_record_even_when_deck_and_images_stay(tmp_path
         fresh = preview(deck.name, 1)
     for result in (second, fresh):
         assert len(result.pop("preview_paths")) == 1
+        assert len(result.pop("contact_sheets")) == 1
         result.pop("preview_paths_csv")
     assert second == fresh
 
