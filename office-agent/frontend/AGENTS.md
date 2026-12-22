@@ -145,3 +145,5 @@ exist under `src/`.
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
 2026-12-22: checked again for #1750 after it retargeted to main; the files and tests it names still exist
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: checked again for #1693 when it was synced with main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
