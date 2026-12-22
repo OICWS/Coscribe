@@ -72,6 +72,11 @@ _PROGRAM = {
 }
 
 
+def _tips(links: Any) -> list[str]:
+    """What a link says under the pointer. Unlike its shown text, it is not the cell's value."""
+    return [link["tooltip"] for link in links or () if link.get("tooltip")]
+
+
 def _options(value: Any) -> dict[str, Any]:
     return {k: v for part in value or () for k, v in part[1].items() if k not in _PROGRAM}
 
@@ -220,7 +225,8 @@ class Scope:
             return "allowed_consequences"
         # A new value replaces the runs inside the old one.
         if kind in _WITH_CELL and (sheet, "cell", address) in self.requested:
-            return "allowed_consequences"
+            kept = kind != "link text" or _tips(self.before.get(key)) == _tips(after.get(key))
+            return "allowed_consequences" if kept else "collateral"
         # The report has to read the same range as before.
         if (
             kind == "pivot data"
