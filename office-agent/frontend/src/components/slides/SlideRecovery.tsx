@@ -3,6 +3,7 @@ import { editNative } from "../../lib/nativeSlides";
 import { elementsOf, parseSection, removedObjects } from "../../lib/slideSource";
 import { getSlideParts, saveSlideSource, type SlideSave } from "../../lib/slideEditing";
 import { saveBlob, type SlideDeck } from "../../lib/slides";
+import { copy } from "./copy";
 
 type Edit = { index: number; text: string; target?: number };
 interface Draft {
@@ -22,7 +23,7 @@ async function store(thread: string, path: string, draft: Draft) {
     method: "PUT", headers: { "Content-Type": "application/json" }, body,
     keepalive: new Blob([body]).size < 60_000,
   });
-  if (!result.ok) throw new Error("Could not keep a private slide draft. Keep this panel open.");
+  if (!result.ok) throw new Error(copy("draftNotKept"));
   const accepted = (await result.json() as { accepted: boolean }).accepted;
   if (pending.get(draft.id)?.draft.sequence === draft.sequence) pending.delete(draft.id);
   return accepted;
@@ -32,15 +33,27 @@ async function store(thread: string, path: string, draft: Draft) {
 export function slideWriter(thread: string, path: string, report: (message: string) => void) {
   const ids = new Map<string, string>();
   let sequence = 0;
-  const fail = (error: Error) => report(error.message);
+  const latest = new Map<string, number>();
   return (version: string, edit: Edit) => {
     const key = `${edit.index}:${edit.target ?? "section"}`;
     const id = ids.get(key) ?? crypto.randomUUID();
     ids.set(key, id);
     const draft = { id, version, sequence: ++sequence, edits: [edit] };
     pending.set(id, { thread, path, draft });
-    void store(thread, path, draft).catch(fail);
-    return () => { void store(thread, path, { ...draft, edits: [] }).catch(fail); };
+    latest.set(id, draft.sequence);
+    let committed = false;
+    const warn = () => {
+      if (!committed && latest.get(id) === draft.sequence) {
+        report(copy("draftNotKept"));
+      }
+    };
+    void store(thread, path, draft).then(accepted => { if (!accepted) warn(); }, warn);
+    return () => {
+      committed = true;
+      void store(thread, path, { ...draft, edits: [] }).catch(() => {
+        if (latest.get(id) === draft.sequence) report(copy("draftNotCleared"));
+      });
+    };
   };
 }
 

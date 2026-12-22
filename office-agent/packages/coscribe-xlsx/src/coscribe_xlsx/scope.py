@@ -33,7 +33,8 @@ _INCIDENTAL = {
 # The types a source cell or a formula's result can have for each type of kept value. A report
 # counts and groups a number, a text and a yes or no differently, even where they look the same.
 _STORED_AS = {"n": ("n",), "s": ("s", "str"), "b": ("b",), "e": ("e",), "d": ("d", "n")}
-_WITH_CELL = ("rich text", "cell metadata", "link text")
+# What a cell carries beside its value, and loses with it.
+WITH_CELL = ("rich text", "cell metadata", "link text")
 
 
 def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields) -> bool:
@@ -226,7 +227,7 @@ class Scope:
         if kind in ("recalculated", "chart cache") or key in self.allowed:
             return "allowed_consequences"
         # A new value replaces the runs inside the old one.
-        if kind in _WITH_CELL and (sheet, "cell", address) in self.requested:
+        if kind in WITH_CELL and (sheet, "cell", address) in self.requested:
             kept = kind != "link text" or _tips(self.before.get(key)) == _tips(after.get(key))
             return "allowed_consequences" if kept else "collateral"
         # The report has to read the same range as before.
