@@ -10,9 +10,12 @@ An HTTP success or a worker's exit status alone is insufficient.
 
 ## First slice for #1384
 
+Done: #1384 closed on 2026-12-17 and the durable answer below shipped (`pdf_approval.pause_id`,
+[job protocol](office-runtime.md)). Keep its tests as regression gates.
+
 Keep the existing single approval followed by one literal PDF insertion. Extend the
 [scheduled route tests](../office-agent/tests/web/test_scheduled_pdf.py) and [tool tests](../office-agent/tests/test_approved_pdf.py).
-The next reviewable change is one **durable answer** for this shape in Python. Record
+The first change was one **durable answer** for this shape in Python. Record
 the live pause and accepted answer with the bound action before resuming the graph.
 Use it to answer recovery queries even if a checkpoint lags. A future adapter may
 replay the recorded continuation for that exact pause. It cannot consume the next one.
@@ -81,9 +84,9 @@ the import statements alone would leave those storage assumptions in place.
 | Exercise | Control and pass condition |
 |---|---|
 | Query migration | Compare ordered messages, tool calls and results, attachments, decisions, identity and usage on frozen histories. Include compaction, stopped and deleted turns, a pending pause and loss of permission. Neither reader writes. Compare scoped results without logging personal content. |
-| Independent execution | Deny LangGraph imports in a fresh interpreter. Today workflow_spec loads but workflows, runtime_lg, conversation, web startup and CLI still need the framework. A replacement must run the same fixed read, check and report plan without it. Compare output digests, status, replay after interruption and denied inputs. |
+| Independent execution | Deny LangGraph imports in a fresh interpreter. At df52a6d5 only workflow_spec loaded; since the workflow and checkpoint moves six application files, all in runtime_lg, import the framework ([job protocol](office-runtime.md)). A replacement must run the same fixed read, check and report plan without it. Compare output digests, status, replay after interruption and denied inputs. |
 | Old pauses | Open an old version with its matching reader. Exercise a pending answer, missing called version, known receipt, changed grant and an uncertain effect. A missing proof blocks execution. A legacy graph alone cannot lend an answer to a new run. |
-| Standalone tools | Build both wheels from source distributions. Install in a clean environment without the application, LangChain or LangGraph. Discover and read the same PDF through the engine, SDK stdio and authenticated loopback HTTP. Check page numbers, truncation and continuation, text parity, rejected access and portable files. Test the next engine separately before publishing it. |
+| Standalone tools | Build every engine wheel (six with `coscribe-mcp` at 0.2.0) from source distributions. Install in a clean environment without the application, LangChain or LangGraph. Discover and read the same PDF through the engine, SDK stdio and authenticated loopback HTTP. Check page numbers, truncation and continuation, text parity, rejected access and portable files. Test the next engine separately before publishing it. |
 | Delegated work | With two independent real clients, submit a read-only job, disconnect one, repeat a key, reconnect after a cursor gap, answer, cancel and fetch results. Try a foreign job and revoked file reference. Require no disclosure or duplicate work. Before adding writes repeat every authority and recovery case through this adapter. |
 
 **Small parity experiment.** Run the same three-step definition against two identical
@@ -97,9 +100,9 @@ wrong order failed. Refused access, revocation after interruption and a changed 
 released no report. The test loop can recompute read-only work. This does not demonstrate
 production recovery, arbitrary workflow support or safe replay of a write.
 
-Importing the presentation engine loaded 275 application modules in a clean interpreter.
-Of its 37 files, 26 imported other application code. Extract the smallest engine and
-explicit inputs before treating it as distributable. A passing PDF adapter proves neither
+At df52a6d5, importing the presentation engine loaded 275 application modules in a clean
+interpreter, and 26 of its 37 files imported other application code. It has since become the
+standalone `coscribe-pptx` package (#1280), kept independent by `lint-imports`. A passing PDF adapter proves neither
 presentation portability nor delegated job support.
 
 ## Windows host decision
