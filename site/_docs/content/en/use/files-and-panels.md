@@ -1,45 +1,45 @@
 ---
-title: Files, outputs and panels
-description: Find what Coscribe made, preview files, and arrange the panels beside the conversation.
+title: Find and preview files
+description: Locate a report from the current conversation, preview it or open the original to keep editing.
 ---
 
-## What a conversation made
+Can’t find the report you just made? Open **Files** in the conversation toolbar. Choose **This conversation** and type part of the file name in **Filter files...**. Click the file for a preview or use **Show in folder** to see where it’s saved.
 
-Files Coscribe made or changed appear as notices above the message box:
+## Open a new or changed file {#what-a-conversation-made}
 
-- A document, deck or design opens in its panel beside the conversation.
-- Pictures are grouped in one notice; **View all** opens them in a viewer.
-- Click a Word or Excel filename to preview it in Coscribe. Use **Open in Word** or **Open in Excel** from the notice to edit the file in its own app.
-- PDF and CSV notices offer **Open** and **Show in folder**.
+When Coscribe creates or changes a file, a notice appears above the message box.
 
-Close a notice and it stays closed until that file changes again.
+- Documents, slides and designs open beside the conversation.
+- Pictures share one notice. Choose **View all** to browse them together.
+- Click a Word or Excel file name to preview it. Choose **Open in Word** or **Open in Excel** to edit it.
+- For PDF and CSV files, choose **Open** or **Show in folder**.
 
-## The Files panel
+Once you close a notice, it stays closed until the file changes again. You can still find the file in **Files**.
 
-Open **Files** in the toolbar. **Whole workspace** shows the folders available to the conversation. **This conversation** shows its attachments and recorded file activity. In a scheduled run, **This run** is selected by default.
+## Search and preview in Files {#the-files-panel}
 
-Click a file to preview it:
+Choose where to look. **This conversation** shows attachments and recorded file activity for this conversation. **Whole workspace** shows the folders available to it. When viewing a scheduled run, **This run** is selected by default.
 
-- Markdown, HTML, SVG and CSV are shown as they look, with **View source** beside them.
-- Code and settings files are shown with highlighting.
-- Pictures and PDF files are shown directly.
-- Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`) have read-only previews. To use the dedicated viewer or the original app, choose **Open in Viewer** or **Open in its app**.
+With the panel open, you can also press <kbd>Ctrl</kbd> + <kbd>P</kbd> to find a file. Use the **...** menu to copy its path, show it in its folder or download it.
 
-Text previews have a 2 MB limit. Larger Office files may need **Open in Viewer** to start rendering. If a file exceeds the viewer's limit, choose **Open in its app**.
-
-Type in **Filter files...** to find a file by name, or press <kbd>Ctrl</kbd> + <kbd>P</kbd> while the panel is open. The **...** menu also copies a file's path, shows it in its folder or downloads it.
-
-## Panels
-
-The toolbar above the conversation opens panels beside it:
-
-| Panel | What it shows |
+| File | How to view it |
 |---|---|
-| **Task details** | The task list and what each step started. |
-| **Plan** | A plan waiting for you, and its steps. |
-| **Files** | The conversation's folders and file previews. |
-| **Browser** | Coscribe's built-in browser (desktop app only). See [The built-in browser](browser.md). |
-| **Background tasks** | Scripts and commands still running, which you can stop. |
-| **Side chat** | Questions about the conversation that don't become part of it. See [Work in a conversation](conversations.md#ask-a-side-question). |
+| Word (`.docx`), Excel (`.xlsx`), PowerPoint (`.pptx`) | Previews are read-only. Choose **Open in Viewer** for a dedicated viewer or **Open in its app** to open the original. |
+| Images and PDFs | Preview directly in the panel. |
+| Markdown, HTML, SVG and CSV | See the formatted result or click **View source** for the underlying text. |
+| Code and settings files | Syntax highlighting makes the text easier to scan. |
 
-Panels can be placed side by side, and most can also open in a window of their own. When a background script or command finishes, Coscribe reports how it ended in the conversation on its own.
+Text previews have a 2 MB limit. Larger Office files may need **Open in Viewer** to start the preview. If the file exceeds the viewer’s limit, choose **Open in its app**.
+
+## Check progress beside the conversation {#panels}
+
+Open panels from the conversation toolbar. Arrange them side by side or open most of them in separate windows.
+
+| What to check | Panel |
+|---|---|
+| The task list and what each step started | **Task details** |
+| A plan and its steps awaiting review | **Plan** |
+| Folders and file previews | **Files** |
+| A webpage | [**Browser**](browser.md) lets you take turns with AI on desktop. In the web app, you control the page manually. |
+| Scripts and commands still running | **Background tasks** lets you stop them. Coscribe reports the results in the conversation when they finish. |
+| A question you want to keep out of the main conversation | [**Side chat**](conversations.md#ask-a-side-question) |

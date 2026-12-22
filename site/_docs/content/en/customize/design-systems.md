@@ -1,22 +1,29 @@
 ---
-title: Design systems
-description: Keep your colors, fonts, spacing and logos in one place, so decks Coscribe makes look like yours.
+title: Reuse a presentation style
+description: Save the colors, fonts and logos from an existing deck or brand guide for your next presentation.
 ---
 
-A design system is your colors, fonts and spacing, kept once. When Coscribe makes a deck with one, the deck follows it. The deck gets its own copy, so changing the design system later doesn't change a finished deck.
+Start with a presentation you like. Save its style as a named design system, then ask Coscribe to use that name when it makes your next deck.
 
-## Make a design system
+## Start with a deck you like {#make-a-design-system}
 
-Open **Settings** › **Design systems**:
+1. Open **Settings › Design systems** and choose **Describe it**.
+2. Attach the deck or brand guide in the conversation that opens. You can also describe the look in words.
+3. Give the style a name you’ll recognize, such as “Monthly sales”.
 
-- **Describe it** opens a conversation where you describe the look, or give Coscribe a deck or a brand guide to take it from.
-- **New design system** starts an empty one that you fill in yourself.
+To fill in the details yourself, choose **New design system** in step 1.
 
-## What it holds
+## Make your next presentation {#use-it}
+
+Try asking “Make six slides about Q3 results using the Monthly sales design system.” See [PowerPoint](../office/powerpoint.md).
+
+Each deck keeps its own copy of the style. Changing or deleting the design system leaves existing decks untouched. Deleting a design system is permanent.
+
+## Fine-tune the style {#what-it-holds}
 
 | Section | What goes in it |
 |---|---|
-| **Overview** | In your own words: who this is for and how it should feel. Coscribe reads it when it makes something with this system. |
+| **Overview** | Describe your audience and the impression you want to make. |
 | **Colors** | Each color with a name for the job it does, and when to use it. |
 | **Typography** | The fonts, one per line, as installed on this computer, and named text styles. The first font is the main one. |
 | **Spacing** | Named gaps, in pixels on a slide 1920 pixels wide. |
@@ -25,9 +32,3 @@ Open **Settings** › **Design systems**:
 
 > [!NOTE]
 > A font that isn't installed on another computer is replaced there when the deck is opened. Pick fonts your audience has, or that come with Office.
-
-## Use it
-
-Ask for a deck and name the design system, for example "make a 6-slide deck on Q3 results with our Acme design system". See [PowerPoint](../office/powerpoint.md).
-
-Deleting a design system can't be undone, but decks already made with it keep their own copy.

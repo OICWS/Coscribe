@@ -40,6 +40,14 @@ export const readRadius = (el: Element) => {
 export const setRadius = (el: Element, radius: number) => setStyle(el, "border-radius", `${Math.max(0, Math.round(radius))}px`);
 
 export type Fit = "cover" | "contain" | "fill";
+export const FITS: { value: Fit; title: string }[] = [
+  { value: "cover", title: "Cover" },
+  { value: "contain", title: "Contain" },
+  { value: "fill", title: "Stretch" },
+];
+
+export const BORDERS = ["none", "solid", "dashed"] as const;
+
 export const readFit = (el: Element): Fit => {
   const fit = styleOf(el, "object-fit");
   return fit === "contain" || fit === "fill" ? fit : "cover";
