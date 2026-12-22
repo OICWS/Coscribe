@@ -132,7 +132,7 @@ def _workbook(path: Path) -> tuple[list[str], list[str]]:
 def _deck(path: Path) -> tuple[list[str], list[str]]:
     from pptx import Presentation
 
-    from ..tools.office.pptx.reading import render_slide
+    from ..tools.office.pptx import render_slide
 
     outline: list[str] = []
     text: list[str] = []

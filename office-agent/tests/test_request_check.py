@@ -116,6 +116,17 @@ def test_a_stored_secret_in_a_file_is_blanked(tmp_path: Path) -> None:
     assert note is not None and "sk-hidden" not in note and "[secret]" in note
 
 
+def test_a_failed_reader_of_one_file_leaves_the_others(tmp_path: Path) -> None:
+    (tmp_path / "broken.docx").write_text("no", encoding="utf-8")
+    Workbook().save(tmp_path / "b.xlsx")
+    turn = [_call("c1", "Save", path="b.xlsx"), _call("c2", "Save", path="broken.docx")]
+    messages = [HumanMessage(content=_REQUEST), *turn]
+
+    note = request_note(messages, turn, {"Save"}, lambda name: tmp_path / name, None) or ""
+
+    assert "b.xlsx" in note and "broken.docx" not in note
+
+
 def test_nothing_is_sent_for_a_short_request_or_a_file_that_is_gone_or_broken(
     tmp_path: Path,
 ) -> None:

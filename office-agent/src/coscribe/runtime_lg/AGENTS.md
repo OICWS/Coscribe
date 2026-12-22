@@ -57,4 +57,4 @@ A hosted connector's sign-in with a real account (Notion, Linear, Google Workspa
 conversation on a real provider to see the prompt cache hold across tool calls.
 
 ## Reviewed
-2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery). 2026-12-19 (file context for tool search and connector result identity).
+2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery). 2026-12-19 (file context for tool search and connector result identity). 2026-12-22 (request check at the end of a turn).
