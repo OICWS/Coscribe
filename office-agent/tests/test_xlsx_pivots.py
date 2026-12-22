@@ -265,7 +265,7 @@ def test_kept_rows_change_only_with_the_source_they_copy(tmp_path: Path) -> None
     _sales(path, multiple=False)
 
     def report(
-        cells: list[tuple[str, int, int, int]], kept: int, width: int | None = None
+        cells: list[tuple[str, int, int, Any]], kept: Any, width: int | None = None
     ) -> list[str]:
         book = load_workbook(path)
         scope = Scope(snapshot(path, load_workbook(path)))
@@ -283,6 +283,8 @@ def test_kept_rows_change_only_with_the_source_they_copy(tmp_path: Path) -> None
     # The new rows have to say what the source says, and the source has to be the target.
     assert len(report([source], 131)) == 1
     assert len(report([("Dashboard", 1, 9, 5)], 130)) == 1
+    # A report adds up a number but not a text that looks like one.
+    assert len(report([("Orders", 3, 4, "130")], 130)) == 1
     # A row that lost a value or gained one is not the source row.
     assert len(report([source], 130, width=3)) == 1
     assert len(report([source], 130, width=5)) == 1
