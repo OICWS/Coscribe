@@ -113,18 +113,53 @@ export type Axis = "category" | "value";
 
 const record = (value: unknown): Spec => (value && typeof value === "object" && !Array.isArray(value) ? (value as Spec) : {});
 
+// Keep the resolution order in sync with native chart_style._axis_titles and
+// chart_xml: a primary axis title wins over its x/y fallback, even when blank.
+const AXIS_TITLE_KEYS = {
+  category: [["category", "category_axis_title", "categoryAxisTitle"], ["x", "x_axis_title", "xAxisTitle"]],
+  value: [["value", "value_axis_title", "valueAxisTitle"], ["y", "y_axis_title", "yAxisTitle"]],
+} as const;
+
+const titleMapKey = (spec: Spec) =>
+  Object.hasOwn(spec, "axis_titles") || !Object.hasOwn(spec, "axisTitles") ? "axis_titles" : "axisTitles";
+
+function axisTitleSlots(spec: Spec, axis: Axis) {
+  const sources = [spec, record(spec.style)];
+  const maps = sources.map((source) => record(source[titleMapKey(source)]));
+  return AXIS_TITLE_KEYS[axis].flatMap(([role, ...aliases]) => [
+    ...aliases.flatMap((key) => sources.map((owner) => ({ owner, key }))),
+    ...[role, ...aliases].flatMap((key) => maps.map((owner) => ({ owner, key }))),
+  ]).filter(({ owner, key }) => owner[key] != null);
+}
+
 export const axisTitle = (el: Element, axis: Axis) => {
-  const title = record(readSpec(el)?.axis_titles)[axis];
-  return typeof title === "string" ? title : "";
+  const [slot] = axisTitleSlots(record(readSpec(el)), axis);
+  const title = slot?.owner[slot.key];
+  const entry = record(title);
+  const text = title === entry ? entry.text ?? entry.value ?? entry.content : title;
+  if (typeof text === "boolean") return text ? "True" : "False";
+  return typeof text === "string" || typeof text === "number" ? String(text).trim() : "";
 };
 
 export const setAxisTitle = (el: Element, axis: Axis, title: string) =>
   update(el, (spec) => {
-    const titles = { ...record(spec.axis_titles) };
-    if (title.trim()) titles[axis] = title;
-    else delete titles[axis];
-    if (Object.keys(titles).length > 0) spec.axis_titles = titles;
-    else delete spec.axis_titles;
+    const [slot, fallback] = axisTitleSlots(spec, axis);
+    const key = titleMapKey(spec);
+    if (!slot) {
+      if (title.trim()) spec[key] = { ...record(spec[key]), [axis]: title };
+      return;
+    }
+    const current = slot.owner[slot.key];
+    const styled = current === record(current);
+    if (!title.trim() && !fallback && !styled && slot.owner === spec[key] && slot.key === axis) {
+      delete slot.owner[slot.key];
+      // An empty snake-case map still shadows a second camel-case map.
+      if (!Object.keys(slot.owner).length && !Object.hasOwn(spec, "axisTitles")) delete spec[key];
+    } else {
+      // Preserve title styling. A blank at the winning slot suppresses older aliases.
+      const text = title.trim() ? title : "";
+      slot.owner[slot.key] = styled ? { ...record(current), text } : text;
+    }
   });
 
 /** Number formats the value axis offers, as Excel writes them; the chart may carry another one. */
