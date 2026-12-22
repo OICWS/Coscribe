@@ -54,3 +54,15 @@ describe("extra request headers", () => {
     expect(isOpenCodeGo("opencode.ai/inference/go")).toBe(false);
   });
 });
+
+it("asks for the missing key in Chinese without changing model identifiers", async () => {
+  const { setLocale } = await import("../../../lib/i18n");
+  try {
+    setLocale("zh-CN");
+    const value = form({});
+    expect(formProblem(value, catalog, false)).toBe("请填写密钥。");
+    expect(value.defaultModel).toBe("deepseek-chat");
+  } finally {
+    setLocale("en");
+  }
+});
