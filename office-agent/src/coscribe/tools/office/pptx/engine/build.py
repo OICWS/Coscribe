@@ -226,6 +226,17 @@ def _build_template(
     return None, None
 
 
+def _check_panel_pages(report: BuildReport) -> None:
+    for number, page in enumerate(report.pages, 1):
+        if page.unsafe_to_publish:
+            raise UnsafeRebuild(
+                "unsafe rebuild",
+                slide=number,
+                canvas=page.canvas_mismatch,
+                picture=page.picture_error,
+            )
+
+
 def _build_and_publish(
     pages_dir: Path,
     out: Path,
@@ -274,8 +285,7 @@ def _build_and_publish(
     report = BuildReport(out, compiled.pages, warnings=warnings)
     pictures = picture_inputs(compiled.pages)
     if panel_assets is not None:
-        if any(page.unsafe_to_publish for page in compiled.pages):
-            raise UnsafeRebuild("unsafe rebuild")
+        _check_panel_pages(report)
         _check_panel_inputs(panel_assets, previous, pictures, restoring=recorded_as is None)
     if not sections:
         small = smaller_than_picture(sources, texts)

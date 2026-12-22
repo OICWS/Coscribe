@@ -1,3 +1,5 @@
+import { formatNumber } from "./i18n";
+import { navCopy } from "./navigationCopy";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type BackgroundEntry, isEntryActive, loadBackgroundEntries } from "./backgroundTasks";
 
@@ -40,7 +42,8 @@ export function useRunningBackgroundTasks(threadId: string, tick: number, enable
 
   const running = enabled ? active.length : 0;
   const waiting = enabled ? active.filter((t) => t.task.status === "needs_approval").length : 0;
-  let title = "Background tasks";
-  if (running > 0) title += ` (${running} running${waiting > 0 ? `, ${waiting} waiting for you)` : ")"}`;
+  const title = running === 0 ? navCopy("background") : navCopy(waiting ? "pending" : "running", {
+    running: formatNumber(running), waiting: formatNumber(waiting),
+  });
   return { statuses, running, waiting, title };
 }

@@ -5,6 +5,8 @@ import { slideCanvas, type SlideInfo } from "../../lib/slides";
 import { dragGuides, type Guide } from "./dragGuides";
 
 export interface Drag {
+  marquee?: boolean;
+  members?: number[];
   index: number;
   handle: [number, number];
   /** A line's end being dragged: the end that stays, and which way the line then runs. */
@@ -75,7 +77,7 @@ export function MoveGuides({ doc, boxes, moving, zoom }: {
   const elements = elementsOf(doc);
   const target = elements[moving.index];
   if (!target || inStack(target)) return null;
-  const peers = boxes.filter((box, i): box is Box => !!box && i !== moving.index && !inStack(elements[i]));
+  const peers = boxes.filter((box, i): box is Box => !!box && i !== moving.index && !moving.members?.includes(i) && !inStack(elements[i]));
   const canvas = slideCanvas(doc.documentElement.getAttribute("data-page-size"));
   const guides = dragGuides(moving.box, peers, canvas, zoom);
   if (!guides.length) return null;

@@ -188,7 +188,7 @@ class WordEdit(SingleFileCommit):
                 self.planned[f"relationship {rel.get('Id')}"] = dict(rel.attrib)
 
     def _plan_document(self) -> None:
-        from coscribe_pptx._ooxml_validate import assert_wml_valid
+        from coscribe_ooxml import assert_wml_valid
 
         doc = self.document
         assert_wml_valid(doc.element, self.action)

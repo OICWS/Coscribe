@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import type { SkillPlugin } from "../../../types/settings";
 import { CheckIcon } from "../../icons";
 import { SkillBadge } from "./badges";
@@ -15,10 +16,10 @@ export function PluginCard({ plugin, onOpen }: { plugin: SkillPlugin; onOpen: ()
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15px] font-medium">{plugin.title}</div>
           <div className="truncate text-xs text-[var(--muted)]">
-            by {plugin.author} &middot; {plugin.skills.length} {plugin.skills.length === 1 ? "skill" : "skills"}
+            {sk("by")} {plugin.author} &middot; {sk("count", { count: plugin.skills.length })}
           </div>
         </div>
-        {complete && <CheckIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-label="Added" />}
+        {complete && <CheckIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" aria-label={sk("added")} />}
       </div>
       <p className="line-clamp-3 text-sm leading-relaxed text-[var(--muted)]">{plugin.description}</p>
     </button>

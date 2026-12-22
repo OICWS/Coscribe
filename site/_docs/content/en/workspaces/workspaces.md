@@ -1,42 +1,51 @@
 ---
-title: Workspaces and folders
-description: Decide which folders, sites, secrets and scripts each conversation can reach.
+title: Choose a workspace and folders
+description: Pick where to save reports, which folders to keep read-only and which websites Coscribe can use.
 ---
 
-A **workspace** is the folder a conversation works in, together with what it may reach beyond it: other folders, websites, secrets and scripts. Each conversation uses one workspace. Conversations that don't pick one use the **Default** workspace.
+For monthly reports, use Report Drafts as the main folder and add Sales Records as read-only. Coscribe’s file tools can then save drafts in one folder and read the original figures in the other.
 
-## Pick a workspace for a conversation
+## Choose a folder for this conversation {#pick-a-workspace-for-a-conversation}
 
-Use the workspace picker below the message box. It lists your workspaces and offers **New workspace**. The **Default** workspace is used by every conversation that hasn't chosen another.
+1. Click the workspace name below the message box. Pick an existing workspace or choose **New workspace**.
+2. For a new workspace, enter a name and choose the **Folder** where reports should go. New files, screenshots and artifacts go in this main folder.
+3. If the original sheet is elsewhere, [add its folder](#allowed-folders) and check that access is **Read only**.
 
-**Sessions** starts with the active workspace. Choose **All workspaces** to browse or search conversations across workspaces.
+Each conversation uses one workspace. If you don’t choose one, it uses **Default**. **Sessions** shows conversations in the active workspace. Select **All workspaces** to browse or search across workspaces.
 
-## Edit a workspace
+## Change what a workspace can use {#edit-a-workspace}
 
-Open **Settings › Workspaces** and choose **Edit** from a workspace's **⋯** menu, or create one with **New**. The dialog has a name, the main **Folder** (new files, screenshots and artifacts go here) and one row per kind of reach. Each row shows what is set and opens its own page:
+Open **Settings › Workspaces** and choose **Edit** from a workspace’s **⋯** menu. You can also choose **New** to create one. Open a setting to review or change it.
 
-| Page | What it sets |
+| Setting | What you can change |
 |---|---|
-| **Allowed folders** | Other folders this workspace may use, each with its access. Other workspaces don't reach them. |
-| **Sites** | Which websites it may use: **None**, **Listed sites** or **Any site**, and how the [built-in browser](../use/browser.md#allow-a-site) treats each listed site. |
-| **Secrets** | Which of your saved secrets it may send in a web request. The model never sees a secret's value. |
-| **Scripts and commands** | Whether it may run Python and Node.js **Scripts**, and **Commands**. |
-| **Environment variables** | Values passed to its scripts and commands. |
+| **Allowed folders** | Which other folders the workspace can use. Each workspace selects its own folders. |
+| **Sites** | Which sites Coscribe may open and when the [built-in browser](../use/browser.md#allow-a-site) should ask. |
+| **Secrets** | Which saved secrets the workspace may send in web requests. The model cannot see their values. |
+| **Scripts and commands** | Whether it can run Python and Node.js **Scripts**, and **Commands**. |
+| **Environment variables** | Values passed to scripts and commands. |
 
-What the **Sites** choice means:
+Under **Sites**, choose how much web access to give the workspace.
 
-- **None**: no web search, web pages, downloads or browser steps, and scripts stay offline.
-- **Listed sites**: it opens, downloads from and uses in the browser only the listed sites and their subdomains. Search still works; scripts stay offline.
-- **Any site**: any site. List a site to choose how the browser uses it. To give isolated scripts internet access too, turn on **Scripts may reach the internet too**.
+- **None** disables web searches, opening pages, downloads and browser actions. Isolated scripts stay offline.
+- **Listed sites** limits opening pages, downloads and browser actions to listed sites and their subdomains. Web search still works. Isolated scripts stay offline.
+- **Any site** allows access to any site. List individual sites to set their browser permissions. Isolated scripts also need **Scripts may reach the internet too** turned on to go online.
 
-## Allowed folders
+These settings don’t take the whole computer offline. If you use a hosted model, its provider still receives messages, relevant file contents and tool results included in requests.
 
-Every folder Coscribe may use outside a workspace's main folder is kept in one list, **Allowed folders**, under **Settings › Workspaces › Manage**. Each folder there has an access level (**Read only**, **Read and write**, or **Read, write and delete**). A workspace reaches only the allowed folders it picks on its **Allowed folders** page: **Use an allowed folder** picks one from the list, and **Add new folder…** adds a new one, which joins the list as read and write.
+## Keep source files read-only {#allowed-folders}
 
-Removing a folder from **Allowed folders** removes it from every workspace. A folder that can't be found right now, such as an unplugged drive, is marked and used again when it comes back.
+Under **Settings › Workspaces › Manage**, open **Allowed folders** for the shared list. Each folder has an access level of **Read only**, **Read and write** or **Read, write and delete**.
 
-When a conversation needs a folder it can't reach, it asks on a card; see [Give access to another folder](../use/approvals.md#give-access-to-another-folder).
+In the current workspace’s **Allowed folders**, choose **Use an allowed folder** to pick one from the list. **Add new folder…** adds a folder with read and write access by default. To protect the source sheet, set its folder to **Read only** in the shared list before using it.
 
-## Scripts and isolation
+Removing a folder from the shared list removes access from every workspace that selected it. A temporarily missing folder, such as one on an unplugged drive, is marked and can be used again when it returns.
 
-On Windows, scripts run isolated: they can use only the conversation's folders and can't delete or rename files there. Internet access requires both **Any site** and **Scripts may reach the internet too**. Coscribe checks once whether isolation works on your computer. If the check failed, scripts are off; **Run scripts without isolation** on the **Scripts and commands** page turns them back on for that workspace, with the risk that comes with it.
+For one conversation only, choose **Only this chat** when a [folder request](../use/approvals.md#give-access-to-another-folder) appears.
+
+## Check whether a script is isolated {#scripts-and-isolation}
+
+On Windows, Coscribe checks whether it can isolate scripts. An isolated script can use only the conversation’s folders and cannot delete or rename files there. To let it reach the internet, select **Any site** and enable **Scripts may reach the internet too**.
+
+> [!WARNING]
+> If the check fails, scripts stay off. Turning on **Run scripts without isolation** under **Scripts and commands** for this workspace lets scripts run with your Windows account’s permissions. They can reach files outside the workspace. Check for **Not isolated** on the approval card and read the script before approving it.

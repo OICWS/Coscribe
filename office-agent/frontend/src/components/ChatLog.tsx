@@ -1,5 +1,7 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { activeBuilds } from "../lib/draftPages";
+import { filesPending } from "../lib/fileMentions";
+import { previewPaths } from "../lib/draftPages";
 import { groupToolRuns, groupTurns, currentWorkflowDrafts, draftsInTheWorks, workflowTests, type WorkflowDraftEntry } from "../lib/transcriptGrouping";
 import { type LogItem } from "../state/reducer";
 import { useFollowEnd } from "../lib/useFollowEnd";
@@ -10,6 +12,7 @@ import { type DraftCards } from "./workflow";
 import { type TaskDraftItem } from "./chatlog/index";
 import { MessageActionsContext, NO_CONNECTOR_TOOLS } from "./chatlog/index";
 import { useMessageActions } from "../lib/messageActions";
+import { ConversationSkeleton } from "./Skeleton";
 import { ChatContexts } from "./chatlog/index";
 import { ToolRunGroupView } from "./chatlog/index";
 import { TurnView, LogItemView } from "./chatlog/index";
@@ -29,8 +32,9 @@ interface ChatLogProps {
   onEditMessage?: (turnIndex: number, text: string) => void;
   /** Take a sent message and what follows out of the conversation. Undefined while a turn is in flight. */
   onRewindMessage?: (turnIndex: number, text: string) => void;
-  /** True until this thread's history has arrived -- an existing
-   * thread shows a spinner then, not the brand-new-thread greeting. */
+  /** True until this thread's history has arrived: an empty log then means "not here yet",
+   * not "nothing said", so it shows the conversation's skeleton. */
+  loading?: boolean;
   onReviewTaskDraft: (item: TaskDraftItem) => void;
   onDismissTaskDraft: (item: TaskDraftItem) => void;
   onReviewWorkflowDraft?: (entry: WorkflowDraftEntry) => void;
@@ -80,11 +84,12 @@ export function ChatLog({
   onLoadOlder,
   turnInFlight = false,
   connectorTools = NO_CONNECTOR_TOOLS,
+  loading = false,
 }: ChatLogProps) {
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const turns = groupTurns(items);
-  const building = turnInFlight ? [...activeBuilds(turns.at(-1)?.items ?? []).values()].map((build) => build.path) : [];
+  const building = filesPending(items, turnInFlight) ? previewPaths(turns.at(-1)?.items ?? []) : [];
   const olderTurns = groupTurns(olderItems);
   const allItems = [...olderItems, ...items];
   const cards: DraftCards = {
@@ -147,6 +152,7 @@ export function ChatLog({
   }, [olderStatus]);
 
   if (items.length === 0) {
+    if (loading && olderItems.length === 0) return <ConversationSkeleton />;
     return <div data-testid="chat-log" className="flex-1 overflow-y-auto" />;
   }
 
@@ -155,7 +161,7 @@ export function ChatLog({
     <div data-testid="chat-log" className="flex-1 overflow-y-auto" ref={scrollRef} onScroll={onScroll}>
       <div className="mx-auto flex w-full max-w-[880px] flex-col gap-3 px-4 py-4">
         {olderStatus === "loading" && (
-          <p className="self-center text-xs text-[var(--muted)]">Loading earlier messages...</p>
+          <p className="self-center text-xs text-[var(--muted)]">{chat("earlier")}</p>
         )}
         {olderTurns.map((turn, i) => (
           // Read-only: the server's history starts after the compaction, so these can't be cut.

@@ -35,7 +35,7 @@ export type PanelWindowState =
     }
   | { panel: "browser"; threadId: string }
   | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null }
-  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; at?: FilePlace }
+  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; generated?: import("./draftPages").GeneratedDeck; at?: FilePlace }
   | {
       panel: "plan";
       threadId: string;

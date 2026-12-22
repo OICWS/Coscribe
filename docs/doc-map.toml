@@ -262,8 +262,8 @@ path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_animation_
 covers = ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/_native_animation_presets/"]
 
 [[doc]]
-path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/_ooxml_schemas/NOTICE.md"
-covers = ["office-agent/packages/coscribe-pptx/src/coscribe_pptx/_ooxml_schemas/"]
+path = "office-agent/packages/coscribe-pptx/src/coscribe_ooxml/_ooxml_schemas/NOTICE.md"
+covers = ["office-agent/packages/coscribe-pptx/src/coscribe_ooxml/_ooxml_schemas/"]
 
 [[doc]]
 path = "office-agent/packages/coscribe-pptx/src/coscribe_pptx/ICONS_NOTICE.md"
