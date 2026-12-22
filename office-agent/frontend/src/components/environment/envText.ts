@@ -1,3 +1,4 @@
+import { msg } from "../../lib/workspaceCopy";
 /** The environment variables page edits `.env` text: one KEY=value per line, `#` comments, and
  * quoted values that may span lines. */
 
@@ -36,12 +37,12 @@ export function parseEnvText(text: string): EnvParse {
     if (!trimmed || trimmed.startsWith("#")) continue;
 
     const match = /^(?:export\s+)?([^=\s]+)\s*=\s*(.*)$/.exec(trimmed);
-    if (!match) return { error: `Line ${lineNo}: expected KEY=value.` };
+    if (!match) return { error: msg("expected", { lineNo }) };
     const key = match[1];
     if (!NAME.test(key)) {
-      return { error: `Line ${lineNo}: "${key}" isn't a variable name (letters, digits and underscores).` };
+      return { error: msg("badName", { lineNo, key }) };
     }
-    if (key in variables) return { error: `Line ${lineNo}: ${key} appears twice.` };
+    if (key in variables) return { error: msg("duplicate", { lineNo, key }) };
 
     const rest = match[2];
     let value: string;
@@ -50,22 +51,22 @@ export function parseEnvText(text: string): EnvParse {
       // The value starts after the quote in the original text, so a quoted value can run over lines.
       const valueStart = lineStart + line.indexOf(trimmed) + trimmed.length - rest.length + 1;
       const close = closingQuote(source, valueStart, quote);
-      if (close === -1) return { error: `Line ${lineNo}: the quote is never closed.` };
+      if (close === -1) return { error: msg("quote", { lineNo }) };
       const raw = source.slice(valueStart, close);
       value = quote === '"' ? unescapeDouble(raw) : raw;
       const afterEnd = source.indexOf("\n", close);
       const tail = source.slice(close + 1, afterEnd === -1 ? source.length : afterEnd).trim();
-      if (tail && !tail.startsWith("#")) return { error: `Line ${lineNo}: unexpected text after the closing quote.` };
+      if (tail && !tail.startsWith("#")) return { error: msg("tail", { lineNo }) };
       lineNo += raw.split("\n").length - 1;
       pos = afterEnd === -1 ? source.length + 1 : afterEnd + 1;
     } else {
       value = rest.replace(/\s+#.*$/, "").trim();
     }
     if (value.length > MAX_VARIABLE_VALUE) {
-      return { error: `The value of ${key} is longer than ${MAX_VARIABLE_VALUE} characters.` };
+      return { error: msg("long", { key, limit: MAX_VARIABLE_VALUE }) };
     }
     variables[key] = value;
-    if (Object.keys(variables).length > MAX_VARIABLES) return { error: `At most ${MAX_VARIABLES} variables.` };
+    if (Object.keys(variables).length > MAX_VARIABLES) return { error: msg("maximum", { limit: MAX_VARIABLES }) };
   }
   return { variables };
 }

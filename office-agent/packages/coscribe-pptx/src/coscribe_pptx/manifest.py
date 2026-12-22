@@ -125,6 +125,7 @@ def picture_inputs(pages: list[PageReport]) -> dict[str, str]:
                 # Neither observed version is evidence for a subsequent card edit.
                 inputs[key] = ""
                 page.errors.append("A picture changed during the build. Check it and build again.")
+                page.picture_error = True
                 page.unsafe_to_publish = True
     return inputs
 

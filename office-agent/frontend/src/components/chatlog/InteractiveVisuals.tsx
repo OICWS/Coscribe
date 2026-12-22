@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useRef, type ReactNode } from "react";
 import type { LogItem } from "../../state/reducer";
 import { Diagram, GeneratedChart, readBoard, readDiagram, readPlot, TopicBoard } from "./InteractiveContent";
@@ -60,7 +61,7 @@ function plainLines(value: unknown, path = "", out: string[] = []): string[] {
 function VisualCard({ visual }: { visual: Visual }) {
   const body = useRef<HTMLDivElement>(null);
   const render = VIEWS[visual.kind]?.(visual.settings, visual.kind);
-  const title = visual.title || "Visual";
+  const title = visual.title || chat("visual");
   return <section className="interactive-visual chat-chart" aria-label={title} data-visual-kind={visual.kind || "unknown"}>
     <header className="visual-header">
       <h3>{title}</h3>
@@ -68,7 +69,7 @@ function VisualCard({ visual }: { visual: Visual }) {
     </header>
     <div className="visual-body" ref={body}>
       {render ? render() : <div className="visual-stack">
-        <p className="visual-note">This visual can't be drawn in this version of Coscribe. Its content:</p>
+        <p className="visual-note">{chat("unsupportedVisual")}</p>
         <ul className="visual-plain">{plainLines(visual.settings).map((line, i) => <li key={i}>{line}</li>)}</ul>
       </div>}
     </div>

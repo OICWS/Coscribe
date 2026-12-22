@@ -1,0 +1,17 @@
+{
+  "manualApproval": "Manual",
+  "acceptEdits": "Accept edits",
+  "plan": "Plan",
+  "auto": "Auto",
+  "permissionTitle": "Permission mode",
+  "switchingMode": "Switching",
+  "modeRecommended": "Recommended",
+  "modeDefault": "Default",
+  "bypassSettings": "Allow bypass permissions in Settings",
+  "fullAccess": "Bypass permissions",
+  "manualHelp": "Asks before edits and most commands",
+  "acceptEditsHelp": "Edits and deletes workspace files without asking",
+  "planHelp": "Explores and presents a plan before editing",
+  "autoHelp": "Runs what it judges lower-risk, blocks the rest, rarely asks",
+  "bypassHelp": "Runs even dangerous commands without asking"
+}

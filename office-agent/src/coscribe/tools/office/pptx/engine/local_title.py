@@ -147,7 +147,12 @@ def stage(
     )
     page = compiled.pages[0]
     if page.unsafe_to_publish:
-        raise UnsafeRebuild("unsafe title")
+        raise UnsafeRebuild(
+            "unsafe title",
+            slide=index + 1,
+            canvas=page.canvas_mismatch,
+            picture=page.picture_error,
+        )
     approved = slide.part.blob
     check.planned[part] = approved
     with (
