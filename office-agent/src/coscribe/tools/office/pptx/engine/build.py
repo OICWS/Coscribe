@@ -52,6 +52,7 @@ from ...._presentation_record import (
     write_manifest,
 )
 from ...._presentation_record import slide_hashes as slide_hashes
+from . import retained_png
 from .design_check import library_system, off_system, unplaced_logo
 from .history import assign_slide_ids, record_state
 from .picture_inputs import check_pictures, picture_inputs
@@ -272,17 +273,29 @@ def _build_and_publish(
     )
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     source_texts, warnings = _source_texts(sources)
+    assets, resource_root, recovering = retained_png.build_inputs(
+        out,
+        previous,
+        files,
+        pages_dir,
+        resource_root,
+        candidate.parent,
+        panel_assets,
+        existing=expected is not None,
+        replace=replace_changes,
+        template=template,
+    )
     compiled = compile_sources(
         texts,
         candidate,
         sections=sections,
-        assets=panel_assets or pages_dir,
+        assets=assets,
         resource_root=resource_root,
         template=template,
         source_texts=source_texts if sources else None,
         svg_compiler=compile_pages,
         before_save=before_save,
-        fonts=previous.get("fonts", {}) if panel_assets is not None else None,
+        fonts=previous.get("fonts", {}) if panel_assets is not None or recovering else None,
     )
     report = BuildReport(out, compiled.pages, warnings=warnings)
     pictures = picture_inputs(compiled.pages)
@@ -303,6 +316,7 @@ def _build_and_publish(
     manifest = build_manifest(
         report, candidate, texts, previous, pictures, template, compiled.fonts
     )
+    retained_png.verify_rebuild(previous, manifest, recovering=recovering)
     assign_slide_ids(manifest, previous, files, restoring=recorded_as is None)
     if template_record:
         manifest["template"] = template_record

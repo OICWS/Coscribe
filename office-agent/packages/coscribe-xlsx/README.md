@@ -19,6 +19,11 @@ allowed consequences, collateral changes, unverified locations with reasons and
 new formula errors. The comparison reports findings together, even if a writer
 would refuse the edit. It does not prove that the new values are correct.
 
+Settings, objects and parts without a field of their own are compared by content and reported
+under the name the file gives them, such as `setting Sales!headerFooter` or `object Sales!C4`.
+Two ways to write the same content are equal. Dates of the last save, calculation bookkeeping
+and rows that Excel lays out again are not compared.
+
 The app binds operations, runs the calculator and feature guard, and decides
 whether to commit. Only after checking staged caches can the writer use
 `verified_caches=True`. A standalone caller must leave that flag unset. When the

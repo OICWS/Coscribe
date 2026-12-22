@@ -192,6 +192,7 @@ def build_manifest(
         **({"fonts": fonts} if fonts else {}),
         "pages": [
             {"page": name, "source": source, "slide": slide}
+            | ({"picture_inputs": picture_inputs([page])} if page.image_inputs else {})
             | ({"template_shapes": page.template_shapes} if page.template_shapes else {})
             for (name, _), source, slide, page in zip(
                 texts, hashes, slides, report.pages, strict=True

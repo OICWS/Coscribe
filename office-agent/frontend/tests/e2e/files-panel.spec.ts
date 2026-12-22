@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { threadFileDownloadUrl } from "../../src/lib/rest";
+import { currentFileDownloadUrl, threadFileDownloadUrl } from "../../src/lib/rest";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
@@ -165,7 +165,7 @@ for (const ext of ["pptx", "xlsx"]) {
     replace(a);
     const click = await openOriginal(page, name);
     const thread = new URL(page.url()).searchParams.get("thread")!;
-    const current = new URL(threadFileDownloadUrl(thread, name), page.url()).href;
+    const current = new URL(currentFileDownloadUrl(thread, name), page.url()).href;
     const requests: string[] = [];
     page.on("request", request => {
       if (request.method() === "GET" && request.url().includes("/files/download?")) requests.push(request.url());

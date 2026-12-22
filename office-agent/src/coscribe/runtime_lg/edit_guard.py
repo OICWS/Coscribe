@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 
 from .made_files import MadeFiles
+from .messages import timed_result
 from .tool_deferral import unwrap_use_tool_call
 
 GUARDED_SUFFIXES = frozenset({".docx", ".pptx", ".xlsx"})
@@ -120,7 +122,8 @@ class EditGuardMiddleware(AgentMiddleware):
         if self._stale(name, path, request):
             return self._refusal(request, given)
         before = self._made.before(request) if self._made is not None else None
-        result = handler(request)
+        called = datetime.now(UTC)
+        result = timed_result(handler(request), called)
         self._remember(name, path, result)
         if self._made is not None:
             self._made.after(before, result)
@@ -131,7 +134,8 @@ class EditGuardMiddleware(AgentMiddleware):
         if self._stale(name, path, request):
             return self._refusal(request, given)
         before = self._made.before(request) if self._made is not None else None
-        result = await handler(request)
+        called = datetime.now(UTC)
+        result = timed_result(await handler(request), called)
         self._remember(name, path, result)
         if self._made is not None:
             self._made.after(before, result)
