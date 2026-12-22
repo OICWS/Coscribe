@@ -66,10 +66,48 @@ def _value(value: object) -> Value:
     raise SheetReadError("This range contains an unsupported cell type.")
 
 
+def _restore_empty_text(
+    data: bytes, sheet: str, pending: dict[int, dict[int, CellReading]]
+) -> None:
+    """openpyxl maps both <v/> and an absent <v> to None. Check only ambiguous text caches."""
+    from zipfile import ZipFile
+
+    from lxml import etree
+    from openpyxl.utils.cell import coordinate_to_tuple
+
+    from .parts import NAMESPACE, sheet_parts
+
+    metadata = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
+    with ZipFile(BytesIO(data)) as archive:
+        part = sheet_parts({name: archive.read(name) for name in metadata})[sheet]
+        with archive.open(part) as stream:
+            last = max(pending)
+            row_number = 0
+            for _, row in etree.iterparse(
+                stream, events=("end",), tag=NAMESPACE + "row", resolve_entities=False
+            ):
+                row_number = int(float(row.get("r"))) if row.get("r") else row_number + 1
+                if targets := pending.pop(row_number, None):
+                    column = 0
+                    for cell in row.iterchildren(NAMESPACE + "c"):
+                        address = cell.get("r")
+                        column = coordinate_to_tuple(address)[1] if address else column + 1
+                        if column in targets and cell.get("t") == "str":
+                            value = cell.find(NAMESPACE + "v")
+                            if value is not None and not value.text:
+                                targets[column].cached_value = ""
+                                targets[column].cache_status = "unverified"
+                if not pending or row_number >= last:
+                    break
+                row.clear()
+                while row.getprevious() is not None:
+                    del row.getparent()[0]
+
+
 def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -> SheetReading:
     """List worksheets or return the given rectangle in row-major order, including blanks."""
     from openpyxl import load_workbook
-    from openpyxl.utils.cell import get_column_letter
+    from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
 
     if (area is None) != (sheet is None):
         raise SheetReadError("Supply both sheet and range, or omit both to list worksheets.")
@@ -103,6 +141,7 @@ def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -
                 else:
                     item.value = _value(cell.value)
     if formulas:
+        empty_text: dict[int, dict[int, CellReading]] = {}
         # Use the same bytes for both passes, even if a file changes during the read.
         with closing(
             load_workbook(BytesIO(data), read_only=True, data_only=True, keep_links=False)
@@ -113,6 +152,12 @@ def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -
                         item = formulas[cell.coordinate]
                         item.cached_value = _value(cell.value)
                         item.cache_status = "unverified"
+                    elif cell.data_type == "str" and cell.coordinate in formulas:
+                        item = formulas[cell.coordinate]
+                        r, c = coordinate_to_tuple(item.address)
+                        empty_text.setdefault(r, {})[c] = item
+        if empty_text:
+            _restore_empty_text(data, sheet, empty_text)
     if (
         sum(
             len(str(v))
