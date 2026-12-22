@@ -39,29 +39,38 @@ _XLSX_XLFN_FUNCTIONS = (
 )
 
 
+# Quoted text is data, including its doubled-quote escapes. Consume a quoted
+# sheet name or bracketed reference whole so a quote there cannot start a string.
+_FUNCTION_NAMES = "|".join((*_XLSX_UNSUPPORTED_FUNCTIONS, *_XLSX_XLFN_FUNCTIONS))
+_FORMULA_PART = re.compile(
+    r""" "(?:[^"]|"")*" | '(?:[^']|'')*'! | \[[^\[\]]*\] | """
+    rf"\b(?P<prefix>_xlfn\.)?(?P<name>{_FUNCTION_NAMES})(?P<opening>\s*\()",
+    re.IGNORECASE | re.VERBOSE,
+)
+
+
 def _validate_and_normalize_formula(formula: str) -> str:
     """`formula` is a cell string starting with `=`. Raises ValueError for
     a dynamic-array function (see _XLSX_UNSUPPORTED_FUNCTIONS' comment);
     auto-prefixes the functions Excel itself stores with a hidden `_xlfn.`
     prefix so the model doesn't
     have to know that OOXML wrinkle."""
-    for name in _XLSX_UNSUPPORTED_FUNCTIONS:
-        if re.search(rf"\b{name}\s*\(", formula, re.IGNORECASE):
+
+    def normalize(match: re.Match[str]) -> str:
+        name = match["name"]
+        if not name:
+            return match[0]
+        name = name.upper()
+        if name in _XLSX_UNSUPPORTED_FUNCTIONS:
             raise ValueError(
                 f"Formula {formula!r} uses {name}(), which spills over several cells and "
                 f"has no spill-range metadata when openpyxl writes it -- only the "
                 f"top-left cell would silently get a value. Use INDEX/MATCH for lookups; "
                 f"sort, filter, and de-duplicate data in Python before writing the cells."
             )
-    for name in _XLSX_XLFN_FUNCTIONS:
+        return match[0] if match["prefix"] else f"_xlfn.{name}{match['opening']}"
 
-        def _prefix(match: re.Match[str], name: str = name) -> str:
-            return f"_xlfn.{name}{match.group(1)}"
-
-        formula = re.sub(
-            rf"(?<!_xlfn\.)\b{name}(\s*\()", _prefix, formula, flags=re.IGNORECASE
-        )
-    return formula
+    return _FORMULA_PART.sub(normalize, formula)
 
 
 # Excel keeps 15 significant digits; a longer number is an identifier.
