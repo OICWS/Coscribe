@@ -18,16 +18,6 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 SIMPLE = {f"{{{SVG_NS}}}{tag}" for tag in ("svg", "rect", "text", "image")}
 
 
-class UnavailablePicture(UnsafeRebuild):
-    def __init__(self, number: int) -> None:
-        super().__init__("unverified linked picture")
-        self.slide = number
-        self.reason = "slide_picture"
-        self.user_message = (
-            f"Change not saved. Restore the original picture on slide {number} and try again."
-        )
-
-
 def verify_rebuild(previous: dict[str, Any], current: dict[str, Any], *, recovering: bool) -> None:
     if not recovering:
         return

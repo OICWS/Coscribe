@@ -59,7 +59,9 @@ def _inputs(
                 except ValueError:
                     retained = retained_png.recover(original, manifest, i, path, folder, root, href)
                     if i == target or retained is None:
-                        raise retained_png.UnavailablePicture(i + 1) from None
+                        raise UnsafeRebuild(
+                            "unverified linked picture", slide=i + 1, picture=True
+                        ) from None
                     recovered = True
                     data = retained
                 page.image_inputs.append((href, hashlib.sha256(data).hexdigest()))
