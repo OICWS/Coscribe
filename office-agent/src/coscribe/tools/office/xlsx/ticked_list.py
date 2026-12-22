@@ -41,14 +41,15 @@ def _group_row(sheet: Any, row: int, column: int, top: int) -> int:
     return row
 
 
-def _free(sheet: Any, coordinates: list[str], what: str, ours: str) -> None:
-    """Refuse to write over content, except over this list's own earlier workings and formulas
-    (the ones that read the same count column), so the op can be run again."""
+def _free(
+    sheet: Any, coordinates: list[str], what: str, expected: dict[str, str] | None = None
+) -> None:
+    """An occupied output may be reused only for the exact formula planned for that cell."""
     taken = [
         c
         for c in coordinates
         if sheet[c].value not in (None, "")
-        and not (ours and isinstance(sheet[c].value, str) and ours in sheet[c].value)
+        and not (expected and sheet[c].data_type == "f" and sheet[c].value == expected.get(c))
     ]
     if taken:
         shown = ", ".join(taken[:5]) + (" ..." if len(taken) > 5 else "")
@@ -84,13 +85,11 @@ def write(workbook: Any, sheet: Any, cells: list[Any], links: list[tuple[str, st
     out = [f"{item_column}{r}" for r in rows]
     out += [f"{column}{r}" for r in rows] if with_column else []
     kept = [f"{c}{link_row + i}" for c in beside for i in range(len(links))]
-    counts = _ref(link_sheet.title, list_sheet, f"{beside[0]}{link_row}:{beside[0]}{last_link}")
     rerun = all(
         link_sheet[f"{beside[0]}{link_row + i}"].value == _count(link_column, link_row, i)
         for i in range(len(links))
     )
-    _free(link_sheet, [] if rerun else kept, "the cells beside the link cells", "")
-    _free(target, out, "the list", counts)
+    _free(link_sheet, [] if rerun else kept, "the cells beside the link cells")
     if link_sheet is target and set(kept) & set(out):
         raise ValueError(
             f"the {len(beside)} columns right of the link cells hold the list's counts and "
@@ -102,13 +101,6 @@ def write(workbook: Any, sheet: Any, cells: list[Any], links: list[tuple[str, st
     group_index = column_index_from_string(with_column) if with_column else 0
     group_rows = [_group_row(sheet, c.row, group_index, top) for c in cells] if with_column else []
     first_group = min([top, *group_rows])
-    for i, cell in enumerate(cells):
-        row = link_row + i
-        link_sheet[f"{beside[0]}{row}"].value = _count(link_column, link_row, i)
-        link_sheet[f"{beside[1]}{row}"].value = cell.row - top + 1
-        link_sheet[f"{beside[2]}{row}"].value = cell.column - left + 1
-        if with_column:
-            link_sheet[f"{beside[3]}{row}"].value = group_rows[i] - first_group + 1
 
     def along(letter: str) -> str:
         return _ref(link_sheet.title, list_sheet, f"{letter}{link_row}:{letter}{last_link}")
@@ -118,16 +110,28 @@ def write(workbook: Any, sheet: Any, cells: list[Any], links: list[tuple[str, st
     groups = _ref(
         sheet.title, list_sheet, f"{with_column or 'A'}{first_group}:{with_column or 'A'}{bottom}"
     )
+    planned: dict[str, str] = {}
     for r in rows:
         nth = f"MATCH(ROWS(${column}${first_row}:{column}{r}),{along(beside[0])},0)"
-        target[f"{item_column}{r}"].value = (
+        planned[f"{item_column}{r}"] = (
             f"=IFERROR(INDEX({labels},INDEX({along(beside[1])},{nth}),"
             f'INDEX({along(beside[2])},{nth}))&"","")'
         )
         if with_column:
-            target[
-                f"{column}{r}"
-            ].value = f'=IFERROR(INDEX({groups},INDEX({along(beside[3])},{nth}))&"","")'
+            planned[f"{column}{r}"] = (
+                f'=IFERROR(INDEX({groups},INDEX({along(beside[3])},{nth}))&"","")'
+            )
+    _free(target, out, "the list", planned)
+    for address, formula in planned.items():
+        target[address].value = formula
+    for i, cell in enumerate(cells):
+        row = link_row + i
+        link_sheet[f"{beside[0]}{row}"].value = _count(link_column, link_row, i)
+        link_sheet[f"{beside[1]}{row}"].value = cell.row - top + 1
+        link_sheet[f"{beside[2]}{row}"].value = cell.column - left + 1
+        if with_column:
+            link_sheet[f"{beside[3]}{row}"].value = group_rows[i] - first_group + 1
+
     _hide_if_only_ours(link_sheet, [link_column, *beside], range(link_row, last_link + 1))
 
 

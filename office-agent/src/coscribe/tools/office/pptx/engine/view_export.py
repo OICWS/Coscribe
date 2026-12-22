@@ -35,7 +35,9 @@ _BASIC = {
 _SERIF = re.compile(r"serif|song|ming|times|georgia|garamond|cambria|宋|明", re.I)
 _SANS_SERIF = re.compile(r"sans", re.I)
 _FACE = re.compile(r'(<a:(latin|ea|cs)\b[^>]*?\btypeface=")([^"]*)(")')
-_FONT_PARTS = re.compile(r"ppt/(slides|slideLayouts|slideMasters|theme|notesSlides)/[^/]+\.xml$")
+_FONT_PARTS = re.compile(
+    r"ppt/(slides|slideLayouts|slideMasters|theme|notesSlides|charts)/[^/]+\.xml$"
+)
 
 
 def deck_pdf(deck: Path, workspace: Path) -> bytes:

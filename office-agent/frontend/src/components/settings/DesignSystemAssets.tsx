@@ -1,3 +1,4 @@
+import { brand } from "../../lib/brandCopy";
 import { useRef, useState } from "react";
 import { addDesignAsset, deleteDesignAsset, designAssetUrl, updateDesignAsset } from "../../lib/rest";
 import type { DesignAsset } from "../../types/settings";
@@ -5,10 +6,10 @@ import { PlusIcon, TrashIcon } from "../icons";
 import { SelectMenu } from "../SelectMenu";
 import { fieldClass, secondaryButtonClass } from "./SettingRow";
 
-const KINDS: [DesignAsset["kind"], string][] = [
-  ["logo", "Logo"],
-  ["icon", "Icon"],
-  ["picture", "Picture"],
+const KINDS: [DesignAsset["kind"], Parameters<typeof brand>[0]][] = [
+  ["logo", "logo"],
+  ["icon", "icon"],
+  ["picture", "picture"],
 ];
 const ACCEPT = "image/svg+xml,image/png,image/jpeg,image/webp";
 
@@ -51,20 +52,20 @@ function AssetRow({ systemId, asset, onChange, onRemove }: { systemId: string; a
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex gap-2">
-          <CommitField label="Picture name" value={asset.name} className={`${fieldClass} min-w-0 flex-1`} onCommit={(name) => onChange({ name })} />
+          <CommitField label={brand("pictureName")} value={asset.name} className={`${fieldClass} min-w-0 flex-1`} onCommit={(name) => onChange({ name })} />
           <SelectMenu
-            ariaLabel="Kind"
+            ariaLabel={brand("kind")}
             variant="field"
             className="w-28"
             value={asset.kind}
-            options={KINDS.map(([kind, label]) => ({ value: kind, label }))}
+            options={KINDS.map(([kind, label]) => ({ value: kind, label: brand(label) }))}
             onChange={(kind) => onChange({ kind })}
           />
         </div>
         <CommitField
-          label="When to use it"
+          label={brand("usage")}
           value={asset.note}
-          placeholder="When to use it, e.g. on dark backgrounds"
+          placeholder={brand("usageHint")}
           className={`${fieldClass} w-full`}
           onCommit={(note) => onChange({ note })}
         />
@@ -72,7 +73,7 @@ function AssetRow({ systemId, asset, onChange, onRemove }: { systemId: string; a
       <span className="w-20 shrink-0 text-right text-xs text-[var(--muted)]">
         {asset.width && asset.height ? `${asset.width}×${asset.height}` : asset.file.split(".").pop()?.toUpperCase()}
       </span>
-      <button type="button" aria-label={`Remove ${asset.name}`} title="Remove" className={`${secondaryButtonClass} !px-2.5`} onClick={onRemove}>
+      <button type="button" aria-label={brand("removeNamed", { name: asset.name })} title={brand("remove")} className={`${secondaryButtonClass} !px-2.5`} onClick={onRemove}>
         <TrashIcon className="h-4 w-4" />
       </button>
     </div>
@@ -136,7 +137,7 @@ export function DesignSystemAssets({ systemId, initial }: { systemId: string; in
           void add(e.dataTransfer.files);
         }}
       >
-        <PlusIcon className="h-4 w-4" /> Add a logo or picture (SVG, PNG, JPEG or WebP, up to 2 MB)
+        <PlusIcon className="h-4 w-4" /> {brand("addImage")}
       </button>
       <input
         ref={picker}
