@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState, type ReactNode, type SVGProps } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { PACKAGE_DECLINE, PACKAGE_INSTALL, type PackageInstallItem } from "../../state/packageInstall";
@@ -47,7 +48,7 @@ function Failed({ item }: { item: PackageInstallItem }) {
       <div className="flex items-center gap-2">
         <XCircleIcon className="h-4 w-4 shrink-0 text-[var(--danger)]" />
         <span className="min-w-0 flex-1 truncate">
-          Couldn’t install <span className="font-mono text-[13px]">{item.package}</span>
+          {chat("installFailed")} <span className="font-mono text-[13px]">{item.package}</span>
         </span>
         {item.error && (
           <button
@@ -56,7 +57,7 @@ function Failed({ item }: { item: PackageInstallItem }) {
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            Details
+            {chat("details")}
             <ChevronRightIcon className={`h-3.5 w-3.5 transition-transform ${open ? "rotate-90" : ""}`} />
           </button>
         )}
@@ -77,14 +78,14 @@ function Outcome({ item, runtime }: { item: PackageInstallItem; runtime: Runtime
     const version = item.version ? ` ${item.version}` : versionPart(item);
     return (
       <Line tone="success" icon={<CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success)]" />}>
-        Installed <span className="font-mono text-[13px]">{item.name}{version}</span>
+        {chat("installed")} <span className="font-mono text-[13px]">{item.name}{version}</span>
         <span className="text-[var(--muted)]"> · {runtime.label}</span>
       </Line>
     );
   }
   return (
     <Line tone="muted" icon={<PackageIcon className="h-4 w-4 shrink-0" />} title={item.reply}>
-      Didn’t install <span className="font-mono text-[13px]">{item.package}</span>
+      {chat("notInstalled")} <span className="font-mono text-[13px]">{item.package}</span>
       {item.reply && <>: “{item.reply}”</>}
     </Line>
   );
@@ -103,8 +104,8 @@ function PackageTile({ item, runtime }: { item: PackageInstallItem; runtime: Run
           {version && <span className="font-normal text-[var(--muted)]">{version}</span>}
         </span>
         <span className="truncate text-xs text-[var(--muted)]">
-          Into coscribe’s {runtime.label} environment
-          {item.installedVersion && ` · ${item.installedVersion} installed now`}
+          {chat("runtime", { name: runtime.label })}
+          {item.installedVersion && chat("version", { version: item.installedVersion })}
         </span>
       </div>
       <a
@@ -132,23 +133,23 @@ export function PackageInstallCard({ item }: { item: PackageInstallItem }) {
   return (
     <div
       role="region"
-      aria-label={`Install ${item.name}`}
+      aria-label={chat("installName", { name: item.name })}
       className="flex w-full flex-col gap-3 rounded-xl border border-[var(--accent)] px-3.5 py-3 text-sm"
       data-waiting={installing ? undefined : item.id}
       data-testid="package-install"
     >
       <div className="flex items-center gap-2.5">
         <PackageIcon className="h-4 w-4 shrink-0" />
-        <span className="min-w-0 flex-1 font-medium">Install a {runtime.label} package</span>
+        <span className="min-w-0 flex-1 font-medium">{chat("installPackage", { runtime: runtime.label })}</span>
         {installing ? (
           <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-[var(--muted)]">
             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[color-mix(in_srgb,var(--fg)_15%,transparent)] border-t-[var(--accent)]" />
-            Installing
+            {chat("installing")}
           </span>
         ) : (
           <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-medium text-[var(--warning)]">
             <span className="h-1.5 w-1.5 rounded-full bg-[var(--warning)]" />
-            Waiting for you
+            {chat("waiting")}
           </span>
         )}
       </div>
@@ -160,16 +161,16 @@ export function PackageInstallCard({ item }: { item: PackageInstallItem }) {
             <div className="package-install-bar h-full w-1/3 rounded-full bg-[var(--accent)]" />
           </div>
           <span className="shimmer-text text-xs">
-            {runtime.tool} install {item.package} · this can take a minute
+            {runtime.tool} install {item.package} · {chat("minute")}
           </span>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <button type="button" className={secondaryButton} onClick={() => answer(PACKAGE_DECLINE)}>
-            Not now
+            {chat("skipInstall")}
           </button>
           <button type="button" className={primaryButton} onClick={() => answer(PACKAGE_INSTALL)}>
-            Install
+            {chat("install")}
           </button>
         </div>
       )}

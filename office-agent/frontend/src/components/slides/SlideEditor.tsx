@@ -1,3 +1,4 @@
+import { copy as slideCopy } from "./copy";
 import { dragStarter, useSlideSelection, SelectionFrames } from "./useSlideSelection";
 import { tableEntry } from "./tableEntry";
 import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
@@ -462,10 +463,10 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, se
       (parts) => parts.map((part, i) => (i === at ? parts[at + step] : i === at + step ? parts[at] : part)),
     );
   return [
-    { label: "Bring forward", disabled: !el || !siblingOf(el, 1), onSelect: () => swap(1) },
-    { label: "Send backward", disabled: !el || !siblingOf(el, -1), onSelect: () => swap(-1) },
+    { get label() { return slideCopy("bringForward"); }, disabled: !el || !siblingOf(el, 1), onSelect: () => swap(1) },
+    { get label() { return slideCopy("sendBackward"); }, disabled: !el || !siblingOf(el, -1), onSelect: () => swap(-1) },
     {
-      label: "Duplicate",
+      get label() { return slideCopy("duplicateObject"); },
       onSelect: () =>
         slide.change(
           (els) => {
@@ -480,7 +481,7 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, se
         ),
     },
     {
-      label: "Delete",
+      get label() { return slideCopy("delete"); },
       hint: "Del",
       onSelect: () => {
         slide.change((els) => els[at].remove(), false, (parts) => parts.filter((_, i) => i !== at));

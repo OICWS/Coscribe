@@ -1,4 +1,5 @@
 {
+  "setupLabel": "{name} setup",
   "hint": "Hosted services you sign in to in your own browser: nothing to install, no app to register. Anything else can be added with Add > Add custom connector.",
   "end": ".",
   "noResults": "No connectors match \"{name}\".",
