@@ -12,14 +12,15 @@ again on `main` before the merge. Every agent posts as one GitHub account.
 ## Decision
 - A push runs the quick checks. The browser tests and Windows run once per PR, in the merge
   candidate that Duet starts, on `main` as it will be when that PR's turn comes.
-- The merge candidate puts its result on the PR's head commit as the required `pytest` check. A new push
-  has no such result, so GitHub refuses the merge until the full checks ran on it.
+- The merge candidate puts its result on the PR's head commit as the `full-checks` status, which
+  becomes required. A new push has no such status, so GitHub refuses the merge until it runs again.
 - An agent has at most 5 open PRs, counted by owner label. The sixth fails `test` at once.
 - While more than 100 runs wait, a push fails `test` at once instead of testing. Nobody pushes
   then. The merge candidate and a second attempt of `test` still run, so merging goes on.
 
-It lands in two steps. The first keeps the Windows check on every push, because it is required and
-the new way of reporting it can only be tried from `main`. The second removes it from pushes.
+It lands in two steps. The first keeps the required Windows check on every push. After a real run
+from `main`, the maintainer requires `full-checks` instead of `pytest` in the ruleset. The second
+then removes Windows from pushes.
 
 ## Consequences
 - A break that only Windows or the browser shows is found later, right before the merge.

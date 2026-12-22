@@ -38,12 +38,12 @@ jobs:
   candidate:
     needs: plan
     name: Through PR ${{ matrix.through }}
-    # checks: write is for candidate.yml's `report` job alone; its other jobs drop it.
+    # statuses: write is for candidate.yml's `report` job alone; its other jobs drop it.
     permissions:
       actions: read
-      checks: write
       contents: read
       pull-requests: read
+      statuses: write
     strategy:
       fail-fast: false
       matrix:

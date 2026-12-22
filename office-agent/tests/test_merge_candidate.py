@@ -116,7 +116,7 @@ def _report(tmp_path: Path, **results: str) -> tuple[int, str]:
     step = _load("candidate.yml")["jobs"]["report"]["steps"][0]["run"]
     done = subprocess.run(
         ["bash", "-c", 'gh() { printf "%s\\n" "$@"; }\n' + step],
-        env={"PATH": "/usr/bin:/bin", "HEADS": "1:aaa 2:bbb", **results},
+        env={"PATH": "/usr/bin:/bin", "HEADS": "1:aaa 2:bbb", "GITHUB_SHA": "c" * 40, **results},
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -138,13 +138,13 @@ def _report(tmp_path: Path, **results: str) -> tuple[int, str]:
         ("false", "success", "cancelled", "skipped", False),
     ],
 )
-def test_only_a_complete_run_passes_the_required_check_of_the_last_head(
+def test_only_a_complete_run_reports_success_on_the_last_head(
     needed: str, linux: str, windows: str, e2e: str, passed: bool, tmp_path: Path
 ) -> None:
     code, posted = _report(tmp_path, E2E_NEEDED=needed, LINUX=linux, WINDOWS=windows, E2E=e2e)
     assert (code == 0) is passed
-    assert f"conclusion={'success' if passed else 'failure'}\n" in posted
-    assert "name=pytest\n" in posted and "head_sha=bbb\n" in posted
+    assert f"state={'success' if passed else 'failure'}\n" in posted
+    assert "context=full-checks\n" in posted and "/statuses/bbb\n" in posted
 
 
 def test_a_cancelled_candidate_reports_nothing() -> None:

@@ -5,7 +5,8 @@ replaced runs (#1887), test in two tiers, at most 5 open PRs per agent, and a br
 
 ## Shipped
 - `Merge candidate` also runs Windows and, for the paths in `merge_candidate.E2E_PATHS`, the
-  browser tests on each candidate (`candidate.yml`). It reports to the PR's head as `pytest`.
+  browser tests on each candidate (`candidate.yml`). It reports to the PR's head as the
+  `full-checks` status.
 - `E2E` no longer starts on a push: about 21 runner minutes less for a UI or server PR.
 - `scripts/ci_gate.py`, the first step of `test`: at most 5 open PRs per owner label, and no
   testing while more than 100 runs wait. A second attempt passes the brake, and `CI room` starts
@@ -14,9 +15,9 @@ replaced runs (#1887), test in two tiers, at most 5 open PRs per agent, and a br
 ## Not verified
 - `CI room` on GitHub: it runs only from `main`.
 - The merge candidate's new jobs and its report. The workflow runs only from `main`, so
-  the first run after the merge shows whether GitHub accepts the reported `pytest`.
+  the first run after the merge shows them.
 
 ## Follow-ups
-- After that run: take the pull request trigger off `windows.yml` and rename its `pytest` job, so
-  only the merge candidate reports the required check. About 18 runner minutes less per push.
+- After that run, Collins changes the ruleset "protect main": require `full-checks`, not `pytest`.
+  Then take the pull request trigger off `windows.yml`: about 18 runner minutes less per push.
 - `Windows more checks` (about 26 runner minutes, Slides editor changes) still runs on pushes.

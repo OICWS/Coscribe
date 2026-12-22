@@ -327,7 +327,7 @@ keep the relevant status, label or dependency current. Notifications alone are u
    numbers. Open the run under Actions. `Through PR N` tests that PR on top of every earlier
    one, on Linux and Windows with the candidate's `scripts/ci_scope.py` selection, and in the
    browser when a path in `scripts/merge_candidate.py` `E2E_PATHS` changed. It puts the result on
-   the PR's head commit as the `pytest` check. Take at most 5 PRs at a time: each costs up to an
+   the PR's head commit as the `full-checks` status. Take at most 5 PRs at a time: each costs up to an
    hour of runner time, and a new run cancels the one before it. Stop at the first conflict or
    failed check in order.
 
