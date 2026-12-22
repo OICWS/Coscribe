@@ -1,6 +1,6 @@
 import { valuesText } from "../../lib/valuesCopy";
 import { controlClass, inputClass } from "../../lib/formStyles";
-import { FIELD_TYPE_LABEL, hasEveryDefault, TIMEOUTS } from "./pauseWords";
+import { fieldTypeLabels, hasEveryDefault, TIMEOUTS } from "./pauseWords";
 import { duration } from "./plainSteps";
 import { IDENTIFIER } from "../../lib/workflowEdit";
 import type { AskField, AskStep, WaitStep } from "../../types/workflow";
@@ -93,7 +93,7 @@ function FieldRow({
         ariaLabel={valuesText("valueType", { v1: index + 1 })}
         variant="field"
         value={field.type}
-        options={Object.entries(FIELD_TYPE_LABEL).map(([type, label]) => ({ value: type as AskField["type"], label }))}
+        options={Object.entries(fieldTypeLabels()).map(([type, label]) => ({ value: type as AskField["type"], label }))}
         onChange={setType}
       />
       {field.type === "pick" ? (

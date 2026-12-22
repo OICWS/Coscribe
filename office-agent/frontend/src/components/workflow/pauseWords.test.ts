@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLocale } from "../../lib/i18n";
 import type { AskStep, WaitStep, WorkflowInput } from "../../types/workflow";
 import {
   answeredWords,
@@ -6,6 +7,7 @@ import {
   applyWaitQuick,
   askQuickFields,
   askTimeoutWords,
+  fieldTypeLabels,
   untilWords,
   waitQuickFields,
   waitedWords,
@@ -85,5 +87,18 @@ describe("a wait step in words", () => {
     const now = new Date(2026, 10, 2, 9, 0);
     expect(untilWords(new Date(2026, 10, 2, 17, 0).toISOString(), now)).toBe("today at 17:00");
     expect(untilWords(new Date(2026, 10, 3, 9, 0).toISOString(), now)).toBe("tomorrow at 09:00");
+  });
+});
+
+describe("an ask step's value kinds", () => {
+  afterEach(() => setLocale("en"));
+
+  it("follow a language change made after the module loaded", () => {
+    expect(fieldTypeLabels().text).toBe("Text");
+    setLocale("zh-CN");
+    expect(fieldTypeLabels().text).toBe("文本");
+    const kind = askQuickFields(ask(), inputs).find((field) => field.key === "field:0:type");
+    expect(kind?.value).toBe(fieldTypeLabels().number);
+    expect(kind?.value).not.toBe("Number");
   });
 });
