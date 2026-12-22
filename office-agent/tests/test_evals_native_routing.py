@@ -81,6 +81,9 @@ _PLANS = {
         ),
     ],
 }
+# Every other request has enough parts that the turn-end check sends it back beside the saved
+# file once (runtime_lg/request_check.py), so the model answers one more time.
+_NOT_COMPARED = {"route-fill"}
 
 
 def _chart_response(workspace: Path) -> dict:
@@ -121,6 +124,8 @@ async def _scripted(task: tasks.AgenticTask, out: Path) -> dict:
                 ),
             )
     tape.add("agent", AIMessage(content="文件已另存。"))
+    if task.name not in _NOT_COMPARED:
+        tape.add("agent", AIMessage(content="已逐项核对，没有遗漏。"))
     # In Manual mode a gated write goes straight to approval. Its real call
     # count is checked against the completed turn, independently of tool_started.
     tape.calls = [[name for name in names if name == "ToolSearch"]]
