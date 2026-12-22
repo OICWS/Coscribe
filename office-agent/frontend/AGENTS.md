@@ -163,3 +163,5 @@ under `src/`, and the per-area catalogs, wire contract and launch-token rule hol
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
 2026-12-22: read against the code with advanced setup in Chinese (#1753); every file and test it names exists,
 and the per-area catalogs, launch-token rule and size of `App.tsx` hold.
+2026-12-22: read against the code with the workflow language pull requests (#1755, #1756, #1757, #1760, #1762); every
+file and test it names exists, each area has both catalogs, and no translation runs at module scope.

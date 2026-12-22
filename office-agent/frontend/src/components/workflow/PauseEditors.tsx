@@ -1,3 +1,4 @@
+import { quickText } from "../../lib/quickCopy";
 import { valuesText } from "../../lib/valuesCopy";
 import { controlClass, inputClass } from "../../lib/formStyles";
 import { fieldTypeLabels, hasEveryDefault, TIMEOUTS } from "./pauseWords";
@@ -109,7 +110,7 @@ function FieldRow({
       )}
       <div className="flex justify-center">
         <ToggleSwitch
-          label={valuesText("mayBeLeftBlank", { v1: field.name || `Value ${index + 1}` })}
+          label={valuesText("mayBeLeftBlank", { v1: field.name || quickText("valueName", { index: index + 1 }) })}
           on={field.required === false}
           onClick={() => onChange({ ...field, required: field.required === false })}
         />
@@ -152,7 +153,7 @@ function TimeoutFields({ step, onChange }: Omit<EditorProps<AskStep>, "context">
       </div>
       {hours > 0 && (
         <div>
-          <FieldLabel htmlFor={`${step.id}-on-timeout`}>Then</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-on-timeout`}>{valuesText("afterTimeout")}</FieldLabel>
           <SelectMenu
             id={`${step.id}-on-timeout`}
             variant="field"

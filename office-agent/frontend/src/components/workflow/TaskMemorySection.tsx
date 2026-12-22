@@ -1,3 +1,4 @@
+import { valuesText } from "../../lib/valuesCopy";
 import { resultsText } from "../../lib/resultsCopy";
 import { useEffect, useState } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
@@ -61,7 +62,7 @@ function MemoryRow({
                 onClick={() => save(null)}
                 title={resultsText("theNextRunStartsAgainFrom")}
               >
-                Clear
+                {valuesText("clear")}
               </button>
             )}
           </span>
