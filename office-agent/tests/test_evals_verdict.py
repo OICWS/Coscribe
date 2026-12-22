@@ -558,3 +558,9 @@ def test_type_size_or_alignment_alone_is_a_new_design(tmp_path: Path) -> None:
     assert restyled(size=Pt(43))
     assert restyled(alignment=PP_ALIGN.RIGHT)
     assert not restyled(language_id=MSO_LANGUAGE_ID.FRENCH)
+
+    deck = Presentation(str(source))
+    first, second = list(deck.slides[1].shapes)[:2]
+    first.left, first.top, second.left, second.top = second.left, second.top, first.left, first.top
+    deck.save(str(answer))
+    assert pptx_checks.check_restyled(source, answer, "design")["ok"]

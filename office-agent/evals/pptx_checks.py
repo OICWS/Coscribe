@@ -309,20 +309,23 @@ _TYPE = {"sz", "b", "i", "u", "cap", "spc", "algn", "marL", "indent"}
 def check_restyled(original: Path, path: Path, what: str) -> dict[str, Any]:
     """The deck does not look as it did. Whether it looks better is the blind judge's question."""
 
-    def look(deck: Path) -> set[tuple[str, tuple[tuple[str, str], ...]]]:
-        found = set()
+    def look(deck: Path) -> Any:
+        parts: dict[str, list[tuple[str, tuple[tuple[str, str], ...]]]] = {}
         with zipfile.ZipFile(deck) as package:
             for name in package.namelist():
                 if re.match(r"ppt/(slides|slideLayouts|slideMasters|theme)/[^/]+\.xml$", name):
+                    found = parts.setdefault(name, [])
                     for node in ET.fromstring(package.read(name)).iter():  # noqa: S314
                         tag = node.tag.rpartition("}")[2]
                         if tag in _LOOK[what]:
-                            found.add((tag, tuple(sorted(node.attrib.items()))))
+                            found.append((tag, tuple(sorted(node.attrib.items()))))
                         elif what == "design" and tag in ("rPr", "defRPr", "pPr"):
                             shown = {k: v for k, v in node.attrib.items() if k in _TYPE}
                             if shown:
-                                found.add((tag, tuple(sorted(shown.items()))))
-        return found
+                                found.append((tag, tuple(sorted(shown.items()))))
+        # New colours need a colour the deck lacked. A design can also be the old values
+        # in other places, so keep where each one stands.
+        return {item for part in parts.values() for item in part} if what == "colours" else parts
 
     return {"ok": look(original) != look(path), "what": what}
 
