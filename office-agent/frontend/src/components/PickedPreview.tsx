@@ -1,3 +1,4 @@
+import { panelsCopy } from "../lib/panelsCopy";
 import type { BrowserCapture } from "../lib/browserCapture";
 
 export type { BrowserCapture };
@@ -21,13 +22,13 @@ export function PickedPreview({
     <div className="flex flex-col gap-2 border-t border-[var(--border)] p-2.5">
       <img
         src={`data:image/jpeg;base64,${picked.screenshot}`}
-        alt="Selected element"
+        alt={panelsCopy("selected")}
         className="max-h-32 w-full rounded-md border border-[var(--border)] object-contain"
       />
       {picked.text && <p className="truncate text-xs text-[var(--muted)]">{picked.text}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1 text-xs" onClick={onDiscard}>
-          Discard
+          {panelsCopy("discard")}
         </button>
         <button
           type="button"
@@ -42,7 +43,7 @@ export function PickedPreview({
             onDiscard();
           }}
         >
-          Add to chat
+          {panelsCopy("add")}
         </button>
       </div>
     </div>

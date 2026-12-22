@@ -1,25 +1,25 @@
 name: E2E
 
-# Run the real server with a stub model on UI and server changes, nightly and on demand.
-# The merger checks the result on matching PRs. No model key is needed.
+# Run the real server with a stub model: nightly, by hand on any branch, and before a pull request
+# that changes the UI or the server merges. Too slow for every push. No model key is needed.
 "on":
   schedule:
     - cron: "31 21 * * *"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/e2e.yml"
-      - "office-agent/frontend/src/**"
-      - "office-agent/src/coscribe/web/**"
-      - "office-agent/src/coscribe/conversation/**"
-      - "office-agent/src/coscribe/workflows/**"
-      - "office-agent/src/coscribe/tools/office/**"
-      - "office-agent/frontend/tests/e2e/**"
-      - "office-agent/scripts/stub_llm.py"
+  # One merge candidate (candidate.yml), when it changes a path in merge_candidate.E2E_PATHS.
+  workflow_call:
+    inputs:
+      through:
+        description: The pull request a merge candidate ends with
+        type: string
+        required: true
+      heads:
+        description: The candidate's ordered `<number>:<sha>` entries
+        type: string
+        required: true
 
 concurrency:
-  group: e2e-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: e2e-${{ github.event_name }}-${{ github.ref }}-${{ inputs.through }}
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ env:
   EXCLUDED: approval chat
   SPECS: >-
     artifacts attachment chat-files code composer-drop-paste connector-setup connectors providers find labels model-picker navigation
-    files-panel panel-windows panels permissions workflow-agent workflow-approvals workflow-ask-and-wait workflow-autonomy workflow-memory-and-triggers workflow-connector-trigger workflow-webhook-trigger workflow-tasks-and-versions workflow-parallel-steps workflow-canvas workflow-failure-handling workflow-quick-edit workflow-run-canvas task-reach first-workspace rail-dialog secrets settings sidebar skill-plugins slides slides-panels slides-stage slides-drafts slides-foreign titlebar tool-rows plan-panel plan-proposal plan-comments image-annotation prompt-suggestion run-in-background design-systems doc-editor dashboard design-canvas toolbar python-interpreter capabilities output-notices message-actions slash-menu side-chat xlsx-preview question-cards activity-robot unified-previews
+    files-panel panel-windows panels permissions workflow-agent workflow-approvals workflow-ask-and-wait workflow-autonomy workflow-memory-and-triggers workflow-connector-trigger workflow-webhook-trigger workflow-tasks-and-versions workflow-parallel-steps workflow-canvas workflow-failure-handling workflow-quick-edit workflow-run-canvas task-reach first-workspace rail-dialog secrets settings sidebar skill-plugins slides slides-panels slides-stage slides-drafts slides-foreign titlebar tool-rows plan-panel plan-proposal plan-comments image-annotation prompt-suggestion run-in-background design-systems doc-editor dashboard design-canvas toolbar python-interpreter capabilities output-notices message-actions slash-menu side-chat xlsx-preview question-cards activity-robot unified-previews loading-states
 
 jobs:
   playwright:
@@ -55,22 +55,32 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.heads && '0' || '1' }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
+          # A candidate runs with main's cache scope, so unmerged code must not save a cache there.
+          cache: ${{ !inputs.heads && 'pip' || '' }}
           cache-dependency-path: office-agent/uv.lock
+
+      - uses: ./.github/actions/candidate
+        if: inputs.heads
+        with:
+          heads: ${{ inputs.heads }}
 
       # Reads uv.lock for scripts/install_locked.py.
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.7"
+          enable-cache: ${{ !inputs.heads }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: npm
+          cache: ${{ !inputs.heads && 'npm' || '' }}
           cache-dependency-path: office-agent/frontend/package-lock.json
 
       # keyrings.alt gives secrets.spec.ts a keychain; a Linux runner has none. The dev extra brings
@@ -175,7 +185,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report-${{ inputs.through && format('pr{0}-', inputs.through) }}${{ matrix.shard }}
           path: |
             office-agent/frontend/playwright-report/
             office-agent/frontend/test-results/
@@ -183,7 +193,7 @@ jobs:
             ${{ runner.temp }}/e2e-${{ matrix.shard }}/*.log
 
   result:
-    # The merger looks for this exact check. A skipped or cancelled shard cannot pass it.
+    # A skipped or cancelled shard cannot pass this.
     name: playwright
     needs: playwright
     if: always()

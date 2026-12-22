@@ -1,3 +1,4 @@
+import { formatNumber } from "../lib/i18n";
 import { receiveState } from "./receiveState";
 import { type LiveDocs, updateDocDraft } from "../lib/docDrafts";
 import { testProgress } from "./workflowTest";
@@ -676,7 +677,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         retainedUserTurns: action.retained_user_turns ?? 0,
         olderItems: [...state.olderItems, ...closeStreamingBubble(state.items)],
         items: [{ id: genId(), kind: "system", text: "Context compacted" +
-          (action.tokens_saved === undefined ? "" : ` · ~${action.tokens_saved.toLocaleString("en-US")} tokens saved`) }],
+          (action.tokens_saved === undefined ? "" : ` · ~${formatNumber(action.tokens_saved)} tokens saved`) }],
       };
 
     case "cleared":

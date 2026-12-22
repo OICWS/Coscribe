@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from coscribe_pptx._page_scale import scale_charts, scale_drawing
 from coscribe_pptx.compiler import EMU_PER_PX, add_page
+from coscribe_pptx.rendering import scale_charts, scale_drawing
 from coscribe_pptx.section_format import CANVAS, Section, UnsafeRebuild, local
 from coscribe_pptx.sections import PAGE_CANVAS, project_section
 from coscribe_pptx.verification import EditScope, VerificationError
@@ -309,7 +309,12 @@ class PanelCheck:
             section_canvas=CANVAS if size == PAGE_CANVAS else None,
         )
         if report.errors:
-            raise UnsafeRebuild("unsafe rebuild")
+            raise UnsafeRebuild(
+                "unsafe rebuild",
+                slide=self.retained.index(None) + 1,
+                canvas=report.canvas_mismatch,
+                picture=report.picture_error,
+            )
         self.svg_slide = detached.slides[0].part.blob
 
     def bind_section(
@@ -323,7 +328,9 @@ class PanelCheck:
     ) -> None:
         self.template_shapes = template_shapes
         self.inserted = original is None
-        projected, self.source_keys = project_section(section, resource_root, folder, template)
+        projected, self.source_keys = project_section(
+            section, resource_root, folder, template, slide_number=self.retained.index(None) + 1
+        )
         self.projection = projected
         # The drawing may be rebuilt, but only changed inputs can authorize
         # replacing the actual chart, notes or picture data.

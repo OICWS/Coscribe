@@ -12,6 +12,8 @@ from coscribe_pdf import readable
 
 from .navigation import keep_navigation
 from .running_text import apply_running_text, page_label, running_header
+from .tags import prune_tags, verify_tags
+from .xmp_properties import check_xmp_properties
 
 _PROPERTIES = {
     "title": "/Title",
@@ -369,10 +371,12 @@ def apply_edits(
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
+    check_xmp_properties(writer, ops)
     extract = any(op["op"] == "keep" for op in page_ops)
     if extract or any(op["op"] == "delete" for op in page_ops):
         _prune_deleted_widgets(writer, order)
         keep_navigation(writer, order, extract=extract)
+    tags = prune_tags(writer, order)
     kept = {id(page) for page in order} if extract else set()
     for i in range(len(writer.pages) - 1, -1, -1):
         # Also break less common references to an omitted page, such as an opening action.
@@ -391,6 +395,7 @@ def apply_edits(
         writer = PdfWriter(clone_from=PdfReader(extracted))
     with target.open("wb") as handle:
         writer.write(handle)
+    verify_tags(target, tags)
     info: dict[str, Any] = dict(writer.metadata or {})
     return {
         "pages": len(order),

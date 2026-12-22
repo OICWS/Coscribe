@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { useState } from "react";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { checkReach, editStepWrite, useTaskReach } from "../../lib/taskReach";
@@ -33,7 +34,7 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
     const result = await checkReach(task.trigger_id, file);
     setBusy(false);
     if ("error" in result || result.inside !== "workspace" || !/\.(txt|md|csv|docx|xlsx|pptx)$/i.test(result.path)) {
-      setError("Choose a .txt, .md, .csv, .docx, .xlsx or .pptx file inside this workspace.");
+      setError(resultsText("chooseATxtMdCsvDocx"));
       return;
     }
     setError("");
@@ -51,10 +52,10 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
     reload();
   };
   return (
-    <section aria-label="Future runs" className="space-y-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm">
-      <h3 className="font-medium">Allow this step on future runs</h3>
+    <section aria-label={resultsText("futureRuns")} className="space-y-3 rounded-xl border border-[var(--border)] px-4 py-3 text-sm">
+      <h3 className="font-medium">{resultsText("allowThisStepOnFutureRuns")}</h3>
       <p className="text-[13px] text-[var(--muted)]">
-        Save permission for one step to write one report (.txt, .md, .csv, .docx, .xlsx or .pptx). Changing the workflow or its folder access requires a new approval.
+        {resultsText("savePermissionForOneStepTo")}
       </p>
       {saved || checked ? (
         <>
@@ -62,20 +63,20 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
             <p className="font-medium">{steps.find((s) => s.id === (saved?.step ?? step))?.title}</p>
             <p className="break-all font-mono text-xs">{saved?.path ?? checked}</p>
             <p className="text-[13px] text-[var(--muted)]">{(saved?.overwrite ?? overwrite)
-              ? "May replace this file. Coscribe keeps one previous copy in local task data."
-              : "Create only. Overwriting still asks."}</p>
+              ? resultsText("mayReplaceThisFileCoscribeKeeps")
+              : resultsText("createOnlyOverwritingStillAsks")}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={saved ? secondaryButton : primaryButton} disabled={busy} onClick={save}>
-              {saved ? "Remove permission" : "Save workflow permission"}
+              {saved ? resultsText("removePermission") : resultsText("saveWorkflowPermission")}
             </button>
-            {!saved && <button type="button" className={secondaryButton} disabled={busy} onClick={() => setChecked("")}>Back</button>}
+            {!saved && <button type="button" className={secondaryButton} disabled={busy} onClick={() => setChecked("")}>{resultsText("back")}</button>}
           </div>
         </>
       ) : (
         <fieldset disabled={busy} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
-            <label htmlFor="step-write-step">Workflow step</label>
+            <label htmlFor="step-write-step">{resultsText("workflowStep")}</label>
             <SelectMenu
               id="step-write-step"
               variant="field"
@@ -85,17 +86,17 @@ export function StepWrite({ task }: { task: ScheduledTask }) {
               onChange={setStep}
             />
           </div>
-          <label className="flex flex-col gap-1">Report in this workspace
+          <label className="flex flex-col gap-1">{resultsText("reportInThisWorkspace")}
             <input className={inputClass} placeholder="Reports/summary.txt" value={file} onChange={(e) => setFile(e.target.value)} />
           </label>
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span>Allow replacing this file</span>
-              <span className="text-[13px] text-[var(--muted)]">Coscribe keeps one previous copy in local task data. When off, replacing it still asks.</span>
+              <span>{resultsText("allowReplacingThisFile")}</span>
+              <span className="text-[13px] text-[var(--muted)]">{resultsText("coscribeKeepsOnePreviousCopyIn")}</span>
             </div>
-            <ToggleSwitch label="Allow replacing this file" on={overwrite} onClick={() => setOverwrite(!overwrite)} />
+            <ToggleSwitch label={resultsText("allowReplacingThisFile")} on={overwrite} onClick={() => setOverwrite(!overwrite)} />
           </div>
-          <button type="button" className={secondaryButton + " self-start"} disabled={!file.trim() || !selected || alreadyAllowed(selected.tools)} onClick={review}>Review permission</button>
+          <button type="button" className={secondaryButton + " self-start"} disabled={!file.trim() || !selected || alreadyAllowed(selected.tools)} onClick={review}>{resultsText("reviewPermission")}</button>
         </fieldset>
       )}
       {error && <p role="alert" className="text-[13px] text-[var(--danger)]">{error}</p>}

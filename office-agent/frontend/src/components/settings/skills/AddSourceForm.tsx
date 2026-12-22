@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { useState } from "react";
 import { addPluginSource } from "../../../lib/rest";
 
@@ -20,10 +21,10 @@ export function AddSourceForm({ onAdded }: { onAdded: () => void }) {
   return (
     <section className="flex flex-col gap-2 border-t border-[var(--border)] pt-4">
       <label htmlFor="plugin-source" className="text-sm font-medium">
-        Add a source
+        {sk("addSource")}
       </label>
       <p className="text-xs text-[var(--muted)]">
-        A GitHub repository with a marketplace.json, as Claude and Codex plugin marketplaces have, such as a company's own.
+        {sk("sourceInfo")}
       </p>
       <form
         className="flex gap-2"
@@ -35,7 +36,7 @@ export function AddSourceForm({ onAdded }: { onAdded: () => void }) {
         <input
           id="plugin-source"
           className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-3 text-sm outline-none focus:border-[var(--focus)]"
-          placeholder="owner/repository or https://github.com/owner/repository"
+          placeholder={sk("sourceHint")}
           value={address}
           onChange={(e) => setAddress(e.target.value)}
         />
@@ -44,7 +45,7 @@ export function AddSourceForm({ onAdded }: { onAdded: () => void }) {
           disabled={busy || !address.trim()}
           className="shrink-0 rounded-lg bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-60"
         >
-          {busy ? "Reading..." : "Add"}
+          {busy ? sk("reading") : sk("add")}
         </button>
       </form>
       {sourceError && (

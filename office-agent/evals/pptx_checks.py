@@ -7,9 +7,12 @@ probe) are unit-tested, the render and the layout checks need LibreOffice.
 
 from __future__ import annotations
 
+import re
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from .preservation import preservation
 from .render import render_pages as render_deck
@@ -276,6 +279,57 @@ def check_unchanged(original: Path, result: Path, may_change: list[str]) -> dict
     }
 
 
+def check_fills(path: Path, specs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Every shape of the given name, in a group or not, has the RGB fill asked for."""
+    from pptx import Presentation
+
+    slides = list(Presentation(str(path)).slides)
+    wrong = []
+    for spec in specs:
+        slide = slides[spec["slide"] - 1].element if spec["slide"] <= len(slides) else ()
+        fills = [
+            shape.find("./{*}spPr/{*}solidFill/{*}srgbClr")
+            for shape in (slide.iterfind(".//{*}sp") if len(slide) else ())
+            if spec["shape"] in shape.find("./{*}nvSpPr/{*}cNvPr").get("name", "")
+        ]
+        found = [None if fill is None else fill.get("val").upper() for fill in fills]
+        if not found or set(found) != {str(spec["fill"]).upper()}:
+            wrong.append({**spec, "found": found})
+    return {"ok": not wrong, "wrong": wrong}
+
+
+_LOOK = {
+    "colours": ("srgbClr",),
+    "design": ("srgbClr", "schemeClr", "latin", "ea", "off", "ext", "prstGeom"),
+}
+# On these a save also writes the language and editor marks, which nobody sees.
+_TYPE = {"sz", "b", "i", "u", "cap", "spc", "algn", "marL", "indent"}
+
+
+def check_restyled(original: Path, path: Path, what: str) -> dict[str, Any]:
+    """The deck does not look as it did. Whether it looks better is the blind judge's question."""
+
+    def look(deck: Path) -> Any:
+        parts: dict[str, list[tuple[str, tuple[tuple[str, str], ...]]]] = {}
+        with zipfile.ZipFile(deck) as package:
+            for name in package.namelist():
+                if re.match(r"ppt/(slides|slideLayouts|slideMasters|theme)/[^/]+\.xml$", name):
+                    found = parts.setdefault(name, [])
+                    for node in ET.fromstring(package.read(name)).iter():  # noqa: S314
+                        tag = node.tag.rpartition("}")[2]
+                        if tag in _LOOK[what]:
+                            found.append((tag, tuple(sorted(node.attrib.items()))))
+                        elif what == "design" and tag in ("rPr", "defRPr", "pPr"):
+                            shown = {k: v for k, v in node.attrib.items() if k in _TYPE}
+                            if shown:
+                                found.append((tag, tuple(sorted(shown.items()))))
+        # New colours need a colour the deck lacked. A design can also be the old values
+        # in other places, so keep where each one stands.
+        return {item for part in parts.values() for item in part} if what == "colours" else parts
+
+    return {"ok": look(original) != look(path), "what": what}
+
+
 def check_editability(path: Path, workspace: Path) -> dict[str, Any]:
     """What coscribe's own tools can do with the deck: every slide must have a title that
     `ReadPresentation` shows and a shape list that `ListShapes` returns."""
@@ -346,6 +400,11 @@ def check_deck(task: Task, path: Path, workspace: Path, out_dir: Path) -> dict[s
     if expect.template:
         template = next(p for p in task.inputs if p.name == expect.template)
         report["template"] = check_template_kept(layout_names(path), layout_names(template))
+    if expect.fills:
+        report["fills"] = check_fills(path, expect.fills)
+    if expect.restyled:
+        base = next(p for p in task.inputs if p.name == expect.original)
+        report["restyled"] = check_restyled(base, path, expect.restyled)
     if expect.notes:
         report["notes"] = check_notes(path, expect.notes)
     if expect.original and expect.may_change is not None and not any(

@@ -152,5 +152,6 @@
     "value": 371.6
    }
   ]
- }
+ },
+ "edit_checks": ["facts", "cells", "formulas", "probe", "recalc"]
 }

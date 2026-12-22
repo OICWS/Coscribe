@@ -42,6 +42,14 @@ class _History:
     undo: list[_Revision] = field(default_factory=list)
     redo: list[_Revision] = field(default_factory=list)
 
+    def reply(self, receipt: dict[str, list[str]]) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "undo": bool(self.undo),
+            "redo": bool(self.redo),
+            "receipt": {"unverified": [], **{k: v.copy() for k, v in receipt.items()}},
+        }
+
 
 # Original files stay in memory only and never cross conversation boundaries.
 _recent: OrderedDict[tuple[str, Path], _History] = OrderedDict()
@@ -156,9 +164,14 @@ def edit_native(
             )
             try:
                 result = edit_deck(data, version, [op])
-                new = _Revision(result.data, result.revision, result.receipt)
             except StaleRevision as exc:
                 raise SlideChanged(deck.name) from exc
+            if not result.changed_members:
+                # A verified no-op is not a new undo step or a new history branch.
+                if _digest(deck.read_bytes()) != version:
+                    raise SlideChanged(deck.name)
+                return history.reply(result.receipt)
+            new = _Revision(result.data, result.revision, result.receipt)
             history.undo.append(_Revision(data, version, new.receipt))
             history.redo.clear()
         if len(new.data) > MAX_DECK_BYTES:
@@ -175,9 +188,4 @@ def edit_native(
         write_atomically(deck, publish)
         history.version = new.version
         _remember(key, history)
-        return {
-            "version": history.version,
-            "undo": bool(history.undo),
-            "redo": bool(history.redo),
-            "receipt": {"unverified": [], **{k: v.copy() for k, v in new.receipt.items()}},
-        }
+        return history.reply(new.receipt)
