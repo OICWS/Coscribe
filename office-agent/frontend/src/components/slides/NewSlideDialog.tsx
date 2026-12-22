@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { SlideLayout } from "../../lib/slideLayouts";
@@ -18,10 +19,10 @@ export function NewSlideDialog({ layouts, onPick, onClose }: { layouts: SlideLay
   }, [onClose]);
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-6" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="New slide" className="flex max-h-full w-[650px] max-w-full flex-col rounded-2xl bg-[var(--bg)] shadow-[0_12px_40px_rgba(0,0,0,0.2)]">
+      <div role="dialog" aria-label={copy("newSlide")} className="flex max-h-full w-[650px] max-w-full flex-col rounded-2xl bg-[var(--bg)] shadow-[0_12px_40px_rgba(0,0,0,0.2)]">
         <div className="flex items-center justify-between px-7 pb-4 pt-6">
-          <h2 className="text-[26px] font-semibold text-[var(--fg)]">New slide</h2>
-          <button type="button" aria-label="Close" className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--card-bg)]" onClick={onClose}>
+          <h2 className="text-[26px] font-semibold text-[var(--fg)]">{copy("newSlide")}</h2>
+          <button type="button" aria-label={copy("close")} className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] hover:bg-[var(--card-bg)]" onClick={onClose}>
             <CloseIcon className="h-5 w-5" />
           </button>
         </div>

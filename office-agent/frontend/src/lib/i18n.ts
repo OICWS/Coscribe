@@ -1,17 +1,19 @@
 import { createElement, Fragment, type ReactNode } from "react";
 import common from "../locales/en/common.json";
 import commonZh from "../locales/zh-CN/common.json";
+import permissions from "../locales/en/permissions.json";
+import permissionsZh from "../locales/zh-CN/permissions.json";
 import settings from "../locales/en/settings.json";
 import settingsZh from "../locales/zh-CN/settings.json";
 
-const english = { ...common, ...settings };
-const chinese = { ...commonZh, ...settingsZh };
+const english = { ...common, ...settings, ...permissions };
+const chinese = { ...commonZh, ...settingsZh, ...permissionsZh };
 
 export type UiLanguage = "en" | "zh-CN";
 export type MessageKey = keyof typeof english;
 type Vars = Record<string, string | number>;
 type Message = string | { one: string; other: string };
-const catalogs: Record<UiLanguage, Partial<Record<MessageKey, Message>>> = { en: english, "zh-CN": chinese };
+
 let locale: UiLanguage = "en";
 
 // Keep the formatters off the render path of long lists.
@@ -45,13 +47,15 @@ export function formatRelative(value: number, unit: Intl.RelativeTimeFormatUnit,
   return intl[style].format(value, unit);
 }
 
-function template(key: MessageKey, count: unknown, lang: UiLanguage): string {
-  if (!Object.hasOwn(english, key)) {
+type Catalog = Record<string, Message>;
+
+function template(key: string, count: unknown, lang: UiLanguage, source: Catalog = english, translation: Partial<Catalog> = chinese): string {
+  if (!Object.hasOwn(source, key)) {
     if (import.meta.env.DEV) console.warn(`Missing English translation: ${key}`);
     return key;
   }
-  const translated = catalogs[lang][key];
-  const message = translated ?? english[key];
+  const translated = (lang === "en" ? source : translation)[key];
+  const message = translated ?? source[key];
   if (typeof message === "string") return message;
   // An English fallback needs English plural rules even in a Chinese UI.
   const language = translated ? lang : "en";
@@ -59,10 +63,14 @@ function template(key: MessageKey, count: unknown, lang: UiLanguage): string {
   return rules.select(Number(count)) === "one" ? message.one : message.other;
 }
 
-export function t(key: MessageKey, vars: Vars = {}, lang = locale): string {
-  return template(key, vars.count, lang).replace(/\{(\w+)\}/g, (token, name) =>
-    Object.hasOwn(vars, name) ? String(vars[name]) : token);
+// Each area owns its keys. Loading a catalog does not capture the current language.
+export function area<K extends string>(source: Record<K, Message>, translation: Partial<Record<NoInfer<K>, Message>>) {
+  return (key: K, vars: Vars = {}, lang = locale): string =>
+    template(key, vars.count, lang, source, translation).replace(/\{(\w+)\}/g, (token, name) =>
+      Object.hasOwn(vars, name) ? String(vars[name]) : token);
 }
+
+export const t = area(english, chinese);
 
 // Slots stay React nodes, so translated text can position a link without controlling its URL.
 export function Trans({ id, values }: { id: MessageKey; values: Record<string, ReactNode> }) {

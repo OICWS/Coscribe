@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useId, useState } from "react";
 import { ChatPlot, PiePlot, type PlotData } from "./ChatPlot";
 import { decimal, Presets } from "./InteractiveControls";
@@ -31,8 +32,8 @@ export function readPlot(settings: Settings): GeneratedPlot | null {
 /** The numbers of a generated chart come from the model, not a file, so the card always says
  * where they came from. */
 function provenance(chart: GeneratedPlot) {
-  if (chart.sample) return "Illustrative data";
-  return chart.source ? `Source: ${chart.source}` : "Numbers given by the assistant";
+  if (chart.sample) return chat("sample");
+  return chart.source ? chat("dataSource", { source: chart.source }) : chat("assistantData");
 }
 
 export function GeneratedChart({ chart }: { chart: GeneratedPlot }) {
@@ -41,7 +42,7 @@ export function GeneratedChart({ chart }: { chart: GeneratedPlot }) {
   return <div className="visual-stack">
     <div className="visual-toolbar">
       <span>{chart.unit && `${chart.unit} · `}{provenance(chart)}</span>
-      <Presets values={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }]}
+      <Presets values={[{ value: "chart", label: chat("chart") }, { value: "table", label: chat("table") }]}
         segmented selected={mode} onSelect={setMode} />
     </div>
     {mode === "chart" && chart.pie ? <PiePlot labels={chart.labels} values={chart.series[0].values} display={chart.series[0].display} />
@@ -55,11 +56,11 @@ export function GeneratedChart({ chart }: { chart: GeneratedPlot }) {
               return next;
             });
           }}><span className={`chat-chart-swatch chat-chart-series-${i}`} />{item.name}</button>)}
-        {chart.reference !== undefined && <small>Dashed reference: {decimal(chart.reference)}</small>}
+        {chart.reference !== undefined && <small>{chat("refValue", { value: decimal(chart.reference) })}</small>}
       </div>
       <ChatPlot chart={chart} hidden={hidden} />
     </> : <div className="chat-chart-scroll"><table className="visual-table"><thead><tr>
-      <th scope="col">Category</th>{chart.series.map((item, i) => <th key={i} scope="col">{item.name}</th>)}
+      <th scope="col">{chat("category")}</th>{chart.series.map((item, i) => <th key={i} scope="col">{item.name}</th>)}
     </tr></thead><tbody>{chart.labels.map((label, i) => <tr key={i}><th scope="row">{label}</th>
       {chart.series.map((item, j) => <td key={j}>{item.display[i]}</td>)}</tr>)}</tbody></table></div>}
   </div>;

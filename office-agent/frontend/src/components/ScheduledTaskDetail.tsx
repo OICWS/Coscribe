@@ -1,3 +1,5 @@
+import { formatDate } from "../lib/i18n";
+import { taskText } from "../lib/scheduleCopy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   deleteScheduledTask,
@@ -34,27 +36,27 @@ import { WorkflowEditor } from "./workflow";
 const MAX_NOTES_CHARS = 4000;
 
 const APPROVAL_LABEL: Record<ScheduledTask["approval_mode"], string> = {
-  manual: "Ask before every action",
-  auto: "Automatically approve",
-  skip: "Never ask",
+  get manual() { return taskText("askBeforeEveryAction"); },
+  get auto() { return taskText("automaticallyApprove"); },
+  get skip() { return taskText("neverAsk"); },
 };
 
 const APPROVAL_DESCRIPTION: Record<ScheduledTask["approval_mode"], string> = {
-  manual: "Coscribe pauses and waits for your approval before any action that needs it.",
-  auto: "Coscribe creates and edits files on its own. A reviewer checks running code and using connectors against this task.",
-  skip: "Coscribe never pauses for approval, including for running code and using connectors, while Settings allows bypass permissions mode; otherwise it runs as Automatically approve. Your blocking rules still apply.",
+  get manual() { return taskText("coscribePausesAndWaitsForYour"); },
+  get auto() { return taskText("coscribeCreatesAndEditsFilesOn"); },
+  get skip() { return taskText("coscribeNeverPausesForApprovalIncluding"); },
 };
 
 function formatNextRun(task: ScheduledTask): string {
-  if (task.schedule.kind === "manual") return "Runs when you start it";
+  if (task.schedule.kind === "manual") return taskText("runsWhenYouStartIt");
   if (["folder", "connector", "webhook"].includes(task.schedule.kind)) return describeSchedule(task.schedule);
-  if (!task.next_run_at) return "Not scheduled";
-  return `Next run: ${new Date(task.next_run_at).toLocaleString(undefined, {
+  if (!task.next_run_at) return taskText("notScheduled");
+  return taskText("nextRun", { v1: formatDate(new Date(task.next_run_at), {
     month: "short",
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  })}`;
+  }) });
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
@@ -70,7 +72,7 @@ function InstructionsSection({ prompt }: { prompt: string }) {
   const long = prompt.split("\n").length > INSTRUCTIONS_COLLAPSED_LINES || prompt.length > 900;
   return (
     <div>
-      <SectionLabel>Instructions</SectionLabel>
+      <SectionLabel>{taskText("instructions")}</SectionLabel>
       <div className="relative">
         <div className={`whitespace-pre-wrap text-sm ${long && !expanded ? "max-h-60 overflow-hidden" : ""}`}>
           {prompt}
@@ -85,7 +87,7 @@ function InstructionsSection({ prompt }: { prompt: string }) {
           className="mt-1 text-sm text-[var(--muted)] hover:text-[var(--fg)] hover:underline"
           onClick={() => setExpanded((v) => !v)}
         >
-          {expanded ? "Show less" : "Show all"}
+          {expanded ? taskText("showLess") : taskText("showAll")}
         </button>
       )}
     </div>
@@ -150,10 +152,10 @@ function NotesSection({ task, onChanged }: { task: ScheduledTask; onChanged: () 
   return (
     <div>
       <div className="mb-1 flex items-center justify-between gap-3">
-        <span className="text-sm text-[var(--muted)]">Notes</span>
+        <span className="text-sm text-[var(--muted)]">{taskText("notes")}</span>
         <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--muted)]">
-          Remember between runs
-          <ToggleSwitch on={task.notes_enabled} onClick={toggleNotes} label="Remember between runs" />
+          {taskText("rememberBetweenRuns")}
+          <ToggleSwitch on={task.notes_enabled} onClick={toggleNotes} label={taskText("rememberBetweenRuns")} />
         </label>
       </div>
       <textarea
@@ -164,8 +166,8 @@ function NotesSection({ task, onChanged }: { task: ScheduledTask; onChanged: () 
         disabled={!task.notes_enabled}
         placeholder={
           task.notes_enabled
-            ? "Each run writes what the next one should know here -- progress, where it left off, what changed."
-            : "Runs start without notes."
+            ? taskText("eachRunWritesWhatTheNext")
+            : taskText("runsStartWithoutNotes")
         }
         onFocus={() => {
           setFocused(true);
@@ -176,8 +178,8 @@ function NotesSection({ task, onChanged }: { task: ScheduledTask; onChanged: () 
         className="-mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm leading-relaxed outline-none transition-colors placeholder:text-[var(--muted)] hover:border-[var(--border)] focus:border-[var(--border-hover)] disabled:cursor-not-allowed disabled:opacity-50"
       />
       <div className="mt-1 h-4 text-xs text-[var(--muted)]" aria-live="polite">
-        {status === "saving" && "Saving…"}
-        {status === "saved" && "Saved"}
+        {status === "saving" && taskText("saving")}
+        {status === "saved" && taskText("saved")}
         {status === "error" && <span className="text-[var(--danger)]">{error}</span>}
         {status === "idle" && focused && `${notes.length} / ${MAX_NOTES_CHARS}`}
       </div>
@@ -198,10 +200,10 @@ function RunsSection({ task, onShowAll }: { task: ScheduledTask; onShowAll?: () 
     <>
       {recent && <TaskMemorySection task={task} refresh={`${task.last_run_at}:${task.last_run_status}`} />}
       <div>
-        {recent && <h2 className="mb-2 text-sm font-medium">Recent runs</h2>}
+        {recent && <h2 className="mb-2 text-sm font-medium">{taskText("recentRuns")}</h2>}
         <TriggerNote task={task} />
         {runs.length === 0 ? (
-          <p className="text-sm text-[var(--muted)]">No runs yet -- use Run now to try it out.</p>
+          <p className="text-sm text-[var(--muted)]">{taskText("noRunsYetUseRunNow")}</p>
         ) : (
           <ul className="-mx-2 flex flex-col">
             {runs.map((run) => {
@@ -221,15 +223,15 @@ function RunsSection({ task, onShowAll }: { task: ScheduledTask; onShowAll?: () 
                         {" "}
                         · {runSourceLabel(run)}
                         {duration && ` · ${duration}`}
-                        {run.versions?.length ? ` · version ${run.versions.join(" → ")}` : ""}
+                        {run.versions?.length ? taskText("version", { v1: run.versions.join(" → ") }) : ""}
                       </span>
                     </span>
                     {run.status !== "completed" && (
                       <span className="shrink-0 text-xs text-[var(--muted)]">{RUN_STATUS_LABEL[run.status]}</span>
                     )}
                     {run.status === "completed" && run.quiet ? (
-                      <span className="shrink-0 text-xs text-[var(--muted)]" title="A check found nothing to do">
-                        Nothing new{run.quiet > 1 ? ` · ${run.quiet} checks` : ""}
+                      <span className="shrink-0 text-xs text-[var(--muted)]" title={taskText("aCheckFoundNothingToDo")}>
+                        {taskText("nothingNew")}{run.quiet > 1 ? taskText("checks", { v1: run.quiet }) : ""}
                       </span>
                     ) : null}
                     <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)] opacity-0 transition-opacity group-hover:opacity-100" />
@@ -245,7 +247,7 @@ function RunsSection({ task, onShowAll }: { task: ScheduledTask; onShowAll?: () 
             className="mt-1 text-[13px] text-[var(--muted)] hover:text-[var(--fg)] hover:underline"
             onClick={onShowAll}
           >
-            Show all {newestFirst.length} runs
+            {taskText("showRuns", { count: newestFirst.length })}
           </button>
         )}
       </div>
@@ -271,24 +273,24 @@ function EnvironmentName({
   id: string;
   className?: string;
 }) {
-  const [name, setName] = useState(id === DEFAULT_ENVIRONMENT ? "Default" : "");
+  const [name, setName] = useState<string | null>(id === DEFAULT_ENVIRONMENT ? null : "");
   useEffect(() => {
     let cancelled = false;
     getEnvironments()
-      .then(({ environments }) => !cancelled && setName(environments.find((e) => e.id === id)?.name ?? "Default"))
+      .then(({ environments }) => !cancelled && setName(environments.find((e) => e.id === id)?.name ?? null))
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
   }, [id]);
-  return <span className={className}>{name}</span>;
+  return <span className={className}>{name ?? taskText("default")}</span>;
 }
 
 /** Whether the task is on and when it runs next. */
 function StatusRow({ task, onToggle }: { task: ScheduledTask; onToggle: () => void }) {
   return (
     <div className="mt-2 flex items-center gap-2">
-      <ToggleSwitch on={task.enabled} onClick={onToggle} label={task.enabled ? "Pause task" : "Resume task"} />
+      <ToggleSwitch on={task.enabled} onClick={onToggle} label={task.enabled ? taskText("pauseTask") : taskText("resumeTask")} />
       <span
         className={`rounded-full px-2 py-0.5 text-xs font-medium ${
           task.enabled
@@ -296,7 +298,7 @@ function StatusRow({ task, onToggle }: { task: ScheduledTask; onToggle: () => vo
             : "bg-[var(--card-bg)] text-[var(--muted)]"
         }`}
       >
-        {task.enabled ? "Active" : "Paused"}
+        {task.enabled ? taskText("active") : taskText("paused")}
       </span>
       <span className="text-sm text-[var(--muted)]">{formatNextRun(task)}</span>
     </div>
@@ -309,12 +311,12 @@ function InstructionsBody({ task, onChanged }: { task: ScheduledTask; onChanged:
     <div className="mt-6 flex flex-col gap-6">
       <InstructionsSection prompt={task.prompt} />
       <div>
-        <SectionLabel>Repeats</SectionLabel>
+        <SectionLabel>{taskText("repeats")}</SectionLabel>
         <div className="text-sm font-medium">{describeSchedule(task.schedule)}</div>
       </div>
       <div className="flex flex-col gap-3">
         <div>
-          <SectionLabel>Workspace</SectionLabel>
+          <SectionLabel>{taskText("workspace")}</SectionLabel>
           <EnvironmentName id={task.environment ?? DEFAULT_ENVIRONMENT} />
         </div>
         <TaskReachSection
@@ -324,10 +326,10 @@ function InstructionsBody({ task, onChanged }: { task: ScheduledTask; onChanged:
         />
       </div>
       <div>
-        <SectionLabel>Permissions</SectionLabel>
+        <SectionLabel>{taskText("permissions")}</SectionLabel>
         <div className="text-sm font-medium">{APPROVAL_LABEL[task.approval_mode]}</div>
         <div className="text-sm text-[var(--muted)]">{APPROVAL_DESCRIPTION[task.approval_mode]}</div>
-        <div className="text-sm text-[var(--muted)]">A run stops after {task.max_steps ?? 150} steps.</div>
+        <div className="text-sm text-[var(--muted)]">{taskText("stepLimit", { count: task.max_steps ?? 150 })}</div>
       </div>
       <NotesSection task={task} onChanged={onChanged} />
       <TaskMemorySection task={task} refresh={`${task.last_run_at}:${task.last_run_status}`} />
@@ -342,13 +344,13 @@ type Tab = "overview" | "steps" | "runs" | "settings";
 /** The workflow task page's tabs, as one row under the header. */
 function TaskTabs({ tab, onTab, runs, steps }: { tab: Tab; onTab: (tab: Tab) => void; runs: number; steps: number }) {
   const tabs: { tab: Tab; label: string; count?: number }[] = [
-    { tab: "overview", label: "Overview" },
-    { tab: "steps", label: "Steps", count: steps },
-    { tab: "runs", label: "Runs", count: runs },
-    { tab: "settings", label: "Settings" },
+    { tab: "overview", label: taskText("overview") },
+    { tab: "steps", label: taskText("steps"), count: steps },
+    { tab: "runs", label: taskText("runs"), count: runs },
+    { tab: "settings", label: taskText("settings") },
   ];
   return (
-    <div role="tablist" aria-label="Task page" className="mt-4 flex gap-5 border-b border-[var(--border)]">
+    <div role="tablist" aria-label={taskText("taskPage")} className="mt-4 flex gap-5 border-b border-[var(--border)]">
       {tabs.map((item) => (
         <button
           key={item.tab}
@@ -391,10 +393,10 @@ function StepsTab({
     <ThisTask.Provider value={taskId}>
       <div className="flex flex-col gap-3">
         <ViewToggle
-          label="Steps view"
+          label={taskText("stepsView")}
           views={[
-            { view: "list", label: "List" },
-            { view: "chart", label: "Flowchart" },
+            { view: "list", label: taskText("list") },
+            { view: "chart", label: taskText("flowchart") },
           ]}
           value={chart ? "chart" : "list"}
           onChange={(view) => setChart(view === "chart")}
@@ -539,8 +541,8 @@ export function ScheduledTaskDetail({
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              aria-label="Edit"
-              title="Rename or change when it runs"
+              aria-label={taskText("edit")}
+              title={taskText("renameOrChangeWhenItRuns")}
               className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               onClick={onEdit}
             >
@@ -548,8 +550,8 @@ export function ScheduledTaskDetail({
             </button>
             <button
               type="button"
-              aria-label="Delete"
-              title="Delete"
+              aria-label={taskText("delete")}
+              title={taskText("delete")}
               className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--danger)]"
               onClick={() => setDeleteConfirm(true)}
             >
@@ -558,11 +560,11 @@ export function ScheduledTaskDetail({
             <button
               type="button"
               disabled={starting || workflow?.steps.length === 0}
-              title={workflow?.steps.length === 0 ? "Add steps before running it" : undefined}
+              title={workflow?.steps.length === 0 ? taskText("addStepsBeforeRunningIt") : undefined}
               className="flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-60"
               onClick={() => (workflow && workflow.inputs.length > 0 ? setAskingInputs(true) : start())}
             >
-              <PlayIcon className="h-3.5 w-3.5" /> Run now
+              <PlayIcon className="h-3.5 w-3.5" /> {taskText("runNow")}
             </button>
           </div>
         </div>
@@ -596,8 +598,8 @@ export function ScheduledTaskDetail({
       )}
       {deleteConfirm && (
         <ConfirmDialog
-          title="Delete scheduled task?"
-          description={`"${task.name}" and the conversations of its runs will be permanently removed.`}
+          title={taskText("deleteScheduledTask")}
+          description={taskText("andTheConversationsOfIts", { v1: task.name })}
           onCancel={() => setDeleteConfirm(false)}
           onConfirm={confirmDelete}
         />

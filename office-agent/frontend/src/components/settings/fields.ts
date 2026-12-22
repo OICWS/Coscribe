@@ -22,12 +22,8 @@ export const KEEP_AWAKE_ON_BATTERY_KEY = "COSCRIBE_KEEP_AWAKE_ON_BATTERY";
 export const PERMISSION_MODE_KEY = "COSCRIBE_DEFAULT_PERMISSION_MODE";
 /** Absent means off: Bypass mode stays off the mode pill until the person turns this on. */
 export const ALLOW_BYPASS_KEY = "COSCRIBE_ALLOW_BYPASS_MODE";
-export const PERMISSION_MODES = [
-  { value: "manual", label: "manualApproval" },
-  { value: "accept-edits", label: "acceptEdits" },
-  { value: "plan", label: "plan" },
-  { value: "auto", label: "auto" },
-] as const;
+// Bypass must be selected for a specific conversation. It is never a default.
+export const PERMISSION_MODES = ["manual", "accept-edits", "plan", "auto"] as const;
 
 /** Only "false" disables the desktop tray on close. */
 export const BACKGROUND_ON_CLOSE_KEY = "COSCRIBE_BACKGROUND_ON_CLOSE";

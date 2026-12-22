@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useContext } from "react";
 import { DraftPages } from "../../lib/draftPages";
 import { threadFileUrl } from "../../lib/rest";
@@ -8,7 +9,7 @@ export function Building({ name, threadId }: { name: string; threadId: string })
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto bg-[var(--stage-bg)] p-4" role="status">
       <p className="text-sm text-[var(--muted)]">
-        Coscribe is building {name}: {drafts.length} {drafts.length === 1 ? "page" : "pages"} so far
+        {copy("building", { name, count: drafts.length })}
       </p>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
         {drafts.map((page) => (
@@ -30,7 +31,7 @@ export function NotBuilt({ name, onOpen }: { name: string; onOpen: () => void })
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[var(--stage-bg)] p-6 text-center">
       <p className="max-w-[360px] text-sm text-[var(--muted)]">
-        {name} was not made by Coscribe from slide pages, so it can't be shown here yet.
+        {copy("notBuilt", { name })}
       </p>
       <button
         type="button"
@@ -38,7 +39,7 @@ export function NotBuilt({ name, onOpen }: { name: string; onOpen: () => void })
         onClick={onOpen}
       >
         <ExternalLinkIcon className="h-4 w-4" />
-        Open in PowerPoint
+        {copy("openPowerPoint")}
       </button>
     </div>
   );

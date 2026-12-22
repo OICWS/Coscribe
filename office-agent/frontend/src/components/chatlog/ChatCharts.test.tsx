@@ -1,3 +1,4 @@
+import { setLocale } from "../../lib/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ChatCharts } from "./ChatCharts";
@@ -45,4 +46,18 @@ it("draws a pie and names the categories added up into the last one", () => {
   expect(html).toContain("50%");
   expect(html).toContain("5 smaller categories added up as “Other”");
   expect(render({ ...chart, kind: "pie", series: [{ ...chart.series[0], values: [-1] }] })).toBe("");
+});
+
+it("translates the chart controls and accessible graphic name without changing the workbook", () => {
+  try {
+    setLocale("zh-CN");
+    const html = render(chart);
+    expect(html).toContain("电子表格图表视图");
+    expect(html).toContain("柱状图");
+    expect(html).toContain("导出图示");
+    expect(html).toContain("July sales");
+    expect(html).toContain("sales.xlsx");
+  } finally {
+    setLocale("en");
+  }
 });

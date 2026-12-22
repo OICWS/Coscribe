@@ -7,6 +7,7 @@ import { DEFAULT_ENVIRONMENT, EnvironmentDialog, whereItsConversationsGo } from 
 import { MoreIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { itemClass, menuClass } from "../menuStyle";
 import { SettingsSection, secondaryButtonClass } from "./SettingRow";
+import { ListSkeleton } from "../Skeleton";
 
 function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -104,7 +105,7 @@ export function EnvironmentsSection({ active }: { active: boolean }) {
   return (
     <SettingsSection
       title={environments ? t("workspaceCount", { count: environments.length }) : t("workspaces")}
-      description="A workspace is a folder you work in. Its conversations and tasks reach that folder, the allowed folders below, and the sites and secrets you give it. Choose one for a conversation under the message box."
+      description={t("workspaceInfo")}
       action={
         <button type="button" className={`${secondaryButtonClass} flex items-center gap-1.5`} onClick={() => setEditing(null)}>
           <PlusIcon className="h-4 w-4" />
@@ -122,7 +123,7 @@ export function EnvironmentsSection({ active }: { active: boolean }) {
           </span>
         </div>
         {environments === null ? (
-          <p className="px-4 py-3 text-[var(--muted)]">Loading…</p>
+          <ListSkeleton label={t("loadingWorkspaces")} rows={3} className="px-2 py-2" />
         ) : (
           environments.map((environment) => {
             const [main, ...others] = environment.folders;

@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatDate, formatNumber, formatRelative, setLocale, t, Trans } from "./i18n";
+import { area, formatDate, formatNumber, formatRelative, setLocale, t, Trans } from "./i18n";
 
 afterEach(() => {
   setLocale("en");
@@ -68,4 +68,22 @@ it("pairs every catalog, key, plural form and placeholder with nonempty text", (
   const english = catalogs("en");
   expect(Object.keys(english)).toContain("common.json");
   expect(catalogs("zh-CN")).toEqual(english);
+});
+
+it("keeps diagnostic jargon out of Chinese copy, including accessibility labels", () => {
+  const jargon = /token|上下文长度|api\s*(key|密钥)|rate[ _-]?limit|timeout|\b401\b|提示词注入|钩子|\.env\b/i;
+  for (const [path, file] of Object.entries(files)) {
+    if (!path.includes("/zh-CN/")) continue;
+    for (const [key, value] of Object.entries(file)) {
+      if (!key.endsWith("Keywords")) expect(JSON.stringify(value), path + "." + key).not.toMatch(jargon);
+    }
+  }
+});
+
+it("keeps area keys separate and uses the current locale on every call", () => {
+  const label = area({ name: "Assistant", line: "{count} left" }, { name: "助手" });
+  expect(label("name")).toBe("Assistant");
+  setLocale("zh-CN");
+  expect(label("name")).toBe("助手");
+  expect(label("line", { count: 2 })).toBe("2 left");
 });

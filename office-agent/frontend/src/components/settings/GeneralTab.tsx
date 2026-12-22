@@ -1,8 +1,9 @@
 import type { SaveStatus } from "./SettingsModal";
 import { t, Trans, type MessageKey } from "../../lib/i18n";
 import { setAppearance, useAppearance } from "../../lib/appearance";
+import { permissionOption } from "../../lib/permissionModes";
 import { useConfiguredModels } from "../../lib/useConfiguredModels";
-import { MonitorIcon, MoonIcon, SunIcon } from "../icons";
+import { ChevronRightIcon, MonitorIcon, MoonIcon, SunIcon } from "../icons";
 import { ToggleSwitch } from "../ToggleSwitch";
 import { ALLOW_BYPASS_KEY, BACKGROUND_ON_CLOSE_KEY, NOTIFICATION_LEVELS, NOTIFICATIONS_KEY, DEFAULT_MODEL_KEY, PERMISSION_MODE_KEY, PERMISSION_MODES, USER_NAME_KEY } from "./fields";
 import { GlobalInstructionsSection } from "./GlobalInstructionsSection";
@@ -19,7 +20,7 @@ interface GeneralTabProps {
   onStatus: (status: SaveStatus) => void;
 }
 
-type PermissionMode = (typeof PERMISSION_MODES)[number]["value"];
+type PermissionMode = (typeof PERMISSION_MODES)[number];
 
 function DefaultModelSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const models = useConfiguredModels();
@@ -39,7 +40,7 @@ function DefaultModelSelect({ value, onChange }: { value: string; onChange: (val
 }
 
 function currentPermissionMode(raw: string | undefined): PermissionMode {
-  return PERMISSION_MODES.find((mode) => mode.value === raw)?.value ?? "auto";
+  return PERMISSION_MODES.find((mode) => mode === raw) ?? "auto";
 }
 
 const THEMES = [
@@ -142,6 +143,12 @@ function ProfileSection({ values, onChange }: Omit<GeneralTabProps, "onStatus">)
 }
 
 export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
+  const { uiLanguage } = useAppearance();
+  const modeProps = {
+    value: currentPermissionMode(values[PERMISSION_MODE_KEY]),
+    options: PERMISSION_MODES.map(permissionOption),
+    onChange: (value: PermissionMode) => onChange(PERMISSION_MODE_KEY, value),
+  };
   return (
     <div className="flex flex-col gap-10">
       <ProfileSection values={values} onChange={onChange} />
@@ -158,7 +165,9 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
           <SettingRow
             label={t("defaultMode")}
             description={t("modeInfo")}
-            control={<SegmentedControl value={currentPermissionMode(values[PERMISSION_MODE_KEY])} options={choices(PERMISSION_MODES)} onChange={(v) => onChange(PERMISSION_MODE_KEY, v)} />}
+            control={uiLanguage === "zh-CN"
+              ? <SelectMenu ariaLabel={t("defaultMode")} {...modeProps} />
+              : <SegmentedControl {...modeProps} />}
           />
           <SettingRow
             label={t("bypass")}
@@ -214,7 +223,14 @@ export function GeneralTab({ values, onChange, onStatus }: GeneralTabProps) {
         </SettingRows>
       </SettingsSection>
 
-      <ProxySection />
+      <details className="group" open={uiLanguage === "en"}>
+        <summary className="hidden w-fit cursor-pointer list-none items-center gap-2 pb-3 text-[17px] font-semibold [&:lang(zh)]:flex">
+          <ChevronRightIcon className="h-4 w-4 group-open:rotate-90" />
+          {t("advanced")}
+          <span className="zh-hint text-sm font-normal group-open:hidden">{t("proxy")}</span>
+        </summary>
+        <ProxySection />
+      </details>
     </div>
   );
 }
