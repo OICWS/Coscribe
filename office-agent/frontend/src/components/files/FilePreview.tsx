@@ -162,7 +162,8 @@ function CsvTable({ text, tabs }: { text: string; tabs: boolean }) {
         </thead>
         <tbody>
           {rows.map((row, r) => (
-            <tr key={r}>{head.map((_, i) => <td key={i} title={row[i]} className={cell}>{row[i] ?? ""}</td>)}</tr>
+            <tr key={r}>{Array.from({ length: Math.max(head.length, row.length) }, (_, i) =>
+              <td key={i} title={row[i]} className={cell}>{row[i] ?? ""}</td>)}</tr>
           ))}
         </tbody>
       </table>
