@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from coscribe_xlsx import UNTYPED_KINDS, Fields, describe
+from coscribe_xlsx import UNTYPED_KINDS, WITH_CELL, Fields, describe
 from coscribe_xlsx import Scope as ComparisonScope
 
 from .blocks import Block
@@ -125,9 +125,16 @@ class Scope(ComparisonScope):
                 self._merge(sheet, area, op.get("undo", False))
 
     def _merge(self, sheet: str, area: Any, undo: bool) -> None:
+        from openpyxl.utils import get_column_letter
+
+        # The first cell keeps its text, so only the others may lose what goes with theirs.
+        first = f"{get_column_letter(area.min_col)}{area.min_row}"
         for key in self.before:
             if key[0] == sheet and key[1] in ("cell", "style", "note", "link") and key[2] in area:
                 self.allowed.add(key)
+            if key[0] == sheet and key[1] in WITH_CELL and key[2] in area:
+                if not undo and key[2] != first:
+                    self.allowed.add(key)
         if not undo:
             self._merge_edges(sheet, area)
 
