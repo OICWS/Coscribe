@@ -1,3 +1,4 @@
+import { editText } from "../../lib/editorCopy";
 import { useState } from "react";
 import { controlClass, inputClass } from "../../lib/formStyles";
 import { toolLabel } from "../../lib/toolLabels";
@@ -194,7 +195,7 @@ function ScriptEditor({ step, onChange, context }: EditorProps<ScriptStep>) {
         {entries.map(([key, value], index) => (
           <div key={index} className="flex items-center gap-2">
             <input
-              aria-label={`Input ${index + 1} name`}
+              aria-label={editText("inputName", { v1: index + 1 })}
               spellCheck={false}
               className={`${controlClass} w-36 font-mono text-[12.5px]`}
               value={key}
@@ -213,7 +214,7 @@ function ScriptEditor({ step, onChange, context }: EditorProps<ScriptStep>) {
               }
             />
             <RemoveButton
-              label={`Remove input ${key || index + 1}`}
+              label={editText("removeInput", { v1: key || index + 1 })}
               onClick={() => setEntries(entries.filter((_, i) => i !== index))}
             />
           </div>
@@ -253,7 +254,7 @@ function LLMEditor({ step, onChange, context }: EditorProps<LLMStep>) {
       </OutputFieldsTable>
       <div className="flex flex-wrap gap-4">
         <div className="w-72">
-          <FieldLabel htmlFor={`${step.id}-model`}>Model</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-model`}>{editText("model")}</FieldLabel>
           <input
             id={`${step.id}-model`}
             className={inputClass}
@@ -361,7 +362,7 @@ function LoopEditor({ step, onChange, context }: EditorProps<LoopStep>) {
       </div>
       {(itemInvalid || saveAsInvalid) && (
         <p className="-mt-2 text-xs text-[var(--danger)]">
-          Names use lowercase letters, digits and _, starting with a letter.
+          {editText("namesUseLowercaseLettersDigitsAnd")}
         </p>
       )}
     </>

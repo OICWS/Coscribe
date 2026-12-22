@@ -1,23 +1,24 @@
+import type { NavigationKey } from "./navigationCopy";
 import type { ThreadStatus } from "../types/session";
 
-export const STATUS_LABEL: Record<ThreadStatus, string> = {
-  working: "Working",
-  needs_input: "Waiting for you",
-  ready: "Ready for review",
-  idle: "Completed",
+export const STATUS_LABEL: Record<ThreadStatus, NavigationKey> = {
+  working: "working",
+  needs_input: "waiting",
+  ready: "ready",
+  idle: "completed",
 };
 
 export type ThreadFilter = "all" | ThreadStatus | "archived";
 
 /** In the order the filter menu lists them; "idle" is what the menu calls
  * Completed. */
-export const FILTERS: { value: ThreadFilter; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "needs_input", label: "Needs input" },
-  { value: "ready", label: "Ready for review" },
-  { value: "working", label: "Working" },
-  { value: "idle", label: "Completed" },
-  { value: "archived", label: "Archived" },
+export const FILTERS: { value: ThreadFilter; label: NavigationKey }[] = [
+  { value: "all", label: "all" },
+  { value: "needs_input", label: "needsInput" },
+  { value: "ready", label: "ready" },
+  { value: "working", label: "working" },
+  { value: "idle", label: "completed" },
+  { value: "archived", label: "archived" },
 ];
 
 interface Filterable {

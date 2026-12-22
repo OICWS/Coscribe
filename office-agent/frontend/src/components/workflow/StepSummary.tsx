@@ -1,3 +1,4 @@
+import { editText } from "../../lib/editorCopy";
 import type { ReactNode } from "react";
 import { toolLabel } from "../../lib/toolLabels";
 import { formatValue, shortPlace, stepOutput, wholeReference } from "../../lib/workflowLabels";
@@ -258,7 +259,7 @@ export function StepSummary({ step, inputNames }: { step: WorkflowStep; inputNam
   if (step.kind === "loop") {
     return (
       <>
-        <span>For each</span>
+        <span>{editText("forEach")}</span>
         <VarToken name={step.item} isInput={false} />
         <span>in</span>
         <Chosen name={step.over} missing="a list" inputNames={inputNames} />
