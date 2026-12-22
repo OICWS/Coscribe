@@ -136,6 +136,11 @@ def _replace_span(places: list[_Place], begin: int, found: str, old: str, new: s
     )
     boundary = r"(\s+|[-\u2011])" if keep_hyphen else r"(\s+)"
     old_words, new_words = re.split(boundary, found), re.split(boundary, new)
+    if keep_hyphen:
+        # Empty boundary tokens have no document position. Matching them can
+        # leave a later insertion anchored to a native hyphen already removed.
+        old_words = [word for word in old_words if word]
+        new_words = [word for word in new_words if word]
     starts = [0]
     for word in old_words:
         starts.append(starts[-1] + len(word))

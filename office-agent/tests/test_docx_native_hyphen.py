@@ -123,3 +123,27 @@ def test_explicit_replace_all_keeps_each_dashed_spelling_and_skips_undashed(tmp_
         [f"Invoice: INV{_HARD}124", "INV-124", "INV123", "Leave this line alone."],
         1,
     )
+
+
+@pytest.mark.parametrize(
+    ("replacement", "expected"),
+    [("123-", f"123{_HARD}"), ("-124", f"{_HARD}124")],
+)
+def test_a_leading_native_hyphen_can_move_or_stay_put(
+    tmp_path: Path, replacement: str, expected: str
+) -> None:
+    path, tools = _fixture(tmp_path)
+    document = Document()
+    paragraph = document.add_paragraph()
+    run = paragraph.add_run()
+    run.bold = True
+    run._r.append(OxmlElement("w:noBreakHyphen"))
+    run.add_text("123")
+    document.add_paragraph("Leave this line alone.")
+    document.save(path)
+    tools["Read"](path=path.name)
+
+    result = tools["Edit"](path=path.name, old_text="-123", new_text=replacement)
+    assert result["replacements"] == 1
+    assert _content(path) == ([expected, "Leave this line alone."], 1)
+    assert Document(path).paragraphs[0].runs[0].bold
