@@ -69,7 +69,8 @@ original have no score. Re-check saved outputs with `--check-only`.
   slides: each original paragraph must still be readable and each native chart keep its numbers.
   Differences that an ordinary save makes and no reader can see (folder entries in the package,
   unused type declarations, absolute link targets, line breaks between XML elements, an empty
-  text body on a plain shape, the save date and thumbnail) are not counted. A deleted or replaced slide counts once.
+  text body on a plain shape, the frame of
+  a group that only holds its shapes, the save date and thumbnail) are not counted. A deleted or replaced slide counts once.
 - Media and custom XML remain protected. Scores from the older unit counter have a
   different denominator. Recheck both sides of a comparison with the same scorer.
 

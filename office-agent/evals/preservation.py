@@ -359,12 +359,29 @@ def _drop_colours(root: Any) -> None:
             node.getparent().remove(node)
 
 
+def _drop_group_frames(root: Any) -> None:
+    """A group whose frame neither scales nor shifts its shapes shows only them. Its frame follows
+    when one of them grows for its new text, so it says nothing of its own."""
+    for frame in root.iterfind(".//{*}grpSpPr/{*}xfrm"):
+        parts = [frame.find(f"{{*}}{name}") for name in ("off", "chOff", "ext", "chExt")]
+        if frame.attrib or any(part is None for part in parts):
+            continue
+        offset, child_offset, extent, child_extent = parts
+        if dict(offset.attrib) == dict(child_offset.attrib) and dict(extent.attrib) == dict(
+            child_extent.attrib
+        ):
+            for part in parts:
+                for name in part.attrib:
+                    part.set(name, "0")
+
+
 def _compact(path: Path, *, colours: bool = True) -> bytes:
     """The package without differences no reader of the deck can see: ZIP folder entries,
     declarations of absent parts, relative link targets, line breaks between XML elements, the
-    empty text body of a plain shape and the record of the save itself. An ordinary library drops
-    or adds these when it saves, so counting them would score the library, not the edit. Without
-    `colours`, a request to recolour the deck doesn't count as damage to it either."""
+    empty text body of a plain shape, the frame of a plain group and the record of the save.
+    An ordinary library drops or adds these when it saves, so counting them would score the
+    library, not the edit. Without `colours`, a request to recolour the deck doesn't count as
+    damage to it either."""
     from lxml import etree
 
     output = BytesIO()
@@ -382,6 +399,7 @@ def _compact(path: Path, *, colours: bool = True) -> bytes:
                     if not (node.tail or "").strip():
                         node.tail = None
                 if entry.filename.startswith("ppt/slides/slide"):
+                    _drop_group_frames(root)
                     for body in root.findall(".//{*}sp/{*}txBody"):
                         shape = body.getparent()
                         if (

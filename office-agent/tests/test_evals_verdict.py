@@ -475,3 +475,23 @@ def test_a_recolour_may_change_every_colour_but_no_layout(tmp_path: Path) -> Non
     assert changed(bigger) == {"text slide 3 shape 2": 1}
     assert "left slide 3 shape 2" in changed(move)
     assert changed(lambda deck: deck.slides[2].shapes.add_shape(1, 0, 0, 914400, 9144))
+
+
+def test_a_group_may_grow_with_the_label_in_it(tmp_path: Path) -> None:
+    task = EDITS["11-edit-built-deck"]
+    source, answer = task.inputs[0], tmp_path / "answer.pptx"
+
+    def changed(label: int, group: int, shift: int = 0) -> dict[str, int]:
+        deck = Presentation(str(source))
+        box = next(s for s in deck.slides[1].shapes if s.name == "benefit-3")
+        text = next(s for s in box.shapes if s.has_text_frame and "可折叠随身带" in s.text)
+        text.width += label
+        frame = box._element.grpSpPr.xfrm
+        frame.ext.cx += group
+        frame.chExt.cx += group
+        frame.off.x += shift
+        deck.save(str(answer))
+        return preservation(task, answer)["preservation"]["changed"]
+
+    assert changed(100, 100) == {}
+    assert changed(0, 0, shift=914400)
