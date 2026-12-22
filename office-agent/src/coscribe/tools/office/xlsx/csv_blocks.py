@@ -3,6 +3,7 @@ table is never retyped by the model."""
 
 from __future__ import annotations
 
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
@@ -22,13 +23,13 @@ def _csv_value(value: str) -> Any:
     return _coerce_cell(value)
 
 
-def _csv_lines(path: Path) -> list[str]:
+def _csv_text(path: Path) -> str:
     """The file's text: UTF-8, or GB18030 as Excel saves a CSV on a Chinese system."""
     raw = path.read_bytes()
     try:
-        return raw.decode("utf-8-sig").splitlines()
+        return raw.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return raw.decode("gb18030").splitlines()
+        return raw.decode("gb18030")
 
 
 def _csv_rows(scope: WorkspaceScope, name: Any) -> list[list[Any]]:
@@ -38,7 +39,8 @@ def _csv_rows(scope: WorkspaceScope, name: Any) -> list[list[Any]]:
     if not isinstance(name, str) or not name:
         raise ValueError("`from_csv` is the path of a CSV file in the workspace")
     rows: list[list[Any]] = []
-    for row in csv.reader(_csv_lines(scope.resolve(name))):
+    # Only the CSV reader knows whether a line break is inside a quoted field.
+    for row in csv.reader(StringIO(_csv_text(scope.resolve(name)), newline="")):
         if len(rows) == _CSV_ROWS:
             raise ValueError(f"{name} has more than {_CSV_ROWS} rows, more than a block takes")
         rows.append([_csv_value(value) for value in row])

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -267,6 +268,17 @@ def _section(document: Any, heading_text: str, what: str) -> list[Any]:
     return section
 
 
+def _check_delete_bookmarks(section: list[Any], what: str) -> None:
+    """A retained bookmark endpoint would no longer identify a valid Word range."""
+    from docx.oxml.ns import qn
+
+    def ids(tag: str) -> Counter[str | None]:
+        return Counter(node.get(qn("w:id")) for block in section for node in block.iter(qn(tag)))
+
+    if ids("w:bookmarkStart") != ids("w:bookmarkEnd"):
+        raise ValueError(f"{what}: deleting this section would split a bookmark; no file was saved")
+
+
 def _place(document: Any, operation: dict[str, str], what: str, elements: list[Any]) -> None:
     given = [key for key in _PLACES if operation.get(key)]
     if len(given) != 1:
@@ -478,6 +490,7 @@ def apply_operations(
             done.append(f"{what}: moved {len(section)} block(s)")
         else:
             section = _section(document, operation.get("section", ""), what)
+            _check_delete_bookmarks(section, what)
             if change_author is None:
                 for element in section:
                     element.getparent().remove(element)

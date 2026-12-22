@@ -137,3 +137,11 @@ tests it names, the wire contract, the launch-token rule and the bilingual catal
 `src/locales/`, the wire contract and the launch-token rule still hold.
 2026-12-22: read again with the slide properties and conversation progress in Chinese (#1748, #1749);
 the files and tests it names exist, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: read again with the chat visuals and activity in Chinese (#1759, #1761); the files and
+tests it names exist under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: checked again when #1761 retargeted to main after #1759 merged; the files and tests it names still
+exist under `src/`.
+2026-12-22: checked again for #1747 after it retargeted to main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: checked again for #1750 after it retargeted to main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.

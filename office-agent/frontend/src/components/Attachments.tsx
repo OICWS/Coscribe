@@ -321,7 +321,7 @@ export function AttachmentDialog({
           )}
           {view.kind === "pdf" && (
             <>
-              {error && <p role="alert" className="py-10 text-center text-sm text-[var(--muted)]">{initialPage !== undefined && `Cannot preview Page ${initialPage}. `}{error}</p>}
+              {error && <p role="alert" className="py-10 text-center text-sm text-[var(--muted)]">{initialPage !== undefined && chat("failPage", { page: initialPage })}{error}</p>}
               {!error && pages === null && <p className="py-10 text-center text-sm text-[var(--muted)]">{chat("loading")}</p>}
               {pages !== null && (
                 <div className="flex flex-col items-center gap-4">
