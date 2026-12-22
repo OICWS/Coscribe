@@ -29,6 +29,9 @@ _INCIDENTAL = {
     ("setting", "pageSetup"),
     ("setting", "workbookPr"),
 }
+# The types a source cell or a formula's result can have for each type of kept value. A report
+# counts and groups a number, a text and a yes or no differently, even where they look the same.
+_STORED_AS = {"n": ("n",), "s": ("s", "str"), "b": ("b",), "e": ("e",), "d": ("d", "n")}
 _WITH_CELL = ("rich text", "cell metadata", "link text")
 
 
@@ -43,6 +46,8 @@ def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields)
     current = cell[1]
     if kind == "m" or current in (None, ""):
         return kind == "m" and current in (None, "")
+    if cell[0] not in _STORED_AS.get(kind, ()):
+        return False
     try:
         if kind == "n":
             return float(value) == float(current)
@@ -58,6 +63,24 @@ def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields)
 
 def _date_system(value: Any) -> set[str]:
     return {part[1].get("date1904", "0") for part in value or ()} - {"0"}
+
+
+def _shown(frames: Any) -> list[tuple[int, str]]:
+    """Which of the charts at one cell are hidden or left out of the print."""
+    return [
+        (number, setting)
+        for number, frame in enumerate(frames or ())
+        for part in frame or ()
+        for setting, usual in (("hidden", ("0", "false")), ("fPrintsWithSheet", ("1", "true")))
+        if part.get(setting, usual[0]) not in usual
+    ]
+
+
+def _printed(value: Any) -> list[Any]:
+    """The header and footer text with the settings that choose which of it prints."""
+    fit = {"scaleWithDoc", "alignWithMargins"}
+    parts = [({k: v for k, v in part[1].items() if k not in fit}, part[3]) for part in value or ()]
+    return [part for part in parts if any(part)]
 
 
 def _without_extensions(node: Any) -> Any:
@@ -181,8 +204,11 @@ class Scope:
         """
         _, kind, address = key
         old, new = self.before.get(key), after.get(key)
-        if kind in ("active sheet", "chart frame"):
+        if kind == "active sheet":
             return True
+        if kind == "chart frame":
+            # A chart may lose its name. It may not appear, disappear or stop printing.
+            return _shown(old) == _shown(new)
         if kind == "document property":
             # A writer drops a property or adds its own. It never has a reason to reword one.
             return old is None or new is None
@@ -193,9 +219,7 @@ class Scope:
             # Without its drawing a note or a form control has lost its box, not its look.
             return address not in ("legacyDrawing", "comments") or new is not None
         if (kind, address) == ("setting", "headerFooter"):
-            # The attributes only align the text. The children are the text.
-            texts = [[part[3] for part in value or () if part[3]] for value in (old, new)]
-            return texts[0] == texts[1]
+            return _printed(old) == _printed(new)
         if kind == "pivot layout":
             # Only display options of newer versions may go. A total or a field may not change.
             return old is not None and new == [_without_extensions(report) for report in old]
