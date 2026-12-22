@@ -23,6 +23,12 @@ export function deliveryEvidence(items: LogItem[]) {
   return { ...handoffs(items), requested, working: deckWorkingFiles(items) };
 }
 
+// A tool can name one file by its workspace path or its absolute path.
+const absolute = (path: string) => /^(\/|[a-z]:\/)/.test(path);
+const sameFile = (a: string, b: string) =>
+  a === b || (absolute(a) && !absolute(b) && a.endsWith(`/${b}`)) || (absolute(b) && !absolute(a) && b.endsWith(`/${a}`));
+const includesFile = (paths: Set<string>, path: string) => [...paths].some((other) => sameFile(other, path));
+
 // A replay can list a tool's output as a read when the original writer is no
 // longer in the catalog. Only count first writes in the same turn as a build.
 function deckWorkingFiles(items: LogItem[]) {
@@ -39,13 +45,13 @@ function deckWorkingFiles(items: LogItem[]) {
     const path = item.arguments.path;
     if (typeof path === "string") {
       if (id === "write_file") written.add(key(path));
-      else if (!written.has(key(path))) inputs.add(key(path));
+      else if (!includesFile(written, key(path))) inputs.add(key(path));
     }
     if (item.toolName === "RunPython" || item.toolName === "RunNode") {
       for (const file of scriptFiles(item.result)) written.add(key(file));
     }
     if (id === "build_pptx_from_pages") {
-      for (const file of written) if (!inputs.has(file)) working.add(file);
+      for (const file of written) if (!includesFile(inputs, file)) working.add(file);
     }
   }
   return [...working];

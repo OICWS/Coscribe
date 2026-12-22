@@ -81,6 +81,17 @@ it("hides only deck working reads, keeping inputs, requested and sent sources an
   expect(taskReferences(activity, deliveryEvidence([...items.slice(0, -2), user("new turn"), tool("BuildPresentation", "deck.pptx")]))).toEqual(references);
 });
 
+it.each([
+  ["C:\\Work\\input.svg", "input.svg"], ["input.svg", "C:\\Work\\input.svg"],
+])("keeps an input read as %s and rewritten as %s, and hides a page written then read the same way", (read, write) => {
+  const tool = (toolName: string, path: string): LogItem => ({ id: toolName + path, kind: "tool", toolName, arguments: { path }, result: "ok" });
+  const references = ["input.svg", "page.svg"].map((path) => ({ ...file(path), absolute_path: `C:\\Work\\${path}` }));
+  const page = (path: string) => path.replace("input", "page");
+  const items = [user("Make a deck"), tool("Read", read), tool("Write", write), tool("Write", page(write)), tool("Read", page(read)), tool("BuildPresentation", "deck.pptx")];
+  const activity = { references, attachments: [], tasks: [], tools: [], connectors: [], skills: [], outputs: [] };
+  expect(taskReferences(activity, deliveryEvidence(items)).map((f) => f.path)).toEqual(["input.svg"]);
+});
+
 const build = (path: string, result: unknown = { ok: true }): LogItem =>
   ({ id: path, kind: "tool", toolName: "BuildPresentation", arguments: { path, pages_dir: "pages" }, result });
 const decks = ["one.pptx", "two.pptx", "three.pptx"];
