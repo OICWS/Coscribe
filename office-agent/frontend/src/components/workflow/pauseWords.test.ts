@@ -1,5 +1,5 @@
 import { setLocale } from "../../lib/i18n";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { AskStep, WaitStep, WorkflowInput } from "../../types/workflow";
 import {
   fieldTypeLabels,
@@ -103,4 +103,17 @@ it("switches quick-edit field types and wait descriptions without changing user 
     setLocale("en");
   }
   expect(fieldTypeLabels().number).toBe("Number");
+});
+
+describe("an ask step's value kinds", () => {
+  afterEach(() => setLocale("en"));
+
+  it("follow a language change made after the module loaded", () => {
+    expect(fieldTypeLabels().text).toBe("Text");
+    setLocale("zh-CN");
+    expect(fieldTypeLabels().text).toBe("文本");
+    const kind = askQuickFields(ask(), inputs).find((field) => field.key === "field:0:type");
+    expect(kind?.value).toBe(fieldTypeLabels().number);
+    expect(kind?.value).not.toBe("Number");
+  });
 });
