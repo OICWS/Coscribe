@@ -574,6 +574,23 @@ def test_a_saved_deck_reports_a_list_taller_than_its_box(tmp_path: Path, own_fil
     assert len(spilled(5)) == 1
 
 
+def test_a_blank_last_paragraph_and_an_indent_wider_than_the_box_are_checked(
+    tmp_path: Path,
+) -> None:
+    path = _boxed(tmp_path, 5, own_fill=True)
+    prs = Presentation(str(path))
+    frame = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text_frame.text)
+    frame.text_frame.add_paragraph()
+    prs.save(str(path))
+    assert [w for w in check_file(path).pages[0].warnings if "bottom edge of" in w]
+
+    frame.text_frame.word_wrap = True
+    for paragraph in frame.text_frame.paragraphs:
+        paragraph._p.get_or_add_pPr().set("marL", str(frame.width * 2))
+    prs.save(str(path))
+    assert not [w for w in check_file(path).pages[0].warnings if "edge of" in w]
+
+
 def test_a_small_line_above_the_titles_is_one_finding_for_the_deck(tmp_path: Path) -> None:
     label = '<text x="64" y="40" font-size="14" fill="#1E2A36">PUBLIC BRIEFING</text>'
     below = '<text x="64" y="112" font-size="14" fill="#1E2A36">2026</text>'

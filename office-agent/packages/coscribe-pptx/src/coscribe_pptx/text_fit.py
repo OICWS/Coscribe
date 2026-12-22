@@ -140,10 +140,13 @@ def _text_box(element: Any, box: Box) -> tuple[Box, float, str, tuple[float, flo
         paragraph = _paragraph(node, scale)
         if paragraph is None:
             return None
-        size = paragraph.size
+        # A blank paragraph with no size of its own is as tall as the one before it.
+        size = paragraph.size or size
+        if wraps and right - left - paragraph.indent < size / 2:
+            return None  # no room for one character: there are no line breaks to work out
         line = size * (NORMAL_LINE_HEIGHT if _tall(paragraph) else _LINE_EM)
         across = natural_width(paragraph)
-        lines = line_count(paragraph, right - left) if wraps and right > left else 1
+        lines = line_count(paragraph, right - left) if wraps else 1
         lines = max(lines, 1 + sum(run.text.count("\n") for run in paragraph.runs))
         wide = max(wide, min(across, right - left) if wraps else across)
         tall += paragraph.space_before if tall else 0.0
