@@ -46,6 +46,17 @@ def _layout(
     header = running_header(writer) if any(op["op"] == "copy_header" for op in ops) else None
     for op in page_ops:
         order = edit._reordered(order, op, resolve)
+    if any(op["op"] == "insert" for op in page_ops):
+        # add_page copies widget annotations, not the source document's AcroForm field tree.
+        original_pages = set(original)
+        for page in order:
+            if id(page) not in original_pages and any(
+                ref.get_object().get("/Subtype") == "/Widget" for ref in page.annotations or []
+            ):
+                raise ValueError(
+                    "PDF save refused: an inserted page has form controls that cannot be "
+                    "preserved as working fields. Insert pages without form controls instead."
+                )
     requested = []
     allowed: list[str] = []
     reordered = list(map(id, order)) != original
