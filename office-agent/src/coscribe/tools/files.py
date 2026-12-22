@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
-from ._doc_marker import is_doc
+from ._document_commit import copy_whole
 from ._edit_every_format import fold_office_editors
-from ._file_locks import file_lock, locked_by_path, write_atomically
+from ._file_locks import file_lock, locked_by_path
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._read_every_format import PreviewHandles, fold_office_readers
@@ -38,20 +38,6 @@ LEGACY_TEXT_ENCODING = "gb18030"
 # zip (OOXML), PDF, OLE (legacy .doc/.xls/.ppt)
 _BINARY_MAGIC = (b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0")
 _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
-
-
-def _save_text(
-    path: Path, text: str, encoding: str, previous: str | None, expected: bytes | None
-) -> None:
-    dataset = any(parent.name.lower().endswith(".dashboard") for parent in path.parents)
-    if dataset or path.name.lower().endswith((".design.json", ".html", ".htm")):
-        publish_text(
-            path, text, encoding, expected=expected, create_only=dataset and previous is None
-        )
-    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous or "")):
-        write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
-    else:
-        path.write_text(text, encoding=encoding)
 
 
 def _glob_part(part: str) -> str:
@@ -220,7 +206,13 @@ class FileToolkit:
         data = text.replace("\n", os.linesep).encode(encoding)
         # The revision the caller just checked, so a program that replaced the file since is
         # caught where the file is published.
-        _save_text(path, text, encoding, previous, self._revisions.get(path))
+        publish_text(
+            path,
+            text,
+            encoding,
+            expected=self._revisions.get(path),
+            create_only=previous is None,
+        )
         self._revisions[path] = hashlib.sha256(data).digest()
 
     @property
@@ -539,12 +531,17 @@ class FileToolkit:
             )
         if dest_path.exists() and not overwrite:
             raise FileExistsError(f"Destination already exists: {destination}")
+        if dest_path.is_dir():
+            raise ValueError(
+                f"Destination is a directory: {destination} -- give the copy's own file name."
+            )
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(source_path), str(dest_path))
+        digest = copy_whole(source_path, dest_path, self._revisions.get(dest_path))
         self._carry_revision(source_path, dest_path)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
+            "receipt": {"source_sha256": digest, "output_sha256": digest},
         }
 
 

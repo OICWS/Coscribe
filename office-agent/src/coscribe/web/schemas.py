@@ -30,6 +30,8 @@ class PluginSourceAdd(BaseModel):
 class OpenFileRequest(BaseModel):
     path: str
     reveal: bool = False
+    # The file at this path now, whoever put it there: what a file browser shows.
+    current: bool = False
 
 
 class FolderBriefRequest(BaseModel):
