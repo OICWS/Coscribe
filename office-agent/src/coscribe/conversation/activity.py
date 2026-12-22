@@ -485,8 +485,10 @@ async def query_activity(
 
 
 async def renamed_away(session: ChatSessionLG, path: Path) -> bool:
-    """Whether the file this conversation knew at `path` was renamed, so that what is there now
-    is another file."""
+    """Whether the file this conversation knew at `path` was renamed, and what is there now is
+    none of its own (another of its files may have been renamed to that path)."""
     if not FileMoves(session.settings.state_dir).left(path):
         return False
-    return path_key(path) in (await session.get_activity()).get("renamed", {})
+    activity = await session.get_activity()
+    own = (path_key(f["absolute_path"]) for f in activity["outputs"] + activity["references"])
+    return path_key(path) in activity.get("renamed", {}) and path_key(path) not in own

@@ -207,6 +207,26 @@ def test_a_renamed_path_written_again_is_the_conversations_new_file_lg(
         assert {a["name"] for a in client.get("/api/artifacts").json()} == {"page", "approved"}
 
 
+def test_a_file_renamed_to_anothers_old_path_can_be_downloaded_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "workspace").mkdir()
+    first, second = (_tool_call(n, "Write", {"path": f"{n}.html", "content": n}) for n in "ab")
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[first, second]), AIMessage(content="done")]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        _run_turn(client, "t_one", "make two pages")
+        ids = {a["name"]: a["id"] for a in client.get("/api/artifacts").json()}
+        for name, new in (("b", "c"), ("a", "b")):
+            renamed = client.post(f"/api/artifacts/{ids[name]}/rename", json={"name": new})
+            assert renamed.status_code == 200
+        url = "/api/threads/t_one/files/download"
+        assert set(_outputs(client, "t_one")) == {"b.html", "c.html"}
+        assert client.get(url, params={"path": "b.html"}).content == b"a"
+        assert client.get(url, params={"path": "c.html"}).content == b"b"
+
+
 def test_a_system_error_is_not_shown_to_the_page_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
