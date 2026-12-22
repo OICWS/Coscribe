@@ -1,3 +1,5 @@
+import { formatDate } from "../../lib/i18n";
+import { pv } from "../../lib/privacyCopy";
 import { useState } from "react";
 import { deleteSecret, getSecrets, saveSecret } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
@@ -28,7 +30,7 @@ function parseHosts(text: string): string[] {
 function shortDate(iso: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return formatDate(date, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function SecretForm({
@@ -65,7 +67,7 @@ function SecretForm({
 
   const ready = secretName !== "" && (!needsValue || value !== "") && (!needsHosts || parseHosts(hosts).length > 0);
   const title =
-    mode.kind === "add" ? "Add a secret" : mode.kind === "replace" ? `Replace the value of ${mode.secret.name}` : `Where ${mode.secret.name} may be sent`;
+    mode.kind === "add" ? pv("addTitle") : mode.kind === "replace" ? pv("replaceTitle", { name: mode.secret.name }) : pv("sites", { name: mode.secret.name });
 
   return (
     <section className="rounded-xl border border-[var(--border)] p-5" aria-label={title}>
@@ -73,7 +75,7 @@ function SecretForm({
       <div className="mt-4 flex max-w-lg flex-col gap-4">
         {mode.kind === "add" && (
           <label className="flex flex-col gap-1 text-sm">
-            Name
+            {pv("name")}
             <input
               className={`${fieldClass} font-mono`}
               value={name}
@@ -83,13 +85,13 @@ function SecretForm({
               onChange={(e) => setName(e.target.value)}
             />
             <span className="text-xs text-[var(--muted)]">
-              How the assistant refers to it. Letters, digits and underscores.
+              {pv("nameHint")}
             </span>
           </label>
         )}
         {needsValue && (
           <label className="flex flex-col gap-1 text-sm">
-            Value
+            {pv("value")}
             <input
               className={fieldClass}
               type="password"
@@ -98,13 +100,13 @@ function SecretForm({
               onChange={(e) => setValue(e.target.value)}
             />
             <span className="text-xs text-[var(--muted)]">
-              Kept in this computer's keychain. It can't be read back here once saved.
+              {pv("valueHint")}
             </span>
           </label>
         )}
         {needsHosts && (
           <label className="flex flex-col gap-1 text-sm">
-            Hosts it may be sent to
+            {pv("allowed")}
             <textarea
               className={`${fieldClass} h-24 py-2 font-mono`}
               value={hosts}
@@ -113,8 +115,7 @@ function SecretForm({
               onChange={(e) => setHosts(e.target.value)}
             />
             <span className="text-xs text-[var(--muted)]">
-              One per line. <code>api.example.com</code> for that host, <code>*.example.com</code> for its subdomains (not
-              example.com itself). No https:// and no path.
+              {pv("perLine")} <code>api.example.com</code> {pv("host")} <code>*.example.com</code> {pv("subdomains")}
             </span>
           </label>
         )}
@@ -125,10 +126,10 @@ function SecretForm({
         )}
         <div className="flex gap-2">
           <button type="button" className={primaryButtonClass} disabled={!ready || saving} onClick={() => void save()}>
-            {saving ? "Saving…" : "Save"}
+            {saving ? pv("saving") : pv("save")}
           </button>
           <button type="button" className={secondaryButtonClass} onClick={onCancel}>
-            Cancel
+            {pv("cancel")}
           </button>
         </div>
       </div>
@@ -161,7 +162,7 @@ export function SecretsTab({ active }: { active: boolean }) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-3">
-        <h2 className="mr-1 text-[22px] font-semibold">Secrets</h2>
+        <h2 className="mr-1 text-[22px] font-semibold">{pv("secrets")}</h2>
         <div className="flex-1" />
         <button
           type="button"
@@ -169,21 +170,16 @@ export function SecretsTab({ active }: { active: boolean }) {
           disabled={!data.keychain || form !== null}
           onClick={() => setForm({ kind: "add" })}
         >
-          <PlusIcon className="h-4 w-4" /> Add secret
+          <PlusIcon className="h-4 w-4" /> {pv("addSecret")}
         </button>
       </div>
 
       <div className="rounded-xl bg-[var(--card-bg)] px-5 py-4 text-sm leading-relaxed">
         <p>
-          Add a key or token once, then give it to the conversations that need it (right-click a conversation &gt; Edit
-          workspace). The assistant can use it in a web request only for the hosts you allow here, and never sees its
-          value. Passwords for signing in to sites are in Settings &gt; Browser.
+          {pv("secretHint")}
         </p>
         <p className="mt-2 text-[var(--muted)]">
-          This keeps a value out of what the assistant reads: its messages, tool results and logs. It is not a defence
-          against a program that goes looking: anything the assistant runs on this computer runs as you and could read the
-          keychain itself, and a host you allow could repeat the value back. Redaction of replies covers common encodings
-          only.
+          {pv("security")}
         </p>
       </div>
 
@@ -191,8 +187,7 @@ export function SecretsTab({ active }: { active: boolean }) {
         <div role="alert" className="flex gap-3 rounded-xl border border-[var(--danger)] px-5 py-4 text-sm">
           <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" />
           <p>
-            This computer has no keychain, so a secret can't be saved here: they are never written to a plain file. On
-            Windows the keychain is Credential Manager; on Linux it needs a Secret Service such as GNOME Keyring.
+            {pv("keychain")}
           </p>
         </div>
       )}
@@ -207,7 +202,7 @@ export function SecretsTab({ active }: { active: boolean }) {
 
       <FetchRetry status={status} error={error} onRetry={retry} />
       {status === "success" && data.secrets.length === 0 && !form && (
-        <p className="py-6 text-center text-sm text-[var(--muted)]">No secrets yet.</p>
+        <p className="py-6 text-center text-sm text-[var(--muted)]">{pv("noSecrets")}</p>
       )}
       {data.secrets.length > 0 && (
         <ul className="divide-y divide-[var(--border)]">
@@ -222,7 +217,7 @@ export function SecretsTab({ active }: { active: boolean }) {
                     </span>
                   ))}
                   {secret.created_at && (
-                    <span className="px-1 py-0.5 text-xs text-[var(--muted)]">Added {shortDate(secret.created_at)}</span>
+                    <span className="px-1 py-0.5 text-xs text-[var(--muted)]">{pv("added")} {shortDate(secret.created_at)}</span>
                   )}
                 </div>
               </div>
@@ -233,13 +228,13 @@ export function SecretsTab({ active }: { active: boolean }) {
                   disabled={!data.keychain || form !== null}
                   onClick={() => setForm({ kind: "replace", secret })}
                 >
-                  Replace value
+                  {pv("replace")}
                 </button>
                 <button type="button" className={secondaryButtonClass} disabled={form !== null} onClick={() => setForm({ kind: "hosts", secret })}>
-                  Edit hosts
+                  {pv("edit")}
                 </button>
                 <button type="button" className={secondaryButtonClass} onClick={() => setRemoving(secret)}>
-                  Delete
+                  {pv("delete")}
                 </button>
               </div>
             </li>
@@ -249,8 +244,8 @@ export function SecretsTab({ active }: { active: boolean }) {
 
       {removing && (
         <ConfirmDialog
-          title={`Delete ${removing.name}?`}
-          description="It is removed from the keychain and from every conversation that was given it. This can't be undone."
+          title={pv("confirm", { name: removing.name })}
+          description={pv("confirmHint")}
           onCancel={() => setRemoving(null)}
           onConfirm={() => void confirmRemove()}
         />

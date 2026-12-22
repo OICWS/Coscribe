@@ -22,8 +22,12 @@ permissions:
 
 jobs:
   strip:
-    # Bots (reviewers, this workflow's own edits) never carry the session's lines.
-    if: github.event.sender.type != 'Bot'
+    # Bots (reviewers, this workflow's own edits) never carry the session's lines. Every line the
+    # script removes holds one of these two strings, so any other text needs no runner.
+    if: >-
+      github.event.sender.type != 'Bot' && (
+      contains(github.event.comment.body || github.event.review.body || github.event.issue.body, 'https://claude.') ||
+      contains(github.event.comment.body || github.event.review.body || github.event.issue.body, 'claude-projects-attribution'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # One cleanup at a time per text, so an older run cannot write its snapshot last.

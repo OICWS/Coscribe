@@ -21,6 +21,18 @@ from .running_text import page_label, running_header
 from .tags import prune_tags
 
 
+def _check_inserted_widgets(order: list[Any], original_pages: set[int]) -> None:
+    # add_page copies widget annotations, not the source document's AcroForm field tree.
+    for page in order:
+        if id(page) not in original_pages and any(
+            ref.get_object().get("/Subtype") == "/Widget" for ref in page.annotations or []
+        ):
+            raise ValueError(
+                "PDF save refused: an inserted page has form controls that cannot be "
+                "preserved as working fields. Insert pages without form controls instead."
+            )
+
+
 def _layout(
     source: bytes,
     ops: list[dict[str, Any]],
@@ -48,6 +60,8 @@ def _layout(
     for op in page_ops:
         order = edit._reordered(order, op, resolve)
     pin_inserted_links(writer, order)
+    if any(op["op"] == "insert" for op in page_ops):
+        _check_inserted_widgets(order, set(original))
     requested = []
     allowed: list[str] = []
     reordered = list(map(id, order)) != original

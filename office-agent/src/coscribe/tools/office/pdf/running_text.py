@@ -492,9 +492,17 @@ def _copy_resources(block: list[Any], source: Any, target: Any) -> list[Any]:
     return out
 
 
-def _height(page: Any) -> float:
-    box = page.mediabox
-    return float(box.top) + float(box.bottom)
+def _visible_runs(runs: list[_Run], page: Any) -> tuple[list[_Run], float]:
+    # Margin fractions are relative to the visible page, not the PDF coordinate origin.
+    # Leave the drawing transformations intact: only the positions used to select text move.
+    media = page.mediabox
+    crop = page["/CropBox"] if "/CropBox" in page else media
+    bottom = max(float(media[1]), float(crop[1]))
+    top = min(float(media[3]), float(crop[3]))
+    visible = [run for run in runs if bottom <= run.y <= top]
+    for run in visible:
+        run.y -= bottom
+    return visible, top - bottom
 
 
 class _Pages:
@@ -518,7 +526,7 @@ class _Pages:
             return None, [], {}
         fonts = _fonts_of(self.pages[index])
         runs, ctms = _runs(stream.operations, fonts)
-        height = _height(self.pages[index])
+        runs, height = _visible_runs(runs, self.pages[index])
         if self.header_only:
             runs = [run for run in runs if run.y >= 0.9 * height]
         return _find(runs, self.pattern, height), ctms, fonts
@@ -604,7 +612,7 @@ def _margin_lines(page: Any, writer: Any, header_only: bool) -> list[str]:
     if contents is None:
         return []
     runs, _ = _runs(ContentStream(contents, writer).operations, _fonts_of(page))
-    height = _height(page)
+    runs, height = _visible_runs(runs, page)
     lines: dict[int, str] = {}
     for run in runs:
         if run.y >= 0.9 * height or (not header_only and run.y <= 0.1 * height):

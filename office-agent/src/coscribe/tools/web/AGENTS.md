@@ -20,7 +20,8 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 `page_screenshot`. Import them from `coscribe.tools.web`.
 
 ## Depends on
-`coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tools._workspace`.
+`coscribe.needs_permission`, `coscribe.runtime`, `coscribe.tools._document_commit`,
+`coscribe.tools._workspace`.
 
 ## Invariants
 - A secret's value never reaches the model: `HttpRequest` substitutes it after the model's call
