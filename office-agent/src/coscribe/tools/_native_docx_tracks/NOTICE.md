@@ -48,7 +48,8 @@ not reinvented.
 ## What was changed
 
 `_norm` maps each character of a case-fold expansion back to its original slot.
-`_resolve` refuses a match that would split a source character.
+`_resolve` refuses a match that would split a source character. A tracked replacement places
+its new text beside its own deletion, not a later pending deletion in the paragraph.
 
 `tracks.py`'s import line (`from .base import ...` →
 `from ._constants import ...`), and `_widen_insertion`, which `replace_text` runs on

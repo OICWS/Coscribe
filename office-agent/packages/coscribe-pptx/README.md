@@ -94,7 +94,9 @@ the saved values to their independent pre-save plan.
 ## Edit an imported presentation in memory
 
 ```python
-from coscribe_pptx import EditOperation, edit_deck
+from pathlib import Path
+
+from coscribe_pptx import EditOperation, edit_deck, inspect_deck
 
 data = Path("customer.pptx").read_bytes()
 base = inspect_deck(data)

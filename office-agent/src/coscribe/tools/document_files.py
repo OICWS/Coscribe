@@ -18,6 +18,8 @@ from uuid import uuid4
 from coscribe_dashboard import dashboard_folder, is_dashboard
 
 from ._doc_marker import is_doc
+from ._document_commit import publish_file as publish_file
+from ._document_commit import publish_new as publish_new
 from ._document_commit import reserve_files as reserve_files
 from ._file_locks import file_lock, write_atomically
 from ._move_doc import rewrite_doc
@@ -295,25 +297,13 @@ def publish_text(
     expected: bytes | None = None,
     create_only: bool = False,
 ) -> None:
-    """Replace a reserved document as a whole, including on a failed staged write. With
-    `expected`, the SHA-256 of the bytes the writer read, refuse if the file holds others.
-    With `create_only`, the name must still be absent at publication."""
-
-    def stage(draft: Path) -> None:
-        draft.write_text(text, encoding=encoding)
-        # Another program does not take the reservation, so look again just before replacing.
-        if expected is not None and (not path.is_file() or _sha256(path) != expected):
-            raise ValueError(
-                f"{path.name} changed while it was being saved. Read it again and retry."
-            )
-
-    with reserve_files(path):
-        write_atomically(path, stage, create_only=create_only)
-
-
-def _sha256(path: Path) -> bytes:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").digest()
+    """`publish_file` for text."""
+    publish_file(
+        path,
+        lambda draft: draft.write_text(text, encoding=encoding),
+        expected=expected,
+        create_only=create_only,
+    )
 
 
 def state_path(root: Path, path: Path) -> Path:

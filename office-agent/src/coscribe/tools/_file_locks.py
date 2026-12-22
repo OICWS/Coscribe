@@ -35,6 +35,7 @@ from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from typing import Any, TypeVar
+from uuid import uuid4
 
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
@@ -86,7 +87,8 @@ def write_atomically(
     """`write` fills a hidden file beside `path`, which then replaces it whole: a write that
     fails half way leaves the old file as it was and no temporary file behind. A target open
     in another program fails in the replace, with `path` as the error's second filename."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    # Never from the name itself, which may already be as long as the filesystem allows.
+    tmp = path.with_name(f".coscribe-{uuid4().hex}.tmp")
     try:
         write(tmp)
         if not create_only:
