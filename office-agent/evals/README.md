@@ -55,7 +55,7 @@ original have no score. Re-check saved outputs with `--check-only`.
   and insertions, counting each original paragraph with its formatting once. `body:*`
   permits replacing a letterhead body. Sections, header and footer references and content,
   styles and numbering remain protected. What a requested table of contents needs (bookmarks in
-  the headings, `toc` styles) and the mark a tracked insertion leaves on the paragraph before it
+  the headings, `toc` styles, the setting that refreshes fields on opening) and the mark a tracked insertion leaves on the paragraph before it
   are part of the edit.
 - Excel scope uses sheet-qualified cell ranges. Fitting targeted columns, recalculated
   results and refreshed chart caches are allowed. Losing a cache on a retained series
@@ -74,6 +74,8 @@ original have no score. Re-check saved outputs with `--check-only`.
   unused type declarations, absolute link targets, line breaks between XML elements, an empty
   text body on a plain shape, the frame of
   a group that only holds its shapes, the save date and thumbnail) are not counted. A deleted or replaced slide counts once.
+- In Word and Excel files the creation date, who saved the file last and an author added where
+  there was none are not counted. Replacing or losing an existing author is.
 - Media and custom XML remain protected. Scores from the older unit counter have a
   different denominator. Recheck both sides of a comparison with the same scorer.
 
