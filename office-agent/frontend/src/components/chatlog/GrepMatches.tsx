@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState } from "react";
 import { AttachmentDialog } from "../Attachments";
 import { attachmentKind } from "../../lib/attachments";
@@ -6,7 +7,6 @@ import { ThreadIdContext } from "../threadContext";
 import { openMentioned, ViewFile } from "./contexts";
 import { matchLabel, matchPlace, type GrepReport } from "./grepReport";
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "es"}`;
 
 /** Grep's matches by file: a file's name opens it, and a match's place opens it there (the slide,
  * page, cell or Word paragraph; a line opens the file). */
@@ -24,7 +24,7 @@ export function GrepMatches({ report }: { report: GrepReport }) {
   return (
     <div className="flex max-h-80 flex-col gap-2 overflow-y-auto px-3 py-2 text-sm">
       {pdf && <AttachmentDialog view={pdf} threadId={threadId} initialPage={pdf.page} onClose={() => setPdf(null)} />}
-      {report.files.length === 0 && <p className="text-[var(--muted)]">No matches</p>}
+      {report.files.length === 0 && <p className="text-[var(--muted)]">{chat("noMatches")}</p>}
       {report.files.map((file) => (
         <div key={file.path} className="min-w-0">
           <p className="flex min-w-0 items-baseline gap-2">
@@ -32,7 +32,7 @@ export function GrepMatches({ report }: { report: GrepReport }) {
               {baseName(file.path)}
             </button>
             {(file.count ?? file.matches.length) > 0 && (
-              <span className="shrink-0 text-[var(--muted)]">{plural(file.count ?? file.matches.length, "match")}</span>
+              <span className="shrink-0 text-[var(--muted)]">{chat("matches", { count: file.count ?? file.matches.length })}</span>
             )}
           </p>
           <ul className="mt-0.5 flex flex-col gap-0.5 pl-3">
@@ -47,9 +47,9 @@ export function GrepMatches({ report }: { report: GrepReport }) {
           </ul>
         </div>
       ))}
-      {report.truncated && <p className="text-[var(--muted)]">More matches than shown.</p>}
-      {report.notSearched && <p className="text-[var(--muted)]">Not searched: {report.notSearched}</p>}
-      {report.skipped > 0 && <p className="text-[var(--muted)]">{report.skipped} files could not be read.</p>}
+      {report.truncated && <p className="text-[var(--muted)]">{chat("moreMatches")}</p>}
+      {report.notSearched && <p className="text-[var(--muted)]">{chat("unsearched", { where: report.notSearched })}</p>}
+      {report.skipped > 0 && <p className="text-[var(--muted)]">{chat("skippedFiles", { count: report.skipped })}</p>}
     </div>
   );
 }

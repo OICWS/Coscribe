@@ -1,3 +1,4 @@
+import { copy } from "./artifactCopy";
 import { formatDate, formatRelative, t } from "./i18n";
 import { goToThread, startNewThread } from "./nav";
 import { readStored, writeStored } from "./storage";
@@ -47,10 +48,10 @@ interface KindInfo {
 const KIND_ORDER: ArtifactKind[] = ["docs", "slides", "design", "dashboard"];
 
 export const KINDS: Record<ArtifactKind, KindInfo> = {
-  docs: { label: "Docs", colour: "var(--file-doc)", placeholder: "What should this document be about?", badge: null },
-  slides: { label: "Slides", colour: "var(--file-slides)", placeholder: "What should this deck be about?", badge: "Beta" },
-  design: { label: "Design", colour: "var(--file-design)", placeholder: "What should this design be about?", badge: "New" },
-  dashboard: { label: "Dashboard", colour: "var(--file-dashboard)", placeholder: "What data should this dashboard show, and from where?", badge: "New" },
+  docs: { get label() { return copy("docs"); }, colour: "var(--file-doc)", get placeholder() { return copy("docsHint"); }, badge: null },
+  slides: { get label() { return copy("slides"); }, colour: "var(--file-slides)", get placeholder() { return copy("slidesHint"); }, badge: "Beta" },
+  design: { get label() { return copy("design"); }, colour: "var(--file-design)", get placeholder() { return copy("designHint"); }, badge: "New" },
+  dashboard: { get label() { return copy("dashboard"); }, colour: "var(--file-dashboard)", get placeholder() { return copy("dashboardHint"); }, badge: "New" },
 };
 
 /** Every kind the page offers, the design system last. */
@@ -58,7 +59,7 @@ export const PAGE_ORDER: PageKind[] = [...KIND_ORDER, "design-system"];
 
 export const PAGE_KINDS: Record<PageKind, KindInfo> = {
   ...KINDS,
-  "design-system": { label: "Design system", colour: "var(--file-design-system)", placeholder: "Describe the brand or the look you want…", badge: null },
+  "design-system": { get label() { return copy("brand"); }, colour: "var(--file-design-system)", get placeholder() { return copy("brandHint"); }, badge: null },
 };
 
 async function send<T>(url: string, method: string, body?: unknown): Promise<T> {
@@ -191,7 +192,7 @@ function dayTitle(date: Date, now: Date): string {
 export function dayGroups(items: PageItem[], pins: ReadonlySet<string>, now: Date): { title: string; items: PageItem[] }[] {
   const groups: { title: string; items: PageItem[] }[] = [];
   for (const item of items) {
-    const title = pins.has(artifactId(item)) ? "Pinned" : dayTitle(new Date(item.modified_at), now);
+    const title = pins.has(artifactId(item)) ? copy("pinned") : dayTitle(new Date(item.modified_at), now);
     const last = groups[groups.length - 1];
     if (last?.title === title) last.items.push(item);
     else groups.push({ title, items: [item] });

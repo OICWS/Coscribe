@@ -87,7 +87,7 @@ jobs:
           if-no-files-found: error
 
   release-install:
-    name: Install MCP 0.2.0 by version (${{ matrix.os }})
+    name: Install MCP by version (${{ matrix.os }})
     needs: standalone-install
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -108,21 +108,26 @@ jobs:
         with:
           name: coscribe-mcp-${{ matrix.os }}
           path: office-agent/dist
+      - name: Read the release version
+        run: |
+          version=$(python -c 'import json; print(json.load(open("packages/coscribe-mcp/server.json"))["version"])')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Check the packaged release notes and validate the Registry manifest
         run: |
           python -m pip install jsonschema
           curl --fail --silent --show-error --retry 2 \
             https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json -o server.schema.json
           python - <<'PY'
-          import json, tarfile
+          import json, os, tarfile
           from pathlib import Path
           import jsonschema
 
           # The maintainer publishes the manifest from the same archive as the wheel build.
           package = Path("packages/coscribe-mcp")
-          with tarfile.open("dist/coscribe_mcp-0.2.0.tar.gz") as archive:
+          version = os.environ["VERSION"]
+          with tarfile.open(f"dist/coscribe_mcp-{version}.tar.gz") as archive:
               for name in ("README.md", "CHANGELOG.md", "server.json"):
-                  data = archive.extractfile(f"coscribe_mcp-0.2.0/{name}").read()
+                  data = archive.extractfile(f"coscribe_mcp-{version}/{name}").read()
                   assert data.splitlines() == (package / name).read_bytes().splitlines(), name
           schema = json.loads(Path("server.schema.json").read_bytes())
           manifest = json.loads((package / "server.json").read_bytes())
@@ -140,6 +145,6 @@ jobs:
           else
             source probe/bin/activate
           fi
-          python -m pip install --no-index --find-links wheelhouse coscribe-mcp==0.2.0
+          python -m pip install --no-index --find-links wheelhouse "coscribe-mcp==$VERSION"
           python -m pip check
           python -I packages/coscribe-mcp/tests/check_wheel.py

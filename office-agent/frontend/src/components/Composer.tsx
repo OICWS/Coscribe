@@ -1,3 +1,5 @@
+import { formatNumber } from "../lib/i18n";
+import { chat } from "../lib/chatCopy";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { PAGE_KINDS, type PageKind } from "../lib/artifacts";
 import { withAnnotatedCopy } from "../lib/annotation";
@@ -460,7 +462,7 @@ export function Composer({
     }
     const result = await uploadFile(file, threadId);
     if ("error" in result) {
-      onLocalError(`couldn't attach ${file.name} -- ${result.error}`);
+      onLocalError(chat("attachFailure", { file: file.name, reason: result.error }));
       return;
     }
     setPendingFiles((prev) => [...prev, { name: file.name, path: result.path }]);
@@ -468,8 +470,8 @@ export function Composer({
 
   const dropping = useWindowFileDrop((files) => files.forEach((file) => void onFileChosen(file)), !isCompacting);
 
-  let sendTitle = "Send";
-  if (turnInFlight) sendTitle = "Add to the reply in progress";
+  let sendTitle = chat("send");
+  if (turnInFlight) sendTitle = chat("add");
   const canSend = value.trim().length > 0 || hasAttachments;
 
   return (
@@ -479,7 +481,7 @@ export function Composer({
         data-testid="drop-overlay"
         className="pointer-events-none fixed inset-1 z-[60] flex items-center justify-center rounded-xl border-2 border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] text-sm font-medium text-[var(--accent)]"
       >
-        Drop files to attach
+        {chat("drop")}
       </div>
     )}
     <div
@@ -539,15 +541,15 @@ export function Composer({
               >
                 <button
                   type="button"
-                  title="Preview pasted content"
+                  title={chat("paste")}
                   className="min-w-0 flex-1 truncate text-left hover:underline"
                   onClick={() => setPastePreview(p.text)}
                 >
-                  Pasted ({p.charCount.toLocaleString()} chars)
+                  {chat("pasted", { size: formatNumber(p.charCount) })}
                 </button>
                 <button
                   type="button"
-                  aria-label="Remove pasted content"
+                  aria-label={chat("removePaste")}
                   className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--border)]"
                   onClick={() => setPendingPastes((prev) => prev.filter((_, idx) => idx !== i))}
                 >
@@ -566,7 +568,7 @@ export function Composer({
           rows={1}
           disabled={isCompacting}
           value={value}
-          placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || "Type / for commands")}
+          placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || chat("prompt"))}
           onChange={(event) => {
             if (suggestion) onSuggestionDismiss();
             setValue(event.target.value);
@@ -583,7 +585,7 @@ export function Composer({
           <button
             type="button"
             // Still pressable while stopping: a second Stop is how a page that missed the end asks again.
-            title={stopping ? "Stopping…" : "Stop"} aria-label={stopping ? "Stopping…" : "Stop"}
+            title={stopping ? chat("stopping") : chat("stop")} aria-label={stopping ? chat("stopping") : chat("stop")}
             className={`absolute ${besideLastLine} right-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--card-bg)] ${stopping ? "text-[var(--muted)]" : "text-[var(--fg)]"}`}
             onClick={() => (onStop(), textareaRef.current?.focus())}
           >
@@ -602,7 +604,7 @@ export function Composer({
         )}
       </div>
 
-      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">Your message wasn't sent. Try again.</p>}
+      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">{chat("sendFailed")}</p>}
       <div className="flex items-center justify-between gap-2 whitespace-nowrap pt-2">
         {/* ml-1.5 puts the + under the first letter typed in the box above. */}
         <div className="ml-1.5 flex min-w-0 items-center gap-0.5">
@@ -618,7 +620,7 @@ export function Composer({
           />
           <button
             type="button"
-            title="Attach a file or photo"
+            title={chat("attach")}
             disabled={isCompacting}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={() => fileInputRef.current?.click()}

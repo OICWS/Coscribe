@@ -78,14 +78,36 @@ _turn_checks: ContextVar[dict[tuple[object, ...], _Checked] | None] = ContextVar
 )
 
 
+_turn_marks: ContextVar[set[tuple[object, ...]] | None] = ContextVar("turn_marks", default=None)
+
+
 @contextmanager
 def checks_for_turn() -> Iterator[None]:
     # Tool workers inherit this context, while the toolkit itself outlives many turns.
     token = _turn_checks.set({})
+    marks = _turn_marks.set(set())
     try:
         yield
     finally:
+        _turn_marks.reset(marks)
         _turn_checks.reset(token)
+
+
+def mark_this_turn(*key: object) -> bool:
+    """Record that this reader did `key` in this request; whether it had done so already.
+    Outside a request nothing is recorded and the answer is always False."""
+    marks = _turn_marks.get()
+    if marks is None:
+        return False
+    key = (current_agent.get(), *key)
+    seen = key in marks
+    marks.add(key)
+    return seen
+
+
+def marked_this_turn(*key: object) -> bool:
+    marks = _turn_marks.get()
+    return marks is not None and (current_agent.get(), *key) in marks
 
 
 class TurnCheck:
