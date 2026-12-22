@@ -69,12 +69,18 @@ def _excel(original: bytes, edits: list[Target]) -> Compare:
             for key, value in expected.items()
             if saved.get(key) != value or scope.before.get(key) == saved.get(key)
         )
-        return {
+        incidental = [key for key in changes.outside if scope.incidental(key, saved)]
+        report = {
             "requested": changes.requested,
             "allowed_consequences": changes.allowed_consequences,
-            "collateral": changes.collateral,
+            "collateral": [
+                coscribe_xlsx.describe(key) for key in changes.outside if key not in incidental
+            ],
             "unverified": sorted(gaps),
         }
+        if incidental:
+            report["not_kept"] = [coscribe_xlsx.describe(key) for key in incidental]
+        return report
 
     return compare
 

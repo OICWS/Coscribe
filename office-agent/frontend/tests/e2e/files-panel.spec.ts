@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { threadFileDownloadUrl } from "../../src/lib/rest";
+import { currentFileDownloadUrl, threadFileDownloadUrl } from "../../src/lib/rest";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
@@ -165,7 +165,7 @@ for (const ext of ["pptx", "xlsx"]) {
     replace(a);
     const click = await openOriginal(page, name);
     const thread = new URL(page.url()).searchParams.get("thread")!;
-    const current = new URL(threadFileDownloadUrl(thread, name), page.url()).href;
+    const current = new URL(currentFileDownloadUrl(thread, name), page.url()).href;
     const requests: string[] = [];
     page.on("request", request => {
       if (request.method() === "GET" && request.url().includes("/files/download?")) requests.push(request.url());
@@ -184,8 +184,21 @@ for (const ext of ["pptx", "xlsx"]) {
     unlinkSync(path);
     const downloads: string[] = [];
     page.on("download", file => downloads.push(file.suggestedFilename()));
-    await click();
-    await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    if (ext === "xlsx") {
+      const originalUrl = page.url();
+      const missing = page.waitForResponse(response => response.url() === current && response.status() === 404);
+      await click();
+      expect((await missing).request().isNavigationRequest()).toBe(false);
+      const files = page.getByRole("region", { name: "Files", exact: true });
+      await expect(files.getByRole("alert")).toContainText("moved or deleted");
+      expect(page.url()).toBe(originalUrl);
+      await expect(files.getByRole("tab", { name })).toBeVisible();
+      await files.getByTitle("More").click();
+      await expect(files.getByRole("menuitem", { name: "Download" })).toBeVisible();
+    } else {
+      await click();
+      await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    }
     expect(downloads).toEqual([]);
     expect(requests).toEqual([current, current, current, current]);
   });

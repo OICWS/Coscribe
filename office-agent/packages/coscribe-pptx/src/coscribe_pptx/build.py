@@ -143,7 +143,12 @@ def compile_sources(
         )
     else:
         compiled = svg_compiler(
-            texts, candidate, resource_root=resource_root, svg_dir=assets, template=template
+            texts,
+            candidate,
+            resource_root=resource_root,
+            svg_dir=assets,
+            template=template,
+            **({"before_save": before_save} if before_save else {}),
         )
     (check_sections if sections else check_deck)(compiled, source_texts)
     return compiled
@@ -173,6 +178,7 @@ def build_manifest(
         **({"template": True} if template is not None else {}),
         "pages": [
             {"page": name, "source": source, "slide": slide}
+            | ({"picture_inputs": picture_inputs([page])} if page.image_inputs else {})
             | ({"template_shapes": page.template_shapes} if page.template_shapes else {})
             for (name, _), source, slide, page in zip(
                 texts, hashes, slides, report.pages, strict=True

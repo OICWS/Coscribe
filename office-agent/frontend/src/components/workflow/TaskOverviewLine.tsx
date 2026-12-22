@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { useEffect, useState } from "react";
 import { inputClass } from "../../lib/formStyles";
 import { getTaskOverview, setTaskOverview, type TaskOverview } from "../../lib/rest";
@@ -35,42 +36,42 @@ export function TaskOverviewLine({ triggerId, version }: { triggerId: string; ve
         }}
       >
         <input
-          aria-label="What this task does"
+          aria-label={resultsText("whatThisTaskDoes")}
           autoFocus
           maxLength={300}
           className={`${inputClass} min-w-0 flex-1`}
           value={draft}
-          placeholder="Empty: Coscribe writes one"
+          placeholder={resultsText("emptyCoscribeWritesOne")}
           onChange={(e) => setDraft(e.target.value)}
         />
         <button type="submit" className="text-[13px] font-medium hover:underline">
-          Save
+          {resultsText("save")}
         </button>
         <button
           type="button"
           className="text-[13px] text-[var(--muted)] hover:underline"
           onClick={() => setDraft(null)}
         >
-          Cancel
+          {resultsText("cancel")}
         </button>
       </form>
     );
   if (overview === null)
     return (
       <p className="animate-pulse text-[15px] text-[var(--muted)]" data-testid="task-overview">
-        Describing what this task does…
+        {resultsText("describingWhatThisTaskDoes")}
       </p>
     );
   return (
     <p className="text-[15px] leading-relaxed" data-testid="task-overview">
-      {overview.text ?? <span className="text-[var(--muted)]">No description yet.</span>}{" "}
+      {overview.text ?? <span className="text-[var(--muted)]">{resultsText("noDescriptionYet")}</span>}{" "}
       <button
         type="button"
-        aria-label="Edit what the task says it does"
+        aria-label={resultsText("editWhatTheTaskSaysIt")}
         className="text-[13px] text-[var(--muted)] hover:text-[var(--fg)] hover:underline"
         onClick={() => setDraft(overview.text ?? "")}
       >
-        {overview.text ? "Change" : "Write one"}
+        {overview.text ? resultsText("change") : resultsText("writeOne")}
       </button>
     </p>
   );

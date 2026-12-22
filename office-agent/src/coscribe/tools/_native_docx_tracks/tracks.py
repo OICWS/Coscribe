@@ -1,8 +1,8 @@
 """Track changes mixin: insert, delete, replace, accept, reject.
 
-Vendored verbatim (bar one import) from `SecurityRonin/docx-mcp`'s
+Adapted from `SecurityRonin/docx-mcp`'s
 `docx_mcp/document/tracks.py` -- see this directory's NOTICE.md for the
-pinned commit and MIT license. Only the `from .base import ...` line was
+pinned commit, local changes and MIT license. The `from .base import ...` line was
 changed, to `._constants` (a small extract of the three names this file
 imports at module level from docx-mcp's own `base.py`; see that module for
 the three more host-contract methods -- `_find_para`/`_next_markup_id`/
@@ -124,7 +124,13 @@ def _norm(text: str, *, ignore_case: bool = False) -> tuple[str, list[int]]:
     # Compose: norm position i → prenorm position prenorm_idx[i] → orig position
     orig_idx = [prenorm_to_orig[j] for j in prenorm_idx]
     if ignore_case:
-        ws_norm = ws_norm.casefold()
+        folded = ws_norm.casefold()
+        if len(folded) != len(ws_norm):
+            # Every character in an expansion (ß → ss) maps to the same source slot.
+            orig_idx = [
+                idx for ch, idx in zip(ws_norm, orig_idx, strict=True) for _ in ch.casefold()
+            ]
+        ws_norm = folded
     return ws_norm, orig_idx
 
 
@@ -300,6 +306,11 @@ def _resolve(
         match = m[0]
 
     ns, ne = match
+    # A match may not consume just part of one source character.
+    if (ns and orig_idx[ns - 1] == orig_idx[ns]) or (
+        ne < len(orig_idx) and orig_idx[ne - 1] == orig_idx[ne]
+    ):
+        raise ValueError("Match splits a case-folded character; provide the whole character")
     slot_s = orig_idx[ns]
     slot_e = orig_idx[ne - 1] + 1 if ne > ns else slot_s + 1
     return slot_s, slot_e, slots
@@ -378,8 +389,8 @@ def _apply_deletion(
     cid: int,
     author: str,
     now: str,
-) -> None:
-    """Wrap ``slots[slot_s:slot_e]`` in a ``<w:del>`` element.
+) -> etree._Element | None:
+    """Wrap ``slots[slot_s:slot_e]`` in a ``<w:del>`` element and return it.
 
     Handles text spanning multiple ``<w:r>`` elements.  Runs that are only
     partially deleted are split; runs that are entirely deleted are absorbed
@@ -390,7 +401,7 @@ def _apply_deletion(
     """
     del_slots = slots[slot_s:slot_e]
     if not del_slots:
-        return
+        return None
 
     # Guard: we don't support deleting text that lives inside an existing w:ins
     for s in del_slots:
@@ -460,6 +471,7 @@ def _apply_deletion(
     # ── After split (last run, if partial) ────────────────────────────────
     if after_text:
         parent.insert(pos, _build_run(after_text, after_rpr))
+    return del_el
 
 
 def _ins_element(
@@ -767,12 +779,12 @@ class TracksMixin:
             # Read before the deletion moves the slots on: the inserted text wears the formatting
             # of the text it replaces, not of the text after it.
             rpr_bytes = slots[real_slot_s].rpr_bytes if real_slot_s < len(slots) else None
-            if del_text:
+            # A different pending deletion may follow this one in the same paragraph.
+            deletion = (
                 _apply_deletion(para, real_slot_s, real_slot_e, slots, cid, author, now)
-                # Refresh slots after deletion mutated the tree
-                slots = _flatten_para(para)
-                del_els = list(para.iter(f"{W}del"))
-                last_del = del_els[-1] if del_els else None
+                if del_text
+                else None
+            )
 
             if ins_text:
                 ins_cid = self._next_markup_id(doc)
@@ -785,8 +797,8 @@ class TracksMixin:
                     r.append(etree.fromstring(rpr_bytes))
                 t = etree.SubElement(r, f"{W}t")
                 _preserve(t, ins_text)
-                if del_text and last_del is not None:
-                    last_del.addnext(ins_el)
+                if deletion is not None:
+                    deletion.addnext(ins_el)
                 else:
                     para.append(ins_el)
         else:

@@ -54,11 +54,14 @@ For a new person and their own Claude Code or Codex session. The rules live in
 9. **Keep it current** with `git merge origin/main`; never rebase or force-push an open PR.
    Fix a red `test` check before asking for review.
 
-## What the maintainer does
+## Who reviews and merges
 
-An accepted PR is squash-merged by the planner, as `docs/workflow.md` says, when the checks are
-green; a frontend PR once the maintainer has looked at it (decision 0078). Executors never merge or
-turn on auto-merge, and nobody pushes to `main`. Every code PR needs a clean
+Collins has final say. Follow the [merge checklist](workflow.md#review-and-merge).
+Duet is the only agent that merges, one PR at a time. Anyone who finds a serious problem
+adds the `hold` label, which blocks the merge until they recheck the fix.
+For frontend changes, dots captures the current head and Collins sees the applicable
+screenshots before merge. Executors never merge or enable auto-merge.
+Nobody pushes to `main`. Every code PR needs a clean
 Codex review. Comment `@codex review` after the last push. The `independent-review` job
 of `PR text` passes once Codex has reviewed that commit with no unresolved findings.
 Only changes entirely within the documentation paths in `office-agent/scripts/ci_scope.py`

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 from xml.sax.saxutils import escape
 
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import estimate_text_cluster_widths
+from coscribe_pptx.rendering import chart_color, estimate_text_cluster_widths
 from lxml import etree
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -276,7 +276,7 @@ def _chart(space: Any, box: tuple[float, float, float, float], font: str, emu: f
     legend = space.find(f"{_C}chart/{_C}legend")
     if legend is not None and series:
         names = (
-            [(c, series[0].points.get(i, _palette(i))) for i, c in enumerate(categories)]
+            [(c, series[0].points.get(i, chart_color(i))) for i, c in enumerate(categories)]
             if kind in {"pieChart", "doughnutChart"}
             else [(s.name, s.colour) for s in series]
         )
@@ -310,7 +310,7 @@ def _series(group: Any, kind: str) -> tuple[list[_Series], list[str]]:
         cat = _cache(ser.find(f"{_C}cat"))
         categories = categories or [str(v) for v in cat]
         values = [_number(v) for v in _cache(ser.find(f"{_C}val"))]
-        series.append(_Series(name, colour or _palette(i), values, points))
+        series.append(_Series(name, colour or chart_color(i), values, points))
     return series, categories
 
 
@@ -508,7 +508,7 @@ def _pie(series: list[_Series], box: tuple[float, float, float, float], hole: fl
         sweep = value / total * 2 * math.pi
         if sweep <= 0:
             continue
-        fill = series[0].points.get(i, _palette(i))
+        fill = series[0].points.get(i, chart_color(i))
         # A full turn has no arc to draw, so it stops just short of one.
         end = angle + min(sweep, 2 * math.pi - 1e-4)
         large = 1 if sweep > math.pi else 0
@@ -647,14 +647,6 @@ def _text_colour(space: Any) -> str:
 def _val(group: Any, tag: str) -> str | None:
     el = group.find(f"{_C}{tag}")
     return el.get("val") if el is not None else None
-
-
-def _palette(index: int) -> str:
-    from coscribe_pptx._native_svg.svg_to_pptx.native_objects.chart_data import (
-        _DEFAULT_CHART_COLORS,
-    )
-
-    return str(_DEFAULT_CHART_COLORS[index % len(_DEFAULT_CHART_COLORS)])
 
 
 # Shared

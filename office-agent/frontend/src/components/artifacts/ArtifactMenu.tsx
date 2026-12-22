@@ -1,5 +1,6 @@
+import { copy } from "../../lib/artifactCopy";
 import { useEffect, useState } from "react";
-import { deleteArtifact, duplicateArtifact, editedLabel, renameArtifact, type ArtifactSummary } from "../../lib/artifacts";
+import { deleteArtifact, duplicateArtifact, editedWhen, renameArtifact, type ArtifactSummary } from "../../lib/artifacts";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { CopyIcon, ExternalLinkIcon, FolderIcon, LinkIcon, PencilIcon, TrashIcon } from "../icons";
 import { SlideMenu, type MenuEntry } from "../slides";
@@ -24,7 +25,7 @@ export interface ArtifactMenuProps {
   onClose: () => void;
 }
 
-const NOUN = { slides: "Presentation", docs: "Document", design: "Design", dashboard: "Dashboard" } as const;
+const NOUN = { slides: "presentation", docs: "document", design: "design", dashboard: "dashboard" } as const;
 const PROGRAM = { slides: "PowerPoint", docs: "Word", design: "browser", dashboard: "browser" } as const;
 
 /** The menu every artifact has, from its card or from the name in its panel: what the file is,
@@ -57,35 +58,35 @@ export function ArtifactMenu(props: ArtifactMenuProps) {
       },
     );
   };
-  const later = props.fixedFile ? { disabled: true, hint: "Main window" } : {};
+  const later = props.fixedFile ? { disabled: true, hint: copy("mainWindow") } : {};
   const entries: MenuEntry[] = [
-    { note: `${NOUN[item.kind]} · ${editedLabel(item.modified_at, new Date()).replace("Edited", "Updated")}` },
-    { label: `Open in ${PROGRAM[item.kind]}`, icon: <ExternalLinkIcon className="h-4 w-4" />, onSelect: () => props.open(false) },
-    { label: "Show in folder", icon: <FolderIcon className="h-4 w-4" />, onSelect: () => props.open(true) },
+    { note: `${copy(NOUN[item.kind])} · ${copy("updated", { when: editedWhen(item.modified_at, new Date()) })}` },
+    { label: copy("openIn", { program: PROGRAM[item.kind] === "browser" ? copy("browser") : PROGRAM[item.kind] }), icon: <ExternalLinkIcon className="h-4 w-4" />, onSelect: () => props.open(false) },
+    { label: copy("showInFolder"), icon: <FolderIcon className="h-4 w-4" />, onSelect: () => props.open(true) },
     "divider",
-    { label: "Rename", icon: <PencilIcon className="h-4 w-4" />, ...later, onSelect: () => setDialog("rename") },
-    { label: "Duplicate", icon: <CopyIcon className="h-4 w-4" />, onSelect: duplicate },
-    { label: props.pinned ? "Unpin" : "Pin", icon: <PinIcon className="h-4 w-4" />, accel: "p", hint: "P", onSelect: props.onPin },
-    { label: "Copy path", icon: <LinkIcon className="h-4 w-4" />, onSelect: () => void navigator.clipboard?.writeText(item.location) },
+    { label: copy("rename"), icon: <PencilIcon className="h-4 w-4" />, ...later, onSelect: () => setDialog("rename") },
+    { label: copy("duplicate"), icon: <CopyIcon className="h-4 w-4" />, onSelect: duplicate },
+    { label: props.pinned ? copy("unpin") : copy("pin"), icon: <PinIcon className="h-4 w-4" />, accel: "p", hint: "P", onSelect: props.onPin },
+    { label: copy("copyPath"), icon: <LinkIcon className="h-4 w-4" />, onSelect: () => void navigator.clipboard?.writeText(item.location) },
     ...(props.extra?.length ? (["divider", ...props.extra] as MenuEntry[]) : []),
     "divider",
-    { label: "Delete", icon: <TrashIcon className="h-4 w-4" />, danger: true, ...later, onSelect: () => setDialog("delete") },
+    { label: copy("delete"), icon: <TrashIcon className="h-4 w-4" />, danger: true, ...later, onSelect: () => setDialog("delete") },
   ];
 
   return (
     <>
-      {menuOpen && <SlideMenu anchor={props.anchor} label={`Options for ${item.name}`} width={props.width ?? 240} align={props.align} entries={entries} onClose={() => setMenuOpen(false)} />}
+      {menuOpen && <SlideMenu anchor={props.anchor} label={copy("options", { name: item.name })} width={props.width ?? 240} align={props.align} entries={entries} onClose={() => setMenuOpen(false)} />}
       {dialog === "rename" && <RenameDialog current={item.name} rename={(name) => renameArtifact(item.id, name)} onCancel={() => setDialog(null)} onDone={(next) => settle("renamed", next)} />}
       {dialog === "delete" && (
         <ConfirmDialog
-          title={`Delete ${item.name}?`}
-          description={`This moves ${item.name} to the Recycle Bin and removes it from Artifacts.`}
+          title={copy("deleteTitle", { name: item.name })}
+          description={copy("recycle", { name: item.name })}
           onCancel={() => setDialog(null)}
           onConfirm={remove}
         />
       )}
       {failure && (
-        <ConfirmDialog title="That did not work" description={failure} confirmLabel="OK" tone="neutral" onCancel={() => setFailure(null)} onConfirm={() => setFailure(null)} />
+        <ConfirmDialog title={copy("thatDidNotWork")} description={failure} confirmLabel={copy("ok")} tone="neutral" onCancel={() => setFailure(null)} onConfirm={() => setFailure(null)} />
       )}
     </>
   );

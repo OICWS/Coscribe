@@ -1,3 +1,4 @@
+import { taskText } from "../lib/scheduleCopy";
 import { useState } from "react";
 import { everyWords } from "../lib/scheduleLabels";
 import { fileInputs, type ScheduleForm } from "../lib/scheduleForm";
@@ -13,19 +14,19 @@ import { WebhookTriggerFields } from "./WebhookTriggerFields";
 // new shows up in a connector (decision 0039), or when a program sends it an event (decision 0040).
 
 const FREQUENCY_OPTIONS: { value: ScheduleKind; label: string }[] = [
-  { value: "manual", label: "Manual" },
-  { value: "hourly", label: "Hourly" },
-  { value: "daily", label: "Daily" },
-  { value: "weekdays", label: "Weekdays" },
-  { value: "weekly", label: "Weekly" },
-  { value: "monthly", label: "Monthly" },
+  { value: "manual", get label() { return taskText("manual"); } },
+  { value: "hourly", get label() { return taskText("hourly"); } },
+  { value: "daily", get label() { return taskText("daily"); } },
+  { value: "weekdays", get label() { return taskText("weekdays"); } },
+  { value: "weekly", get label() { return taskText("weekly"); } },
+  { value: "monthly", get label() { return taskText("monthly"); } },
 ];
 
 const WORKFLOW_OPTIONS: { value: ScheduleKind; label: string }[] = [
-  { value: "every", label: "Every few minutes" },
-  { value: "folder", label: "When a file arrives in a folder" },
-  { value: "connector", label: "When something new shows up in a connector" },
-  { value: "webhook", label: "When a program sends it an event" },
+  { value: "every", get label() { return taskText("everyFewMinutes"); } },
+  { value: "folder", get label() { return taskText("whenAFileArrivesInA"); } },
+  { value: "connector", get label() { return taskText("whenSomethingNewShowsUpIn"); } },
+  { value: "webhook", get label() { return taskText("whenAProgramSendsItAn"); } },
 ];
 
 const EVERY_MINUTES = [5, 10, 15, 30, 60, 120, 240, 480, 720, 1440];
@@ -33,13 +34,13 @@ const EVERY_MINUTES = [5, 10, 15, 30, 60, 120, 240, 480, 720, 1440];
 // Display order is Sunday first (JS Date.getDay() order); `value` is ScheduleRule.weekday's own
 // convention (0=Monday..6=Sunday), so this table bridges the two.
 const WEEKDAY_OPTIONS: { label: string; value: number }[] = [
-  { label: "Sunday", value: 6 },
-  { label: "Monday", value: 0 },
-  { label: "Tuesday", value: 1 },
-  { label: "Wednesday", value: 2 },
-  { label: "Thursday", value: 3 },
-  { label: "Friday", value: 4 },
-  { label: "Saturday", value: 5 },
+  { get label() { return taskText("sunday"); }, value: 6 },
+  { get label() { return taskText("monday"); }, value: 0 },
+  { get label() { return taskText("tuesday"); }, value: 1 },
+  { get label() { return taskText("wednesday"); }, value: 2 },
+  { get label() { return taskText("thursday"); }, value: 3 },
+  { get label() { return taskText("friday"); }, value: 4 },
+  { get label() { return taskText("saturday"); }, value: 5 },
 ];
 
 const control = "rounded-md border border-[var(--border)] bg-transparent px-2 py-1.5 text-sm outline-none";
@@ -58,7 +59,7 @@ function FolderFields({
     <div className="flex w-full flex-col gap-2 pl-[6.5rem]">
       <div className="flex gap-2">
         <input
-          aria-label="Folder to watch"
+          aria-label={taskText("folderToWatch")}
           className={`${control} min-w-0 flex-1`}
           placeholder="C:\Users\you\Downloads\Invoices"
           value={form.folder}
@@ -69,13 +70,13 @@ function FolderFields({
           className="rounded-md border border-[var(--border)] px-3 text-sm hover:bg-[var(--card-bg)]"
           onClick={() => setBrowsing(true)}
         >
-          Choose…
+          {taskText("choose")}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="text-[var(--muted)]">Only files named like</span>
+        <span className="text-[var(--muted)]">{taskText("onlyFilesNamedLike")}</span>
         <input
-          aria-label="File name pattern"
+          aria-label={taskText("fileNamePattern")}
           className={`${control} w-28 font-mono text-[12.5px]`}
           placeholder="*.pdf"
           value={form.pattern}
@@ -83,9 +84,9 @@ function FolderFields({
         />
         {inputs.length > 1 && (
           <>
-            <span className="text-[var(--muted)]">given to</span>
+            <span className="text-[var(--muted)]">{taskText("givenTo")}</span>
             <SelectMenu
-              ariaLabel="Input the file goes to"
+              ariaLabel={taskText("inputTheFileGoesTo")}
               variant="field"
               className="w-40"
               value={form.input || inputs[0]}
@@ -96,8 +97,7 @@ function FolderFields({
         )}
       </div>
       <p className="text-xs text-[var(--muted)]">
-        Each new file starts one run, once it has finished writing. Files already there are left alone; ones that arrive
-        while Coscribe is closed run when it starts.
+        {taskText("eachNewFileStartsOneRun")}
       </p>
       {browsing && (
         <DirBrowserModal
@@ -134,22 +134,22 @@ export function FrequencyRow({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {/* w-24 keeps the Frequency and Permissions controls' left edges aligned. */}
-      <label className="w-24 shrink-0 text-sm font-medium">Frequency</label>
+      <label className="w-24 shrink-0 text-sm font-medium">{taskText("frequency")}</label>
       <SelectMenu
-        ariaLabel="Frequency"
+        ariaLabel={taskText("frequency")}
         variant="field"
         className="w-72"
         value={form.kind}
         options={options.map((opt) => {
           const needsInput = opt.value === "folder" && inputs.length === 0;
-          return { ...opt, disabled: needsInput, label: needsInput ? `${opt.label} (needs a file input)` : opt.label };
+          return { ...opt, disabled: needsInput, label: needsInput ? taskText("needsAFileInput", { v1: opt.label }) : opt.label };
         })}
         onChange={(kind) => set({ kind })}
       />
       {(form.kind === "daily" || form.kind === "weekdays" || form.kind === "weekly") && timeInput}
       {form.kind === "weekly" && (
         <SelectMenu
-          ariaLabel="Weekday"
+          ariaLabel={taskText("weekday")}
           variant="field"
           className="w-36"
           value={form.weekday}
@@ -159,27 +159,26 @@ export function FrequencyRow({
       )}
       {form.kind === "monthly" && (
         <>
-          <span className="text-sm text-[var(--muted)]">starts on</span>
+          <span className="text-sm text-[var(--muted)]">{taskText("startsOn")}</span>
           <input type="date" className={control} value={form.date} onChange={(e) => set({ date: e.target.value })} />
           {timeInput}
         </>
       )}
       {(form.kind === "every" || form.kind === "connector") && (
         <SelectMenu
-          ariaLabel="How often"
+          ariaLabel={taskText("howOften")}
           variant="field"
           className="w-36"
           value={form.minutes}
           options={[...new Set([...EVERY_MINUTES, form.minutes])]
             .sort((a, b) => a - b)
-            .map((minutes) => ({ value: minutes, label: minutes === 60 ? "1 hour" : everyWords(minutes) }))}
+            .map((minutes) => ({ value: minutes, label: minutes === 60 ? taskText("oneHour") : everyWords(minutes) }))}
           onChange={(minutes) => set({ minutes })}
         />
       )}
       {form.kind === "every" && (
         <p className="w-full pl-[6.5rem] text-xs text-[var(--muted)]">
-          For a task that checks for something new: end it with a check that ends the run quietly when there is nothing,
-          so only real runs notify you.
+          {taskText("forATaskThatChecksFor")}
         </p>
       )}
       {form.kind === "folder" && <FolderFields form={form} onChange={onChange} inputs={inputs} />}

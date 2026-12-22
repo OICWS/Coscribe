@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from .columns import explicit_width_starts, sheet_spans
-from .parts import REL_ID, rels_path, resolve_part, sheet_parts
+from .parts import NAMESPACE, REL_ID, rels_path, resolve_part, sheet_parts
+from .remainder import remainder
 
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
 Key = tuple[str, str, str]
@@ -42,8 +43,9 @@ def _cells(sheet: Any, fields: Fields) -> None:
                 value = vars(value).copy()
             fields[name, "cell", address] = (cell.data_type, value)
         # Resolve the shared style once. Comparing only s= would miss a changed font.
-        if cell.style_id not in styles:
-            styles[cell.style_id] = (
+        style = cell.style_id
+        if style not in styles:
+            styles[style] = (
                 cell.number_format,
                 _xml(cell.font),
                 _xml(cell.fill),
@@ -53,7 +55,7 @@ def _cells(sheet: Any, fields: Fields) -> None:
                 cell.quotePrefix,
             )
         if cell.has_style:
-            fields[name, "style", address] = styles[cell.style_id]
+            fields[name, "style", address] = styles[style]
         if cell.comment:
             fields[name, "note", address] = (cell.comment.text, cell.comment.author)
         if cell.hyperlink:
@@ -94,12 +96,18 @@ def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
         layout = copy(layout)
         layout.outlineLevelCol = None
     fields[name, "layout", ""] = _xml(layout)
+    # Omitted rightToLeft and explicit false both mean left-to-right. A sheet
+    # can have a different direction in each workbook window.
+    rtl_views = sorted(view.workbookViewId for view in sheet.views.sheetView if view.rightToLeft)
+    if rtl_views:
+        fields[name, "direction", ""] = rtl_views
     fields[name, "freeze", ""] = sheet.freeze_panes
     fields[name, "tab_color", ""] = str(sheet.sheet_properties.tabColor)
     fields[name, "print", ""] = (
         _xml(sheet.page_setup),
         _xml(sheet.page_margins),
         sheet.print_title_rows,
+        sheet.print_title_cols,
         # The sheet is already in the key. Its name changes on rename, the ranges do not.
         tuple(sorted(area.coord for area in sheet._print_area.ranges)),
     )
@@ -191,12 +199,12 @@ def _charts(
                 if node.text == "None":
                     node.text = None
             _series(tree, sheet, address, fields)
-            fields[sheet, "chart", address] = (_chart_fields(tree), geometry)
+            fields[sheet, "chart", address] = (_xml_fields(tree), geometry)
 
 
-def _chart_fields(node: Any) -> tuple[Any, ...]:
+def _xml_fields(node: Any) -> tuple[Any, ...]:
     """Use expanded names and ordered children. Ignore XML prefixes and indentation."""
-    children = tuple(_chart_fields(child) for child in node if isinstance(child.tag, str))
+    children = tuple(_xml_fields(child) for child in node if isinstance(child.tag, str))
     return node.tag, dict(node.attrib), None if children else node.text, children
 
 
@@ -205,7 +213,7 @@ def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
         key = f"{at} #{i}"
         caches = []
         for node in series.findall(".//{*}numCache") + series.findall(".//{*}strCache"):
-            caches.append(_chart_fields(node))
+            caches.append(_xml_fields(node))
             node.getparent().remove(node)
         if caches:
             fields[sheet, "chart cache", key] = caches
@@ -213,7 +221,7 @@ def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
         # the cache type on save. Compare the category binding, including its formula.
         for category in series.findall("{*}cat/{*}numRef"):
             category.tag = category.tag.removesuffix("numRef") + "strRef"
-        fields[sheet, "series", key] = _chart_fields(series)
+        fields[sheet, "series", key] = _xml_fields(series)
         series.getparent().remove(series)
 
 
@@ -233,7 +241,48 @@ def _hidden_members(report: Any) -> frozenset[tuple[str, str, Any]]:
                 raise ValueError(f"Unverified pivot filter on {report.name} ({source.name})")
             member = members._fields[item.x]
             hidden.add((source.name, member.tagname, getattr(member, "v", None)))
-    return frozenset(hidden)
+    return frozenset(hidden | _chosen_pages(report))
+
+
+def _member(cache: Any, field: int, index: int | None) -> tuple[str, Any] | None:
+    """A cache field's shared item. Its position moves when the cache is written again."""
+    items = cache.cacheFields[field].sharedItems if field < len(cache.cacheFields) else None
+    if items is None or index is None or not 0 <= index < len(items._fields):
+        return None
+    return items._fields[index].tagname, getattr(items._fields[index], "v", None)
+
+
+def _chosen_pages(report: Any) -> set[tuple[str, str, Any]]:
+    chosen = set()
+    for page in report.pageFields:
+        if page.item is None:
+            continue
+        items = report.pivotFields[page.fld].items if page.fld < len(report.pivotFields) else ()
+        member = _member(report.cache, page.fld, items[page.item].x) if items else None
+        if member is None:
+            raise ValueError(f"Unverified pivot page filter on {report.name}")
+        chosen.add((report.cache.cacheFields[page.fld].name, "page", member))
+    return chosen
+
+
+def _pivot_data(workbook: Any, cache: Any) -> tuple[str, str, tuple[Any, ...]]:
+    """Where the source rows came from, and the copy of them kept inside the workbook."""
+    source = cache.cacheSource.worksheetSource if cache.cacheSource else None
+    sheet, area = (source.sheet or "", source.ref or "") if source else ("", "")
+    if source and source.name and not area:
+        for owner in workbook.worksheets:
+            if source.name in owner.tables:
+                sheet, area = owner.title, owner.tables[source.name].ref
+    rows = []
+    for row in cache.records.r if cache.records else ():
+        values = []
+        for column, value in enumerate(row._fields):
+            known = value.tagname, getattr(value, "v", None)
+            if value.tagname == "x":
+                known = _member(cache, column, value.v) or known
+            values.append(known)
+        rows.append(tuple(values))
+    return sheet, area, tuple(rows)
 
 
 def full_calc_on_load(root: Any) -> bool | None:
@@ -286,6 +335,7 @@ def _pivots(
                 if gaps is None:
                     raise
                 gaps[sheet.title, "pivot filter", name] = "ambiguous_pivot_filter"
+            fields[sheet.title, "pivot data", name] = _pivot_data(workbook, report.cache)
             fields[sheet.title, "refreshOnLoad", name] = bool(report.cache.refreshOnLoad)
             fields[sheet.title, "fullCalcOnLoad", name] = on_load
 
@@ -293,6 +343,91 @@ def _pivots(
         members = frozenset(reports_sharing_cache)
         for title, name in members:
             fields[title, "pivot cache", name] = members
+
+
+_X14 = "{http://schemas.microsoft.com/office/spreadsheetml/2009/9/main}"
+_XM = "{http://schemas.microsoft.com/office/excel/2006/main}"
+
+
+def _rule_links(sheet: Any, name: str) -> dict[str, list[tuple[Key, str, str, str]]]:
+    from openpyxl.worksheet.cell_range import MultiCellRange
+
+    # openpyxl groups repeated ranges and drops the extension IDs. Recover the
+    # same ordinal from the worksheet, counting ordinary rules as well.
+    positions: dict[str, int] = {}
+    links: dict[str, list[tuple[Key, str, str, str]]] = {}
+    for group in sheet.findall(f"{NAMESPACE}conditionalFormatting"):
+        area = str(MultiCellRange(group.get("sqref", "")))
+        for base in group.findall(f"{NAMESPACE}cfRule"):
+            positions[area] = positions.get(area, 0) + 1
+            key = (name, "rule", f"{area} #{positions[area]}")
+            ids = base.findall(f"{NAMESPACE}extLst/{NAMESPACE}ext/{_X14}id")
+            for link in ids:
+                uri = link.getparent().get("uri", "")
+                identifier = link.text if len(ids) == 1 else None
+                links.setdefault(identifier or "", []).append((key, area, base.get("type"), uri))
+    return links
+
+
+def _extended_rules(sheet: Any, name: str, fields: Fields, gaps: _Gaps | None) -> None:
+    """Join worksheet extensions to the original rule, never by extension order."""
+    from openpyxl.worksheet.cell_range import MultiCellRange
+
+    def uncertain(key: Key) -> None:
+        if gaps is None:
+            raise ValueError(f"Cannot verify the x14 extension for {describe(key)}")
+        gaps[key] = "ambiguous_x14_rule"
+
+    modern: dict[str, list[Any]] = {}
+    for rule in sheet.iter(f"{_X14}cfRule"):
+        modern.setdefault(rule.get("id", ""), []).append(rule)
+
+    if not modern and sheet.find(f".//{_X14}id") is None:
+        return
+
+    for identifier, owners in _rule_links(sheet, name).items():
+        matches = modern.pop(identifier, [])
+        if not identifier or len(owners) != 1 or len(matches) != 1:
+            for owner, *_ in owners:
+                uncertain(owner)
+            continue
+        owner, area, kind, uri = owners[0]
+        extension = matches[0]
+        parent = extension.getparent()
+        ranges = parent.findall(f"{_XM}sqref")
+        try:
+            target = str(MultiCellRange(ranges[0].text or "")) if len(ranges) == 1 else ""
+        except (TypeError, ValueError):
+            target = ""
+        if (
+            owner not in fields
+            or parent.tag != f"{_X14}conditionalFormatting"
+            or not target
+            or target != area
+            or extension.get("type") != kind
+        ):
+            uncertain(owner)
+            continue
+        container = parent.getparent()
+        if container.tag != f"{_X14}conditionalFormattings" or container.getparent() is None:
+            uncertain(owner)
+            continue
+        fields[owner] = (
+            fields[owner],
+            uri,
+            container.getparent().get("uri"),
+            dict(parent.attrib),
+            _xml_fields(extension),
+        )
+
+    # Standalone extensions have no reliable ordinal in the legacy rule list.
+    standalone: dict[str, int] = {}
+    for rules in modern.values():
+        for rule in rules:
+            parent = rule.getparent()
+            area = parent.findtext(f"{_XM}sqref") or "unknown range"
+            index = standalone[area] = standalone.get(area, 0) + 1
+            uncertain((name, "rule", f"{area} #x14-{index}"))
 
 
 def _package_fields(
@@ -308,11 +443,21 @@ def _package_fields(
         for name, part in parts.items():
             _charts(archive, part, name, fields, gaps)
             sheet = etree.fromstring(archive.read(part))
+            _extended_rules(sheet, name, fields, gaps)
+            # openpyxl has no round-trip representation for these worksheet settings.
+            for tag, label in (
+                ("cellWatches", "watched cells"),
+                ("ignoredErrors", "ignored errors"),
+            ):
+                node = sheet.find(NAMESPACE + tag)
+                if node is not None:
+                    fields[name, label, ""] = _xml_fields(node)
             for formula in sheet.iterfind(".//{*}c/{*}f"):
                 cell = formula.getparent()
                 value = cell.findtext("{*}v")
                 if value or cell.get("t") == "str":
                     fields[name, "recalculated", cell.get("r")] = (cell.get("t", "n"), value)
+        fields.update(remainder(archive, parts))
 
 
 def snapshot(path: Path | bytes, workbook: Any = None) -> Fields:
@@ -336,6 +481,13 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
             _xml(workbook._protections[0]),
         )
     }
+    for style in workbook._named_styles:
+        fields["", "named style", style.name] = (
+            style.builtinId,
+            bool(style.hidden),
+            style.number_format,
+            *map(_xml, (style.font, style.fill, style.border, style.alignment, style.protection)),
+        )
     for sheet in workbook.worksheets:
         fields[sheet.title, "sheet", ""] = True
         _cells(sheet, fields)

@@ -26,10 +26,34 @@ describe("what a task remembers, as a person reads and edits it", () => {
   it("edits a list one item per line, keeping objects", () => {
     expect(memoryText(["a", { id: 2 }], "list")).toBe('a\n{"id":2}');
     expect(memoryFromText(' a \n\n{"id":2}\n', "list")).toEqual(["a", { id: 2 }]);
-    expect(memoryFromText("  ", "list")).toBeNull();
+    expect(memoryFromText("  ", "list", ["a"])).toEqual([]);
+    expect(memoryFromText("  ", "text", "a")).toBeNull();
     expect(memoryFromText("12", "number")).toBe(12);
     expect(memoryPreview(["a", "b", "c", "d"])).toBe("4 items: a, b, c, …");
     expect(memoryPreview(null)).toBe("Nothing yet");
+  });
+
+  it.each([
+    [[]],
+    [[127, "127", true, "memo\ncontinued", { id: 2 }]],
+    [["", " spaced ", '{"id":2}', '"quoted"', null]],
+  ])("keeps %j when it is saved unchanged, and its other items when a line is added", (list) => {
+    const text = memoryText(list, "list");
+    expect(memoryFromText(text, "list", list)).toEqual(list);
+    expect(memoryFromText(`${text}\nnew`, "list", list)).toEqual([...list, "new"]);
+  });
+
+  it("tells a number from the same digits as text, whichever is edited or removed", () => {
+    expect(memoryText(["127", 127], "list")).toBe('"127"\n127');
+    expect(memoryFromText("changed\n127", "list", ["127", 127])).toEqual(["changed", 127]);
+    expect(memoryFromText('"127"', "list", [127, "127"])).toEqual(["127"]);
+    expect(memoryFromText('"128"\n127', "list", ["127", 127])).toEqual(["128", 127]);
+    expect(memoryText(["127"], "list")).toBe("127");
+  });
+
+  it("reads typed lines as text, and a quoted line break as one item", () => {
+    expect(memoryFromText('127\n"hello"\n"two\\nlines"', "list", [])).toEqual(["127", '"hello"', "two\nlines"]);
+    expect(memoryFromText(" 007 ", "text", " 007 ")).toBe(" 007 ");
   });
 
   it("says what a remember step and a quiet check do", () => {

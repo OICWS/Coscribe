@@ -76,8 +76,52 @@ test("editing the last SVG keeps a 4:3 canvas and the text under the pointer", a
   await expect.poll(() => sources(name)).toEqual(["01-cover.html"]);
   expect(readFileSync(join(pages(name), "01-cover.html"), "utf8")).toContain("Marine survey");
   await expect.poll(async () => (await deckOf(page, name)).changed).toBe(false);
+  const notice = page.getByRole("status", { name: "Slide save" });
+  const toggle = notice.getByRole("button", { name: "Save details" });
+  const details = notice.getByRole("region", { name: "Save details" });
+  await expect(toggle).toBeVisible();
+  await expect(details).toBeHidden();
+  await toggle.press("Enter");
+  await expect(details).toBeVisible();
+  await expect(details).toContainText("text on slide 1");
+  await expect(details).not.toContainText("obj-");
+  await expect(details).toContainText("Not verified · Visual fidelity of slide 1 after SVG conversion");
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(toggle).toBeFocused();
   const saved = (await stage.boundingBox())!;
   expect(saved.width / saved.height).toBeCloseTo(4 / 3, 2);
+
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(toggle).toBeInViewport();
+  await toggle.click();
+  await expect(details).toBeVisible();
+  const narrow = (await details.boundingBox())!;
+  expect(narrow.x).toBeGreaterThanOrEqual(0);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1600, height: 1200 });
+  await expect.poll(async () => (await stage.boundingBox())!.width).toBeCloseTo(saved.width, 0);
+
+  // Submit the next text edit against an obsolete revision to the real save endpoint.
+  const file = () => readFileSync(join(WORKSPACE!, name + ".pptx"));
+  const firstSave = file();
+  await page.route("**/slides/0/source", (route) => route.continue({
+    postData: JSON.stringify({ ...route.request().postDataJSON(), version: "stale" }),
+  }), { times: 1 });
+  await page.mouse.dblclick(point.x, point.y);
+  await expect(editor).toHaveText("Marine survey");
+  await editor.fill("Rejected title");
+  const refused = page.waitForResponse("**/slides/0/source");
+  await page.keyboard.press("Escape");
+  expect((await refused).status()).toBe(409);
+  await expect(page.getByRole("alert")).toContainText("This slide changed");
+  await expect(notice).toHaveCount(0);
+  expect(file()).toEqual(firstSave);
+  const alert = (await page.getByRole("alert").boundingBox())!;
+  const insert = page.getByRole("button", { name: "Insert a picture" });
+  await expect(insert).toBeVisible();
+  expect((await insert.boundingBox())!.y).toBeGreaterThanOrEqual(alert.y + alert.height);
 });
 
 test("the format bar leaves text near the top of a slide clickable", async ({ page }) => {
@@ -242,6 +286,9 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "slide", "cards", "cover"]);
     expect(sources(name)).toEqual(await slideNames());
 
+    const notice = page.getByRole("status", { name: "Slide save" });
+    await expect(notice).toContainText("move slide 1 to 4");
+    await expect(notice).not.toContainText("Not verified");
     await thumbnail(2).click({ button: "right", position: { x: 20, y: 5 } });
     await menuItem("Delete").click();
     await expect.poll(async () => stems(await slideNames())).toEqual(["cover-copy", "cards", "cover"]);
@@ -254,10 +301,12 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect(thumbnail(4)).toHaveCount(0);
     await page.getByRole("button", { name: /^Undo/ }).click();
     await expect(thumbnail(4)).toBeVisible();
+    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("Undo saved");
     await expect.poll(async () => (await slideNames()).length).toBe(4);
     expect(sources(name)).toEqual(await slideNames());
     await page.getByRole("button", { name: /^Redo/ }).click();
     await expect.poll(slideNames).toEqual(deleted);
+    await expect(page.getByRole("status", { name: "Slide save" })).toContainText("Redo saved");
     await expect(thumbnail(4)).toHaveCount(0);
     expect(sources(name)).toEqual(deleted);
   });

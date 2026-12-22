@@ -12,16 +12,20 @@ from langchain_core.messages import BaseMessage
 from ..runtime import ToolMetadata
 from ..tools import NotBuiltFromPages, WorkspaceScope, deck_edits_since_coscribe
 from .activity import summarize_activity
+from .file_moves import FileMoves
 
 _MAX_NAMES = 12
 
 
 def deck_edits_note(
-    messages: list[BaseMessage], catalog: dict[str, ToolMetadata], scope: WorkspaceScope
+    messages: list[BaseMessage],
+    catalog: dict[str, ToolMetadata],
+    scope: WorkspaceScope,
+    moves: FileMoves | None = None,
 ) -> str:
     """One line for each deck this conversation has worked on that the user changed since, or an
     empty string. Reporting a change marks it told, so it is said once."""
-    activity = summarize_activity(messages, catalog, scope)
+    activity = summarize_activity(messages, catalog, scope, moves)
     lines = []
     for entry in [*activity["outputs"], *activity["references"]]:
         if not entry["exists"] or not entry["path"].lower().endswith(".pptx"):

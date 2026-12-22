@@ -1,0 +1,30 @@
+name: CI room
+
+# Start again what the limits of scripts/ci_gate.py turned away, once there is room (decision 0092),
+# so that no pull request waits for somebody to notice.
+"on":
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-room
+
+permissions:
+  actions: write
+  contents: read
+  pull-requests: read
+
+jobs:
+  rerun:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run the turned-away jobs again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I office-agent/scripts/ci_gate.py rerun

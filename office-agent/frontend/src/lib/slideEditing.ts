@@ -1,5 +1,9 @@
 /** One slide as the editor reads and saves it (`/api/threads/{id}/slides/{index}/parts|source`). */
+import { area } from "./i18n";
+import en from "../locales/en/slides.json";
+import zh from "../locales/zh-CN/slides.json";
 import { parseSection, writeSection, type Box } from "./slideSource";
+import { slideGroups } from "./slideGroups";
 import type { DesignSystem } from "./slideText";
 
 export interface SlidePart {
@@ -19,7 +23,7 @@ export interface SlidePart {
 
 export interface SlideParts {
   name: string;
-  /** "page" until the first save turns the SVG page into a section. */
+  /** A reversible edit can keep the authored SVG page. */
   kind: "page" | "section";
   version: string;
   source: string;
@@ -28,7 +32,16 @@ export interface SlideParts {
   underlay?: string;
 }
 
-export interface SavedSlide {
+export interface SlideSave {
+  receipt: {
+    requested: string[];
+    allowed_consequences: string[];
+    collateral: string[];
+    unverified: string[];
+  };
+}
+
+export interface SavedSlide extends SlideSave {
   name: string;
   version: string;
   /** What the build found on the slide: text that no longer fits, ... */
@@ -50,10 +63,28 @@ export class SlideChangedError extends Error {
 const url = (threadId: string, index: number, end: string) =>
   `/api/threads/${encodeURIComponent(threadId)}/slides/${index}/${end}`;
 
+const copy = area(en, zh);
+
+interface Refusal {
+  error?: string;
+  changed?: "slide" | "deck";
+  reason?: string;
+  slide?: number;
+}
+
+const REFUSALS = { slide_canvas: "refusedCanvas", slide_picture: "refusedPicture", slide_render: "refusedRender" } as const;
+
+/** The server gives a stable reason beside its English sentence, for the app language to word. */
+function refusalText({ reason, slide }: Refusal) {
+  if (!reason || !Object.hasOwn(REFUSALS, reason)) return null;
+  const where = slide === undefined ? copy("thisSlide") : copy("refusedSlide", { slide });
+  return copy(REFUSALS[reason as keyof typeof REFUSALS], { where });
+}
+
 async function json<T>(response: Response): Promise<T> {
   if (response.ok) return (await response.json()) as T;
-  const body = (await response.json().catch(() => ({}))) as { error?: string; changed?: "slide" | "deck" };
-  const message = body.error ?? `HTTP ${response.status}`;
+  const body = (await response.json().catch(() => ({}))) as Refusal;
+  const message = refusalText(body) ?? body.error ?? `HTTP ${response.status}`;
   throw body.changed ? new SlideChangedError(message, body.changed) : new Error(message);
 }
 
@@ -69,12 +100,27 @@ async function fetchAgain(input: string): Promise<Response> {
   }
 }
 
-export async function getSlideParts(threadId: string, path: string, index: number, expected?: string | null) {
-  const read = await json<SlideParts>(await fetchAgain(`${url(threadId, index, "parts")}?path=${encodeURIComponent(path)}`));
+export async function getSlideParts(
+  threadId: string, path: string, index: number, expected?: string | null,
+  canvas?: { width: number; height: number },
+) {
+  const query = canvas ? "&include_selection=true" : "";
+  const read = await json<SlideParts & { selection?: Parameters<typeof slideGroups>[0] }>(
+    await fetchAgain(`${url(threadId, index, "parts")}?path=${encodeURIComponent(path)}${query}`),
+  );
   if (expected !== undefined && expected !== read.version) {
     throw new SlideChangedError("This slide changed. Reopen the presentation to review it before editing.", "slide");
   }
-  return read;
+  const groups = canvas && read.kind === "page" && read.selection
+    ? slideGroups(read.selection, canvas, async (revision, key, change) =>
+        json<SavedSlide & { key: string | null }>(await fetch(url(threadId, index, "icon"), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...change, path, version: read.version, revision, key }),
+        })),
+      )
+    : null;
+  return { ...read, groups };
 }
 
 export const saveSlideSource = async (threadId: string, path: string, index: number, source: string, version: string, removed: string[] = []) =>
@@ -119,7 +165,7 @@ export type Arrange =
 
 /** A new, copied, moved or deleted slide; returns the index of the slide to show. */
 export const arrangeSlides = async (threadId: string, path: string, version: string, change: Arrange) =>
-  json<{ index: number }>(
+  json<SlideSave & { index: number }>(
     await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/arrange`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -136,7 +182,7 @@ export interface SlideHistory {
 const historyUrl = (threadId: string) => `/api/threads/${encodeURIComponent(threadId)}/slides/history`;
 
 export const stepSlideHistory = async (threadId: string, path: string, version: string, action: "undo" | "redo" | "discard") =>
-  json<SlideHistory>(
+  json<SlideSave & SlideHistory>(
     await fetch(historyUrl(threadId), {
       method: "POST",
       headers: { "Content-Type": "application/json" },

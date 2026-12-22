@@ -28,6 +28,8 @@ or PowerPoint, or how the viewer draws a workbook.
 - Finish recalculation and chart caches on the stage. Compare fields against the bound
   edit before publishing an existing XLSX through `SingleFileCommit` (0084).
   Keep the requested changes and allowed consequences separate in the receipt.
+- What the save drops without a field of its own goes to a copy, or is named in `not_kept` when
+  it is only a printer, program or note-display setting (0090).
 
 ## Tests
 `tests/test_verified_xlsx.py`,

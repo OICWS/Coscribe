@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from coscribe_pptx import VerificationError
 from coscribe_pptx.manifest import claim_pages
 from coscribe_pptx.section_format import SectionError, TemplateEdit
 
@@ -41,6 +42,10 @@ def _check_template(manifest: dict[str, Any], template_pages: bool) -> None:
             raise TemplateEdit("template")
 
 
+class UnexpectedChange(SectionError):
+    user_message = "Change not saved. Unexpected changes were found. The original was kept."
+
+
 @contextmanager
 def revision(
     deck: Path, folder: Path, version: str | None = None, *, template_pages: bool = False
@@ -51,7 +56,12 @@ def revision(
         claim_pages(folder, DeckChangedError),
         _candidate(deck, folder, version, template_pages) as candidate,
     ):
-        yield candidate
+        try:
+            yield candidate
+        except VerificationError as exc:
+            # Report a refusal without triggering a stale-page reload. A private
+            # draft is still based on the current revision and remains applicable.
+            raise UnexpectedChange(str(exc)) from exc
 
 
 @contextmanager
