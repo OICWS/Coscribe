@@ -1,3 +1,4 @@
+import { msg } from "../../lib/workspaceCopy";
 import { useState, type ReactNode } from "react";
 import { ActivityTab } from "../settings";
 import { ToggleSwitch } from "../ToggleSwitch";
@@ -41,7 +42,7 @@ export function ScriptsPage({
   const [activity, setActivity] = useState(false);
   if (activity) return (
     <>
-      <button type="button" className="mb-4 text-sm text-[var(--accent-ink)] hover:underline" onClick={() => setActivity(false)}>← Back to scripts</button>
+      <button type="button" className="mb-4 text-sm text-[var(--accent-ink)] hover:underline" onClick={() => setActivity(false)}>{msg("return")}</button>
       <ActivityTab onNavigate={() => setActivity(false)} />
     </>
   );
@@ -51,25 +52,25 @@ export function ScriptsPage({
   return (
     <section className="flex flex-col gap-3">
       <p className="text-[13px] leading-relaxed text-[var(--muted)]">
-        Settings › Capabilities decides what may run on this computer; here you can turn it off for this workspace.
+        {msg("limits")}
       </p>
       <SwitchRow
-        label="Scripts"
+        label={msg("scripts")}
         detail={
           scriptsOff
-            ? "Off in Settings › Capabilities."
-            : "Python and Node.js scripts, isolated to this workspace's folders."
+            ? msg("disabled")
+            : msg("isolated")
         }
         on={run.scripts && !scriptsOff}
         disabled={scriptsOff}
         onClick={() => onChange({ ...run, scripts: !run.scripts })}
       />
       <SwitchRow
-        label="Commands"
+        label={msg("commands")}
         detail={
           commandsOff
-            ? "Off in Settings › Capabilities."
-            : "cmd and PowerShell. A command runs as you; you approve each one."
+            ? msg("disabled")
+            : msg("commandHint")
         }
         on={run.commands && !commandsOff}
         disabled={commandsOff}
@@ -77,12 +78,10 @@ export function ScriptsPage({
       />
       {failed && !scriptsOff && (
         <SwitchRow
-          label="Run scripts without isolation"
+          label={msg("without")}
           detail={
             <>
-              The isolation check failed on this computer, so scripts are off. This turns them on in this workspace
-              only: a script then runs as you and can reach anything you can. You still approve each one, and turning
-              this on is recorded in <button type="button" className="text-[var(--accent-ink)] underline" onClick={() => setActivity(true)}>Activity</button>.
+              {msg("warn")}{" "}<button type="button" className="text-[var(--accent-ink)] underline" onClick={() => setActivity(true)}>{msg("activity")}</button>{msg("period")}
             </>
           }
           on={run.unisolated}

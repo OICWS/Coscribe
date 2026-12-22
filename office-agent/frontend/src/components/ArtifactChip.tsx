@@ -1,3 +1,4 @@
+import { copy } from "../lib/artifactCopy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PAGE_KINDS, type PageKind } from "../lib/artifacts";
 import { getDesignSystems } from "../lib/rest";
@@ -5,7 +6,7 @@ import { useClickOutside } from "../lib/useClickOutside";
 import type { DesignSystemSummary } from "../types/settings";
 import { CheckIcon, ChevronDownIcon, CloseIcon, ExternalLinkIcon, PlusIcon } from "./icons";
 
-const NOUNS: Record<PageKind, string> = { docs: "document", slides: "deck", design: "design", dashboard: "dashboard", "design-system": "design system" };
+const REMOVE = { docs: "removeDoc", slides: "removeDeck", design: "removeDesign", dashboard: "removeDashboard", "design-system": "removeBrand" } as const;
 const item = "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--card-bg)]";
 const menu = "absolute bottom-full left-0 z-20 mb-2 min-w-72 max-w-96 rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]";
 
@@ -43,7 +44,7 @@ function DesignSystemChoice({ chosen, onChoose, onManage }: { chosen: string | n
     <PillMenu
       pill={({ open, onClick }) => (
         <button type="button" aria-haspopup="menu" aria-expanded={open} className="inline-flex h-7 max-w-64 items-center gap-1 rounded-lg bg-[var(--card-bg)] px-2.5 text-sm hover:bg-[var(--border)]" onClick={onClick}>
-          <span className="truncate">{chosen ? (name ?? "Design system") : "Choose design system…"}</span>
+          <span className="truncate">{chosen ? (name ?? copy("brand")) : copy("choose")}</span>
           <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
         </button>
       )}
@@ -58,15 +59,15 @@ function DesignSystemChoice({ chosen, onChoose, onManage }: { chosen: string | n
           ))}
           {chosen !== null && (
             <button type="button" role="menuitem" className={item} onClick={() => { close(); onChoose(null); }}>
-              <CloseIcon className="h-4 w-4 shrink-0" /> No design system
+              <CloseIcon className="h-4 w-4 shrink-0" /> {copy("noBrand")}
             </button>
           )}
           {(systems ?? []).length > 0 && <div className="my-1 border-t border-[var(--border)]" />}
           <button type="button" role="menuitem" className={item} onClick={() => { close(); onManage(false); }}>
-            <ExternalLinkIcon className="h-4 w-4 shrink-0" /> Manage design systems
+            <ExternalLinkIcon className="h-4 w-4 shrink-0" /> {copy("manage")}
           </button>
           <button type="button" role="menuitem" className={item} onClick={() => { close(); onManage(true); }}>
-            <PlusIcon className="h-4 w-4 shrink-0" /> Make a new design system first
+            <PlusIcon className="h-4 w-4 shrink-0" /> {copy("newBrand")}
           </button>
         </>
       )}
@@ -98,7 +99,7 @@ export function ArtifactChip({
             type="button"
             aria-haspopup="menu"
             aria-expanded={open}
-            aria-label={`${label} mode`}
+            aria-label={copy("mode", { label })}
             className="inline-flex h-7 items-center rounded-lg px-2.5 text-sm font-medium"
             style={{ background: `color-mix(in srgb, ${colour} 14%, var(--bg))`, color: colour }}
             onClick={onClick}
@@ -109,7 +110,7 @@ export function ArtifactChip({
       >
         {(close) => (
           <button type="button" role="menuitem" className={item} onClick={() => { close(); onRemove(); }}>
-            <CloseIcon className="h-4 w-4 shrink-0" /> Remove {NOUNS[kind]}
+            <CloseIcon className="h-4 w-4 shrink-0" /> {copy(REMOVE[kind])}
           </button>
         )}
       </PillMenu>
