@@ -39,7 +39,8 @@ See [`README.md`](README.md). Then check your setup works:
    pushing; CI runs `bash scripts/check.sh` (frontend `tsc -b` and build, oxlint,
    ruff, mypy, pytest), on a pull request with only the tests its change can reach
    (decision 0059) and on `main` with all of them. A change to the UI, the server, conversations,
-   workflows or the Office tools also runs the Playwright specs (`E2E`) against a stub model. Touching
+   workflows or the Office tools also runs the Playwright specs (`E2E`) against a stub model once,
+   right before it merges. Touching
    the UI also means looking at it in the running app, not only compiling it, and showing
    screenshots in the PR description (`Screenshots: none (<why>)` when nothing is visible; the
    `PR text` check fails a frontend change without one).
