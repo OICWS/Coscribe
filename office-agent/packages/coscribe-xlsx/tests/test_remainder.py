@@ -8,6 +8,8 @@ from zipfile import ZipFile
 
 import pytest
 from coscribe_xlsx import Differences, Scope, compare_fields
+from coscribe_xlsx.parts import sheet_parts
+from coscribe_xlsx.remainder import remainder
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
@@ -128,3 +130,77 @@ def test_the_rows_kept_in_two_records_of_one_link_are_compared_through_it() -> N
         return out.getvalue()
 
     assert _report(linked("17"), linked("18")).collateral == ["related customXml"]
+
+
+def _pivot(subtotal: str, tail: str = "") -> bytes:
+    original = _bytes(_book())
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    table = (
+        f'<pivotTableDefinition xmlns="{main}" name="P"><dataFields>'
+        f'<dataField name="Total" fld="0" subtotal="{subtotal}"/></dataFields>{tail}'
+        "</pivotTableDefinition>"
+    )
+    rels = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="r1" Type="{rel}/pivotTable" Target="/xl/pivotTables/pivotTable1.xml"/>'
+        "</Relationships>"
+    )
+    out = BytesIO(original)
+    with ZipFile(out, "a") as package:
+        package.writestr("xl/worksheets/_rels/sheet1.xml.rels", rels)
+        package.writestr("xl/pivotTables/pivotTable1.xml", table)
+    return out.getvalue()
+
+
+def _harmless(before: bytes, after: bytes) -> dict[str, bool]:
+    fields = []
+    for data in (before, after):
+        with ZipFile(BytesIO(data)) as package:
+            parts = sheet_parts({name: package.read(name) for name in package.namelist()})
+            fields.append(remainder(package, parts))
+    scope = Scope(fields[0])
+    outside = scope.differences(fields[1]).outside
+    return {
+        f"{kind} {address}": scope.incidental((s, kind, address), fields[1])
+        for s, kind, address in outside
+    }
+
+
+def test_only_display_options_of_a_pivot_table_may_go() -> None:
+    extension = '<extLst><ext uri="{962EF5D1-5CA2-4c93-8EF4-DBF5C05439D2}"><x/></ext></extLst>'
+    assert _harmless(_pivot("sum", extension), _pivot("sum")) == {"pivot layout P": True}
+    assert _harmless(_pivot("sum"), _pivot("average")) == {"pivot layout P": False}
+    assert _harmless(_pivot("sum"), _pivot("sum", extension)) == {"pivot layout P": False}
+
+
+def test_a_date_system_or_a_reworded_title_is_never_a_harmless_loss() -> None:
+    book = _book()
+    book.properties.title = "Q3"
+    original = _bytes(book)
+    dates = _edit(original, "xl/workbook.xml", "<workbookPr ?/>", '<workbookPr date1904="1"/>')
+    assert _harmless(original, dates) == {"setting workbookPr": False}
+    title = _edit(original, "docProps/core.xml", "Q3", "Q4")
+    assert _harmless(original, title) == {"document property title": False}
+    gone = _edit(original, "docProps/core.xml", "<dc:title.*?</dc:title>", "")
+    assert _harmless(original, gone) == {"document property title": True}
+
+
+def test_a_picture_may_lose_its_name_but_not_its_content_or_place() -> None:
+    from openpyxl.drawing.image import Image
+
+    Pixels = pytest.importorskip("PIL.Image")
+
+    def pictured(color: str, at: str = "D4") -> bytes:
+        data = BytesIO()
+        Pixels.new("RGB", (8, 8), color).save(data, "PNG")
+        book = _book()
+        book["Sales"].add_image(Image(data), at)
+        return _bytes(book)
+
+    original = pictured("red")
+    renamed = _edit(original, "xl/drawings/drawing1.xml", 'name="Image 1"', 'name="Logo"')
+    assert _harmless(renamed, original) == {"object D4": True}
+    assert _harmless(original, pictured("blue")) == {"object D4": False}
+    wider = _edit(original, "xl/drawings/drawing1.xml", 'cx="[0-9]+"', 'cx="9"')
+    assert _harmless(original, wider) == {"object D4": False}

@@ -38,7 +38,7 @@ KINDS = frozenset(
     }
 )
 
-_ON, _OFF = {"1", "true"}, {"0", "false"}
+_OFF = {"0", "false"}
 # Omitting one of these means the same as writing it (ECMA-376 part 1, section 18).
 _DEFAULTS: dict[str, dict[str, str]] = {
     "sheetPr": {"filterMode": "0", "published": "1", "enableFormatConditionsCalculation": "1"}
@@ -390,7 +390,11 @@ def _table(table: Any, sheet: str, fields: Remainder) -> None:
 
 def _pivot(report: Any, sheet: str, fields: Remainder) -> None:
     """Fields, totals and style. The members shown are typed, and Excel lays out the rows."""
-    report.attrib.pop("cacheId", None)
+    for name in ("cacheId", REL_ID):
+        report.attrib.pop(name, None)
+    for name in ("fieldListSortAscending", "mdxSubqueries"):
+        if report.get(name) in _OFF:
+            del report.attrib[name]
     for tag in ("rowItems", "colItems"):
         for node in report.findall(NAMESPACE + tag):
             report.remove(node)

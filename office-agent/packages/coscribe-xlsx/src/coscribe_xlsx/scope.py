@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from .compare import Fields, Key, describe
 
@@ -29,6 +30,33 @@ _INCIDENTAL = {
     ("setting", "workbookPr"),
 }
 _WITH_CELL = ("rich text", "cell metadata", "link text")
+
+
+def _date_system(value: Any) -> set[str]:
+    return {part[1].get("date1904", "0") for part in value or ()} - {"0"}
+
+
+def _without_extensions(node: Any) -> Any:
+    return (*node[:3], tuple(child for child in node[3] if not child[0].endswith("}extLst")))
+
+
+def _picture(value: Any) -> list[Any]:
+    """Where an object stands and which files it shows, without its names and effects."""
+    found: list[Any] = []
+
+    def visit(node: Any, inside: bool) -> None:
+        tag, attributes, text, children = node
+        name = tag.rpartition("}")[2]
+        inside = inside or name in ("from", "to", "ext", "pos", "srcRect", "xfrm")
+        if inside and (attributes or text):
+            found.append((name, attributes, text))
+        found.extend(value for value in attributes.values() if not isinstance(value, str))
+        for child in children:
+            visit(child, inside)
+
+    for item in value or ():
+        visit(item, False)
+    return found
 
 
 @dataclass
@@ -101,8 +129,14 @@ class Scope:
         """
         _, kind, address = key
         old, new = self.before.get(key), after.get(key)
-        if kind in ("document property", "active sheet", "chart frame"):
+        if kind in ("active sheet", "chart frame"):
             return True
+        if kind == "document property":
+            # A writer drops a property or adds its own. It never has a reason to reword one.
+            return old is None or new is None
+        if (kind, address) == ("setting", "workbookPr"):
+            # The date system decides what every date in the workbook says.
+            return _date_system(old) == _date_system(new)
         if (kind, address) in _INCIDENTAL:
             # Without its drawing a note or a form control has lost its box, not its look.
             return address not in ("legacyDrawing", "comments") or new is not None
@@ -110,7 +144,11 @@ class Scope:
             # The attributes only align the text. The children are the text.
             texts = [[part[3] for part in value or () if part[3]] for value in (old, new)]
             return texts[0] == texts[1]
-        return kind in ("object", "pivot layout") and old is not None and new is not None
+        if kind == "pivot layout":
+            # Only display options of newer versions may go. A total or a field may not change.
+            return old is not None and new == [_without_extensions(report) for report in old]
+        # A picture is written anew. It has to be the same picture, cropped and placed the same.
+        return kind == "object" and new is not None and _picture(old) == _picture(new)
 
     def differences(self, after: Fields, *, verified_caches: bool = False) -> Differences:
         """Compare every field, retaining uncertainty alongside collateral changes.
