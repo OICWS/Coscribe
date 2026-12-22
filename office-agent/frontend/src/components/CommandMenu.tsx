@@ -1,3 +1,4 @@
+import { greet } from "../lib/greetings";
 import type { useCommandMenu } from "../lib/useCommandMenu";
 
 type Menu = ReturnType<typeof useCommandMenu>;
@@ -49,7 +50,7 @@ export function CommandMenu({ menu, onPick }: { menu: Menu; onPick: (index: numb
 export function CommandsAfterReply() {
   return (
     <div role="status" className="absolute bottom-full left-0 z-20 mb-1 rounded-[10px] border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--muted)] shadow-[var(--shadow)]">
-      Commands are available once this reply finishes.
+      {greet("wait")}
     </div>
   );
 }

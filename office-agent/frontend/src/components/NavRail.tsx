@@ -216,7 +216,8 @@ interface NavRailProps {
   onPinnedChange: (pinned: boolean) => void;
   /** The sidebar's own button; the person can move it into the toolbar's menu. */
   showToggle?: boolean;
-  threads: ThreadSummary[];
+  /** Null until the first list arrives. */
+  threads: ThreadSummary[] | null;
   onThreadsChanged: () => void;
   onThreadRenamed: (threadId: string, title: string) => void;
   mode: NavMode;
@@ -297,7 +298,7 @@ export function NavRail({
     if (expanded) onThreadsChanged();
   }, [expanded, onThreadsChanged]);
 
-  const deletion = useThreadDeletion(threads, onThreadsChanged);
+  const deletion = useThreadDeletion(threads ?? [], onThreadsChanged);
   const confirmDelete = (revisions: Record<string, string>) => {
     setDeleteTargets([]);
     deletion.remove(deleteTargets.map((t) => t.thread_id), threadId, revisions);
@@ -373,7 +374,7 @@ export function NavRail({
               <div className="flex min-h-0 flex-1 flex-col gap-0.5">
                 <SessionLinks artifactsOpen={artifactsOpen} />
                 <ThreadList
-                  threads={deletion.listed}
+                  threads={deletion.listed} loading={threads === null}
                   currentId={threadId}
                   onChanged={onThreadsChanged}
                   onRenamed={onThreadRenamed}

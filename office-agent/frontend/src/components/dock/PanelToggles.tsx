@@ -1,3 +1,5 @@
+import { panelsCopy } from "../../lib/panelsCopy";
+import { formatNumber } from "../../lib/i18n";
 import { useState } from "react";
 import type { PanelId } from "../../lib/dockLayout";
 import { showArtifacts } from "../../lib/nav";
@@ -45,13 +47,13 @@ export function PanelToggles({
   const task = open("task");
   const background = open("background");
   const entries: ToolbarEntry[] = [
-    { id: "sidebar", label: "Sidebar", menuLabel: sidebar.open ? "Hide sidebar" : "Show sidebar", Icon: SidebarIcon, active: sidebar.open, onSelect: sidebar.toggle },
-    { id: "artifacts", label: "Artifacts", Icon: ArtifactsIcon, active: artifactsOpen, onSelect: showArtifacts },
-    { id: "task", label: "Task details", title: task ? "Hide task details" : "Show task details", Icon: PanelRightIcon, active: task, onSelect: () => onToggle("task") },
-    { id: "plan", label: "Plan", Icon: ListChecksIcon, active: open("plan"), onSelect: () => onToggle("plan") },
-    { id: "files", label: "Files", Icon: FolderIcon, active: open("files"), onSelect: () => onToggle("files") },
-    { id: "side", label: "Side chat", Icon: MessagesIcon, active: open("side"), onSelect: () => onToggle("side") },
-    { id: "browser", label: "Browser", Icon: BrowserIcon, active: open("browser"), onSelect: () => onToggle("browser") },
+    { id: "sidebar", label: panelsCopy("sidebar"), menuLabel: sidebar.open ? panelsCopy("hideSidebar") : panelsCopy("showSidebar"), Icon: SidebarIcon, active: sidebar.open, onSelect: sidebar.toggle },
+    { id: "artifacts", label: panelsCopy("artifacts"), Icon: ArtifactsIcon, active: artifactsOpen, onSelect: showArtifacts },
+    { id: "task", label: panelsCopy("task"), title: task ? panelsCopy("hideTask") : panelsCopy("showTask"), Icon: PanelRightIcon, active: task, onSelect: () => onToggle("task") },
+    { id: "plan", label: panelsCopy("plan"), Icon: ListChecksIcon, active: open("plan"), onSelect: () => onToggle("plan") },
+    { id: "files", label: panelsCopy("files"), Icon: FolderIcon, active: open("files"), onSelect: () => onToggle("files") },
+    { id: "side", label: panelsCopy("side"), Icon: MessagesIcon, active: open("side"), onSelect: () => onToggle("side") },
+    { id: "browser", label: panelsCopy("browser"), Icon: BrowserIcon, active: open("browser"), onSelect: () => onToggle("browser") },
     {
       id: "background",
       label: backgroundTitle,
@@ -60,12 +62,14 @@ export function PanelToggles({
       onSelect: () => onToggle("background"),
       badge: running > 0 && (
         <span
-          aria-label={waiting > 0 ? `${running} running, ${waiting} waiting for you` : `${running} running`}
+          aria-label={panelsCopy(waiting > 0 ? "waiting" : "running", {
+            running: formatNumber(running), waiting: formatNumber(waiting),
+          })}
           className={`flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-medium leading-none ${
             waiting > 0 ? "bg-[var(--warning)] text-[var(--bg)]" : "bg-[var(--accent)] text-[var(--accent-fg)]"
           }`}
         >
-          {running}
+          {formatNumber(running)}
         </span>
       ),
     },

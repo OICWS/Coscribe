@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnnotateEntry } from "./ImageAnnotator";
@@ -73,11 +74,11 @@ function ImageMenu({ at, src, onClose, inline }: { inline?: boolean; at: MenuAt;
       onContextMenu={(e) => e.preventDefault()}
     >
       <button type="button" role="menuitem" className={MENU_ITEM} onClick={run(() => copyImage(src))}>
-        Copy Image
+        {chat("copyImage")}
       </button>
       {address && (
         <button type="button" role="menuitem" className={MENU_ITEM} onClick={run(() => navigator.clipboard.writeText(address))}>
-          Copy Image Address
+          {chat("copyAddress")}
         </button>
       )}
       <div className="my-2 border-t border-[var(--border)]" />
@@ -88,13 +89,13 @@ function ImageMenu({ at, src, onClose, inline }: { inline?: boolean; at: MenuAt;
         className={`${MENU_ITEM} disabled:text-[var(--muted)] disabled:hover:bg-transparent`}
         onClick={run(() => navigator.clipboard.writeText(window.getSelection()?.toString() ?? ""))}
       >
-        Copy <span className="text-[var(--muted)]">Ctrl+C</span>
+        {chat("copy")} <span className="text-[var(--muted)]">Ctrl+C</span>
       </button>
       <div className="my-2 border-t border-[var(--border)]" />
       <button type="button" role="menuitem" className={MENU_ITEM} onClick={run(() => {
           document.execCommand("selectAll");
         })}>
-        Select All <span className="text-[var(--muted)]">Ctrl+A</span>
+        {chat("selectAll")} <span className="text-[var(--muted)]">Ctrl+A</span>
       </button>
     </div>
   );
@@ -122,7 +123,7 @@ export function AttachmentCard({
       <button
         type="button"
         title={view.name}
-        aria-label={`Open ${view.name}`}
+        aria-label={chat("open", { file: view.name })}
         className="relative block h-full w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg)] text-left hover:border-[var(--muted)]"
         onClick={onOpen}
         onContextMenu={(e) => {
@@ -150,7 +151,7 @@ export function AttachmentCard({
       {onRemove && (
         <button
           type="button"
-          aria-label={`Remove ${view.name}`}
+          aria-label={chat("remove", { file: view.name })}
           className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-xs text-white opacity-0 hover:bg-black/80 group-hover:opacity-100 focus-visible:opacity-100"
           onClick={onRemove}
         >
@@ -197,11 +198,11 @@ function usePdfPages(view: AttachmentView, threadId: string, initialPage?: numbe
       .then((data) => {
         if (cancelled) return;
         if (initialPage !== undefined && (!Number.isInteger(initialPage) || initialPage < 1 || initialPage > (data.pages ?? 0))) {
-          setError(data.error ?? "This page is unavailable.");
+          setError(data.error ?? chat("unavailablePage"));
         } else if (data.pages) setPages(data.pages);
-        else setError(data.error ?? "This PDF can't be shown here.");
+        else setError(data.error ?? chat("noPdf"));
       })
-      .catch(() => !cancelled && setError("This PDF can't be shown here."));
+      .catch(() => !cancelled && setError(chat("noPdf")));
     return () => {
       cancelled = true;
     };
@@ -211,7 +212,7 @@ function usePdfPages(view: AttachmentView, threadId: string, initialPage?: numbe
   const start = Math.max(1, Math.min((initialPage ?? 1) - 24, (pages ?? 0) - 49));
   const failed = () => {
     setPages(null);
-    setError("The page image could not be loaded.");
+    setError(chat("loadPage"));
   };
   return { pages, start, error, failed };
 }
@@ -305,7 +306,7 @@ export function AttachmentDialog({
           {view.kind === "image" && onAnnotated && <AnnotateEntry src={view.src} onSaved={(dataUrl) => { onAnnotated(dataUrl); onClose(); }} />}
           <button
             type="button"
-            aria-label="Close"
+            aria-label={chat("close")}
             autoFocus={!pdf}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] hover:bg-[var(--card-bg)]"
             onClick={onClose}
@@ -314,20 +315,20 @@ export function AttachmentDialog({
           </button>
         </div>
         <div tabIndex={pdf ? 0 : undefined} className={`min-h-0 flex-1 ${view.kind === "docx" ? "overflow-hidden" : "overflow-y-auto px-7 pb-7"} ${showable ? "" : "flex items-center justify-center"}`}>
-          {view.kind === "docx" && <Suspense fallback={<p className="p-6 text-sm">Loading preview…</p>}><WordPreview key={view.path} threadId={threadId} path={view.path} /></Suspense>}
+          {view.kind === "docx" && <Suspense fallback={<p className="p-6 text-sm">{chat("previewLoading")}</p>}><WordPreview key={view.path} threadId={threadId} path={view.path} /></Suspense>}
           {view.kind === "image" && (
             <img {...imageProps(view.src, view.name)} className="mx-auto max-h-[70vh] max-w-full rounded-lg object-contain" />
           )}
           {view.kind === "pdf" && (
             <>
               {error && <p role="alert" className="py-10 text-center text-sm text-[var(--muted)]">{initialPage !== undefined && `Cannot preview Page ${initialPage}. `}{error}</p>}
-              {!error && pages === null && <p className="py-10 text-center text-sm text-[var(--muted)]">Loading...</p>}
+              {!error && pages === null && <p className="py-10 text-center text-sm text-[var(--muted)]">{chat("loading")}</p>}
               {pages !== null && (
                 <div className="flex flex-col items-center gap-4">
                   {Array.from({ length: Math.min(pages, 50) }, (_, i) => (
                     <img
                       key={i}
-                      {...imageProps(pdfPageUrl(view.path, threadId, start + i, 900), `Page ${start + i}`)}
+                      {...imageProps(pdfPageUrl(view.path, threadId, start + i, 900), chat("page", { page: start + i }))}
                       loading={start + i === initialPage ? "eager" : "lazy"}
                       onLoad={start + i === initialPage ? (event) => event.currentTarget.scrollIntoView({ block: "start" }) : undefined}
                       onError={start + i === initialPage ? failed : undefined}
@@ -336,8 +337,8 @@ export function AttachmentDialog({
                     />
                   ))}
                   <p className="text-sm text-[var(--muted)]">
-                    {pages} {pages === 1 ? "page" : "pages"}
-                    {pages > 50 ? ` (showing pages ${start}–${start + 49})` : ""}
+                    {chat("pages", { count: pages })}
+                    {pages > 50 ? chat("pagesShown", { start, end: start + 49 }) : ""}
                   </p>
                 </div>
               )}
@@ -345,7 +346,7 @@ export function AttachmentDialog({
           )}
           {view.kind === "xlsx" && <Suspense fallback={null}><SpreadsheetPreview key={view.path} path={view.path} threadId={threadId} /></Suspense>}
           {view.kind === "file" && (
-            <p className="text-[15px]">File previews are not supported for this file type</p>
+            <p className="text-[15px]">{chat("noPreview")}</p>
           )}
         </div>
       </div>

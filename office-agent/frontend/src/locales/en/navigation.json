@@ -33,6 +33,7 @@
   "noResults": "No sessions match the search.",
   "nothingArchived": "Nothing archived.",
   "noSessions": "No sessions yet.",
+  "loadingSessions": "Loading sessions",
   "workspaceFilter": "Workspace filter",
   "allWorkspaces": "All workspaces",
   "deleteChats": "Delete {amount} chats?",

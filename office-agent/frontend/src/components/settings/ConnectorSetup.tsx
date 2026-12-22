@@ -174,7 +174,7 @@ export function ConnectorSetup({
 
   if (saved && !changing) {
     return (
-      <section className="rounded-xl border border-[var(--border)] px-5 py-4" aria-label={`${title} setup`}>
+      <section className="rounded-xl border border-[var(--border)] px-5 py-4" aria-label={cx("setupLabel", { name: title })}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <span className="flex items-center gap-1.5">
             <CheckIcon className="h-4 w-4" /> {cx("appSaved", { name: setup.provider })}
@@ -204,7 +204,7 @@ export function ConnectorSetup({
   }
 
   return (
-    <section id={`setup-${entry.name}`} className="rounded-xl border border-[var(--border)] px-5 py-5" aria-label={`${title} setup`}>
+    <section id={`setup-${entry.name}`} className="rounded-xl border border-[var(--border)] px-5 py-5" aria-label={cx("setupLabel", { name: title })}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className="text-lg font-semibold">{cx("setup")} {title}</h3>
         <span className="text-xs text-[var(--muted)]">{cx("once")}</span>
