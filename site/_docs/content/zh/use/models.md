@@ -1,33 +1,34 @@
 ---
-title: 模型、思考强度和上下文
-description: 为对话选择模型，设置它思考得多深，并查看它的上下文用了多少。
+title: 选择模型和回答速度
+description: 日常整理可以先用中等强度。遇到复杂对账，再调整思考时间，并留意用量。
 ---
 
-## 选择模型 {#pick-a-model}
+整理会议纪要时，可以先用 **Medium**。如果只是把名单按姓氏排序，可以往 **Faster** 调。核对几份账表、查找差异时，可以往 **Smarter** 调，让模型多花些时间分析。
 
-点输入框下方的模型名称就能换模型。新模型从下一条消息开始生效，之前的对话内容都会保留。模型选择器打开时，按 <kbd>1</kbd> 到 <kbd>9</kbd> 可以选中对应编号的模型。
+## 在对话里换模型 {#pick-a-model}
 
-选择器里列出的是你在 **Settings** › **Providers** 里为各个服务商打开的模型，见[添加模型服务商](../get-started/providers.md)。新对话使用 **Settings** › **General** 里的 **Default model**。
+点输入框下方的模型名称，从列表中选择，也可以在列表打开时按 <kbd>1</kbd> 到 <kbd>9</kbd> 选择对应编号。新模型从下一条消息起生效，之前的对话记录会保留。
 
-## 设置思考强度 {#set-the-effort}
+列表只显示在 **Settings › Providers** 中已开启的模型。找不到想用的模型时，先[连接模型](../get-started/providers.md)。在 **Settings › General › Default model** 选择新对话默认使用的模型。
 
-模型旁边是思考强度的控制条，从 **Faster** 到 **Smarter**。强度越高，模型思考得越久：难题上效果更好，但更慢，花费也更多。一般从 **Medium** 开始就好。
+## 调整思考时间 {#set-the-effort}
 
-Coscribe 知道模型自己的档位时，控制条显示的就是那些档位，比如 **Low**、**Medium**、**High**、**Extra high** 和 **Max**；不知道时显示完整的刻度，模型会用它支持的最接近的档位。不支持设置强度的模型，控制条是灰色的。
+模型旁边的控制条从 **Faster** 到 **Smarter**。调高思考强度可能有助于复杂任务，也可能让回答更慢、用量更高。
 
-换模型时你的选择会保留：新模型用它最接近的档位。
+- 可用档位因模型而异，例如 **Low**、**Medium**、**High**、**Extra high** 和 **Max**。
+- 如果 Coscribe 不知道模型支持哪些档位，会显示完整刻度，实际使用最接近的可用档位。更换模型时也会保留选择，匹配最接近的档位。
+- 控制条是灰色的，表示当前模型不支持调整。
 
-## 留意上下文 {#watch-the-context}
+## 查看对话还能容纳多少内容 {#watch-the-context}
 
-每个模型一次能读的内容都有上限，这就是它的上下文窗口。对话开始后，输入框旁边会出现一个圆环，显示用掉了多少。点圆环可以看到空间被什么占用：消息、系统提示、工具和技能，以及还剩多少空间。
+模型一次能读的内容有上限，称为上下文窗口。开始对话后，点输入框旁的圆环，可以看到消息、系统说明、工具和技能各用了多少空间，以及还剩多少。
 
-上下文用到大约五分之四时，Coscribe 会自动把前面的对话总结一下，然后继续。你也可以输入 `/compact` 立即总结。见[让长对话继续下去](conversations.md#keep-a-long-conversation-going)。
+用到大约五分之四时，Coscribe 会自动总结前面的内容。也可以输入 `/compact` 立即总结，详见[对话太长时](conversations.md#keep-a-long-conversation-going)。
 
-## 控制花费 {#keep-costs-down}
+## 控制用量和花费 {#keep-costs-down}
 
-模型读和写的内容都要付费给服务商。几个习惯有帮助：
+按用量计费的服务通常会计算模型读入和生成的内容。可以从这些地方减少用量。
 
-- 常规工作用较低的思考强度。
-- 新的工作开一个新对话，不要在很长的对话里接着做。
-- 用不到的话，在 **Settings** › **General** 里关掉 **Prompt suggestions** 和 **Background agents**，它们都会增加模型调用。
-- 不能离开电脑的工作，或者经常做的工作，可以用[本机上的模型](../get-started/providers.md#run-a-model-on-your-pc)，用多少次都不花钱。
+- 常规工作调低思考强度，换一件事时新开对话。
+- 不需要 **Prompt suggestions** 或 **Background agents** 时，可以在 **Settings › General** 关闭。两者都可能增加模型调用。
+- 使用[本机模型](../get-started/providers.md#run-a-model-on-your-pc)可以省去云端模型的按次费用。模型请求在本机处理。搜索、浏览器、连接器和获准联网的脚本仍可能把数据发给其他服务。

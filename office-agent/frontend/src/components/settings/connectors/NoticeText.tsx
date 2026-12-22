@@ -1,3 +1,4 @@
+import { cx } from "../../../lib/connectionsCopy";
 import type { Notice } from "./types";
 
 export function NoticeText({ notice, onApplyUpdate }: { notice: Notice; onApplyUpdate?: (pkg: string, version: string) => void }) {
@@ -10,12 +11,12 @@ export function NoticeText({ notice, onApplyUpdate }: { notice: Notice; onApplyU
           className="text-[var(--accent)] hover:underline"
           onClick={() => onApplyUpdate(notice.update!.pkg, notice.update!.version)}
         >
-          Update
+          {cx("update")}
         </button>
       )}
       {notice.signin && (
         <a href={notice.signin.url} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">
-          Open the sign-in page
+          {cx("openLogin")}
         </a>
       )}
     </p>

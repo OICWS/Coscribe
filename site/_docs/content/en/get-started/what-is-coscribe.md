@@ -1,35 +1,32 @@
 ---
-title: What is Coscribe
-description: An office assistant that runs on your PC and makes Word, Excel and PowerPoint files you can edit.
+title: What can Coscribe do?
+description: Turn your notes, spreadsheets and PDFs into editable Word documents, Excel workbooks and PowerPoint slides.
 ---
 
-Coscribe is an AI office assistant for Windows. Say in a sentence what you need, and it reads your spreadsheets and documents and makes the finished file: a contract with tracked changes and comments, a report deck with charts, a reconciled Excel workbook.
+Coscribe is an AI assistant for Windows. Attach a file and describe the result you want. For example, ask it to turn a list of orders into a sales summary and save it as a new Excel workbook.
 
-It is open source (MIT license) and free to use. You pay only for the model service you choose.
+## Tasks to try {#what-it-can-do}
 
-## What it can do
+- **Excel** — Compare two lists of payments, flag differences and add a chart or formulas.
+- **Word** — Revise a contract with tracked changes and leave comments for the next reader.
+- **PowerPoint** — Turn a report into slides using your team’s template and colors.
+- **PDF** — Find a clause, extract a table or put pages in a new order.
+- **Browser** — Open a website, fill in a form or save a table.
+- **Workflows** — Save a recurring task as a series of steps. Run it again yourself or set a schedule.
 
-- **Excel**: read, clean, summarize and reconcile data; write formulas and charts.
-- **Word**: draft and revise documents, marking changes with tracked changes and comments so others can review them.
-- **PowerPoint**: turn data and material into a presentation, using your company's template and colors if you have them.
-- **PDF**: search, extract and organize content.
-- **The web**: open sites in a built-in browser, fill in forms and save tables.
-- **Workflows**: save what a conversation did as fixed steps, then rerun it with one click or on a schedule.
+## What you control {#how-it-differs-from-other-ai-tools}
 
-## How it differs from other AI tools
+**Which AI reads your files.** You [choose the AI service](providers.md). An online service receives your messages, relevant file contents and tool results. A local model processes requests on your PC. [Tools that go online](../help/privacy-and-safety.md#what-leaves-your-computer) can still send data elsewhere.
 
-**Your files stay on your PC.** Coscribe has no cloud service of its own. Only what the model needs to read goes to the model provider you chose; with a model running on your own computer through Ollama, nothing leaves the machine.
+**When to ask you first.** Choose a [permission mode](first-conversation.md#permission-modes) to decide when Coscribe asks for approval. [Script isolation](../workspaces/workspaces.md#scripts-and-isolation) limits which files a script can reach. Without it, a script runs with your Windows permissions.
 
-**You choose the model.** Claude, GPT and Gemini are built in. DeepSeek, Kimi, GLM, Qwen, Doubao and any other service with an OpenAI-compatible API work once you enter its address and API key. See [Add a model provider](providers.md).
+**What to share.** Coscribe can check a document’s layout. Open the result yourself to review the wording, figures and formatting before you share it.
 
-**It asks before it changes things.** Four permission modes range from "ask me before every step" to "let a reviewer model approve routine work for me". In every mode it writes only to the folders you allowed. See [Your first conversation](first-conversation.md#permission-modes).
+## What you need {#system-requirements}
 
-**It hands you finished files, not drafts.** After writing a file, Coscribe renders it and looks at the result to check the layout and content, rather than handing you a block of text.
+- A PC running Windows 10 or 11. The desktop app is only available for Windows.
+- An API key from an online AI service, or a model running on your PC with Ollama or LM Studio.
 
-## System requirements
+Coscribe is free and open source under the MIT license. Your AI service may charge for usage.
 
-- Windows 10 or Windows 11.
-- An API key from a model service, or Ollama or LM Studio running on your PC.
-
-> [!NOTE]
-> Coscribe is available for Windows only. There is no Mac or Linux version yet.
+[Download and open Coscribe](install.md)

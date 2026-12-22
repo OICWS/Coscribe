@@ -1,3 +1,5 @@
+import { filesCopy } from "../lib/filesCopy";
+import { formatNumber } from "../lib/i18n";
 import type { Drawing } from "./spreadsheetModel";
 
 type Chart = Extract<Drawing, { kind: "chart" }>;
@@ -14,7 +16,7 @@ function Plot({ chart }: { chart: Chart }) {
   const { series, labels, plot } = chart;
   const values = series.flat().filter((value): value is number => value !== null);
   if (!plot || !values.length) {
-    return <div className="grid h-full place-content-center px-3 text-center text-xs text-slate-500">Open in Excel to view this chart.</div>;
+    return <div className="grid h-full place-content-center px-3 text-center text-xs text-slate-500">{filesCopy("chartError")}</div>;
   }
   const horizontal = plot === "bar";
   const natural = range(values, plot !== "line");
@@ -28,7 +30,7 @@ function Plot({ chart }: { chart: Chart }) {
   const step = (horizontal ? height : width) / count;
   const scale = (n: number) => Math.min(1, Math.max(0, (n - low) / (high - low)));
   const axis = (n: number) => horizontal ? left + scale(n) * width : top + (1 - scale(n)) * height;
-  const text = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 2 });
+  const text = (value: number) => formatNumber(value, { notation: "compact", maximumFractionDigits: 2 });
 
   return <svg viewBox="0 0 500 230" className="min-h-0 flex-1" aria-hidden="true">
     {Array.from({ length: 5 }, (_, i) => {
@@ -36,10 +38,10 @@ function Plot({ chart }: { chart: Chart }) {
       const point = axis(value);
       return horizontal ? <g key={i}>
         <line x1={point} x2={point} y1={top} y2={top + height} stroke="#d9dfe6" />
-        <text x={point} y={213} textAnchor="middle">{text.format(value)}</text>
+        <text x={point} y={213} textAnchor="middle">{text(value)}</text>
       </g> : <g key={i}>
         <line x1={left} x2={left + width} y1={point} y2={point} stroke="#d9dfe6" />
-        <text x={left - 6} y={point + 4} textAnchor="end">{text.format(value)}</text>
+        <text x={left - 6} y={point + 4} textAnchor="end">{text(value)}</text>
       </g>;
     })}
     {series.map((line, index) => {
@@ -74,9 +76,9 @@ function Plot({ chart }: { chart: Chart }) {
 
 export function SpreadsheetDrawing({ drawing }: { drawing: Drawing }) {
   if (drawing.kind === "image") {
-    return <img src={drawing.src} alt="Image embedded in workbook" draggable={false} className="h-full w-full" />;
+    return <img src={drawing.src} alt={filesCopy("image")} draggable={false} className="h-full w-full" />;
   }
-  return <figure aria-label={drawing.title || "Worksheet chart"} className="spreadsheet-chart">
+  return <figure aria-label={drawing.title || filesCopy("chart")} className="spreadsheet-chart">
     {drawing.title && <figcaption title={drawing.title}>{drawing.title}</figcaption>}
     <Plot chart={drawing} />
   </figure>;
