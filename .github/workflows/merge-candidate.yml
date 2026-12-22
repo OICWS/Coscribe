@@ -1,14 +1,23 @@
 name: Merge candidate
-on:
+
+# The full checks, once per pull request, right before it merges (decision 0092). A push runs only
+# the quick ones. Each accepted pull request is tested on main as it will be when its turn comes.
+"on":
   workflow_dispatch:
     inputs:
       pulls:
         description: Accepted PR numbers in merge order, separated by spaces
         type: string
         required: true
+
 permissions:
   contents: read
   pull-requests: read
+
+# One merger works through one ordered batch: a new batch makes the older one's results void.
+concurrency:
+  group: merge-candidate
+  cancel-in-progress: true
 
 jobs:
   plan:
@@ -29,53 +38,18 @@ jobs:
   candidate:
     needs: plan
     name: Through PR ${{ matrix.through }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # checks: write is for candidate.yml's `report` job alone; its other jobs drop it.
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.batch) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Pin the candidate from trusted main before checking out any PR code
-        id: prepare
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEADS: ${{ matrix.heads }}
-          GIT_AUTHOR_NAME: Candidate
-          GIT_AUTHOR_EMAIL: candidate@example.invalid
-          GIT_COMMITTER_NAME: Candidate
-          GIT_COMMITTER_EMAIL: candidate@example.invalid
-        run: python3 -I office-agent/scripts/merge_candidate.py prepare
-      - name: Select tests for the entire prefix
-        env:
-          COMMIT: ${{ steps.prepare.outputs.commit }}
-        run: |
-          git switch --detach "$COMMIT"
-          git diff --name-only "$GITHUB_SHA" HEAD > "$RUNNER_TEMP/paths"
-          cd office-agent
-          python3 scripts/ci_scope.py < "$RUNNER_TEMP/paths" | tee "$RUNNER_TEMP/scope" >> "$GITHUB_STEP_SUMMARY"
-          python3 scripts/ci_scope.py --tests < "$RUNNER_TEMP/paths" > "$RUNNER_TEMP/tests"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - uses: astral-sh/setup-uv@v7
-        with:
-          version: "0.13.7"
-          enable-cache: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - name: Test the merged tree
-        working-directory: office-agent
-        run: |
-          python scripts/install_locked.py --extra dev --extra web
-          if grep -qx 'scope=docs' "$RUNNER_TEMP/scope"; then
-            python -m pytest -q $(cat "$RUNNER_TEMP/tests")
-          else
-            (cd frontend && npm ci)
-            COSCRIBE_TESTS="$(cat "$RUNNER_TEMP/tests")" bash scripts/check.sh
-          fi
+    uses: ./.github/workflows/candidate.yml
+    with:
+      through: ${{ matrix.through }}
+      heads: ${{ matrix.heads }}
+      e2e: ${{ matrix.e2e }}

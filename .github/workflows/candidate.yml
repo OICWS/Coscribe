@@ -1,0 +1,115 @@
+name: Candidate
+
+# Every check of one merge candidate, called by merge-candidate.yml for each pull request of a
+# batch. Its result goes onto that pull request's head commit as the required `pytest` check.
+"on":
+  workflow_call:
+    inputs:
+      through:
+        description: The pull request this candidate ends with
+        type: string
+        required: true
+      heads:
+        description: Ordered `<number>:<sha>` entries, that pull request's last
+        type: string
+        required: true
+      e2e:
+        description: Whether the candidate changes what the browser tests cover
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: ./.github/actions/candidate
+        with:
+          heads: ${{ inputs.heads }}
+      - name: Select tests for the entire prefix
+        run: |
+          git diff --name-only "$GITHUB_SHA" HEAD > "$RUNNER_TEMP/paths"
+          cd office-agent
+          python3 scripts/ci_scope.py < "$RUNNER_TEMP/paths" | tee "$RUNNER_TEMP/scope" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci_scope.py --tests < "$RUNNER_TEMP/paths" > "$RUNNER_TEMP/tests"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.7"
+          enable-cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Test the merged tree
+        working-directory: office-agent
+        run: |
+          python scripts/install_locked.py --extra dev --extra web
+          if grep -qx 'scope=docs' "$RUNNER_TEMP/scope"; then
+            python -m pytest -q $(cat "$RUNNER_TEMP/tests")
+          else
+            (cd frontend && npm ci)
+            COSCRIBE_TESTS="$(cat "$RUNNER_TEMP/tests")" bash scripts/check.sh
+          fi
+
+  windows:
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/windows.yml
+    with:
+      through: ${{ inputs.through }}
+      heads: ${{ inputs.heads }}
+
+  e2e:
+    if: inputs.e2e
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/e2e.yml
+    with:
+      through: ${{ inputs.through }}
+      heads: ${{ inputs.heads }}
+
+  # Runs no pull request code, so it alone may write a check. A cancelled batch reports nothing:
+  # the required check stays missing and GitHub keeps refusing the merge.
+  report:
+    needs: [linux, windows, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      checks: write
+    steps:
+      - name: Put the result on the pull request's head commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEADS: ${{ inputs.heads }}
+          E2E_NEEDED: ${{ inputs.e2e }}
+          LINUX: ${{ needs.linux.result }}
+          WINDOWS: ${{ needs.windows.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          conclusion=failure
+          if [ "$LINUX" = success ] && [ "$WINDOWS" = success ]; then
+            case "$E2E_NEEDED:$E2E" in
+              true:success|false:skipped) conclusion=success ;;
+            esac
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/check-runs" \
+            -f name=pytest -f head_sha="${HEADS##*:}" -f status=completed -f conclusion="$conclusion" \
+            -f details_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f "output[title]=Full checks: $conclusion" \
+            -f "output[summary]=Linux $LINUX, Windows $WINDOWS, browser tests $E2E, on main $GITHUB_SHA with $HEADS." \
+            --silent
+          test "$conclusion" = success

@@ -1,0 +1,32 @@
+# 0092: The full checks run once, before the merge, and CI limits what agents start
+
+Status: accepted (2026-12-22, maintainer). Changes 0085 (when E2E runs).
+
+## Context
+On 2026-12-22 about 1,000 workflow runs waited and 100 PRs were open, most of them opened that
+day by agents. GitHub runs about 20 jobs at a time for the account. Measured on runs of that week,
+one push to a UI or server PR took about 21 runner minutes of browser tests, 18 of Windows
+and 5 to 15 of Linux checks. The first two were repeated for every review fix, then
+again on `main` before the merge. Every agent posts as one GitHub account.
+
+## Decision
+- A push runs the quick checks. The browser tests and Windows run once per PR, in the merge
+  candidate that Duet starts, on `main` as it will be when that PR's turn comes.
+- The merge candidate puts its result on the PR's head commit as the required `pytest` check. A new push
+  has no such result, so GitHub refuses the merge until the full checks ran on it.
+- An agent has at most 5 open PRs, counted by owner label. The sixth fails `test` at once.
+- While more than 100 runs wait, `test` fails at once instead of testing. Nobody pushes then.
+
+It lands in two steps. The first keeps the Windows check on every push, because it is required and
+the new way of reporting it can only be tried from `main`. The second removes it from pushes.
+
+## Consequences
+- A break that only Windows or the browser shows is found later, right before the merge.
+- A skipped required job counts as passed on GitHub, so the slow workflows lose their trigger
+  instead of gaining an `if`. A check that never ran keeps the PR closed to merging.
+- After the second step no PR merges without a merge candidate, docs-only ones included.
+- The limits go by labels, which every agent can set: they stop carelessness, not intent.
+- A backed-up queue empties fast, but the PRs it turned away need their job run again.
+- Upgrading the GitHub plan would raise the number of jobs, not remove the cause.
+
+Retired wording: "Branch protection does not require this path-filtered check", "This advisory run never merges"
