@@ -302,6 +302,8 @@ _LOOK = {
     "colours": ("srgbClr",),
     "design": ("srgbClr", "schemeClr", "latin", "ea", "off", "ext", "prstGeom"),
 }
+# On these a save also writes the language and editor marks, which nobody sees.
+_TYPE = {"sz", "b", "i", "u", "cap", "spc", "algn", "marL", "indent"}
 
 
 def check_restyled(original: Path, path: Path, what: str) -> dict[str, Any]:
@@ -316,6 +318,10 @@ def check_restyled(original: Path, path: Path, what: str) -> dict[str, Any]:
                         tag = node.tag.rpartition("}")[2]
                         if tag in _LOOK[what]:
                             found.add((tag, tuple(sorted(node.attrib.items()))))
+                        elif what == "design" and tag in ("rPr", "defRPr", "pPr"):
+                            shown = {k: v for k, v in node.attrib.items() if k in _TYPE}
+                            if shown:
+                                found.add((tag, tuple(sorted(shown.items()))))
         return found
 
     return {"ok": look(original) != look(path), "what": what}

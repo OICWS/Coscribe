@@ -20,6 +20,9 @@ from lxml import etree as ET
 from openpyxl import load_workbook
 from pptx import Presentation
 from pptx.dml.color import RGBColor
+from pptx.enum.lang import MSO_LANGUAGE_ID
+from pptx.enum.text import PP_ALIGN
+from pptx.util import Pt
 
 from evals import docx_checks, pptx_checks, tasks, xlsx_checks
 from evals.fidelity.delivery import Delivery
@@ -539,3 +542,19 @@ def test_a_group_may_grow_with_the_label_in_it(tmp_path: Path) -> None:
 
     assert changed(100, 100) == {}
     assert changed(0, 0, shift=914400)
+
+
+def test_type_size_or_alignment_alone_is_a_new_design(tmp_path: Path) -> None:
+    source, answer = EDITS["15-beautify-deck"].inputs[0], tmp_path / "answer.pptx"
+
+    def restyled(**look: Any) -> bool:
+        deck = Presentation(str(source))
+        paragraph = deck.slides[1].shapes.title.text_frame.paragraphs[0]
+        for name, value in look.items():
+            setattr(paragraph if name == "alignment" else paragraph.runs[0].font, name, value)
+        deck.save(str(answer))
+        return bool(pptx_checks.check_restyled(source, answer, "design")["ok"])
+
+    assert restyled(size=Pt(43))
+    assert restyled(alignment=PP_ALIGN.RIGHT)
+    assert not restyled(language_id=MSO_LANGUAGE_ID.FRENCH)
