@@ -666,6 +666,7 @@ def _kind_columns(kind: str, report: dict[str, Any]) -> dict[str, Any]:
             "captions": _ok(report, "captions"),
             "tracked": _ok(report, "tracked"),
             "template": _ok(report, "template"),
+            "style_uses": _ok(report, "style_uses"),
             "markdown": _ok(report, "markdown"),
         }
     layout = report.get("layout") or {}
@@ -726,6 +727,7 @@ SUMMARY_COLUMNS = {
         "captions",
         "tracked",
         "template",
+        "style_uses",
         "markdown",
         "inventions",
     ],

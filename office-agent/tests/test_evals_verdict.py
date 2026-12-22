@@ -269,6 +269,9 @@ def test_an_inserted_slide_grants_nothing_on_the_slides_that_were_there(tmp_path
 
     assert changed(lambda deck: None) == {}
     assert changed(reorder)
+    assert changed(lambda deck: setattr(deck, "slide_width", deck.slide_width + 914400)) == {
+        "ppt/presentation.xml": 1
+    }
     assert "slide ppt/slides/slide1.xml" in changed(drop)
 
 
@@ -288,6 +291,29 @@ def test_a_rebuilt_redesign_is_held_to_its_content(tmp_path: Path) -> None:
 
     assert changed("no such words") == {}
     assert any("门店与团队" in key for key in changed("门店与团队"))
+
+    deck = Presentation(str(source))
+    chart = next(s.chart for slide in deck.slides for s in slide.shapes if s.has_chart)
+    points = chart._chartSpace.xpath(".//c:ser/c:val//c:pt/c:v")
+    numbers = [point.text for point in points]
+    for point, number in zip(points, reversed(numbers), strict=True):
+        point.text = number
+    deck.save(str(answer))
+    assert preservation(task, answer)["preservation"]["changed"] == {"chart series 1": 1}
+
+
+def test_new_text_in_the_wrong_style_is_a_failed_edit_not_damage(tmp_path: Path) -> None:
+    task = EDITS["04-letter-on-template"]
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    answer = _solve(task, task.inputs[0], workspace)
+    document = Document(str(answer))
+    for paragraph in document.paragraphs:
+        paragraph.style = document.styles["Normal"]
+    document.save(str(answer))
+    report = docx_checks.check_document(task, answer, workspace, tmp_path / "render")
+
+    assert split_checks(task, report) == (["style_uses"], [])
 
 
 def test_a_replaced_title_is_named_as_the_loss(tmp_path: Path) -> None:

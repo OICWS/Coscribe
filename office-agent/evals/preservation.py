@@ -301,7 +301,8 @@ def _with_added_slides(source: Path, result: Path) -> set[str]:
 
     original, saved = Presentation(source), Presentation(result)
     order = [slide.slide_id for slide in original.slides]
-    if [s.slide_id for s in saved.slides if s.slide_id in order] != order:
+    present = [s.slide_id for s in saved.slides]
+    if len(present) == len(order) or [i for i in present if i in order] != order:
         return set()
 
     def rels(part: Any) -> set[tuple[str, str]]:
@@ -318,7 +319,6 @@ def _with_added_slides(source: Path, result: Path) -> set[str]:
     allowed = {
         "[Content_Types].xml",
         "docProps/app.xml",
-        "ppt/presentation.xml",
         "ppt/_rels/presentation.xml.rels",
     }
     kept = {slide.slide_id: slide for slide in saved.slides}
@@ -335,12 +335,12 @@ def _with_added_slides(source: Path, result: Path) -> set[str]:
 
 def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
     """A redesign may rebuild every slide, so it is held to the content: each paragraph is still
-    readable somewhere and each native chart still draws its numbers. `pictures_of` compares the
-    pictures as they look."""
+    readable somewhere and each native chart series still has its labels and numbers.
+    `pictures_of` compares the pictures as they look."""
     from .text_checks import normalise
 
-    def content(path: Path) -> tuple[list[str], list[set[str]]]:
-        texts, charts = [], []
+    def content(path: Path) -> tuple[list[str], list[Any]]:
+        texts, series = [], []
         with ZipFile(path) as package:
             for name in package.namelist():
                 if name.startswith("ppt/slides/slide"):
@@ -348,18 +348,27 @@ def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
                     for paragraph in root.iterfind(".//{*}p"):
                         texts.append("".join(t.text or "" for t in paragraph.iterfind(".//{*}t")))
                 elif name.startswith("ppt/charts/chart"):
-                    root = ET.fromstring(package.read(name))
-                    charts.append({v.text or "" for v in root.iterfind(".//{*}val//{*}v")})
-        return [t for t in texts if t.strip()], charts
+                    for node in ET.fromstring(package.read(name)).iterfind(".//{*}ser"):
+                        # What a reader takes from a series: its name and each point's label
+                        # with its number, in order.
+                        series.append(
+                            [
+                                [(p.get("idx"), p.findtext("{*}v")) for p in node.iterfind(path)]
+                                for path in ("{*}tx//{*}pt", "{*}cat//{*}pt", "{*}val//{*}pt")
+                            ]
+                        )
+        return [t for t in texts if t.strip()], series
 
-    (old, old_charts), (new, new_charts) = content(source), content(result)
+    (old, old_series), (new, new_series) = content(source), content(result)
     shown = normalise("".join(new))
     keys = {f"slide text {text!r}" for text in old}
     changed = {f"slide text {text!r}" for text in old if normalise(text) not in shown}
-    for i, values in enumerate(old_charts, 1):
-        keys.add(f"chart {i} values")
-        if not any(values <= found for found in new_charts):
-            changed.add(f"chart {i} values")
+    for i, values in enumerate(old_series, 1):
+        keys.add(f"chart series {i}")
+        if values in new_series:
+            new_series.remove(values)
+        else:
+            changed.add(f"chart series {i}")
     return keys, changed
 
 
@@ -397,6 +406,8 @@ def _slides(
                     edit.request(number, int(info.attrib["id"]), "delete")
 
     insertion = _with_added_slides(source, result) if "slides:added" in scope else set()
+    if insertion:
+        edit.slide_list()
     comparison = edit.compare(_compact(source), _compact(result))
     kept_ids = {slide.slide_id for slide in Presentation(result).slides}
     gone = {

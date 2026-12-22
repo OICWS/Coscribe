@@ -510,7 +510,7 @@ def check_style_uses(document: Document, wanted: dict[str, int]) -> dict[str, An
 
 def check_template(document: Document, original: Document, expect: DocxExpect) -> dict[str, Any]:
     """The user's file is still the base: its styles are defined, its header and footer text is
-    there and the text is set in its styles instead of the defaults."""
+    there. `check_style_uses` says whether the new text is set in them."""
     problems = []
     lacking = [s for s in expect.styles if s.lower() not in document.styles]
     if lacking:
@@ -518,7 +518,6 @@ def check_template(document: Document, original: Document, expect: DocxExpect) -
     header, footer = "\n".join(document.headers), "\n".join(document.footers)
     problems += [f"header lacks {w!r}" for w in expect.header_has if not contains(header, w)]
     problems += [f"footer lacks {w!r}" for w in expect.footer_has if not contains(footer, w)]
-    problems += check_style_uses(document, expect.style_uses)["problems"]
     used = [p.style for p in document.paragraphs if p.accepted.strip()]
     if expect.keep_styles:
         dropped = sorted({p.style for p in original.paragraphs if p.accepted.strip()} - set(used))
@@ -604,7 +603,6 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
         expect.styles
         or expect.header_has
         or expect.footer_has
-        or expect.style_uses
         or expect.keep_styles
     ):
         base = original
