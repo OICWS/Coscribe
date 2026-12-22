@@ -22,4 +22,4 @@ dependencies = [
 coscribe-pptx = "coscribe_pptx.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/coscribe_pptx"]
+packages = ["src/coscribe_pptx", "src/coscribe_ooxml"]

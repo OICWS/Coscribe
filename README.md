@@ -5,12 +5,12 @@
 <h1>Coscribe</h1>
 
 <p><b>A local assistant for office work that checks what it makes.</b><br>
-Word, Excel, PowerPoint and PDF files, the web and your tools, on your own computer with only a model API key.</p>
+Word, Excel, PowerPoint and PDF files, the web and your tools, on your PC with a local model or a provider API key.</p>
 
 <p>
-<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/OfficeVal-0.66%20mean%20·%2024%20dev%20tasks-2a78d6?style=flat-square" alt="OfficeVal: 0.66 mean completion on 24 dev tasks"></a>
-<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/SpreadsheetBench-85%2F100%20dev-2f7d4a?style=flat-square" alt="SpreadsheetBench Verified: 85 of 100 dev tasks"></a>
-<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/DocOps-21%2F40%20dev-6a4db3?style=flat-square" alt="DocOps: 21 of 40 dev tasks"></a>
+<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/OfficeVal-0.69%20mean%20·%2034%20dev%20tasks-2a78d6?style=flat-square" alt="OfficeVal: 0.69 mean completion on 34 dev tasks"></a>
+<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/SpreadsheetBench-88%2F100%20dev-2f7d4a?style=flat-square" alt="SpreadsheetBench Verified: 88 of 100 dev tasks"></a>
+<a href="docs/scores/README.md"><img src="https://img.shields.io/badge/DocOps-66%2F106%20dev-6a4db3?style=flat-square" alt="DocOps: 66 of 106 dev tasks"></a>
 <br>
 <a href="https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/OICWS/coscribe/office-agent-ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
 <a href="https://github.com/OICWS/coscribe/releases"><img src="https://img.shields.io/github/v/release/OICWS/coscribe?include_prereleases&style=flat-square&label=release" alt="Latest release"></a>
@@ -18,7 +18,7 @@ Word, Excel, PowerPoint and PDF files, the web and your tools, on your own compu
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555?style=flat-square" alt="MIT license"></a>
 </p>
 
-<p><a href="https://github.com/OICWS/coscribe/releases">Download</a> · <a href="https://oicws.github.io/Coscribe/">Website</a> · <a href="https://oicws.github.io/Coscribe/docs/">User docs, in English and Chinese</a> · <a href="docs/scores/README.md">How the scores were measured</a></p>
+<p><a href="https://github.com/OICWS/coscribe/releases/tag/beta">Download</a> · <a href="https://oicws.github.io/Coscribe/">Website</a> · <a href="https://oicws.github.io/Coscribe/docs/">User docs, in English and Chinese</a> · <a href="docs/scores/README.md">How the scores were measured</a></p>
 
 <img src="site/media/coscribe-film-poster.jpg" width="100%" alt="Coscribe beside a sales workbook it built: a chart, a key figure and its findings">
 
@@ -28,15 +28,15 @@ Word, Excel, PowerPoint and PDF files, the web and your tools, on your own compu
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/scores/office-dark.svg">
-  <img src="docs/scores/office-light.svg" width="100%" alt="OfficeVal 0.66 mean completion on 24 of 34 dev tasks; SpreadsheetBench Verified 85 of 100 dev tasks; DocOps 21 of 40 dev tasks">
+  <img src="docs/scores/office-light.svg" width="100%" alt="OfficeVal 0.69 mean completion on all 34 dev tasks; SpreadsheetBench Verified 88 of 100 dev tasks; DocOps 66 of 106 dev tasks">
 </picture>
 
 | Benchmark | Score | Sample | Date | Record |
 |---|---|---|---|---|
-| OmegaUse OfficeVal | 0.66 mean completion | 24 of 34 dev tasks; picture-to-slide tasks left out | 2026‑12‑02 | [scores](docs/scores/README.md#officeval-24-dev-tasks-2026-12-02) |
+| OmegaUse OfficeVal | 0.69 mean completion | all 34 dev tasks | 2026‑12‑20 | [scores](docs/scores/README.md#all-dev-tasks-2026-12-20) |
 | OmegaUse OfficeVal | 0.48 mean completion | all 93 gradable tasks, on older code | 2026‑11‑25 | [log](docs/log/2026-11-25-external-benchmarks.md) |
-| SpreadsheetBench Verified | 85 of 100 correct | 100 dev tasks, first attempt at each | 2026‑11‑28 | [log](docs/log/2026-11-28-spreadsheetbench-all-dev.md) |
-| DocOps | 21 of 40 pass | 40 of 106 dev tasks | 2026‑12‑03 | [log](docs/log/2026-12-03-docops-sample.md) |
+| SpreadsheetBench Verified | 88 of 100 correct | 100 dev tasks, first attempt at each | 2026‑12‑20 | [scores](docs/scores/README.md#all-dev-tasks-2026-12-20) |
+| DocOps | 66 of 106 pass | all 106 dev tasks | 2026‑12‑20 | [scores](docs/scores/README.md#all-dev-tasks-2026-12-20) |
 
 <sub>Every run uses DeepSeek V4.1 Flash with reasoning effort <code>low</code> (the eval runner's default), and each
 benchmark's own checker grades the files. Dev tasks are the ones we tune against; the held-out tasks run once, when a
@@ -44,22 +44,36 @@ version is frozen. <a href="docs/scores/README.md">How the scores were measured<
 
 ## Get started on Windows
 
-1. Download the portable build from [GitHub Releases](https://github.com/OICWS/coscribe/releases)
-   (currently the `beta` pre-release), unzip it anywhere and start `Coscribe.exe`. Nothing is
-   installed. The build is not code-signed yet, so Windows SmartScreen warns on the first start:
-   choose **More info → Run anyway**.
+1. Under **Assets** on the [Windows beta release page](https://github.com/OICWS/coscribe/releases/tag/beta),
+   download `coscribe-desktop-windows-portable.zip`. The **Source code (zip)** archive is for developers.
+   Extract the portable ZIP and open `Coscribe.exe`. The build is unsigned. If Windows SmartScreen
+   warns you, check the download source before choosing **More info → Run anyway**.
 2. Choose a **workspace**, the folder you work in (`Documents\Coscribe` is suggested). Another
    can be picked under the message box later.
-3. A short tour points out the sidebar, the message box and the model picker, and ends in
-   **Settings › Providers**: pick a model service and paste its API key (or add any
-   OpenAI-compatible service yourself). Then ask. **Getting started** at the foot of the sidebar
-   runs the tour again.
+3. The optional tour ends in **Settings › Providers**. Add a hosted provider with its API key
+   or [set up a local model](https://oicws.github.io/Coscribe/docs/en/get-started/providers/#run-a-model-on-your-pc)
+   with Ollama or LM Studio. Choose a default model and start a conversation.
+   Replay the tour from **Getting started** at the bottom of the sidebar.
+
+A hosted model receives your messages, relevant file contents and tool results. Local inference
+keeps model requests on your PC. Web searches, browser actions, connectors and scripts with
+network access can still [send data to other services](https://oicws.github.io/Coscribe/docs/en/help/privacy-and-safety/).
 
 The desktop app adds what a browser tab can't: the built-in browser panel, the taskbar flashing
 when a conversation needs you, and keeping the computer awake while a task runs. To build it
 yourself, see [`office-agent-desktop/`](office-agent-desktop/).
 
 ## Use Coscribe from another agent
+
+The standalone server is released separately from the Windows beta. With [uv](https://docs.astral.sh/uv/),
+install [Coscribe MCP 0.2.0 from PyPI](https://pypi.org/project/coscribe-mcp/0.2.0/):
+
+```bash
+uv tool install coscribe-mcp==0.2.0
+```
+
+See the [client setup guide](office-agent/packages/coscribe-mcp/README.md#install-the-server)
+to connect your MCP client.
 
 The [standalone Coscribe MCP server](office-agent/packages/coscribe-mcp/README.md) lets other
 agents read PDFs, check presentations and validate Dashboard sources. Over local stdio they can
@@ -98,7 +112,7 @@ README says how.
 </td>
 <td valign="top">
 <h3>🛡️ You stay in control</h3>
-<p>Manual, Accept Edits, Plan, Auto and Bypass modes, per-workspace rules in <code>.coscribe/settings.json</code>, scripts in a sandbox on Windows, and an audit log of every decision.</p>
+<p>Manual, Accept Edits, Plan, Auto and Bypass modes, per-workspace rules in <code>.coscribe/settings.json</code>, and an audit log of every decision. If Windows <a href="https://oicws.github.io/Coscribe/docs/en/workspaces/workspaces/#scripts-and-isolation">script isolation</a> fails, scripts stay off unless you opt in to running them with your account’s permissions.</p>
 </td>
 </tr>
 <tr>
