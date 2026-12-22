@@ -33,7 +33,8 @@ REQUEST_CHECK = (
 )
 ABSENT = (
     "\n\nQuoted in the request and not found in these files, which is right only for what it "
-    "asked to remove or replace, or a number or date stored in another form: {quotes}"
+    "asked to remove or replace, a number or date stored in another "
+    "form, or words in a picture: {quotes}"
 )
 
 # A request with fewer parts than this is held in mind whole; one more step would only cost.
@@ -193,6 +194,9 @@ def _pdf(path: Path) -> tuple[list[str], list[str]]:
 
     bookmarks(reader.outline, 0)
     text = list(outline)
+    for name, field in (reader.get_fields() or {}).items():
+        if field.value not in (None, ""):
+            text.append(f"[form field] {name}: {field.value}")
     for number, page in enumerate(reader.pages, 1):
         lines = [line.strip() for line in (page.extract_text() or "").splitlines() if line.strip()]
         outline.append(f"[page {number}] {' / '.join(lines[:2])[:200]}")
@@ -213,6 +217,11 @@ def _all_words(path: Path, text: list[str]) -> str | None:
     is called missing because its place was not read: text boxes, comments, alt text, links,
     charts. None when that can't be told."""
     if path.suffix.lower() == ".pdf":
+        from pypdf import PdfReader
+
+        # Notes, stamps and form fields draw words that the page's own text leaves out.
+        if any(page.get("/Annots") for page in PdfReader(path).pages):
+            return None
         # A page without text is a picture of its words.
         blank = any(
             line.startswith("[page ") and (n + 1 == len(text) or text[n + 1].startswith("[page "))

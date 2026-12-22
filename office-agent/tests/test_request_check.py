@@ -14,6 +14,7 @@ from langgraph.types import Command
 from openpyxl import Workbook
 from pptx import Presentation
 from pypdf import PdfWriter
+from reportlab.pdfgen import canvas
 
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.agent import build_langgraph_agent
@@ -65,7 +66,7 @@ def test_a_word_file_is_shown_with_its_headings_tables_breaks_and_footer(tmp_pat
     assert "[page break]" in note
     assert "[footer] Board copy" in note
     assert _REQUEST in note
-    assert "stored in another form: Draft; Final; Decision Register" in note
+    assert "words in a picture: Draft; Final; Decision Register" in note
 
 
 def test_a_long_workbook_is_shown_by_its_sheets_in_order(tmp_path: Path) -> None:
@@ -85,7 +86,7 @@ def test_a_long_workbook_is_shown_by_its_sheets_in_order(tmp_path: Path) -> None
     assert "Lists (A1:A1, hidden)" in note
     assert "1: Motion | Owner" in note and "motion 399" not in note
     # The words of the part not shown still count as found.
-    assert "another form: Draft\n" in note
+    assert "in a picture: Draft\n" in note
 
 
 def test_words_in_a_first_page_header_or_a_footer_table_are_found_and_shown(
@@ -114,6 +115,18 @@ def test_no_word_is_called_missing_from_a_pdf_with_a_page_without_text(tmp_path:
     note = _note(tmp_path / "p.pdf") or ""
 
     assert "[page 1]" in note and "Quoted in the request and not found" not in note
+
+
+def test_a_filled_pdf_form_shows_its_values_and_has_no_word_called_missing(tmp_path: Path) -> None:
+    page = canvas.Canvas(str(tmp_path / "f.pdf"))
+    page.drawString(72, 720, "Status")
+    page.acroForm.textfield(name="status", value="Final", x=130, y=712)
+    page.save()
+
+    note = _note(tmp_path / "f.pdf") or ""
+
+    assert "[form field] status: Final" in note
+    assert "Quoted in the request and not found" not in note
 
 
 def test_words_are_not_called_missing_when_part_of_a_workbook_was_not_read(tmp_path: Path) -> None:
