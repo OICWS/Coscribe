@@ -12,13 +12,13 @@ from pathlib import PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from coscribe_ooxml import assert_ooxml_valid
 from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
-from ._ooxml_validate import assert_ooxml_valid
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .verification import EditScope
 

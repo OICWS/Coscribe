@@ -24,7 +24,9 @@ not grant merge rights.
 
 dots does not direct Codex. It may forward only the batch and handoff prompts that Planner
 wrote and Collins approved, unchanged. See “Reports from dots” for the separate defect path.
-Planner has no standing authority to merge, spend or publish. Nobody accepts or merges their
+Planner has no standing authority to merge, spend or publish. Coscribe MCP packages reach PyPI
+and the MCP Registry only through the `MCP release` workflow, which waits for Collins to approve
+its `pypi` environment (`office-agent/packages/coscribe-mcp/RELEASING.md`). Nobody accepts or merges their
 own PR. Collins designates an independent replacement if a reviewer cannot serve. Earlier
 assignments to Duet or the overseer are historical. Anyone may investigate and propose
 changes within the limits of their brief.

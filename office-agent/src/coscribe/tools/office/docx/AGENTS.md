@@ -16,7 +16,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._document_commit`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`, `coscribe.tools._edit_every_format`,
-`coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_pptx._ooxml_validate`,
+`coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_ooxml`,
 `coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
@@ -30,7 +30,7 @@ reaches them through `coscribe.tools.office.document_tools`.
   header and footer bindings outside gallery targets, shared styles and numbering definitions.
 - An export may leave marker paragraphs (`§callout:…§`, `§chart:…§`) in the markdown it hands `docx_from_markdown`; `_markers.py` turns them into a framed callout and a native chart, and a `☐ `/`☑ ` list item into a box without a bullet. `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
-  raises instead of producing a file Word repairs (`_ooxml_validate`).
+  raises instead of producing a file Word repairs (`coscribe_ooxml`).
 - Heavy libraries (`mammoth`, `python-docx`, `markdownify`) are imported inside the method that
   needs them, not at module level (startup time); tool signatures name no library type.
 - A Word document gains a document style, not a script route

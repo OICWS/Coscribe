@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { useRef, useState } from "react";
 import { uploadSkill } from "../../../lib/rest";
 import { ArrowLeftIcon, UploadIcon } from "../../icons";
@@ -31,14 +32,14 @@ export function UploadSkillView({ onBack, onUploaded }: { onBack: () => void; on
         className="flex w-fit items-center gap-1.5 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
         onClick={onBack}
       >
-        <ArrowLeftIcon className="h-3.5 w-3.5" /> Your skills
+        <ArrowLeftIcon className="h-3.5 w-3.5" /> {sk("back")}
       </button>
       <div>
-        <h2 className="text-lg font-semibold">Upload skill</h2>
-        <p className="mt-1 text-sm text-[var(--muted)]">Add a skill to your workspace.</p>
+        <h2 className="text-lg font-semibold">{sk("uploadSkill")}</h2>
+        <p className="mt-1 text-sm text-[var(--muted)]">{sk("uploadInfo")}</p>
       </div>
       <div>
-        <div className="mb-1.5 text-sm font-medium">Skill file</div>
+        <div className="mb-1.5 text-sm font-medium">{sk("file")}</div>
         <div
           className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-4 py-10 text-center ${
             dragging ? "border-[var(--accent)] bg-[var(--card-bg)]" : "border-[var(--border)]"
@@ -62,7 +63,7 @@ export function UploadSkillView({ onBack, onUploaded }: { onBack: () => void; on
           {file ? (
             <span className="text-sm font-medium">{file.name}</span>
           ) : (
-            <span className="text-sm text-[var(--muted)]">Drag and drop a skill file here, or browse</span>
+            <span className="text-sm text-[var(--muted)]">{sk("drop")}</span>
           )}
           <input
             ref={inputRef}
@@ -73,9 +74,9 @@ export function UploadSkillView({ onBack, onUploaded }: { onBack: () => void; on
           />
         </div>
         <ul className="mt-2 list-disc pl-5 text-xs text-[var(--muted)]">
-          <li>.md file must contain skill name and description formatted in YAML</li>
-          <li>.zip or .skill file must include a SKILL.md file</li>
-          <li>.zip or .plugin file may hold a whole plugin: plugin.json and a skills folder</li>
+          <li>{sk("markdown")}</li>
+          <li>{sk("zip")}</li>
+          <li>{sk("package")}</li>
         </ul>
       </div>
       <div className="flex items-center gap-3">
@@ -85,13 +86,13 @@ export function UploadSkillView({ onBack, onUploaded }: { onBack: () => void; on
           className="rounded-md bg-[var(--accent)] px-4 py-1.5 text-sm font-medium text-[var(--accent-fg)] disabled:opacity-40"
           onClick={save}
         >
-          {saving ? "Saving..." : "Save"}
+          {saving ? sk("saving") : sk("save")}
         </button>
         <button type="button" className="rounded-md border border-[var(--border)] px-4 py-1.5 text-sm" onClick={onBack}>
-          Cancel
+          {sk("cancel")}
         </button>
         {error && <span className="text-sm text-red-500">{error}</span>}
-        {!file && !error && <span className="text-sm text-[var(--muted)]">Choose a file to continue.</span>}
+        {!file && !error && <span className="text-sm text-[var(--muted)]">{sk("pick")}</span>}
       </div>
     </div>
   );

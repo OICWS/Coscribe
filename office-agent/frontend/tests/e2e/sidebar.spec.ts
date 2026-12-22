@@ -19,8 +19,15 @@ test("sessions can be grouped, filtered, archived and brought back", async ({ pa
     const rows = page.getByTestId("thread-row");
     await expect(rows.first()).toBeVisible();
 
-    // Right-click: move into a new group.
-    await rows.first().click({ button: "right" });
+    await expect(rows.first()).toHaveAttribute("data-status", "idle");
+    const options = rows.first().getByRole("button", { name: /^Options for/ });
+    await page.getByTitle("Filter sessions").hover();
+    await expect(rows.first().getByRole("img")).toHaveCount(0);
+    await expect(options).toHaveCSS("opacity", "0");
+    await rows.first().hover();
+    await expect(options).toHaveCSS("opacity", "1");
+    await expect(rows.nth(1).getByRole("button", { name: /^Options for/ })).toHaveCSS("opacity", "0");
+    await options.click();
     await page.getByRole("menuitem", { name: "Move to group" }).click();
     await page.getByRole("menuitem", { name: "New group…" }).click();
     await page.getByLabel("New group name").fill("E2E group");

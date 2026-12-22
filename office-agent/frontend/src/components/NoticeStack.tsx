@@ -1,3 +1,5 @@
+import { copy } from "../lib/artifactCopy";
+import { formatNumber } from "../lib/i18n";
 import { useState, type ReactNode } from "react";
 import { CloseIcon } from "./icons";
 
@@ -119,8 +121,8 @@ function NoticeRow({ notice }: { notice: Notice }) {
       {notice.onDismiss && (
         <button
           type="button"
-          aria-label="Close"
-          title={notice.dismissTitle ?? "Close"}
+          aria-label={copy("close")}
+          title={notice.dismissTitle ?? copy("close")}
           className="relative z-10 -mr-1 flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)]"
           onClick={notice.onDismiss}
         >
@@ -142,7 +144,7 @@ export function NoticeStack({ notices }: { notices: Notice[] }) {
   const more = notices.length - COLLAPSED;
   return (
     <div className="mx-auto w-full max-w-[880px] px-4 pb-2">
-      <div role="region" aria-label="Notices" className="flex flex-col gap-1.5" data-testid="notice-stack">
+      <div role="region" aria-label={copy("notices")} className="flex flex-col gap-1.5" data-testid="notice-stack">
         <div className={`flex flex-col gap-1.5 ${open ? "max-h-[40vh] overflow-y-auto" : ""}`}>
           {shown.map((notice) => (
             <NoticeRow key={notice.id} notice={notice} />
@@ -154,7 +156,7 @@ export function NoticeStack({ notices }: { notices: Notice[] }) {
             className="self-start px-2 text-[14px] text-[var(--fg)] hover:underline"
             onClick={() => setOpen((o) => !o)}
           >
-            {open ? "Show less" : `Show ${more} more`}
+            {open ? copy("less") : copy("more", { amount: formatNumber(more) })}
           </button>
         )}
       </div>

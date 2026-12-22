@@ -1,4 +1,6 @@
 {
+  "renderFailed": "页面无法显示，请重新加载。",
+  "reload": "重新加载",
   "model": "添加模型",
   "modelHint": "选择 AI 服务商，粘贴服务商提供的密钥。",
   "folder": "选择工作文件夹",

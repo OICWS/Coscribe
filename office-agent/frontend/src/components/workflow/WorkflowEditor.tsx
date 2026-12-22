@@ -1,3 +1,4 @@
+import { editText } from "../../lib/editorCopy";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { getTools } from "../../lib/rest";
@@ -63,9 +64,9 @@ function keepChildren(edited: WorkflowStep, current: WorkflowStep | undefined): 
 }
 
 function armLabel(arm: Arm): string {
-  if (arm.startsWith("case:")) return `Path ${Number(arm.slice(5)) + 1}`;
-  if (arm.startsWith("lane:")) return `Lane ${Number(arm.slice(5)) + 1}`;
-  const labels = { then: "Then", otherwise: "Otherwise", steps: "For each", fallback: "If it fails" };
+  if (arm.startsWith("case:")) return editText("path", { v1: Number(arm.slice(5)) + 1 });
+  if (arm.startsWith("lane:")) return editText("lane", { v1: Number(arm.slice(5)) + 1 });
+  const labels = { then: editText("then"), otherwise: editText("otherwise"), steps: editText("forEach"), fallback: editText("ifItFails") };
   return labels[arm as keyof typeof labels] ?? arm;
 }
 
@@ -120,8 +121,8 @@ function StepCard({
   }, [isNew]);
 
   const dirty = isNew || ownFields(draft) !== ownFields(step);
-  let saveLabel = isNew ? "Add step" : "Save step";
-  if (busy) saveLabel = "Saving…";
+  let saveLabel = isNew ? editText("addStep") : editText("saveStep");
+  if (busy) saveLabel = editText("saving");
 
   const run = async (action: () => Promise<string | null>) => {
     setBusy(true);
@@ -158,7 +159,7 @@ function StepCard({
         >
           <StepKindTile step={step} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate text-sm font-medium">{isNew ? draft.title || "New step" : step.title}</span>
+            <span className="truncate text-sm font-medium">{isNew ? draft.title || editText("newStep") : step.title}</span>
             {!expanded && (
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-1 text-[13px] text-[var(--muted)]">
                 <StepSummary step={step} inputNames={context.inputNames} />
@@ -167,7 +168,7 @@ function StepCard({
           </span>
           {expanded && step.kind === "llm" && (
             <span className="hidden shrink-0 text-xs text-[var(--muted)] sm:inline">
-              {step.model ?? "Task's model"} · temperature 0
+              {step.model ?? editText("taskSModel")} {editText("temperature0")}
             </span>
           )}
           <span className="min-w-5 shrink-0 text-right text-xs tabular-nums text-[var(--muted)]">{number}</span>
@@ -181,8 +182,8 @@ function StepCard({
           <span className="flex shrink-0 items-center border-l border-[var(--border)] pl-1">
             <button
               type="button"
-              aria-label="Move step up"
-              title="Move up"
+              aria-label={editText("moveStepUp")}
+              title={editText("moveUp")}
               disabled={busy || index === 0}
               className={iconButton}
               onClick={() => run(() => onMove(-1))}
@@ -191,8 +192,8 @@ function StepCard({
             </button>
             <button
               type="button"
-              aria-label="Move step down"
-              title="Move down"
+              aria-label={editText("moveStepDown")}
+              title={editText("moveDown")}
               disabled={busy || index === total - 1}
               className={iconButton}
               onClick={() => run(() => onMove(1))}
@@ -201,8 +202,8 @@ function StepCard({
             </button>
             <button
               type="button"
-              aria-label="Delete step"
-              title="Delete"
+              aria-label={editText("deleteStep")}
+              title={editText("delete")}
               disabled={busy || !canDelete}
               className={`${iconButton} hover:text-[var(--danger)]`}
               onClick={onDelete}
@@ -215,7 +216,7 @@ function StepCard({
       {expanded && (
         <div className="flex flex-col gap-4 px-4 pb-4 pl-[58px]">
           <div className="max-w-md">
-            <FieldLabel htmlFor={`${step.id}-title`}>Step name</FieldLabel>
+            <FieldLabel htmlFor={`${step.id}-title`}>{editText("stepName")}</FieldLabel>
             <input
               ref={titleRef}
               id={`${step.id}-title`}
@@ -233,7 +234,7 @@ function StepCard({
           )}
           <div className="flex justify-end gap-2">
             <button type="button" className={secondaryButton} onClick={isNew ? onCancelNew : onToggle}>
-              {isNew || dirty ? "Discard" : "Close"}
+              {isNew || dirty ? editText("discard") : editText("close")}
             </button>
             <button
               type="button"
@@ -315,13 +316,13 @@ function AddStepButton({ api, list, index, nested }: { api: ListApi; list: ListR
       <button
         type="button"
         aria-expanded={open}
-        aria-label={list.arm === "after_failure" ? "Add a step after a failed run" : undefined}
+        aria-label={list.arm === "after_failure" ? editText("addAStepAfterAFailed") : undefined}
         className={`flex items-center gap-2 rounded-lg border border-dashed border-[var(--border-hover)] text-[var(--muted)] hover:border-[var(--fg)] hover:text-[var(--fg)] ${
           nested ? "px-2.5 py-1.5 text-[13px]" : "px-3 py-2 text-sm"
         }`}
         onClick={() => api.openMenu(list, index)}
       >
-        <PlusIcon className="h-3.5 w-3.5" /> Add step
+        <PlusIcon className="h-3.5 w-3.5" /> {editText("addStep")}
       </button>
       {open && (
         <AddStepMenu
@@ -343,20 +344,20 @@ function armsOf(step: WorkflowStep): [Arm, WorkflowStep[], string][] {
       : [];
   if (canRecover(step)) {
     const inPlace = step.on_failure?.then === "steps" ? step.on_failure.steps : null;
-    return inPlace ? [...lanes, ["fallback", inPlace, "in its place · they read failure"]] : lanes;
+    return inPlace ? [...lanes, ["fallback", inPlace, editText("inItsPlaceTheyReadFailure")]] : lanes;
   }
   if (!isBlock(step)) return [];
   return step.kind === "branch"
     ? [
-        ["then", step.then, "when it holds"],
-        ["otherwise", step.otherwise, "when it doesn't"],
+        ["then", step.then, editText("whenItHolds")],
+        ["otherwise", step.otherwise, editText("whenItDoesnT")],
       ]
     : step.kind === "choice"
       ? [
-          ...step.cases.map((c, i): [Arm, WorkflowStep[], string] => [`case:${i}`, c.steps, `when it is “${c.is}”`]),
-          ["otherwise", step.otherwise, "anything else"],
+          ...step.cases.map((c, i): [Arm, WorkflowStep[], string] => [`case:${i}`, c.steps, editText("whenItIs", { v1: c.is })]),
+          ["otherwise", step.otherwise, editText("anythingElse")],
         ]
-      : [["steps", step.steps, `${step.item} in ${step.over || "…"}`]];
+      : [["steps", step.steps, editText("in", { v1: step.item, v2: step.over || "…" })]];
 }
 
 /** The lists a branch, a loop or a step with steps in its place holds, under its header. */
@@ -427,7 +428,7 @@ function StepList({
 
   return (
     <>
-      {cards.length === 0 && nested && <p className="py-1 text-[13px] text-[var(--muted)]">No steps yet.</p>}
+      {cards.length === 0 && nested && <p className="py-1 text-[13px] text-[var(--muted)]">{editText("noStepsYet")}</p>}
       {cards.length > 0 && (
         <ol className="relative flex flex-col">
           <span aria-hidden="true" className="absolute bottom-6 left-[27px] top-6 w-px bg-[var(--border)]" />
@@ -438,7 +439,7 @@ function StepList({
               <Fragment key={isNew ? `new-${step.id}` : step.id}>
                 {canInsert ? (
                   <InsertPoint
-                    label={`Add a step before step ${api.numbers.get(step.id) ?? index + 1}`}
+                    label={editText("addAStepBeforeStep", { v1: api.numbers.get(step.id) ?? index + 1 })}
                     open={insertOpen}
                     onOpen={() => api.openMenu(list, index)}
                   >
@@ -456,7 +457,7 @@ function StepList({
                 )}
                 <StepCard
                   step={step}
-                  number={isNew ? "New" : String(api.numbers.get(step.id) ?? "")}
+                  number={isNew ? editText("new") : String(api.numbers.get(step.id) ?? "")}
                   index={index}
                   total={steps.length}
                   isNew={isNew}
@@ -494,12 +495,12 @@ function stepNumbers(workflow: Workflow): Map<string, number> {
 
 function AfterFailureSection({ api, steps }: { api: ListApi; steps: WorkflowStep[] }) {
   return (
-    <section aria-label="After a failed run">
-      <SectionHeading>After a failed run</SectionHeading>
+    <section aria-label={editText("afterAFailedRun")}>
+      <SectionHeading>{editText("afterAFailedRun")}</SectionHeading>
       <p className="-mt-1 mb-2 text-[13px] text-[var(--muted)]">
-        Runs when a step fails and the run stops, not when you say no to a step. They can read the inputs and{" "}
+        {editText("runsWhenAStepFailsAnd")}{" "}
         <span className="font-mono">{"{{failure.step}}"}</span>,{" "}
-        <span className="font-mono">{"{{failure.message}}"}</span>. The run still counts as failed.
+        <span className="font-mono">{"{{failure.message}}"}</span>{editText("theRunStillCountsAsFailed")}
       </p>
       <StepList api={api} list={AFTER_FAILURE} steps={steps} nested />
     </section>
@@ -508,8 +509,8 @@ function AfterFailureSection({ api, steps }: { api: ListApi; steps: WorkflowStep
 
 function deleteWords(step: WorkflowStep): string {
   const inside = countInside(step);
-  if (inside === 0) return "Past runs keep their record of it. Later steps that read its result will need changing.";
-  return `The ${inside} ${inside === 1 ? "step" : "steps"} inside it go too. Past runs keep their record.`;
+  if (inside === 0) return editText("pastRunsKeepTheirRecordOf");
+  return editText("deleteChildren", { count: inside });
 }
 
 export function WorkflowEditor({
@@ -587,7 +588,7 @@ export function WorkflowEditor({
     const remaining = listAt(workflow, list).filter((s) => s.id !== step.id);
     const problem = await persist(withList(workflow, list, remaining));
     if (problem) {
-      setDeleteError(refusal("Can't delete it", problem));
+      setDeleteError(refusal(editText("canTDeleteIt"), problem));
     } else {
       setDeleting(null);
       setExpandedId(null);
@@ -618,7 +619,7 @@ export function WorkflowEditor({
     },
     save,
     move: async (list, index, delta) =>
-      refusal("Can't move it there", await persist(moveStep(workflow, list, index, delta))),
+      refusal(editText("canTMoveItThere"), await persist(moveStep(workflow, list, index, delta))),
     askDelete: (step, list) => {
       setDeleteError(null);
       setDeleting({ step, list });
@@ -635,16 +636,16 @@ export function WorkflowEditor({
     <div className="flex flex-col gap-7">
       <InputsEditor inputs={workflow.inputs} onSave={saveNamed("inputs")} />
       <section ref={rootRef}>
-        <SectionHeading aside={<KindLegend />}>Steps</SectionHeading>
+        <SectionHeading aside={<KindLegend />}>{editText("steps")}</SectionHeading>
         <StepList api={api} list={ROOT} steps={workflow.steps} nested={false} />
       </section>
       <AfterFailureSection api={api} steps={workflow.after_failure ?? []} />
       <MemorySection memory={workflow.memory ?? []} onSave={saveNamed("memory")} />
       {deleting && (
         <ConfirmDialog
-          title={`Delete "${deleting.step.title}"?`}
+          title={editText("deleteNamed", { v1: deleting.step.title })}
           description={deleteError ? <span className="text-[var(--danger)]">{deleteError}</span> : deleteDescription}
-          confirmLabel={deleteError ? "OK" : "Delete"}
+          confirmLabel={deleteError ? editText("ok") : editText("delete")}
           tone={deleteError ? "neutral" : "danger"}
           onCancel={() => setDeleting(null)}
           onConfirm={deleteError ? () => setDeleting(null) : confirmDelete}
