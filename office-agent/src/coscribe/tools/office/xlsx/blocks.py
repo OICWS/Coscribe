@@ -11,6 +11,7 @@ from typing import Any
 
 from .helpers import _validate_and_normalize_formula
 
+_CELL_TEXT_LIMIT = 32_767
 _HEX = re.compile(r"#?[0-9A-Fa-f]{6}")
 _CELL = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,6})")
 _BORDER_STYLES = frozenset({"thin", "medium", "thick", "double", "dashed", "dotted", "none"})
@@ -107,6 +108,7 @@ def _resolve(style: Any, named: dict[str, dict[str, Any]], where: str) -> dict[s
 
 def _cell(raw: Any, style: dict[str, Any], named: dict[str, dict[str, Any]], where: str) -> Cell:
     note = None
+    literal = False
     if isinstance(raw, dict):
         unknown = set(raw) - {"v", "f", "s", "note", "text"}
         if unknown or ("v" in raw and "f" in raw):
@@ -114,18 +116,23 @@ def _cell(raw: Any, style: dict[str, Any], named: dict[str, dict[str, Any]], whe
         style = {**style, **_resolve(raw.get("s"), named, where)}
         note = raw.get("note")
         if raw.get("text"):
-            return Cell(str(raw.get("v", "")), style, None if note is None else str(note), True)
-        if "f" in raw:
+            literal = True
+            raw = str(raw.get("v", ""))
+        elif "f" in raw:
             raw = str(raw["f"]) if str(raw["f"]).startswith("=") else "=" + str(raw["f"])
         else:
             raw = raw.get("v")
-    if isinstance(raw, str) and raw.startswith("="):
-        raw = _validate_and_normalize_formula(raw)
-    elif isinstance(raw, str) and _ISO_DATE.fullmatch(raw):
-        raw = _date(raw, where)
+    if isinstance(raw, str):
+        if not literal and raw.startswith("="):
+            raw = _validate_and_normalize_formula(raw)
+        # openpyxl otherwise truncates a string on assignment with no error.
+        if len(raw) > _CELL_TEXT_LIMIT:
+            raise ValueError(f"{where}: Excel limits a cell to 32,767 characters; split the value")
+        if not literal and _ISO_DATE.fullmatch(raw):
+            raw = _date(raw, where)
     elif raw is not None and not isinstance(raw, str | int | float | bool):
         raise ValueError(f"{where}: a cell is a number, text, true/false, null or an object")
-    return Cell(raw, style, None if note is None else str(note))
+    return Cell(raw, style, None if note is None else str(note), literal)
 
 
 def _date(text: str, where: str) -> dt.date | dt.datetime:

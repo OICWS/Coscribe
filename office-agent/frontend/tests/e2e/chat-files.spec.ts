@@ -66,7 +66,7 @@ test("a Word file card opens the preview and the menu under its name opens the o
   await viewer.getByRole("button", { name, exact: true }).click();
   await page.getByRole("menuitem", { name: "Open in Word" }).click();
   await expect.poll(() => opened.length).toBe(1);
-  expect(JSON.parse(opened[0])).toEqual({ path: `${name}.docx`, reveal: false });
+  expect(JSON.parse(opened[0])).toEqual({ path: `${name}.docx`, reveal: false, current: true });
 });
 
 test("a Markdown file that is not a Doc gets no card that leads nowhere", async ({ page }) => {

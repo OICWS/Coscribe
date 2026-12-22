@@ -444,16 +444,13 @@ def test_a_missing_header_is_named(tmp_path: Path) -> None:
 
 
 def test_text_set_in_the_default_style_is_not_in_the_letterheads_style(tmp_path: Path) -> None:
-    original, _ = _letter(tmp_path)
     document = Document(
         str(tasks.discover("04", kind="docx")[0].directory / "inputs" / "letterhead.docx")
     )
     document.add_paragraph("Dear Ms Okafor,")
     read = docx_checks.read_document(_save(document, tmp_path, "plain.docx"))
 
-    report = docx_checks.check_template(
-        read, original, _template_expect(style_uses={"Letter Body": 1})
-    )
+    report = docx_checks.check_style_uses(read, {"Letter Body": 1})
 
     assert (
         report["ok"] is False

@@ -544,8 +544,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
 
 ## For the maintainer (settings and decisions)
 
-- The [merge candidate check](log/2026-12-15-merge-candidate.md) is advisory (#1395).
-  Collins decides whether to require a fresh base or introduce a queue.
+- The merge candidate runs the full checks before each merge
+  ([decision 0092](decisions/0092-full-checks-once-before-the-merge.md)). GitHub still accepts its
+  result after `main` moves. Collins decides whether to require a fresh base or introduce a queue.
 - Review the advisory PR checks after at least two weeks of live evidence (#1378,
   [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 

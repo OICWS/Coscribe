@@ -389,8 +389,8 @@ def _apply_deletion(
     cid: int,
     author: str,
     now: str,
-) -> None:
-    """Wrap ``slots[slot_s:slot_e]`` in a ``<w:del>`` element.
+) -> etree._Element | None:
+    """Wrap ``slots[slot_s:slot_e]`` in a ``<w:del>`` element and return it.
 
     Handles text spanning multiple ``<w:r>`` elements.  Runs that are only
     partially deleted are split; runs that are entirely deleted are absorbed
@@ -401,7 +401,7 @@ def _apply_deletion(
     """
     del_slots = slots[slot_s:slot_e]
     if not del_slots:
-        return
+        return None
 
     # Guard: we don't support deleting text that lives inside an existing w:ins
     for s in del_slots:
@@ -471,6 +471,7 @@ def _apply_deletion(
     # ── After split (last run, if partial) ────────────────────────────────
     if after_text:
         parent.insert(pos, _build_run(after_text, after_rpr))
+    return del_el
 
 
 def _ins_element(
@@ -778,12 +779,12 @@ class TracksMixin:
             # Read before the deletion moves the slots on: the inserted text wears the formatting
             # of the text it replaces, not of the text after it.
             rpr_bytes = slots[real_slot_s].rpr_bytes if real_slot_s < len(slots) else None
-            if del_text:
+            # A different pending deletion may follow this one in the same paragraph.
+            deletion = (
                 _apply_deletion(para, real_slot_s, real_slot_e, slots, cid, author, now)
-                # Refresh slots after deletion mutated the tree
-                slots = _flatten_para(para)
-                del_els = list(para.iter(f"{W}del"))
-                last_del = del_els[-1] if del_els else None
+                if del_text
+                else None
+            )
 
             if ins_text:
                 ins_cid = self._next_markup_id(doc)
@@ -796,8 +797,8 @@ class TracksMixin:
                     r.append(etree.fromstring(rpr_bytes))
                 t = etree.SubElement(r, f"{W}t")
                 _preserve(t, ins_text)
-                if del_text and last_del is not None:
-                    last_del.addnext(ins_el)
+                if deletion is not None:
+                    deletion.addnext(ins_el)
                 else:
                     para.append(ins_el)
         else:

@@ -1,6 +1,6 @@
 import { panelsText } from "../lib/taskPanelsCopy";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
+import { taskReferences, deliverables, EMPTY_OUTPUTS, type DeliveryEvidence } from "../lib/taskDeliverables";
 import { useDockPanel } from "./dock";
 import {
   acceptWorkspaceNotes,
@@ -169,7 +169,7 @@ export function TaskPanel({
   const progressItems: ProgressItem[] | null = workflowSteps ?? (activity?.tasks.length ? activity.tasks : null);
 
   const outputs = finished && deliverables(finished, delivery);
-  const contextEmpty = activity !== null && isContextEmpty(activity);
+  const context = activity && { ...activity, references: taskReferences(activity, delivery) };
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -226,8 +226,8 @@ export function TaskPanel({
         </Section>
 
         <Section id="context" title={panelsText("context")} collapsed={collapsed} onToggle={toggle} last>
-          {activity && !contextEmpty ? (
-            <ContextView activity={activity} threadId={threadId} onOpen={openFile} onReread={rereadBrief} onAcceptNotes={acceptNotes} />
+          {context && !isContextEmpty(context) ? (
+            <ContextView activity={context} threadId={threadId} onOpen={openFile} onReread={rereadBrief} onAcceptNotes={acceptNotes} />
           ) : (
             <EmptyState art={<ContextArt />} text={panelsText("trackToolsAndReferencedFilesUsed")} />
           )}
