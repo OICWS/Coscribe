@@ -463,10 +463,10 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, se
       (parts) => parts.map((part, i) => (i === at ? parts[at + step] : i === at + step ? parts[at] : part)),
     );
   return [
-    { label: slideCopy("bringForward"), disabled: !el || !siblingOf(el, 1), onSelect: () => swap(1) },
-    { label: slideCopy("sendBackward"), disabled: !el || !siblingOf(el, -1), onSelect: () => swap(-1) },
+    { get label() { return slideCopy("bringForward"); }, disabled: !el || !siblingOf(el, 1), onSelect: () => swap(1) },
+    { get label() { return slideCopy("sendBackward"); }, disabled: !el || !siblingOf(el, -1), onSelect: () => swap(-1) },
     {
-      label: slideCopy("duplicateObject"),
+      get label() { return slideCopy("duplicateObject"); },
       onSelect: () =>
         slide.change(
           (els) => {
@@ -481,7 +481,7 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, se
         ),
     },
     {
-      label: slideCopy("delete"),
+      get label() { return slideCopy("delete"); },
       hint: "Del",
       onSelect: () => {
         slide.change((els) => els[at].remove(), false, (parts) => parts.filter((_, i) => i !== at));
