@@ -1,30 +1,30 @@
 ---
-title: The built-in browser
-description: Let Coscribe use websites in a browser you can watch, take over and control site by site.
+title: Check a webpage in the browser
+description: Pick an amount on an order page and ask Coscribe to check it. In the desktop app, you can also take over the page.
 ---
 
-The desktop app has its own browser, shown in the **Browser** panel. Coscribe uses it in front of you: it opens pages, fills in whole forms, uploads and downloads files, saves tables (across several pages) as CSV files and pages as PDF. Sign-ins are kept between sessions, so you sign in to a site once.
+To check an order, open **Browser** in the conversation toolbar. Go to the order page, select the total and click **Add to chat**. Attach your order sheet and ask, “Does this amount match the total on the sheet?”
 
-> [!NOTE]
-> The browser is part of the desktop app. If you run Coscribe in your own web browser instead, there is no Browser panel.
+- In the Windows desktop app, you and Coscribe can use the same browser. Ask Coscribe to open pages, fill out forms, upload or download files, save tables across multiple pages as CSV or save a page as PDF. The browser keeps sign-ins between sessions, though a site may ask you to sign in again.
+- In the web app, **Browser** shows a separate page you control by hand. The computer running Coscribe needs a browser such as Chrome or Edge. This panel does not show automated actions or have the desktop controls for taking over and annotating a page.
 
-## Allow a site
+## Allow a site in the desktop app {#allow-a-site}
 
-The first time Coscribe wants to use a site, the Browser panel asks you:
+When the desktop app asks to use a site, check the domain before choosing.
 
-- **Allow for this chat** lets it use the site in this conversation.
-- **Always allow** adds the site to the workspace, so it is used without asking from then on.
-- **Don't allow** refuses.
+- **Allow for this chat** gives access for this conversation only.
+- **Always allow** adds the site to the current workspace so Coscribe can use it again without asking.
+- **Don't allow** declines the request.
 
-Each workspace keeps a level per site under **Edit workspace › Sites**: **Use without asking**, **Ask each time** or **Not in the browser**. The most specific entry wins, so `admin.example.com` can stay out while `example.com` is allowed.
+In **Edit workspace › Sites**, choose **Use without asking**, **Ask each time** or **Not in the browser** for each site. The most specific entry takes priority. You can allow `example.com` and block `admin.example.com`.
 
-## Take over
+## Sign in or take over {#take-over}
 
-Click **Take over** to use the page yourself; Coscribe waits. Click **Allow AI** to hand it back.
+In the desktop app, click **Take over** to use the page yourself. Coscribe waits until you click **Allow AI**.
 
-When a site asks for a password, a one-time code or a captcha, Coscribe stops and asks you to deal with it. It never types a password or code you didn't give it.
+When a site requires a password, a one-time code or a CAPTCHA, Coscribe asks you to handle it. Complete the check on the site and keep passwords and codes out of the chat.
 
-## Point at something
+## Select an item or mark up a screenshot {#point-at-something}
 
-- **Select element** lets you click a part of the page to send to the conversation.
-- **Annotate** takes a picture of the page that you can mark up and send with **Add to chat**.
+- Click **Select element** on desktop or **Select** in the web app, then click the item on the page. Check the preview and click **Add to chat**.
+- On desktop, choose **Annotate** to circle part of a screenshot, then click **Add to chat**. Check for unrelated personal information before sending.

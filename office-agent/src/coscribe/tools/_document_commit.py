@@ -18,7 +18,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from ._file_locks import file_lock, replace_with_retry, write_atomically
+from ._file_locks import file_lock, publish_exclusive, replace_with_retry, write_atomically
 
 
 class ReservationBusy(OSError):
@@ -31,6 +31,17 @@ if sys.platform == "win32":
     from ctypes import wintypes
 
     _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    _open_file = _kernel.CreateFileW
+    _open_file.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    _open_file.restype = wintypes.HANDLE
     _create = _kernel.CreateMutexW
     _create.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
     _create.restype = wintypes.HANDLE
@@ -101,6 +112,82 @@ def reserve_files(*paths: Path) -> Iterator[None]:
                 _held.paths.add(path)
                 held.callback(_held.paths.remove, path)
         yield
+
+
+@contextmanager
+def _protect_copy_source(source: Path) -> Iterator[None]:
+    """Hold the Windows sharing restriction across both the snapshot and publication."""
+    if sys.platform == "win32":
+        # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING. A conflicting existing
+        # writer fails this open. Later write and delete opens are denied until close.
+        handle = _open_file(str(source), 0x80000000, 1, None, 3, 0, None)
+        if handle == wintypes.HANDLE(-1).value:
+            error = ctypes.WinError(ctypes.get_last_error())
+            raise ValueError(
+                "Document revision conflict. Cannot protect the source file."
+            ) from error
+        try:
+            yield
+        finally:
+            _close(handle)
+    else:
+        yield
+
+
+def _check_source(source: Path, expected: str | None) -> None:
+    try:
+        if expected is not None and _digest(source) == expected:
+            return
+    except OSError as error:
+        raise ValueError("Document revision conflict. Cannot read the source file.") from error
+    raise ValueError("Document revision conflict. The source file changed.")
+
+
+def publish_copy(
+    source: Path, target: Path, staged: Path, source_digest: str | None, output_digest: str
+) -> None:
+    """Publish an already staged copy while the caller holds both path reservations."""
+    with _protect_copy_source(source):
+        _check_source(source, source_digest)
+        publish_exclusive(staged, target)
+        if sys.platform != "win32":
+            # Linux CI has no mandatory share modes. Detect a write across
+            # link(2) and withdraw only an unchanged link to our private stage.
+            try:
+                _check_source(source, source_digest)
+            except ValueError:
+                _withdraw_copy(staged, target, output_digest)
+                raise
+
+
+def _withdraw_copy(staged: Path, target: Path, expected: str) -> None:
+    def ours(path: Path) -> bool:
+        return os.path.samestat(staged.lstat(), path.lstat()) and _digest(staged) == expected
+
+    # Never unlink the public name after an identity check. Move it aside,
+    # then inspect the file we actually captured. A concurrent replacement
+    # goes back exclusively, or stays recoverable if the name is taken again.
+    try:
+        if not ours(target):
+            return
+    except FileNotFoundError:
+        return
+    fd, name = tempfile.mkstemp(dir=target.parent, prefix=".coscribe-recovery-")
+    os.close(fd)
+    held = Path(name)
+    try:
+        os.replace(target, held)
+    except OSError:
+        held.unlink(missing_ok=True)
+        raise
+    if not ours(held):
+        try:
+            os.link(held, target, follow_symlinks=False)
+        except OSError as error:
+            raise ValueError(
+                f"Document revision conflict. Keep the recovered file {held.name}."
+            ) from error
+    held.unlink()
 
 
 def _digest(path: Path) -> str:

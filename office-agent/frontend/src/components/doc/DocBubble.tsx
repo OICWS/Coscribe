@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { BubbleMenu } from "@tiptap/react/menus";
@@ -37,7 +38,7 @@ export function DocBubble({ editor, onAsk, onComment }: { editor: Editor; onAsk?
           />
         )}
       </BubbleMenu>
-      {menu && <SlideMenu anchor={menu.anchor} label="Text" width={170} align="left" entries={menu.entries} onClose={() => setMenu(null)} />}
+      {menu && <SlideMenu anchor={menu.anchor} label={copy("text")} width={170} align="left" entries={menu.entries} onClose={() => setMenu(null)} />}
       {linking && <LinkDialog editor={editor} onClose={() => setLinking(false)} />}
     </>
   );

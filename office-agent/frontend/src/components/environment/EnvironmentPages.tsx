@@ -1,3 +1,4 @@
+import { msg } from "../../lib/workspaceCopy";
 import { ChevronRightIcon } from "../icons";
 import { fieldClass } from "../settings";
 
@@ -20,31 +21,21 @@ export function EnvironmentRow({ title, value, onOpen }: { title: string; value:
   );
 }
 
-const VARIABLES_PLACEHOLDER = `NODE_ENV=production
-GIT_AUTHOR_NAME=Your Name
-
-# Multiline values - wrap in quotes
-CONFIG="key1=val1
-key2=val2"`;
-
 export function VariablesPage({ text, onChange }: { text: string; onChange: (text: string) => void }) {
   return (
     <section className="flex flex-col gap-3">
       <textarea
-        aria-label="Environment variables"
+        aria-label={msg("variables")}
         className={`${fieldClass} h-48 resize-y font-mono text-[13px] leading-relaxed`}
         value={text}
-        placeholder={VARIABLES_PLACEHOLDER}
+        placeholder={msg("sample")}
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
         onChange={(e) => onChange(e.target.value)}
       />
       <p className={introClass}>
-        One KEY=value per line, in .env format; # starts a comment and a quoted value may span lines. Plain text the
-        assistant can read, such as a mode or a project name. For a key, use a secret. Scripts and the code module's
-        commands get them as environment variables too, so a name such as PATH, PYTHONPATH, NODE_OPTIONS or a proxy
-        variable changes how they run.
+        {msg("variablesHelp")}
       </p>
     </section>
   );

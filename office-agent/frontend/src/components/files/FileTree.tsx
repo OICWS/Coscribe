@@ -1,3 +1,5 @@
+import { filesCopy } from "../../lib/filesCopy";
+import { formatNumber } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   baseName,
@@ -92,7 +94,7 @@ export function FileTree({
   const rows = { folders, expanded, toggle, selected, onOpen };
 
   if (roots.every((root) => root.unavailable)) {
-    return <p className="p-3 text-sm text-[var(--muted)]">Workspace files are unavailable.</p>;
+    return <p className="p-3 text-sm text-[var(--muted)]">{filesCopy("noWorkspace")}</p>;
   }
   if (filter.trim()) return <SearchResults threadId={threadId} roots={roots} query={filter.trim()} selected={selected} onOpen={onOpen} />;
   if (roots.length === 1) return <div className="px-2 pb-4">{<FolderRows {...rows} root={0} path="" depth={0} />}</div>;
@@ -130,9 +132,9 @@ function FolderRows(props: RowsProps) {
   const { folders, expanded, toggle, selected, onOpen, root, path, depth } = props;
   const folder = folders[folderKey(root, path)];
   const indent = 8 + depth * 15;
-  if (!folder) return <p className="py-1 text-sm text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>Loading...</p>;
+  if (!folder) return <p className="py-1 text-sm text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>{filesCopy("loading")}</p>;
   if ("error" in folder) return <p className="py-1 text-sm text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>{folder.error}</p>;
-  if (folder.entries.length === 0 && depth === 0) return <p className="px-3 py-2 text-sm text-[var(--muted)]">This folder is empty.</p>;
+  if (folder.entries.length === 0 && depth === 0) return <p className="px-3 py-2 text-sm text-[var(--muted)]">{filesCopy("emptyFolder")}</p>;
   return (
     <>
       {folder.entries.map((entry) => {
@@ -165,7 +167,7 @@ function FolderRows(props: RowsProps) {
           </button>
         );
       })}
-      {folder.truncated && <p className="py-1 text-xs text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>Only the first 2,000 are listed.</p>}
+      {folder.truncated && <p className="py-1 text-xs text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>{filesCopy("firstFiles", { limit: formatNumber(2000) })}</p>}
     </>
   );
 }
@@ -201,8 +203,8 @@ function SearchResults({
     };
   }, [threadId, roots, query]);
 
-  if (!found || found.query !== query) return <p className="px-4 py-2 text-sm text-[var(--muted)]">Searching...</p>;
-  if (found.refs.length === 0) return <p className="px-4 py-2 text-sm text-[var(--muted)]">No file name matches.</p>;
+  if (!found || found.query !== query) return <p className="px-4 py-2 text-sm text-[var(--muted)]">{filesCopy("searching")}</p>;
+  if (found.refs.length === 0) return <p className="px-4 py-2 text-sm text-[var(--muted)]">{filesCopy("noNames")}</p>;
   return (
     <div className="px-2 pb-4">
       {found.refs.map((ref) => {
