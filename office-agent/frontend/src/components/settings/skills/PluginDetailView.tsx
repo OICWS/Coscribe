@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { useEffect, useMemo, useState } from "react";
 import { addSkillPlugin, getSkillPlugin, getSkillPluginFile } from "../../../lib/rest";
 import type { SkillPluginDetail } from "../../../types/settings";
@@ -31,7 +32,7 @@ export function PluginDetailView({
         setPlugin(detail);
         setSelected((prev) => prev ?? (detail.files.find((f) => f.endsWith("/SKILL.md")) ?? detail.files[0] ?? null));
       })
-      .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : "Couldn't load this plugin."));
+      .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : sk("packageError")));
   };
   useEffect(load, [id]);
 
@@ -55,14 +56,14 @@ export function PluginDetailView({
 
   const back = (
     <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-      <ArrowLeftIcon className="h-4 w-4" /> Discover
+      <ArrowLeftIcon className="h-4 w-4" /> {sk("discover")}
     </button>
   );
   if (!plugin) {
     return (
       <div className="flex flex-col gap-5">
         {back}
-        <p className="text-sm text-[var(--muted)]">{loadError ?? "Loading..."}</p>
+        <p className="text-sm text-[var(--muted)]">{loadError ?? sk("loading")}</p>
       </div>
     );
   }
@@ -76,14 +77,14 @@ export function PluginDetailView({
         <div className="min-w-0 flex-1">
           <div className="truncate text-lg font-semibold">{plugin.title}</div>
           <div className="text-sm text-[var(--muted)]">
-            by {plugin.author}
-            {plugin.version && <> &middot; v{plugin.version}</>} &middot; {plugin.skills.length} skills &middot; updated{" "}
+            {sk("by")} {plugin.author}
+            {plugin.version && <> &middot; v{plugin.version}</>} &middot; {sk("count", { count: plugin.skills.length })} {sk("updated")}{" "}
             {shortDate(plugin.updated)}
           </div>
         </div>
         {complete ? (
           <span className="flex shrink-0 items-center gap-1 px-3 text-sm text-[var(--muted)]">
-            <CheckIcon className="h-4 w-4" /> Added
+            <CheckIcon className="h-4 w-4" /> {sk("added")}
           </span>
         ) : (
           <button
@@ -92,7 +93,7 @@ export function PluginDetailView({
             className="shrink-0 rounded-lg bg-[var(--primary)] px-4 py-1.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-60"
             onClick={add}
           >
-            {adding ? "Adding..." : plugin.added > 0 ? "Add the rest" : "Add"}
+            {adding ? sk("adding") : plugin.added > 0 ? sk("addRest") : sk("install")}
           </button>
         )}
       </div>
@@ -102,9 +103,9 @@ export function PluginDetailView({
         </p>
       )}
       <div className="flex border-b border-[var(--border)]">
-        {tabButton("overview", "Overview")}
-        {tabButton("contents", "Contents", plugin.files.length)}
-        {tabButton("skills", "Skills", plugin.skills.length)}
+        {tabButton("overview", sk("overview"))}
+        {tabButton("contents", sk("contents"), plugin.files.length)}
+        {tabButton("skills", sk("skills"), plugin.skills.length)}
       </div>
 
       {tab === "overview" && (
@@ -112,8 +113,8 @@ export function PluginDetailView({
           <p className="text-[15px] leading-relaxed">{plugin.description}</p>
           <p className="text-sm text-[var(--muted)]">
             {plugin.source
-              ? `From github.com/${plugin.repo}, a source you added that no one has reviewed. Adding it downloads the whole plugin, as the source had it when you added it, into your skills folder; look through every file first under Contents.`
-              : `From github.com/${plugin.repo}, under the ${plugin.license === "Apache-2.0" ? "Apache License 2.0" : plugin.license}. Adding it downloads ${plugin.skills.length} skills into your skills folder; you can look through every file first under Contents.`}
+              ? sk("userSource", { name: plugin.repo })
+              : sk("catalogSource", { name: plugin.repo, detail: plugin.license === "Apache-2.0" ? "Apache License 2.0" : plugin.license, count: plugin.skills.length })}
           </p>
         </div>
       )}
@@ -141,7 +142,7 @@ export function PluginDetailView({
           {selected ? (
             <FileViewer source={plugin.id} path={selected} load={(path) => getSkillPluginFile(plugin.id, path)} />
           ) : (
-            <p className="p-5 text-sm text-[var(--muted)]">No files.</p>
+            <p className="p-5 text-sm text-[var(--muted)]">{sk("noFiles")}</p>
           )}
         </div>
       )}

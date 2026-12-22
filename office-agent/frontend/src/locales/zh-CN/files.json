@@ -1,4 +1,7 @@
 {
+  "missingDownload": "无法下载，文件可能已被移动或删除。",
+  "failedDownload": "下载失败，请重试。",
+  "dismissDownload": "关闭下载错误提示",
   "created": "已创建",
   "edited": "已编辑",
   "read": "已读取",
