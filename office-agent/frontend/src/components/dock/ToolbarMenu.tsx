@@ -1,3 +1,4 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ALWAYS_PINNED, TOOLBAR_ITEMS, type ToolbarItem } from "../../lib/toolbarItems";
@@ -32,8 +33,8 @@ export function ToolbarMenu({ entries, onEdit }: { entries: ToolbarEntry[]; onEd
     <div className="relative" ref={rootRef}>
       <button
         type="button"
-        title="More"
-        aria-label="More"
+        title={panelsCopy("more")}
+        aria-label={panelsCopy("more")}
         aria-haspopup="menu"
         aria-expanded={open}
         className={`flex h-8 w-6 shrink-0 items-center justify-center rounded-md ${
@@ -72,7 +73,7 @@ export function ToolbarMenu({ entries, onEdit }: { entries: ToolbarEntry[]; onEd
             }}
           >
             <PencilIcon className="h-[18px] w-[18px] shrink-0 text-[var(--muted)]" />
-            Edit toolbar
+            {panelsCopy("edit")}
           </button>
         </div>
       )}
@@ -104,12 +105,12 @@ export function ToolbarDialog({
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`} onClick={onClose}>
       <div
         role="dialog"
-        aria-label="Edit toolbar"
+        aria-label={panelsCopy("edit")}
         className="w-[min(420px,100vw-2rem)] rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-5 shadow-[var(--shadow)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="text-base font-medium">Edit toolbar</h2>
-        <p className="mt-2 text-sm text-[var(--muted)]">Choose which items appear in your toolbar. The rest are in the menu beside it.</p>
+        <h2 className="text-base font-medium">{panelsCopy("edit")}</h2>
+        <p className="mt-2 text-sm text-[var(--muted)]">{panelsCopy("editHint")}</p>
         <ul className="mt-4 flex flex-col gap-3">
           {entries.filter((e) => !ALWAYS_PINNED.includes(e.id)).map(({ id, label, Icon }) => {
             const on = pinned.includes(id);
@@ -128,7 +129,7 @@ export function ToolbarDialog({
         </ul>
         <div className="mt-5 flex justify-end">
           <button type="button" className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-fg)]" onClick={onClose}>
-            Done
+            {panelsCopy("done")}
           </button>
         </div>
       </div>

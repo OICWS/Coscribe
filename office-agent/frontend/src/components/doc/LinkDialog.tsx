@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -24,10 +25,10 @@ export function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () =>
           apply();
         }}
       >
-        <div className="mb-3 text-sm font-medium">Link</div>
+        <div className="mb-3 text-sm font-medium">{copy("link")}</div>
         <input
           autoFocus
-          aria-label="Address"
+          aria-label={copy("address")}
           placeholder="https://"
           value={address}
           className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-3 text-sm outline-none focus:border-[var(--focus)]"
@@ -36,10 +37,10 @@ export function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () =>
         />
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--card-bg)]" onClick={onClose}>
-            Cancel
+            {copy("cancel")}
           </button>
           <button type="submit" className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]">
-            {address.trim() ? "Apply" : "Remove link"}
+            {address.trim() ? copy("apply") : copy("removeLink")}
           </button>
         </div>
       </form>

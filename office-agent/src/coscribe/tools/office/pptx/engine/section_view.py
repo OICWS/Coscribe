@@ -14,11 +14,11 @@ from dataclasses import dataclass
 from typing import Any
 from xml.etree import ElementTree as ET
 
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.text_baseline import (
-    drawingml_text_baseline_offset,
-)
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import parse_font_family
 from coscribe_pptx.compiler import SVG_NS, PageReport
+from coscribe_pptx.rendering import (
+    drawingml_text_baseline_offset,
+    parse_font_family,
+)
 from coscribe_pptx.section_format import (
     CANVAS,
     TEMPLATE_SIZES,
@@ -26,7 +26,7 @@ from coscribe_pptx.section_format import (
     parse_section,
     section_canvas,
 )
-from coscribe_pptx.sections import _plan
+from coscribe_pptx.sections import plan_element
 from coscribe_pptx.text_box import TextBox
 from coscribe_pptx.text_layout import NORMAL_LINE_HEIGHT, Paragraph, Run, lines, text_height
 
@@ -83,7 +83,7 @@ def section_drawing(
     for elem, style in section.elements:
         before = len(root)
         try:
-            kind, item = _plan(elem, style, section, root, report)
+            kind, item = plan_element(elem, style, section, root, report)
         except SectionError:
             kind = "refused"
         if kind == "text":
