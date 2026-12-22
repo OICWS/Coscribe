@@ -1,36 +1,42 @@
 ---
-title: Add a model provider
-description: Enter an API key for a model service and choose the models to use.
+title: Connect an AI service
+description: Use an online service with an API key or run a model on your PC with Ollama or LM Studio.
 ---
 
-Coscribe has no model of its own. It calls the model service you choose to think and write, so before you start, add at least one **provider** and enter the API key you got from that service.
+Coscribe needs an AI model to answer you. Choose one of the two options below. If you already use Ollama or LM Studio, [skip to the local setup](#run-a-model-on-your-pc).
 
-## Add a provider
+## Connect an online service {#add-a-provider}
 
-1. Click the gear icon at the top right of the window to open **Settings**, then go to **Providers**.
-2. Find the service you want in the list and click it to open its page. If it isn't listed, choose **Custom provider**.
-3. Paste your key into **API key**. No key yet? **Get an API key** opens the service's page for creating one.
-4. Once the models are listed, turn on the ones you want (at least one), then choose a **Default model**.
-5. Click **Add provider** to save.
+1. Click the gear icon at the top right and open **Settings › Providers**.
+2. Choose your service. If you don’t have an API key yet, use **Get an API key** to visit the service’s website and create one.
+3. Paste the key into **API key**. Coscribe uses it to connect to your account.
+4. Under **Models**, click **List models** and switch on at least one model. If yours is missing, enter its exact name in **Model ID** and click **Add**.
+5. Check which model is marked **Default**. To change it, hover over another enabled model and click **Make default**. Click **Add provider** to save.
 
 > [!IMPORTANT]
-> Your API key is kept only on your own PC (normally in Windows Credential Manager). The model can't see it, and it never appears in a conversation.
+> Keep the key out of chat. Coscribe stores the key you enter in settings on your PC, usually in Windows Credential Manager. It doesn’t include the key in messages to the model or in your chat history.
 
-## Which services you can use
+You’re ready to [start your first conversation](first-conversation.md).
 
-| Kind | Services |
+## Run a model on your PC {#run-a-model-on-your-pc}
+
+1. Start [Ollama](https://ollama.com) and download a model with `ollama pull <model>`, replacing `<model>` with its name. Or load a model in [LM Studio](https://lmstudio.ai) and start its local server.
+2. Open **Settings › Providers**. Under **On this computer**, choose the service you started.
+3. Fill in **API key**. This field can’t be empty. If the local server doesn’t require a key, type `ollama` or `lmstudio`. If you turned on authentication, enter the server’s token.
+4. In **Model ID**, enter the exact name of the model you downloaded or loaded. Click **Add**. Check that the model is on and marked **Default**. Use **Make default** if needed, then click **Add provider**.
+
+The model processes requests on your PC. Searches, browser actions, connectors and scripts with internet access can still [send data to other services](../help/privacy-and-safety.md#what-leaves-your-computer).
+
+## Switch models {#switch-models}
+
+Click the model name below the message box to change it for this conversation. To choose the model for new conversations, open **Settings › General › Default model**.
+
+## Which services can I use? {#which-services-you-can-use}
+
+| Service type | Examples |
 |---|---|
 | Built in | Anthropic (Claude), OpenAI (GPT), Google Gemini |
-| China | DeepSeek, Kimi, GLM (Zhipu), Qwen (Alibaba Cloud Model Studio), Doubao (Volcano Engine Ark), MiniMax, SiliconFlow |
-| Elsewhere | OpenRouter, Mistral AI, xAI, Groq, Together AI, Fireworks AI, Cerebras |
-| On your PC | Ollama, LM Studio |
+| Other online services | DeepSeek, Kimi, GLM (Zhipu), Qwen (Alibaba Cloud Model Studio), Doubao (Volcano Engine Ark), MiniMax, SiliconFlow, OpenRouter, Mistral AI, xAI, Groq, Together AI, Fireworks AI, Cerebras |
+| On this PC | Ollama, LM Studio |
 
-Any other service with an OpenAI-compatible API can be added as a **Custom provider**: enter a name, the service's **Base URL** and your API key.
-
-## Run a model on your PC
-
-If you want nothing to leave your computer, install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) and download a model, then pick it under **On this computer** in Providers. This costs nothing per use, but it needs a capable PC, and the results depend on the model you download.
-
-## Switch models
-
-Each conversation can use its own model: click the model name below the message box and pick one. The model a new conversation starts with is the **Default model** under **Settings › General**.
+For an unlisted service with an OpenAI-compatible API, choose **Add › Add custom provider**. Enter **Name**, **Base URL** and **API key**, then choose your models and save.

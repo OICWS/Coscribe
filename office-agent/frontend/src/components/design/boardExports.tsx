@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { exportBoard, type BoardExport } from "../../lib/designExport";
 import type { CanvasBoard } from "../../lib/designCanvas";
 import { DownloadIcon } from "../icons";
@@ -23,19 +24,19 @@ export function boardExports(threadId: string, canvasPath: string, board: Canvas
   const square = board.width === board.height;
   return [
     {
-      label: "Export",
+      label: copy("export"),
       icon: <DownloadIcon className="h-4 w-4" />,
       submenu: [
         {
           label: "PNG",
-          description: `“${board.title}” at twice its size`,
+          description: copy("twice", { title: board.title }),
           icon: tile("PNG"),
           trailing: <DownloadIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />,
           onSelect: () => run("png"),
         },
         {
           label: "ICO",
-          description: square ? `“${board.title}” as a Windows icon` : "For a square artboard",
+          description: square ? copy("asIcon", { title: board.title }) : copy("forASquareArtboard"),
           icon: tile("ICO"),
           disabled: !square,
           trailing: <DownloadIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />,

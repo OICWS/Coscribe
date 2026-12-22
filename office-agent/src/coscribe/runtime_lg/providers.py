@@ -10,6 +10,14 @@ from pydantic import SecretStr
 
 from ..runtime import request_headers
 
+# langchain-openai (1.2+) ends a stream after 120 s without a parsed chunk,
+# and SSE keep-alives don't count. DeepSeek queues a request at peak load by
+# sending only keep-alives for up to 10 minutes, so a healthy turn died with
+# the library's own advice shown as the error (bug 47 in #1609). A dead
+# connection still ends: the openai SDK's read timeout and the provider's own
+# limit cover it.
+NO_CHUNK_TIMEOUT = None
+
 
 def resolve_chat_model(
     model: str, custom_providers: dict[str, dict[str, str]] | None = None
@@ -97,7 +105,7 @@ def resolve_chat_model(
     if provider_key == "openai":
         from langchain_openai import ChatOpenAI
 
-        return ChatOpenAI(model=model_name)
+        return ChatOpenAI(model=model_name, stream_chunk_timeout=NO_CHUNK_TIMEOUT)
 
     raise ValueError(f"Unsupported provider {provider_key!r}.")
 
@@ -127,6 +135,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             http_client=DefaultHttpxClient(follow_redirects=False),
             http_async_client=DefaultAsyncHttpxClient(follow_redirects=False),
             default_headers=headers,
+            stream_chunk_timeout=NO_CHUNK_TIMEOUT,
         )
     if api_format == "responses":
         return ChatOpenAI(
@@ -136,6 +145,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             use_responses_api=True,
             store=False,
             default_headers=headers,
+            stream_chunk_timeout=NO_CHUNK_TIMEOUT,
         )
     model_class = _deepseek_chat_model_class() if _is_deepseek(config["base_url"]) else ChatOpenAI
     return model_class(
@@ -154,6 +164,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
         stream_usage=True,
         use_responses_api=False if api_format == "chat_completions" else None,
         default_headers=headers,
+        stream_chunk_timeout=NO_CHUNK_TIMEOUT,
     )
 
 
