@@ -17,6 +17,25 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._workspace import WorkspaceScope
 
 
+def _check_diagram_owner(data: Any) -> None:
+    from pptx.parts.slide import SlidePart
+
+    # A copied slide may share a diagram part. Even a single relationship
+    # can serve two shapes on one slide, so a part-level receipt is not enough.
+    owners = (
+        (part, rel.rId)
+        for part in data.package.iter_parts()
+        for rel in part.rels.values()
+        if not rel.is_external and rel.target_part is data
+    )
+    first = next(owners, None)
+    if first is not None and next(owners, None) is None:
+        owner, rid = first
+        if isinstance(owner, SlidePart) and owner.slide.element.xpath(".//@r:*").count(rid) == 1:
+            return
+    raise VerificationError("Cannot edit shared SmartArt data for only one shape.")
+
+
 class DeckEdit(SingleFileCommit):
     def __init__(self, workspace: WorkspaceScope, path: str) -> None:
         from pptx import Presentation
@@ -45,6 +64,10 @@ class DeckEdit(SingleFileCommit):
 
     def target_part(self, part: Any) -> None:
         """A theme, notes slide or SmartArt data part edited in place."""
+        from pptx.opc.constants import CONTENT_TYPE as CT
+
+        if part.content_type == CT.DML_DIAGRAM_DATA:
+            _check_diagram_owner(part)
         name = str(part.partname).lstrip("/")
         self.scope.requested.add(name)
         self.related[name] = part.blob

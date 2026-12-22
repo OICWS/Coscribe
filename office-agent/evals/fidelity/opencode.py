@@ -157,14 +157,27 @@ def _prompt(process: subprocess.Popen[bytes], brief: str) -> None:
     process.wait()
 
 
+# What the model or a tool wrote: a document about billing, or a picture whose base64 text
+# contains `+429/`. A failed tool's own error is checked in `_record`.
+_CONTENT = tuple(f'{{"type":"{kind}"'.encode() for kind in ("tool_use", "text", "reasoning"))
+
+
 def _chunks(process: subprocess.Popen[bytes], source: str, limit: Limit) -> Iterator[bytes]:
     stream = process.stdout if source == "stdout" else process.stderr
     assert stream
-    tail = b""
+    head = tail = b""
     # A CLI can retry while a progress message is still missing its newline.
     while chunk := stream.read1(8192):
         # Keep usage from complete events preceding a warning in the same read.
         for piece in chunk.splitlines(keepends=True):
+            head += piece[: 32 - len(head)]
+            content = source == "stdout" and head.startswith(_CONTENT)
+            if piece.endswith(b"\n"):
+                head = b""
+            if content:
+                tail = b""
+                yield piece
+                continue
             data = tail + piece
             if limit.observe(data, f"opencode {source}"):
                 _kill(process)
@@ -220,6 +233,9 @@ def _record(
                 recorder.delivery.send(recorder.workspace, body)
             if state["status"] == "error":
                 recorder.tool_errors.append(f"{name}: {state['error'][:300]}")
+                if limit.observe(state["error"].encode(), f"opencode {name}"):
+                    _kill(process)
+                    return
             if timing := state.get("time"):
                 recorder.tool_seconds[name] += (timing["end"] - timing["start"]) / 1000
         elif kind == "error":

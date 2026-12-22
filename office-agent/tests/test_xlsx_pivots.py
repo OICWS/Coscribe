@@ -5,14 +5,14 @@ from typing import Any
 from zipfile import ZipFile
 
 import pytest
-from coscribe_xlsx import snapshot
+from coscribe_xlsx import Scope, snapshot
 from lxml import etree
 from openpyxl import Workbook, load_workbook
 from openpyxl.pivot import cache, record, table
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
 from coscribe.tools.office.xlsx.blocks import Block, Cell
-from coscribe.tools.office.xlsx.build import _save
+from coscribe.tools.office.xlsx.build import _save, link_pivot_records, write_cells
 from coscribe.tools.office.xlsx.calc import recalculate
 from coscribe.tools.office.xlsx.guard import WorkbookEdit
 
@@ -118,6 +118,7 @@ def _sales(path: Path, multiple: bool = True, on_load: bool | None = None) -> No
     else:
         checks["B2"] = "=SUM(Orders!D2:D6)"
         checks["B3"] = "=Dashboard!B6"
+    link_pivot_records(book)
     book.save(path)
 
 
@@ -259,6 +260,42 @@ def test_verify_pivot_state_on_an_unrelated_edit(tmp_path: Path, change: str) ->
     assert path.read_bytes() == original
 
 
+def test_kept_rows_change_only_with_the_source_they_copy(tmp_path: Path) -> None:
+    path = tmp_path / "sales.xlsx"
+    _sales(path, multiple=False)
+
+    def report(
+        cells: list[tuple[str, int, int, Any]], kept: Any, width: int | None = None, rows: int = 0
+    ) -> list[str]:
+        book = load_workbook(path)
+        scope = Scope(snapshot(path, load_workbook(path)))
+        for sheet, row, col, value in cells:
+            book[sheet].cell(row, col).value = value
+            scope.requested.add((sheet, "cell", book[sheet].cell(row, col).coordinate))
+        book["Dashboard"]._pivots[0].cache.records.r[1]._fields[3].v = kept
+        for row in book["Dashboard"]._pivots[0].cache.records.r if width else ():
+            row._fields = (row._fields * 2)[:width]
+        if rows:
+            cache = book["Dashboard"]._pivots[0].cache
+            cache.cacheSource.worksheetSource.ref = f"A1:D{rows + 1}"
+            cache.records.r = cache.records.r[:rows]
+        after = snapshot(_save(book, path))
+        return [key for key in scope.differences(after).collateral if key.startswith("pivot data")]
+
+    source = ("Orders", 3, 4, 130)
+    assert report([source], 130) == []
+    # The new rows have to say what the source says, and the source has to be the target.
+    assert len(report([source], 131)) == 1
+    assert len(report([("Dashboard", 1, 9, 5)], 130)) == 1
+    # A report adds up a number but not a text that looks like one.
+    assert len(report([("Orders", 3, 4, "130")], 130)) == 1
+    # The report may not start to read fewer rows.
+    assert len(report([source], 130, rows=2)) == 1
+    # A row that lost a value or gained one is not the source row.
+    assert len(report([source], 130, width=3)) == 1
+    assert len(report([source], 130, width=5)) == 1
+
+
 def test_one_time_refresh_keeps_the_saved_totals_without_on_load_flags(tmp_path: Path) -> None:
     path = tmp_path / "sales.xlsx"
     _sales(path, multiple=False)
@@ -305,3 +342,14 @@ def test_shared_reports_follow_sheet_operations_and_keep_on_load_settings(
     assert "All" not in book.sheetnames
     assert book.calculation.fullCalcOnLoad is rename
     assert book["Dashboard"]._pivots[0].cache.refreshOnLoad is rename
+
+
+def test_each_pivot_cache_keeps_its_own_rows_through_a_save(tmp_path: Path) -> None:
+    path = tmp_path / "sales.xlsx"
+    _sales(path)
+    rows = snapshot(path)["Prior", "pivot data", "Prior"]
+    result = write_cells(path, [{"sheet": "Checks", "at": "B1", "rows": [["Seen"]]}], None, True)
+    assert result["saved_as_copy"] is False
+    saved = snapshot(path)
+    assert saved["Prior", "pivot data", "Prior"] == rows
+    assert saved["Dashboard", "pivot data", "ApprovedByRegion"] != rows

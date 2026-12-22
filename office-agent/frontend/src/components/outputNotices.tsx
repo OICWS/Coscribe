@@ -1,8 +1,9 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { KINDS } from "../lib/artifacts";
 import { copyImage } from "../lib/copyImage";
 import { getDoc } from "../lib/docFile";
-import { filesPending, KIND_WORDS, scriptFiles } from "../lib/fileMentions";
+import { filesPending, kindName, scriptFiles } from "../lib/fileMentions";
 import { changedWhen, closeKey, folderOf, isImageFile, madeOutputs, sentPaths, titleOf, type MadeOutput } from "../lib/madeOutputs";
 import { getThreadActivity, openThreadFile, setThreadMeta, threadFileDownloadUrl, threadFileUrl } from "../lib/rest";
 import { readStored, writeStored } from "../lib/storage";
@@ -28,7 +29,7 @@ const EXTERNAL_COLOURS: Record<string, string> = {
 };
 
 // A sent file is the task's result, told apart from the drafts and sources beside it.
-const result = (output: MadeOutput) => (output.sent ? ["Result"] : []);
+const result = (output: MadeOutput) => (output.sent ? [chat("result")] : []);
 
 const imageSrc = (threadId: string, file: ActivityFile) =>
   `${threadFileUrl(threadId, file.path)}&v=${encodeURIComponent(file.modified_at ?? "")}`;
@@ -172,9 +173,9 @@ export function useOutputNotices(
         icon: <KindIcon kind={artifact} className="h-4 w-4" style={{ color: KINDS[artifact].colour }} />,
         title: titleOf(file.name),
         plainTitle: true,
-        detail: [...result(output), KIND_WORDS[artifact], file.action === "created" ? `new${when ? ` · ${when}` : ""}` : file.action === "read" ? "" : `updated ${when}`.trim()].filter(Boolean).join(" · "),
+        detail: [...result(output), kindName(artifact), file.action === "created" ? `${chat("newFile")}${when ? ` · ${when}` : ""}` : file.action === "read" ? "" : chat("updated", { when }).trim()].filter(Boolean).join(" · "),
         onOpen: () => open(file),
-        openTitle: `Open ${file.name}`,
+        openTitle: chat("open", { file: file.name }),
         actions: [],
         onDismiss: () => close([file]),
       });
@@ -187,14 +188,14 @@ export function useOutputNotices(
         id: output.sent ? `made:${first.path}` : "made:images",
         icon: null,
         thumbnails: files.map((file) => imageSrc(threadId, file)),
-        title: one ? first.name : `${files.length} pictures`,
+        title: one ? first.name : chat("pictures", { count: files.length }),
         plainTitle: true,
-        detail: [...result(output), folder ? `in ${folder}` : "", changedWhen(first.modified_at, now)].filter(Boolean).join(" · "),
+        detail: [...result(output), folder ? chat("folderName", { folder }) : "", changedWhen(first.modified_at, now)].filter(Boolean).join(" · "),
         onOpen: () => setGallery({ files, index: 0 }),
-        openTitle: one ? `View ${first.name}` : "View the pictures",
+        openTitle: one ? chat("viewFile", { name: first.name }) : chat("viewPictures"),
         actions: one
-          ? [{ label: copied === first.path ? "Copied" : "Copy", title: "Copy the picture", onClick: () => copy(first) }]
-          : [{ label: "View all", onClick: () => setGallery({ files, index: 0 }) }],
+          ? [{ label: copied === first.path ? chat("copied") : chat("copy"), title: chat("picture"), onClick: () => copy(first) }]
+          : [{ label: chat("viewAll"), onClick: () => setGallery({ files, index: 0 }) }],
         onDismiss: () => close(files),
       });
     } else {
@@ -207,14 +208,14 @@ export function useOutputNotices(
           : <FileIcon className="h-4 w-4" style={{ color: EXTERNAL_COLOURS[type] }} />,
         title: file.name,
         onOpen: (isXlsx(file.path) || isDocx(file.path)) ? () => open(file) : undefined,
-        openTitle: `Preview ${file.name}`,
+        openTitle: chat("previewFile", { name: file.name }),
         detail: [...result(output), type, folder].filter(Boolean).join(" · "),
         plainDetail: true,
         actions: [
           file.openable
-            ? { label: isDocx(file.path) ? "Open in Word" : isXlsx(file.path) ? "Open in Excel" : "Open",
-                title: "Open in its own program", onClick: () => void openThreadFile(threadId, file.path, false) }
-            : { label: "Download", onClick: () => downloadFile(threadId, file) },
+            ? { label: isDocx(file.path) ? chat("word") : isXlsx(file.path) ? chat("excel") : chat("openAction"),
+                title: chat("openProgram"), onClick: () => void openThreadFile(threadId, file.path, false) }
+            : { label: chat("download"), onClick: () => downloadFile(threadId, file) },
           { label: "Show in folder", icon: <FolderIcon className="h-4 w-4" />, onClick: () => void openThreadFile(threadId, file.path, true) },
         ],
         onDismiss: () => close([file]),

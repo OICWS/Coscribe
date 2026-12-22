@@ -211,7 +211,9 @@ A pull request's CI runs only the tests its change can reach through imports (de
 `scripts/ci_scope.py`); `main` runs them all. A changed file that is not Python is matched to
 the tests whose text names it, and one no test names runs every test: name a fixture file in
 the test that reads it rather than building its path from parts. To see what a branch runs:
-`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`.
+`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`. The browser tests
+(`E2E`) run before the merge instead, in the merge candidate (decision 0092); run them by hand on
+your branch when you change what they cover.
 
 Three checks read what the tests prove (`scripts/pr_gates.py`): a pull request that changes
 code under `src/` changes a test, and one of its changed test files fails on the base's code

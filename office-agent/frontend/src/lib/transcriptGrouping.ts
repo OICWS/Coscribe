@@ -1,3 +1,4 @@
+import { chat } from "./chatCopy";
 import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
@@ -12,21 +13,11 @@ type AgentItem = Extract<LogItem, { kind: "agent" }>;
 export interface Turn {
   kind: "turn";
   id: string;
-  /** Every item from (and including) the triggering user message up to
-   * but not including the next one -- the full user-message-to-next-
-   * user-message span this app's own "turn" concept refers to (see
-   * ROADMAP.md's Phase 8am item 7). Rendered via the exact same
-   * groupToolRuns pass every item list already went through, just scoped
-   * to one turn instead of the whole thread. */
+  /** From the triggering user message up to the next one, grouped with groupToolRuns. */
   items: LogItem[];
-  /** null only for a leading run of items with no preceding user message
-   * at all -- doesn't happen in practice (every real thread starts with
-   * a user message), handled anyway so this function stays total. */
+  /** Only a leading run before the first user message lacks a user item. */
   userItem: UserItem | null;
-  /** The last agent reply in this turn, if the turn has produced one yet
-   * -- what the per-turn copy button copies, and what marks the turn as
-   * "done" (present and not still streaming) for the rewind/copy footer
-   * to render at all. */
+  /** Last reply, if any. The footer uses this for copying and, after streaming, rewinding. */
   finalAgentItem: AgentItem | null;
   /** An unresolved approval blocks both editing and (by the same real
    * backend rule -- see handle_edit_message's own check) rewinding. */
@@ -423,127 +414,129 @@ const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
   // group read as a bare "Ran a command" with zero way to tell them
   // apart short of expanding each one, unlike the reference UI's own
   // Background Tasks panel, which always shows what a command was for.
-  RunPython: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
-  RunNode: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
+  RunPython: (a) => ({ verb: chat("actionRanACommand"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
+  RunNode: (a) => ({ verb: chat("actionRanACommand"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
   RunScriptInBackground: (a) => ({
-    verb: "Started a background script",
+    verb: chat("actionStartedABackgroundScript"),
     object: str(a, "description") ?? null,
-    glue: ": ",
+    glue: chat("verbSeparator"),
   }),
   RunCommandInBackground: (a) => ({
-    verb: "Started a background command",
+    verb: chat("actionStartedABackgroundCommand"),
     object: str(a, "description") ?? null,
-    glue: ": ",
+    glue: chat("verbSeparator"),
   }),
-  CheckBackgroundTask: () => ({ verb: "Checked a background task", object: null }),
-  TaskStop: () => ({ verb: "Stopped a task", object: null }),
-  StopBackgroundTask: () => ({ verb: "Killed a background task", object: null }),
-  StopAgent: () => ({ verb: "Stopped a sub-agent", object: null }),
+  CheckBackgroundTask: () => ({ verb: chat("actionCheckedABackgroundTask"), object: null }),
+  TaskStop: () => ({ verb: chat("actionStoppedATask"), object: null }),
+  StopBackgroundTask: () => ({ verb: chat("actionKilledABackgroundTask"), object: null }),
+  StopAgent: () => ({ verb: chat("actionStoppedASubAgent"), object: null }),
   wake_on_task: (a) => ({
-    verb: "Waiting on a background task",
+    verb: chat("actionWaitingOnABackgroundTask"),
     object: str(a, "reason") ?? null,
-    glue: ": ",
+    glue: chat("verbSeparator"),
   }),
-  WriteDocument: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a document" }),
-  WritePdf: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a PDF" }),
-  write_xlsx: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a spreadsheet" }),
-  WriteCells: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a spreadsheet" }),
-  EditSpreadsheet: (a) => ({ verb: "Changed", object: fileArg(a) ?? "a spreadsheet" }),
-  WritePresentation: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a presentation" }),
-  Write: (a) => ({ verb: "Wrote", object: fileArg(a) ?? "a file" }),
-  Edit: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
-  MultiEdit: (a) => ({ verb: "Edited", object: fileArg(a) ?? "a file" }),
-  ReadDocument: (a) => ({ verb: "Read", object: fileArg(a) ?? "a document" }),
-  ReadPdf: (a) => ({ verb: "Read", object: fileArg(a) ?? "a PDF" }),
-  ReadSpreadsheet: (a) => ({ verb: "Read", object: fileArg(a) ?? "a spreadsheet" }),
-  ShowSpreadsheetChart: (a) => ({ verb: "Charted", object: fileArg(a) ?? "a spreadsheet" }),
-  ReadPresentation: (a) => ({ verb: "Read", object: fileArg(a) ?? "a presentation" }),
-  Read: (a) => ({ verb: "Read", object: fileArg(a) ?? "a file" }),
-  ViewImage: (a) => ({ verb: "Viewed", object: fileArg(a) ?? "an image" }),
-  ViewPage: (a) => ({ verb: "Viewed", object: fileArg(a) ?? "a page" }),
+  WriteDocument: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionADocument") }),
+  WritePdf: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionAPdf") }),
+  write_xlsx: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
+  WriteCells: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
+  EditSpreadsheet: (a) => ({ verb: chat("actionChanged"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
+  WritePresentation: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionAPresentation") }),
+  Write: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionAFile") }),
+  Edit: (a) => ({ verb: chat("actionEdited"), object: fileArg(a) ?? chat("actionAFile") }),
+  MultiEdit: (a) => ({ verb: chat("actionEdited"), object: fileArg(a) ?? chat("actionAFile") }),
+  ReadDocument: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionADocument") }),
+  ReadPdf: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionAPdf") }),
+  ReadSpreadsheet: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
+  ShowSpreadsheetChart: (a) => ({ verb: chat("actionCharted"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
+  ReadPresentation: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionAPresentation") }),
+  Read: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionAFile") }),
+  ViewImage: (a) => ({ verb: chat("actionViewed"), object: fileArg(a) ?? chat("actionAnImage") }),
+  ViewPage: (a) => ({ verb: chat("actionViewed"), object: fileArg(a) ?? chat("actionAPage") }),
   Glob: (a) => {
     const path = str(a, "path");
     const pattern = str(a, "pattern");
-    if (pattern && pattern !== "*") return { verb: "Found files matching", object: pattern };
-    return path && path !== "." ? { verb: "Listed", object: basename(path) } : { verb: "Listed files", object: null };
+    if (pattern && pattern !== "*") return { verb: chat("actionFoundFilesMatching"), object: pattern };
+    return path && path !== "." ? { verb: chat("actionListed"), object: basename(path) } : { verb: chat("actionListedFiles"), object: null };
   },
-  Grep: (a) => ({ verb: "Searched files", object: str(a, "query") ?? null, glue: ": " }),
-  SearchImages: (a) => ({ verb: "Searched images", object: str(a, "query") ?? null, glue: ": " }),
-  WebSearch: (a) => ({ verb: "Searched the web", object: str(a, "query") ?? null, glue: ": " }),
-  DownloadImage: (a) => ({ verb: "Downloaded", object: fileArg(a) ?? "an image" }),
-  SaveConnectorFile: () => ({ verb: "Downloaded", object: "a connector file" }),
-  WaitForMcpServers: () => ({ verb: "Waited for connectors to connect", object: null }),
-  SetSlideBackground: () => ({ verb: "Set a slide background image", object: null }), AddTextBackdrop: () => ({ verb: "Added a text-legibility overlay", object: null }),
-  AddSlideChart: () => ({ verb: "Added a chart", object: null }),
-  AddSlideImage: () => ({ verb: "Added an image", object: null }),
-  add_xlsx_chart: () => ({ verb: "Added a chart", object: null }),
-  AddDocumentChart: () => ({ verb: "Added a chart", object: null }),
-  AddDocumentImage: () => ({ verb: "Added an image", object: null }),
-  format_xlsx_cells: () => ({ verb: "Formatted cells", object: null }),
-  RecalculateSpreadsheet: (a) => ({ verb: "Recalculated", object: fileArg(a) ?? "a spreadsheet" }),
-  TaskCreate: (a) => ({ verb: "Added a task", object: str(a, "content") ?? null, glue: ": " }),
-  TaskUpdate: () => ({ verb: "Updated a task", object: null }),
-  TaskList: () => ({ verb: "Listed tasks", object: null }),
-  Remember: () => ({ verb: "Saved a memory", object: null }),
-  AskUserQuestion: (a) => ({ verb: "Asked", object: firstQuestion(a) ?? "a question", glue: ": " }),
-  InstallPackage: (a) => ({ verb: "Asked to install", object: str(a, "package") ?? "a package" }),
+  Grep: (a) => ({ verb: chat("actionSearchedFiles"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
+  SearchImages: (a) => ({ verb: chat("actionSearchedImages"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
+  WebSearch: (a) => ({ verb: chat("actionSearchedTheWeb"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
+  DownloadImage: (a) => ({ verb: chat("actionDownloaded"), object: fileArg(a) ?? chat("actionAnImage") }),
+  SaveConnectorFile: () => ({ verb: chat("actionDownloaded"), object: chat("actionAConnectorFile") }),
+  WaitForMcpServers: () => ({ verb: chat("actionWaitedForConnectorsToConnect"), object: null }),
+  SetSlideBackground: () => ({ verb: chat("actionSetASlideBackgroundImage"), object: null }), AddTextBackdrop: () => ({ verb: chat("actionAddedATextLegibilityOverlay"), object: null }),
+  AddSlideChart: () => ({ verb: chat("actionAddedAChart"), object: null }),
+  AddSlideImage: () => ({ verb: chat("actionAddedAnImage"), object: null }),
+  add_xlsx_chart: () => ({ verb: chat("actionAddedAChart"), object: null }),
+  AddDocumentChart: () => ({ verb: chat("actionAddedAChart"), object: null }),
+  AddDocumentImage: () => ({ verb: chat("actionAddedAnImage"), object: null }),
+  format_xlsx_cells: () => ({ verb: chat("actionFormattedCells"), object: null }),
+  RecalculateSpreadsheet: (a) => ({ verb: chat("actionRecalculated"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
+  TaskCreate: (a) => ({ verb: chat("actionAddedATask"), object: str(a, "content") ?? null, glue: chat("verbSeparator") }),
+  TaskUpdate: () => ({ verb: chat("actionUpdatedATask"), object: null }),
+  TaskList: () => ({ verb: chat("actionListedTasks"), object: null }),
+  Remember: () => ({ verb: chat("actionSavedAMemory"), object: null }),
+  AskUserQuestion: (a) => ({ verb: chat("actionAsked"), object: firstQuestion(a) ?? chat("actionAQuestion"), glue: chat("verbSeparator") }),
+  InstallPackage: (a) => ({ verb: chat("actionAskedToInstall"), object: str(a, "package") ?? chat("actionAPackage") }),
   Agent: (a) => ({
-    verb: runsInBackground(a) ? "Started a sub-agent" : "Delegated to a sub-agent",
+    verb: runsInBackground(a) ? chat("actionStartedASubAgent") : chat("actionDelegatedToASubAgent"),
     object: str(a, "description") ?? null,
-    glue: ": ",
+    glue: chat("verbSeparator"),
   }),
-  DelegateToCode: (a) => ({ verb: "Sent to Code", object: str(a, "description") ?? null, glue: ": " }),
+  DelegateToCode: (a) => ({ verb: chat("actionSentToCode"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
   // Named like the other commands; the script and its output are inside.
-  run_code_command: (a) => ({ verb: "Ran a command", object: str(a, "description") ?? null, glue: ": " }),
+  run_code_command: (a) => ({ verb: chat("actionRanACommand"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
   apply_code_change: (a) => {
     const paths = Array.isArray(a.paths) ? a.paths.filter((p): p is string => typeof p === "string") : [];
-    return paths.length > 0 ? { verb: "Changed", object: paths.map(basename).join(", ") } : { verb: "Changed files", object: null };
+    return paths.length > 0 ? { verb: chat("actionChanged"), object: paths.map(basename).join(chat("listSeparator")) } : { verb: chat("actionChangedFiles"), object: null };
   },
-  FileInfo: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a file" }),
-  DeleteFile: (a) => ({ verb: "Deleted", object: fileArg(a) ?? "a file" }),
-  WaitUntil: () => ({ verb: "Scheduled a wake-up", object: null }), Wait: () => ({ verb: "Scheduled a wake-up", object: null }),
-  wake_on_subagent: () => ({ verb: "Set to resume when the sub-agent finishes", object: null }),
-  WaitForEvent: (a) => ({ verb: "Set to resume on", object: str(a, "event_key") ?? "an event" }), SignalEvent: (a) => ({ verb: "Signaled", object: str(a, "event_key") ?? "an event" }),
-  CheckAgent: () => ({ verb: "Checked on a sub-agent", object: null }), ListAgents: () => ({ verb: "Listed sub-agents", object: null }),
-  EnterPlanMode: () => ({ verb: "Turned plan mode on", object: null }),
-  CheckDocument: (a) => ({ verb: "Checked", object: fileArg(a) ?? "a document" }),
-  CompareDocuments: (a) => ({ verb: "Compared", object: str(a, "after") ? `${basename(str(a, "before") ?? "")} with ${basename(str(a, "after")!)}` : "two versions" }),
-  ReviewWork: () => ({ verb: "Asked a reviewer to check the work", object: null }),
-  SendUserFile: (a) => ({ verb: "Sent", object: Array.isArray(a.paths) && a.paths.length === 1 ? basename(String(a.paths[0])) : "the finished files" }),
-  PushNotification: (a) => ({ verb: "Sent a notification", object: str(a, "message") ?? null, glue: ": " }),
-  Skill: (a) => ({ verb: "Loaded skill", object: str(a, "name") ?? null }),
-  DraftWorkflow: () => ({ verb: "Drafted a workflow", object: null }),
-  FindConnector: (a) => ({ verb: "Looked for a connector", object: str(a, "need") ?? null, glue: ": " }),
-  ReviseWorkflow: () => ({ verb: "Revised a workflow", object: null }), TestWorkflow: () => ({ verb: "Tested a workflow", object: null }),
-  Monitor: (a) => ({ verb: "Watching the output of", object: str(a, "task_id") ? `task ${str(a, "task_id")}` : "a background task" }),
-  EditScheduledTask: () => ({ verb: "Proposed changes to a task", object: null }),
-  ToolSearch: (a) => ({ verb: "Searched tools", object: str(a, "query") ?? null, glue: ": " }),
-  WebFetch: (a) => ({ verb: "Read", object: str(a, "url") ?? "a web page" }),
+  FileInfo: (a) => ({ verb: chat("actionChecked"), object: fileArg(a) ?? chat("actionAFile") }),
+  DeleteFile: (a) => ({ verb: chat("actionDeleted"), object: fileArg(a) ?? chat("actionAFile") }),
+  WaitUntil: () => ({ verb: chat("actionScheduledAWakeUp"), object: null }), Wait: () => ({ verb: chat("actionScheduledAWakeUp"), object: null }),
+  wake_on_subagent: () => ({ verb: chat("actionSetToResumeWhenTheSubAgentFinishes"), object: null }),
+  WaitForEvent: (a) => ({ verb: chat("actionSetToResumeOn"), object: str(a, "event_key") ?? chat("actionAnEvent") }), SignalEvent: (a) => ({ verb: chat("actionSignaled"), object: str(a, "event_key") ?? chat("actionAnEvent") }),
+  CheckAgent: () => ({ verb: chat("actionCheckedOnASubAgent"), object: null }), ListAgents: () => ({ verb: chat("actionListedSubAgents"), object: null }),
+  EnterPlanMode: () => ({ verb: chat("actionTurnedPlanModeOn"), object: null }),
+  CheckDocument: (a) => ({ verb: chat("actionChecked"), object: fileArg(a) ?? chat("actionADocument") }),
+  CompareDocuments: (a) => ({ verb: chat("actionCompared"), object: str(a, "after") ? chat("comparedFiles", { left: basename(str(a, "before") ?? ""), right: basename(str(a, "after")!) }) : chat("actionTwoVersions") }),
+  ReviewWork: () => ({ verb: chat("actionAskedAReviewerToCheckTheWork"), object: null }),
+  SendUserFile: (a) => ({ verb: chat("actionSent"), object: Array.isArray(a.paths) && a.paths.length === 1 ? basename(String(a.paths[0])) : chat("actionTheFinishedFiles") }),
+  PushNotification: (a) => ({ verb: chat("actionSentANotification"), object: str(a, "message") ?? null, glue: chat("verbSeparator") }),
+  Skill: (a) => ({ verb: chat("actionLoadedSkill"), object: str(a, "name") ?? null }),
+  DraftWorkflow: () => ({ verb: chat("actionDraftedAWorkflow"), object: null }),
+  FindConnector: (a) => ({ verb: chat("actionLookedForAConnector"), object: str(a, "need") ?? null, glue: chat("verbSeparator") }),
+  ReviseWorkflow: () => ({ verb: chat("actionRevisedAWorkflow"), object: null }), TestWorkflow: () => ({ verb: chat("actionTestedAWorkflow"), object: null }),
+  Monitor: (a) => ({ verb: chat("actionWatchingTheOutputOf"), object: str(a, "task_id") ? chat("taskId", { id: str(a, "task_id")! }) : chat("actionABackgroundTask") }),
+  EditScheduledTask: () => ({ verb: chat("actionProposedChangesToATask"), object: null }),
+  ToolSearch: (a) => ({ verb: chat("actionSearchedTools"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
+  WebFetch: (a) => ({ verb: chat("actionRead"), object: str(a, "url") ?? chat("actionAWebPage") }),
 };
 
-const PREFIX_VERBS: [prefix: string, verb: string][] = [
-  ["write_", "Wrote"],
-  ["read_", "Read"],
-  ["search_", "Searched"],
-  ["download_", "Downloaded"],
-  ["list_", "Listed"],
-  ["add_", "Added"],
-  ["set_", "Updated"],
-  ["delete_", "Deleted"],
-  ["remove_", "Removed"],
-  ["install_", "Installed"],
-  ["uninstall_", "Uninstalled"],
-  ["create_", "Created"],
-  ["update_", "Updated"],
-  ["run_", "Ran"],
+type Key = Parameters<typeof chat>[0];
+const PREFIX_VERBS: [prefix: string, verb: Key][] = [
+  ["write_", "actionWrote"],
+  ["read_", "actionRead"],
+  ["search_", "actionSearched"],
+  ["download_", "actionDownloaded"],
+  ["list_", "actionListed"],
+  ["add_", "actionAdded"],
+  ["set_", "actionUpdated"],
+  ["delete_", "actionDeleted"],
+  ["remove_", "actionRemoved"],
+  ["install_", "actionInstalled"],
+  ["uninstall_", "actionUninstalled"],
+  ["create_", "actionCreated"],
+  ["update_", "actionUpdated"],
+  ["run_", "actionRan"],
 ];
 
 /** Fallback for a tool not in TOOL_SUMMARIES, MCP connector tools included (their names can't
  * be listed ahead of time): a prefix table of the built-ins' ids, else the bare tool name. */
 function summarizeToolNameParts(toolName: string, args: ArgRecord): SummaryParts {
   const id = originalToolId(toolName);
-  for (const [prefix, verb] of PREFIX_VERBS) {
+  for (const [prefix, key] of PREFIX_VERBS) {
     if (id.startsWith(prefix)) {
+      const verb = chat(key);
       const object = fileArg(args) ?? str(args, "query") ?? str(args, "name");
       if (object) return { verb, object };
       const suffix = id.slice(prefix.length).replace(/_/g, " ");
@@ -560,7 +553,6 @@ export function isRunning(item: ToolOrApprovalItem, live: boolean): boolean {
   return item.kind === "tool" || item.status === "approved";
 }
 
-const FAILED_VIEW = "Couldn’t view";
 
 function failedImageView(item: ToolOrApprovalItem): boolean {
   return isFailure(item) && item.toolName === "ViewImage";
@@ -570,22 +562,25 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
   const summarized =
     TOOL_SUMMARIES[item.toolName]?.(item.arguments) ?? summarizeToolNameParts(item.toolName, item.arguments);
   const base = running
-    ? { ...summarized, verb: presentTense(summarized.verb), running: true, shimmer: true }
+    ? { ...summarized, verb: chat("ongoing", { verb: presentTense(summarized.verb) }), running: true, shimmer: true }
     : summarized;
   let parts: SummaryParts =
     item.kind === "approval" && item.status === "pending" ? { ...base, verb: baseForm(base.verb) } : base;
   if (item.kind === "approval" && item.status === "denied") {
-    parts = { ...parts, verb: unsuccessfulWrite(parts.verb, "denied") };
+    parts = { ...parts, verb: chat("refused", { verb: unsuccessfulWrite(parts.verb, "denied") }) };
   } else if (failedImageView(item)) {
-    parts = { ...parts, verb: FAILED_VIEW, failed: true };
+    parts = { ...parts, verb: chat("viewError"), failed: true };
   } else if (isFailedTaskChange(item)) {
-    parts = { verb: item.toolName === "TaskCreate" ? "Failed to create a task" : "Failed to update a task", object: null, failed: true };
+    parts = { verb: item.toolName === "TaskCreate" ? chat("createError") : chat("updateError"), object: null, failed: true };
   } else if (isFailure(item)) {
     parts = {
       ...parts,
-      verb: COMMAND_TOOL_NAMES.has(item.toolName) ? "Failed to run" : unsuccessfulWrite(parts.verb, "failed"),
+      verb: COMMAND_TOOL_NAMES.has(item.toolName) ? chat("runError") : chat("failedAction", { verb: unsuccessfulWrite(parts.verb, "failed") }),
       failed: true,
     };
+  }
+  if (!running && !parts.failed && !(item.kind === "approval" && item.status !== "approved") && parts.verb !== item.toolName) {
+    parts.verb = chat("completedAction", { verb: parts.verb });
   }
   return parts;
 }
@@ -636,16 +631,16 @@ function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Cate
 
 /** Past and present verb, and the noun counted, for each category's
  * clause ("Ran 3 commands" / "Running 3 commands"). */
-const CATEGORY_WORDS: Record<Exclude<Category, "other">, [past: string, present: string, noun: string]> = {
-  command: ["Ran", "Running", "command"],
-  write: ["Wrote", "Writing", "file"],
-  edit: ["Edited", "Editing", "file"],
-  read: ["Read", "Reading", "file"],
-  view: ["Viewed", "Viewing", "image"],
-  search: ["Searched", "Searching", "time"],
-  fetch: ["Fetched", "Fetching", "page"],
-  subagent: ["Finished", "Running", "sub-agent task"],
-  connector: ["Used", "Using", "tool"],
+const CATEGORY_WORDS: Record<Exclude<Category, "other">, [past: Key, present: Key, noun: Key]> = {
+  command: ["actionRan", "actionRunning", "unitsCommand"],
+  write: ["actionWrote", "actionWriting", "unitsFile"],
+  edit: ["actionEdited", "actionEditing", "unitsFile"],
+  read: ["actionRead", "actionReading", "unitsFile"],
+  view: ["actionViewed", "actionViewing", "unitsImage"],
+  search: ["actionSearched", "actionSearching", "unitsTime"],
+  fetch: ["actionFetched", "actionFetching", "unitsPage"],
+  subagent: ["actionFinished", "actionRunning", "unitsSubAgentTask"],
+  connector: ["actionUsed", "actionUsing", "unitsTool"],
 };
 const FILE_CATEGORIES = new Set<Category>(["write", "edit", "read", "view"]);
 // How many pictures a "Viewed N images" line names before it counts the rest.
@@ -663,14 +658,15 @@ function viewedNames(paths: string[]): string {
   const readable = paths.map(basename).filter((name) => !opaqueViewName(name));
   const names = readable.slice(0, VIEW_NAMES_SHOWN);
   const rest = readable.length - names.length;
-  return rest > 0 ? `${names.join(", ")}, +${rest} more` : names.join(", ");
+  const list = names.join(chat("listSeparator"));
+  return rest > 0 ? chat("restNames", { names: list, count: rest }) : list;
 }
 
 /** What a run of views counts: images, pages, or files when it mixes both. */
-function viewNoun(items: ToolOrApprovalItem[]): string {
+function viewNoun(items: ToolOrApprovalItem[]): Key {
   const ids = new Set(items.map((item) => originalToolId(item.toolName)));
-  if (ids.size > 1) return "file";
-  return ids.has("look_at_page") ? "page" : "image";
+  if (ids.size > 1) return "unitsFile";
+  return ids.has("look_at_page") ? "unitsPage" : "unitsImage";
 }
 
 type ToolActivity = "Running commands" | "Writing" | "Editing" | "Reading" | "Searching" | "Browsing" | "Working";
@@ -708,9 +704,9 @@ function categoryClause(category: Exclude<SummaryCategory, "other">, items: Tool
   if (category === "failedView") {
     const names = viewedNames(items.flatMap(item => filePathsArg(item.arguments)));
     return {
-      verb: `${FAILED_VIEW} ${items.length} images`,
+      verb: chat("imageErrors", { count: items.length }),
       object: names || null,
-      ...(names && { glue: ": " }),
+      ...(names && { glue: chat("verbSeparator") }),
       failed: true,
     };
   }
@@ -740,12 +736,12 @@ function categoryClause(category: Exclude<SummaryCategory, "other">, items: Tool
   const incompleteWrite = category === "write" && (
     failedCount > 0 || items.some((item) => item.kind === "approval" && item.status === "denied")
   );
-  const verb = running ? present : incompleteWrite ? "Tried to write" : past;
-  const counted = `${verb} ${count} ${count === 1 ? noun : `${noun}s`}`;
+  const verb = chat(running ? present : incompleteWrite ? "tryWrite" : past);
+  const counted = chat(noun, { count, verb });
   return {
     verb: onlyFile ? verb : counted,
     object: onlyFile ?? named,
-    ...(named && { glue: ": " }),
+    ...(named && { glue: chat("verbSeparator") }),
     ...(failedCount > 0 && { failedCount }),
     ...(running && { running: true, shimmer: true }),
   };

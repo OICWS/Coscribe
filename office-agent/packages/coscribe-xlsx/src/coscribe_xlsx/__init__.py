@@ -10,13 +10,16 @@ from .compare import (
     table_binding,
 )
 from .reading import CellReading, SheetReadError, SheetReading, read_sheet
-from .scope import Differences, Scope
+from .remainder import KINDS as UNTYPED_KINDS
+from .scope import WITH_CELL, Differences, Scope
 
 __all__ = [
     "CellReading",
     "Differences",
     "Fields",
     "Key",
+    "UNTYPED_KINDS",
+    "WITH_CELL",
     "Scope",
     "SheetReadError",
     "SheetReading",
