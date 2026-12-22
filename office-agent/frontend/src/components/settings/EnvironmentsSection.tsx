@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteEnvironment, getEnvironments } from "../../lib/rest";
 import type { Environment } from "../../types/settings";
@@ -103,8 +104,8 @@ export function EnvironmentsSection({ active }: { active: boolean }) {
 
   return (
     <SettingsSection
-      title={environments ? `Workspaces (${environments.length})` : "Workspaces"}
-      description="A workspace is a folder you work in. Its conversations and tasks reach that folder, the allowed folders below, and the sites and secrets you give it. Choose one for a conversation under the message box."
+      title={environments ? t("workspaceCount", { count: environments.length }) : t("workspaces")}
+      description={t("workspaceInfo")}
       action={
         <button type="button" className={`${secondaryButtonClass} flex items-center gap-1.5`} onClick={() => setEditing(null)}>
           <PlusIcon className="h-4 w-4" />
@@ -112,7 +113,7 @@ export function EnvironmentsSection({ active }: { active: boolean }) {
         </button>
       }
     >
-      <div role="table" aria-label="Workspaces" className="mt-3 rounded-xl border border-[var(--border)] text-[13px]">
+      <div role="table" aria-label={t("workspaces")} data-setting-label={t("workspaces")} className="mt-3 rounded-xl border border-[var(--border)] text-[13px]">
         <div role="row" className={`${columns} border-b border-[var(--border)] py-2.5 pl-4 pr-2 text-[var(--muted)]`}>
           <span role="columnheader">Name</span>
           <span role="columnheader">Folder</span>

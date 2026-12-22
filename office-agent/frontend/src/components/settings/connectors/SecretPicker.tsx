@@ -1,3 +1,4 @@
+import { cx } from "../../../lib/connectionsCopy";
 import type { SecretInfo } from "../../../types/settings";
 import { SelectMenu } from "../../SelectMenu";
 
@@ -16,7 +17,7 @@ export function SecretPicker({
       variant="field"
       className="w-fit"
       value=""
-      placeholder="Insert a secret…"
+      placeholder={cx("insert")}
       options={secrets.map((secret) => ({ value: secret.name, label: secret.name }))}
       onChange={(name) => onPick(`{{secret:${name}}}`)}
     />

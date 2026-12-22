@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { type Editor, EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { DocChartPreview } from "../../lib/docChartPreview";
@@ -19,7 +20,7 @@ export function DocReading({ threadId, path, blocks }: { threadId: string; path:
     editable: false,
     extensions,
     content,
-    editorProps: { attributes: { class: "doc-editor", "aria-label": "Document preview" } },
+    editorProps: { attributes: { class: "doc-editor", "aria-label": copy("documentPreview") } },
   }, [threadId, path]);
   useEffect(() => {
     if (editor && !editor.isDestroyed) editor.commands.setContent(content, { emitUpdate: false });
@@ -48,7 +49,7 @@ export function DocFileReading({ threadId, path, revision, markdown }: {
       (error: unknown) => {
         if (!active) return;
         if (error instanceof NotADocError) setPlain(true);
-        else setError("This document could not be previewed.");
+        else setError(copy("thisDocumentCouldNotBePreviewed"));
       },
     );
     return () => { active = false; };
@@ -56,7 +57,7 @@ export function DocFileReading({ threadId, path, revision, markdown }: {
   if (plain) return markdown;
   return <div className="h-full overflow-auto [overflow-anchor:none]">
     {error ? <p className="p-4 text-sm text-[var(--muted)]">{error}</p>
-      : !blocks ? <DocumentSkeleton label="Loading document" />
+      : !blocks ? <DocumentSkeleton label={copy("loadingDocument")} />
       : <DocReading threadId={threadId} path={path} blocks={blocks} />}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { navCopy, type NavigationKey } from "../../lib/navigationCopy";
 import { useEffect, useState } from "react";
 import { ListSkeleton } from "../Skeleton";
 import { goToThread, startNewThread } from "../../lib/nav";
@@ -8,9 +9,9 @@ import type { ThreadSummary } from "../../types/session";
 import { DEFAULT_ENVIRONMENT } from "../EnvironmentDialog";
 import { SearchIcon } from "../icons";
 
-const TABS: { value: SessionTab; label: string }[] = [
-  { value: "active", label: "Active" },
-  { value: "archived", label: "Archived" },
+const TABS: { value: SessionTab; label: NavigationKey }[] = [
+  { value: "active", label: "active" },
+  { value: "archived", label: "archived" },
 ];
 
 const toolButton = "flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg)] hover:bg-[var(--card-bg)]";
@@ -34,7 +35,7 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
     return () => window.clearInterval(timer);
   }, []);
 
-  const environmentName = (id: string) => names[id] ?? (id === DEFAULT_ENVIRONMENT ? "Default" : id);
+  const environmentName = (id: string) => names[id] ?? (id === DEFAULT_ENVIRONMENT ? navCopy("default") : id);
   const shown = listSessions(threads ?? [], tab, query, environmentName, allWorkspaces ? null : workspaceId);
   const closeSearch = () => {
     setSearching(false);
@@ -44,8 +45,8 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[1180px] px-8 pb-16 pt-6">
-        <h1 className="text-[34px] font-normal leading-tight" style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}>
-          Sessions
+        <h1 className="text-[34px] font-normal leading-tight [&:lang(en)]:font-[Georgia,'Times_New_Roman',serif]">
+          {navCopy("sessions")}
         </h1>
         <div className="mt-6 flex items-center justify-between gap-4">
           <div role="tablist" className="flex gap-1">
@@ -58,7 +59,7 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
                 className={`rounded-lg px-3 py-1.5 text-[15px] ${tab === value ? "bg-[var(--card-bg)] text-[var(--fg)]" : "text-[var(--muted)] hover:text-[var(--fg)]"}`}
                 onClick={() => setTab(value)}
               >
-                {label}
+                {navCopy(label)}
               </button>
             ))}
           </div>
@@ -66,8 +67,8 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
             {searching && (
               <input
                 autoFocus
-                aria-label="Search sessions"
-                placeholder="Search sessions"
+                aria-label={navCopy("searchSessions")}
+                placeholder={navCopy("searchSessions")}
                 value={query}
                 className="h-9 w-56 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-3 text-sm outline-none focus:border-[var(--focus)]"
                 onChange={(e) => setQuery(e.target.value)}
@@ -76,8 +77,8 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
             )}
             <button
               type="button"
-              title="Search"
-              aria-label="Search"
+              title={navCopy("search")}
+              aria-label={navCopy("search")}
               aria-pressed={searching}
               className={toolButton}
               onClick={() => (searching ? closeSearch() : setSearching(true))}
@@ -89,16 +90,16 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
               className="h-9 rounded-lg bg-[var(--primary)] px-3 text-[15px] font-medium text-[var(--primary-fg)] hover:opacity-90"
               onClick={startNewThread}
             >
-              New session
+              {navCopy("newSession")}
             </button>
           </div>
         </div>
         {workspaceId && <WorkspaceFilter name={environmentName(workspaceId)} all={allWorkspaces} onChange={setAllWorkspaces} />}
-        {threads === null ? <ListSkeleton label="Loading sessions" rows={8} className="mt-6" /> : (
-        <div className="mt-6" role="list" aria-label="Sessions">
+        {threads === null ? <ListSkeleton label={navCopy("loadingSessions")} rows={8} className="mt-6" /> : (
+        <div className="mt-6" role="list" aria-label={navCopy("sessions")}>
           {shown.length === 0 && (
             <p className="px-1 py-6 text-sm text-[var(--muted)]">
-              {query.trim() ? "No sessions match the search." : tab === "archived" ? "Nothing archived." : "No sessions yet."}
+              {query.trim() ? navCopy("noResults") : tab === "archived" ? navCopy("nothingArchived") : navCopy("noSessions")}
             </p>
           )}
           {shown.map((thread) => (
@@ -114,9 +115,9 @@ export function SessionsPage({ threads, workspaceId }: { threads: ThreadSummary[
 function WorkspaceFilter({ name, all, onChange }: { name: string; all: boolean; onChange: (all: boolean) => void }) {
   const button = "rounded-lg px-3 py-1.5 text-sm text-[var(--muted)] hover:bg-[var(--card-bg)] aria-pressed:bg-[var(--card-bg)] aria-pressed:text-[var(--fg)]";
   return (
-    <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label="Workspace filter">
+    <div className="mt-4 flex flex-wrap gap-1" role="group" aria-label={navCopy("workspaceFilter")}>
       <button type="button" className={button} aria-pressed={!all} onClick={() => onChange(false)}>{name}</button>
-      <button type="button" className={button} aria-pressed={all} onClick={() => onChange(true)}>All workspaces</button>
+      <button type="button" className={button} aria-pressed={all} onClick={() => onChange(true)}>{navCopy("allWorkspaces")}</button>
     </div>
   );
 }

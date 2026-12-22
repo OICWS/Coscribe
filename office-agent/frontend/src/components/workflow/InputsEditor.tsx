@@ -1,3 +1,4 @@
+import { editText } from "../../lib/editorCopy";
 import { useState } from "react";
 import { controlClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { INPUT_TYPE_LABEL, plainDefault } from "./inputKinds";
@@ -18,7 +19,7 @@ function ReadOnlyInputs({ inputs }: { inputs: WorkflowInput[] }) {
   if (inputs.length === 0) {
     return (
       <p className="text-[13px] text-[var(--muted)]">
-        None -- every run uses the same values. Add one for anything that changes run to run, like a file.
+        {editText("noneEveryRunUsesTheSame")}
       </p>
     );
   }
@@ -32,12 +33,12 @@ function ReadOnlyInputs({ inputs }: { inputs: WorkflowInput[] }) {
           <VarToken name={input.name} isInput />
           <span className="text-[13px] text-[var(--muted)]">
             {input.label || INPUT_TYPE_LABEL[input.type]} ·{" "}
-            {input.required === false ? "optional at each run" : "asked at each run"}
+            {input.required === false ? editText("optionalAtEachRun") : editText("askedAtEachRun")}
           </span>
           <span className="flex-1" />
           {plainDefault(input) !== null && (
             <span className="flex items-center gap-2 text-[13px]">
-              <span className="text-[var(--muted)]">Default</span>
+              <span className="text-[var(--muted)]">{editText("default")}</span>
               <span className="rounded-md bg-[var(--card-bg)] px-2 py-0.5">{plainDefault(input)}</span>
             </span>
           )}
@@ -73,7 +74,7 @@ function TypeSelect({
 }) {
   return (
     <SelectMenu
-      ariaLabel={`Input ${index + 1} type`}
+      ariaLabel={editText("inputType", { v1: index + 1 })}
       variant="field"
       value={value}
       options={Object.entries(INPUT_TYPE_LABEL).map(([type, label]) => ({ value: type as WorkflowInput["type"], label }))}
@@ -119,23 +120,23 @@ export function InputsEditor({ inputs, onSave }: InputsEditorProps) {
               className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               onClick={startEditing}
             >
-              {inputs.length === 0 ? "Add an input" : "Edit"}
+              {inputs.length === 0 ? editText("addAnInput") : editText("edit")}
             </button>
           )
         }
       >
-        Inputs
+        {editText("inputs")}
       </SectionHeading>
       {rows === null ? (
         <ReadOnlyInputs inputs={inputs} />
       ) : (
         <div className="flex flex-col gap-2 rounded-xl border border-[color-mix(in_srgb,var(--accent)_70%,transparent)] p-3">
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_120px_minmax(0,1.2fr)_64px_28px] gap-2 px-1 text-xs text-[var(--muted)]">
-            <span>Name</span>
-            <span>Shown as</span>
-            <span>Type</span>
-            <span>Default</span>
-            <span>Optional</span>
+            <span>{editText("name")}</span>
+            <span>{editText("shownAs")}</span>
+            <span>{editText("type")}</span>
+            <span>{editText("default")}</span>
+            <span>{editText("optional")}</span>
             <span />
           </div>
           {rows.map((row, index) => (
@@ -144,7 +145,7 @@ export function InputsEditor({ inputs, onSave }: InputsEditorProps) {
               className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_120px_minmax(0,1.2fr)_64px_28px] items-center gap-2"
             >
               <input
-                aria-label={`Input ${index + 1} name`}
+                aria-label={editText("inputName", { v1: index + 1 })}
                 aria-invalid={!IDENTIFIER.test(row.name)}
                 spellCheck={false}
                 className={`${controlClass} min-w-0 font-mono text-[12.5px]`}
@@ -152,35 +153,35 @@ export function InputsEditor({ inputs, onSave }: InputsEditorProps) {
                 onChange={(e) => update(index, { name: e.target.value.trim() })}
               />
               <input
-                aria-label={`Input ${index + 1} label`}
+                aria-label={editText("inputLabel", { v1: index + 1 })}
                 className={`${controlClass} min-w-0`}
-                placeholder="e.g. PDF to audit"
+                placeholder={editText("eGPdfToAudit")}
                 value={row.label}
                 onChange={(e) => update(index, { label: e.target.value })}
               />
               <TypeSelect index={index} value={row.type} onChange={(type) => update(index, { type, default: null })} />
               <InputValueControl
                 input={row}
-                label={`Input ${index + 1} default`}
+                label={editText("inputDefault", { v1: index + 1 })}
                 value={row.default}
                 onChange={(value) => update(index, { default: value })}
               />
               <div className="flex justify-center">
                 <ToggleSwitch
-                  label={`Input ${row.name || index + 1} may be left blank`}
+                  label={editText("inputMayBeLeftBlank", { v1: row.name || index + 1 })}
                   on={row.required === false}
                   onClick={() => update(index, { required: row.required === false })}
                 />
               </div>
               <RemoveButton
-                label={`Remove input ${row.name || index + 1}`}
+                label={editText("removeInput", { v1: row.name || index + 1 })}
                 onClick={() => setRows(rows.filter((_, i) => i !== index))}
               />
               {row.type === "choice" && (
                 <div className="col-span-full pl-1">
                   <AutoTextarea
-                    label={`Input ${index + 1} options`}
-                    placeholder="The options, one per line"
+                    label={editText("inputOptions", { v1: index + 1 })}
+                    placeholder={editText("theOptionsOnePerLine")}
                     value={(row.options ?? []).join("\n")}
                     onChange={(text) => update(index, { options: text.split("\n") })}
                   />
@@ -188,10 +189,10 @@ export function InputsEditor({ inputs, onSave }: InputsEditorProps) {
               )}
             </div>
           ))}
-          <AddRowButton onClick={() => setRows([...rows, blankRow(rows.length)])}>Add an input</AddRowButton>
+          <AddRowButton onClick={() => setRows([...rows, blankRow(rows.length)])}>{editText("addAnInput")}</AddRowButton>
           {invalidName && (
             <p className="text-xs text-[var(--danger)]">
-              Names use lowercase letters, digits and _, starting with a letter.
+              {editText("namesUseLowercaseLettersDigitsAnd")}
             </p>
           )}
           {error && (
@@ -201,10 +202,10 @@ export function InputsEditor({ inputs, onSave }: InputsEditorProps) {
           )}
           <div className="flex justify-end gap-2">
             <button type="button" className={secondaryButton} onClick={() => setRows(null)}>
-              Cancel
+              {editText("cancel")}
             </button>
             <button type="button" disabled={saving || invalidName} className={primaryButton} onClick={save}>
-              {saving ? "Saving…" : "Save inputs"}
+              {saving ? editText("saving") : editText("saveInputs")}
             </button>
           </div>
         </div>

@@ -907,7 +907,7 @@ def test_tracked_edit_tools_still_validate_against_wml_xsd(tmp_path: Path) -> No
     # through the same validation gate WriteDocument does -- not just that
     # they produce *some* w:ins/w:del, but that the whole resulting tree
     # stays a schema-conformant document.
-    from coscribe_pptx._ooxml_validate import _WML_XSD, ooxml_errors
+    from coscribe_ooxml import WORD_SCHEMA, ooxml_errors
 
     tools = _tools_by_name(tmp_path)
     tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
@@ -916,7 +916,7 @@ def test_tracked_edit_tools_still_validate_against_wml_xsd(tmp_path: Path) -> No
     tools["ReplaceDocumentText"](path="c.docx", find="widgets", replace="gadgets")
 
     doc = Document(tmp_path / "c.docx")
-    assert ooxml_errors(doc.element, schema_path=_WML_XSD) == []
+    assert ooxml_errors(doc.element, schema_path=WORD_SCHEMA) == []
 
 
 def test_insert_docx_text_with_track_changes_false_edits_silently(tmp_path: Path) -> None:

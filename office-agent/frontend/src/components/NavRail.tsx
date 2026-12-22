@@ -1,3 +1,4 @@
+import { navCopy } from "../lib/navigationCopy";
 import { useEffect, useRef, useState } from "react";
 import { deleteScheduledTask } from "../lib/rest";
 import { useThreadDeletion } from "../lib/useThreadDeletion";
@@ -54,7 +55,7 @@ function RunDot({ status }: { status: RunStatus | null }) {
   return (
     <span
       role="img"
-      aria-label={status ? RUN_STATUS_LABEL[status] : "Not run yet"}
+      aria-label={status ? RUN_STATUS_LABEL[status] : navCopy("notRun")}
       className="inline-block h-2 w-2 shrink-0 rounded-full border-[1.5px]"
       style={color ? { background: color, borderColor: color } : { borderColor: "var(--muted)" }}
     />
@@ -104,7 +105,7 @@ function ScheduledTaskRow({ task, active, onSelect, onEdit, onRunNow, onChanged 
       <div className="relative hidden shrink-0 group-hover:block" ref={menuRef}>
         <button
           type="button"
-          aria-label={`Options for ${task.name}`}
+          aria-label={navCopy("options", { name: task.name })}
           className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--border)]"
           onClick={(e) => {
             e.stopPropagation();
@@ -119,7 +120,7 @@ function ScheduledTaskRow({ task, active, onSelect, onEdit, onRunNow, onChanged 
             onClick={(e) => e.stopPropagation()}
           >
             <button type="button" className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-[var(--card-bg)]" onClick={runNow}>
-              <PlayIcon className="h-3.5 w-3.5" /> Run now
+              <PlayIcon className="h-3.5 w-3.5" /> {navCopy("run")}
             </button>
             <button
               type="button"
@@ -130,7 +131,7 @@ function ScheduledTaskRow({ task, active, onSelect, onEdit, onRunNow, onChanged 
                 onEdit();
               }}
             >
-              <PencilIcon className="h-3.5 w-3.5" /> Edit
+              <PencilIcon className="h-3.5 w-3.5" /> {navCopy("edit")}
             </button>
             <div className="my-1 border-t border-[var(--border)]" />
             <button
@@ -142,15 +143,17 @@ function ScheduledTaskRow({ task, active, onSelect, onEdit, onRunNow, onChanged 
                 setDeleteConfirm(true);
               }}
             >
-              <TrashIcon className="h-3.5 w-3.5" /> Delete
+              <TrashIcon className="h-3.5 w-3.5" /> {navCopy("delete")}
             </button>
           </div>
         )}
       </div>
       {deleteConfirm && (
         <ConfirmDialog
-          title="Delete scheduled task?"
-          description={`"${task.name}" and the conversations of its runs will be permanently removed.`}
+          confirmLabel={navCopy("delete")}
+          cancelLabel={navCopy("cancel")}
+          title={navCopy("deleteTask")}
+          description={navCopy("removeTask", { name: task.name })}
           onCancel={() => setDeleteConfirm(false)}
           onConfirm={confirmDelete}
         />
@@ -177,7 +180,7 @@ function SessionLinks({ artifactsOpen }: { artifactsOpen: boolean }) {
         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
           <PlusIcon className="h-3 w-3" />
         </span>
-        New session
+        {navCopy("newSession")}
       </button>
       <button
         type="button"
@@ -188,7 +191,7 @@ function SessionLinks({ artifactsOpen }: { artifactsOpen: boolean }) {
         <span className="flex h-5 w-5 shrink-0 items-center justify-center">
           <ArtifactsIcon className="h-[18px] w-[18px]" />
         </span>
-        Artifacts
+        {navCopy("artifacts")}
       </button>
     </>
   );
@@ -324,7 +327,7 @@ export function NavRail({
             {showToggle && (
               <button
                 type="button" data-tour="sidebar"
-                title={pinned ? "Unpin navigation" : "Pin navigation open"}
+                title={pinned ? navCopy("unpin") : navCopy("pin")}
                 className={`flex items-center justify-center rounded-md hover:bg-[var(--card-bg)] ${
                   DRAWS_TITLE_BAR ? "h-8 w-8" : "h-9 w-9"
                 } ${pinned || DRAWS_TITLE_BAR ? "text-[var(--fg)]" : "text-[var(--muted)] hover:text-[var(--fg)]"}`}
@@ -342,8 +345,8 @@ export function NavRail({
             <div className="flex rounded-lg bg-[var(--card-bg)] p-0.5">
               {(
                 [
-                  { value: "create", title: "Chat", Icon: MessageCircleIcon },
-                  { value: "run", title: "Scheduled", Icon: ClockIcon },
+                  { value: "create", title: navCopy("chat"), Icon: MessageCircleIcon },
+                  { value: "run", title: navCopy("scheduled"), Icon: ClockIcon },
                 ] as const
               ).map(({ value, title, Icon }) => (
                 <button
@@ -392,11 +395,11 @@ export function NavRail({
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-[var(--primary-fg)]">
                     <PlusIcon className="h-3 w-3" />
                   </span>
-                  New task
+                  {navCopy("newTask")}
                 </button>
-                <div className="mb-1 mt-2 px-2 text-xs font-medium tracking-wide text-[var(--muted)]">TASKS</div>
+                <div className="mb-1 mt-2 px-2 text-xs font-medium tracking-wide text-[var(--muted)]">{navCopy("tasks")}</div>
                 <div className="flex-1 overflow-y-auto">
-                  {scheduledTasks.length === 0 && <div className="px-2 py-1 text-sm text-[var(--muted)]">No scheduled tasks yet.</div>}
+                  {scheduledTasks.length === 0 && <div className="px-2 py-1 text-sm text-[var(--muted)]">{navCopy("noTasks")}</div>}
                   {scheduledTasks.map((task) => (
                     <ScheduledTaskRow
                       key={task.trigger_id}
