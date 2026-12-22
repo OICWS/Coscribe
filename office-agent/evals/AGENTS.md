@@ -9,8 +9,22 @@ about $8. How to run each eval is in `README.md`. This file covers how to keep t
   `evals/runs/*/summary.json`. Under $1, run it and report the result. At $1 or more, or for a
   full pass over a benchmark, ask the maintainer first: say which tasks, how many, and the
   expected cost.
-- Use the model and effort of the baseline you compare against (`deepseek-flash`). Never switch
-  to a larger model to "see if it helps": that is a different experiment and needs its own ask.
+- Use the model and effort of the baseline you compare against (`deepseek-flash` for the OfficeVal
+  runs; the fidelity comparison in `README.md`, "OpenCode baselines", uses
+  `opencode:deepseek-v4.1-flash --effort low` on every arm). Never switch to a larger model to
+  "see if it helps": that is a different experiment and needs its own ask.
+- Run a model-driven Office eval only in a disposable container (`README.md`, "Run"): the harness
+  preapproves `RunPython` and `RunNode`, and OpenCode runs with `--auto`.
+
+## Fidelity and baselines
+
+- One comparison is one paid run per arm (`--arm` coscribe, bare, officecli, anthropic) over the
+  same tasks, so four arms cost about four times one run.
+- Develop only on `dev`; `held` is for an approved run on a frozen version (`README.md`, "Edit
+  fidelity on real files").
+- On the shared OpenCode Go subscription run with `--jobs 1` and stop the arm sequence when a run
+  exits 1 ("Stop on the first provider warning"). The allowance resets in 5-hour and weekly
+  windows, and its `cost` is an estimate of direct DeepSeek charges, not the bill.
 
 ## Rerun only what a change can reach
 

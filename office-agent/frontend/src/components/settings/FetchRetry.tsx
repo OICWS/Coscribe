@@ -1,3 +1,4 @@
+import { pv } from "../../lib/privacyCopy";
 import type { FetchOnActiveStatus } from "../../lib/useFetchOnActive";
 import { ListSkeleton } from "../Skeleton";
 import { t } from "../../lib/i18n";
@@ -20,9 +21,9 @@ export function FetchRetry({
   if (status === "error") {
     return (
       <p className="text-sm text-red-500">
-        Couldn&apos;t load{error ? `: ${error}` : ""} --{" "}
+        {pv("loadFailed")}{error ? `: ${error}` : ""} {pv("separator")}{" "}
         <button type="button" className="underline" onClick={onRetry}>
-          Retry
+          {pv("tryAgain")}
         </button>
       </p>
     );

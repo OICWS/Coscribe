@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { useEffect, useState } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { keptBy, MEMORY_TYPE_LABEL, memoryFromText, memoryPreview, memoryText } from "./memoryWords";
@@ -40,7 +41,7 @@ function MemoryRow({
         <span className="text-xs text-[var(--muted)]">
           {kept
             ? `${keptBy(kept.by)} · ${formatRunTime(kept.at)}`
-            : `not kept yet · the next run starts from its first value`}
+            : resultsText("notKeptYetTheNextRun")}
         </span>
         <span className="flex-1" />
         {text === null && (
@@ -50,7 +51,7 @@ function MemoryRow({
               className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
               onClick={() => setText(memoryText(value, entry.type))}
             >
-              Edit
+              {resultsText("edit")}
             </button>
             {kept && (
               <button
@@ -58,7 +59,7 @@ function MemoryRow({
                 className="rounded-md px-2 py-0.5 text-xs text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
                 disabled={saving}
                 onClick={() => save(null)}
-                title="The next run starts again from the first value"
+                title={resultsText("theNextRunStartsAgainFrom")}
               >
                 Clear
               </button>
@@ -73,14 +74,14 @@ function MemoryRow({
       ) : (
         <>
           <AutoTextarea
-            label={`${entry.label || entry.name} value`}
-            placeholder={entry.type === "list" ? "One item per line" : MEMORY_TYPE_LABEL[entry.type]}
+            label={resultsText("value", { v1: entry.label || entry.name })}
+            placeholder={entry.type === "list" ? resultsText("oneItemPerLine") : MEMORY_TYPE_LABEL[entry.type]}
             value={text}
             onChange={setText}
           />
           <div className="flex justify-end gap-2">
             <button type="button" className={secondaryButton} onClick={() => setText(null)}>
-              Cancel
+              {resultsText("cancel")}
             </button>
             <button
               type="button"
@@ -88,7 +89,7 @@ function MemoryRow({
               disabled={saving}
               onClick={() => save(memoryFromText(text, entry.type))}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? resultsText("saving") : resultsText("save")}
             </button>
           </div>
         </>
@@ -126,7 +127,7 @@ export function TaskMemorySection({ task, refresh }: { task: ScheduledTask; refr
   };
   return (
     <div data-testid="task-memory">
-      <div className="mb-1 text-sm text-[var(--muted)]">Remembered from the last run</div>
+      <div className="mb-1 text-sm text-[var(--muted)]">{resultsText("rememberedFromTheLastRun")}</div>
       <ul className="flex flex-col gap-2">
         {declared.map((entry) => (
           <MemoryRow
