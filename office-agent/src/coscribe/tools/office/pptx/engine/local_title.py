@@ -10,9 +10,8 @@ from typing import Any
 from xml.etree import ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.elements import load_project_image_source
 from coscribe_pptx.build import BuildReport, build_manifest, compile_sources, page_files
-from coscribe_pptx.compiler import SVG_NS, PageReport
+from coscribe_pptx.compiler import SVG_NS, PageReport, image_bytes
 from coscribe_pptx.editing import write_parts
 from coscribe_pptx.manifest import picture_inputs, source_hash, write_manifest
 from coscribe_pptx.section_format import UnsafeRebuild
@@ -48,7 +47,7 @@ def _inputs(files: list[Path], folder: Path, root: Path) -> dict[str, str] | Non
                 if not href or href.startswith("data:"):
                     return None
                 try:
-                    data = load_project_image_source(node, folder, root).img_data
+                    data = image_bytes(node, folder, root)
                 except ValueError:
                     return None
                 page.image_inputs.append((href, hashlib.sha256(data).hexdigest()))
