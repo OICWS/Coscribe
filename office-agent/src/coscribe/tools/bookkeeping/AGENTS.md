@@ -33,7 +33,7 @@ Also exported: `FINISHED_STATUSES`, `ConversationSource`, `ConversationTranscrip
 `tools` reach all of these through `coscribe.tools`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._file_locks`, `coscribe.tools._workspace`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
+`coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
 
 ## Invariants
 - A store is a file under the state directory written through `_file_locks`; an id that comes
@@ -57,4 +57,4 @@ A scheduled task firing while the app is closed and reopened; a background comma
 the panel on Windows.
 
 ## Reviewed
-2026-10-17 (first card). 2026-12-12 (private run evidence).
+2026-10-17 (first card). 2026-12-12 (private run evidence). 2026-12-20 (Depends on read against the imports when the card test began to cover this card).

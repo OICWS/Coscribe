@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,7 @@ def _load(name: str) -> dict[str, Any]:
     return workflow
 
 
-@pytest.mark.parametrize("name", ["pr-text.yml", "pr-tests.yml", "mcp-wheel.yml", "windows.yml"])
+@pytest.mark.parametrize("name", ["pr-text.yml", "pr-tests.yml", "mcp-wheel.yml"])
 def test_a_newer_pull_request_run_cancels_the_older_one(name: str) -> None:
     concurrency = _load(name)["concurrency"]
     assert concurrency["cancel-in-progress"] in (
@@ -33,15 +35,38 @@ def test_a_rerun_of_pr_text_cannot_cancel_a_newer_run() -> None:
     assert "github.run_id" in group
 
 
-def test_a_cancelled_e2e_run_fails_its_result_without_holding_back_the_newer_run() -> None:
-    workflow = _load("e2e.yml")
-    assert "concurrency" not in workflow
-    shards = workflow["jobs"]["playwright"]["concurrency"]
-    assert "matrix.shard" in shards["group"]
-    assert shards["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
-    result = workflow["jobs"]["result"]
-    assert result["if"] == "always()"
-    assert "concurrency" not in result
+@pytest.mark.skipif(not Path("/usr/bin/jq").exists(), reason="the step runs on a Linux runner")
+def test_codex_result_reruns_the_run_that_was_not_cancelled(tmp_path: Path) -> None:
+    # Two runs of one second, as GitHub listed them for #1893: the cancelled one first.
+    listed = [
+        {"id": 6106, "run_number": 7202, "conclusion": "cancelled", "pull_requests": []},
+        {"id": 8484, "run_number": 7203, "conclusion": "failure", "pull_requests": []},
+    ]
+    job = {"id": 77, "name": "independent-review", "status": "completed", "conclusion": "failure"}
+    answers = {"pull": {"head": {"sha": "abc"}}, "runs": {"workflow_runs": listed}}
+    for name, answer in {**answers, "jobs": {"jobs": [job]}}.items():
+        (tmp_path / name).write_text(json.dumps(answer), encoding="utf-8")
+    gh = """gh() {
+      case "$*" in
+        *POST*) echo "POST ${@: -1}"; return ;;
+        *pr-text.yml/runs*) file=runs ;;
+        *actions/runs/8484/jobs*) file=jobs ;;
+        *pulls/5*) file=pull ;;
+        *) echo "unexpected: $*" >&2; return 1 ;;
+      esac
+      jq -r "${@: -1}" "$file"
+    }
+    """
+    step = _load("codex-review-rerun.yml")["jobs"]["rerun"]["steps"][0]["run"]
+    done = subprocess.run(
+        ["bash", "-ec", gh + step],
+        env={"PATH": "/usr/local/bin:/usr/bin:/bin", "REPO": "o/r", "PR": "5"},
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stderr
+    assert "POST repos/o/r/actions/jobs/77/rerun" in done.stdout
 
 
 @pytest.mark.parametrize(

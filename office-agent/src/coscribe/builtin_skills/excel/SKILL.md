@@ -75,4 +75,4 @@ Skip extra reads, scripts, scratch copies, cosmetic passes and separate recalcul
 On `saved_as_copy` deliver that copy and leave the original untouched. A feature listed in
 `retained_in_copy` was put back into the copy and needs no manual repair. Tell the user
 where the copy is and what, if anything, is missing (`lost_in_copy` when provided,
-otherwise `lost_if_saved_over_original`).
+otherwise `lost_if_saved_over_original`). When a receipt has `not_kept`, name those settings too.

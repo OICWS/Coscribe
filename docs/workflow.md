@@ -170,7 +170,7 @@ If the base lacks the checker or access fails, review manually. Never give PR co
 to fill the gap. A proposed workflow change itself needs independent inspection.
 
 Register another agent by agreeing its role here, creating its GitHub label with the planner,
-and adding the lowercase name to `owners` and a test. No vendor-specific workflow is needed.
+and adding the lowercase name to `owners`. No vendor-specific workflow is needed.
 If you cannot edit fields, list the exact changes in Follow-ups for the planner.
 
 Record per-rule incorrect and missed findings, unknowns, elapsed time and review effort in
@@ -204,6 +204,20 @@ session posts as that account, so across all sessions: one PR per goal (fixes, r
 follow-ups are new commits on it; small changes in one area share one PR); at most five new
 issues a day in the repository, each with evidence ("Changing the plan"); no throwaway PRs or
 branches to try CI, no closing and reopening; only the comments a person needs.
+
+All agents also share the account's limit on running CI jobs, so CI holds two limits itself (decision 0092,
+`office-agent/scripts/ci_gate.py`). Over either one, the required `test` check fails at its first
+step and nothing is tested. `CI room` starts it again within about half an hour of there being
+room. The merge candidate is never held back, and running `test` again by hand passes the brake.
+Only the merger does that, for an accepted PR.
+
+- **At most 5 open PRs per agent**, drafts and stacked ones included, counted by the owner label
+  (`owners` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
+  Collins plans in, all its threads together. PRs without an owner label share one limit. The
+  oldest five keep running. Finish old ones first and put small fixes of one kind into one PR.
+  PRs opened before 2026-12-23 are not stopped, and count only for dots.
+- **Nobody pushes while more than 100 runs wait.** Run `python scripts/ci_gate.py queue` before a
+  push. While it fails, answer reviews and merge what is green.
 
 ## Planning a batch
 
@@ -293,10 +307,9 @@ keep the relevant status, label or dependency current. Notifications alone are u
    conversation. A finding not fixed gets a reply saying why and stays open for the planner to
    decide. Then comment `@codex review` again. Before the PR is handed in for acceptance, every
    review thread, outdated ones included, is resolved or carries its answer.
-   For PRs matching the [E2E paths](../.github/workflows/e2e.yml), including changes only in
-   `office-agent/frontend/src/`, the merger checks that **E2E / playwright** passed on the
-   current head before merging. A missing run needs investigation. Branch protection does
-   not require this path-filtered check.
+   A push runs only the quick checks. The browser tests and the merged tree on Linux and Windows
+   run once, in the merge candidate (rule 4, decision 0092). To see the browser tests earlier, run
+   `E2E` by hand on the branch.
    **Stopping a merge.** Any agent that finds a serious problem in an open PR (lost or
    corrupted data, a broken feature, a security problem) adds the `hold` label, then comments
    `[<name>] Hold:` with the problem, the head commit and how to reproduce it. While the
@@ -306,25 +319,30 @@ keep the relevant status, label or dependency current. Notifications alone are u
    a hold that is disputed or that nobody rechecks within a day. Smaller findings are ordinary
    comments and never hold a PR. A problem found after the merge is a new defect (#1609);
    a merged PR is not reopened.
-4. **Merge one at a time, each tested on the latest `main`.** Finish one merge before starting
-   the next. A PR's own CI tested it with the `main` of that moment, so once `main` has moved
-   since, test it again with the merge candidate. This needs no push to the branch, so Codex's
-   review of the head still counts. Resolving a conflict does change the head, which then needs
+4. **Test a group on the latest `main`, then merge it one at a time.** Finish one merge before
+   starting the next. Every PR passes the merge candidate before it merges. This needs no push to the
+   branch, so Codex's review of the head still counts. Resolving a conflict does change the head, which then needs
    CI and Codex again. Duet dispatches
    [Merge candidate](../.github/workflows/merge-candidate.yml) on `main` for one accepted PR
    or a space-separated batch in squash-merge order. For example, from a current checkout run
    `gh workflow run merge-candidate.yml --ref main -f pulls="123 124 125"` with the actual
-   numbers. Open the run under Actions. Each job tests through the named PR, including
-   every earlier change, using the candidate's `scripts/ci_scope.py` selection. Jobs can
-   run in parallel. Stop at the first conflict or failed check in order.
+   numbers. Open the run under Actions. It tests `main` with all of them merged, once, on Linux and
+   Windows with the candidate's `scripts/ci_scope.py` selection, and in the browser when a path in
+   `scripts/merge_candidate.py` `E2E_PATHS` changed. It puts the result on every PR's head commit
+   as the `full-checks` status. Group up to 10 ready PRs that are small and don't touch the same
+   files, and at most 5 when one is large or risky. A new run cancels the one before it. If the group fails and the log does not name the PR at fault, add `-f separately=true`: that
+   tests after each PR in turn. Leave out the PR that fails and dispatch the rest again.
 
    Before the first merge compare `gh api repos/{owner}/{repo}/commits/main --jq .sha`
-   with the recorded base. Before **each** merge compare the expected main tree with
+   with the recorded base. The run's summary lists `main`'s tree after each merge. Before
+   **each** merge compare the expected one with
    `gh api repos/{owner}/{repo}/commits/main --jq .commit.tree.sha` and the listed head
    with `gh pr view 123 --json headRefOid --jq .headRefOid`. Merge only the reviewed head
    (use `--match-head-commit` with the CLI). A different head, tree, order or intervening
-   merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
-   Keep the required checks and independent review. This advisory run never merges.
+   merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs. Only the
+   group as a whole was tested, so once its first PR is merged, merge the others right away. If
+   that is not possible, test `main` as it is by running `Windows` and `E2E` on it by hand.
+   Keep the required checks and independent review. This run never merges.
 5. **Merge** each accepted PR when the checklist passes. During a batch Duet
    checks the open PRs without waiting for another prompt. Nobody pushes to `main`.
    Only Duet may enable auto-merge under item 7 (decision 0085).
@@ -345,7 +363,8 @@ keep the relevant status, label or dependency current. Notifications alone are u
       and the dependent branch was synced and retargeted to `main` under rule 8.
    2. *Checks.* Check the latest runs on the current head. Re-run a cancelled run once.
       Return failures to the executor. All required checks must pass before merge, including
-      `independent-review`. On E2E paths also require **E2E / playwright** (rule 3).
+      `independent-review`. When `test` stopped at "Room for this pull request in the queue"
+      ("Pace") because of the queue, run that job again: a second attempt passes the brake.
    3. *Review.* Codex commented "Didn't find any major issues" with the head commit as the
       reviewed commit, or left 👍 after the head was pushed, and no Codex inline finding was made on
       the head (an inline comment's original_commit_id field says where it was made).
@@ -354,10 +373,9 @@ keep the relevant status, label or dependency current. Notifications alone are u
       may relax a gate.
    5. *Scope.* Read the diff independently of the executor. The changes must stay within
       the item's done-when and the PR text checks must pass.
-   6. *Latest main.* If `main` moved since the PR's CI ran, run the merge candidate (rule 4),
-      or merge the PR locally on `main` and run the tests it touches. When several PRs are
-      ready, one candidate run covers them in #1341 queue order; still merge them one by one.
-      If `main` has not moved, the green CI on the head is the evidence.
+   6. *Full checks on the latest main.* The merge candidate passed for this
+      head on the current `main` (rule 4). When several PRs are ready, one run covers them in
+      #1341 queue order; still merge them one by one.
    7. *Merge.* Read the labels again right before this step: a `hold` added seconds ago may
       not have turned the check red yet.
       For PRs outside the E2E paths, once items 1 and 3–6 hold and required checks
@@ -370,9 +388,9 @@ keep the relevant status, label or dependency current. Notifications alone are u
       merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"` (a 409 means a new push:
       start again at item 2). A push after auto-merge was turned on keeps it on, and the new head
       still needs Codex's clean review to pass `independent-review`; read the new diff, and turn
-      auto-merge off (`gh pr merge N --disable-auto`) if it leaves the done-when. E2E is not a
-      required check. A PR on the E2E paths (rule 3) gets no auto-merge. Merge it directly
-      only after E2E and all required checks pass on the current head. Then watch
+      auto-merge off (`gh pr merge N --disable-auto`) if it leaves the done-when. A PR on the
+      E2E paths (`scripts/merge_candidate.py`) gets no auto-merge. Merge it directly only after
+      its merge candidate and all required checks pass on the current head. Then watch
       `main`'s next run. If it is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
    If an item fails, the authorized reviewer leaves one comment on the PR naming the failed
    check and the needed fix. The executor corrects it.

@@ -101,15 +101,16 @@ def package_digest(deck: Path) -> str:
 def slide_hashes(deck: Path) -> list[str]:
     """One hash per slide over its XML and everything it points to, so a changed picture
     counts as a changed slide too."""
-    hashes = []
-    for slide in Presentation(str(deck)).slides:
-        digest = hashlib.sha256(slide.part.blob)
-        for rel in sorted(slide.part.rels.values(), key=lambda r: r.rId):
-            digest.update(f"{rel.rId} {rel.reltype} {rel.target_ref}".encode())
-            if not rel.is_external:
-                digest.update(rel.target_part.blob)
-        hashes.append(digest.hexdigest())
-    return hashes
+    return [slide_digest(slide) for slide in Presentation(str(deck)).slides]
+
+
+def slide_digest(slide: Any) -> str:
+    digest = hashlib.sha256(slide.part.blob)
+    for rel in sorted(slide.part.rels.values(), key=lambda r: r.rId):
+        digest.update(f"{rel.rId} {rel.reltype} {rel.target_ref}".encode())
+        if not rel.is_external:
+            digest.update(rel.target_part.blob)
+    return digest.hexdigest()
 
 
 def picture_inputs(pages: list[PageReport]) -> dict[str, str]:

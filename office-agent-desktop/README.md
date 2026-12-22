@@ -36,7 +36,7 @@ minimize/maximize/close -- snapping and double-click-to-maximize keep
 working -- on the page's own background color, which the page re-sends
 when the theme changes. The page draws a 40px title bar across the whole
 window: on the left, the sidebar's top row ("☰", which pops up the
-application menu -- File/Edit/View/Go/Window/Help, whose shortcuts still
+application menu -- File/Edit/View/Go/Help, whose shortcuts still
 work with the menu bar hidden -- the sidebar toggle, and Back/Forward
 through the pages visited); on the right, "⋮" (Settings) beside the OS
 buttons; the rest drags the window. Help > Keyboard Shortcuts (Ctrl+/)
@@ -44,6 +44,12 @@ opens the page's shortcuts list. The splash page is cleared from history
 once the app loads, so Back never returns to it. Only the desktop
 shell's preload exposes `platform`, so a browser tab keeps its plain
 layout.
+
+The application and tray menus, Browser panel menu and dialogs, and startup error box use
+`src/main/uiLanguage.ts`. The shell reads `COSCRIBE_UI_LANGUAGE` from its app-data `.env`
+before building menus. It defaults to English and uses Simplified Chinese for `zh-CN`.
+The main window's `coscribeDesktop.setUiLanguage` updates both persistent menus immediately.
+The renderer owns saving the choice.
 
 Windows computes the drag area in page order -- each no-drag element
 subtracts from the drag regions before it -- so the sidebar (whose

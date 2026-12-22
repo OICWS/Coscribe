@@ -33,6 +33,7 @@ from .engine.view_edit import SlideChanged, add_slide_asset, save_slide, slide_p
 from .engine.view_export import deck_basic_fonts, deck_html, deck_pdf
 from .engine.view_foreign import ImportedSlides, foreign_deck, foreign_slide_svg
 from .engine.view_history import deck_history, step_history
+from .reading import render_slide
 from .tool_wrappers import build_presentation_tools as build_legacy_presentation_tools
 from .toolkit import PresentationToolkit
 
@@ -69,6 +70,7 @@ __all__ = [
     "move_slide",
     "read_comments",
     "read_deck",
+    "render_slide",
     "reply_to_comment",
     "resolve_comment",
     "save_slide",

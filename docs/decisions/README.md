@@ -93,6 +93,9 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080; who merges changed by 0089) |
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
 | [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (accepted; Excel, Word, PowerPoint, PDF and scoped scripts) |
-| [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078) |
+| [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078; when E2E runs changed by 0092) |
 | [0086](0086-app-language.md) | The UI is offered in English and Simplified Chinese (accepted) |
 | [0089](0089-one-agent-merges-and-any-agent-can-hold.md) | One agent merges, and any agent can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081) |
+| [0090](0090-an-unmodelled-change-is-never-clean.md) | A change the comparison does not model is never clean (accepted; extends 0084) |
+| [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085) |
+| [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
