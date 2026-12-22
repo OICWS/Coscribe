@@ -129,3 +129,5 @@ and the original download URLs against the code (#1643).
 2026-12-21: read against the code with the Settings language preview (#1720); the paths, files and
 tests it names, the wire contract, the launch-token rule and the bilingual catalog rule
 (`src/lib/i18n.ts`, `src/locales/`) still hold.
+2026-12-22: read against the code with the workspace access copy in Chinese (#1740); the files and tests it names exist,
+and the per-area catalogs under `src/locales/`, the wire contract and the launch-token rule still hold.
