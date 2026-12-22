@@ -1,3 +1,4 @@
+import { filesCopy } from "../lib/filesCopy";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ThreadIdContext } from "./threadContext";
 
@@ -137,7 +138,7 @@ export function PptxShapeOverlay({
           <button
             key={shape.index}
             type="button"
-            title={shape.text_preview ?? shape.shape_type ?? "shape"}
+            title={shape.text_preview ?? shape.shape_type ?? filesCopy("shapeFallback")}
             onMouseEnter={() => setHovered(shape.index)}
             onMouseLeave={() => setHovered((v) => (v === shape.index ? null : v))}
             onClick={(e) => {

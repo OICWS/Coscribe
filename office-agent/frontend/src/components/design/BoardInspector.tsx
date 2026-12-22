@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEffect, useRef, useState } from "react";
 import { styleChanges, treeRows, type ElementChange, type InspectedElement, type InspectedNode } from "../../lib/boardInspector";
 import { CloseIcon, RedoIcon, UndoIcon } from "../icons";
@@ -19,9 +20,9 @@ function OwnStyle({ element, onEdit }: { element: InspectedElement; onEdit: (cha
   };
   return (
     <div>
-      <div className="text-[var(--muted)]">This element</div>
+      <div className="text-[var(--muted)]">{copy("thisElement")}</div>
       <textarea
-        aria-label="This element's style"
+        aria-label={copy("thisElementsStyle")}
         value={draft}
         placeholder="color: var(--brand);"
         rows={Math.max(3, own.length + 1)}
@@ -44,7 +45,7 @@ function Code({ element, onEdit }: { element: InspectedElement; onEdit: (change:
     // Keyed by the element and its own style, so the field shows the page again after a save.
     <div key={`${element.path}|${JSON.stringify(element.rules.find((rule) => rule.selector === OWN))}`} className="space-y-3 px-3 py-2 font-mono text-[12px] leading-relaxed">
       <OwnStyle element={element} onEdit={onEdit} />
-      {sheets.length === 0 && <p className="font-sans text-[13px] text-[var(--muted)]">No style rule matches this element.</p>}
+      {sheets.length === 0 && <p className="font-sans text-[13px] text-[var(--muted)]">{copy("noStyleRuleMatchesThisElement")}</p>}
       {sheets.map((rule, i) => (
         <div key={i}>
           <div className="text-[var(--muted)]">{rule.selector}</div>
@@ -57,7 +58,7 @@ function Code({ element, onEdit }: { element: InspectedElement; onEdit: (change:
       ))}
       {element.inherited.map((group) => (
         <div key={group.from}>
-          <div className="font-sans text-[13px] text-[var(--muted)]">From &lt;{group.from}&gt;</div>
+          <div className="font-sans text-[13px] text-[var(--muted)]">{copy("inheritedFrom", { tag: group.from })}</div>
           {group.props.map(([name, value]) => (
             <div key={name} className="pl-3">
               {name}: {value};
@@ -76,7 +77,7 @@ function Tree({ tree, selected, onSelect }: { tree: InspectedNode; selected: str
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [selected]);
   return (
-    <div ref={list} role="tree" aria-label="Elements" className="max-h-[40%] shrink-0 overflow-auto border-b border-[var(--border)] py-1">
+    <div ref={list} role="tree" aria-label={copy("elements")} className="max-h-[40%] shrink-0 overflow-auto border-b border-[var(--border)] py-1">
       {treeRows(tree).map(({ node, depth }) => (
         <button
           key={node.path}
@@ -87,7 +88,7 @@ function Tree({ tree, selected, onSelect }: { tree: InspectedNode; selected: str
           style={{ paddingLeft: 10 + depth * 14 }}
           onClick={() => onSelect(node.path)}
         >
-          <span className="shrink-0">{node.path === "" ? "Page" : node.kind}</span>
+          <span className="shrink-0">{node.path === "" ? copy("page") : node.kind}</span>
           {node.text && <span className="min-w-0 truncate text-[var(--muted)]">“{node.text}”</span>}
         </button>
       ))}
@@ -172,25 +173,25 @@ export function BoardInspector({
     </button>
   );
   return (
-    <aside aria-label="Properties" className="flex w-80 shrink-0 flex-col border-l border-[var(--border)] bg-[var(--panel-bg)]">
+    <aside aria-label={copy("properties")} className="flex w-80 shrink-0 flex-col border-l border-[var(--border)] bg-[var(--panel-bg)]">
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border)] px-2" role="tablist">
-        {tabButton("properties", "Properties")}
-        {tabButton("code", "Code")}
+        {tabButton("properties", copy("properties"))}
+        {tabButton("code", copy("code"))}
         <div className="flex-1" />
-        <StepButton label="Undo" title="Undo the last edit (Ctrl+Z)" enabled={canUndo} onClick={onUndo} icon={UndoIcon} />
-        <StepButton label="Redo" title="Redo (Ctrl+Shift+Z)" enabled={canRedo} onClick={onRedo} icon={RedoIcon} />
-        <button type="button" aria-label="Close properties" className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)]" onClick={onClose}>
+        <StepButton label={copy("undo")} title={copy("undoTheLastEditCtrlZ")} enabled={canUndo} onClick={onUndo} icon={UndoIcon} />
+        <StepButton label={copy("redo")} title={copy("redoCtrlShiftZ")} enabled={canRedo} onClick={onRedo} icon={RedoIcon} />
+        <button type="button" aria-label={copy("closeProperties")} className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--card-bg)]" onClick={onClose}>
           <CloseIcon className="h-4 w-4" />
         </button>
       </div>
       {!boardTitle ? (
-        <p className="p-3 text-[13px] text-[var(--muted)]">Select an artboard to see its elements.</p>
+        <p className="p-3 text-[13px] text-[var(--muted)]">{copy("selectAnArtboardToSeeItsElements")}</p>
       ) : (
         <>
-          {tree ? <Tree tree={tree} selected={element?.path ?? null} onSelect={onSelect} /> : <p className="p-3 text-[13px] text-[var(--muted)]">Reading {boardTitle}…</p>}
+          {tree ? <Tree tree={tree} selected={element?.path ?? null} onSelect={onSelect} /> : <p className="p-3 text-[13px] text-[var(--muted)]">{copy("reading")} {boardTitle}…</p>}
           <div className="min-h-0 flex-1 overflow-auto">
             {!element ? (
-              <p className="p-3 text-[13px] text-[var(--muted)]">Click an element on the artboard, or pick one above.</p>
+              <p className="p-3 text-[13px] text-[var(--muted)]">{copy("clickAnElementOnTheArtboardOr")}</p>
             ) : (
               <>
                 <div className="truncate px-3 pt-2 font-mono text-[12px] text-[var(--muted)]">

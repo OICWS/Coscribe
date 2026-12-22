@@ -1,3 +1,4 @@
+import { pc } from "../../lib/providersCopy";
 import { useState } from "react";
 import { addProvider, getProviders, getProvidersCatalog, removeProvider } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
@@ -48,12 +49,12 @@ export function ProvidersTab({ active }: { active: boolean }) {
       const result = await addProvider(providerConnection(form), form.models, form.defaultModel);
       const rejected = Object.values(result.rejected);
       if (rejected.length > 0) {
-        setStatus({ text: `Not saved -- ${rejected[0]}`, error: true });
+        setStatus({ text: pc("rejected", { name: rejected[0] }), error: true });
         return false;
       }
-      setStatus({ text: result.restart_required ? "Saved. Restart coscribe-web to apply." : "Saved.", error: false });
+      setStatus({ text: result.restart_required ? pc("restart") : pc("saved"), error: false });
     } catch (err) {
-      setStatus({ text: err instanceof Error ? err.message : "Not saved.", error: true });
+      setStatus({ text: err instanceof Error ? err.message : pc("notSaved"), error: true });
       return false;
     }
     setOpened({ name, savedForm: { ...form, name, apiKey: "" } });
@@ -69,15 +70,17 @@ export function ProvidersTab({ active }: { active: boolean }) {
       await removeProvider(name);
       setOpened(null);
     } catch (err) {
-      setStatus({ text: err instanceof Error ? err.message : `Couldn't remove ${name}.`, error: true });
+      setStatus({ text: err instanceof Error ? err.message : pc("failed", { name }), error: true });
     }
     refresh();
   };
 
   const removeDialog = removeTarget && (
     <ConfirmDialog
-      title="Remove provider?"
-      description={`"${removeTarget}" and its stored API key will be removed. Any thread or workflow still using it will fail until you add it again.`}
+      title={pc("confirm")}
+      description={pc("removeHint", { name: removeTarget })}
+      cancelLabel={pc("cancel")}
+      confirmLabel={pc("remove")}
       onCancel={() => setRemoveTarget(null)}
       onConfirm={confirmRemove}
     />

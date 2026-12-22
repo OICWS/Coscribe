@@ -42,7 +42,8 @@ from typing import Any
 
 _SCHEMA_DIR = Path(__file__).parent / "_ooxml_schemas" / "transitional"
 _PML_XSD = _SCHEMA_DIR / "pml.xsd"
-_WML_XSD = _SCHEMA_DIR / "wml.xsd"
+CHART_SCHEMA = _SCHEMA_DIR / "dml-chart.xsd"
+WORD_SCHEMA = _SCHEMA_DIR / "wml.xsd"
 
 # Namespace URI wml.xsd imports (for `xml:space` on `<w:t>`/`<w:instrText>`)
 # with no `schemaLocation` in Ecma's own published file -- see NOTICE.md.
@@ -74,7 +75,7 @@ def _compiled_schema(schema_path: Path = _PML_XSD) -> Any:
     from lxml import etree
 
     tree = etree.parse(str(schema_path))
-    if schema_path == _WML_XSD:
+    if schema_path == WORD_SCHEMA:
         # Patch the missing schemaLocation onto this in-memory copy only
         # -- never the file on disk, which stays byte-identical to Ecma's
         # own download (see NOTICE.md). `xml.xsd` sits alongside wml.xsd
@@ -193,4 +194,4 @@ def assert_wml_valid(element: Any, context: str) -> None:
     `pml.xsd` -- for `office/docx/`'s hand-written/hand-mutated docx XML
     (`WriteDocument`'s tracked-changes markup, comment anchors, TOC field,
     template body-clearing)."""
-    assert_ooxml_valid(element, context, schema_path=_WML_XSD)
+    assert_ooxml_valid(element, context, schema_path=WORD_SCHEMA)

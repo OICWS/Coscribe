@@ -1,3 +1,4 @@
+import { copy } from "../../lib/artifactCopy";
 import { ChevronDownIcon, MessageCircleIcon } from "../icons";
 
 /** The comment control in a panel's header: the button, and beside it the menu of what else can be
@@ -22,7 +23,7 @@ export function PanelCommentButton({
       <button
         type="button"
         title={title}
-        aria-label="Comment"
+        aria-label={copy("comment")}
         aria-pressed={pressed}
         className={`${half} relative w-8 ${pressed ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : "text-[var(--fg)]"}`}
         onClick={onToggle}
@@ -33,8 +34,8 @@ export function PanelCommentButton({
       <span className="h-4 border-l border-[var(--border)]" />
       <button
         type="button"
-        title="Comment options"
-        aria-label="Comment options"
+        title={copy("commentOptions")}
+        aria-label={copy("commentOptions")}
         aria-haspopup="menu"
         className={`${half} w-6 text-[var(--muted)]`}
         onClick={(e) => onMenu(e.currentTarget.getBoundingClientRect())}

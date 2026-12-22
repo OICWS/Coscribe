@@ -1,6 +1,6 @@
 # Coscribe MCP changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-21)
 
 This first public release includes the work prepared for 0.1.0, which was never
 published. `coscribe-mcp` pins `coscribe-dashboard`, `coscribe-pdf`, `coscribe-pptx`,
