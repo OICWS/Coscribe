@@ -92,6 +92,16 @@ it.each([
   expect(taskReferences(activity, deliveryEvidence(items)).map((f) => f.path)).toEqual(["input.svg"]);
 });
 
+it.each(["source_path", "template_path", "image_path", "audio_path"])("keeps an input a tool read as %s before a script rewrote it", (arg) => {
+  const tool = (toolName: string, args: Record<string, unknown>, result: unknown = "ok"): LogItem => ({ id: toolName + JSON.stringify(args), kind: "tool", toolName, arguments: args, result });
+  const items = [
+    user("Make a deck"), tool("Inspect", { [arg]: "logo.png" }), tool("RunPython", {}, { files_written: ["logo.png", "chart.png"] }),
+    tool("Inspect", { [arg]: "chart.png" }), tool("BuildPresentation", { path: "deck.pptx" }),
+  ];
+  const activity = { references: ["logo.png", "chart.png"].map((path) => file(path)), attachments: [], tasks: [], tools: [], connectors: [], skills: [], outputs: [] };
+  expect(taskReferences(activity, deliveryEvidence(items)).map((f) => f.path)).toEqual(["logo.png"]);
+});
+
 const build = (path: string, result: unknown = { ok: true }): LogItem =>
   ({ id: path, kind: "tool", toolName: "BuildPresentation", arguments: { path, pages_dir: "pages" }, result });
 const decks = ["one.pptx", "two.pptx", "three.pptx"];

@@ -29,6 +29,9 @@ const sameFile = (a: string, b: string) =>
   a === b || (absolute(a) && !absolute(b) && a.endsWith(`/${b}`)) || (absolute(b) && !absolute(a) && b.endsWith(`/${a}`));
 const includesFile = (paths: Set<string>, path: string) => [...paths].some((other) => sameFile(other, path));
 
+// Arguments naming a file the call reads, as conversation/activity.py lists them.
+const INPUT_ARGS = ["source_path", "template_path", "image_path", "audio_path"];
+
 // A replay can list a tool's output as a read when the original writer is no
 // longer in the catalog. Only count first writes in the same turn as a build.
 function deckWorkingFiles(items: LogItem[]) {
@@ -42,11 +45,11 @@ function deckWorkingFiles(items: LogItem[]) {
     }
     if ((item.kind !== "tool" && item.kind !== "approval") || item.isError || item.result === undefined) continue;
     const id = originalToolId(item.toolName);
-    const path = item.arguments.path;
-    if (typeof path === "string") {
-      if (id === "write_file") written.add(key(path));
-      else if (!includesFile(written, key(path))) inputs.add(key(path));
+    const args = item.arguments;
+    for (const path of [id === "write_file" ? undefined : args.path, ...INPUT_ARGS.map((name) => args[name])]) {
+      if (typeof path === "string" && !includesFile(written, key(path))) inputs.add(key(path));
     }
+    if (id === "write_file" && typeof args.path === "string") written.add(key(args.path));
     if (item.toolName === "RunPython" || item.toolName === "RunNode") {
       for (const file of scriptFiles(item.result)) written.add(key(file));
     }
