@@ -1,6 +1,7 @@
 """Use an installed, embeddable face instead of Helvetica's missing Cyrillic glyphs."""
 
 import re
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -40,7 +41,8 @@ def _load(path: Path, name: str) -> Any:
         return None
     try:
         font = TTFont(name, str(path))
-        rights = font.face.get_table("OS/2")
+        get_table: Callable[[str], bytes] = font.face.get_table
+        rights = get_table("OS/2")
         # Only installable or editable embedding; never override no-subset restrictions.
         if len(rights) >= 10 and int.from_bytes(rights[8:10], "big") in (0, 8):
             return font
