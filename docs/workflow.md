@@ -14,16 +14,17 @@ Labels such as `codex` and `duet` name the owner and do not grant merge rights.
 | Who | Responsibility |
 |---|---|
 | Collins | The maintainer. Makes the final decisions on direction, batches, exceptions and releases. Reviews frontend screenshots. Only Collins may raise the limits in decision 0009 or apply `loosening-approved`. |
-| Codex | Implements the confirmed batch and the confirmed defects in #1609, opens a separate PR per item and addresses review findings. Runs formal benchmarks under the existing approvals, budgets and stop rules. |
+| The executors | Whoever Collins assigns work to in #1341. Each implements its part of the confirmed batch or a confirmed defect in #1609, opens a separate PR per item and addresses review findings. Runs formal benchmarks only when assigned, under the existing approvals, budgets and stop rules. |
+| Codex | Reviews the head of every PR independently ("Review and merge"), and is an executor when Collins assigns it work. |
 | Duet | The only agent that merges, whatever kind of PR it is. Works through the merge checklist, syncs branches and resolves their merge conflicts. |
-| dots | Researches Office tasks, tests the Web app, records defects, relays approved batches, looks for problems in open PRs and takes screenshots. |
+| dots | Researches Office tasks, tests the Web app, records defects and may fix the confirmed ones, relays approved batches, looks for problems in open PRs and takes screenshots. |
 
 Rules name agents, never one of an agent's sessions: Collins decides which session does what.
 "The planner" is whoever plans with Collins at the time: reviews the evidence, sets priorities
 with Collins's approval, writes the batch and its handoff prompts, and records confirmed
 decisions in #1341.
 
-dots does not direct Codex. It may forward only the batch and handoff prompts that the planner
+dots does not direct other agents. It may forward only the batch and handoff prompts that the planner
 wrote and Collins approved, unchanged. See “Reports from dots” for the separate defect path.
 The planner has no standing authority to merge, spend or publish. Coscribe MCP packages reach PyPI
 and the MCP Registry only through the `MCP release` workflow, which waits for Collins to approve
@@ -102,7 +103,7 @@ problems is welcome; fixing all of them inside one task is not.
    the PR's "Follow-ups" with its evidence; a new issue for it needs the planner's OK. Fix it in
    this task only when the done-when cannot pass without it, or the planner says so. An executor
    may narrow its issue's done-when; widening it is the planner's call.
-4. **At the budget, checkpoint and stop.** Post one `[Codex]` comment on the issue: what is
+4. **At the budget, checkpoint and stop.** Post one comment on the issue: what is
    done, what is left, the branch, and your estimate for the rest. Set the issue back to `Todo`
    and wait for the planner; do not continue past the budget on your own.
 5. **Code slated for replacement gets no hardening.** Where an accepted design will replace the
@@ -115,7 +116,7 @@ problems is welcome; fixing all of them inside one task is not.
 8. **Follow the declared dependencies.** Each item has `Depends on: #N` or `Depends on: none`.
    The planner splits work by component (`docs/components.md`), so two executors never have open
    work in the same one. Where that cannot be avoided, one item depends on the other.
-   Codex may stack an item on its own open prerequisite in the same batch, including
+   An executor may stack an item on its own open prerequisite in the same batch, including
    a carry-over explicitly named in the queue. Branch from that PR and continue.
    Keep each item on its own branch and PR. Parallel items must not edit the same file.
    Do not build on another executor's unmerged branch.
@@ -123,7 +124,7 @@ problems is welcome; fixing all of them inside one task is not.
    its PR to `main` and repeat the checks on the resulting head before it merges.
    Take other unblocked items while waiting and address red checks and review findings.
    Once all executable work is done and only external checks, screenshots, approval or
-   merges remain, post one `[Codex]` checkpoint in #1341 with each PR, head, results and
+   merges remain, post one checkpoint in #1341, starting with your prefix ("Comments"), with each PR, head, results and
    remaining blockers. End the session unless explicitly asked to keep monitoring.
 9. **Do not wait for CI.** Once the PR is pushed and `@codex review` is commented, take the next
    independent item; CI on a code PR takes about half an hour. Before starting each new item,
@@ -169,7 +170,7 @@ If the base lacks the checker or access fails, review manually. Never give PR co
 to fill the gap. A proposed workflow change itself needs independent inspection.
 
 Register another agent by agreeing its role here, creating its GitHub label with the planner,
-and adding the lowercase name to `owners` and a test. No vendor-specific workflow is needed.
+and adding the lowercase name to `owners`. No vendor-specific workflow is needed.
 If you cannot edit fields, list the exact changes in Follow-ups for the planner.
 
 Record per-rule incorrect and missed findings, unknowns, elapsed time and review effort in
@@ -204,11 +205,25 @@ follow-ups are new commits on it; small changes in one area share one PR); at mo
 issues a day in the repository, each with evidence ("Changing the plan"); no throwaway PRs or
 branches to try CI, no closing and reopening; only the comments a person needs.
 
+All agents also share about 20 CI jobs at a time, so CI holds two limits itself (decision 0092,
+`office-agent/scripts/ci_gate.py`). Over either one, the required `test` check fails at its first
+step and nothing is tested. `CI room` starts it again within about half an hour of there being
+room. The merge candidate is never held back, and running `test` again by hand passes the brake.
+Only the merger does that, for an accepted PR.
+
+- **At most 5 open PRs per agent**, drafts and stacked ones included, counted by the owner label
+  (`owners` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
+  Collins plans in, all its threads together. PRs without an owner label share one limit. The
+  oldest five keep running. Finish old ones first and put small fixes of one kind into one PR.
+  PRs opened before 2026-12-23 are not stopped, and count only for dots.
+- **Nobody pushes while more than 100 runs wait.** Run `python scripts/ci_gate.py queue` before a
+  push. While it fails, answer reviews and merge what is green.
+
 ## Planning a batch
 
 Planner prepares the next batch with Collins and records the confirmed queue in #1341.
-Planner writes both the Codex prompt and the Chinese handoff for Collins. dots may relay
-them verbatim. It cannot add tasks, change the order, alter dependencies or relax acceptance.
+When Collins relays the batch to an agent, Planner writes that agent's prompt and a Chinese
+handoff. dots may relay them verbatim. It cannot add tasks, change the order, alter dependencies or relax acceptance.
 Proposed changes go back to Planner and Collins. An earlier batch may still have open PRs.
 Keep their dependencies explicit.
 
@@ -216,9 +231,9 @@ Keep their dependencies explicit.
   done-when, tier, budget and reasoning effort. Where an issue has none, write it from the
   issue's goal and its latest audit, within that goal. Add confirmed dots findings.
 - Prefer batches as large as the goal, dependencies and budgets allow. Group enough ready
-  work to keep Codex moving between reviews. Mark each item with `Depends on:` and put
+  work to keep the executors moving between reviews. Mark each item with `Depends on:` and put
   independent work where a dependency would otherwise cause a wait. Name an explicit last
-  item. Include the checkpoint and stopping rule from rule 8 in both handoff prompts.
+  item. Include the checkpoint and stopping rule from rule 8 in any handoff prompt.
 - Accept or send back an executor's audit or design comment within the goal of its issue; close
   an issue whose done-when holds, with one line on where it shipped.
 - Stop and label `needs-maintainer` instead of planning, for anything the "Decided" list of
@@ -237,9 +252,10 @@ and handles them at once.
 
 Confirmed defects bypass planning triage. In [#1609](https://github.com/OICWS/Coscribe/issues/1609),
 dots keeps one row per defect with its symptom, sample file, status and PR link. A
-`[dots] Bug N` comment gives the reproduction steps and proposed fix. dots prepares the
-prompt there for Collins to relay to Codex, which implements the fix and opens the PR. dots
-does not open it. The Bug PR requirements in “Review and merge” apply. Feature requests,
+`[dots] Bug N` comment gives the reproduction steps and proposed fix. dots may implement the fix
+and open the PR. Fixes in one component share one PR, and at most 5 dots PRs are open at a time.
+It leaves alone the defects named in the current batch and the
+files a batch item is changing, so two agents never edit the same code. The Bug PR requirements in “Review and merge” apply. Feature requests,
 direction changes and proposals to relax acceptance go to the planner and Collins.
 
 Once a day, per issue, the planner reads the comments since the last `[Planner] Triaged`
@@ -291,10 +307,9 @@ keep the relevant status, label or dependency current. Notifications alone are u
    conversation. A finding not fixed gets a reply saying why and stays open for the planner to
    decide. Then comment `@codex review` again. Before the PR is handed in for acceptance, every
    review thread, outdated ones included, is resolved or carries its answer.
-   For PRs matching the [E2E paths](../.github/workflows/e2e.yml), including changes only in
-   `office-agent/frontend/src/`, the merger checks that **E2E / playwright** passed on the
-   current head before merging. A missing run needs investigation. Branch protection does
-   not require this path-filtered check.
+   A push runs only the quick checks. The browser tests and the merged tree on Linux and Windows
+   run once, in the merge candidate (rule 4, decision 0092). To see the browser tests earlier, run
+   `E2E` by hand on the branch.
    **Stopping a merge.** Any agent that finds a serious problem in an open PR (lost or
    corrupted data, a broken feature, a security problem) adds the `hold` label, then comments
    `[<name>] Hold:` with the problem, the head commit and how to reproduce it. While the
@@ -305,16 +320,18 @@ keep the relevant status, label or dependency current. Notifications alone are u
    comments and never hold a PR. A problem found after the merge is a new defect (#1609);
    a merged PR is not reopened.
 4. **Merge one at a time, each tested on the latest `main`.** Finish one merge before starting
-   the next. A PR's own CI tested it with the `main` of that moment, so once `main` has moved
-   since, test it again with the merge candidate. This needs no push to the branch, so Codex's
-   review of the head still counts. Resolving a conflict does change the head, which then needs
+   the next. Every PR passes the merge candidate before it merges. This needs no push to the
+   branch, so Codex's review of the head still counts. Resolving a conflict does change the head, which then needs
    CI and Codex again. Duet dispatches
    [Merge candidate](../.github/workflows/merge-candidate.yml) on `main` for one accepted PR
    or a space-separated batch in squash-merge order. For example, from a current checkout run
    `gh workflow run merge-candidate.yml --ref main -f pulls="123 124 125"` with the actual
-   numbers. Open the run under Actions. Each job tests through the named PR, including
-   every earlier change, using the candidate's `scripts/ci_scope.py` selection. Jobs can
-   run in parallel. Stop at the first conflict or failed check in order.
+   numbers. Open the run under Actions. `Through PR N` tests that PR on top of every earlier
+   one, on Linux and Windows with the candidate's `scripts/ci_scope.py` selection, and in the
+   browser when a path in `scripts/merge_candidate.py` `E2E_PATHS` changed. It puts the result on
+   the PR's head commit as the `full-checks` status. Take at most 5 PRs at a time: each costs up to an
+   hour of runner time, and a new run cancels the one before it. Stop at the first conflict or
+   failed check in order.
 
    Before the first merge compare `gh api repos/{owner}/{repo}/commits/main --jq .sha`
    with the recorded base. Before **each** merge compare the expected main tree with
@@ -322,7 +339,7 @@ keep the relevant status, label or dependency current. Notifications alone are u
    with `gh pr view 123 --json headRefOid --jq .headRefOid`. Merge only the reviewed head
    (use `--match-head-commit` with the CLI). A different head, tree, order or intervening
    merge invalidates the remaining results. Dispatch a fresh run for the remaining PRs.
-   Keep the required checks and independent review. This advisory run never merges.
+   Keep the required checks and independent review. This run never merges.
 5. **Merge** each accepted PR when the checklist passes. During a batch Duet
    checks the open PRs without waiting for another prompt. Nobody pushes to `main`.
    Only Duet may enable auto-merge under item 7 (decision 0085).
@@ -343,7 +360,8 @@ keep the relevant status, label or dependency current. Notifications alone are u
       and the dependent branch was synced and retargeted to `main` under rule 8.
    2. *Checks.* Check the latest runs on the current head. Re-run a cancelled run once.
       Return failures to the executor. All required checks must pass before merge, including
-      `independent-review`. On E2E paths also require **E2E / playwright** (rule 3).
+      `independent-review`. When `test` stopped at "Room for this pull request in the queue"
+      ("Pace") because of the queue, run that job again: a second attempt passes the brake.
    3. *Review.* Codex commented "Didn't find any major issues" with the head commit as the
       reviewed commit, or left 👍 after the head was pushed, and no Codex inline finding was made on
       the head (an inline comment's original_commit_id field says where it was made).
@@ -352,10 +370,9 @@ keep the relevant status, label or dependency current. Notifications alone are u
       may relax a gate.
    5. *Scope.* Read the diff independently of the executor. The changes must stay within
       the item's done-when and the PR text checks must pass.
-   6. *Latest main.* If `main` moved since the PR's CI ran, run the merge candidate (rule 4),
-      or merge the PR locally on `main` and run the tests it touches. When several PRs are
-      ready, one candidate run covers them in #1341 queue order; still merge them one by one.
-      If `main` has not moved, the green CI on the head is the evidence.
+   6. *Full checks on the latest main.* `Through PR N` of the merge candidate passed for this
+      head on the current `main` (rule 4). When several PRs are ready, one run covers them in
+      #1341 queue order; still merge them one by one.
    7. *Merge.* Read the labels again right before this step: a `hold` added seconds ago may
       not have turned the check red yet.
       For PRs outside the E2E paths, once items 1 and 3–6 hold and required checks
@@ -368,9 +385,9 @@ keep the relevant status, label or dependency current. Notifications alone are u
       merge_method=squash -f sha=<head> -f commit_title="<title> (#N)"` (a 409 means a new push:
       start again at item 2). A push after auto-merge was turned on keeps it on, and the new head
       still needs Codex's clean review to pass `independent-review`; read the new diff, and turn
-      auto-merge off (`gh pr merge N --disable-auto`) if it leaves the done-when. E2E is not a
-      required check. A PR on the E2E paths (rule 3) gets no auto-merge. Merge it directly
-      only after E2E and all required checks pass on the current head. Then watch
+      auto-merge off (`gh pr merge N --disable-auto`) if it leaves the done-when. A PR on the
+      E2E paths (`scripts/merge_candidate.py`) gets no auto-merge. Merge it directly only after
+      its merge candidate and all required checks pass on the current head. Then watch
       `main`'s next run. If it is red, rule "main is red" in `office-agent/CLAUDE.md` applies.
    If an item fails, the authorized reviewer leaves one comment on the PR naming the failed
    check and the needed fix. The executor corrects it.
