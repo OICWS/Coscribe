@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useState } from "react";
 import { list, object, word, type Settings } from "./interactiveData";
 import { Checkbox } from "../Checkbox";
@@ -20,13 +21,13 @@ export function StepList({ kind, items }: { kind: string; items: ListItem[] }) {
   return <div className="visual-stack">
     {active && current !== null ? (
       <div className="visual-stack">
-        <p className="visual-note">Step {current + 1} of {items.length}</p>
+        <p className="visual-note">{chat("currentStep", { step: current + 1, total: items.length })}</p>
         <h4 className="visual-question">{active.label}</h4>
         {active.detail && <p>{active.detail}</p>}
         <div className="visual-actions">
-          <button type="button" disabled={current === 0} onClick={() => setCurrent(current - 1)}>Back</button>
-          <button type="button" disabled={current + 1 === items.length} onClick={() => setCurrent(current + 1)}>Next</button>
-          <button type="button" onClick={() => setCurrent(null)}>View all steps</button>
+          <button type="button" disabled={current === 0} onClick={() => setCurrent(current - 1)}>{chat("back")}</button>
+          <button type="button" disabled={current + 1 === items.length} onClick={() => setCurrent(current + 1)}>{chat("next")}</button>
+          <button type="button" onClick={() => setCurrent(null)}>{chat("allSteps")}</button>
         </div>
       </div>
     ) : <>
@@ -40,7 +41,7 @@ export function StepList({ kind, items }: { kind: string; items: ListItem[] }) {
         </li>
       ))}</ol>
       {kind === "steps" && <div className="visual-actions">
-        <button type="button" onClick={() => setCurrent(0)}>View step by step</button>
+        <button type="button" onClick={() => setCurrent(0)}>{chat("oneStep")}</button>
       </div>}
     </>}
   </div>;
