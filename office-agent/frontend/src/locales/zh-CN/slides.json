@@ -220,5 +220,10 @@
   "sourcePagesUnavailable": "仅供查看：找不到这份演示文稿的源页面。你可以让 Coscribe 修改，或用 PowerPoint 打开。",
   "fileChangedSinceBuild": "Coscribe 生成这份文件后，内容有过更改。请先查看更改，再继续编辑。",
   "draftNotKept": "无法保存幻灯片草稿，请不要关闭这个面板。",
-  "draftNotCleared": "无法清除上一份幻灯片草稿，应用前请先查看内容。"
+  "draftNotCleared": "无法清除上一份幻灯片草稿，应用前请先查看内容。",
+  "refusedSlide": "第 {slide} 张幻灯片",
+  "thisSlide": "这张幻灯片",
+  "refusedCanvas": "更改未保存。请将{where}的尺寸调整为与演示文稿一致，然后重试。",
+  "refusedPicture": "更改未保存。请检查{where}上的图片，然后重试。",
+  "refusedRender": "更改未保存。请检查{where}的内容，或用 PowerPoint 修改。"
 }

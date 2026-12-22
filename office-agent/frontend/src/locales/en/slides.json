@@ -220,5 +220,10 @@
   "sourcePagesUnavailable": "Read-only: The source pages for this presentation are unavailable. Ask Coscribe to change it, or open it in PowerPoint.",
   "fileChangedSinceBuild": "The file has changed since Coscribe built it. Review the changes before editing.",
   "draftNotKept": "Could not keep a private slide draft. Keep this panel open.",
-  "draftNotCleared": "Could not clear the previous slide draft. Review it before applying."
+  "draftNotCleared": "Could not clear the previous slide draft. Review it before applying.",
+  "refusedSlide": "slide {slide}",
+  "thisSlide": "this slide",
+  "refusedCanvas": "Change not saved. Match the size of {where} to the presentation and try again.",
+  "refusedPicture": "Change not saved. Check the picture on {where} and try again.",
+  "refusedRender": "Change not saved. Check the content of {where} or edit it in PowerPoint."
 }
