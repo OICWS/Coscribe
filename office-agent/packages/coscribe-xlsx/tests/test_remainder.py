@@ -167,6 +167,18 @@ def test_a_date_kept_from_a_formula_follows_the_date_system(option: Any, year: i
     assert scope.classify(key, kept(right.replace(year=year + 1))) == "collateral"
 
 
+def test_a_very_large_source_is_not_listed_cell_by_cell(monkeypatch: pytest.MonkeyPatch) -> None:
+    import openpyxl.utils
+
+    def never(column: int) -> str:
+        raise AssertionError("the source range was written out")
+
+    monkeypatch.setattr(openpyxl.utils, "get_column_letter", never)
+    key = ("Report", "pivot data", "P")
+    scope = Scope({key: ("Sales", "A1:J1048576", ())}, requested={("Sales", "cell", "A2")})
+    assert scope.classify(key, {key: ("Sales", "A1:J1048576", ((("n", 1),),))}) == "collateral"
+
+
 def test_a_moved_sheet_is_reported_and_an_added_one_is_named_once() -> None:
     book = _book()
     book.active = 0
