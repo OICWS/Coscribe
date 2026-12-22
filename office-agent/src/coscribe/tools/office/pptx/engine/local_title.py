@@ -13,14 +13,21 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from coscribe_pptx.build import BuildReport, build_manifest, compile_sources, page_files
 from coscribe_pptx.compiler import SVG_NS, PageReport, image_bytes
 from coscribe_pptx.editing import write_parts
-from coscribe_pptx.manifest import picture_inputs, source_hash, write_manifest
+from coscribe_pptx.manifest import (
+    MANIFEST,
+    archive_digest,
+    picture_inputs,
+    read_manifest,
+    source_hash,
+    write_manifest,
+)
 from coscribe_pptx.section_format import UnsafeRebuild
 from coscribe_pptx.verification import VerificationError
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from . import retained_png
-from .history import record_state
-from .panel_check import PanelCheck
+from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
+from .panel_check import PanelCheck, Receipt
 from .picture_inputs import check_pictures
 from .svg_text import simple_title
 
@@ -124,7 +131,7 @@ def stage(
     manifest: dict[str, Any],
     folder: Path,
     root: Path,
-) -> BuildReport:
+) -> tuple[BuildReport, Receipt]:
     work = target.parent
     files = page_files(work, ".svg")
     texts = [(path.name, path.read_text(encoding="utf-8")) for path in files]
@@ -170,12 +177,10 @@ def stage(
     pages = [PageReport(name) for name, _ in texts]
     pages[index] = page
     report = BuildReport(candidate, pages)
-    pictures = _inputs(files, folder, root, check.original, manifest, index)
-    if pictures is None:
-        raise UnsafeRebuild("unavailable picture")
-    check_pictures(manifest, pictures, restoring=True)
+    # The plan already proved these inputs. Check the live files a second time
+    # only after the package, receipt and history have all been prepared.
     record = build_manifest(
-        report, candidate, texts, manifest, pictures, fonts=manifest.get("fonts")
+        report, candidate, texts, manifest, manifest["pictures"], fonts=manifest.get("fonts")
     )
     if report.changed != [target.name]:
         raise VerificationError("PowerPoint save refused, unexpected source change.")
@@ -189,7 +194,44 @@ def stage(
     record["slide_ids"] = manifest["slide_ids"]
     write_manifest(work, record)
     record_state(work, files, "you")
-    return report
+    receipt = check.verify(candidate)
+    _verify_revision(work, candidate, record, files)
+    pictures = _inputs(files, folder, root, check.original, manifest, index)
+    if pictures is None:
+        raise UnsafeRebuild("unavailable picture")
+    check_pictures(manifest, pictures, restoring=True)
+    return report, receipt
+
+
+def _verify_revision(
+    work: Path, candidate: Path, record: dict[str, Any], files: list[Path]
+) -> None:
+    """Bind the final staging directory to the exact package and authorized SVG sources."""
+    if (
+        read_manifest(work / MANIFEST) != record
+        or archive_digest(candidate, record["package"]) != record["archive"]
+        or page_files(work, (".svg", ".html")) != files
+        or any(
+            source_hash(path.read_text(encoding="utf-8")) != entry["source"]
+            for path, entry in zip(files, record["pages"], strict=True)
+        )
+    ):
+        raise VerificationError("PowerPoint save refused, staged revision changed.")
+    log = read_log(work)
+    if log["at"] < 0 or log["at"] != len(log["states"]) - 1:
+        raise VerificationError("PowerPoint save refused, missing undo state.")
+    state = log["states"][log["at"]]
+    snapshot = work / HISTORY / state["dir"]
+    members = [*files, work / COMMENTS] if (work / COMMENTS).is_file() else files
+    if (
+        state.get("by") != "you"
+        or any(state.get(key) != record.get(key) for key in ("slide_ids", "pictures", "template"))
+        or state.get("digest") != state_digest(work, files)
+        or not snapshot.is_dir()
+        or {p.name for p in snapshot.iterdir()} != {p.name for p in members}
+        or any((snapshot / path.name).read_bytes() != path.read_bytes() for path in members)
+    ):
+        raise VerificationError("PowerPoint save refused, inconsistent undo state.")
 
 
 def _verify_projection(prs: Any, slide: Any, rebuilt: Any, text: str) -> None:
