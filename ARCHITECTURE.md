@@ -89,6 +89,8 @@ standing roster of agents.
   large task outside Plan mode is also put to the user as a plan first, and the
   model can turn Plan mode on itself (`EnterPlanMode`). A
   turn that worked on the list and stops with tasks open gets them back once.
+  A turn that wrote a Word, Excel, PowerPoint or PDF file for a request of many
+  parts gets the request and what the saved file holds back once, to compare.
   A read repeated in a turn gets a note on its result.
 - **Reflection** needs someone who didn't do the work: `ReviewWork` runs a
   fresh reviewer with read-only tools, the rendered pages, and a log of what
