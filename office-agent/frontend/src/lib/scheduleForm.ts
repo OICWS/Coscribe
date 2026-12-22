@@ -12,6 +12,8 @@ export interface ScheduleForm {
   weekday: number;
   /** Monthly's "starts on" date. */
   date: string;
+  /** Original displayed date of an existing monthly rule (not necessarily its stored start date). */
+  savedMonthlyDate?: string;
   minutes: number;
   folder: string;
   pattern: string;
@@ -38,8 +40,10 @@ function todayIso(): string {
 
 function dateForDayOfMonth(day: number): string {
   const today = new Date();
-  const candidate = new Date(today.getFullYear(), today.getMonth(), day);
-  if (candidate < today) candidate.setMonth(candidate.getMonth() + 1);
+  const month = today.getMonth() + (today.getDate() > day ? 1 : 0);
+  let candidate = new Date(today.getFullYear(), month, day);
+  // E.g. April 31 rolls into May 1; the nearest actual 31st is May 31.
+  if (candidate.getDate() !== day) candidate = new Date(today.getFullYear(), month + 1, day);
   return `${candidate.getFullYear()}-${String(candidate.getMonth() + 1).padStart(2, "0")}-${String(candidate.getDate()).padStart(2, "0")}`;
 }
 
@@ -74,11 +78,13 @@ export function initialSchedule(task: ScheduledTask | null, draft: TaskDraft | u
   const draftKind = KNOWN.has(draft?.kind ?? "") ? (draft?.kind as ScheduleKind) : "manual";
   const kind = draft ? draftKind : rule?.kind === "once" ? "manual" : (rule?.kind ?? "manual");
   const at = draft ? draft.at : rule?.at;
+  const date = initialDate(task, draft);
   return {
     kind,
     time: kind !== "manual" && /^\d{1,2}:\d{2}$/.test(at ?? "") ? (at as string) : "09:00",
     weekday: (draft ? draft.weekday : rule?.weekday) ?? 0,
-    date: initialDate(task, draft),
+    date,
+    ...(!draft && rule?.kind === "monthly" ? { savedMonthlyDate: date } : {}),
     minutes: rule?.minutes ?? 30,
     folder: rule?.folder ?? "",
     pattern: rule?.pattern && rule.pattern !== "*" ? rule.pattern : "",
@@ -114,7 +120,7 @@ export function schedulePayload(
     kind,
     at: fixedTime ? time : kind === "hourly" ? "00:00" : "",
     ...(kind === "weekly" ? { weekday: form.weekday } : {}),
-    ...(kind === "monthly" ? { day_of_month: Number(form.date.split("-")[2]), start_date: form.date } : {}),
+    ...(kind === "monthly" && form.date !== form.savedMonthlyDate ? { day_of_month: Number(form.date.split("-")[2]), start_date: form.date } : {}),
     ...(kind === "every" ? { watch: { minutes: form.minutes } } : {}),
     ...(kind === "folder"
       ? { watch: { folder: form.folder.trim(), pattern: form.pattern.trim() || "*", input: form.input || inputs[0] } }
