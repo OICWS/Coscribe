@@ -186,7 +186,9 @@ jobs:
     # The merger looks for this exact check. A skipped or cancelled shard cannot pass it.
     name: playwright
     needs: playwright
-    if: always()
+    # Not always(): that job would still wait for a runner after a newer push cancelled the run,
+    # and the newer run cannot start until this one ends.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - working-directory: .

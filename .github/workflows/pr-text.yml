@@ -15,6 +15,12 @@ permissions:
   # independent-review reads the Codex comments on this pull request.
   pull-requests: read
 
+# Opening a pull request with labels starts one run for each label. Every job reads the event or
+# the live pull request, so only the newest run says anything true.
+concurrency:
+  group: pr-text-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   signature-lines:
     runs-on: ubuntu-latest
@@ -24,9 +30,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    # One cleanup at a time per pull request, so an older run cannot write its snapshot last.
-    concurrency:
-      group: strip-footer-${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v4
         with:
