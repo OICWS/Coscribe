@@ -16,7 +16,7 @@ from pptx import Presentation
 
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.agent import build_langgraph_agent
-from coscribe.runtime_lg.delivery_check import why_it_does_not_open, written_office_files
+from coscribe.runtime_lg.delivery_check import why_it_does_not_open, written_files
 from coscribe.runtime_lg.messages import is_plan_check
 
 from .test_turn_checks import _call, _Model
@@ -76,7 +76,7 @@ def test_the_files_named_by_writing_calls_and_by_a_scripts_result_are_collected(
         ToolMessage(content="Error: refused", tool_call_id="c5", status="error"),
     ]
 
-    assert written_office_files(turn, {"Write"}) == ["a.docx", "c.PPTX", "d.xlsx"]
+    assert written_files(turn, {"Write"}) == ["a.docx", "c.PPTX", "d.xlsx"]
 
 
 def write_file(path: str, content: str) -> str:

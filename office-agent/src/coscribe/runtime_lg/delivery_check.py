@@ -19,13 +19,15 @@ from .tool_deferral import unwrap_use_tool_call
 OFFICE_SUFFIXES = (".docx", ".xlsx", ".pptx")
 
 
-def _office_paths(values: Any) -> list[str]:
-    return [v for v in values if isinstance(v, str) and v.lower().endswith(OFFICE_SUFFIXES)]
+def written_files(
+    turn: Sequence[Any], writers: set[str], suffixes: tuple[str, ...] = OFFICE_SUFFIXES
+) -> list[str]:
+    """The files of these kinds named by this turn's writing calls that didn't fail, and those a
+    script reported in its result's `files_written`, in order and once each."""
 
+    def matching(values: Any) -> list[str]:
+        return [v for v in values if isinstance(v, str) and v.lower().endswith(suffixes)]
 
-def written_office_files(turn: Sequence[Any], writers: set[str]) -> list[str]:
-    """The Office files named by this turn's writing calls that didn't fail, and those a script
-    reported in its result's `files_written`, in order and once each."""
     # A call that failed wrote nothing, and the file it named may be one the person had already.
     failed = {m.tool_call_id for m in turn if isinstance(m, ToolMessage) and m.status == "error"}
     paths: list[str] = []
@@ -33,14 +35,14 @@ def written_office_files(turn: Sequence[Any], writers: set[str]) -> list[str]:
         for call in getattr(message, "tool_calls", None) or []:
             name, args = unwrap_use_tool_call(call["name"], call.get("args") or {})
             if name in writers and call.get("id") not in failed:
-                paths += _office_paths(args.values())
+                paths += matching(args.values())
         if isinstance(message, ToolMessage) and "files_written" in str(message.content):
             try:
                 result = json.loads(str(message.content))
             except ValueError:
                 continue
             if isinstance(result, dict):
-                paths += _office_paths(result.get("files_written") or [])
+                paths += matching(result.get("files_written") or [])
     return list(dict.fromkeys(paths))
 
 
@@ -83,7 +85,7 @@ def broken_office_files(
 ) -> list[str]:
     """`path: why` for each Office file this turn wrote that exists and doesn't open."""
     broken = []
-    for name in written_office_files(turn, writers):
+    for name in written_files(turn, writers):
         try:
             path = resolve_file(name)
         except (OSError, ValueError):

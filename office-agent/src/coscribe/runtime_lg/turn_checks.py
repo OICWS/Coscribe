@@ -3,10 +3,11 @@
 A model often ends a turn with tasks of its own plan still open, or with a Word, Excel or
 PowerPoint file it wrote that doesn't open, and the user has to say "you didn't finish" or "the
 file is broken"; the turn-end check reads the plan and opens those files (delivery_check.py) when
-the model stops, and sends what it finds back once per turn. A model that lost track also makes
-the same read again, and the repeat note on that call's result says so, rather than blocking a
-call that may be right (the file may have changed, or an earlier result may have been cleared
-from the context)."""
+the model stops, and sends what it finds back once per turn. After a request of many parts the
+same note holds the request beside what those files contain (request_check.py). A model that lost
+track also makes the same read again, and the repeat note on that call's result says so, rather
+than blocking a call that may be right (the file may have changed, or an earlier result may have
+been cleared from the context)."""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from .messages import (
     starts_a_turn,
     tool_result_value,
 )
+from .request_check import request_note
 from .tool_deferral import unwrap_use_tool_call
 
 PLAN_CHECK = (
@@ -78,10 +80,12 @@ def _asked(turn: Sequence[Any]) -> bool:
 
 
 def _end_notes(
+    messages: Sequence[Any],
     turn: Sequence[Any],
     open_tasks: Callable[[], str] | None,
     writers: set[str],
     resolve_file: Callable[[str], Path] | None,
+    redact: Callable[[str], str] | None,
     *,
     asked: bool = False,
 ) -> list[str]:
@@ -106,6 +110,10 @@ def _end_notes(
         broken = broken_office_files(turn, writers, resolve_file)
         if broken:
             notes.append(DELIVERY_CHECK.format(files="\n".join(broken)))
+        if not asked:
+            request = request_note(messages, turn, writers, resolve_file, redact)
+            if request:
+                notes.append(request)
     return notes
 
 
@@ -113,10 +121,11 @@ def _turn_end(
     open_tasks: Callable[[], str] | None,
     writers: set[str],
     resolve_file: Callable[[str], Path] | None,
+    redact: Callable[[str], str] | None,
 ) -> AgentMiddleware:
     """When the model ends a turn that worked on its plan with tasks still open, that wrote an
-    Office file which doesn't open, or that worked and then stopped without a word, send that
-    back to it once in that turn."""
+    Office file which doesn't open or answers a request of many parts, or that worked and then
+    stopped without a word, send that back to it once in that turn."""
 
     @after_model(can_jump_to=["model"])
     def turn_end_check(state: Any, runtime: Any) -> dict[str, Any] | None:
@@ -125,7 +134,9 @@ def _turn_end(
         if not isinstance(last, AIMessage) or last.tool_calls:
             return None
         turn = _this_turn(messages)
-        notes = _end_notes(turn, open_tasks, writers, resolve_file, asked=_asked(turn))
+        notes = _end_notes(
+            messages, turn, open_tasks, writers, resolve_file, redact, asked=_asked(turn)
+        )
         if not notes:
             return None
         return {"messages": [plan_check_message("\n\n".join(notes))], "jump_to": "model"}
@@ -149,9 +160,10 @@ class _EndsTurnMiddleware(AgentMiddleware):
         open_tasks: Callable[[], str] | None,
         writers: set[str],
         resolve_file: Callable[[str], Path] | None,
+        redact: Callable[[str], str] | None,
     ) -> None:
         super().__init__()
-        self._checks = (open_tasks, writers, resolve_file)
+        self._checks = (open_tasks, writers, resolve_file, redact)
 
     @hook_config(can_jump_to=["end"])
     def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
@@ -163,7 +175,7 @@ class _EndsTurnMiddleware(AgentMiddleware):
             results.append(message)
         if not results or not all(m.response_metadata.get(_ENDED_TURN) for m in results):
             return None
-        notes = _end_notes(_this_turn(messages), *self._checks)
+        notes = _end_notes(messages, _this_turn(messages), *self._checks)
         if notes:
             return {"messages": [plan_check_message("\n\n".join(notes))]}
         return {"jump_to": "end"}
@@ -343,6 +355,7 @@ def turn_end(
     open_tasks: Callable[[], str] | None,
     tools: Sequence[Callable[..., Any] | BaseTool],
     resolve_file: Callable[[str], Path] | None,
+    redact: Callable[[str], str] | None = None,
 ) -> list[AgentMiddleware]:
     metadata = {
         str(getattr(t, "name", None) or getattr(t, "__name__", "")): get_tool_metadata(
@@ -360,7 +373,7 @@ def turn_end(
     if office or scripts:
         middleware.append(_receipt_notes(office, scripts))
     if open_tasks is not None or resolve_file is not None:
-        middleware.append(_turn_end(open_tasks, writers, resolve_file))
+        middleware.append(_turn_end(open_tasks, writers, resolve_file, redact))
     if ending:
-        middleware.append(_EndsTurnMiddleware(open_tasks, writers, resolve_file))
+        middleware.append(_EndsTurnMiddleware(open_tasks, writers, resolve_file, redact))
     return middleware

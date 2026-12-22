@@ -25,6 +25,7 @@ from ..tools import (
 from .checkpoints import open_checkpointer, prune_superseded_checkpoints
 from .messages import (
     extract_text,
+    is_plan_check,
     serialize_history_for_ws_lg,
     split_attached_files,
     starts_a_turn,
@@ -341,7 +342,7 @@ class CheckpointConversations:
             return None
         messages = []
         for message in view.messages:
-            if message.type not in ("human", "ai"):
+            if message.type not in ("human", "ai") or is_plan_check(message):
                 continue
             text = extract_text(message.content)
             if message.type == "human":
