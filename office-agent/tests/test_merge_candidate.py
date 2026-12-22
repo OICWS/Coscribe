@@ -156,6 +156,8 @@ def test_the_slow_checks_test_the_candidate_and_save_no_cache_from_it(name: str)
     workflow = _load(name)
     assert "inputs.through" in workflow["concurrency"]["group"]
     for body in workflow["jobs"].values():
+        # A group without `through` would let one candidate of a batch cancel another's job.
+        assert "concurrency" not in body
         steps = body["steps"]
         if not any("actions/checkout@" in step.get("uses", "") for step in steps):
             continue
