@@ -13,7 +13,7 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
 
 from coscribe.runtime_lg.turn_checks import _receipt_line
-from coscribe.tools.office.xlsx.build import write_cells
+from coscribe.tools.office.xlsx.build import modify_workbook, write_cells
 
 _EDIT = [{"sheet": "Sales", "at": "B2", "rows": [[125]]}]
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -80,6 +80,27 @@ def test_partly_bold_text_elsewhere_sends_the_edit_to_a_copy(tmp_path: Path) -> 
     assert result["receipt"]["collateral"] == ["rich text Sales!A1"]
     assert path.read_bytes() == original
     assert load_workbook(result["path"])["Sales"]["B2"].value == 125
+
+
+@pytest.mark.parametrize(
+    ("bold_at", "lost"),
+    [("B1", []), ("A1", ["rich text Sales!A1"]), ("D1", ["rich text Sales!D1"])],
+)
+def test_a_merge_may_drop_partly_bold_text_only_with_the_cells_it_empties(
+    tmp_path: Path, bold_at: str, lost: list[str]
+) -> None:
+    path = tmp_path / "sales.xlsx"
+    bold = CellRichText("Net ", TextBlock(InlineFont(b=True), "profit"))
+
+    def fill(sheet: Any) -> None:
+        sheet["A1"] = "Sales"
+        sheet[bold_at] = bold
+
+    _workbook(path, fill)
+    result = modify_workbook(path, [{"op": "merge", "sheet": "Sales", "range": "A1:B1"}])
+    assert result["saved_as_copy"] is bool(lost)
+    assert result["lost_if_saved_over_original"] == lost
+    assert [str(area) for area in load_workbook(result["path"])["Sales"].merged_cells] == ["A1:B1"]
 
 
 def test_a_footer_openpyxl_cannot_read_sends_the_edit_to_a_copy(tmp_path: Path) -> None:

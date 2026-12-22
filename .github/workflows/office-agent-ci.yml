@@ -54,11 +54,22 @@ jobs:
       scope: ${{ steps.scope.outputs.scope }}
       tests: ${{ steps.scope.outputs.tests }}
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     steps:
       # The whole history: the changed-lines coverage compares with main.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      # Before anything slow, so a run that should not have started gives its runner back.
+      - name: Room for this pull request in the queue
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/ci_gate.py pr ${{ github.event.pull_request.number }}
 
       # Check the entire push, including both sides of renames. If the previous
       # tree is unavailable or the diff is empty, leave the full suite enabled.

@@ -11,7 +11,7 @@ from .compare import (
 )
 from .reading import CellReading, SheetReadError, SheetReading, read_sheet
 from .remainder import KINDS as UNTYPED_KINDS
-from .scope import Differences, Scope
+from .scope import WITH_CELL, Differences, Scope
 
 __all__ = [
     "CellReading",
@@ -19,6 +19,7 @@ __all__ = [
     "Fields",
     "Key",
     "UNTYPED_KINDS",
+    "WITH_CELL",
     "Scope",
     "SheetReadError",
     "SheetReading",

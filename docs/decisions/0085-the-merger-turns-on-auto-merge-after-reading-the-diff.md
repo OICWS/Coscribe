@@ -1,6 +1,6 @@
 # 0085: The merger turns on auto-merge after reading the diff
 
-Status: accepted (2026-12-18, maintainer). Changes 0006, 0007 and 0078 (no session enables auto-merge).
+Status: accepted (2026-12-18, maintainer). Changes 0006, 0007 and 0078 (no session enables auto-merge). When E2E runs is changed by 0092.
 
 ## Context
 An accepted PR waited 30 to 90 minutes after its CI went green, because the merger merged by hand
