@@ -41,6 +41,7 @@ from coscribe_pptx.manifest import (
 )
 from coscribe_pptx.section_format import SectionError, TemplateEdit, UnsafeRebuild
 from coscribe_pptx.sections import compile_sections
+from coscribe_pptx.theme import set_deck_fonts
 
 from ...._file_locks import file_lock, replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
@@ -294,6 +295,7 @@ def _build_and_publish(
         source_texts=source_texts if sources else None,
         svg_compiler=compile_pages,
         before_save=before_save,
+        fonts=previous.get("fonts", {}) if panel_assets is not None or recovering else None,
     )
     report = BuildReport(out, compiled.pages, warnings=warnings)
     pictures = picture_inputs(compiled.pages)
@@ -311,7 +313,9 @@ def _build_and_publish(
         if (logo := unplaced_logo(system, pages_dir, texts)) is not None:
             report.warnings.append(logo)
 
-    manifest = build_manifest(report, candidate, texts, previous, pictures, template)
+    manifest = build_manifest(
+        report, candidate, texts, previous, pictures, template, compiled.fonts
+    )
     retained_png.verify_rebuild(previous, manifest, recovering=recovering)
     assign_slide_ids(manifest, previous, files, restoring=recorded_as is None)
     if template_record:
@@ -407,10 +411,18 @@ def _reproduces_legacy_build(folder: Path, previous: dict[str, Any], package: st
         return False
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "original.pptx"
+
+        def keep_fonts(prs: Any) -> None:
+            set_deck_fonts(prs, previous.get("fonts", {}))
+
         if any(page.suffix.lower() == ".html" for page in files):
-            report = compile_sections(texts, probe, resource_root=folder, sections_dir=folder)
+            report = compile_sections(
+                texts, probe, resource_root=folder, sections_dir=folder, before_save=keep_fonts
+            )
         else:
-            report = compile_pages(texts, probe, resource_root=folder, svg_dir=folder)
+            report = compile_pages(
+                texts, probe, resource_root=folder, svg_dir=folder, before_save=keep_fonts
+            )
         if not report.ok or package_digest(probe) != package:
             return False
         # Only an exact reproduction can supply the missing legacy picture record.

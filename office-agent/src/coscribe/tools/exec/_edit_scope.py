@@ -91,12 +91,16 @@ def _text_report(
     gaps = changes.unverified + [f"Unchanged {name}" for name in changes.unchanged]
     if not matches:
         gaps.append("Expected text missing.")
-    return {
+    leftover = [key for key in changes.collateral if coscribe_docx.unlinked(key)]
+    report = {
         "requested": changes.requested,
         "allowed_consequences": changes.allowed,
-        "collateral": changes.collateral,
+        "collateral": [key for key in changes.collateral if key not in leftover],
         "unverified": gaps,
     }
+    if leftover:
+        report["not_kept"] = leftover
+    return report
 
 
 def _slides(original: bytes, edits: list[Target]) -> Compare:

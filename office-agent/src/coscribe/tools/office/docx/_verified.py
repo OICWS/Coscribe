@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 from uuid import uuid4
 from zipfile import ZipFile
 
-from coscribe_docx import Fields, body_fields, compare_fields, differences
+from coscribe_docx import Fields, body_fields, compare_fields, differences, unlinked, untyped
 from lxml import etree
 
 from ....runtime import current_agent
@@ -201,6 +201,12 @@ class WordEdit(SingleFileCommit):
                 for part in doc.part.package.iter_parts()
                 if str(part.partname)[1:].startswith(_ASSETS)
             }
+            # A new chart links to the workbook that holds its numbers.
+            self.parts.update(
+                (part.partname.rels_uri[1:], part.rels.xml)
+                for part in doc.part.package.iter_parts()
+                if str(part.partname)[1:].startswith(_ASSETS) and len(getattr(part, "rels", ()))
+            )
         if self.action == "EditDocumentStructure":
             # Inserting a TOC can create TOC styles. Restarting an ordered list
             # adds a list instance. Neither may redefine an existing one.
@@ -243,7 +249,9 @@ class WordEdit(SingleFileCommit):
                     self.planned[part] = value
         requested, generated = self.scope(before, after)
         report = differences(before, after, requested, generated)
-        collateral = set(report.collateral)
+        # python-docx writes only parts something links to, as Word does.
+        leftover = [key for key in report.collateral if unlinked(key)]
+        collateral = set(report.collateral) - set(leftover)
         # Check intended values too. A serializer can alter a selected field or omit it.
         if not self.design:
             missing = object()
@@ -257,17 +265,20 @@ class WordEdit(SingleFileCommit):
             raise ValueError(
                 "Word save refused, collateral changes to " + ", ".join(sorted(collateral)[:12])
             )
-        return {
-            "receipt": {
-                "requested": report.requested,
-                "allowed_consequences": report.allowed,
-                "collateral": [],
-            }
+        receipt = {
+            "requested": report.requested,
+            "allowed_consequences": report.allowed,
+            "collateral": [],
         }
+        if leftover:
+            receipt["not_kept"] = leftover
+        return {"receipt": receipt}
 
     def scope(self, before: Fields, after: Fields) -> tuple[set[str], set[str]]:
         if self.design:
-            return _design_scope(*self.design, self.document, before, after)
+            requested, generated = _design_scope(*self.design, self.document, before, after)
+            # Word itself wrote this file, with its own settings and shared parts.
+            return requested, generated | {k for k in before.keys() | after.keys() if untyped(k)}
         # Bind against the in-memory plan, including the old positions of removed blocks.
         body = {k for k in before.keys() | self.planned.keys() if k.startswith(_BODY)}
         changed = set(differences(before, self.planned, body, set()).requested)

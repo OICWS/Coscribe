@@ -4,6 +4,7 @@ and the East-Asian font fallback applied to the theme part."""
 from __future__ import annotations
 
 import re
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from coscribe_ooxml import assert_ooxml_valid
@@ -132,6 +133,55 @@ def apply_cjk_font_fix(prs: PresentationType) -> None:
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )
+
+
+def set_deck_fonts(prs: PresentationType, fonts: dict[str, str] | None = None) -> dict[str, str]:
+    """Make the theme's heading and body fonts the ones the pages set their titles and other text
+    in, and return them. The runs name their faces themselves, so nothing on the pages changes;
+    the theme is what a title or text box the user adds in PowerPoint starts with, and its stock
+    Calibri would not match the deck. An edit of one slide passes the `fonts` its deck was built
+    with, since it must leave the theme alone."""
+    from lxml import etree
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml.ns import qn
+
+    faces = _page_faces(prs) if fonts is None else fonts
+    for master in prs.slide_masters if faces else ():
+        theme_part = master.part.part_related_by(RT.THEME)
+        root = etree.fromstring(theme_part.blob)
+        for place, name in faces.items():
+            role, script = place.split("/")
+            face = root.find(f".//{qn('a:fontScheme')}/{qn('a:' + role)}/{qn('a:' + script)}")
+            if face is not None and face.get("typeface") != name:
+                face.set("typeface", name)
+                # It describes the face just replaced.
+                face.attrib.pop("panose", None)
+        assert_ooxml_valid(root, "set_deck_fonts")
+        theme_part._blob = etree.tostring(  # noqa: SLF001
+            root, xml_declaration=True, encoding="UTF-8", standalone=True
+        )
+    return faces
+
+
+def _page_faces(prs: PresentationType) -> dict[str, str]:
+    """The face most of the titles' characters are set in, and most of the other text's."""
+    from pptx.oxml.ns import qn
+
+    used: dict[str, Counter[str]] = {}
+    for slide in prs.slides:
+        for shape in slide.shapes._spTree.iter(qn("p:sp")):  # noqa: SLF001
+            placeholder = shape.find(f"{qn('p:nvSpPr')}/{qn('p:nvPr')}/{qn('p:ph')}")
+            title = placeholder is not None and placeholder.get("type") in ("title", "ctrTitle")
+            role = "majorFont" if title else "minorFont"
+            for run in shape.iter(qn("a:r")):
+                length = len("".join(t.text or "" for t in run.iter(qn("a:t"))).strip())
+                for script in ("latin", "ea"):
+                    face = run.find(f"{qn('a:rPr')}/{qn('a:' + script)}")
+                    name = face.get("typeface", "") if face is not None else ""
+                    # "+mj-lt" points at the theme itself.
+                    if length and name and not name.startswith("+"):
+                        used.setdefault(f"{role}/{script}", Counter())[name] += length
+    return {key: names.most_common(1)[0][0] for key, names in used.items()}
 
 
 def apply_theme(prs: PresentationType, tokens: dict[str, str]) -> None:
