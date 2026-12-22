@@ -92,9 +92,14 @@ def main(argv: list[str]) -> int:
     if count > MAX_WAITING:
         failed = True
         print(
-            f"{count} runs are waiting, more than {MAX_WAITING}, so nothing was tested. Push "
-            "nothing for now: answer reviews and merge what is green. Run this job again when "
-            "`python scripts/ci_gate.py queue` passes."
+            f"{count} runs are waiting, more than {MAX_WAITING}. Push nothing for now: answer "
+            "reviews and merge what is green."
+            + (
+                " Nothing was tested. Run this job again when `python scripts/ci_gate.py queue` "
+                "passes."
+                if argv[0] == "pr"
+                else ""
+            )
         )
     if not failed:
         print(f"There is room: {count} runs are waiting.")
