@@ -221,7 +221,7 @@ def describe(path: Path) -> dict[str, object]:
             {
                 "slide": number,
                 "layout": slide.slide_layout.name,
-                "background": _paint(slide.element.find(f".//{_P}bg/{_P}bgPr")) or background,
+                "background": _example_background(slide),
                 "decoration": [_shape(shape) for shape in slide.shapes if not shape.is_placeholder],
                 "text": [
                     shape.text_frame.text.strip()[:60]
@@ -234,6 +234,16 @@ def describe(path: Path) -> dict[str, object]:
             for number, slide in enumerate(prs.slides, start=1)
         ],
     }
+
+
+def _example_background(slide: Any) -> str | list[str] | None:
+    # An explicit background replaces the inherited one, even when it is not a colour.
+    layout = slide.slide_layout
+    for owner in (slide, layout, layout.slide_master):
+        bg = owner.element.find(f"{_P}cSld/{_P}bg")
+        if bg is not None:
+            return _paint(bg.find(f"{_P}bgPr"))
+    return None
 
 
 def _shape(shape: Any) -> dict[str, object]:
