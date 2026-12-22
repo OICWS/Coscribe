@@ -309,9 +309,10 @@ def _install(path: Path, data: bytes, rollback: ExitStack) -> None:
 def publish_group(files: dict[Path, bytes]) -> None:
     """Save files of one folder together. If one fails, the others go back to what they were."""
     folder = next(iter(files)).parent
-    created = not folder.exists()
-    folder.mkdir(parents=True, exist_ok=True)
-    with ExitStack() as rollback, reserve_files(*files):
+    # The rollback ends first, while no other save can claim the files it puts back.
+    with reserve_files(*files), ExitStack() as rollback:
+        created = not folder.exists()
+        folder.mkdir(parents=True, exist_ok=True)
         if created:
             rollback.callback(folder.rmdir)
         for path, data in files.items():

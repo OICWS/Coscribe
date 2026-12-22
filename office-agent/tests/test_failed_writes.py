@@ -7,6 +7,7 @@ import errno
 import hashlib
 import io
 import shutil
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,8 @@ import pytest
 from PIL import Image
 from pptx import Presentation
 
-from coscribe.tools import build_file_tools, build_presentation_tools
+from coscribe.tools import _document_commit, build_file_tools, build_presentation_tools
+from coscribe.tools._document_commit import ReservationBusy, publish_group
 from coscribe.tools.web._browser_data import data_tools
 from coscribe.tools.web.images import ImageToolkit
 from coscribe.web.routes.files import _save_upload
@@ -236,3 +238,44 @@ def test_a_failed_template_save_keeps_the_template_it_would_replace(
         extract(name="New name", overwrite=True, **arguments)
     assert _files(tmp_path) == before
     assert (tmp_path / "templates/acme").exists() is existing
+
+
+def test_a_failed_template_save_is_undone_before_another_save_can_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deck, manifest = tmp_path / "template.pptx", tmp_path / "template.yaml"
+    deck.write_bytes(b"earlier deck")
+    restore, busy = _document_commit._restore, []
+
+    def other_save() -> None:
+        try:
+            publish_group({deck: b"other deck", manifest: b"other"})
+        except ReservationBusy:
+            busy.append(True)
+
+    def restoring(path: Path, previous: bytes | None) -> None:
+        other = threading.Thread(target=other_save)
+        other.start()
+        other.join()
+        restore(path, previous)
+
+    install = _document_commit._install
+
+    def failing(path: Path, data: bytes, rollback: Any) -> None:
+        if data == b"new":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        install(path, data, rollback)
+
+    monkeypatch.setattr(_document_commit, "_restore", restoring)
+    monkeypatch.setattr(_document_commit, "_install", failing)
+    with pytest.raises(OSError, match="No space left"):
+        publish_group({deck: b"new deck", manifest: b"new"})
+    assert busy == [True] and _files(tmp_path) == {"template.pptx": b"earlier deck"}
+
+
+def test_a_name_as_long_as_the_filesystem_allows_can_be_saved(tmp_path: Path) -> None:
+    name = "n" * 251 + ".txt"
+    tools = _file_tools(tmp_path)
+    tools["Write"](path=name, content="one")
+    tools["Edit"](path=name, old_text="one", new_text="two")
+    assert _files(tmp_path) == {name: b"two"}
