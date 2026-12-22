@@ -8,3 +8,7 @@ inline formatting are unchanged.
 Author check: the actual WritePdf candidate read back with Poppler as `A|B   200`, and
 the Word export reopened with two cells in every row. The ordinary Base/100 row stayed
 unchanged. No native Windows or Office visual check.
+
+For tables inside a Doc block quote, MarkdownIt has already decoded escaped pipes. The
+Word exporter escapes them again when it serializes each parsed cell as a Markdown row.
+The saved Word tables retain their two columns, including a code span in a cell.
