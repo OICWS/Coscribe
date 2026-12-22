@@ -8,7 +8,7 @@ so the edit was refused or went to a copy (Bugs 43, 44 and 65 in #1609; batch 43
   Bugs 43, 44 and 65, explicit empty text and partly bold text save in place. Every part but the
   sheet, and a chart that shows the change, keeps its bytes.
 - Widening one column no longer rounds the widths of the others to six digits, which made the
-  comparison refuse the save.
+  comparison refuse the save (Bug 190).
 
 ## Checked
 - 61 edits (a text and a number) on 43 sample workbooks (Apache POI and others): 57 are patched. 13 that went to a copy and 13

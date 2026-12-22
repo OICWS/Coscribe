@@ -314,6 +314,10 @@ def test_what_a_patch_cannot_settle_goes_to_the_rebuild(
         ("Sales:Archive!C9", True),
         ("LET(_xlpm.x,C1,_xlpm.x+1)", False),
         ("#REF!+1", False),
+        ("GetRate()", True),
+        ("Archive!Local(1)", True),
+        ("SUMIF(C1:C2,1,INDEX(A1:B1,1))", True),
+        ("SUMIF(C1:D1,1,INDEX(A1:A3,1))", True),
     ],
 )
 def test_which_formulas_a_cell_reaches(formula: str, reads: bool) -> None:
@@ -326,18 +330,35 @@ def test_which_formulas_a_cell_reaches(formula: str, reads: bool) -> None:
     sheet.append(["x", 1])
     sheet.add_table(Table(displayName="T", ref="A1:B2"))
     names = {"Rate": "Sales!$B$1", "Fixed": "Sales!$C$1", "Moving": "Sales!C1"}
+    names["GetRate"] = "_xlfn.LAMBDA(Sales!$B$1)"
     for name, text in names.items():
         book.defined_names[name] = DefinedName(name, attr_text=text)
     # Loading gives the table its column names.
     book.save(stream := BytesIO())
     book = load_workbook(stream)
     sheet = book["Sales"]
+    local = DefinedName("Local", attr_text="_xlfn.LAMBDA(_xlpm.x,Sales!$B$1*_xlpm.x)")
+    book["Archive"].defined_names["Local"] = local
     book["Archive"]["A1"] = "=" + formula
     if "!" not in formula and "T[" not in formula:
         sheet["K9"] = "=" + formula
         assert (("Sales", 9, 11) in affected.reached(book, [("Sales", 1, 2)], [])) is reads
         return
     assert (("Archive", 1, 1) in affected.reached(book, [("Sales", 1, 2)], [])) is reads
+
+
+def test_an_escaped_sign_in_a_table_heading_does_not_mean_this_row() -> None:
+    book = Workbook()
+    for row in (["Email@Address", "Sum"], ["x", 1], ["y", 2], ["z", 3]):
+        book.active.append(row)
+    book.active.add_table(Table(displayName="T", ref="A1:B4"))
+    book.save(stream := BytesIO())
+    book = load_workbook(stream)
+    book.active["D2"] = "=COUNTA(T[[Email'@Address]])"
+    book.active["E2"] = "=T[[#This Row],[Sum]]"
+    assert affected.reached(book, [("Sheet", 3, 1)], []) == {("Sheet", 2, 4)}
+    assert affected.reached(book, [("Sheet", 3, 2)], []) == {("Sheet", 2, 4)}
+    assert affected.reached(book, [("Sheet", 2, 2)], []) == {("Sheet", 2, 4), ("Sheet", 2, 5)}
 
 
 @pytest.mark.parametrize("step", [1, -1], ids=["down", "up"])

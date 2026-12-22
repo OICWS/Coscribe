@@ -18,7 +18,7 @@ Cell = tuple[str, int, int]
 
 _LAST_ROW, _LAST_COLUMN = 1_048_576, 16_384
 _VOLATILE = frozenset(
-    "NOW TODAY RAND RANDARRAY RANDBETWEEN CELL INDIRECT INFO OFFSET".split(),
+    "NOW TODAY RAND RANDARRAY RANDBETWEEN CELL EVALUATE INDIRECT INFO OFFSET".split(),
 )
 # They read past the range they are given, up to the size of the other one.
 _STRETCHING = {"SUMIF", "AVERAGEIF"}
@@ -51,6 +51,7 @@ class References:
         for sheet in workbook.worksheets:
             for name, defined in sheet.defined_names.items():
                 self._names[sheet.title, name.casefold()] = defined.attr_text
+        self._called = {name for _, name in self._names}
 
     def read(self, formula: str, owner: Cell | None = None) -> Reads:
         """`formula` without its `=`. A chart or a control has no owner."""
@@ -75,14 +76,20 @@ class References:
                 name = token.value[:-1].upper().removeprefix("_XLFN.").removeprefix("_XLWS.")
                 stretch |= name in _STRETCHING
                 # `A1:INDEX(` is a range whose end only the calculation knows.
-                found.unknown |= name in _VOLATILE or ":" in name
+                found.unknown |= name in _VOLATILE or name.startswith("GET.") or ":" in name
+                if name.rpartition("!")[2].casefold() in self._called:
+                    # A name can stand for a LAMBDA with inputs of its own.
+                    self._operand(token.value[:-1], owner, found, inside)
             elif token.type == "OPERAND" and token.subtype == "RANGE":
                 self._operand(token.value, owner, found, inside)
+        # Inside a name, the ranges it is called with are not known here.
+        found.unknown |= stretch and bool(inside)
         if stretch and found.areas:
+            # The range to add up may start at any of these cells: SUMIF(A1:A2,1,INDEX(B1:B2,2)).
             wide = max(right - left for _, (left, _, right, _) in found.areas)
             tall = max(bottom - top for _, (_, top, _, bottom) in found.areas)
             found.areas = {
-                (sheet, (left, top, max(right, left + wide), max(bottom, top + tall)))
+                (sheet, (left, top, right + wide, bottom + tall))
                 for sheet, (left, top, right, bottom) in found.areas
             }
 
@@ -141,6 +148,9 @@ class References:
         if table is None:
             return None
         left, top, right, bottom = _bounds(table.ref)
+        if "'" in rest:
+            # An apostrophe makes `@`, `#` or a bracket part of a heading. Take the whole table.
+            return sheet, (left, top, right, bottom)
         parts = [part.removeprefix("@") for part in re.findall(r"[^\[\]]+", rest)]
         columns = [part for part in parts if part not in (",", ":", "", ", ") and part[0] != "#"]
         own_row = "@" in rest or "#This Row" in parts
