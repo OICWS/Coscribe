@@ -42,19 +42,25 @@ export function scriptFiles(result: unknown): string[] {
   return Array.isArray(written) ? written.filter((p): p is string => typeof p === "string") : [];
 }
 
+/** Every file a run of calls made or changed, as the call or its script named it: a finished call,
+ * each path once, in the order it was first touched. */
+export function writtenFiles(calls: Iterable<Call>): string[] {
+  const paths = new Set<string>();
+  for (const call of calls) {
+    if (call.result === undefined || call.isError) continue;
+    const path = call.arguments.path;
+    if (typeof path === "string" && !looksOnly(call.toolName)) paths.add(path);
+    for (const written of scriptFiles(call.result)) paths.add(written);
+  }
+  return [...paths];
+}
+
 /** The decks and documents a run of calls made or changed: a finished call that wrote a file the
  * viewer shows (an approved call carries its result too), each path once, in the order it was
  * first touched. A call that only looked at a file does not count, nor does one that is still
  * waiting for approval. */
 export function touchedFiles(calls: Iterable<Call>): string[] {
-  const paths = new Set<string>();
-  for (const call of calls) {
-    if (call.result === undefined || call.isError) continue;
-    const path = call.arguments.path;
-    if (typeof path === "string" && isMentionable(path) && !looksOnly(call.toolName)) paths.add(path);
-    for (const written of scriptFiles(call.result)) if (isMentionable(written)) paths.add(written);
-  }
-  return [...paths];
+  return writtenFiles(calls).filter(isMentionable);
 }
 
 export const baseName = (path: string) => path.split(/[\\/]/).pop() ?? path;

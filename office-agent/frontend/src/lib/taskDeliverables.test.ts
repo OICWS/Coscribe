@@ -65,3 +65,33 @@ it("matches an unquoted absolute Windows request only on the named drive", () =>
   const items = [user("Create C:\\Work\\summary.md")];
   expect(deliverables({ outputs, references: [] }, deliveryEvidence(items))).toEqual([outputs[0]]);
 });
+
+const build = (path: string, result: unknown = { ok: true }): LogItem =>
+  ({ id: path, kind: "tool", toolName: "BuildPresentation", arguments: { path, pages_dir: "pages" }, result });
+const decks = ["one.pptx", "two.pptx", "three.pptx"];
+const three = [file("pages/01.svg", true), ...decks.map((name) => file(name))];
+const earlier = [user("Write a report"), build("old.docx"), handoff("old.docx")];
+
+it.each([[true], [false]])("shows new decks after an earlier turn handed over another file (still there: %s)", (exists) => {
+  const old = { ...file("old.docx"), exists };
+  const items = [...earlier, user("Make three presentations"), ...decks.map((name) => build(name))];
+  expect(names([...three, old], items)).toEqual(exists ? [...decks, "old.docx"] : decks);
+});
+
+it("keeps a turn's own choice of results after later turns", () => {
+  const chosen = [user("Make decks"), ...decks.map((name) => build(name)), handoff("one.pptx")];
+  expect(names(three, chosen)).toEqual(["one.pptx"]);
+  expect(names([...three, file("new.pdf")], [...chosen, user("And a PDF"), build("new.pdf")])).toEqual(["one.pptx", "new.pdf"]);
+});
+
+it("does not carry a handoff over to a file written again", () => {
+  const again = (...rest: LogItem[]) => [...earlier, user("Once more"), build("old.docx", { ok: false }), ...rest];
+  expect(names([file("old.docx")], again())).toEqual(["old.docx"]);
+  expect(names([file("old.docx"), file("sum.pdf")], again(build("sum.pdf"), handoff("sum.pdf")))).toEqual(["sum.pdf"]);
+  const failed = { ...build("old.docx"), isError: true } as LogItem;
+  expect(names([file("old.docx")], [...earlier, user("Once more"), failed])).toEqual(["old.docx"]);
+});
+
+it("hides a file no loaded turn wrote once something was handed over", () => {
+  expect(names([file("unknown.pptx"), file("old.docx")], earlier)).toEqual(["old.docx"]);
+});
