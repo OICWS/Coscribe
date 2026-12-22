@@ -73,6 +73,24 @@ def test_one_svg_title_reopens_rebuilds_and_round_trips(tmp_path: Path) -> None:
     assert _parts(deck) == after
 
 
+def test_a_local_title_save_keeps_the_fonts_the_next_edit_needs(tmp_path: Path) -> None:
+    title = _TITLE.replace('font-size="44"', 'font-size="44" font-family="Georgia"')
+    deck = _deck(tmp_path, ("01.svg", title), ("02.svg", _OTHER))
+    manifest = tmp_path / "pages" / "build.json"
+    fonts = json.loads(manifest.read_text(encoding="utf-8"))["fonts"]
+    theme = _parts(deck)["ppt/theme/theme1.xml"]
+    assert b"Georgia" in theme
+    save_slide(deck, 0, **_change(deck))
+    assert json.loads(manifest.read_text(encoding="utf-8"))["fonts"] == fonts
+    slide = slide_parts(deck, 0, tmp_path, bind_objects=True)
+    moved = slide["source"].replace("left:135px", "left:180px")
+    assert moved != slide["source"]
+    save_slide(
+        deck, 0, source=moved, version=slide["version"], resource_root=tmp_path, removed_ids=[]
+    )
+    assert _parts(deck)["ppt/theme/theme1.xml"] == theme
+
+
 @pytest.mark.parametrize("damage", ["missing", "replacement", "target"])
 def test_title_never_adopts_an_unverified_asset(tmp_path: Path, damage: str) -> None:
     title = _TITLE
