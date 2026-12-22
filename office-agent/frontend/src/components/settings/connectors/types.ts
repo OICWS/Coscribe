@@ -18,5 +18,3 @@ export interface Notice {
   /** A sign-in waiting in the user's browser; the notice goes away once it connects. */
   signin?: { name: string; url: string };
 }
-
-export const SIGN_IN_TEXT = "Finish signing in in your browser, a page was opened.";
