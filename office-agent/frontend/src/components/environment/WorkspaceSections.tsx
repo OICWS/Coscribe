@@ -1,10 +1,11 @@
+import { msg, type MsgKey } from "../../lib/workspaceCopy";
 import { useState, type ReactNode } from "react";
 import { folderName } from "../../lib/folderName";
 import type { BrowserLevel, SecretInfo } from "../../types/settings";
 import { PlusIcon } from "../icons";
 import { SelectMenu, type SelectOption } from "../SelectMenu";
 import { DirBrowserModal } from "../settings";
-import { DIR_PERMISSION_OPTIONS, type DirEntry } from "../settings";
+import { type DirEntry } from "../settings";
 import { SegmentedControl } from "../settings";
 import { fieldClass, secondaryButtonClass } from "../settings";
 import { normalizeSite, patternBase, reachesPattern } from "../../lib/workspaceSites";
@@ -36,14 +37,18 @@ function reach(network: NetworkDraft): string[] | null {
   return network.mode === "none" ? [] : network.mode === "any" ? null : network.sites;
 }
 
-// Looked up on use, not when the module loads: settings and this feature import each other.
-function permissionLabel(permission: string): string {
-  return DIR_PERMISSION_OPTIONS.find((option) => option.value === permission)?.label ?? permission;
+type DirPermission = DirEntry["permission"];
+const ACCESS: Record<DirPermission, MsgKey> = {
+  read: "read", "read-write": "write", "read-write-delete": "removeAccess",
+};
+
+function permissionLabel(permission: DirPermission): string {
+  return msg(ACCESS[permission]);
 }
 
 /** A folder Allowed folders doesn't hold yet joins it as read and write when the workspace is saved. */
-function accessLabel(permission: string | undefined): string {
-  return permission ? permissionLabel(permission) : "Read and write (new)";
+function accessLabel(permission: DirPermission | undefined): string {
+  return permission ? permissionLabel(permission) : msg("newFolder");
 }
 
 function PickedFolders({
@@ -60,11 +65,11 @@ function PickedFolders({
     <table className="w-full table-fixed border-collapse text-[13px]">
       <thead>
         <tr className="text-left text-[var(--muted)]">
-          <th className={`${cell} w-[34%] py-1.5 font-normal`}>Folder</th>
-          <th className={`${cell} py-1.5 font-normal`}>Location</th>
-          <th className={`${cell} w-[150px] py-1.5 font-normal`}>Access</th>
+          <th className={`${cell} w-[34%] py-1.5 font-normal`}>{msg("folder")}</th>
+          <th className={`${cell} py-1.5 font-normal`}>{msg("location")}</th>
+          <th className={`${cell} w-[150px] py-1.5 font-normal`}>{msg("access")}</th>
           <th className={`${cell} w-[84px] py-1.5`}>
-            <span className="sr-only">Remove</span>
+            <span className="sr-only">{msg("remove")}</span>
           </th>
         </tr>
       </thead>
@@ -79,8 +84,8 @@ function PickedFolders({
               {accessLabel(access.get(folder))}
             </td>
             <td className={`${cell} text-right`}>
-              <button type="button" aria-label={`Remove ${folder}`} className={smallButton} onClick={() => onRemove(folder)}>
-                Remove
+              <button type="button" aria-label={msg("removeItem", { name: folder })} className={smallButton} onClick={() => onRemove(folder)}>
+                {msg("remove")}
               </button>
             </td>
           </tr>
@@ -119,15 +124,15 @@ export function FoldersSection({
     <>
       {part === "main" && (
         <EnvironmentRow
-          title="Folder"
-          value={main ?? "Coscribe's default workspace folder"}
+          title={msg("folder")}
+          value={main ?? msg("defaultFolder")}
           onOpen={() => setBrowsing("main")}
         />
       )}
       {part === "more" && (
         <Section
-          title="Allowed folders this workspace uses"
-        description="Pick from Allowed folders in Settings, or add a new folder, which joins them as read and write. Other workspaces don't reach these."
+          title={msg("allowedHere")}
+        description={msg("pick")}
         action={
           <div className="flex items-center gap-2">
             {unused.length > 0 && (
@@ -135,8 +140,8 @@ export function FoldersSection({
                 variant="field"
                 className="w-[190px]"
                 triggerClassName="h-8 text-[13px]"
-                ariaLabel="Use an allowed folder"
-                placeholder="Use an allowed folder"
+                ariaLabel={msg("use")}
+                placeholder={msg("use")}
                 disabled={main === undefined}
                 value=""
                 options={unused}
@@ -144,7 +149,7 @@ export function FoldersSection({
               />
             )}
             <button type="button" className={smallButton} disabled={main === undefined} onClick={() => setBrowsing("more")}>
-              Add new folder…
+              {msg("addFolder")}
             </button>
           </div>
         }
@@ -158,9 +163,9 @@ export function FoldersSection({
 }
 
 const SITE_MODES = [
-  { value: "none", label: "None" },
-  { value: "listed", label: "Listed sites" },
-  { value: "any", label: "Any site" },
+  { value: "none", label: "none" },
+  { value: "listed", label: "listed" },
+  { value: "any", label: "any" },
 ] as const satisfies readonly { value: SitesMode; label: string }[];
 
 /** A chosen secret none of whose hosts the workspace reaches: it could never be sent. */
@@ -174,11 +179,11 @@ function UnreachableSecrets({ network, secrets, chosen }: { network: NetworkDraf
       <div key={secret.name} role="status" className="flex items-center gap-2.5 text-[13px]">
         <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--warning)]" />
         <span className="min-w-0 flex-1 text-[var(--fg)]">
-          {network.mode === "none" ? `${secret.name} can't be sent while this workspace has no internet.` : `${secret.name} is only sent to ${secret.hosts.join(", ")}, which isn't listed.`}
+          {network.mode === "none" ? msg("offline", { name: secret.name }) : msg("blocked", { name: secret.name, hosts: secret.hosts.join(", ") })}
         </span>
         {network.mode === "listed" && (
           <button type="button" className={smallButton} onClick={() => network.add(host)}>
-            Add {host}
+            {msg("addHost", { host })}
           </button>
         )}
       </div>
@@ -187,15 +192,15 @@ function UnreachableSecrets({ network, secrets, chosen }: { network: NetworkDraf
 }
 
 const BROWSER_LEVELS = [
-  { value: "allow", label: "Use without asking" },
-  { value: "ask", label: "Ask each time" },
-  { value: "off", label: "Not in the browser" },
+  { value: "allow", label: "allow" },
+  { value: "ask", label: "ask" },
+  { value: "off", label: "notBrowser" },
 ] as const satisfies readonly SelectOption<BrowserLevel>[];
 
-const MODE_NOTES: Record<SitesMode, string> = {
-  none: "No web search, web pages, downloads or browser steps, and scripts stay offline.",
-  listed: "It opens, downloads from and uses in the browser only these sites and their subdomains. Search still works; scripts stay offline.",
-  any: "Any site. List one to choose how the browser uses it. Secrets still go only to the hosts set for each one.",
+const MODE_NOTES: Record<SitesMode, MsgKey> = {
+  none: "noWeb",
+  listed: "listedHint",
+  any: "anyHint",
 };
 
 /** Where the workspace may go on the internet, and which of its secrets each site gets. */
@@ -205,7 +210,7 @@ export function SitesSection({ network, secrets, chosen }: { network: NetworkDra
   const add = () => {
     const site = normalizeSite(draft);
     if (site === null) {
-      setError(`${draft.trim()} isn't a site, such as example.com.`);
+      setError(msg("invalid", { site: draft.trim() }));
       return;
     }
     network.add(site);
@@ -215,12 +220,12 @@ export function SitesSection({ network, secrets, chosen }: { network: NetworkDra
   const sentTo = (site: string) =>
     secrets.filter((secret) => chosen.has(secret.name) && secret.hosts.some((host) => reachesPattern([site], host))).map((secret) => secret.name);
   return (
-    <Section title="Sites" description={MODE_NOTES[network.mode]} action={<SegmentedControl value={network.mode} options={SITE_MODES} onChange={network.setMode} />}>
+    <Section title={msg("sites")} description={msg(MODE_NOTES[network.mode])} action={<SegmentedControl value={network.mode} options={SITE_MODES.map(({ value, label }) => ({ value, label: msg(label) }))} onChange={network.setMode} />}>
       {network.mode !== "none" && (
         <>
           <div className="flex gap-2">
             <input
-              aria-label="Add a site"
+              aria-label={msg("addWebsite")}
               className={`${fieldClass} !h-8 min-w-0 flex-1 text-[13px]`}
               placeholder="example.com"
               spellCheck={false}
@@ -231,22 +236,22 @@ export function SitesSection({ network, secrets, chosen }: { network: NetworkDra
               }}
               onKeyDown={(e) => e.key === "Enter" && draft.trim() && add()}
             />
-            <button type="button" aria-label="Add site" disabled={!draft.trim()} className={`${smallButton} !w-8 !px-0 flex items-center justify-center`} onClick={add}>
+            <button type="button" aria-label={msg("add")} disabled={!draft.trim()} className={`${smallButton} !w-8 !px-0 flex items-center justify-center`} onClick={add}>
               <PlusIcon className="h-3.5 w-3.5" />
             </button>
           </div>
           {error && <p className="text-[13px] text-[var(--danger)]">{error}</p>}
           {network.sites.length === 0 ? (
-            <p className="text-[13px] text-[var(--muted)]">{network.mode === "listed" ? "No sites yet. Add one, or choose None." : "Add a site to choose how the browser uses it; any other site asks first."}</p>
+            <p className="text-[13px] text-[var(--muted)]">{network.mode === "listed" ? msg("empty") : msg("emptyAny")}</p>
           ) : (
             <table className="w-full table-fixed border-collapse text-[13px]">
               <thead>
                 <tr className="text-left text-[var(--muted)]">
-                  <th className={`${cell} py-1.5 font-normal`}>Site</th>
-                  <th className={`${cell} w-[196px] py-1.5 font-normal`}>In the browser</th>
-                  <th className={`${cell} w-[24%] py-1.5 font-normal`}>Secrets sent</th>
+                  <th className={`${cell} py-1.5 font-normal`}>{msg("site")}</th>
+                  <th className={`${cell} w-[196px] py-1.5 font-normal`}>{msg("browser")}</th>
+                  <th className={`${cell} w-[24%] py-1.5 font-normal`}>{msg("sent")}</th>
                   <th className={`${cell} w-[84px] py-1.5`}>
-                    <span className="sr-only">Remove</span>
+                    <span className="sr-only">{msg("remove")}</span>
                   </th>
                 </tr>
               </thead>
@@ -263,14 +268,14 @@ export function SitesSection({ network, secrets, chosen }: { network: NetworkDra
                           triggerClassName="h-8 text-[13px]"
                           ariaLabel={`${site} in the browser`}
                           value={network.levelOf(site)}
-                          options={BROWSER_LEVELS}
+                          options={BROWSER_LEVELS.map(({ value, label }) => ({ value, label: msg(label) }))}
                           onChange={(level) => network.setLevel(site, level)}
                         />
                       </td>
-                      <td className={`${cell} truncate pr-3 ${sent.length ? "font-mono text-xs" : "text-[var(--muted)]"}`}>{sent.length ? sent.join(", ") : "None"}</td>
+                      <td className={`${cell} truncate pr-3 ${sent.length ? "font-mono text-xs" : "text-[var(--muted)]"}`}>{sent.length ? sent.join(", ") : msg("none")}</td>
                       <td className={`${cell} text-right`}>
-                        <button type="button" aria-label={`Remove ${site}`} className={smallButton} onClick={() => network.remove(site)}>
-                          Remove
+                        <button type="button" aria-label={msg("removeItem", { name: site })} className={smallButton} onClick={() => network.remove(site)}>
+                          {msg("remove")}
                         </button>
                       </td>
                     </tr>
@@ -282,7 +287,7 @@ export function SitesSection({ network, secrets, chosen }: { network: NetworkDra
         </>
       )}
       {network.mode === "any" && (
-        <ToggleRow className="items-center text-[13px]" label="Scripts may reach the internet too" on={network.scriptsOnline} onChange={network.setScriptsOnline} />
+        <ToggleRow className="items-center text-[13px]" label={msg("online")} on={network.scriptsOnline} onChange={network.setScriptsOnline} />
       )}
       <UnreachableSecrets network={network} secrets={secrets} chosen={chosen} />
     </Section>
@@ -298,9 +303,9 @@ export function SecretsSection({ secrets, chosen, onChange }: { secrets: SecretI
     onChange(next);
   };
   return (
-    <Section title="Secrets" description="Which secrets this workspace may send in a web request. The assistant never sees a value. Where each one may go is set in Settings › Secrets.">
+    <Section title={msg("secrets")} description={msg("secretHint")}>
       {secrets.length === 0 ? (
-        <p className="text-[13px] text-[var(--muted)]">No secrets yet. Add them in Settings › Secrets.</p>
+        <p className="text-[13px] text-[var(--muted)]">{msg("noSecrets")}</p>
       ) : (
         <div className="flex flex-col gap-1.5">
           {secrets.map((secret) => (

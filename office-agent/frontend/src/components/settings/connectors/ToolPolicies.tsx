@@ -1,3 +1,4 @@
+import { cx } from "../../../lib/connectionsCopy";
 import { type ComponentType, type SVGProps, useRef, useState } from "react";
 import type { ConnectorTool, ConnectorToolPolicy } from "../../../types/settings";
 import { BanIcon, CheckCircleIcon, CheckIcon, ChevronDownIcon, HandIcon } from "../../icons";
@@ -5,12 +6,12 @@ import { useClickOutside } from "../../../lib/useClickOutside";
 
 const POLICIES: {
   value: ConnectorToolPolicy;
-  label: string;
+  label: Parameters<typeof cx>[0];
   icon: ComponentType<SVGProps<SVGSVGElement>>;
 }[] = [
-  { value: "allow", label: "Always allow", icon: CheckCircleIcon },
-  { value: "ask", label: "Needs approval", icon: HandIcon },
-  { value: "block", label: "Blocked", icon: BanIcon },
+  { value: "allow", label: "allow", icon: CheckCircleIcon },
+  { value: "ask", label: "ask", icon: HandIcon },
+  { value: "block", label: "block", icon: BanIcon },
 ];
 
 /** Three icon buttons, one per policy, for a single tool. */
@@ -22,15 +23,15 @@ function PolicyToggle({
   onChange: (policy: ConnectorToolPolicy) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={`${tool.title} permission`} className="flex shrink-0 rounded-lg bg-[var(--card-bg)] p-0.5">
+    <div role="radiogroup" aria-label={cx("permission", { name: tool.title })} className="flex shrink-0 rounded-lg bg-[var(--card-bg)] p-0.5">
       {POLICIES.map(({ value, label, icon: Icon }) => (
         <button
           key={value}
           type="button"
           role="radio"
           aria-checked={tool.policy === value}
-          aria-label={label}
-          title={label}
+          aria-label={cx(label)}
+          title={cx(label)}
           className={`flex h-7 w-8 items-center justify-center rounded-md ${
             tool.policy === value
               ? "bg-[var(--bg)] text-[var(--fg)] shadow-sm ring-1 ring-[var(--border)]"
@@ -70,7 +71,7 @@ function GroupPolicyMenu({
         onClick={() => setOpen((v) => !v)}
       >
         {Icon && <Icon className="h-4 w-4" />}
-        {current?.label ?? "Custom"}
+        {cx(current?.label ?? "custom")}
         <ChevronDownIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
       </button>
       {open && (
@@ -90,7 +91,7 @@ function GroupPolicyMenu({
               }}
             >
               <ItemIcon className="h-4 w-4" />
-              <span className="flex-1">{label}</span>
+              <span className="flex-1">{cx(label)}</span>
               {shared === value && <CheckIcon className="h-3.5 w-3.5" />}
             </button>
           ))}

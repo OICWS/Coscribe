@@ -1,3 +1,4 @@
+import { editText } from "./editorCopy";
 import type {
   Autonomy,
   CheckOp,
@@ -12,20 +13,20 @@ import type { WorkflowAgentActivity } from "../types/wire.gen";
 import { allSteps } from "./workflowTree";
 
 export const KIND_LABEL: Record<StepKind, string> = {
-  tool: "Tool",
-  script: "Script",
-  llm: "Model",
-  agent: "Agent",
-  check: "Check",
-  approval: "Approval",
-  ask: "Ask",
-  wait: "Wait",
-  remember: "Remember",
-  run_task: "Task",
-  branch: "Branch",
-  choice: "Choice",
-  parallel: "At once",
-  loop: "Loop",
+  get tool() { return editText("tool"); },
+  get script() { return editText("script"); },
+  get llm() { return editText("model"); },
+  get agent() { return editText("agent"); },
+  get check() { return editText("check"); },
+  get approval() { return editText("approval"); },
+  get ask() { return editText("ask"); },
+  get wait() { return editText("wait"); },
+  get remember() { return editText("remember"); },
+  get run_task() { return editText("task"); },
+  get branch() { return editText("branch"); },
+  get choice() { return editText("choice"); },
+  get parallel() { return editText("atOnce"); },
+  get loop() { return editText("loop"); },
 };
 
 export const KIND_COLOR: Record<StepKind, string> = {
@@ -46,12 +47,12 @@ export const KIND_COLOR: Record<StepKind, string> = {
 };
 
 // Decision 0028's L2 to L4: how far an agent step may go on its own.
-export const AUTONOMY_LABEL: Record<Autonomy, string> = { bounded: "Within limits", high: "Broad", full: "Whole task" };
+export const AUTONOMY_LABEL: Record<Autonomy, string> = { get bounded() { return editText("withinLimits"); }, get high() { return editText("broad"); }, get full() { return editText("wholeTask"); } };
 
 export const AUTONOMY_DESCRIPTION: Record<Autonomy, string> = {
-  bounded: "Uses only the tools, folders and sites listed here. Anything else stops and asks you.",
-  high: "Can use any of Coscribe's tools, under the task's approval setting.",
-  full: "Does the whole job its own way, under the task's approval setting, and reports in prose.",
+  get bounded() { return editText("usesOnlyTheToolsFoldersAnd"); },
+  get high() { return editText("canUseAnyOfCoscribeS"); },
+  get full() { return editText("doesTheWholeJobItsOwn"); },
 };
 
 export const OP_LABEL: Record<CheckOp, string> = {
@@ -61,14 +62,14 @@ export const OP_LABEL: Record<CheckOp, string> = {
   ge: "≥",
   lt: "<",
   le: "≤",
-  contains: "contains",
-  not_contains: "doesn't contain",
-  starts_with: "starts with",
-  ends_with: "ends with",
-  not_empty: "is not empty",
-  empty: "is empty",
-  before: "is before",
-  after: "is after",
+  get contains() { return editText("contains"); },
+  get not_contains() { return editText("doesnTContain"); },
+  get starts_with() { return editText("startsWith"); },
+  get ends_with() { return editText("endsWith"); },
+  get not_empty() { return editText("isNotEmpty"); },
+  get empty() { return editText("isEmpty"); },
+  get before() { return editText("isBefore"); },
+  get after() { return editText("isAfter"); },
 };
 
 /** Ops that compare a value with nothing. */
@@ -81,21 +82,21 @@ const NEGATED_OP: Record<CheckOp, string> = {
   ge: "<",
   lt: "≥",
   le: ">",
-  contains: "doesn't contain",
-  not_contains: "contains",
-  starts_with: "doesn't start with",
-  ends_with: "doesn't end with",
-  not_empty: "is empty",
-  empty: "is not empty",
-  before: "is not before",
-  after: "is not after",
+  get contains() { return editText("doesnTContain"); },
+  get not_contains() { return editText("contains"); },
+  get starts_with() { return editText("doesnTStartWith"); },
+  get ends_with() { return editText("doesnTEndWith"); },
+  get not_empty() { return editText("isEmpty"); },
+  get empty() { return editText("isNotEmpty"); },
+  get before() { return editText("isNotBefore"); },
+  get after() { return editText("isNotAfter"); },
 };
 
 /** What a check actually found, e.g. "6 ≠ 5" or "0 ≤ 0". */
 export function describeCheckResult(op: CheckOp, held: boolean, left: unknown, right: unknown): string {
   const symbol = held ? OP_LABEL[op] : NEGATED_OP[op];
-  if (op === "not_empty") return held ? "has a value" : "is empty";
-  if (op === "empty") return held ? "is empty" : "has a value";
+  if (op === "not_empty") return held ? editText("hasAValue") : editText("isEmpty");
+  if (op === "empty") return held ? editText("isEmpty") : editText("hasAValue");
   return `${formatValue(left)} ${symbol} ${formatValue(right)}`;
 }
 
@@ -158,9 +159,9 @@ export function modelStepsRead(workflow: Workflow, conditions: Condition[]): Wor
 
 export function formatValue(value: unknown): string {
   if (typeof value === "string") return value;
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  if (value === null || value === undefined) return "nothing";
-  if (Array.isArray(value)) return value.length <= 4 ? value.map(formatValue).join(", ") : `${value.length} items`;
+  if (typeof value === "boolean") return editText(value ? "yes" : "no");
+  if (value === null || value === undefined) return editText("nothing");
+  if (Array.isArray(value)) return value.length <= 4 ? value.map(formatValue).join(", ") : editText("items", { v1: value.length });
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
@@ -188,10 +189,10 @@ export function stepDuration(startedAt: string | null, finishedAt: string | null
   if (!startedAt || !finishedAt) return null;
   const seconds = (new Date(finishedAt).getTime() - new Date(startedAt).getTime()) / 1000;
   if (!Number.isFinite(seconds) || seconds < 0) return null;
-  if (seconds < 10) return `${seconds.toFixed(1)}s`;
-  if (seconds < 60) return `${Math.round(seconds)}s`;
+  if (seconds < 10) return editText("s", { v1: seconds.toFixed(1) });
+  if (seconds < 60) return editText("s", { v1: Math.round(seconds) });
   const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}m ${whole % 60}s`;
+  return editText("mS", { v1: Math.floor(whole / 60), v2: whole % 60 });
 }
 
 export function countModelSteps(workflow: Workflow): number {
@@ -208,14 +209,14 @@ function isScalarValue(value: unknown): boolean {
 
 /** One line saying what a step produced. */
 export function summarizeOutput(value: unknown): string {
-  if (Array.isArray(value)) return `${value.length} ${value.length === 1 ? "result" : "results"}`;
+  if (Array.isArray(value)) return editText("results", { count: value.length });
   if (isPlainRecord(value)) {
-    if (typeof value.path === "string") return `Saved ${value.path}`;
+    if (typeof value.path === "string") return editText("saved", { v1: value.path });
     const scalars = Object.entries(value).filter(([, item]) => isScalarValue(item));
     if (scalars.length > 0 && scalars.length <= 2) {
       return scalars.map(([key, item]) => `${key} = ${formatValue(item)}`).join(" · ");
     }
-    return `${Object.keys(value).length} fields`;
+    return editText("fields", { v1: Object.keys(value).length });
   }
   if (typeof value === "string") {
     const line = value.split("\n")[0];
@@ -228,10 +229,10 @@ export function summarizeOutput(value: unknown): string {
 export function agentUsage(activity: WorkflowAgentActivity | null | undefined): string | null {
   const calls = activity?.tool_calls;
   if (calls === undefined) return null;
-  const used = calls === 0 ? "Used no tools" : `${calls} tool ${calls === 1 ? "call" : "calls"}`;
+  const used = calls === 0 ? editText("usedNoTools") : editText("toolCalls", { count: calls });
   // A sub-agent's calls are counted in the step's (decision 0051).
   const helpers = activity?.sub_agents ?? 0;
-  return helpers ? `${used}, with ${helpers} ${helpers === 1 ? "sub-agent" : "sub-agents"}` : used;
+  return helpers ? editText("helpers", { used, count: helpers }) : used;
 }
 
 const TASK_LEVELS: TaskAutonomy[] = ["fixed", "self_healing", "proactive", "autonomous"];

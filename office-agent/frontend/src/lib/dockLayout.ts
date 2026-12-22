@@ -1,3 +1,5 @@
+import { panelsCopy } from "./panelsCopy";
+
 /** The panels in one column of the window (dockArrangement.ts): a tree of
  * splits, each a row or a column of children with their shares of its
  * length. Pure functions only. */
@@ -6,13 +8,13 @@ export type PanelId = "task" | "browser" | "background" | "viewer" | "plan" | "f
 export const PANEL_IDS: readonly PanelId[] = ["task", "browser", "background", "viewer", "plan", "files", "side"];
 
 export const PANEL_TITLES: Record<PanelId, string> = {
-  task: "Task details",
-  browser: "Browser",
-  background: "Background tasks",
-  viewer: "Viewer",
-  plan: "Plan",
-  files: "Files",
-  side: "Side chat",
+  get task() { return panelsCopy("task"); },
+  get browser() { return panelsCopy("browser"); },
+  get background() { return panelsCopy("background"); },
+  get viewer() { return panelsCopy("viewer"); },
+  get plan() { return panelsCopy("plan"); },
+  get files() { return panelsCopy("files"); },
+  get side() { return panelsCopy("side"); },
 };
 
 /** Panels whose state lives only in the panel, so a window of their own would start them empty. */

@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { REDRAW } from "../../lib/docCommentMarks";
@@ -70,7 +71,7 @@ export function useDocCommentFlow({
     // A block typed since the last save has no place in the file yet: save, then ask for its index.
     await flush();
     const index = (editor.state.doc.nodeAt(start)?.attrs.blockIndex as number | null | undefined) ?? null;
-    if (index === null) return setProblem("Wait for the document to save, then comment again.");
+    if (index === null) return setProblem(copy("waitForTheDocumentToSaveThen"));
     try {
       const made = await addDocComment(threadId, { path, block: index, text, quote, sent: send && !!onAsk });
       if (send && onAsk) onAsk(docCommentsMessage(path, [{ quote, blockText: blockText(index), text }]), { path, commentId: made.id, doc: true });

@@ -1,3 +1,4 @@
+import { navCopy } from "./lib/navigationCopy";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ThreadIdContext } from "./components/threadContext";
 import { HomeGreeting, InvestigationHandoff } from "./components/EmptyState";
@@ -17,8 +18,7 @@ import {
 } from "./lib/menuCommands";
 import { FindInPage } from "./components/FindInPage";
 import { DRAWS_TITLE_BAR, useTitleBarColors } from "./lib/titleBar";
-import { EffortPicker } from "./components/EffortPicker";
-import type { Effort } from "./components/EffortPicker";
+import { EffortPicker, type Effort } from "./components/EffortPicker";
 import { ModelPicker } from "./components/ModelPicker";
 import { BrowserPanel, type BrowserCapture } from "./components/BrowserPanel";
 import { NAV_RAIL_EXPANDED_WIDTH, NavRail, type NavMode } from "./components/NavRail";
@@ -371,7 +371,7 @@ function App() {
   }, [state.turnTick, refreshThreads]);
 
   const current = threads?.find((t) => t.thread_id === threadId);
-  const sessionLabel = (current && shortLabel(current.preview)) || "New session";
+  const sessionLabel = (current && shortLabel(current.preview)) || navCopy("newSession");
 
   // A scheduled run's own conversation (see tools/bookkeeping/scheduled_tasks.py's
   // run_thread_id): gets the "Scheduled / <task>" breadcrumb instead of
@@ -549,7 +549,7 @@ function App() {
    * has what it needs, and the draft comes back here for review. */
   const createTaskWithCoscribe = () => {
     startNewThread();
-    setPendingComposerDraft({ text: "I'd like to set up a scheduled task: " });
+    setPendingComposerDraft({ text: navCopy("draftTask") });
   };
 
   const onReviewTaskDraft = (item: TaskDraftItem) => {
@@ -560,7 +560,7 @@ function App() {
   };
 
   const saveWorkflowRevision = async (triggerId: string, workflow: Workflow, fromDraft = workflowDraft?.draftId) => {
-    if (!scheduledTasks.some((t) => t.trigger_id === triggerId)) return "That task no longer exists.";
+    if (!scheduledTasks.some((t) => t.trigger_id === triggerId)) return navCopy("missingTask");
     const result = await patchScheduledTask(triggerId, { workflow, ...(fromDraft ? { from_draft: fromDraft } : {}) });
     if ("error" in result) return result.error;
     refreshScheduledTasks();
@@ -928,12 +928,12 @@ function App() {
               <ConversationConnection key={threadId} ready={state.historyReceived} status={connectionStatus} attempt={connectionAttempt} onRetry={() => setConnectionAttempt((attempt) => attempt + 1)} />
               {threadsUnavailable && (
                 <div role="status" className="flex items-center justify-center gap-3 bg-[var(--panel-bg)] px-4 py-2 text-sm text-[var(--muted)]">
-                  The conversation list couldn’t be loaded.
-                  <button type="button" className="underline underline-offset-2" onClick={refreshThreads}>Reload list</button>
+                  {navCopy("noList")}
+                  <button type="button" className="underline underline-offset-2" onClick={refreshThreads}>{navCopy("reload")}</button>
                 </div>
               )}
               {pageView === "sessions" ? (
-                <SessionsPage threads={threads ?? []} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
+                <SessionsPage threads={threadsUnavailable ? [] : threads} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
               ) : artifactsOpen ? (
                 <ArtifactsPage onOpen={artifacts.open} onMake={artifacts.make} />
               ) : navMode === "create" && threadWorkflow && threadTask && threadRun ? (
@@ -984,7 +984,7 @@ function App() {
                     onPptxShapePicked={onPptxShapePicked}
                     olderItems={state.olderItems}
                     olderStatus={state.olderStatus}
-                    onLoadOlder={onLoadOlderMessages}
+                    onLoadOlder={onLoadOlderMessages} loading={!state.historyReceived}
                   />
                   {/* Aligned with the chat column (ChatLog's wrapper and Composer's root), not the window. */}
                   {state.error && (
@@ -1062,7 +1062,7 @@ function App() {
         pinned={navPinned}
         onPinnedChange={setNavPinned}
         showToggle
-        threads={threads ?? []}
+        threads={threadsUnavailable ? [] : threads}
         onThreadsChanged={refreshThreads}
         onThreadRenamed={renameThreadLocally}
         mode={showingScheduled ? "run" : "create"}

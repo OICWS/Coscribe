@@ -1,3 +1,5 @@
+import { copy, type CopyKey } from "../../lib/onboardingCopy";
+import { formatNumber, t } from "../../lib/i18n";
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { currentConversationModel, onGettingStartedRefresh, requestFromApp } from "./requests";
@@ -9,8 +11,8 @@ type SettingsPage = "workspace" | "connectors" | "providers";
 interface Stop {
   /** The `data-tour` value of what it points at; none for the welcome, which sits in the middle. */
   target?: string;
-  title: string;
-  body: string;
+  title: CopyKey;
+  body: CopyKey;
   /** Opens the sidebar for this stop (its Chat and Scheduled buttons show only then). */
   sidebar?: boolean;
   /** Opens Settings on this page for this stop. */
@@ -19,50 +21,50 @@ interface Stop {
 
 const STOPS: Stop[] = [
   {
-    title: "Welcome to Coscribe",
-    body: "Your assistant for Word, Excel, PowerPoint, PDF and the web. Take a quick look around, then add a model to start.",
+    title: "welcome",
+    body: "welcomeHint",
   },
   {
     target: "sidebar",
-    title: "The sidebar",
-    body: "Opens your conversations and scheduled tasks. Click it to keep the sidebar open.",
+    title: "sidebar",
+    body: "sidebarHint",
   },
   {
     target: "create-mode",
     sidebar: true,
-    title: "Chat",
-    body: "Your conversations: start a new one, search, group or archive them. The Getting started list sits at the bottom.",
+    title: "chat",
+    body: "chatHint",
   },
   {
     target: "run-mode",
     sidebar: true,
-    title: "Scheduled",
-    body: "Tasks that run on their own on a schedule, such as a weekly report or a morning summary of your inbox.",
+    title: "scheduled",
+    body: "scheduledHint",
   },
   {
     target: "composer",
-    title: "Ask for anything",
-    body: "Describe what you need: a deck, a report, a spreadsheet. Attach files with +, or type / for commands.",
+    title: "ask",
+    body: "askHint",
   },
-  { target: "model", title: "Choose a model", body: "Each conversation can use a different model." },
-  { target: "settings", title: "Settings", body: "Everything Coscribe can use is set up here. Let's look inside." },
+  { target: "model", title: "pickModel", body: "pickModelHint" },
+  { target: "settings", title: "settings", body: "settingsHint" },
   {
     target: "settings-workspace",
     settings: "workspace",
-    title: "Workspaces",
-    body: "The folders Coscribe works in, and what it may do in each one without asking.",
+    title: "workspaces",
+    body: "workspaceHint",
   },
   {
     target: "settings-connectors",
     settings: "connectors",
-    title: "Connectors",
-    body: "Connect your mail, calendar, cloud drives and other apps, so Coscribe can read and act on them.",
+    title: "plugins",
+    body: "pluginsHint",
   },
   {
     target: "settings-providers",
     settings: "providers",
-    title: "Providers: add a model",
-    body: "Start here. Pick a provider such as DeepSeek or OpenAI, paste its API key and choose the models to use. The key stays on this computer.",
+    title: "providers",
+    body: "providersHint",
   },
 ];
 
@@ -123,15 +125,15 @@ function arrange(stop: Stop | null): void {
     if (sidebarOpen) click('[data-tour="sidebar"]');
     opened.sidebar = false;
   }
-  const settingsOpen = document.querySelector('[aria-label="Close settings"]') !== null;
+  const closeSettings = document.querySelector<HTMLElement>(`[aria-label="${t("closeSettings")}"]`);
   if (stop?.settings) {
-    if (settingsOpen) click(`[data-tour="settings-${stop.settings}"]`);
+    if (closeSettings) click(`[data-tour="settings-${stop.settings}"]`);
     else {
       requestFromApp({ kind: "settings", category: stop.settings });
       opened.settings = true;
     }
   } else if (opened.settings) {
-    if (settingsOpen) click('[aria-label="Close settings"]');
+    closeSettings?.click();
     opened.settings = false;
   }
 }
@@ -271,24 +273,24 @@ function TourCard({
       >
         {index > 0 && (
           <p className="text-xs text-[var(--muted)]">
-            {index} of {STOPS.length - 1}
+            {copy("progress", { index: formatNumber(index), total: formatNumber(STOPS.length - 1) })}
           </p>
         )}
         <h2 id="tour-title" className={`${index === 0 ? "text-lg" : "mt-1 text-[15px]"} font-semibold`}>
-          {stop.title}
+          {copy(stop.title)}
         </h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">{stop.body}</p>
+        <p className="mt-1.5 text-sm leading-relaxed text-[var(--muted)]">{copy(stop.body)}</p>
         <div className="mt-4 flex items-center gap-2">
           <span className="mr-auto">
             {!last && (
               <button type="button" onClick={() => onFinish(false)} className="text-sm text-[var(--muted)] hover:text-[var(--fg)]">
-                Skip tour
+                {copy("skip")}
               </button>
             )}
           </span>
           {index > 0 && (
             <button type="button" className={secondaryButtonClass} onClick={onBack}>
-              Back
+              {copy("back")}
             </button>
           )}
           <button
@@ -297,7 +299,7 @@ function TourCard({
             className={primaryButtonClass}
             onClick={() => (last ? onFinish(true) : onNext())}
           >
-            {index === 0 ? "Show me around" : last ? (needsModel ? "Add my first model" : "Done") : "Next"}
+            {index === 0 ? copy("show") : last ? (needsModel ? copy("first") : copy("done")) : copy("next")}
           </button>
         </div>
       </div>
