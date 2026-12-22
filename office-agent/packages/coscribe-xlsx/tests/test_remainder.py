@@ -223,6 +223,39 @@ def test_a_date_system_or_a_reworded_title_is_never_a_harmless_loss() -> None:
     assert _harmless(original, gone) == {"document property title": True}
 
 
+def test_which_header_prints_is_not_a_harmless_loss() -> None:
+    book = _book()
+    book["Sales"].oddFooter.center.text = "Page"
+    book["Sales"].evenFooter.center.text = "Confidential"
+    book["Sales"].HeaderFooter.differentOddEven = True
+    original = _bytes(book)
+    part = "xl/worksheets/sheet1.xml"
+    for setting, harmless in (
+        ('differentOddEven="0"', False),
+        ('differentOddEven="1" differentFirst="1"', False),
+        ('differentOddEven="1" scaleWithDoc="0"', True),
+    ):
+        changed = _edit(original, part, 'differentOddEven="1"', setting)
+        assert _harmless(original, changed) == {"setting headerFooter": harmless}
+
+
+def test_a_chart_may_lose_its_name_but_not_be_hidden() -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    book = _book()
+    chart = BarChart()
+    chart.add_data(Reference(book["Sales"], min_col=2, min_row=1, max_row=2))
+    book["Sales"].add_chart(chart, "D4")
+    original = _bytes(book)
+    part = "xl/drawings/drawing1.xml"
+    named = _edit(original, part, 'name="Chart 1"', 'name="Net profit"')
+    assert _harmless(named, original) == {"chart frame D4": True}
+    hidden = _edit(original, part, 'name="Chart 1"', 'name="Chart 1" hidden="1"')
+    assert _harmless(original, hidden) == {"chart frame D4": False}
+    unprinted = _edit(original, part, "<clientData ?/>", '<clientData fPrintsWithSheet="0"/>')
+    assert _harmless(original, unprinted) == {"chart frame D4": False}
+
+
 def test_a_picture_may_lose_its_name_but_not_its_content_or_place() -> None:
     from openpyxl.drawing.image import Image
 
