@@ -160,12 +160,25 @@ def _ignore_consequences(before: Fields, after: Fields, expect: DocxExpect) -> N
                 part, (story, dependencies) = value
                 fields[key] = (part, (_without_ids(story, set()), dependencies))
     if expect.toc:
+        # Asks Word to fill in the new table of contents when it opens the file.
+        if before.get("setting updateFields") is None:
+            after.pop("setting updateFields", None)
         for key in [k for k in after if k.startswith("style ") and k not in before]:
             names = [
                 child[1].get(_W + "val", "") for child in after[key][3] if child[0] == _W + "name"
             ]
             if any(name.lower().startswith("toc ") for name in names):
                 del after[key]
+
+
+def _ignore_save_record(before: Fields, after: Fields) -> None:
+    """Who saved a file and when. A library that finds no such record writes its own, but an
+    author the original names has to stay."""
+    for name in ("created", "lastModifiedBy", "creator"):
+        key = f"document property {name}"
+        if name != "creator" or before.get(key) is None:
+            before.pop(key, None)
+            after.pop(key, None)
 
 
 def _word(
@@ -723,6 +736,7 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
                 )
             else:
                 before, after = _excel(source, result, scope)
+            _ignore_save_record(before, after)
             keys = before.keys() | after.keys()
             absent = object()
             changed = {k for k in keys if before.get(k, absent) != after.get(k, absent)}
