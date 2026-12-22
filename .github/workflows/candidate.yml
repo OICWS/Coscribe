@@ -87,7 +87,7 @@ jobs:
 
   # Runs no pull request code, so it alone may write. A cancelled batch reports nothing. It is a
   # commit status because GitHub can ignore a check run that a workflow creates or that belongs to a
-  # manually started run, and its own name because Windows still reports `pytest` on every push.
+  # manually started run.
   report:
     needs: [linux, windows, e2e]
     if: ${{ !cancelled() }}

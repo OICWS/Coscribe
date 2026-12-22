@@ -139,6 +139,7 @@ def _patch_stage(monkeypatch: pytest.MonkeyPatch, change: str) -> None:
         ("two-cell.xlsx", "{*}to/{*}rowOff"),
     ],
 )
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_small_chart_move_stops_replacement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, change: str
 ) -> None:
@@ -154,6 +155,7 @@ def test_small_chart_move_stops_replacement(
 
 
 @pytest.mark.parametrize("name", _SAMPLES)
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_chart_parts_may_be_renumbered_but_not_rebound(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
