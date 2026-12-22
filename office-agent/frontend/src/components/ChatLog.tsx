@@ -1,6 +1,7 @@
 import { chat } from "../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { activeBuilds } from "../lib/draftPages";
+import { filesPending } from "../lib/fileMentions";
+import { previewPaths } from "../lib/draftPages";
 import { groupToolRuns, groupTurns, currentWorkflowDrafts, draftsInTheWorks, workflowTests, type WorkflowDraftEntry } from "../lib/transcriptGrouping";
 import { type LogItem } from "../state/reducer";
 import { useFollowEnd } from "../lib/useFollowEnd";
@@ -85,7 +86,7 @@ export function ChatLog({
   const endRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const turns = groupTurns(items);
-  const building = turnInFlight ? [...activeBuilds(turns.at(-1)?.items ?? []).values()].map((build) => build.path) : [];
+  const building = filesPending(items, turnInFlight) ? previewPaths(turns.at(-1)?.items ?? []) : [];
   const olderTurns = groupTurns(olderItems);
   const allItems = [...olderItems, ...items];
   const cards: DraftCards = {

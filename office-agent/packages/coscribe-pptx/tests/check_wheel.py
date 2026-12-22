@@ -154,4 +154,9 @@ def check() -> None:
 
 
 if __name__ == "__main__":
+    from coscribe_ooxml import CHART_SCHEMA, WORD_SCHEMA
+    from coscribe_pptx.rendering import chart_color
+
+    assert CHART_SCHEMA.is_file() and WORD_SCHEMA.is_file()
+    assert len(chart_color(0)) == 6
     check()

@@ -1,42 +1,51 @@
 ---
-title: 工作区和文件夹
-description: 决定每个对话能碰到哪些文件夹、网站、密钥和脚本。
+title: 选择工作区和文件夹
+description: 指定报告存在哪里、哪些文件夹只供读取，以及 Coscribe 可以访问哪些网站。
 ---
 
-**工作区**是对话工作的文件夹，加上它在这个文件夹之外还能碰到的东西：其他文件夹、网站、密钥和脚本。每个对话用一个工作区。没有选择的对话使用 **Default** 工作区。
+做月报时，可以把「月报草稿」设为主文件夹，把「销售原表」作为只读文件夹。这样，Coscribe 的文件工具可以在草稿文件夹里保存报告，读取数据时保留原表。
 
-## 为对话选择工作区 {#pick-a-workspace-for-a-conversation}
+## 给这次对话选文件夹 {#pick-a-workspace-for-a-conversation}
 
-用输入框下方的工作区选择器。它列出你的工作区，并提供 **New workspace**。所有没有另选的对话都使用 **Default** 工作区。
+1. 点输入框下方的工作区名称，选择现有工作区，或点 **New workspace**。
+2. 新建时填写名称，在 **Folder** 选择保存报告的位置。新文件、截图和作品都放在这个主文件夹里。
+3. 需要读取别处的原表时，按下方的[文件夹权限](#allowed-folders)说明添加来源文件夹，并检查权限是否为 **Read only**。
 
-**Sessions** 默认显示当前工作区的对话。选择 **All workspaces** 可以浏览或搜索所有工作区的对话。
+每个对话使用一个工作区。没有另选时使用 **Default**。**Sessions** 默认显示当前工作区的对话，切换到 **All workspaces** 可以跨工作区浏览或搜索。
 
-## 编辑工作区 {#edit-a-workspace}
+## 调整工作区的访问范围 {#edit-a-workspace}
 
-打开 **Settings › Workspaces**，在工作区的 **⋯** 菜单里选 **Edit**，或者用 **New** 新建一个。对话框里有名称、主 **Folder**（新文件、截图和产出放在这里），以及每一类访问范围各占一行。每一行显示当前的设置，点开是它自己的页面：
+打开 **Settings › Workspaces**，在工作区的 **⋯** 菜单里选 **Edit**。也可以点 **New** 新建工作区。点开相应设置即可查看或调整。
 
-| 页面 | 设置什么 |
+| 设置 | 可以改什么 |
 |---|---|
-| **Allowed folders** | 这个工作区还能用的其他文件夹，以及各自的权限。其他工作区碰不到它们。 |
-| **Sites** | 它能用哪些网站：**None**、**Listed sites** 或 **Any site**，以及[内置浏览器](../use/browser.md#allow-a-site)怎样对待每个列出的网站。 |
-| **Secrets** | 它能在网络请求里发送你保存的哪些密钥。模型永远看不到密钥的值。 |
-| **Scripts and commands** | 它能否运行 Python 和 Node.js **Scripts**，以及 **Commands**。 |
-| **Environment variables** | 传给它的脚本和命令的值。 |
+| **Allowed folders** | 主文件夹以外允许使用的文件夹。其他工作区要分别选择。 |
+| **Sites** | 能打开哪些网站，以及[内置浏览器](../use/browser.md#allow-a-site)使用各网站时是否询问。 |
+| **Secrets** | 允许在网络请求里使用哪些已保存的密钥。模型看不到密钥的值。 |
+| **Scripts and commands** | 能否运行 Python 和 Node.js 脚本（**Scripts**）以及命令（**Commands**）。 |
+| **Environment variables** | 传给脚本和命令的设置值。 |
 
-**Sites** 的几个选项是这样的：
+在 **Sites** 选择合适的联网范围。
 
-- **None**：不能搜索网络、打开网页、下载或使用浏览器，脚本也不能联网。
-- **Listed sites**：只能打开、下载、在浏览器里使用列出的网站及其子域名。搜索仍然可用；脚本不能联网。
-- **Any site**：任何网站。把某个网站列出来，可以单独设定浏览器怎样使用它。要让隔离运行的脚本也能联网，请开启 **Scripts may reach the internet too**。
+- **None** 关闭网页搜索、打开网页、下载和浏览器操作。隔离运行的脚本也不能联网。
+- **Listed sites** 将网页访问、下载和浏览器操作限于列出的网站及其子域名。网页搜索仍然可用，隔离运行的脚本不能联网。
+- **Any site** 允许访问任意网站。可以单独列出某个网站来设置浏览器权限。隔离运行的脚本还需开启 **Scripts may reach the internet too** 才能联网。
 
-## 已允许的文件夹 {#allowed-folders}
+这些选项不代表整台电脑离线。使用云端模型时，服务商仍会收到请求里的消息、相关文件内容和工具结果。
 
-Coscribe 在工作区主文件夹之外能用的所有文件夹，都保存在同一个列表里：**Settings › Workspaces › Manage** 下的 **Allowed folders**。列表里的每个文件夹都有权限级别（**Read only**、**Read and write** 或 **Read, write and delete**）。工作区只能碰到它在自己的 **Allowed folders** 页面上选中的那些：**Use an allowed folder** 从列表里选一个，**Add new folder…** 添加一个新的，新文件夹以读写权限加入列表。
+## 给原表设置只读权限 {#allowed-folders}
 
-从 **Allowed folders** 里删除一个文件夹，所有工作区都会失去它。暂时找不到的文件夹（比如拔掉的移动硬盘）会被标出来，等它回来后继续使用。
+在 **Settings › Workspaces › Manage** 的 **Allowed folders** 中管理共用列表。每个文件夹可以设为 **Read only**（只读）、**Read and write**（读写）或 **Read, write and delete**（读写和删除）。
 
-对话需要一个它碰不到的文件夹时，会用卡片来问，见[允许访问另一个文件夹](../use/approvals.md#give-access-to-another-folder)。
+回到当前工作区的 **Allowed folders**，点 **Use an allowed folder** 选中已有文件夹。点 **Add new folder…** 添加的新文件夹默认可读写。若只需读取原表，先在共用列表里改为 **Read only** 再使用。
 
-## 脚本和隔离 {#scripts-and-isolation}
+从共用列表移除一个文件夹，所有选过它的工作区都会失去访问权。暂时找不到的文件夹会被标记，例如拔掉的移动硬盘，重新连接后可以继续用。
 
-在 Windows 上，脚本在隔离中运行，只能用对话的文件夹，不能删除或重命名其中的文件。联网需要选择 **Any site**，并开启 **Scripts may reach the internet too**。Coscribe 会检查一次隔离在你的电脑上是否可用。如果检查没通过，脚本会被关闭；**Scripts and commands** 页面上的 **Run scripts without isolation** 可以为这个工作区重新打开它，但要承担随之而来的风险。
+只想给本次对话访问权，可以等[文件夹申请卡片](../use/approvals.md#give-access-to-another-folder)出现后选 **Only this chat**。
+
+## 确认脚本是否隔离运行 {#scripts-and-isolation}
+
+Coscribe 会在 Windows 上检查脚本隔离是否可用。隔离运行的脚本只能使用当前对话的文件夹，不能删除或重命名其中的文件。要允许它联网，需选择 **Any site** 并开启 **Scripts may reach the internet too**。
+
+> [!WARNING]
+> 检查失败时，脚本默认关闭。如果在该工作区的 **Scripts and commands** 下开启 **Run scripts without isolation**，脚本将以你的 Windows 账户权限运行，能访问工作区以外的文件。请留意审批卡片上的 **Not isolated** 标记，先读脚本再批准。
