@@ -38,7 +38,7 @@ _WITH_CELL = ("rich text", "cell metadata", "link text")
 
 def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields) -> bool:
     """Compare a kept value with its source cell, or with the saved result of its formula."""
-    from openpyxl.utils.datetime import from_excel
+    from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900, from_excel
 
     kind, value = known
     cell = after.get((sheet, "cell", address), ("n", None))
@@ -53,7 +53,9 @@ def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields)
         if kind == "n":
             return float(value) == float(current)
         if kind == "d":
-            moment = from_excel(float(current)) if isinstance(current, str) else current
+            options = _options(after.get(("", "setting", "workbookPr")))
+            epoch = CALENDAR_MAC_1904 if options.get("date1904") else CALENDAR_WINDOWS_1900
+            moment = from_excel(float(current), epoch) if isinstance(current, str) else current
             return bool(value == moment)
     except (TypeError, ValueError):
         return False

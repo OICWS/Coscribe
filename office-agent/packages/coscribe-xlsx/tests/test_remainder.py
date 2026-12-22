@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from io import BytesIO
+from typing import Any
 from zipfile import ZipFile
 
 import pytest
@@ -146,6 +147,24 @@ def test_a_new_value_may_change_the_shown_text_of_its_link_but_not_the_tooltip()
     assert (report.allowed_consequences, report.collateral) == (["link text Sales!A1"], [])
     report = _report(linked("Old", "Open"), linked("New", "Closed"), "A1")
     assert report.collateral == ["link text Sales!A1"]
+
+
+@pytest.mark.parametrize(("option", "year"), [({}, 2024), ({"date1904": "1"}, 2028)])
+def test_a_date_kept_from_a_formula_follows_the_date_system(option: Any, year: int) -> None:
+    def kept(date: datetime) -> Any:
+        rows = ((("d", date),),)
+        return {
+            ("", "setting", "workbookPr"): [("workbookPr", option, None, ())],
+            ("Report", "pivot data", "P"): ("Sales", "A1:A2", rows),
+            ("Sales", "cell", "A2"): ("f", "=B2"),
+            ("Sales", "recalculated", "A2"): ("n", "45292"),
+        }
+
+    scope = Scope(kept(datetime(2000, 1, 1)), requested={("Sales", "cell", "A2")})
+    key = ("Report", "pivot data", "P")
+    right = datetime(year, 1, 1 if year == 2024 else 2)
+    assert scope.classify(key, kept(right)) == "allowed_consequences"
+    assert scope.classify(key, kept(right.replace(year=year + 1))) == "collateral"
 
 
 def test_a_moved_sheet_is_reported_and_an_added_one_is_named_once() -> None:
