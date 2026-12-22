@@ -1,75 +1,76 @@
 ---
-title: 工作流
-description: 把一项工作存成固定步骤，按时间表或在事件发生时启动，并决定步骤出问题时 AI 能做多少主。
+title: 把常做的事存成工作流
+description: 以每月销售汇报为例，先保存可重复的步骤，再决定哪些地方请 AI 帮忙。
 ---
 
-工作流是由固定步骤组成的任务。和按照写好的指令执行的定时任务不同，工作流每次都执行同样的步骤，并在运行中逐步检查，所以它做之前你就能看到它要做什么。时间表、权限和运行报告与[定时任务](scheduled-tasks.md)相同。
+每个月都要做一份门店月报，哪些事能交给 Coscribe？你可以[自己决定哪几步需要 AI](#kinds-of-steps)。
 
-## 做一个工作流 {#make-a-workflow}
+- **表格格式一直没变**，按固定步骤算出各店的销售总额，全程可以不用 AI。
+- **除了数字还想要一段总结**，照常算好总额，只请 AI 写摘要。
+- **销售额突然下滑，想查原因**，告诉 AI 可以看哪些资料，让它自己查找差异，再把依据列出来。
 
-最简单的办法是先在对话里把工作做一遍，再把它变成工作流：
+## 保存步骤，先试一次 {#make-a-workflow}
 
-- Coscribe 提示 **Save this job?** 时选 **Save as workflow**，或者在 **Task details** 面板里选。
-- 或者在输入框里输入 `/saveworkflow`，后面可以跟一个名字。
+先在对话里附上一份包含本月和上月数据的销售表，试着这样说。
 
-Coscribe 会根据对话起草步骤。检查一遍，然后保存。
+> 请按门店汇总本月销售额，列出和上月差异最大的三家店。另存为一份月报，保留原表。
 
-也可以从零开始：**Scheduled** › **New task** › **Build a workflow**。起个名字、定好时间表，保存后在它的页面上添加步骤。
+检查结果，点 **Save this job?** 卡片或 **Task details** 面板里的 **Save as workflow**，请 Coscribe 根据对话起草步骤。也可以输入 `/saveworkflow 门店月报`，名字可以省略。
 
-## 工作流页面 {#the-workflow-page}
+1. 检查草稿里的输入文件、计算方法和保存位置，把 **Frequency** 设为 **Manual** 后保存。
+2. 在 **Steps** 的 **Inputs** 下检查销售表是否已设为文件输入。如果没有，点 **Add an input** 添加文件输入，点 **Save inputs** 保存，再让读取销售表的步骤使用它。
+3. 点 **Run now**，按提示选一份销售表副本。核对结果后再设为[定时运行](scheduled-tasks.md)。
 
-页面有四个标签：
+想自己编排步骤，可从 **Scheduled › New task › Build a workflow** 开始。填写名称和运行时间，保存后再添加步骤。没有步骤时 **Run now** 不可用。
 
-- **Overview** 用平实的话说明工作流做什么：什么时候运行、处理什么、在哪里停下来等你、能碰到什么。**Show the flowchart** 会画出步骤。
-- **Steps** 列出所有步骤，在这里添加、修改和调整顺序。也可以切换成 **Flowchart** 视图。
-- **Runs** 列出以往的运行。
-- **Settings** 放时间表、工作区和权限。
+## 查看和调整工作流 {#the-workflow-page}
 
-工作流还没有步骤时，**Run now** 是灰色的。如果工作流需要输入（比如一个文件），它会先问你要。
+- **Overview** 显示运行时间、输入、访问范围和需要你确认的环节。点 **Show the flowchart** 可以看流程图。
+- **Steps** 用来添加、修改或调整步骤顺序。也可以切到 **Flowchart** 看每一步的去向。
+- **Runs** 可以打开以往的运行记录和报告。
+- **Settings** 用来调整时间表、工作区和权限。已获允许的步骤会直接执行。需要你过目的地方，可以插入 **Approval** 让流程暂停。
 
-## 步骤的种类 {#kinds-of-steps}
+## 哪几步需要 AI {#kinds-of-steps}
 
-**Add a step** 提供这些种类：
+同一份月报可以有三种做法，也可以组合使用。
 
-| 步骤 | 做什么 |
+- **按固定步骤汇总。** 每月表格格式相同，用 **Tool** 读取销售表，用 **Script** 运行你审阅过的 Python 脚本来汇总，再用 **Check** 检查合计。这几步本身不需要模型判断。
+- **只请 AI 写摘要。** 保留原来的计算步骤，接一个 **Model** 步骤，要求根据汇总结果返回「主要变化」和「待核实事项」两项。每次执行这一步调用一次模型。
+- **请 AI 自己查找差异。** 如果每家店提交的材料不同，用 **Agent** 指定目标，例如「查明差异最大的门店有哪些退款记录」。选 **Within limits**，列出这一步可用的工具、文件夹和网站。需要你确认结论时，接一个 **Approval** 步骤。
+
+在 **Steps** 里点 **Add a step** 时，还可以按需要选下面的步骤。
+
+| 想做什么 | 选哪一步 |
 |---|---|
-| **Tool** | 使用 Coscribe 的一个工具，不经过模型。 |
-| **Script** | 运行一段你审阅过的固定 Python 脚本。 |
-| **Model** | 一次模型调用，必须返回指定的字段。 |
-| **Agent** | 在你设定的范围内用工具完成一个目标：它能调用的工具、能修改的文件夹、能打开的网站。 |
-| **Check** | 除非某些值成立，否则停止运行。 |
-| **Approval** | 暂停，直到你批准。 |
-| **Ask you** | 暂停，直到你填好后面步骤要用的值。 |
-| **Wait** | 暂停一段时间、等到某个时刻，或者等某个文件出现。 |
-| **Remember** | 为下次运行保存一个值，比如已经处理过哪些。 |
-| **Run a task** | 把你的另一个任务当作一步来运行，并使用它的结果。 |
-| **If / otherwise** | 根据一个值运行不同的步骤。 |
-| **Choose a path** | 几条路径，按一个值是什么来选。 |
-| **At the same time** | 同时运行 2 到 6 条步骤线，然后继续。 |
-| **For each** | 对列表里的每一项重复执行步骤。 |
+| 请你补填月份，或等你确认后继续 | **Ask you** 收集后续要用的值，**Approval** 等你批准。 |
+| 等待一份文件、一个时间点或一段时间 | **Wait** |
+| 记住已经处理过的门店，供下次使用 | **Remember** |
+| 运行另一项任务并使用结果 | **Run a task** |
+| 按条件选两条路径之一，或从多条路径中选一条 | **If / otherwise** 或 **Choose a path** |
+| 对每家店重复同样的步骤 | **For each** |
+| 同时处理 2 到 6 组步骤，完成后再继续 | **At the same time** |
 
-每一步都可以设定失败时怎么办：**Stop the run**、**Skip it and go on** 或 **Run other steps instead**。一步也可以设定重试的次数。
+## 步骤出错时怎么办 {#autonomy}
 
-## 步骤出问题时 {#autonomy}
+支持重试的步骤可以设置重试次数。重试后仍失败时，可以选 **Stop the run** 停下、**Skip it and go on** 跳过，或 **Run other steps instead** 改走预先写好的备用步骤。
 
-网站会改版，每次的文件也不一样。**If a step stops working** 这个设置决定出问题时 AI 能做多少主：
+在 **Settings › If a step stops working** 里，选择 AI 能在多大范围内调整做法。选 **Match the steps**，Coscribe 会根据已保存的步骤自动选择所需的最低级别。
 
-| 级别 | 会怎样 |
+| 设置 | 允许的做法 |
 |---|---|
-| **Fixed** | 只运行保存好的步骤。某一步失败，运行就停下并告诉你。 |
-| **Self-healing** | 网站改了版，AI 按页面现在的样子完成那一步。 |
-| **Proactive** | AI 步骤自己决定怎么完成它那部分。某一步失败时，AI 可以加几步；会改动东西的步骤要等你同意。 |
-| **Autonomous** | AI 可以按自己的方式完成整个任务。 |
+| **Fixed** | 只执行保存的步骤。默认遇错会停下并通知你。已写进流程的 **Model** 步骤仍会调用模型。 |
+| **Self-healing** | 网站改版导致浏览器步骤失败时，AI 可以尝试在新页面上完成这一步。 |
+| **Proactive** | 允许 **Agent** 自行选择完成这一步的方法。某一步失败时，AI 可以补充步骤，新增的修改操作要等你同意。 |
+| **Autonomous** | 允许 AI 自行安排整个任务的做法，仍受任务权限限制。 |
 
-运行中绕过了某个变化之后，Coscribe 可以给出更新后的步骤供你审阅，这样下次运行就不用再绕了。
+包含 **Agent** 的工作流至少需要 **Proactive**。如果该步骤选了 **Whole task**，则需要 **Autonomous**。不符合步骤要求的选项无法选择。Coscribe 解决网页变化后，可能会建议更新已保存的步骤，供你审阅。
 
-## 在事件发生时启动工作流 {#start-on-an-event}
+## 收到新文件时自动开始 {#start-on-an-event}
 
-除了所有任务都有的时间表，工作流的 **Frequency** 还可以是：
+想在销售表放进指定文件夹时启动月报，先确保工作流有文件输入。在 **Frequency** 选 **When a file arrives in a folder**，再选 **Folder to watch**。可以用 **File name pattern** 限定文件名。每个新文件各启动一次，并作为这次运行的输入。Coscribe 退出期间收到的文件会在下次启动时处理。
 
-- **Every few minutes**：每隔几分钟。
-- **When a file arrives in a folder**：选择 **Folder to watch**，需要的话再填一个 **File name pattern**。每来一个新文件就启动一次运行，这个文件作为工作流的文件输入。这个选项要求工作流有一个文件输入。
-- **When something new shows up in a connector**：选一个连接器，以及要问它什么。Coscribe 每隔几分钟问一次，每出现一个新条目就启动一次运行。第一次检查会把已有的内容当作已经看过。
-- **When a program sends it an event**：同一台电脑上的另一个程序带着密钥，向 Coscribe 显示的地址发送请求。**Wait for a sample** 会保留下一个事件，让你选出它的哪些字段填入输入。这个地址只接受来自你自己电脑的请求。
+此外还有三种启动方式。
 
-Coscribe 关闭期间到达的文件，会在 Coscribe 再次启动时启动运行。
+- **Every few minutes** 每隔几分钟运行一次。
+- **When something new shows up in a connector** 每隔几分钟通过选好的连接器查询。首次检查会把已有条目标为已看过，以后每个新条目各启动一次。
+- **When a program sends it an event** 允许同一台电脑上的程序带密钥向指定地址发送请求。点 **Wait for a sample** 可以用下一条请求来选择哪些内容填入工作流。这个地址只接收本机请求。

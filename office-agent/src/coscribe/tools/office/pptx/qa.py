@@ -409,7 +409,7 @@ def preview_deck(path: Path, state_dir: Path | None, max_slides: int) -> dict[st
     """Every slide rendered to an image, with the checks of the deck's text and layout."""
     from pptx import Presentation
 
-    from ..._thumbnail import render_all_page_previews
+    from ..._thumbnail import contact_sheets, render_all_page_previews
     from .engine import built_from_pages
 
     layout: list[dict[str, Any]] = []
@@ -419,6 +419,7 @@ def preview_deck(path: Path, state_dir: Path | None, max_slides: int) -> dict[st
     result: dict[str, object] = {
         "preview_paths": names,
         "preview_paths_csv": ",".join(names),
+        "contact_sheets": contact_sheets(names, state_dir),
         "preview_skipped_reason": skipped_reason,
     }
     # These checks misread a page compiled from SVG (a two-line title, a figure over its caption)

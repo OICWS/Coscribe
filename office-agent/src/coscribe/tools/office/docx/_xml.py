@@ -12,7 +12,7 @@ from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
 from ..._native_docx_tracks import _constants as _tracks_constants
-from ..._native_docx_tracks.tracks import TracksMixin, _resolve
+from ..._native_docx_tracks.tracks import TracksMixin, _find_in_norm, _flatten_para, _norm, _resolve
 from ..markdown_blocks import Block, parse_inline_spans
 from ..table_layout import _numeric_columns, _table_layout
 from ._style import TABLE_STYLE_ID, is_total_row, set_table_look
@@ -616,6 +616,48 @@ def _ensure_para_ids(document_element: Any) -> None:
 def _text_column_emu(document: Any) -> int:
     section = document.sections[-1]
     return int((section.page_width or 0) - (section.left_margin or 0) - (section.right_margin or 0))
+
+
+def _locate_replacement(
+    document_element: Any,
+    find: str,
+    context_before: str,
+    context_after: str,
+    *,
+    ignore_case: bool,
+) -> str:
+    """Choose a replacement across the document before resolving its run offsets."""
+    needle = _norm(find, ignore_case=ignore_case)[0]
+    if not needle:
+        raise ValueError("find text is empty")
+    before = _norm(context_before, ignore_case=ignore_case)[0]
+    after = _norm(context_after, ignore_case=ignore_case)[0]
+    toc_entries = _toc_result_paragraphs(document_element)
+    plain: list[Any] = []
+    contextual: list[Any] = []
+    for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
+        if paragraph in toc_entries:
+            continue
+        accepted = "".join(slot.char for slot in _flatten_para(paragraph))
+        text = _norm(accepted, ignore_case=ignore_case)[0]
+        # Count occurrences, including ties inside a single paragraph. The track
+        # resolver's paragraph-local fallback would hide those ties elsewhere.
+        plain.extend(paragraph for _ in _find_in_norm(text, needle, "", ""))
+        if before or after:
+            contextual.extend(paragraph for _ in _find_in_norm(text, needle, before, after))
+
+    if not plain:
+        raise ValueError(f"Text {find!r} not found in the document")
+    matches = contextual or plain
+    if len(matches) != 1:
+        raise ValueError(
+            f"Text {find!r} is ambiguous; provide more specific context_before or context_after"
+        )
+    target = matches[0]
+    para_id: str = target.get(f"{_tracks_constants.W14}paraId")
+    if _tracks_constants._find_para(document_element, para_id) is not target:
+        raise ValueError("Replacement paragraph ID is ambiguous")
+    return para_id
 
 
 def _locate_paragraph(

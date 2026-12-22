@@ -207,9 +207,9 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (title: str
 function DeletingRow({ thread }: { thread: ListedThread }) {
   return (
     <div data-testid="thread-row" data-deleting="true" aria-busy="true" className="flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-[var(--muted)] opacity-60">
-      <ThreadStatusIcon status={thread.status} />
       <span className="min-w-0 flex-1 truncate line-through">{threadLabel(thread)}</span>
       <span className="shrink-0 text-xs">Deleting…</span>
+      {thread.status !== "idle" && <ThreadStatusIcon status={thread.status} className="h-4 w-4 mx-1" />}
     </div>
   );
 }
@@ -255,7 +255,7 @@ function ThreadRow({
     <div
       data-testid="thread-row"
       data-status={thread.status}
-      className={`group flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[var(--card-bg)] ${
+      className={`group/thread flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-[var(--card-bg)] ${
         isCurrent && !selecting ? "bg-[var(--card-bg)] font-medium" : "cursor-pointer"
       } ${selected ? "bg-[var(--card-bg)]" : ""}`}
       title={`${title} · ${STATUS_LABEL[thread.status]}`}
@@ -282,21 +282,30 @@ function ThreadRow({
           onClick={(e) => e.stopPropagation()}
         />
       )}
-      <ThreadStatusIcon status={thread.status} />
       <span className={`min-w-0 flex-1 truncate ${thread.archived ? "text-[var(--muted)]" : ""}`}>{title}</span>
       {thread.deleteState === "failed" && <NotDeletedNote />}
-      {!selecting && <button
-        type="button"
-        aria-label={`Options for ${title}`}
-        className="rounded-md p-1 text-[var(--muted)] opacity-0 hover:bg-[var(--border)] focus-visible:opacity-100 group-hover:opacity-100"
-        onClick={(e) => {
-          e.stopPropagation();
-          const box = e.currentTarget.getBoundingClientRect();
-          onOpenMenu(thread, box.left, box.bottom + 2);
-        }}
-      >
-        <MoreIcon className="h-3.5 w-3.5" />
-      </button>}
+      <span className="relative grid size-6 shrink-0 place-items-center">
+        {!selecting && (
+          <button
+            type="button"
+            aria-label={`Options for ${title}`}
+            className="peer absolute inset-0 grid place-items-center rounded-md opacity-0 hover:bg-[var(--border)] focus-visible:opacity-100 group-hover/thread:opacity-100"
+            onClick={(e) => {
+              e.stopPropagation();
+              const box = e.currentTarget.getBoundingClientRect();
+              onOpenMenu(thread, box.left, box.bottom + 2);
+            }}
+          >
+            <MoreIcon aria-hidden="true" className="size-4 rotate-90" />
+          </button>
+        )}
+        {thread.status !== "idle" && (
+          <ThreadStatusIcon
+            status={thread.status}
+            className={`pointer-events-none size-4 ${selecting ? "" : "group-hover/thread:opacity-0 peer-focus-visible:opacity-0"}`}
+          />
+        )}
+      </span>
     </div>
   );
 }

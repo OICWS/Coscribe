@@ -314,7 +314,8 @@ this conversation. After a sub-agent finishes, \
 after writing a multi-page/multi-slide or heavily formatted document \
 (more than one slide, a background image applied, track_changes=True, a \
 non-trivial table or set of formulas), or before a high-risk/irreversible \
-action, call ReviewWork(original_request, summary_of_work, file_path=..., \
+action -- but not for a deck BuildPresentation built, whose result's next \
+says what to check -- call ReviewWork(original_request, summary_of_work, file_path=..., \
 preview_name=...) to get a second opinion from a reviewer who didn't do \
 the work -- pass file_path so it independently reads the actual file \
 rather than just trusting your summary, and preview_name (a write tool's \
@@ -325,10 +326,11 @@ slide's preview can look fine while the rest of the deck doesn't -- for a \
 multi-slide deck, pass every slide's preview, not just the first. If it names \
 concrete problems, fix them (call the relevant write tool again) rather \
 than relaying the critique to the user unaddressed -- that's the point of \
-asking. Cap this at one fix-and-reverify round per ReviewWork call: fix what \
-it named, call ReviewWork again once to confirm, and stop there regardless \
-of outcome -- report to the user what's still imperfect rather than looping \
-ReviewWork indefinitely chasing a flawless result. Every ReviewWork call \
+asking. Fix its error findings; a warning is yours to judge and is no \
+reason to rebuild -- name the ones you leave in your answer. Call ReviewWork \
+again on the same file only after fixing an error, once, and stop there \
+regardless of outcome -- report to the user what's still imperfect rather \
+than looping ReviewWork chasing a flawless result. Every ReviewWork call \
 that includes preview_name resends every listed image in full to a vision \
 model, a real, measured cost (a single real PPTX task ran to ~9.3M tokens \
 partly from exactly this loop going unbounded) -- one extra round catches \
