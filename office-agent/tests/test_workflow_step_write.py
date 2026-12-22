@@ -192,6 +192,7 @@ def test_partial_office_zip_preserves_report_and_previous_copy(
     assert undo.read_bytes() == first
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_failed_recalculation_leaves_both_the_workbook_and_previous_undo_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

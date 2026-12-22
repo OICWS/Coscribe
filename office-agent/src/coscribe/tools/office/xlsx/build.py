@@ -6,6 +6,7 @@ openpyxl saves the workbook. IronCalc then writes the computed values for viewer
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import shutil
 import tempfile
@@ -20,6 +21,7 @@ from coscribe_xlsx.columns import explicit_width_starts
 
 from ..._document_commit import CommitFiles, publish_copy, reserve_files
 from ..._file_locks import write_atomically
+from .affected import Unsupported
 from .blocks import Block, parse_blocks, parse_ops
 from .calc import recalculate
 from .chart_values import fill_chart_values
@@ -27,6 +29,7 @@ from .column_layout import (
     restore_inherited_widths,
     widen_after_recalc,
     widen_for_values,
+    widen_in_file,
 )
 from .engine_objects import apply_ops, refresh_chart_caches
 from .engine_openpyxl import conflicts, write_block
@@ -42,8 +45,10 @@ from .guard import (
     losses,
 )
 from .overview import sheet_layout
+from .patch import CellPatch
 
 _RESULTS_LISTED = 40
+logger = logging.getLogger(__name__)
 
 
 def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Written, str | None]:
@@ -413,6 +418,43 @@ def _fit(workbook: Any, path: Path, written: Written, like_left: dict[str, set[i
         widen_for_values(sheet, None, [sheet[c] for c, _ in cells], starts, like_left.get(name))
 
 
+def _patch(path: Path, workbook: Any, blocks: list[Block], edit: WorkbookEdit) -> CellPatch | None:
+    try:
+        return CellPatch(path, workbook, blocks, edit.scope.before)
+    except Unsupported as reason:
+        logger.info("Rebuilding %s for %s", path.name, reason)
+        return None
+
+
+def _finish_patch(
+    path: Path, workbook: Any, written: Written, patch: CellPatch, edit: WorkbookEdit
+) -> dict[str, Any] | None:
+    """Save new cell values without rebuilding the workbook, or None when that is not certain."""
+    from openpyxl import load_workbook
+
+    temporary = _temporary(path)
+    try:
+        try:
+            recalc = patch.save(temporary)
+            for name, cells in written.cells.items():
+                sheet = workbook[name]
+                starts = explicit_width_starts(path, name)
+                widen_in_file(temporary, sheet, [sheet[c] for c, _ in cells], starts)
+            saved = load_workbook(str(temporary))
+            values = load_workbook(str(temporary), data_only=True)
+            edit.verify(temporary, saved, recalc)
+            if edit.scope.lost:
+                raise Unsupported("a change nobody asked for")
+        except (Unsupported, ValueError) as reason:
+            # The rebuild has all the same checks, so the edit is only refused if they fail too.
+            logger.info("Rebuilding %s for %s", path.name, reason)
+            return None
+        report = _report(path, path, [], False, recalc, saved, values, written, temporary)
+        return {**report, **edit.commit(edit.files)}
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def write_cells(
     path: Path, blocks: Any, styles: Any = None, overwrite: bool = False
 ) -> dict[str, Any]:
@@ -429,9 +471,12 @@ def write_cells(
             f"{len(clashing)} cells already hold something else, e.g. {clashing[:5]}; "
             "read them, then write again with overwrite=true if they should be replaced"
         )
+    patch = _patch(path, workbook, parsed, edit) if edit else None
     for block in parsed:
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
+    if patch and edit and (report := _finish_patch(path, workbook, written, patch, edit)):
+        return report
     _fit(workbook, path, written, like_left)
     return _finish(
         path, workbook, dropped, written, deleted=False, base=base, cell_edit=True, edit=edit

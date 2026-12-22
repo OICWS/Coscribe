@@ -288,9 +288,9 @@ def build_check_document_tools(
         two), which needs Microsoft Office, WPS or LibreOffice; a workbook cell by cell (a formula
         that shows an error, a number shown as ###, text cut off, a typed number among formulas,
         a chart over cells or another chart); a Word file's tracked changes and open comments
-        left in; a deck slide by slide (text off the
-        slide or over other text, text that cannot be read, XML PowerPoint would repair, a hidden
-        slide) and as a whole (fonts another computer may lack, heavy media); a PDF's pages; a
+        left in; a deck slide by slide (text off the slide, over other text or out of its card,
+        text that cannot be read, XML PowerPoint would repair, a hidden slide) and as a whole (a
+        small line above the titles, fonts another computer may lack, heavy media); a PDF's pages; a
         Doc's pages, counted on its Word export (the app's PDF of a Doc is set in the same type
         on a larger area of the page; not a Doc whose export lays it out differently, such as one
         with pictures, code blocks, HTML, link definitions or line breaks inside a paragraph).
