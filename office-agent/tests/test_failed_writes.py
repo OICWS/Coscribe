@@ -240,12 +240,13 @@ def test_a_failed_template_save_keeps_the_template_it_would_replace(
     assert (tmp_path / "templates/acme").exists() is existing
 
 
-def test_a_failed_template_save_is_undone_before_another_save_can_start(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_failed_template_save_is_undone_on_a_full_disk_before_another_can_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fill_disk: Callable[[], None]
 ) -> None:
     deck, manifest = tmp_path / "template.pptx", tmp_path / "template.yaml"
     deck.write_bytes(b"earlier deck")
-    restore, busy = _document_commit._restore, []
+    manifest.write_bytes(b"earlier")
+    replace, busy = _document_commit.replace_with_retry, []
 
     def other_save() -> None:
         try:
@@ -253,24 +254,21 @@ def test_a_failed_template_save_is_undone_before_another_save_can_start(
         except ReservationBusy:
             busy.append(True)
 
-    def restoring(path: Path, previous: bytes | None) -> None:
-        other = threading.Thread(target=other_save)
-        other.start()
-        other.join()
-        restore(path, previous)
-
-    install = _document_commit._install
-
-    def failing(path: Path, data: bytes, rollback: Any) -> None:
-        if data == b"new":
+    def failing(source: Path, target: Path) -> None:
+        if target == manifest:
+            fill_disk()
             raise OSError(errno.ENOSPC, "No space left on device")
-        install(path, data, rollback)
+        if source.read_bytes() == b"earlier deck":
+            other = threading.Thread(target=other_save)
+            other.start()
+            other.join()
+        replace(source, target)
 
-    monkeypatch.setattr(_document_commit, "_restore", restoring)
-    monkeypatch.setattr(_document_commit, "_install", failing)
+    monkeypatch.setattr(_document_commit, "replace_with_retry", failing)
     with pytest.raises(OSError, match="No space left"):
         publish_group({deck: b"new deck", manifest: b"new"})
-    assert busy == [True] and _files(tmp_path) == {"template.pptx": b"earlier deck"}
+    assert busy == [True]
+    assert _files(tmp_path) == {"template.pptx": b"earlier deck", "template.yaml": b"earlier"}
 
 
 def test_a_name_as_long_as_the_filesystem_allows_can_be_saved(tmp_path: Path) -> None:

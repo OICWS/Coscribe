@@ -315,8 +315,23 @@ def publish_group(files: dict[Path, bytes]) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         if created:
             rollback.callback(folder.rmdir)
-        for path, data in files.items():
-            _install(path, data, rollback)
+        # Everything is on the disk before the first file changes, the earlier versions too, so
+        # neither the save nor its rollback can run out of room half way.
+        with tempfile.TemporaryDirectory(prefix=".coscribe-", dir=folder) as staging:
+            stage = Path(staging)
+            for i, (path, data) in enumerate(files.items()):
+                (stage / f"{i}.new").write_bytes(data)
+                if path.exists():
+                    shutil.copy2(path, stage / f"{i}.old")
+            with ExitStack() as undo:
+                for i, path in enumerate(files):
+                    old = stage / f"{i}.old"
+                    replace_with_retry(stage / f"{i}.new", path)
+                    if old.exists():
+                        undo.callback(replace_with_retry, old, path)
+                    else:
+                        undo.callback(path.unlink, missing_ok=True)
+                undo.pop_all()
         rollback.pop_all()
 
 
