@@ -597,7 +597,9 @@ def apply_running_text(
     return report
 
 
-def _margin_lines(page: Any, writer: Any, header_only: bool) -> list[str]:
+def _margin_lines(
+    page: Any, writer: Any, header_only: bool, *, inner: list[str] | None = None
+) -> list[str]:
     from pypdf.generic import ContentStream
 
     contents = page.get_contents()
@@ -606,10 +608,18 @@ def _margin_lines(page: Any, writer: Any, header_only: bool) -> list[str]:
     runs, _ = _runs(ContentStream(contents, writer).operations, _fonts_of(page))
     height = _height(page)
     lines: dict[int, str] = {}
+    nearby: dict[int, str] = {}
     for run in runs:
         if run.y >= 0.9 * height or (not header_only and run.y <= 0.1 * height):
-            key = round(run.y)
-            lines[key] = lines.get(key, "") + "".join(run.chars)
+            bucket = lines
+        elif inner is not None and abs(run.y - height / 2) >= _MARGIN * height:
+            bucket = nearby
+        else:
+            continue
+        key = round(run.y)
+        bucket[key] = bucket.get(key, "") + "".join(run.chars)
+    if inner is not None:
+        inner.extend(" ".join(line.split()) for line in nearby.values())
     return [" ".join(lines[key].split()) for key in sorted(lines, reverse=True)]
 
 
@@ -626,18 +636,63 @@ def running_header(writer: Any) -> str | None:
     return header if seen[header] >= 2 and seen[header] * 2 >= len(writer.pages) else None
 
 
-def page_label(writer: Any) -> str | None:
-    """How the document labels its page numbers ("第 {n} 页", "Page {n}"), when most pages draw
-    their own number in the same words near the top or bottom edge."""
-    seen: dict[str, int] = {}
-    pages = list(writer.pages)
-    for index, page in enumerate(pages):
-        number = re.compile(rf"(?<!\d){index + 1}(?!\d)")
-        for words in _margin_lines(page, writer, header_only=False):
-            if len(words) <= 40 and len(number.findall(words)) == 1:
-                label = number.sub(_NUMBER, words)
-                seen[label] = seen.get(label, 0) + 1
-    if not seen:
+_FOLIO = re.compile(
+    r"(?:page\s*(?P<en>[0-9]+)(?:\s+of\s+[0-9]+)?"
+    r"|第\s*(?P<zh>[0-9]+)\s*[页頁](?:\s*[,，/、]?\s*共\s*[0-9]+\s*[页頁])?)",
+    re.IGNORECASE,
+)
+
+
+def _folio_label(line: str, ordinal: int) -> str | None:
+    match = _FOLIO.fullmatch(line)
+    if match is None:
         return None
-    label, count = max(seen.items(), key=lambda item: item[1])
-    return label if count >= 2 and count * 2 >= len(pages) else None
+    start, end = match.span("en" if match["en"] is not None else "zh")
+    if line[start:end] != str(ordinal):
+        return None
+    return line[:start] + _NUMBER + line[end:]
+
+
+def _unique_folio(margins: list[list[str]], labels: set[str]) -> str | None:
+    if len(labels) != 1:
+        return None
+    (label,) = labels
+    pattern = _pattern(label)
+    # The writer searches for a substring. A second hit (even inside a shipment ID)
+    # is not evidence that the corresponding business number is ours to rewrite.
+    for ordinal, lines in enumerate(margins, 1):
+        hits = [line for line in lines if pattern.search(line)]
+        if hits and (len(hits) != 1 or _folio_label(hits[0], ordinal) != label):
+            return None
+    return label
+
+
+def page_label(writer: Any, *, notes: list[str] | None = None) -> str | None:
+    """Infer an explicit folio, not just a header whose number follows the page order."""
+    margins: list[list[str]] = []
+    seen_lines = []
+    for page in writer.pages:
+        inner: list[str] = []
+        outer = _margin_lines(page, writer, header_only=False, inner=inner)
+        seen_lines.append(outer)
+        margins.append(outer + inner)
+    counts: dict[str, int] = {}
+    possible: dict[str, int] = {}
+    for ordinal, lines in enumerate(seen_lines, 1):
+        number = re.compile(rf"(?<!\d){ordinal}(?!\d)")
+        for line in set(lines):
+            if label := _folio_label(line, ordinal):
+                counts[label] = counts.get(label, 0) + 1
+            if len(line) <= 40 and len(number.findall(line)) == 1:
+                key = number.sub(_NUMBER, line)
+                possible[key] = possible.get(key, 0) + 1
+    minimum = max(2, (len(margins) + 1) // 2)
+    labels = {label for label, count in counts.items() if count >= minimum}
+    preferred = _unique_folio(margins, labels)
+    uncertain = bool(labels) or max(possible.values(), default=0) >= minimum
+    if preferred is None and uncertain and notes is not None:
+        notes.append(
+            "Automatic page renumbering was skipped: the printed page numbers could not be "
+            "identified safely. Check the margins before specifying a unique running_text template."
+        )
+    return preferred
