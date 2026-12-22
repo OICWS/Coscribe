@@ -110,3 +110,39 @@ def test_cache_inspection_does_not_read_an_unavailable_sheet(target: str, extern
     with pytest.raises(SheetReadError, match="Choose a worksheet"):
         read_sheet(data, "Sales", "B2")
     assert read_sheet(data, "Sheet", "B2").cells[0].value == "unrelated"
+
+
+def _renamed_workbook(parent: str) -> bytes:
+    """Retarget the package root, content types and the workbook's own relationships."""
+    from posixpath import normpath, relpath
+
+    new_book = f"{parent}/ledger.xml"
+    changed = BytesIO()
+    with ZipFile(BytesIO(_workbook())) as before, ZipFile(changed, "w") as after:
+        for info in before.infolist():
+            name = info.filename
+            content = before.read(info)
+            if name in {"[Content_Types].xml", "_rels/.rels"}:
+                content = content.replace(b"xl/workbook.xml", new_book.encode())
+            elif name == "xl/workbook.xml":
+                name = new_book
+            elif name == "xl/_rels/workbook.xml.rels":
+                name = f"{parent}/_rels/ledger.xml.rels"
+                root = ET.fromstring(content)
+                for rel in root:
+                    target = rel.attrib["Target"]
+                    part = target[1:] if target.startswith("/") else normpath(f"xl/{target}")
+                    rel.set("Target", relpath(part, parent))
+                content = ET.tostring(root, encoding="utf-8")
+            after.writestr(name, content)
+    return changed.getvalue()
+
+
+@pytest.mark.parametrize("parent", ["xl", "reports"])
+def test_empty_cache_in_a_nonstandard_workbook_part(parent: str) -> None:
+    data = _renamed_workbook(parent)
+    assert read_sheet(data).sheets == ["Sheet", "Sales"]
+    assert read_sheet(data, "Sheet", "B2").cells[0].value == "unrelated"
+    for address, expected in [("B2", ("", "unverified")), ("C2", (None, "missing"))]:
+        (cell,) = read_sheet(data, "Sales", address).cells
+        assert (cell.cached_value, cell.cache_status) == expected
