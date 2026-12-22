@@ -188,6 +188,8 @@ _EMPTY = {
 # Worksheet children that `compare.py` reads in full.
 _SHEET_FIELDS = {
     "dimension",
+    "cellWatches",
+    "ignoredErrors",
     "sheetFormatPr",
     "cols",
     "sheetData",
@@ -407,7 +409,8 @@ def _pivot(report: Any, sheet: str, fields: Remainder) -> None:
 
 
 def _runs(item: Any) -> Any:
-    if item is None or all(item.find(NAMESPACE + tag) is None for tag in ("r", "rPh")):
+    # A run without properties looks like the rest of the cell, so it says nothing of its own.
+    if item is None or all(item.find(path) is None for path in ("{*}r/{*}rPr", "{*}rPh")):
         return None
     return canonical(item)
 

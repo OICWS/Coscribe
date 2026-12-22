@@ -30,6 +30,8 @@ reaches them through `coscribe.tools.office.document_tools`.
 - `verified.py` checks staged `EditPdf` output against the input page plan and declared targets,
   including save-as. `WritePdf` binds a whole replacement to the rendered bytes. Both commit
   through `SingleFileCommit` and refuse stale revisions before publication.
+- Document title and subject edits must agree with any existing corresponding XMP value.
+  `xmp_properties.py` refuses a conflicting or unverifiable edit; the XMP packet is not rewritten.
 - A page extraction also checks that revision and requires a separate copy. It reuses page
   deletion's form pruning, XFA refusal and navigation rules.
 - For a tagged subset, `tags.py` checks page MCIDs against the parent tree, prunes dropped
@@ -48,7 +50,8 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Tests
 `tests/test_documents_tool.py` (the PDF cases), `tests/test_verified_pdf_writers.py`,
-`tests/test_pdf_edit.py`, `tests/test_pdf_insert_links.py`, `tests/test_pdf_tags.py`, `tests/test_pdf_page_forms.py`,
+`tests/test_pdf_edit.py`, `tests/test_pdf_xmp_properties.py`, `tests/test_pdf_insert_links.py`,
+`tests/test_pdf_tags.py`, `tests/test_pdf_page_forms.py`,
 `tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
 
 ## Verify by hand
@@ -57,4 +60,4 @@ A written PDF with CJK text opened in a real PDF reader on Windows.
 ## Reviewed
 2026-11-30 (EditPdf added; running_text added). 2026-12-07 (SearchPdf merged into Grep).
 2026-12-12 (approved insertion and recovery).
-2026-12-19 (verified PDF writes).
+2026-12-19 (verified PDF writes). 2026-12-22 (Info/XMP property guard).

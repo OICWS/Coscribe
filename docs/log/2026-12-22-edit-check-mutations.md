@@ -7,7 +7,7 @@ Word comparison 4 of 7 (#1341, batch 43). Closing the gaps needs a list of them 
 - `tests/test_edit_check_mutations.py` changes each element, attribute and part of an Office file
   or PDF once and asks the comparison of that format whether it reports the change. The 16 misses
   above and Bug 66 (#1609) are named cases in it.
-- `tests/fixtures/edit_check_gaps.json` lists what goes unreported: 480 of 805 changes in Word, 282
+- `tests/fixtures/edit_check_gaps.json` lists what goes unreported: 480 of 805 changes in Word, 281
   of 487 in Excel, 35 of 139 in PDF and 1 of 978 in PowerPoint (the modified date, on purpose).
   A new gap fails the test, and so does a listed one that is now reported.
 - `edit_check_gaps` in `quality/budgets.json` limits the total, so only the maintainer can raise it.

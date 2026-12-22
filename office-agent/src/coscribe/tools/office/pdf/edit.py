@@ -13,6 +13,7 @@ from coscribe_pdf import readable
 from .navigation import keep_navigation, pin_inserted_links
 from .running_text import apply_running_text, page_label, running_header
 from .tags import prune_tags, verify_tags
+from .xmp_properties import check_xmp_properties
 
 _PROPERTIES = {
     "title": "/Title",
@@ -370,6 +371,7 @@ def apply_edits(
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
+    check_xmp_properties(writer, ops)
     pin_inserted_links(writer, order)
     extract = any(op["op"] == "keep" for op in page_ops)
     if extract or any(op["op"] == "delete" for op in page_ops):
