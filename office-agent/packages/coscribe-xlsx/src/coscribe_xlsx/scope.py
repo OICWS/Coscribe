@@ -149,7 +149,7 @@ class Scope:
         if not data or not data[1]:
             return False
         sheet, area, rows = data
-        left, top, right, bottom = range_boundaries(area)
+        left, top, right, bottom = (int(edge or 0) for edge in range_boundaries(area))
         source = {
             (sheet, "cell", f"{get_column_letter(column)}{row}")
             for row in range(top, bottom + 1)
