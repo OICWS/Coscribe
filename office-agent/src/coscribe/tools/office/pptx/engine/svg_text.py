@@ -3,13 +3,8 @@
 from pathlib import Path
 
 from coscribe_pptx import convert_page, inspect_page
-from coscribe_pptx._native_svg.svg_to_pptx.drawingml.utils import (
-    detect_text_lang,
-    is_cjk_char,
-    text_has_rtl_characters,
-    text_uses_rtl,
-)
 from coscribe_pptx.section_format import SectionError
+from coscribe_pptx.text_layout import line_profile
 from lxml import etree
 
 from .object_ids import bind_ids
@@ -126,13 +121,6 @@ def edit_text(
     return result
 
 
-def _title_profile(text: str) -> tuple[str, bool, bool, set[bool]]:
-    # Match the converter's first-line baseline inputs. Even a space can bring
-    # a second font into the ascent calculation without changing the language.
-    slots = {is_cjk_char(char) for char in text}
-    return detect_text_lang(text), text_uses_rtl(text), text_has_rtl_characters(text), slots
-
-
 def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, str] | None:
     """Only the compiler's explicit top-level title can own this single text delta."""
     before = _parse(original)
@@ -161,7 +149,7 @@ def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, s
     text = edits["title"]
     if not text[0].isalnum() or text != " ".join(text.split()):
         return None
-    if _title_profile(old) != _title_profile(text):
+    if line_profile(old) != line_profile(text):
         return None
     title.text = edits["title"]
     return etree.tostring(root, encoding="unicode"), old, edits["title"]
