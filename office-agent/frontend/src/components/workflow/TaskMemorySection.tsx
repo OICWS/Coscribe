@@ -86,7 +86,8 @@ function MemoryRow({
               type="button"
               className={primaryButton}
               disabled={saving}
-              onClick={() => save(memoryFromText(text, entry.type))}
+              // Nothing changed, so nothing is sent: the value stays as the run kept it.
+              onClick={() => (text === memoryText(value, entry.type) ? setText(null) : save(memoryFromText(text, entry.type, value)))}
             >
               {saving ? "Saving…" : "Save"}
             </button>

@@ -24,7 +24,7 @@ function toRow(entry: MemoryEntry): Row {
 }
 
 function cleanRow({ original: _original, text, ...entry }: Row): MemoryEntry {
-  const initial = memoryFromText(text, entry.type);
+  const initial = memoryFromText(text, entry.type, entry.initial);
   return { ...entry, initial: initial ?? (entry.type === "list" ? [] : null) };
 }
 
@@ -99,7 +99,7 @@ function MemoryRowFields({
         variant="field"
         value={row.type}
         options={Object.entries(MEMORY_TYPE_LABEL).map(([type, label]) => ({ value: type as MemoryEntry["type"], label }))}
-        onChange={(type) => onChange({ type, text: "" })}
+        onChange={(type) => onChange({ type, text: "", initial: null })}
       />
       <AutoTextarea
         label={valuesText("rememberedValueStartingValue", { v1: index + 1 })}

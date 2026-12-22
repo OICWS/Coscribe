@@ -14,30 +14,47 @@ function itemText(item: unknown): string {
   return typeof item === "string" ? item : JSON.stringify(item);
 }
 
+/** A list item on its own line. Text a bare line can't carry (a line break, spaces at an end, or
+ * what would read as JSON) is quoted. */
+function itemLine(item: unknown): string {
+  const bare = typeof item !== "string" || (item !== "" && item === item.trim() && !/[\r\n]|^["[{]/.test(item));
+  return bare ? itemText(item) : JSON.stringify(item);
+}
+
+function lineItem(line: string): unknown {
+  if (!/^["[{]/.test(line)) return line;
+  try {
+    const item = JSON.parse(line) as unknown;
+    // Quotes a person typed around plain words are part of the words.
+    return typeof item === "string" && itemLine(item) !== line ? line : item;
+  } catch {
+    return line;
+  }
+}
+
 /** The value as text to edit: a list one item per line. */
 export function memoryText(value: unknown, type: MemoryEntry["type"]): string {
   if (value === null || value === undefined) return "";
-  if (type === "list" && Array.isArray(value)) return value.map(itemText).join("\n");
+  if (type === "list" && Array.isArray(value)) return value.map(itemLine).join("\n");
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-/** What edited text keeps; null forgets the value. An item that reads as JSON stays an object. */
-export function memoryFromText(text: string, type: MemoryEntry["type"]): unknown {
+/** What edited text keeps, given the value it was made from: a list line left as it was keeps its
+ * item, number or text. An emptied list is an empty list; anything else emptied is forgotten (null). */
+export function memoryFromText(text: string, type: MemoryEntry["type"], was: unknown = null): unknown {
+  if (text === memoryText(was, type)) return was ?? null;
   const trimmed = text.trim();
-  if (!trimmed) return null;
+  if (!trimmed) return type === "list" ? [] : null;
   if (type === "number") return Number.isFinite(Number(trimmed)) ? Number(trimmed) : trimmed;
   if (type !== "list") return trimmed;
+  const before = Array.isArray(was) ? was.map((item) => ({ line: itemLine(item), item: item as unknown })) : [];
   return trimmed
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      if (!/^[[{]/.test(line)) return line;
-      try {
-        return JSON.parse(line) as unknown;
-      } catch {
-        return line;
-      }
+      const at = before.findIndex((kept) => kept.line === line);
+      return at < 0 ? lineItem(line) : before.splice(at, 1)[0].item;
     });
 }
 
