@@ -265,7 +265,7 @@ def test_kept_rows_change_only_with_the_source_they_copy(tmp_path: Path) -> None
     _sales(path, multiple=False)
 
     def report(
-        cells: list[tuple[str, int, int, Any]], kept: Any, width: int | None = None
+        cells: list[tuple[str, int, int, Any]], kept: Any, width: int | None = None, rows: int = 0
     ) -> list[str]:
         book = load_workbook(path)
         scope = Scope(snapshot(path, load_workbook(path)))
@@ -275,6 +275,10 @@ def test_kept_rows_change_only_with_the_source_they_copy(tmp_path: Path) -> None
         book["Dashboard"]._pivots[0].cache.records.r[1]._fields[3].v = kept
         for row in book["Dashboard"]._pivots[0].cache.records.r if width else ():
             row._fields = (row._fields * 2)[:width]
+        if rows:
+            cache = book["Dashboard"]._pivots[0].cache
+            cache.cacheSource.worksheetSource.ref = f"A1:D{rows + 1}"
+            cache.records.r = cache.records.r[:rows]
         after = snapshot(_save(book, path))
         return [key for key in scope.differences(after).collateral if key.startswith("pivot data")]
 
@@ -285,6 +289,8 @@ def test_kept_rows_change_only_with_the_source_they_copy(tmp_path: Path) -> None
     assert len(report([("Dashboard", 1, 9, 5)], 130)) == 1
     # A report adds up a number but not a text that looks like one.
     assert len(report([("Orders", 3, 4, "130")], 130)) == 1
+    # The report may not start to read fewer rows.
+    assert len(report([source], 130, rows=2)) == 1
     # A row that lost a value or gained one is not the source row.
     assert len(report([source], 130, width=3)) == 1
     assert len(report([source], 130, width=5)) == 1
