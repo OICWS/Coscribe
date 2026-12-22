@@ -26,6 +26,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.oxml.ns import qn
 from pptx.util import Pt
 
 from coscribe.tools.office.pptx import deck_findings
@@ -587,6 +588,24 @@ def test_a_blank_last_paragraph_and_an_indent_wider_than_the_box_are_checked(
     frame.text_frame.word_wrap = True
     for paragraph in frame.text_frame.paragraphs:
         paragraph._p.get_or_add_pPr().set("marL", str(frame.width * 2))
+    prs.save(str(path))
+    assert not [w for w in check_file(path).pages[0].warnings if "edge of" in w]
+
+
+def test_shares_and_lengths_written_with_a_unit_are_read(tmp_path: Path) -> None:
+    path = _boxed(tmp_path, 5, own_fill=True)
+    prs = Presentation(str(path))
+    frame = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text_frame.text)
+    body = frame.text_frame._txBody.bodyPr
+    for old in list(body):
+        body.remove(old)
+    fit = body.makeelement(qn("a:normAutofit"), {"fontScale": "100%", "lnSpcReduction": "0%"})
+    body.append(fit)
+    body.set("tIns", "0.1in")
+    prs.save(str(path))
+    assert [w for w in check_file(path).pages[0].warnings if "bottom edge of" in w]
+
+    fit.set("fontScale", "20%")
     prs.save(str(path))
     assert not [w for w in check_file(path).pages[0].warnings if "edge of" in w]
 

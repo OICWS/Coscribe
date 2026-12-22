@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from pptx import Presentation
+from pptx.oxml.simpletypes import ST_Coordinate
 
 from ._placement import place_shapes
 from .text_layout import NORMAL_LINE_HEIGHT, Font, Paragraph, Run, line_count, natural_width
@@ -94,15 +95,26 @@ def spills(slide: Any, width: int, height: int) -> Iterator[Spill]:
             cards.append(box)
 
 
+def _points(value: str) -> float:
+    """A length, which a file may give in EMU or with a unit ("0.1in")."""
+    emu = ST_Coordinate.convert_from_xml(value)  # type: ignore[no-untyped-call]
+    return float(emu) / _EMU_PER_PT
+
+
+def _share(value: str) -> float:
+    """A share, which a file may give in thousandths of a percent or as "80%"."""
+    return float(value[:-1]) / 100 if value.endswith("%") else int(value) / 100000
+
+
 def _frame(element: Any) -> Box | None:
     xfrm = element.find(f"{_P}spPr/{_A}xfrm")
     off = xfrm.find(f"{_A}off") if xfrm is not None else None
     ext = xfrm.find(f"{_A}ext") if xfrm is not None else None
     if off is None or ext is None or xfrm.get("rot", "0") != "0":
         return None
-    left, top = int(off.get("x")) / _EMU_PER_PT, int(off.get("y")) / _EMU_PER_PT
-    right = left + int(ext.get("cx")) / _EMU_PER_PT
-    return Box(left, top, right, top + int(ext.get("cy")) / _EMU_PER_PT)
+    left, top = _points(off.get("x")), _points(off.get("y"))
+    right = left + _points(ext.get("cx"))
+    return Box(left, top, right, top + _points(ext.get("cy")))
 
 
 def _is_card(element: Any) -> bool:
@@ -125,10 +137,10 @@ def _text_box(element: Any, box: Box) -> tuple[Box, float, str, tuple[float, flo
     if props is None or props.get("vert", "horz") != "horz" or props.get("numCol", "1") != "1":
         return None
     fit = props.find(f"{_A}normAutofit")
-    scale = int(fit.get("fontScale", 100000)) / 100000 if fit is not None else 1.0
-    tighter = int(fit.get("lnSpcReduction", 0)) / 100000 if fit is not None else 0.0
+    scale = _share(fit.get("fontScale", "100%")) if fit is not None else 1.0
+    tighter = _share(fit.get("lnSpcReduction", "0%")) if fit is not None else 0.0
     inset = {
-        side: int(props.get(f"{side}Ins", default)) / _EMU_PER_PT
+        side: _points(props.get(f"{side}Ins", str(default)))
         for side, default in _DEFAULT_INSETS.items()
     }
     left, right = box.left + inset["l"], box.right - inset["r"]
@@ -201,7 +213,7 @@ def _paragraph(node: Any, scale: float) -> Paragraph | None:
     if not sizes:
         end = node.find(f"{_A}endParaRPr")
         sizes = [int(end.get("sz")) / 100 * scale] if end is not None and end.get("sz") else [0.0]
-    indent = int(props.get("marL", 0)) / _EMU_PER_PT if props is not None else 0.0
+    indent = _points(props.get("marL", "0")) if props is not None else 0.0
     points = props.find(f"{_A}spcBef/{_A}spcPts") if props is not None else None
     before = int(points.get("val")) / 100 if points is not None else 0.0
     return Paragraph(runs, max(sizes), indent=indent, space_before=before)
@@ -215,9 +227,7 @@ def _line_height(node: Any, single: float, tighter: float) -> float:
     share = spacing.find(f"{_A}spcPct") if spacing is not None else None
     if share is None:
         return single * (1 - tighter)
-    value = share.get("val")
-    part = float(value[:-1]) / 100 if value.endswith("%") else int(value) / 100000
-    return single * (part - tighter)
+    return single * (_share(share.get("val")) - tighter)
 
 
 def labels_above_titles(path: Path) -> list[tuple[int, str, str]]:
