@@ -57,10 +57,10 @@ For a new person and their own Claude Code or Codex session. The rules live in
 ## Who reviews and merges
 
 Collins has final say. Follow the [merge checklist](workflow.md#review-and-merge).
-dots accepts and squash-merges eligible batch PRs. Quality independently accepts and
-squash-merges qualifying #1609 Bug PRs. Collins designates a reviewer for other PRs.
+Duet is the only session that merges, one PR at a time. Anyone who finds a serious problem
+adds the `hold` label, which blocks the merge until they have rechecked the fix.
 For frontend changes, dots captures the current head and Collins sees the applicable
-screenshots before merge. Executors never merge their own PRs or enable auto-merge.
+screenshots before merge. Executors never merge or enable auto-merge.
 Nobody pushes to `main`. Every code PR needs a clean
 Codex review. Comment `@codex review` after the last push. The `independent-review` job
 of `PR text` passes once Codex has reviewed that commit with no unresolved findings.
