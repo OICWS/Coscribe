@@ -64,7 +64,11 @@ export function FileTree({
       asked.current.add(key);
       void listFolder(threadId, root, path)
         .then((listing): Folder => listing)
-        .catch((error: Error): Folder => ({ error: error.message }))
+        .catch((error: Error): Folder => {
+          // A failed listing is not a cached folder; reopening it should try again.
+          asked.current.delete(key);
+          return { error: error.message };
+        })
         .then((folder) => setFolders((all) => ({ ...all, [key]: folder })));
     },
     [threadId],
