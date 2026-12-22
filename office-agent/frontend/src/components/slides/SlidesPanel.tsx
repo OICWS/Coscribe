@@ -28,6 +28,7 @@ import { useSlideHistory } from "./useSlideHistory";
 import { deckEntries, downloadEntries, presentEntries, zoomEntries } from "./slideMenus";
 import { PanelCommentButton, PanelFileMenu, PanelTitleButton } from "../artifacts";
 import { setNotes, type Insert } from "../../lib/slideSource";
+import { DeckNotices, SlideSaveStatus } from "./SlideSaveStatus";
 import { useSlideSaveNotice } from "./useSlideSaveNotice";
 import { editSlide, getSlideParts, type SlideSave } from "../../lib/slideEditing";
 import { SlideMenu, type MenuEntry } from "./SlideMenu";
@@ -96,6 +97,9 @@ export function SlidesPanel({
   const name = path.split(/[\\/]/).pop() ?? path;
   const slide = slides[index];
   const building = useContext(DraftPages).length > 0;
+  const failure = shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed]);
+  const readOnly = Boolean(deck?.readOnly && !deck.native);
+  const notice = deck && !paused && !building && !deck.changed && !readOnly && !failure ? edits.notice : null;
   const beside = panelWidth >= PROPERTIES_BESIDE_FROM;
   const properties = ui.propertiesShown && slide && !locked && (
     <SlideProperties slide={slide} beside={beside} selection={ui.selection} design={design} onEdit={(change) => edits.edit(index, slide.version, change)} loadSource={() => edits.loadSource(index)} />
@@ -107,9 +111,9 @@ export function SlidesPanel({
       className="relative flex h-full min-h-0 flex-col outline-none"
       onKeyDown={(e) => ui.onKey(e, shownZoom, history.step)}
     >
-      <PanelTop title={deck?.title ?? fileTitle(path)} path={path} ui={ui} paused={paused} canComment={!locked} history={deck && editor !== "viewer" ? history : null} onMenu={openMenu} />
+      <PanelTop notice={notice} title={deck?.title ?? fileTitle(path)} path={path} ui={ui} paused={paused} canComment={!locked} history={deck && editor !== "viewer" ? history : null} onMenu={openMenu} />
       {deck && !paused && <SlideRecovery key={JSON.stringify([threadId, path, writing === undefined ? null : refreshKey])} thread={threadId} path={path} deck={deck} clearNotice={edits.clear} refresh={savedAt} />}
-      <DeckNotices notice={deck && !building ? edits.notice : null} changed={deck?.changed ?? false} readOnly={Boolean(deck?.readOnly && !deck.native)} error={shownError(building, deck, [error, edits.problem, downloads.failed, comments.failed])} />
+      <DeckNotices changed={deck?.changed ?? false} readOnly={readOnly} error={failure} />
       {(notBuilt || !deck) && building ? (
         <Building name={name} threadId={threadId} />
       ) : notBuilt ? (
@@ -335,40 +339,6 @@ function StageControls({
   );
 }
 
-function DeckNotices({ changed, readOnly, error, notice }: {
-  changed: boolean; readOnly: boolean; error: string | null; notice: ReturnType<typeof useSlideSaveNotice>["notice"];
-}) {
-  return (
-    <>
-      {readOnly && (
-        <div className="shrink-0 border-t border-[var(--border)] px-4 py-1.5 text-xs text-[var(--muted)]">
-          Read-only: The source pages for this presentation are unavailable. Ask Coscribe to change it, or open it in PowerPoint.
-        </div>
-      )}
-      {changed && (
-        <div className="shrink-0 border-t border-[var(--border)] px-4 py-1.5 text-xs text-[var(--warning)]">
-          The file has changed since Coscribe built it. Review the changes before editing.
-        </div>
-      )}
-      {!error && !changed && !readOnly && notice && (
-        <div className="relative h-0 shrink-0">
-          <div role="status" aria-label="Slide save" title={notice.detail} className="absolute inset-x-4 top-0 z-20 flex gap-2 text-xs leading-4 text-[var(--muted)]">
-            <span className="truncate">{notice.summary}</span>
-            {notice.warning && <span className="max-w-[60%] shrink-0 truncate text-[var(--warning)]">{notice.warning}</span>}
-          </div>
-        </div>
-      )}
-      {error && (
-        <div className="relative h-0 shrink-0">
-          <div role="alert" className="absolute inset-x-3 top-1 z-20 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--danger)] shadow-md">
-            {error}
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
-
 /** Under the stage: the slide's notes, then the bar and the thumbnail strip. */
 function BelowStage({
   ui,
@@ -431,6 +401,7 @@ function BelowStage({
 }
 
 function PanelTop({
+  notice,
   title,
   path,
   ui,
@@ -442,8 +413,9 @@ function PanelTop({
   title: string;
   path: string;
   ui: ReturnType<typeof useSlidesUi>;
-  /** Comments are pinned to a slide coscribe built; a foreign deck has none. */
+  notice: ReturnType<typeof useSlideSaveNotice>["notice"];
   paused: boolean;
+  /** Comments are pinned to a slide coscribe built; a foreign deck has none. */
   canComment: boolean;
   history: ReturnType<typeof useSlideHistory> | null;
   onMenu: (kind: "title" | "comments", anchor: DOMRect) => void;
@@ -451,11 +423,12 @@ function PanelTop({
   const { commenting, toggleCommenting: onToggleComments } = ui;
   const dock = useDockPanel();
   return (
-    <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+    <div className="@container flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
       <PanelTitleButton title={title} path={path} onMenu={(anchor) => onMenu("title", anchor)} />
       {paused && <span role="status" className="shrink-0 text-xs text-[var(--muted)]">AI is working</span>}
       {history && <SlideHistoryButtons {...history} />}
       <div className="flex-1" />
+      <SlideSaveStatus notice={notice} />
       {canComment && (
         <PanelCommentButton
           pressed={commenting}

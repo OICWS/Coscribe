@@ -12,9 +12,12 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from ._native_svg.svg_to_pptx.drawingml.utils import (
+    detect_text_lang,
     estimate_text_cluster_widths,
     is_cjk_char,
     split_project_text_clusters,
+    text_has_rtl_characters,
+    text_uses_rtl,
 )
 
 # Our advances are PowerPoint's within a few percent, not exactly: breaking a little short of the
@@ -192,3 +195,11 @@ def _breaks_between(before: str, after: str, spaced: bool) -> bool:
 
 def _is_cjk(cluster: str) -> bool:
     return any(is_cjk_char(ch) for ch in cluster)
+
+
+def line_profile(text: str) -> tuple[str, bool, bool, set[bool]]:
+    """The converter's inputs, besides the glyphs, that place a line's first baseline."""
+    # Even a space can bring a second font into the ascent calculation without
+    # changing the language.
+    slots = {is_cjk_char(char) for char in text}
+    return detect_text_lang(text), text_uses_rtl(text), text_has_rtl_characters(text), slots

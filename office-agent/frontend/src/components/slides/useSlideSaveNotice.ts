@@ -1,30 +1,44 @@
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SlideSave } from "../../lib/slideEditing";
+import { copy } from "./copy";
+import { changeText, limitText } from "./slideReceipt";
 
 type Step = "undo" | "redo" | "discard";
 
-function saveNotice(result?: SlideSave, step?: Step) {
+type Save = { result?: SlideSave; step?: Step };
+
+const ACTIONS = { undo: "undoSaved", redo: "redoSaved", discard: "editsDiscarded" } as const;
+
+function saveNotice({ result, step }: Save) {
   if (!result?.receipt?.requested) return null;
   const { requested, allowed_consequences: related = [], unverified } = result.receipt;
-  const label = step ? { undo: "Undo saved", redo: "Redo saved", discard: "Edits discarded" }[step] : "Saved";
-  const fields = requested.map((item) => item.replace(/^(text|fill) (slide [0-9]+) (.+)$/, "$1 on $2, $3"));
-  const changed = fields.join(", ") || (related.length ? "Related changes only" : "No changes reported");
-  const summary = `${label} · ${changed}`;
-  const warning = unverified?.length ? `Not verified · ${unverified.join(", ")}` : "";
+  const list = (items: string[]) => items.join(copy("receiptSeparator"));
+  const label = copy("saved");
+  const changes = list(requested.map(changeText)) || copy(related.length ? "relatedChangesOnly" : "noChangesReported");
+  const summary = `${step ? copy(ACTIONS[step]) : label} · ${changes}`;
+  const warning = unverified?.length ? copy("notVerified", { items: list(unverified.map(limitText)) }) : "";
   const detail = [summary, warning, ...related].filter(Boolean).join(" · ");
-  return { summary, warning, detail };
+  return { label, summary, warning, related, detail };
 }
 
 export function useSlideSaveNotice(thread: string, path: string, refreshKey: string) {
   // A late reply from a closed file or an outside refresh must not certify the new preview.
-  const key = JSON.stringify([thread, path, refreshKey]);
-  const [last, setLast] = useState<{ key: string; notice: ReturnType<typeof saveNotice> } | null>(null);
-  const [problem, setError] = useState<string | null>(null);
-  const show = useCallback((result?: SlideSave, step?: Step) => setLast({ key, notice: saveNotice(result, step) }), [key]);
-  const clear = useCallback(() => setLast(null), []);
+  const scope = useMemo(() => ({ thread, path, refreshKey }), [thread, path, refreshKey]);
+  const active = useRef(scope);
+  useLayoutEffect(() => { active.current = scope; }, [scope]);
+  const [last, setLast] = useState<{ scope: typeof scope; save: Save } | null>(null);
+  const [failure, setFailure] = useState<{ scope: typeof scope; message: string } | null>(null);
+  const show = useCallback((result?: SlideSave, step?: Step) => {
+    if (active.current === scope) setLast({ scope, save: { result, step } });
+  }, [scope]);
+  const clear = useCallback(() => {
+    if (active.current === scope) setLast(null);
+  }, [scope]);
   const setProblem = useCallback((message: string | null) => {
+    if (active.current !== scope) return;
     if (message) clear();
-    setError(message);
-  }, [clear]);
-  return { notice: last?.key === key ? last.notice : null, show, clear, problem, setProblem };
+    setFailure(message ? { scope, message } : null);
+  }, [scope, clear]);
+  const problem = failure?.scope === scope ? failure.message : null;
+  return { notice: last?.scope === scope ? saveNotice(last.save) : null, show, clear, problem, setProblem };
 }

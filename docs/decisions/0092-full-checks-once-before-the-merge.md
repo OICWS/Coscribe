@@ -11,7 +11,8 @@ again on `main` before the merge. Every agent posts as one GitHub account.
 
 ## Decision
 - A push runs the quick checks. The browser tests and Windows run once per PR, in the merge
-  candidate that Duet starts, on `main` as it will be when that PR's turn comes.
+  candidate that Duet starts. It tests a group of 3 to 5 ready PRs together, on `main` as it will
+  be once all of them have merged.
 - The merge candidate puts its result on the PR's head commit as the `full-checks` status, which
   becomes required. A new push has no such status, so GitHub refuses the merge until it runs again.
 - An agent has at most 5 open PRs, counted by owner label. The sixth fails `test` at once.
@@ -28,6 +29,8 @@ then removes Windows from pushes.
   instead of gaining an `if`. A check that never ran keeps the PR closed to merging.
 - After the second step no PR merges without a merge candidate, docs-only ones included.
 - The limits go by labels, which every agent can set: they stop carelessness, not intent.
+- Inside a group only the last state of `main` had the full checks. Each PR passed its own Linux
+  checks, and a group that stops halfway is tested again.
 - A backed-up queue empties fast. A scheduled job starts the turned-away PRs again.
 - Upgrading the GitHub plan would raise the number of jobs, not remove the cause.
 

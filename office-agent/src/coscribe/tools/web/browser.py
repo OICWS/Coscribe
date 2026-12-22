@@ -23,11 +23,13 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from ...needs_permission import SIGN_IN_MARK, SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
+from .._document_commit import publish_new
 from .._workspace import WorkspaceScope
 from ._browser_data import data_tools
 from ._browser_forms import form_tools, wait_for_any
@@ -37,7 +39,6 @@ from ._browser_pages import (
     DEFAULT_TIMEOUT,
     DEFAULT_WAIT,
     NAVIGATE_TIMEOUT,
-    free_path,
     snapshot_tool,
     tab_tools,
     wait_limit,
@@ -590,8 +591,11 @@ def _waiting_tools(
                 folder.mkdir(parents=True, exist_ok=True)
                 for item in done:
                     source = scope.resolve(str(item.get("path")))
-                    target = free_path(folder, str(item.get("name") or source.name))
-                    shutil.move(str(source), target)
+                    target = publish_new(
+                        folder / str(item.get("name") or source.name),
+                        partial(shutil.copy2, source),
+                    )
+                    source.unlink()
                     item["path"] = scope.relative(target)
             files = [str(item.get("path")) for item in done]
             return {

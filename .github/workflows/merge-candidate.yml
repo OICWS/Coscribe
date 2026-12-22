@@ -1,7 +1,8 @@
 name: Merge candidate
 
 # The full checks, once per pull request, right before it merges (decision 0092). A push runs only
-# the quick ones. Each accepted pull request is tested on main as it will be when its turn comes.
+# the quick ones. A group of accepted pull requests is tested together, on main as it will be once
+# they have all merged.
 "on":
   workflow_dispatch:
     inputs:
@@ -9,6 +10,10 @@ name: Merge candidate
         description: Accepted PR numbers in merge order, separated by spaces
         type: string
         required: true
+      separately:
+        description: Test after each PR instead of once for the group, to find the one that breaks it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,7 +38,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PULLS: ${{ inputs.pulls }}
-        run: python3 -I office-agent/scripts/merge_candidate.py plan "$PULLS" >> "$GITHUB_OUTPUT"
+          SEPARATELY: ${{ inputs.separately }}
+        run: python3 -I office-agent/scripts/merge_candidate.py plan "$PULLS" "$SEPARATELY" >> "$GITHUB_OUTPUT"
 
   candidate:
     needs: plan
@@ -53,3 +59,4 @@ jobs:
       through: ${{ matrix.through }}
       heads: ${{ matrix.heads }}
       e2e: ${{ matrix.e2e }}
+      report: ${{ matrix.report }}
