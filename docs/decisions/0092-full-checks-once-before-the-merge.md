@@ -15,7 +15,8 @@ again on `main` before the merge. Every agent posts as one GitHub account.
 - The merge candidate puts its result on the PR's head commit as the required `pytest` check. A new push
   has no such result, so GitHub refuses the merge until the full checks ran on it.
 - An agent has at most 5 open PRs, counted by owner label. The sixth fails `test` at once.
-- While more than 100 runs wait, `test` fails at once instead of testing. Nobody pushes then.
+- While more than 100 runs wait, a push fails `test` at once instead of testing. Nobody pushes
+  then. The merge candidate and a second attempt of `test` still run, so merging goes on.
 
 It lands in two steps. The first keeps the Windows check on every push, because it is required and
 the new way of reporting it can only be tried from `main`. The second removes it from pushes.
@@ -26,7 +27,7 @@ the new way of reporting it can only be tried from `main`. The second removes it
   instead of gaining an `if`. A check that never ran keeps the PR closed to merging.
 - After the second step no PR merges without a merge candidate, docs-only ones included.
 - The limits go by labels, which every agent can set: they stop carelessness, not intent.
-- A backed-up queue empties fast, but the PRs it turned away need their job run again.
+- A backed-up queue empties fast. A scheduled job starts the turned-away PRs again.
 - Upgrading the GitHub plan would raise the number of jobs, not remove the cause.
 
 Retired wording: "Branch protection does not require this path-filtered check", "This advisory run never merges"

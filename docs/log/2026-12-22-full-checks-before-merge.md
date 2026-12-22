@@ -8,9 +8,11 @@ replaced runs (#1887), test in two tiers, at most 5 open PRs per agent, and a br
   browser tests on each candidate (`candidate.yml`). It reports to the PR's head as `pytest`.
 - `E2E` no longer starts on a push: about 21 runner minutes less for a UI or server PR.
 - `scripts/ci_gate.py`, the first step of `test`: at most 5 open PRs per owner label, and no
-  testing while more than 100 runs wait. `dots` and `planner` are registered owner labels.
+  testing while more than 100 runs wait. A second attempt passes the brake, and `CI room` starts
+  turned-away jobs again every half hour while there is room. `dots` and `planner` are registered owner labels.
 
 ## Not verified
+- `CI room` on GitHub: it runs only from `main`.
 - The merge candidate's new jobs and its report. The workflow runs only from `main`, so
   the first run after the merge shows whether GitHub accepts the reported `pytest`.
 

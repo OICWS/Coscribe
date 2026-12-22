@@ -2,6 +2,7 @@
 
     python scripts/ci_gate.py queue       # before you push: exit 1 while the queue is backed up
     python scripts/ci_gate.py pr <number> # the first step of the `test` job: both checks
+    python scripts/ci_gate.py rerun       # ci-room.yml: start again what was turned away
 
 GitHub runs about 20 jobs at a time for the whole account, and several agents share it. Without a
 limit a few minutes of pull requests filled the queue for a day (decision 0092). Needs only `gh`
@@ -11,6 +12,7 @@ and the standard library: it runs before anything is installed.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -20,6 +22,7 @@ from typing import Any
 
 MAX_OPEN = 5
 MAX_WAITING = 100
+STEP = "Room for this pull request in the queue"
 # Pull requests opened before the limit existed finish as they are and take no agent's room.
 LIMIT_STARTS = "2026-12-23T00:00:00Z"
 # Except for these: the maintainer paused their new ones until the old ones are done (#1341).
@@ -76,33 +79,71 @@ def open_pulls() -> list[dict[str, Any]]:
         page += 1
 
 
+def _owners() -> list[str]:
+    policy = Path(__file__).with_name("pr_labels.toml").read_text(encoding="utf-8")
+    owners: list[str] = tomllib.loads(policy)["owners"]
+    return owners
+
+
+def rerun() -> int:
+    """Run the turned-away jobs again, oldest pull request first, while the queue has room."""
+    room = MAX_WAITING - waiting()
+    if room <= 0:
+        print("The queue is still backed up.")
+        return 0
+    pulls = open_pulls()
+    failed = _api(
+        "actions/workflows/office-agent-ci.yml/runs?event=pull_request&status=failure&per_page=100"
+    )["workflow_runs"]
+    # Newest first, so the first run of a head is the one GitHub shows.
+    newest: dict[str, int] = {}
+    for run in failed:
+        newest.setdefault(run["head_sha"], run["id"])
+    for pull in sorted(pulls, key=lambda pull: int(pull["number"])):
+        run_id = newest.get(pull["head"]["sha"])
+        if run_id is None or room <= 0 or ahead(pull["number"], pulls, _owners())[1]:
+            continue
+        jobs = _api(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
+        steps = [step for job in jobs for step in job["steps"]]
+        if any(step["name"] == STEP and step["conclusion"] == "failure" for step in steps):
+            path = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/rerun-failed-jobs"
+            subprocess.run(["gh", "api", "-X", "POST", path], check=True)
+            print(f"Started #{pull['number']} again.")
+            room -= 1
+    return 0
+
+
 def main(argv: list[str]) -> int:
+    if argv[0] == "rerun":
+        return rerun()
     failed = False
     if argv[0] == "pr":
-        policy = Path(__file__).with_name("pr_labels.toml").read_text(encoding="utf-8")
-        name, older = ahead(int(argv[1]), open_pulls(), tomllib.loads(policy)["owners"])
+        name, older = ahead(int(argv[1]), open_pulls(), _owners())
         if older:
             failed = True
             print(
                 f"{len(older)} older pull requests with {name} are open, and an agent may have "
                 f"{MAX_OPEN}: {', '.join(f'#{n}' for n in older)}. Finish or close one of them, "
-                "then run this job again."
+                "then it starts again by itself."
             )
     count = waiting()
-    if count > MAX_WAITING:
+    # Someone chose to run it again, such as the merger for an accepted pull request: merging is
+    # what empties the queue, so the brake never holds that back.
+    chosen = argv[0] == "pr" and int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1
+    if count > MAX_WAITING and not chosen:
         failed = True
         print(
             f"{count} runs are waiting, more than {MAX_WAITING}. Push nothing for now: answer "
             "reviews and merge what is green."
             + (
-                " Nothing was tested. Run this job again when `python scripts/ci_gate.py queue` "
-                "passes."
+                " Nothing was tested. This job starts again by itself once there is room. The "
+                "merger may run it again now for an accepted pull request."
                 if argv[0] == "pr"
                 else ""
             )
         )
     if not failed:
-        print(f"There is room: {count} runs are waiting.")
+        print(f"This may run: {count} runs are waiting.")
     return int(failed)
 
 

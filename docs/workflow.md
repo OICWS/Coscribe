@@ -206,7 +206,9 @@ branches to try CI, no closing and reopening; only the comments a person needs.
 
 All agents also share about 20 CI jobs at a time, so CI holds two limits itself (decision 0092,
 `office-agent/scripts/ci_gate.py`). Over either one, the required `test` check fails at its first
-step and nothing is tested. Run that job again once there is room.
+step and nothing is tested. `CI room` starts it again within about half an hour of there being
+room. The merge candidate is never held back, and running `test` again by hand passes the brake.
+Only the merger does that, for an accepted PR.
 
 - **At most 5 open PRs per agent**, drafts and stacked ones included, counted by the owner label
   (`owners` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
@@ -357,7 +359,7 @@ keep the relevant status, label or dependency current. Notifications alone are u
    2. *Checks.* Check the latest runs on the current head. Re-run a cancelled run once.
       Return failures to the executor. All required checks must pass before merge, including
       `independent-review`. When `test` stopped at "Room for this pull request in the queue"
-      ("Pace"), run it again once there is room.
+      ("Pace") because of the queue, run that job again: a second attempt passes the brake.
    3. *Review.* Codex commented "Didn't find any major issues" with the head commit as the
       reviewed commit, or left 👍 after the head was pushed, and no Codex inline finding was made on
       the head (an inline comment's original_commit_id field says where it was made).

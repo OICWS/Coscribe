@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -75,3 +76,50 @@ def test_the_job_fails_for_the_limit_when_the_queue_is_empty(
     assert gate.main(["pr", "6"]) == 1
     assert "#1, #2, #3, #4, #5" in capsys.readouterr().out
     assert gate.main(["pr", "5"]) == 0
+
+
+def test_a_second_attempt_passes_the_brake_so_merging_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        gate, "_api", lambda path: [] if path.startswith("pulls?") else {"total_count": 700}
+    )
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    assert gate.main(["pr", "6"]) == 1
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    assert gate.main(["pr", "6"]) == 0
+    assert gate.main(["queue"]) == 1
+
+
+@pytest.mark.parametrize(("waiting", "started"), [(0, [101, 102]), (99, [101]), (100, [])])
+def test_turned_away_runs_start_again_while_there_is_room(
+    waiting: int, started: list[int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pulls = [_pull(n, "planner", head={"sha": f"s{n}"}) for n in range(1, 8)]
+    # 3 failed a real test. 6 and 7 are still over the limit.
+    runs = [{"head_sha": f"s{n}", "id": 100 + n} for n in (7, 6, 3, 2, 1)]
+    runs.append({"head_sha": "s1", "id": 50})
+
+    def api(path: str) -> Any:
+        if path.startswith("pulls?"):
+            return pulls
+        if "/jobs" in path:
+            step = "Checks" if "/103/" in path else gate.STEP
+            return {"jobs": [{"steps": [{"name": step, "conclusion": "failure"}]}]}
+        if "workflows/" in path:
+            return {"workflow_runs": runs}
+        return {"total_count": waiting if "status=queued" in path else 0}
+
+    posted: list[int] = []
+    monkeypatch.setattr(gate, "_api", api)
+    monkeypatch.setattr(
+        gate.subprocess, "run", lambda args, check: posted.append(int(args[-1].split("/")[-2]))
+    )
+    assert gate.main(["rerun"]) == 0
+    assert posted == started
+
+
+def test_the_step_the_rerun_looks_for_is_the_one_in_the_workflow() -> None:
+    root = Path(__file__).parents[2]
+    text = (root / ".github/workflows/office-agent-ci.yml").read_text(encoding="utf-8")
+    assert f"- name: {gate.STEP}\n" in text
