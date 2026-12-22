@@ -343,3 +343,53 @@ for (const replace of [true, false]) {
     }
   });
 }
+
+test("keyboard switches pinned previews without reopening the file tree", async ({ page }) => {
+  const id = randomUUID().slice(0, 8);
+  const names = [`notes-${id}.md`, `summary-${id}.md`];
+  const headings = ["Notes for review", "Summary for review"];
+  for (const [i, name] of names.entries()) writeFileSync(join(workspace, name), `# ${headings[i]}\n`);
+  try {
+    await page.goto(freshThreadPath("keyboard-files"));
+    await waitForConnected(page);
+    await page.locator("textarea").fill("Reply with just the word ok.");
+    await page.keyboard.press("Enter");
+    await page.getByTitle("Files", { exact: true }).click();
+    const panel = page.getByRole("region", { name: "Files", exact: true });
+    const filter = panel.getByLabel("Filter files");
+    for (const name of names) {
+      await filter.fill(name);
+      await panel.getByRole("button", { name, exact: true }).dblclick();
+    }
+    const tabs = panel.getByRole("tab");
+    const notes = tabs.nth(0), summary = tabs.nth(1);
+    await expect(tabs).toHaveCount(2);
+    await panel.getByTitle("Hide file tree").click();
+    await expect(filter).toBeHidden();
+
+    // Enter the strip by keyboard from the selected tab's pin action.
+    const pin = summary.getByTitle("Let the next file replace this tab");
+    await pin.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(summary).toBeFocused();
+    for (const [key, index] of [["ArrowRight", 0], ["ArrowLeft", 1], ["Home", 0], ["End", 1]] as const) {
+      await page.keyboard.press(key);
+      await expect(tabs.nth(index)).toBeFocused();
+      await expect(tabs.nth(index)).toHaveAttribute("aria-selected", "true");
+      await expect(panel.getByRole("heading", { name: headings[index] })).toBeVisible();
+      await expect(filter).toBeHidden();
+    }
+    await page.keyboard.press("Tab");
+    await expect(pin).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(pin).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(summary.getByTitle("Close")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(tabs).toHaveCount(1);
+    await expect(notes).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByRole("heading", { name: headings[0] })).toBeVisible();
+  } finally {
+    for (const name of names) unlinkSync(join(workspace, name));
+  }
+});

@@ -1,5 +1,5 @@
 import { filesCopy } from "../../lib/filesCopy";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { saveBlob } from "../../lib/slides";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
@@ -132,7 +132,7 @@ function ThreadFiles({ threadId, refreshKey, onView, onPreview }: FilesPanelProp
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
-        <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div role="tablist" onKeyDown={moveFileTabFocus} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.open.length === 0 && <span className="px-2 text-[15px]">{filesCopy("files")}</span>}
           {tabs.open.map(({ ref, kept }) => (
             <FileTab
@@ -241,14 +241,34 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
   );
 }
 
+// Only the tab itself owns navigation; its pin/close buttons keep their normal keys.
+function moveFileTabFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(':scope > [role="tab"]'));
+  const current = tabs.findIndex((tab) => tab === event.target);
+  if (current < 0) return;
+  let next: number;
+  switch (event.key) {
+    case "ArrowLeft": next = (current + tabs.length - 1) % tabs.length; break;
+    case "ArrowRight": next = (current + 1) % tabs.length; break;
+    case "Home": next = 0; break;
+    case "End": next = tabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  tabs[next].focus();
+}
+
 function FileTab(props: { name: string; title: string; selected: boolean; kept: boolean; onSelect: () => void; onKeep: () => void; onClose: () => void }) {
   const { name, title, selected, kept, onSelect, onKeep, onClose } = props;
   return (
     <div
       role="tab"
       aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
+      onFocus={(event) => { if (!selected && event.target === event.currentTarget) onSelect(); }}
       title={title}
-      className={`group flex h-9 shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
+      className={`group flex h-9 shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
       onClick={onSelect}
       onDoubleClick={onKeep}
     >
