@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from typing import Any
 
 from .compare import Fields, Key, describe
@@ -65,15 +66,55 @@ def _date_system(value: Any) -> set[str]:
     return {part[1].get("date1904", "0") for part in value or ()} - {"0"}
 
 
-def _shown(frames: Any) -> list[tuple[int, str]]:
-    """Which of the charts at one cell are hidden or left out of the print."""
-    return [
-        (number, setting)
-        for number, frame in enumerate(frames or ())
-        for part in frame or ()
-        for setting, usual in (("hidden", ("0", "false")), ("fPrintsWithSheet", ("1", "true")))
-        if part.get(setting, usual[0]) not in usual
-    ]
+# What openpyxl writes into a picture or a chart frame that it writes anew. Anything else that
+# was not there before is an edit, such as another name, a line or an effect.
+_WRITTEN = {
+    "cNvPr": {"id": r"\d+", "name": r"(Image|Chart) \d+", "descr": "Picture"},
+    "blip": {"cstate": "print"},
+    "prstGeom": {"prst": "rect"},
+    "prstDash": {"val": "solid"},
+    **dict.fromkeys(("cNvPicPr", "clientData", "spPr", "stretch", "fillRect", "ln"), {}),
+}
+Marks = set[tuple[str, str, str]]
+
+
+def _hides(marks: Marks) -> set[str]:
+    return {
+        setting
+        for _, setting, value in marks
+        if (setting == "hidden" and value not in ("0", "false"))
+        or (setting == "fPrintsWithSheet" and value not in ("1", "true"))
+    }
+
+
+def _only_lost(old: Marks, new: Marks) -> bool:
+    """Whether a drawing lost no more than its look, and gained only what a writer adds."""
+    return _hides(old) == _hides(new) and all(
+        re.fullmatch(_WRITTEN.get(tag, {}).get(name, "(?!)"), value)
+        if name
+        else tag in _WRITTEN and not value
+        for tag, name, value in new - old
+    )
+
+
+def _frame_marks(frame: Any) -> Marks:
+    return {("cNvPr", k, v) for part in frame or () for k, v in part.items()}
+
+
+def _picture_marks(value: Any) -> Marks:
+    found: Marks = set()
+
+    def visit(node: Any) -> None:
+        tag, attributes, text, children = node
+        tag = tag.rpartition("}")[2]
+        found.add((tag, "", text or ""))
+        found.update((tag, k, v) for k, v in attributes.items() if isinstance(v, str))
+        for child in children:
+            visit(child)
+
+    for item in value or ():
+        visit(item)
+    return found
 
 
 def _printed(value: Any) -> list[Any]:
@@ -158,7 +199,12 @@ class Scope:
         # A new value replaces the runs inside the old one.
         if kind in _WITH_CELL and (sheet, "cell", address) in self.requested:
             return "allowed_consequences"
-        if kind == "pivot data" and self._refreshed(after.get(key), after):
+        # The report has to read the same range as before.
+        if (
+            kind == "pivot data"
+            and (self.before.get(key) or ())[:2] == (after.get(key) or ())[:2]
+            and self._refreshed(after.get(key), after)
+        ):
             return "allowed_consequences"
         if kind == "sheet order":
             old, new = self.before.get(key, ()), after.get(key, ())
@@ -207,8 +253,8 @@ class Scope:
         if kind == "active sheet":
             return True
         if kind == "chart frame":
-            # A chart may lose its name. It may not appear, disappear or stop printing.
-            return _shown(old) == _shown(new)
+            pairs = zip_longest(old or (), new or ())
+            return all(_only_lost(_frame_marks(a), _frame_marks(b)) for a, b in pairs)
         if kind == "document property":
             # A writer drops a property or adds its own. It never has a reason to reword one.
             return old is None or new is None
@@ -225,7 +271,11 @@ class Scope:
             return old is not None and new == [_without_extensions(report) for report in old]
         # A picture is written anew. It has to be the same picture, cropped and placed the same.
         picture = _picture(old) if kind == "object" else None
-        return picture is not None and picture == _picture(new)
+        return (
+            picture is not None
+            and picture == _picture(new)
+            and _only_lost(_picture_marks(old), _picture_marks(new))
+        )
 
     def differences(self, after: Fields, *, verified_caches: bool = False) -> Differences:
         """Compare every field, retaining uncertainty alongside collateral changes.
