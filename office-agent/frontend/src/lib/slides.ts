@@ -98,7 +98,7 @@ export function transitionLabel(name: string | null): string {
 /** What the Download menu offers; "png" is the current slide, drawn here. */
 export type SlideExport = "pdf" | "html" | "png" | "pptx" | "pptx-basic";
 
-/** The file for a download: from the server, or for "png" the slide `index` drawn at 1920 × 1080. */
+/** The file for a download: from the server, or for "png" the slide `index` drawn to fit within 1920 × 1080. */
 export async function slideExport(
   threadId: string,
   path: string,
@@ -126,9 +126,10 @@ async function drawSlide(url: string): Promise<Blob> {
   image.src = url;
   await image.decode();
   const canvas = document.createElement("canvas");
-  canvas.width = SLIDE_WIDTH;
-  canvas.height = SLIDE_HEIGHT;
-  canvas.getContext("2d")?.drawImage(image, 0, 0, SLIDE_WIDTH, SLIDE_HEIGHT);
+  const scale = Math.min(SLIDE_WIDTH / image.naturalWidth, SLIDE_HEIGHT / image.naturalHeight);
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("The slide could not be drawn"))), "image/png"),
   );
