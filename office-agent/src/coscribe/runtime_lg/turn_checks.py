@@ -304,6 +304,8 @@ def _receipt_line(content: str, *, script: bool) -> str:
         or not isinstance(receipt.get("allowed_consequences"), list)
     ):
         return ""
+    if lost := receipt.get("not_kept"):
+        return f"Saved without these settings, which the user should know: {json.dumps(lost)}."
     if receipt["requested"] == ["whole file replacement"]:
         return f"Verified that the saved bytes match the whole file replacement. {_VISUAL}"
     return (
