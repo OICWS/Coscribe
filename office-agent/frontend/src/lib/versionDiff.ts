@@ -46,11 +46,3 @@ export function compareVersions(older: Workflow, newer: Workflow): VersionDiff {
   ].filter(Boolean);
   return { steps, inputs, otherwise };
 }
-
-export const VERSION_HOW: Record<string, string> = {
-  created: "Created",
-  edited: "Edited",
-  conversation: "Saved from a conversation",
-  restored: "Restored",
-  found: "As it was before versions were kept",
-};
