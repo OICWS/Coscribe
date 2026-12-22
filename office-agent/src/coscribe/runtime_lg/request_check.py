@@ -9,7 +9,9 @@ no reading calls when everything is there."""
 
 from __future__ import annotations
 
+import html
 import re
+import zipfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -42,6 +44,10 @@ _WHOLE_CHARS = 4000
 _OUTLINE_LINES = 60
 _FILES = 3
 _MAX_CELLS = 20_000
+_PACKAGE_BYTES = 50_000_000
+_ATTRIBUTE = re.compile(r'="([^"]{2,500})"')
+_TEXT_END = re.compile(r"</(?:\w+:)?(?:p|c|v|f|si)>|<(?:\w+:)?(?:br|tab|cr)\b[^>]*>")
+_TAG = re.compile(r"<[^>]*>")
 _NOT_READ = "[the rest of the workbook was not read]"
 _PART_ENDS = re.compile(r"[\n;；。，、]|,\s|[.!?]\s|\band\b")
 _WORD = re.compile(r"[^\W_]+")
@@ -74,8 +80,26 @@ def has_many_parts(request: str) -> bool:
     return parts >= _MANY_PARTS
 
 
+_RUNNING_TEXTS = (
+    "header",
+    "first_page_header",
+    "even_page_header",
+    "footer",
+    "first_page_footer",
+    "even_page_footer",
+)
+
+
+def _paragraphs(part: Any) -> Any:
+    from docx.oxml.ns import qn
+
+    # The part's own list leaves out the paragraphs of its tables and text boxes.
+    return part._element.iter(qn("w:p"))
+
+
 def _word(path: Path) -> tuple[list[str], list[str]]:
     from docx import Document
+    from docx.oxml.ns import qn
     from docx.table import Table
 
     document = Document(str(path))
@@ -97,10 +121,14 @@ def _word(path: Path) -> tuple[list[str], list[str]]:
             text.append(mark + block.text)
     seen: dict[str, None] = {}
     for section in document.sections:
-        for name, part in (("header", section.header), ("footer", section.footer)):
-            line = " / ".join(p.text.strip() for p in part.paragraphs if p.text.strip())
+        for name in _RUNNING_TEXTS:
+            part = getattr(section, name)
+            if part.is_linked_to_previous:
+                continue
+            words = ("".join(t.text or "" for t in p.iter(qn("w:t"))) for p in _paragraphs(part))
+            line = " / ".join(text.strip() for text in words if text.strip())
             if line:
-                seen[f"[{name}] {line}"] = None
+                seen[f"[{name.replace('_', ' ')}] {line}"] = None
     return [*outline, *seen], [*text, *seen]
 
 
@@ -180,6 +208,30 @@ _READERS: dict[str, Callable[[Path], tuple[list[str], list[str]]]] = {
 }
 
 
+def _all_words(path: Path, text: list[str]) -> str | None:
+    """Everything a word of the request could stand in, shown to the model or not, so that no word
+    is called missing because its place was not read: text boxes, comments, alt text, links,
+    charts. None when that can't be told."""
+    if path.suffix.lower() == ".pdf":
+        # A page without text is a picture of its words.
+        blank = any(
+            line.startswith("[page ") and (n + 1 == len(text) or text[n + 1].startswith("[page "))
+            for n, line in enumerate(text)
+        )
+        return None if blank else "\n".join(text)
+    words: list[str] = []
+    with zipfile.ZipFile(path) as package:
+        parts = [i for i in package.infolist() if i.filename.endswith((".xml", ".rels"))]
+        if sum(part.file_size for part in parts) > _PACKAGE_BYTES:
+            return None
+        for part in parts:
+            xml = package.read(part).decode("utf-8", "replace")
+            words += _ATTRIBUTE.findall(xml)
+            # A word can be split over runs, so only the end of a paragraph or cell parts two.
+            words.append(_TAG.sub("", _TEXT_END.sub(" ", xml)))
+    return html.unescape("\n".join([*text, *words]))
+
+
 def _quoted(request: str) -> list[str]:
     found = [next(filter(None, groups)).strip() for groups in _QUOTED.findall(request)]
     return [q for q in dict.fromkeys(found) if q and not _FILE_NAME.search(q)]
@@ -220,14 +272,15 @@ def request_note(
                 continue
             seen.add(path)
             outline, text = _READERS[path.suffix.lower()](path)
+            words = _all_words(path, text)
         except Exception:
             # A file these libraries can't read is the delivery check's to report.
             all_read = False
             continue
         whole = "\n".join(text)
-        everything.append(whole)
+        everything.append(words or "")
         partly = _NOT_READ in text
-        all_read = all_read and not partly
+        all_read = all_read and words is not None
         if len(whole) <= _WHOLE_CHARS and not partly:
             shown.append(f'<file path="{name}">\n{whole}\n</file>')
             continue

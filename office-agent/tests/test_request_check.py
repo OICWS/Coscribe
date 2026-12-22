@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from docx import Document
+from docx.shared import Inches
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -85,6 +86,34 @@ def test_a_long_workbook_is_shown_by_its_sheets_in_order(tmp_path: Path) -> None
     assert "1: Motion | Owner" in note and "motion 399" not in note
     # The words of the part not shown still count as found.
     assert "another form: Draft\n" in note
+
+
+def test_words_in_a_first_page_header_or_a_footer_table_are_found_and_shown(
+    tmp_path: Path,
+) -> None:
+    document = Document()
+    section = document.sections[0]
+    section.different_first_page_header_footer = True
+    section.first_page_header.paragraphs[0].add_run("Dr")
+    section.first_page_header.paragraphs[0].add_run("aft")
+    section.footer.add_table(1, 1, Inches(2)).cell(0, 0).text = "Final"
+    document.core_properties.title = "Decision Register"
+    document.save(str(tmp_path / "m.docx"))
+
+    note = _note(tmp_path / "m.docx") or ""
+
+    assert "[first page header] Draft" in note and "[footer] Final" in note
+    assert "Quoted in the request and not found" not in note
+
+
+def test_no_word_is_called_missing_from_a_pdf_with_a_page_without_text(tmp_path: Path) -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    writer.write(tmp_path / "p.pdf")
+
+    note = _note(tmp_path / "p.pdf") or ""
+
+    assert "[page 1]" in note and "Quoted in the request and not found" not in note
 
 
 def test_words_are_not_called_missing_when_part_of_a_workbook_was_not_read(tmp_path: Path) -> None:
