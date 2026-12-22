@@ -60,9 +60,36 @@ original have no score. Re-check saved outputs with `--check-only`.
   counts as damage. The scorer also checks worksheet extensions and names scoped to a sheet.
 - PowerPoint scope tokens identify whole shapes by original text or name and slide-local
   ID. The scorer checks the remaining package fields, including slide masters and notes.
-  `theme:*` permits theme changes and `appearance:*` allows redesign with the original text runs.
+  `theme:*` permits theme changes. `slides:added` permits an inserted slide while every original
+  slide keeps its order and links. `appearance:*` allows a redesign, even one that rebuilds the
+  slides: each original paragraph must still be readable and each native chart keep its numbers.
+  Differences that an ordinary save makes and no reader can see (folder entries in the package,
+  unused type declarations, absolute link targets, line breaks between XML elements, an empty
+  text body on a plain shape) are not counted. A deleted or replaced slide counts once.
 - Media and custom XML remain protected. Scores from the older unit counter have a
   different denominator. Recheck both sides of a comparison with the same scorer.
+
+### Was the edit right, and was the rest kept
+
+Each task that edits a file gets one `verdict` in `checks.json` and `summary.md`, in both suites
+and for every arm. It describes the file, not what the agent said or how it handed the file over
+(`outcome` and `delivery_status` do).
+
+| Verdict | The request | Everything else |
+|---|---|---|
+| `correct` | Carried out | Kept |
+| `collateral` | Carried out | Something changed or was lost |
+| `wrong_target` | Not carried out | Something changed or was lost |
+| `edit_failed` | Attempted inside its scope, not carried out | Kept |
+| `unchanged` | Nothing changed | Kept |
+
+`unverified` means the comparison could not run and `no_usable_file` that there is no file to
+open. An own task names the checks of its request in `edit_checks` of `expect.json`. A fact the
+original already held, its tables, pictures and template count as kept content: losing one is
+listed under `kept_checks`, never as a failed edit. A real-file task counts every declared check
+as part of the edit. Two PowerPoint checks exist for this: `fills` (a named shape's colour) and
+`restyled` (the `colours` or the `design` differ from the original's; the judge says whether they
+are better).
 
 ### Edit fidelity on real files
 
@@ -130,8 +157,8 @@ python -m evals.fidelity.controls
 Pass the same optional `--cache DIRECTORY` to both commands for a different cache.
 Each pass builds four independent answers per original in temporary directories.
 The command sends their digests through the normal delivery check and scores them
-with `evals.run.check_task`. It prints expected and observed verdicts, failed edit
-checks, changed fields and SHA-256. A mismatch, a different repeat or a changed
+with `evals.run.check_task`. It prints expected and observed verdicts, the four-way
+`verdict`, failed edit checks, changed fields and SHA-256. A mismatch, a different repeat or a changed
 input or earlier output fails the command. No document or answer is committed.
 
 For Excel edits, recalculation still has to succeed. An unchanged numeric arithmetic

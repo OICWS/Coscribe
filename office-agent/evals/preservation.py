@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 from collections import Counter
+from io import BytesIO
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -30,7 +32,11 @@ def _extras(path: Path, fields: Fields) -> None:
                 or "/media/" in name
                 or name.startswith("word/charts/")
             ):
-                fields[name] = hashlib.sha256(package.read(name)).digest()
+                data = package.read(name)
+                if name.startswith("word/comments"):
+                    # Saving a document writes this part again. Compare what it says.
+                    data = ET.canonicalize(data.decode("utf-8-sig")).encode()
+                fields[name] = hashlib.sha256(data).digest()
 
 
 def _paragraphs(fields: Fields, exclude: set[int]) -> dict[str, str]:
@@ -177,6 +183,20 @@ def _excel(source: Path, result: Path, scope: list[str]) -> tuple[Fields, Fields
     return before, after
 
 
+def _title(slide: Any, shape_id: int) -> Any:
+    """The shape with this ID, or None once an edit deleted or replaced it."""
+    if slide is None:
+        return None
+    return next(
+        (
+            shape
+            for shape in slide.element.iterfind(".//{*}sp")
+            if shape.find("./{*}nvSpPr/{*}cNvPr").get("id") == str(shape_id)
+        ),
+        None,
+    )
+
+
 def _title_format(shape: Any) -> Fields:
     """Compare local size and fill changes, independent of words or run boundaries."""
     from lxml import etree
@@ -186,7 +206,7 @@ def _title_format(shape: Any) -> Fields:
         qn("a:" + tag)
         for tag in ("solidFill", "noFill", "gradFill", "blipFill", "pattFill", "grpFill")
     }
-    body = shape.element.find(qn("p:txBody"))
+    body = shape.find(qn("p:txBody"))
     sizes, colours = [], []
     for paragraph in body.findall(qn("a:p")):
         props = paragraph.find(qn("a:pPr"))
@@ -216,6 +236,133 @@ def _title_format(shape: Any) -> Fields:
     }
 
 
+def _declare_present_parts(types: Any, names: list[str]) -> None:
+    """Drop declarations for parts and extensions the package does not hold."""
+    declared = {node.get("PartName") for node in types}
+    parts = {f"/{name}" for name in names}
+    extensions = {p.rpartition(".")[2].lower() for p in parts - declared}
+    for node in list(types):
+        extension = node.get("Extension")
+        if (
+            node.get("PartName") not in parts
+            if extension is None
+            else (extension.lower() not in extensions)
+        ):
+            types.remove(node)
+
+
+def _compact(path: Path) -> bytes:
+    """The package without differences no reader of the deck can see: ZIP folder entries,
+    declarations of absent parts, relative link targets, line breaks between XML elements and
+    the empty text body of a plain shape. An ordinary library drops or adds these when it saves,
+    so counting them would score the library, not the edit."""
+    from lxml import etree
+
+    output = BytesIO()
+    with ZipFile(path) as package, ZipFile(output, "w") as compact:
+        for entry in package.infolist():
+            if entry.is_dir():
+                continue
+            data = package.read(entry)
+            if entry.filename.endswith((".xml", ".rels")):
+                root = etree.fromstring(data, etree.XMLParser(resolve_entities=False))
+                for node in root.iter():
+                    # Spaces a person typed sit in an element without children.
+                    if len(node) and not (node.text or "").strip():
+                        node.text = None
+                    if not (node.tail or "").strip():
+                        node.tail = None
+                if entry.filename.startswith("ppt/slides/slide"):
+                    for body in root.findall(".//{*}sp/{*}txBody"):
+                        shape = body.getparent()
+                        if (
+                            shape.find("./{*}nvSpPr/{*}nvPr/{*}ph") is None
+                            and body.find(".//{*}r") is None
+                            and body.find(".//{*}fld") is None
+                        ):
+                            shape.remove(body)
+                elif entry.filename == "[Content_Types].xml":
+                    _declare_present_parts(root, package.namelist())
+                elif entry.filename.endswith(".rels"):
+                    folder = posixpath.dirname(posixpath.dirname(f"/{entry.filename}"))
+                    for link in root:
+                        if link.get("TargetMode") != "External":
+                            target = posixpath.join(folder, link.get("Target", ""))
+                            link.set("Target", posixpath.normpath(target))
+                data = etree.tostring(root)
+            compact.writestr(entry, data)
+    return output.getvalue()
+
+
+def _with_added_slides(source: Path, result: Path) -> set[str]:
+    """What an inserted slide changes by necessity, as names of parts. A lost, reordered or
+    rewired original slide is not among them."""
+    from pptx import Presentation
+
+    original, saved = Presentation(source), Presentation(result)
+    order = [slide.slide_id for slide in original.slides]
+    if [s.slide_id for s in saved.slides if s.slide_id in order] != order:
+        return set()
+
+    def rels(part: Any) -> set[tuple[str, str]]:
+        # Saving can renumber the parts after an insertion, so compare what a slide points to.
+        return {
+            (r.reltype, r.target_ref if r.is_external else str(r.target_part.partname))
+            for r in part.rels.values()
+            if "/ppt/slides/" not in str(getattr(r, "_target", ""))
+            and not r.reltype.endswith(("/slide", "/notesSlide"))
+        }
+
+    if not rels(original.part) <= rels(saved.part):
+        return set()
+    allowed = {
+        "[Content_Types].xml",
+        "docProps/app.xml",
+        "ppt/presentation.xml",
+        "ppt/_rels/presentation.xml.rels",
+    }
+    kept = {slide.slide_id: slide for slide in saved.slides}
+    allowed.update(
+        f"ppt/slides/_rels/{str(slide.part.partname).rpartition('/')[2]}.rels"
+        for slide in original.slides
+        if rels(slide.part) == rels(kept[slide.slide_id].part)
+    )
+    with ZipFile(source) as before, ZipFile(result) as after:
+        new = after.NameToInfo.keys() - before.NameToInfo.keys()
+    allowed.update(name for name in new if not name.startswith(("ppt/slideM", "ppt/slideL")))
+    return allowed
+
+
+def _redesign(source: Path, result: Path) -> tuple[set[str], set[str]]:
+    """A redesign may rebuild every slide, so it is held to the content: each paragraph is still
+    readable somewhere and each native chart still draws its numbers. `pictures_of` compares the
+    pictures as they look."""
+    from .text_checks import normalise
+
+    def content(path: Path) -> tuple[list[str], list[set[str]]]:
+        texts, charts = [], []
+        with ZipFile(path) as package:
+            for name in package.namelist():
+                if name.startswith("ppt/slides/slide"):
+                    root = ET.fromstring(package.read(name))
+                    for paragraph in root.iterfind(".//{*}p"):
+                        texts.append("".join(t.text or "" for t in paragraph.iterfind(".//{*}t")))
+                elif name.startswith("ppt/charts/chart"):
+                    root = ET.fromstring(package.read(name))
+                    charts.append({v.text or "" for v in root.iterfind(".//{*}val//{*}v")})
+        return [t for t in texts if t.strip()], charts
+
+    (old, old_charts), (new, new_charts) = content(source), content(result)
+    shown = normalise("".join(new))
+    keys = {f"slide text {text!r}" for text in old}
+    changed = {f"slide text {text!r}" for text in old if normalise(text) not in shown}
+    for i, values in enumerate(old_charts, 1):
+        keys.add(f"chart {i} values")
+        if not any(values <= found for found in new_charts):
+            changed.add(f"chart {i} values")
+    return keys, changed
+
+
 def _slides(
     source: Path, result: Path, scope: list[str], replacements: set[str]
 ) -> tuple[set[str], set[str]]:
@@ -225,7 +372,6 @@ def _slides(
     original = Presentation(source)
     edit = EditScope(original)
     titles: list[tuple[int, int]] = []
-    redesign = "appearance:*" in scope
     with ZipFile(source) as package:
         for name, number in edit.slides.items():
             slide = ET.fromstring(package.read(name))
@@ -245,29 +391,31 @@ def _slides(
                     shape_id = int(info.attrib["id"])
                     edit.text(number, shape_id, None)
                     placeholder = shape.find("./{*}nvSpPr/{*}nvPr/{*}ph")
-                    if (
-                        not redesign
-                        and placeholder is not None
-                        and placeholder.get("type") in {"title", "ctrTitle"}
-                    ):
+                    if placeholder is not None and placeholder.get("type") in {"title", "ctrTitle"}:
                         titles.append((number, shape_id))
                 elif any(token in text or token in info.get("name", "") for token in scope):
                     edit.request(number, int(info.attrib["id"]), "delete")
 
-    comparison = edit.compare(source.read_bytes(), result.read_bytes())
-    if comparison.unverified:
-        raise ValueError(", ".join(comparison.unverified))
-    keys = set()
+    insertion = _with_added_slides(source, result) if "slides:added" in scope else set()
+    comparison = edit.compare(_compact(source), _compact(result))
+    kept_ids = {slide.slide_id for slide in Presentation(result).slides}
+    gone = {
+        str(slide.part.partname).lstrip("/")
+        for slide in original.slides
+        if slide.slide_id not in kept_ids
+    }
+    unverified = set(comparison.unverified)
+    unverified -= {f"Missing or ambiguous slide: {name}" for name in gone}
+    if unverified:
+        raise ValueError(", ".join(sorted(unverified)))
+    keys = {f"slide {name}" for name in gone}
     for key, name in comparison.protected.items():
         if name.startswith("ppt/theme/") and "theme:*" in scope:
             continue
-        if redesign and (
-            name in edit.slides
-            or name.startswith(("ppt/slideLayouts/", "ppt/slideMasters/", "ppt/theme/"))
-        ):
+        if name in insertion or (insertion and key.startswith("added slide ")):
             continue
         keys.add(key)
-    changed = keys.intersection(comparison.collateral)
+    changed = keys.intersection(comparison.collateral) | {f"slide {name}" for name in gone}
 
     # EditScope grants the text body as a whole. A title replacement has a
     # narrower scope. Match the original placeholder by slide and shape ID.
@@ -275,28 +423,19 @@ def _slides(
         saved = Presentation(result)
         for number, shape_id in titles:
             prior = original.slides[number - 1]
-            current = saved.slides.get(prior.slide_id)
-            before = _title_format(next(s for s in prior.shapes if s.shape_id == shape_id))
-            after = _title_format(next(s for s in current.shapes if s.shape_id == shape_id))
+            title = _title(saved.slides.get(prior.slide_id), shape_id)
+            present = f"title slide {number} shape {shape_id}"
+            keys.add(present)
+            if title is None:
+                changed.add(present)
+                continue
+            before = _title_format(_title(prior, shape_id))
+            after = _title_format(title)
             for field, value in before.items():
                 key = f"title {field} slide {number} shape {shape_id}"
                 keys.add(key)
                 if after[field] != value:
                     changed.add(key)
-
-    if redesign:
-
-        def words(path: Path) -> set[str]:
-            counts: Counter[str] = Counter()
-            with ZipFile(path) as package:
-                for name in edit.slides.keys() & package.NameToInfo.keys():
-                    root = ET.fromstring(package.read(name))
-                    counts.update(t.text or "" for t in root.iterfind(".//{*}t"))
-            return {f"slide text {text!r} #{i}" for text, n in counts.items() for i in range(n)}
-
-        old, new = words(source), words(result)
-        keys.update(old | new)
-        changed.update(old ^ new)
     return keys, changed
 
 
@@ -312,9 +451,12 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
         scope = task.expect.may_change or []
         if task.kind == "pptx":
             replacements = (
-                set(scope).intersection(task.expect.absent) if task.edit_checks else set()
+                set() if task.broad_scope else set(scope).intersection(task.expect.absent)
             )
-            keys, changed = _slides(source, result, scope, replacements)
+            if "appearance:*" in scope:
+                keys, changed = _redesign(source, result)
+            else:
+                keys, changed = _slides(source, result, scope, replacements)
         else:
             if task.kind == "docx":
                 assert isinstance(task.expect, DocxExpect)
@@ -322,7 +464,7 @@ def preservation(task: Task, result: Path | None) -> dict[str, Any]:
                     source,
                     result,
                     scope,
-                    allow_moves=not task.edit_checks,
+                    allow_moves=task.broad_scope,
                     headings=task.expect.headings,
                 )
             else:

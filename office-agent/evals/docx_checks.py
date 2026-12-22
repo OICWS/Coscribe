@@ -420,8 +420,20 @@ def _check_decisions(
     return {"ok": not changed and not wrong, "pending_mismatch": changed, "wrong_text": wrong}
 
 
+def _targets_restored(document: Document, original: Document, scope: list[str]) -> bool:
+    """Rejecting the redline brings every paragraph it was asked to change back, and leaves no
+    paragraph more than there was: what still differs is outside the request."""
+    got = [normalise(p.rejected) for p in document.paragraphs if p.rejected.strip()]
+    before = [p.accepted for p in original.paragraphs if p.accepted.strip()]
+    targets = [normalise(text) for text in before if any(token in text for token in scope)]
+    return len(got) <= len(before) and all(text in got for text in targets)
+
+
 def check_tracked(
-    document: Document, spec: dict[str, Any], original: Document | None
+    document: Document,
+    spec: dict[str, Any],
+    original: Document | None,
+    scope: list[str] | None = None,
 ) -> dict[str, Any]:
     """Check a new redline or decisions on the original's pending changes."""
     report: dict[str, Any] = {
@@ -436,6 +448,10 @@ def check_tracked(
         got = normalise(document.rejected_text())
         want = normalise(original.accepted_text())
         report["rejected_equals_original"] = got == want
+        # Lets a verdict tell an untracked edit of the target from damage elsewhere.
+        report["targets_restored"] = report["ok"] and _targets_restored(
+            document, original, scope or []
+        )
         report["ok"] = report["ok"] and got == want
     decisions = revision_decisions(spec)
     if decisions:
@@ -482,6 +498,16 @@ def check_unchanged(
     }
 
 
+def check_style_uses(document: Document, wanted: dict[str, int]) -> dict[str, Any]:
+    used = [p.style for p in document.paragraphs if p.accepted.strip()]
+    problems = [
+        f"{name!r} used by {used.count(name.lower())} paragraphs, expected {count}"
+        for name, count in wanted.items()
+        if used.count(name.lower()) < count
+    ]
+    return {"ok": not problems, "problems": problems}
+
+
 def check_template(document: Document, original: Document, expect: DocxExpect) -> dict[str, Any]:
     """The user's file is still the base: its styles are defined, its header and footer text is
     there and the text is set in its styles instead of the defaults."""
@@ -492,11 +518,8 @@ def check_template(document: Document, original: Document, expect: DocxExpect) -
     header, footer = "\n".join(document.headers), "\n".join(document.footers)
     problems += [f"header lacks {w!r}" for w in expect.header_has if not contains(header, w)]
     problems += [f"footer lacks {w!r}" for w in expect.footer_has if not contains(footer, w)]
+    problems += check_style_uses(document, expect.style_uses)["problems"]
     used = [p.style for p in document.paragraphs if p.accepted.strip()]
-    for name, count in expect.style_uses.items():
-        got = used.count(name.lower())
-        if got < count:
-            problems.append(f"{name!r} used by {got} paragraphs, expected {count}")
     if expect.keep_styles:
         dropped = sorted({p.style for p in original.paragraphs if p.accepted.strip()} - set(used))
         if dropped:
@@ -575,8 +598,8 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
     if expect.captions:
         _guarded(report, "captions", lambda: check_captions(document, expect.captions))
     if expect.tracked is not None:
-        tracked = expect.tracked
-        _guarded(report, "tracked", lambda: check_tracked(document, tracked, original))
+        tracked, scope = expect.tracked, expect.may_change
+        _guarded(report, "tracked", lambda: check_tracked(document, tracked, original, scope))
     if (
         expect.styles
         or expect.header_has
@@ -589,12 +612,14 @@ def check_document(task: Task, path: Path, workspace: Path, out_dir: Path) -> di
             report["template"] = {"ok": False, "error": "the original could not be read"}
         else:
             _guarded(report, "template", lambda: check_template(document, base, expect))
+    if expect.style_uses:
+        report["style_uses"] = check_style_uses(document, expect.style_uses)
     if expect.may_change is not None and "body:*" not in expect.may_change:
         if original is None:
             report["unchanged"] = {"ok": False, "error": "the original could not be read"}
         else:
-            base_document, scope = original, expect.may_change
-            _guarded(report, "unchanged", lambda: check_unchanged(document, base_document, scope))
+            base_document, allowed = original, expect.may_change
+            _guarded(report, "unchanged", lambda: check_unchanged(document, base_document, allowed))
     _guarded(report, "render", lambda: render_pages(path, out_dir))
     if expect.pages and report["render"].get("ok"):
         count = len(report["render"]["pages"])

@@ -41,6 +41,7 @@ from .pptx_checks import check_deck
 from .preservation import preservation
 from .prices import cost
 from .tasks import Task, discover
+from .verdict import split_checks, verdict
 from .xlsx_checks import check_workbook
 
 DEFAULT_MODEL = "deepseek:deepseek-flash"
@@ -600,9 +601,14 @@ def check_task(task: Task, task_out: Path) -> dict[str, Any]:
         }
     report.update(selection=selection, delivery_status=status, completion_claim=claim)
     if task.edit_checks:
-        failed = [key for key in ("opens", *task.edit_checks) if not _ok(report, key)]
+        failed, lost = split_checks(task, report)
         report["edit_correct"] = {"ok": not failed, "failed": failed}
+        report["kept_checks"] = {"ok": not lost, "failed": lost}
         collateral = report.get("preservation", {}).get("collateral_changes")
+        produced = workspace / output if output is not None else None
+        report["verdict"] = verdict(task, produced, failed, lost, collateral)
+        # A loss the field comparison cannot see still counts as damage.
+        collateral = collateral or (len(lost) if collateral is not None else None)
         report["outcome"] = outcome(status, claim, not failed, collateral)
         report["failed_selected_artifact_on_ok_run"] = (
             result["status"] == "ok"
@@ -679,6 +685,7 @@ SUMMARY_COLUMNS = {
     "fidelity": [
         "kind",
         "edit_correct",
+        "verdict",
         "facts",
         "collateral_changes",
         "selection",
@@ -745,6 +752,7 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
             {
                 "kind": result["kind"],
                 "edit_correct": _ok(report, "edit_correct"),
+                "verdict": report.get("verdict"),
                 "collateral_changes": report.get("preservation", {}).get("collateral_changes"),
                 "failed_selected_artifact_on_ok_run": report.get(
                     "failed_selected_artifact_on_ok_run",
@@ -791,6 +799,7 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
         "status",
         "opens",
         *SUMMARY_COLUMNS[kind],
+        *(() if kind == "fidelity" else ("verdict", "edit_correct", "collateral_changes")),
         "preservation",
         "model_calls",
         "seconds",
@@ -804,7 +813,7 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
             f"{row[h]:.4f}"
             if h == "cost" and row[h] is not None
             else "-"
-            if row[h] is None
+            if row.get(h) is None
             else str(row[h])
             for h in head
         ]
