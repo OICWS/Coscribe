@@ -227,6 +227,27 @@ def test_profile_settings_round_trip_through_config(
     assert dotenv_values(tmp_path / ".env")["COSCRIBE_USER_NAME"] == "Allen"
 
 
+def test_ui_language_round_trips_without_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    key = "COSCRIBE_UI_LANGUAGE"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.get("/api/config").json()[key] is None
+        for language in ("zh-CN", "en"):
+            saved = client.post("/api/config", json={"updates": {key: language}})
+            assert saved.json() == {"restart_required": False, "rejected": {}}
+            assert client.get("/api/config").json()[key] == language
+            assert dotenv_values(tmp_path / ".env")[key] == language
+
+        invalid = client.post("/api/config", json={"updates": {key: "system"}})
+        assert invalid.json() == {
+            "restart_required": False,
+            "rejected": {key: "must be one of en, zh-CN"},
+        }
+        assert client.get("/api/config").json()[key] == "en"
+
+
 def test_get_config_includes_background_on_close_desktop_setting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

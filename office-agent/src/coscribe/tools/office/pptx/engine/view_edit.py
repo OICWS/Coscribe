@@ -31,6 +31,7 @@ from coscribe_pptx.section_format import (
     Section,
     SectionError,
     TemplateEdit,
+    UnsafeRebuild,
     parse_section,
 )
 from coscribe_pptx.text_box import EMU_PER_PX
@@ -323,7 +324,9 @@ def save_slide(
             )
             expected = page_size(check.prs, template=bool(manifest.get("template")))
             if section.page_size != TEMPLATE_SIZES.get(expected or ""):
-                raise SectionError("an edit cannot change the deck size")
+                raise UnsafeRebuild(
+                    "an edit cannot change the deck size", slide=index + 1, canvas=True
+                )
             target = _stage_page(work, deck, page, check, index, original, source, svg)
             report = (
                 local_title.stage(

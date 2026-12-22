@@ -1,3 +1,4 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { NO_FAILURE, waitWords, withFailure } from "./failureWords";
 import type { LoopStep, OnFailure, RecoveringStep } from "../../types/workflow";
 import { FieldLabel } from "./fields";
@@ -6,17 +7,16 @@ import { SelectMenu } from "../SelectMenu";
 // What a step does when it fails (decision 0032), in the full editor. The steps that run in its
 // place are a list under the step's card, edited like a branch's.
 
-const THEN: [OnFailure["then"], string][] = [
-  ["stop", "Stop the run"],
-  ["skip", "Skip it and go on"],
-  ["steps", "Run other steps instead"],
+const failureChoices = (): [OnFailure["then"], string][] => [
+  ["stop", controlsText("stopTheRun")],
+  ["skip", controlsText("skipAndContinue")],
+  ["steps", controlsText("runOtherSteps")],
 ];
 
 const THEN_HINT: Record<OnFailure["then"], string> = {
-  stop: "The run stops here and counts as failed.",
-  skip: "The run goes on without its result, so later steps can’t use it. The report lists it as skipped.",
-  steps:
-    "Add them under If it fails below. They can read {{failure.step}} and {{failure.message}}; give one the same result name for later steps to use either.",
+  get stop() { return controlsText("theRunStopsHereAndCounts"); },
+  get skip() { return controlsText("theRunGoesOnWithoutIts"); },
+  get steps() { return controlsText("addThemUnderIfItFails"); },
 };
 
 const WAITS = [5, 10, 30, 60, 120, 300];
@@ -61,11 +61,11 @@ export function FailureEditor<T extends RecoveringStep>({ step, onChange }: { st
   const waits = WAITS.includes(failure.wait_seconds) ? WAITS : [...WAITS, failure.wait_seconds].sort((a, b) => a - b);
   return (
     <fieldset className="flex flex-col gap-2 border-t border-[var(--border)] pt-3">
-      <legend className="sr-only">If it fails</legend>
-      <span className="text-[13px] font-medium">If it fails</span>
+      <legend className="sr-only">{controlsText("ifItFails")}</legend>
+      <span className="text-[13px] font-medium">{controlsText("ifItFails")}</span>
       <div className="flex flex-wrap items-end gap-3">
         <div>
-          <FieldLabel htmlFor={`${step.id}-retries`}>Try again</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-retries`}>{controlsText("tryAgain")}</FieldLabel>
           <SelectMenu
             id={`${step.id}-retries`}
             variant="field"
@@ -74,14 +74,14 @@ export function FailureEditor<T extends RecoveringStep>({ step, onChange }: { st
             value={final ? 0 : failure.retries}
             options={[0, 1, 2, 3, 4, 5].map((n) => ({
               value: n,
-              label: n === 0 ? (final ? "Never" : "No") : n === 1 ? "Once" : `Up to ${n} times`,
+              label: n === 0 ? (final ? controlsText("never") : controlsText("no")) : n === 1 ? controlsText("once") : controlsText("upToTimes", { v1: n }),
             }))}
             onChange={(retries) => set({ retries })}
           />
         </div>
         {failure.retries > 0 && (
           <div>
-            <FieldLabel htmlFor={`${step.id}-wait`}>Wait between tries</FieldLabel>
+            <FieldLabel htmlFor={`${step.id}-wait`}>{controlsText("waitBetweenTries")}</FieldLabel>
             <SelectMenu
               id={`${step.id}-wait`}
               variant="field"
@@ -94,12 +94,12 @@ export function FailureEditor<T extends RecoveringStep>({ step, onChange }: { st
         )}
       </div>
       {final && (
-        <p className="text-xs text-[var(--muted)]">It can’t be undone, so it is never tried twice on its own.</p>
+        <p className="text-xs text-[var(--muted)]">{controlsText("itCanTBeUndoneSo")}</p>
       )}
-      <span className="mt-1 text-xs text-[var(--muted)]">{failure.retries > 0 ? "If it still fails" : "Then"}</span>
+      <span className="mt-1 text-xs text-[var(--muted)]">{failure.retries > 0 ? controlsText("ifItStillFails") : controlsText("then")}</span>
       <Choices
-        label={`${step.title}: if it fails`}
-        options={THEN}
+        label={controlsText("ifItFails139", { v1: step.title })}
+        options={failureChoices()}
         value={failure.then}
         onPick={(then) => set({ then, steps: then === "steps" ? failure.steps : [] })}
       />
@@ -111,19 +111,19 @@ export function FailureEditor<T extends RecoveringStep>({ step, onChange }: { st
 export function ItemFailureEditor({ step, onChange }: { step: LoopStep; onChange: (step: LoopStep) => void }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-[13px] font-medium">If one item fails</span>
+      <span className="text-[13px] font-medium">{controlsText("ifOneItemFails")}</span>
       <Choices
-        label={`${step.title}: if one item fails`}
+        label={controlsText("ifOneItemFails141", { v1: step.title })}
         options={[
-          ["stop", "Stop the run"],
-          ["skip", "Skip that item and go on"],
+          ["stop", controlsText("stopTheRun")],
+          ["skip", controlsText("skipThatItemAndGoOn")],
         ]}
         value={step.on_item_failure ?? "stop"}
         onPick={(value) => onChange({ ...step, on_item_failure: value })}
       />
       {step.on_item_failure === "skip" && (
         <p className="text-xs text-[var(--muted)]">
-          The report lists each skipped item and why. When every item fails, the run fails.
+          {controlsText("theReportListsEachSkippedItem")}
         </p>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { cx } from "../../../lib/connectionsCopy";
 import { useState } from "react";
 import type { McpCatalogEntry, McpServerInfo } from "../../../types/settings";
 import { ArrowLeftIcon, CheckIcon, ExternalLinkIcon } from "../../icons";
@@ -73,7 +74,7 @@ export function CatalogConnectorPage({
   return (
     <div className="flex flex-col gap-6">
       <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-        <ArrowLeftIcon className="h-4 w-4" /> Connectors
+        <ArrowLeftIcon className="h-4 w-4" /> {cx("title")}
       </button>
       <div className="flex items-center gap-5 rounded-xl bg-[var(--card-bg)] px-6 py-6">
         <ConnectorIcon name={entry.name} title={title} size="lg" />
@@ -84,31 +85,31 @@ export function CatalogConnectorPage({
         {info?.connected && !pending ? (
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1.5 px-2 text-sm text-[var(--muted)]">
-              <CheckIcon className="h-4 w-4" /> Connected
+              <CheckIcon className="h-4 w-4" /> {cx("connected")}
             </span>
             <button type="button" className={secondaryButtonClass} onClick={onManage}>
-              Manage
+              {cx("manage")}
             </button>
             <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
-              Disconnect
+              {cx("disconnect")}
             </button>
           </div>
         ) : info?.signin ? (
           <div className="flex items-center gap-2">
             <button type="button" className={secondaryButtonClass} onClick={onSignIn}>
-              Start over
+              {cx("restart")}
             </button>
             <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
-              Cancel
+              {cx("cancel")}
             </button>
           </div>
         ) : info && !pending ? (
           <div className="flex items-center gap-2">
             <button type="button" className={primaryButtonClass} onClick={info.auth === "oauth" ? onSignIn : onConnect}>
-              {info.auth === "oauth" ? "Sign in" : "Reconnect"}
+              {info.auth === "oauth" ? cx("signin") : cx("reconnect")}
             </button>
             <button type="button" className={secondaryButtonClass} onClick={onDisconnect}>
-              Remove
+              {cx("remove")}
             </button>
           </div>
         ) : needsSetup ? (
@@ -117,7 +118,7 @@ export function CatalogConnectorPage({
             className={primaryButtonClass}
             onClick={() => document.getElementById(`setup-${entry.name}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
           >
-            Set up
+            {cx("setup")}
           </button>
         ) : (
           <button
@@ -126,20 +127,20 @@ export function CatalogConnectorPage({
             className={`${primaryButtonClass} ${pending ? PENDING_BUTTON : ""}`}
             onClick={onConnect}
           >
-            {pending ? <span aria-label="Connecting" className={SPINNER} /> : "Connect"}
+            {pending ? <span aria-label={cx("connecting")} className={SPINNER} /> : cx("connect")}
           </button>
         )}
       </div>
       {info?.signin ? (
         <p role="status" className="text-sm text-[var(--muted)]">
-          Waiting for you to sign in in your browser.{" "}
+          {cx("waiting")}{" "}
           <a href={info.signin.url} target="_blank" rel="noreferrer" className="text-[var(--accent)] hover:underline">
-            Open the sign-in page
+            {cx("openLogin")}
           </a>
         </p>
       ) : info && !info.connected && !pending ? (
         <p role="status" className="text-sm text-[var(--danger)]">
-          {showError(info.secret_error ?? info.signin_error ?? "Not connected.")}
+          {showError(info.secret_error ?? info.signin_error ?? cx("disconnected"))}
         </p>
       ) : (
         notice && <NoticeText notice={{ ...notice, text: notice.error ? showError(notice.text) : notice.text }} />
@@ -151,7 +152,7 @@ export function CatalogConnectorPage({
 
       <section>
         <h3 className="flex items-center gap-2 text-xl font-semibold">
-          Tools
+          {cx("tools")}
           {tools.length > 0 && (
             <span className="rounded-md bg-[var(--card-bg)] px-1.5 text-xs font-normal text-[var(--muted)]">{tools.length}</span>
           )}
@@ -171,19 +172,19 @@ export function CatalogConnectorPage({
                 className="mt-3 text-sm text-[var(--accent)] hover:underline"
                 onClick={() => setAllTools((v) => !v)}
               >
-                {allTools ? "Show fewer" : `Show all ${tools.length}`}
+                {allTools ? cx("less") : cx("all", { name: tools.length })}
               </button>
             )}
             <p className="mt-3 text-xs text-[var(--muted)]">
               {entry.tools_from === "service"
-                ? "As the service reported them when it was last connected."
-                : "From the maker's documentation. Once connected, this page lists what the service offers now."}{" "}
-              The connector's own page lets you choose which tools may run.
+                ? cx("last")
+                : cx("docs")}{" "}
+              {cx("choose")}
             </p>
           </>
         ) : (
           <p className="mt-2 text-sm text-[var(--muted)]">
-            The maker doesn't publish a list. Once you connect, the service reports its tools and they show here.
+            {cx("noList")}
           </p>
         )}
       </section>
@@ -191,27 +192,27 @@ export function CatalogConnectorPage({
       <div className="grid grid-cols-1 gap-x-12 gap-y-6 border-t border-[var(--border)] pt-6 text-sm sm:grid-cols-2">
         {entry.made_by && (
           <div className="flex flex-col gap-1">
-            <div className={infoLabel}>Made by</div>
+            <div className={infoLabel}>{cx("maker")}</div>
             {entry.homepage ? <ExternalLink href={entry.homepage}>{entry.made_by}</ExternalLink> : <div>{entry.made_by}</div>}
           </div>
         )}
         <div className="flex flex-col gap-1">
-          <div className={infoLabel}>{entry.server_url ? "Connector URL" : pkg ? "Package" : "Command"}</div>
+          <div className={infoLabel}>{entry.server_url ? cx("address") : pkg ? cx("package") : cx("command")}</div>
           <div className="break-all font-mono text-[13px]">{address}</div>
         </div>
         {entry.category && (
           <div className="flex flex-col gap-1">
-            <div className={infoLabel}>Category</div>
+            <div className={infoLabel}>{cx("category")}</div>
             <span className="w-fit rounded-lg border border-[var(--border)] px-2.5 py-1 text-[13px]">{entry.category}</span>
           </div>
         )}
         <div className="flex flex-col gap-1">
-          <div className={infoLabel}>Sign-in</div>
-          <div>{entry.auth === "oauth" ? "Required. You sign in on the service's own page, in your browser." : "Not required"}</div>
+          <div className={infoLabel}>{cx("login")}</div>
+          <div>{entry.auth === "oauth" ? cx("required") : cx("optional")}</div>
         </div>
         {entry.links && entry.links.length > 0 && (
           <div className="flex flex-col gap-1">
-            <div className={infoLabel}>More info</div>
+            <div className={infoLabel}>{cx("info")}</div>
             {entry.links.map((link) => (
               <ExternalLink key={link.url} href={link.url}>
                 {link.label}

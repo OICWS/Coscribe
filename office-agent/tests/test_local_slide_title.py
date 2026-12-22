@@ -7,6 +7,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import pytest
+from coscribe_pptx.section_format import UnsafeRebuild
 from PIL import Image
 from pptx import Presentation
 
@@ -114,6 +115,35 @@ def test_compiler_cannot_change_the_neighbouring_rectangle(tmp_path: Path) -> No
     with patch.object(local_title, "compile_sources", side_effect=unexpected_fill):
         with pytest.raises(UnexpectedChange, match="unexpected title"):
             save_slide(deck, 0, **_change(deck))
+    assert _snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize(
+    ("flag", "reason"),
+    [
+        (None, "slide_render"),
+        ("canvas_mismatch", "slide_canvas"),
+        ("picture_error", "slide_picture"),
+    ],
+)
+def test_a_title_that_cannot_be_drawn_names_its_slide(
+    tmp_path: Path, flag: str | None, reason: str
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
+    before = _snapshot(tmp_path)
+    compile_page = local_title.compile_sources
+
+    def unsafe(*args, **kwargs):
+        report = compile_page(*args, **kwargs)
+        report.pages[0].unsafe_to_publish = True
+        if flag:
+            setattr(report.pages[0], flag, True)
+        return report
+
+    with patch.object(local_title, "compile_sources", side_effect=unsafe):
+        with pytest.raises(UnsafeRebuild) as refused:
+            save_slide(deck, 0, **_change(deck))
+    assert (refused.value.reason, refused.value.slide) == (reason, 1)
     assert _snapshot(tmp_path) == before
 
 

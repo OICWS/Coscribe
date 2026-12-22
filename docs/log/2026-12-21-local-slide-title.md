@@ -11,7 +11,8 @@ verifies the package inventory and bytes. Generated and imported edits share the
 writer. Keeping existing members in order lets the history restore the previous archive.
 
 The existing panel transaction publishes the source, manifest, history and presentation.
-Other inputs still require verification. A missing or replaced picture can still prevent a save.
+A title that cannot be drawn is refused with its slide number. Other inputs still require
+verification. A missing or replaced picture can still prevent a save.
 
 ## Not verified
 

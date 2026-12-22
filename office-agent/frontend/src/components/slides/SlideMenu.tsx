@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckIcon, ChevronRightIcon } from "../icons";
@@ -109,7 +110,7 @@ export function SlideMenu({
         <div
           ref={flyoutRef}
           role="menu"
-          aria-label={`${label}, more`}
+          aria-label={copy("more", { label })}
           className="fixed z-50 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--bg)] p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.12)]"
           style={{ top: Math.max(8, Math.min(flyout.row.top - 6, window.innerHeight - 8 - 72 * flyout.entries.length)), maxHeight: window.innerHeight - 16, left: flyoutLeft, width: flyoutWidth }}
         >

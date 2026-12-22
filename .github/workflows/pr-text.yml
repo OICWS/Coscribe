@@ -193,3 +193,17 @@ jobs:
           git switch --detach "$BASE_SHA"
           python office-agent/scripts/pr_gates.py review --pr ${{ github.event.pull_request.number }} \
             --base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" --head "$HEAD_SHA"
+      # A reviewer's `hold` label stops the merge (docs/workflow.md, "Review and merge"). It sits
+      # in this job because the ruleset already requires it. The labels are read live: a rerun of
+      # this job (codex-review-rerun.yml) gets the old event's payload.
+      - name: No hold on the pull request
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          labels=$(gh api "$PR_API" --jq '.labels[].name')
+          if grep -qx hold <<< "$labels"; then
+            echo "::error::This pull request has the hold label: read the Hold comment. Whoever placed it removes it after rechecking the fix."
+            exit 1
+          fi
