@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { StepWrite } from "./StepWrite";
 import type { ReactNode } from "react";
 import { patchScheduledTask } from "../../lib/rest";
@@ -47,14 +48,14 @@ function InvestigateRow({ task, onChanged }: { task: ScheduledTask; onChanged: (
   return (
     <div className="mt-4 flex items-start justify-between gap-4 border-t border-[var(--border)] pt-4">
       <div className="text-sm">
-        Look into a failed run automatically
+        {resultsText("lookIntoAFailedRunAutomatically")}
         <span className="block text-[13px] text-[var(--muted)]">
           {task.auto_investigate
-            ? "Coscribe reproduces the failure and drafts a fix for you to review. It never saves the fix itself."
-            : "The run stops and you get a notification. You can still ask Coscribe to look into it from the run's page."}
+            ? resultsText("coscribeReproducesTheFailureAndDrafts")
+            : resultsText("theRunStopsAndYouGet")}
         </span>
       </div>
-      <ToggleSwitch on={task.auto_investigate ?? false} onClick={toggle} label="Look into failures automatically" />
+      <ToggleSwitch on={task.auto_investigate ?? false} onClick={toggle} label={resultsText("lookIntoFailuresAutomatically")} />
     </div>
   );
 }
@@ -76,27 +77,27 @@ export function TaskSettingsTab({
   return (
     <div className="flex flex-col gap-4" data-testid="task-settings">
       <Card
-        title="When it runs"
+        title={resultsText("whenItRuns")}
         action={
           <button type="button" className={linkButton} onClick={onEdit}>
-            Change
+            {resultsText("change")}
           </button>
         }
       >
         <div className="flex flex-col gap-4">
           <div className="text-sm">
-            {task.schedule.kind === "manual" ? "Only when you start it" : describeSchedule(task.schedule)}
+            {task.schedule.kind === "manual" ? resultsText("onlyWhenYouStartIt") : describeSchedule(task.schedule)}
           </div>
           <WebhookSection task={task} />
         </div>
       </Card>
-      <Card title="If a step stops working" hint="How much AI may decide when this task runs.">
+      <Card title={resultsText("ifAStepStopsWorking")} hint={resultsText("howMuchAiMayDecideWhen")}>
         <AutonomySetting workflow={workflow} persist={persist} />
         <InvestigateRow task={task} onChanged={onChanged} />
       </Card>
       <Card
-        title="Where it runs and what it may touch"
-        hint="Steps run as saved, without asking each time. A run pauses at approval steps, and at anything not allowed here."
+        title={resultsText("whereItRunsAndWhatIt")}
+        hint={resultsText("stepsRunAsSavedWithoutAsking")}
       >
         <div className="flex flex-col gap-4">
           <TaskReachSection
@@ -113,7 +114,7 @@ export function TaskSettingsTab({
           />
         </div>
       </Card>
-      <Card title="Versions" hint="Each save keeps the one before, so you can compare or go back.">
+      <Card title={resultsText("versions")} hint={resultsText("eachSaveKeepsTheOneBefore")}>
         <TaskVersionsSection task={task} onChanged={onChanged} />
       </Card>
     </div>
