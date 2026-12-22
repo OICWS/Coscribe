@@ -7,7 +7,7 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from .office.pdf import PDFIUM_LOCK
+from ._pdfium import PDFIUM_LOCK, init_static_forms
 
 MAX_WIDTH = 1600
 
@@ -31,6 +31,7 @@ def render_pdf_page(path: Path, page: int, width: int) -> bytes:
     with PDFIUM_LOCK:
         document = pdfium.PdfDocument(str(path))
         try:
+            init_static_forms(document)
             if not 1 <= page <= len(document):
                 raise ValueError(f"The file has {len(document)} pages.")
             pdf_page = document[page - 1]
