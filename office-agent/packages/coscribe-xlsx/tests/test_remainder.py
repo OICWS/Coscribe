@@ -252,6 +252,7 @@ def test_a_chart_may_lose_its_name_but_not_be_hidden() -> None:
     assert _harmless(named, original) == {"chart frame D4": True}
     hidden = _edit(original, part, 'name="Chart 1"', 'name="Chart 1" hidden="1"')
     assert _harmless(original, hidden) == {"chart frame D4": False}
+    assert _harmless(original, named) == {"chart frame D4": False}
     unprinted = _edit(original, part, "<clientData ?/>", '<clientData fPrintsWithSheet="0"/>')
     assert _harmless(original, unprinted) == {"chart frame D4": False}
 
@@ -272,6 +273,17 @@ def test_a_picture_may_lose_its_name_but_not_its_content_or_place() -> None:
     renamed = _edit(original, "xl/drawings/drawing1.xml", 'name="Image 1"', 'name="Logo"')
     assert _harmless(renamed, original) == {"object D4": True}
     assert _harmless(original, pictured("blue")) == {"object D4": False}
+    drawing = "xl/drawings/drawing1.xml"
+    effect = f'<a:grayscl xmlns:a="{_DRAWING}"/>'
+    for old, new in (
+        ('name="Image 1"', 'name="Image 1" hidden="1"'),
+        ('name="Image 1"', 'name="Net loss"'),
+        ("<clientData ?/>", '<clientData fPrintsWithSheet="0"/>'),
+        ("(<a:blip [^>]*)/>", rf"\1>{effect}</a:blip>"),
+    ):
+        assert _harmless(original, _edit(original, drawing, old, new)) == {"object D4": False}
+    faded = _edit(original, drawing, "(<a:blip [^>]*)/>", rf"\1>{effect}</a:blip>")
+    assert _harmless(faded, original) == {"object D4": True}
     wider = _edit(original, "xl/drawings/drawing1.xml", 'cx="[0-9]+"', 'cx="9"')
     assert _harmless(original, wider) == {"object D4": False}
 
