@@ -23,6 +23,10 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
+- `engine/local_title.py` puts a proved text-only title change into its slide XML and leaves the other
+  package members as they were. Any other title change rebuilds the deck. When the deck's only linked PNG is gone,
+  `engine/retained_png.py` reuses the copy in its built slide after checking its digest. Raise
+  `UnsafeRebuild` with the slide and cause so the panel can word it.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -49,6 +53,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 
 ## Tests
 `tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`,
+`tests/test_local_slide_title.py`, `tests/test_retained_slide_picture.py`,
 `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
@@ -57,4 +62,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-20 (generated text and grouped symbol ownership, #1542).
+2026-12-22 (local title saves and retained pictures, #1786).
