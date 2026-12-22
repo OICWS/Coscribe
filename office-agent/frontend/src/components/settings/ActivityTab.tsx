@@ -77,20 +77,29 @@ function ActivityRow({ entry, chat, onNavigate }: { entry: ActivityEntry; chat?:
   );
 }
 
+/** A conversation's name, or a scheduled run kept as its parts so its date is formatted in the
+ * current language when shown, not when the list loaded. */
+type ChatTitle = string | { task: string; startedAt: string };
+
+function chatLabel(title: ChatTitle): string {
+  if (typeof title === "string") return title;
+  return `${title.task} · ${formatDate(new Date(title.startedAt), { dateStyle: "short", timeStyle: "medium" })}`;
+}
+
 export function ActivityTab({ onNavigate }: { onNavigate: () => void }) {
   const { page, status, thread, filter, more, retry } = useActivity();
-  const [chats, setChats] = useState(new Map<string, string>());
+  const [chats, setChats] = useState(new Map<string, ChatTitle>());
   useEffect(() => {
     // The sidebar excludes conversations started by a scheduled task.
     void Promise.all([getThreads().catch(() => []), getScheduledTasks().catch(() => [])]).then(([threads, tasks]) => {
-      const titles = new Map(threads.map((t) => [t.thread_id, t.preview || t.thread_id]));
+      const titles = new Map<string, ChatTitle>(threads.map((t) => [t.thread_id, t.preview || t.thread_id]));
       for (const task of tasks) {
-        for (const run of task.runs) titles.set(run.thread_id, `${task.name} · ${formatDate(new Date(run.started_at), { dateStyle: "short", timeStyle: "medium" })}`);
+        for (const run of task.runs) titles.set(run.thread_id, { task: task.name, startedAt: run.started_at });
       }
       setChats(titles);
     });
   }, []);
-  const choices = new Map(chats);
+  const choices = new Map(Array.from(chats, ([id, title]) => [id, chatLabel(title)]));
   for (const { thread_id: id } of page?.entries ?? []) if (id && !choices.has(id)) choices.set(id, id);
   if (thread && !choices.has(thread)) choices.set(thread, thread);
 
@@ -106,7 +115,7 @@ export function ActivityTab({ onNavigate }: { onNavigate: () => void }) {
         )}
       </div>
       <ul aria-label={pv("activity")} className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
-        {page?.entries.map((entry, i) => <ActivityRow key={i} entry={entry} chat={chats.get(entry.thread_id)} onNavigate={onNavigate} />)}
+        {page?.entries.map((entry, i) => <ActivityRow key={i} entry={entry} chat={chats.has(entry.thread_id) ? chatLabel(chats.get(entry.thread_id)!) : undefined} onNavigate={onNavigate} />)}
       </ul>
       {status === "loading" && <p role="status" className="py-4 text-sm text-[var(--muted)]">{pv("loadingActivity")}</p>}
       {status === "error" && <p role="alert" className="py-4 text-sm">{pv("failed")} <button className="underline" onClick={retry}>{pv("retry")}</button></p>}

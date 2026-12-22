@@ -58,3 +58,36 @@ it("uses conversational labels for chat activity in Chinese", async () => {
   expect(pv("emptyChat", {}, "zh-CN")).toBe("此对话暂无活动记录。");
   expect(pv("offer", { name: "demo.test" }, "zh-CN")).toBe("要为 demo.test 保存登录信息吗？");
 });
+
+it("formats a scheduled run's chat label in the language shown, not the one it loaded in", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const { formatDate, setLocale } = await import("../../lib/i18n");
+  const startedAt = "2026-12-15T07:00:00Z";
+  const entry = {
+    timestamp: "2026-12-15T07:02:00Z", tool_name: "Write", decision: "approve",
+    thread_id: "run", reason: "human", reason_text: "A person made this choice.", arguments: {},
+  };
+  vi.stubGlobal("fetch", async (path: string) => {
+    const url = new URL(path, "http://localhost");
+    if (url.pathname === "/api/threads") return Response.json([]);
+    if (url.pathname === "/api/scheduled-tasks") return Response.json([{ name: "Report", runs: [{ thread_id: "run", started_at: startedAt }] }]);
+    return Response.json({ entries: [entry], next_before: null, has_file: false });
+  });
+  const label = () => `Report · ${formatDate(new Date(startedAt), { dateStyle: "short", timeStyle: "medium" })}`;
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(<ActivityTab onNavigate={vi.fn()} />));
+    const english = label();
+    expect(container.querySelector("li a")?.textContent).toBe(english);
+    setLocale("zh-CN");
+    await act(async () => root.render(<ActivityTab onNavigate={vi.fn()} />));
+    expect(label()).not.toBe(english);
+    expect(container.querySelector("li a")?.textContent).toBe(label());
+  } finally {
+    setLocale("en");
+    act(() => root.unmount());
+    container.remove();
+  }
+});
