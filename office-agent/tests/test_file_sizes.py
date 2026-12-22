@@ -29,7 +29,7 @@ ALLOWED = {
         "generated trim of models.dev, one line per model (decision 0055)"
     ),
     "office-agent/tests/test_presentations_tool.py": "tests of presentations.py, split with it",
-    f"{PPTX}/_ooxml_schemas/transitional/sml.xsd": (
+    "office-agent/packages/coscribe-pptx/src/coscribe_ooxml/_ooxml_schemas/transitional/sml.xsd": (
         "vendored ECMA-376 schema"
     ),
     "office-agent/tests/golden/docx/_shared.txt": "shared docx golden data",
