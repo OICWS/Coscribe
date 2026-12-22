@@ -14,16 +14,17 @@ Labels such as `codex` and `duet` name the owner and do not grant merge rights.
 | Who | Responsibility |
 |---|---|
 | Collins | The maintainer. Makes the final decisions on direction, batches, exceptions and releases. Reviews frontend screenshots. Only Collins may raise the limits in decision 0009 or apply `loosening-approved`. |
-| Codex | Implements the confirmed batch and the confirmed defects in #1609, opens a separate PR per item and addresses review findings. Runs formal benchmarks under the existing approvals, budgets and stop rules. |
+| The executors | Whoever Collins assigns work to in #1341. Each implements its part of the confirmed batch or a confirmed defect in #1609, opens a separate PR per item and addresses review findings. Runs formal benchmarks only when assigned, under the existing approvals, budgets and stop rules. |
+| Codex | Reviews the head of every PR independently ("Review and merge"), and is an executor when Collins assigns it work. |
 | Duet | The only agent that merges, whatever kind of PR it is. Works through the merge checklist, syncs branches and resolves their merge conflicts. |
-| dots | Researches Office tasks, tests the Web app, records defects, relays approved batches, looks for problems in open PRs and takes screenshots. |
+| dots | Researches Office tasks, tests the Web app, records defects and may fix the confirmed ones, relays approved batches, looks for problems in open PRs and takes screenshots. |
 
 Rules name agents, never one of an agent's sessions: Collins decides which session does what.
 "The planner" is whoever plans with Collins at the time: reviews the evidence, sets priorities
 with Collins's approval, writes the batch and its handoff prompts, and records confirmed
 decisions in #1341.
 
-dots does not direct Codex. It may forward only the batch and handoff prompts that the planner
+dots does not direct other agents. It may forward only the batch and handoff prompts that the planner
 wrote and Collins approved, unchanged. See “Reports from dots” for the separate defect path.
 The planner has no standing authority to merge, spend or publish. Coscribe MCP packages reach PyPI
 and the MCP Registry only through the `MCP release` workflow, which waits for Collins to approve
@@ -102,7 +103,7 @@ problems is welcome; fixing all of them inside one task is not.
    the PR's "Follow-ups" with its evidence; a new issue for it needs the planner's OK. Fix it in
    this task only when the done-when cannot pass without it, or the planner says so. An executor
    may narrow its issue's done-when; widening it is the planner's call.
-4. **At the budget, checkpoint and stop.** Post one `[Codex]` comment on the issue: what is
+4. **At the budget, checkpoint and stop.** Post one comment on the issue: what is
    done, what is left, the branch, and your estimate for the rest. Set the issue back to `Todo`
    and wait for the planner; do not continue past the budget on your own.
 5. **Code slated for replacement gets no hardening.** Where an accepted design will replace the
@@ -115,7 +116,7 @@ problems is welcome; fixing all of them inside one task is not.
 8. **Follow the declared dependencies.** Each item has `Depends on: #N` or `Depends on: none`.
    The planner splits work by component (`docs/components.md`), so two executors never have open
    work in the same one. Where that cannot be avoided, one item depends on the other.
-   Codex may stack an item on its own open prerequisite in the same batch, including
+   An executor may stack an item on its own open prerequisite in the same batch, including
    a carry-over explicitly named in the queue. Branch from that PR and continue.
    Keep each item on its own branch and PR. Parallel items must not edit the same file.
    Do not build on another executor's unmerged branch.
@@ -123,7 +124,7 @@ problems is welcome; fixing all of them inside one task is not.
    its PR to `main` and repeat the checks on the resulting head before it merges.
    Take other unblocked items while waiting and address red checks and review findings.
    Once all executable work is done and only external checks, screenshots, approval or
-   merges remain, post one `[Codex]` checkpoint in #1341 with each PR, head, results and
+   merges remain, post one checkpoint in #1341, starting with your prefix ("Comments"), with each PR, head, results and
    remaining blockers. End the session unless explicitly asked to keep monitoring.
 9. **Do not wait for CI.** Once the PR is pushed and `@codex review` is commented, take the next
    independent item; CI on a code PR takes about half an hour. Before starting each new item,
@@ -207,8 +208,8 @@ branches to try CI, no closing and reopening; only the comments a person needs.
 ## Planning a batch
 
 Planner prepares the next batch with Collins and records the confirmed queue in #1341.
-Planner writes both the Codex prompt and the Chinese handoff for Collins. dots may relay
-them verbatim. It cannot add tasks, change the order, alter dependencies or relax acceptance.
+When Collins relays the batch to an agent, Planner writes that agent's prompt and a Chinese
+handoff. dots may relay them verbatim. It cannot add tasks, change the order, alter dependencies or relax acceptance.
 Proposed changes go back to Planner and Collins. An earlier batch may still have open PRs.
 Keep their dependencies explicit.
 
@@ -216,9 +217,9 @@ Keep their dependencies explicit.
   done-when, tier, budget and reasoning effort. Where an issue has none, write it from the
   issue's goal and its latest audit, within that goal. Add confirmed dots findings.
 - Prefer batches as large as the goal, dependencies and budgets allow. Group enough ready
-  work to keep Codex moving between reviews. Mark each item with `Depends on:` and put
+  work to keep the executors moving between reviews. Mark each item with `Depends on:` and put
   independent work where a dependency would otherwise cause a wait. Name an explicit last
-  item. Include the checkpoint and stopping rule from rule 8 in both handoff prompts.
+  item. Include the checkpoint and stopping rule from rule 8 in any handoff prompt.
 - Accept or send back an executor's audit or design comment within the goal of its issue; close
   an issue whose done-when holds, with one line on where it shipped.
 - Stop and label `needs-maintainer` instead of planning, for anything the "Decided" list of
@@ -237,9 +238,10 @@ and handles them at once.
 
 Confirmed defects bypass planning triage. In [#1609](https://github.com/OICWS/Coscribe/issues/1609),
 dots keeps one row per defect with its symptom, sample file, status and PR link. A
-`[dots] Bug N` comment gives the reproduction steps and proposed fix. dots prepares the
-prompt there for Collins to relay to Codex, which implements the fix and opens the PR. dots
-does not open it. The Bug PR requirements in “Review and merge” apply. Feature requests,
+`[dots] Bug N` comment gives the reproduction steps and proposed fix. dots may implement the fix
+and open the PR. Fixes in one component share one PR, and at most 5 dots PRs are open at a time.
+It leaves alone the defects named in the current batch and the
+files a batch item is changing, so two agents never edit the same code. The Bug PR requirements in “Review and merge” apply. Feature requests,
 direction changes and proposals to relax acceptance go to the planner and Collins.
 
 Once a day, per issue, the planner reads the comments since the last `[Planner] Triaged`
