@@ -30,7 +30,7 @@ const slideId = (slide: SlideInfo) => slide.name.replace(/\.[^.]+$/, "");
 /** The deck's comments, kept fresh while an answer from coscribe is on its way. */
 export function useSlideComments(threadId: string, path: string, refreshKey: string, onSaved: () => void) {
   const [comments, setComments] = useState<SlideComment[]>([]);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failure, setFailed] = useState<{ key: "read" | "save"; reason: string } | null>(null);
   const refresh = useCallback(
     () =>
       getComments(threadId, path).then(
@@ -38,7 +38,7 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
           setComments(loaded);
           setFailed(null);
         },
-        (e: unknown) => setFailed(copy("read", { reason: e instanceof Error ? e.message : String(e) })),
+        (e: unknown) => setFailed({ key: "read", reason: e instanceof Error ? e.message : String(e) }),
       ),
     [threadId, path],
   );
@@ -61,8 +61,8 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
     job.then(() => {
       onSaved();
       return refresh();
-    }, (e: unknown) => setFailed(copy("save", { reason: e instanceof Error ? e.message : String(e) })));
-  return { comments, failed, refresh, act };
+    }, (e: unknown) => setFailed({ key: "save", reason: e instanceof Error ? e.message : String(e) }));
+  return { comments, failed: failure && copy(failure.key, { reason: failure.reason }), refresh, act };
 }
 
 /** `slide` is where the slide sat on screen when the card opened, for placing the card. */
