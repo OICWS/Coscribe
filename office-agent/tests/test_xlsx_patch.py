@@ -347,6 +347,18 @@ def test_which_formulas_a_cell_reaches(formula: str, reads: bool) -> None:
     assert (("Archive", 1, 1) in affected.reached(book, [("Sales", 1, 2)], [])) is reads
 
 
+def test_a_name_inside_a_name_may_belong_to_either_sheet() -> None:
+    book = Workbook()
+    sales, archive = book.active, book.create_sheet("Archive")
+    sales.title = "Sales"
+    archive.defined_names["Alias"] = DefinedName("Alias", attr_text="Rate")
+    archive.defined_names["Rate"] = DefinedName("Rate", attr_text="Archive!$B$1")
+    sales.defined_names["Rate"] = DefinedName("Rate", attr_text="Sales!$C$1")
+    sales["D1"], sales["D2"] = "=Archive!Alias", "=Rate"
+    assert affected.reached(book, [("Archive", 1, 2)], []) == {("Sales", 1, 4)}
+    assert affected.reached(book, [("Sales", 1, 3)], []) == {("Sales", 1, 4), ("Sales", 2, 4)}
+
+
 def test_an_escaped_sign_in_a_table_heading_does_not_mean_this_row() -> None:
     book = Workbook()
     for row in (["Email@Address", "Sum"], ["x", 1], ["y", 2], ["z", 3]):

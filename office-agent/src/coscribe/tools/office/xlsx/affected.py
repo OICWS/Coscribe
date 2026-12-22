@@ -47,11 +47,13 @@ class References:
             for sheet in workbook.worksheets
             for table in sheet.tables.values()
         }
-        self._names = {("", k.casefold()): v.attr_text for k, v in workbook.defined_names.items()}
-        for sheet in workbook.worksheets:
-            for name, defined in sheet.defined_names.items():
-                self._names[sheet.title, name.casefold()] = defined.attr_text
-        self._called = {name for _, name in self._names}
+        # Each name with its text by the sheet it belongs to, "" for the whole workbook.
+        self._names: dict[str, dict[str, str]] = defaultdict(dict)
+        for sheet, names in [("", workbook.defined_names)] + [
+            (sheet.title, sheet.defined_names) for sheet in workbook.worksheets
+        ]:
+            for name, defined in names.items():
+                self._names[name.casefold()][sheet] = defined.attr_text
 
     def read(self, formula: str, owner: Cell | None = None) -> Reads:
         """`formula` without its `=`. A chart or a control has no owner."""
@@ -77,7 +79,7 @@ class References:
                 stretch |= name in _STRETCHING
                 # `A1:INDEX(` is a range whose end only the calculation knows.
                 found.unknown |= name in _VOLATILE or name.startswith("GET.") or ":" in name
-                if name.rpartition("!")[2].casefold() in self._called:
+                if name.rpartition("!")[2].casefold() in self._names:
                     # A name can stand for a LAMBDA with inputs of its own.
                     self._operand(token.value[:-1], owner, found, inside)
             elif token.type == "OPERAND" and token.subtype == "RANGE":
@@ -109,28 +111,37 @@ class References:
             sheet = self._sheets[prefix.casefold()] if prefix else owner[0] if owner else ""
             plain = _area(ref)
             if plain is None:
-                self._name(ref, sheet, owner, found, inside)
+                # A name inside a name may belong to the sheet of either, so take every one.
+                self._name(ref, None if inside and not prefix else sheet, owner, found, inside)
                 return
             # A name keeps an address without `$` relative to the cell that uses it.
-            area = (sheet, plain) if sheet and not (inside and not _fixed(ref)) else None
+            loose = inside and not (prefix and _fixed(ref))
+            area = (sheet, plain) if sheet and not loose else None
         if area is None:
             found.unknown = True
         else:
             found.areas.add(area)
 
     def _name(
-        self, name: str, sheet: str, owner: Cell | None, found: Reads, inside: tuple[str, ...]
+        self,
+        name: str,
+        sheet: str | None,
+        owner: Cell | None,
+        found: Reads,
+        inside: tuple[str, ...],
     ) -> None:
         key = name.casefold()
         if key in self._tables:
             where, table = self._tables[key]
             found.areas.add((where, _bounds(table.ref)))
             return
-        text = self._names.get((sheet, key)) or self._names.get(("", key))
-        if text is None or key in inside:
-            found.unknown = True
-            return
-        self._read(text.lstrip("="), owner, found, (*inside, key))
+        known = self._names.get(key, {})
+        texts = [*known.values()] if sheet is None else [known.get(sheet) or known.get("")]
+        for text in texts or [None]:
+            if not text or key in inside:
+                found.unknown = True
+                return
+            self._read(text.lstrip("="), owner, found, (*inside, key))
 
     def _table(self, ref: str, owner: Cell | None) -> tuple[str, Area] | None:
         name, _, rest = ref.partition("[")
