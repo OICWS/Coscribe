@@ -31,17 +31,20 @@ const slideId = (slide: SlideInfo) => slide.name.replace(/\.[^.]+$/, "");
 export function useSlideComments(threadId: string, path: string, refreshKey: string, onSaved: () => void) {
   const [comments, setComments] = useState<SlideComment[]>([]);
   const [failure, setFailed] = useState<{ key: "read" | "save"; reason: string } | null>(null);
-  const refresh = useCallback(
-    () =>
-      getComments(threadId, path).then(
-        (loaded) => {
-          setComments(loaded);
-          setFailed(null);
-        },
-        (e: unknown) => setFailed({ key: "read", reason: e instanceof Error ? e.message : String(e) }),
-      ),
-    [threadId, path],
-  );
+  const latestRead = useRef(0);
+  const refresh = useCallback(() => {
+    const read = ++latestRead.current;
+    return getComments(threadId, path).then(
+      (loaded) => {
+        if (read !== latestRead.current) return;
+        setComments(loaded);
+        setFailed(null);
+      },
+      (e: unknown) => {
+        if (read === latestRead.current) setFailed({ key: "read", reason: e instanceof Error ? e.message : String(e) });
+      },
+    );
+  }, [threadId, path]);
   useEffect(() => {
     void refresh();
   }, [refresh, refreshKey]);
