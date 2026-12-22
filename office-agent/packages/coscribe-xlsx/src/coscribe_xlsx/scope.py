@@ -64,13 +64,21 @@ def _without_extensions(node: Any) -> Any:
     return (*node[:3], tuple(child for child in node[3] if not child[0].endswith("}extLst")))
 
 
-def _picture(value: Any) -> list[Any]:
-    """Where an object stands and which files it shows, without its names and effects."""
+# Everything a drawing can hold besides a picture. Each has text, lines or parts of its own.
+_DRAWN = {"sp", "cxnSp", "grpSp", "graphicFrame", "contentPart", "AlternateContent"}
+
+
+def _picture(value: Any) -> list[Any] | None:
+    """Where a picture stands and which files it shows, without its names and effects.
+
+    None when the object is anything but a picture."""
     found: list[Any] = []
+    kinds: set[str] = set()
 
     def visit(node: Any, inside: bool) -> None:
         tag, attributes, text, children = node
         name = tag.rpartition("}")[2]
+        kinds.add(name)
         inside = inside or name in ("from", "to", "ext", "pos", "srcRect", "xfrm")
         if inside and (attributes or text):
             found.append((name, attributes, text))
@@ -80,7 +88,7 @@ def _picture(value: Any) -> list[Any]:
 
     for item in value or ():
         visit(item, False)
-    return found
+    return found if "pic" in kinds and kinds.isdisjoint(_DRAWN) else None
 
 
 @dataclass
@@ -190,7 +198,8 @@ class Scope:
             # Only display options of newer versions may go. A total or a field may not change.
             return old is not None and new == [_without_extensions(report) for report in old]
         # A picture is written anew. It has to be the same picture, cropped and placed the same.
-        return kind == "object" and new is not None and _picture(old) == _picture(new)
+        picture = _picture(old) if kind == "object" else None
+        return picture is not None and picture == _picture(new)
 
     def differences(self, after: Fields, *, verified_caches: bool = False) -> Differences:
         """Compare every field, retaining uncertainty alongside collateral changes.

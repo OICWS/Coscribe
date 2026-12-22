@@ -15,6 +15,7 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
 
 SHEET = "xl/worksheets/sheet1.xml"
+_DRAWING = "http://schemas.openxmlformats.org/drawingml/2006/main"
 
 
 def _book() -> Workbook:
@@ -240,3 +241,20 @@ def test_a_picture_may_lose_its_name_but_not_its_content_or_place() -> None:
     assert _harmless(original, pictured("blue")) == {"object D4": False}
     wider = _edit(original, "xl/drawings/drawing1.xml", 'cx="[0-9]+"', 'cx="9"')
     assert _harmless(original, wider) == {"object D4": False}
+
+
+def test_the_text_of_a_shape_is_never_a_harmless_loss() -> None:
+    pytest.importorskip("PIL.Image")
+    from openpyxl.drawing.image import Image
+    from PIL import Image as Pixels
+
+    def boxed(text: str) -> bytes:
+        data = BytesIO()
+        Pixels.new("RGB", (8, 8)).save(data, "PNG")
+        book = _book()
+        book["Sales"].add_image(Image(data), "D4")
+        run = f"<a:p><a:r><a:t>{text}</a:t></a:r></a:p>"
+        box = f'<sp xmlns:a="{_DRAWING}"><txBody>{run}</txBody></sp>'
+        return _edit(_bytes(book), "xl/drawings/drawing1.xml", r"(?s)<pic>.*?</pic>", box)
+
+    assert _harmless(boxed("Net profit"), boxed("Net loss")) == {"object D4": False}
