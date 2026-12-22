@@ -126,6 +126,8 @@ class PageReport:
 class CompileReport:
     path: Path
     pages: list[PageReport]
+    # The theme fonts the deck was given, recorded for later edits of one slide.
+    fonts: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
