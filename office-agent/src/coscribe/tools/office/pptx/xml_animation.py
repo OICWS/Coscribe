@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.animation import (
     ANIMATIONS,
     AUDIO_CONTENT_TYPES,

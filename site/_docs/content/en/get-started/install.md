@@ -1,36 +1,34 @@
 ---
-title: Download and first start
-description: Download the portable version, unzip it, open it and choose a folder to work in.
+title: Download and open Coscribe
+description: Get the Windows beta, open the app and choose where to save your work.
 ---
 
-Coscribe needs no installation: download one zip file, unzip it anywhere and run it. It changes no system settings.
+The Windows beta comes in a ZIP file. You can run it from the extracted folder without an installer.
 
-## Download
+## Download the Windows ZIP {#download}
 
-1. Open the [Coscribe release page](https://github.com/OICWS/coscribe/releases/tag/beta) on GitHub.
-2. Under **Assets**, download the `.zip` file.
-3. Unzip it somewhere easy to find, such as `D:\coscribe`.
+1. Open the [Coscribe beta release on GitHub](https://github.com/OICWS/coscribe/releases/tag/beta).
+2. Under **Assets**, click `coscribe-desktop-windows-portable.zip`. The separate **Source code (zip)** download has no app to open.
+3. Right-click the downloaded ZIP and choose **Extract All…**. Pick a folder you can find again.
 
-> [!NOTE]
-> The current release is a beta.
+## Open the app {#first-start}
 
-## First start
+Open the extracted folder and double-click `Coscribe.exe`.
 
-In the unzipped folder, double-click `Coscribe.exe`.
+> [!IMPORTANT]
+> The beta is unsigned. If Windows SmartScreen says “Windows protected your PC”, check that you downloaded the portable ZIP from the release page above. If you trust the file and want to continue, choose **More info**, then **Run anyway**.
 
-The app is not code-signed yet, so the first time you open it Windows may show a blue "Windows protected your PC" message. Click **More info**, then **Run anyway**. It won't ask again.
+## Choose a folder for your work {#choose-a-workspace}
 
-## Choose a workspace
+Coscribe calls this folder your workspace. It can read and edit all files here, so start with a folder just for this task.
 
-On the first start, Coscribe asks you to choose a **workspace**: the folder where you keep your work files. It suggests `Documents\Coscribe`; click **Browse…** to pick another folder, then click **Use this folder**.
+1. In **Choose a workspace**, keep the suggested `Documents\Coscribe` folder or click **Change…** to pick another one.
+2. Click **Use this folder**.
 
-The workspace does two things:
+Coscribe saves new files here by default and copies attachments into the `.coscribe` subfolder. To switch workspaces, use the menu below the message box. To give access to other folders, open **Settings › Workspaces**.
 
-- Files Coscribe makes are saved there by default.
-- Files you attach to a conversation are copied into its `.coscribe` folder.
+## Choose your AI service {#next-step}
 
-Coscribe can read and change every file in the workspace. To switch to another workspace, or to let Coscribe reach other folders too, use the picker below the message box or go to **Settings › Workspaces**.
+If you haven’t chosen a model yet, a short tour leads to **Settings › Providers**. You can skip it and replay it later from **Getting started › … › Take the tour** at the bottom of the sidebar.
 
-## Next step
-
-If you haven't set up a model, Coscribe offers a short tour after you choose a folder. The tour ends at **Settings › Providers**, where you can [add a model provider](providers.md). You can also skip it or replay it from **Getting started › … › Take the tour** at the bottom of the sidebar.
+[Connect an AI service](providers.md)

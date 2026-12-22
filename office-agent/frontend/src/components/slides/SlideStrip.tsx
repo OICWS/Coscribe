@@ -34,6 +34,7 @@ export function SlideFooter({
   onView,
   onToggleNotes,
   onHideStrip,
+  paused,
   onNewSlide,
   children,
 }: {
@@ -43,6 +44,7 @@ export function SlideFooter({
   onToggleNotes: () => void;
   onHideStrip: () => void;
   /** null keeps the disabled slot for imports. Omit it for a plain viewer. */
+  paused?: boolean;
   onNewSlide?: (() => void) | null;
   children: ReactNode;
 }) {
@@ -50,8 +52,8 @@ export function SlideFooter({
     <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg)]">
       <div className="flex h-11 shrink-0 items-center gap-1 px-3">
         {onNewSlide !== undefined && (
-          <button type="button" title={onNewSlide ? copy("newSlide") : copy("newSlideUnavailableForImportedSlides")}
-            aria-label={copy("newSlide")} className={barButton} disabled={!onNewSlide} onClick={onNewSlide ?? undefined}>
+          <button type="button" title={paused ? copy("aiWorking") : onNewSlide ? copy("newSlide") : copy("newSlideUnavailableForImportedSlides")}
+            aria-label={copy("newSlide")} className={`${barButton} disabled:opacity-40`} disabled={!onNewSlide} onClick={onNewSlide ?? undefined}>
             <PlusIcon className="h-[18px] w-[18px]" />
           </button>
         )}
