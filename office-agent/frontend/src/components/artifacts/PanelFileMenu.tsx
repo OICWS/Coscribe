@@ -37,7 +37,7 @@ export function PanelFileMenu({
   useEffect(() => {
     lookupArtifact(threadId, path).then(setArtifact, () => setArtifact(null));
   }, [threadId, path]);
-  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal);
+  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal, true);
   const width = Math.max(MIN_WIDTH, Math.ceil(anchor.width));
   if (artifact === undefined) return null;
   if (artifact === null) {

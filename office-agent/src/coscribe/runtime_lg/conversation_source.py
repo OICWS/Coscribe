@@ -29,6 +29,7 @@ from .messages import (
     split_attached_files,
     starts_a_turn,
     strip_mode_note,
+    tool_called_at,
 )
 
 
@@ -219,6 +220,8 @@ class Transcript:
 class CheckpointConversations:
     open = staticmethod(open_checkpointer)
     prune = staticmethod(prune_superseded_checkpoints)
+    # When a tool result's call began, None for one saved before calls were timed.
+    called_at = staticmethod(tool_called_at)
 
     def __init__(
         self, checkpointer: Any, scope_for: Callable[[str], WorkspaceScope | None] | None = None

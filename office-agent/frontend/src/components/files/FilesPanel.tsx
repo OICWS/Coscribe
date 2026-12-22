@@ -5,7 +5,7 @@ import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { isViewable } from "../../lib/viewers";
-import { openThreadFile, threadFileDownloadUrl } from "../../lib/rest";
+import { currentFileDownloadUrl, openThreadFile } from "../../lib/rest";
 import {
   appPath,
   baseName,
@@ -288,7 +288,7 @@ function FileMenu(props: { threadId: string; path: string | null; previewAllowed
   async function download(file: string) {
     try {
       // Check the same response we save. The file can move between a HEAD and a GET.
-      const response = await fetch(threadFileDownloadUrl(threadId, file), { cache: "no-store" });
+      const response = await fetch(currentFileDownloadUrl(threadId, file), { cache: "no-store" });
       if (response.status === 404) {
         setFailure("missingDownload");
         return;
@@ -335,8 +335,8 @@ function FileMenu(props: { threadId: string; path: string | null; previewAllowed
             <>
               {line}
               {previewAllowed && isViewable(path) && item(filesCopy("viewer"), () => onView(path))}
-              {item(filesCopy("openApp"), () => void openThreadFile(threadId, path, false))}
-              {item(filesCopy("showFolder"), () => void openThreadFile(threadId, path, true))}
+              {item(filesCopy("openApp"), () => void openThreadFile(threadId, path, false, true))}
+              {item(filesCopy("showFolder"), () => void openThreadFile(threadId, path, true, true))}
               {item(filesCopy("copyPath"), () => void navigator.clipboard.writeText(path))}
               {item(filesCopy("download"), () => void download(path))}
             </>
@@ -357,7 +357,7 @@ function NoPreview({ threadId, path, onView, availability = "inline" }: {
         availability === "too-large" ? filesCopy("overLimit") : filesCopy("noPreview")}</span>
       <span className="flex gap-2">
         {availability !== "too-large" && isViewable(path) && <button type="button" className={link} onClick={() => onView(path)}>{filesCopy("viewer")}</button>}
-        <button type="button" className={link} onClick={() => void openThreadFile(threadId, path, false)}>{filesCopy("openApp")}</button>
+        <button type="button" className={link} onClick={() => void openThreadFile(threadId, path, false, true)}>{filesCopy("openApp")}</button>
       </span>
     </span>
   );
