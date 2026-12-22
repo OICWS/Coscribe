@@ -13,7 +13,11 @@ def render_slide(slide: Any, with_heading: bool = False) -> str:
     title_shape = slide.shapes.title
     title = title_shape.text if title_shape is not None else ""
     title_shape_id = title_shape.shape_id if title_shape is not None else None
-    lines = [f"## {title}"] if with_heading else []
+    lines = []
+    if with_heading:
+        lines.append(f"## {title}")
+    elif title:
+        lines.append(title)
     for shape in leaf_shapes(slide.shapes):
         if title_shape_id is not None and shape.shape_id == title_shape_id:
             continue
