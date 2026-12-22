@@ -6,6 +6,22 @@ from __future__ import annotations
 import re
 from typing import Any
 
+_STANDARD_ROMAN = frozenset(
+    f"/{family}{suffix}"
+    for family in ("Helvetica", "Courier")
+    for suffix in ("", "-Bold", "-Oblique", "-BoldOblique")
+) | {"/Times-Roman", "/Times-Bold", "/Times-Italic", "/Times-BoldItalic"}
+
+
+def _implicit_standard_font(font: Any) -> bool:
+    # Without a descriptor these are the predefined Type 1 faces, not a custom font program.
+    return (
+        font.get("/Subtype") == "/Type1"
+        and "/FontDescriptor" not in font
+        and font.get("/BaseFont") in _STANDARD_ROMAN
+    )
+
+
 _DIGIT_NAMES = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 _GLYPHS = {name: str(i) for i, name in enumerate(_DIGIT_NAMES)} | {"space": " "}
 
@@ -42,7 +58,7 @@ class _Font:
             self._read_cid_widths(_resolved(descendant.get("/W", [])))
         else:
             if to_unicode is None:
-                self._read_encoding(font.get("/Encoding"))
+                self._read_encoding(font)
             first = int(font.get("/FirstChar", 0))
             for offset, width in enumerate(_resolved(font.get("/Widths", []))):
                 self.width[bytes([first + offset])] = float(width)
@@ -73,9 +89,15 @@ class _Font:
                     self.text[code] = chr(ord(base) + offset)
                     self.code_length = size
 
-    def _read_encoding(self, encoding: Any) -> None:
+    def _read_encoding(self, font: Any) -> None:
         """A simple font read through its encoding: the standard and WinAnsi encodings agree on
         printable ASCII, and `/Differences` renames codes by glyph name."""
+        encoding = font.get("/Encoding")
+        if encoding is None and _implicit_standard_font(font):
+            # StandardEncoding differs from ASCII at the two quote positions.
+            self.text.update({bytes([i]): chr(i) for i in range(0x20, 0x7F)})
+            self.text.update({b"'": "’", b"`": "‘"})
+            return
         encoding = encoding.get_object() if hasattr(encoding, "get_object") else encoding
         named = (
             str(encoding)
