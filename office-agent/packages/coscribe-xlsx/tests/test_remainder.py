@@ -79,6 +79,42 @@ def test_an_unknown_element_is_reported_by_its_name() -> None:
     assert _report(original, changed).collateral == ["setting Sales!futureRule"]
 
 
+def _shared(inline: bytes) -> bytes:
+    """The same workbook with the text of Sales!A1 in the shared string table."""
+    with ZipFile(BytesIO(inline)) as package:
+        found = re.search(r'<c r="A1"[^>]*><is>(.*?)</is></c>', package.read(SHEET).decode())
+    assert found
+    data = _edit(inline, SHEET, re.escape(found[0]), '<c r="A1" t="s"><v>0</v></c>')
+    package_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
+    data = _edit(
+        data,
+        "[Content_Types].xml",
+        "</Types>",
+        f'<Override PartName="/xl/sharedStrings.xml" ContentType="{package_type}"/></Types>',
+    )
+    data = _edit(
+        data,
+        "xl/_rels/workbook.xml.rels",
+        "</Relationships>",
+        '<Relationship Id="rIdText" Target="sharedStrings.xml" Type="http://schemas.openxmlformats'
+        '.org/officeDocument/2006/relationships/sharedStrings"/></Relationships>',
+    )
+    out = BytesIO(data)
+    with ZipFile(out, "a") as target:
+        main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+        target.writestr("xl/sharedStrings.xml", f'<sst xmlns="{main}"><si>{found[1]}</si></sst>')
+    return out.getvalue()
+
+
+def test_rich_text_may_move_between_the_shared_table_and_its_cell() -> None:
+    book = _book()
+    book.active["A1"] = CellRichText("Net ", TextBlock(InlineFont(b=True), "profit"))
+    inline = _bytes(book)
+    assert _report(_shared(inline), inline).collateral == []
+    book.active["A1"] = CellRichText("Net ", TextBlock(InlineFont(i=True), "profit"))
+    assert _report(_shared(inline), _bytes(book)).collateral == ["rich text Sales!A1"]
+
+
 def test_a_flattened_rich_text_cell_is_reported_unless_it_was_the_target() -> None:
     book = _book()
     book["Sales"]["A1"] = CellRichText("Net ", TextBlock(InlineFont(b=True), "profit"))

@@ -412,7 +412,8 @@ def _runs(item: Any) -> Any:
     # A run without properties looks like the rest of the cell, so it says nothing of its own.
     if item is None or all(item.find(path) is None for path in ("{*}r/{*}rPr", "{*}rPh")):
         return None
-    return canonical(item)
+    # The same runs stand in <si> when a cell shares them and in <is> when it holds them.
+    return [canonical(node) for node in item if isinstance(node.tag, str)]
 
 
 def _extensions(node: Any, sheet: str, links: dict[str, Any], fields: Remainder) -> None:
