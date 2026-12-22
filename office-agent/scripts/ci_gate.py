@@ -92,17 +92,19 @@ def rerun() -> int:
         print("The queue is still backed up.")
         return 0
     pulls = open_pulls()
-    failed = _api(
-        "actions/workflows/office-agent-ci.yml/runs?event=pull_request&status=failure&per_page=100"
-    )["workflow_runs"]
-    # Newest first, so the first run of a head is the one GitHub shows.
-    newest: dict[str, int] = {}
-    for run in failed:
-        newest.setdefault(run["head_sha"], run["id"])
     for pull in sorted(pulls, key=lambda pull: int(pull["number"])):
-        run_id = newest.get(pull["head"]["sha"])
-        if run_id is None or room <= 0 or ahead(pull["number"], pulls, _owners())[1]:
+        if room <= 0:
+            break
+        if ahead(pull["number"], pulls, _owners())[1]:
             continue
+        # Asked per head: in one list of failures, newer ones would push an old one out of reach.
+        runs = _api(
+            "actions/workflows/office-agent-ci.yml/runs?event=pull_request&per_page=1"
+            f"&head_sha={pull['head']['sha']}"
+        )["workflow_runs"]
+        if not runs or runs[0]["conclusion"] != "failure":
+            continue
+        run_id = runs[0]["id"]
         jobs = _api(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
         steps = [step for job in jobs for step in job["steps"]]
         if any(step["name"] == STEP and step["conclusion"] == "failure" for step in steps):

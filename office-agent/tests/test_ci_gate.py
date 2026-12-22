@@ -96,9 +96,9 @@ def test_turned_away_runs_start_again_while_there_is_room(
     waiting: int, started: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pulls = [_pull(n, "planner", head={"sha": f"s{n}"}) for n in range(1, 8)]
-    # 3 failed a real test. 6 and 7 are still over the limit.
-    runs = [{"head_sha": f"s{n}", "id": 100 + n} for n in (7, 6, 3, 2, 1)]
-    runs.append({"head_sha": "s1", "id": 50})
+    # 3 failed a real test, 4 passed, 5 has no run. 6 and 7 are still over the limit.
+    runs = {f"s{n}": [{"id": 100 + n, "conclusion": "failure"}] for n in (1, 2, 3, 6, 7)}
+    runs["s4"] = [{"id": 104, "conclusion": "success"}]
 
     def api(path: str) -> Any:
         if path.startswith("pulls?"):
@@ -107,7 +107,7 @@ def test_turned_away_runs_start_again_while_there_is_room(
             step = "Checks" if "/103/" in path else gate.STEP
             return {"jobs": [{"steps": [{"name": step, "conclusion": "failure"}]}]}
         if "workflows/" in path:
-            return {"workflow_runs": runs}
+            return {"workflow_runs": runs.get(path.split("head_sha=")[1], [])}
         return {"total_count": waiting if "status=queued" in path else 0}
 
     posted: list[int] = []
