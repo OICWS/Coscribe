@@ -11,7 +11,7 @@ again on `main` before the merge. Every agent posts as one GitHub account.
 
 ## Decision
 - A push runs the quick checks. The browser tests and Windows run once per PR, in the merge
-  candidate that Duet starts. It tests a group of 3 to 5 ready PRs together, on `main` as it will
+  candidate that Duet starts. It tests a group of up to 10 ready PRs together, on `main` as it will
   be once all of them have merged.
 - The merge candidate puts its result on the PR's head commit as the `full-checks` status, which
   becomes required. A new push has no such status, so GitHub refuses the merge until it runs again.
@@ -19,15 +19,15 @@ again on `main` before the merge. Every agent posts as one GitHub account.
 - While more than 100 runs wait, a push fails `test` at once instead of testing. Nobody pushes
   then. The merge candidate and a second attempt of `test` still run, so merging goes on.
 
-It lands in two steps. The first keeps the required Windows check on every push. After a real run
-from `main`, the maintainer requires `full-checks` instead of `pytest` in the ruleset. The second
-then removes Windows from pushes.
+It landed in two steps, so that no moment blocked every merge: the maintainer required
+`full-checks` instead of `pytest` in the ruleset after a real run from `main`, and only then did
+Windows leave pushes.
 
 ## Consequences
 - A break that only Windows or the browser shows is found later, right before the merge.
 - A skipped required job counts as passed on GitHub, so the slow workflows lose their trigger
   instead of gaining an `if`. A check that never ran keeps the PR closed to merging.
-- After the second step no PR merges without a merge candidate, docs-only ones included.
+- No PR merges without a merge candidate, docs-only ones included.
 - The limits go by labels, which every agent can set: they stop carelessness, not intent.
 - Inside a group only the last state of `main` had the full checks. Each PR passed its own Linux
   checks, and a group that stops halfway is tested again.
