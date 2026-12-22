@@ -141,6 +141,7 @@ def read_chat_chart(
             raise ValueError(f"No categories found in {reference}.")
         series = [_series(sheet, address, len(labels)) for address in series_ranges]
         scales = {scale for _, observed in series for scale in observed}
+        scales.discard("neutral_zero")
         if len(scales) != 1:
             raise ValueError("Use the same percentage or numeric scale for all chart data cells.")
         scale = scales.pop()

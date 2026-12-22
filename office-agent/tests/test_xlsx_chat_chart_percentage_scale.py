@@ -104,3 +104,37 @@ def test_incompatible_scales_across_active_sections_are_not_combined(tmp_path: P
     fmt = '0%;0"%";0%'
     with pytest.raises(ValueError, match="same percentage or numeric scale"):
         _card(tmp_path / "rates.xlsx", [(0.1, fmt), (-20, fmt), (0, fmt)])
+
+
+@pytest.mark.parametrize(
+    ("fmt", "values", "scale", "display"),
+    [
+        ('0%;(0%);"-"', [0.2, 0], True, ["20%", "-"]),
+        ("0.0%;(0.0%);0", [-0.2, 0], True, ["(20.0%)", "0"]),
+        ('0"%";(0"%");"-"', [20, 0], False, ["20%", "-"]),
+        ('0%;(0%);"-"', [0, 0], True, ["-", "-"]),
+    ],
+)
+def test_a_separate_zero_display_keeps_the_percentage_scale(
+    tmp_path: Path, fmt: str, values: list[float], scale: bool, display: list[str]
+) -> None:
+    result = _card(tmp_path / "rates.xlsx", [(v, fmt) for v in values])
+    assert result["percent"] is scale and result["unit"] == "%"
+    assert result["series"][0]["values"] == values
+    assert result["series"][0]["display"] == display
+
+
+def test_a_zero_display_does_not_make_percentages_additive(tmp_path: Path) -> None:
+    fmt = '0%;(0%);"-"'
+    with pytest.raises(ValueError, match="Percentages cannot be added up"):
+        _card(tmp_path / "rates.xlsx", [(0, fmt), (0, fmt), (0, fmt)], top=1)
+
+
+def test_a_neutral_zero_cannot_decide_between_two_different_nonzero_scales(tmp_path: Path) -> None:
+    fmt = '0%;0"%";"-"'
+    result = _card(tmp_path / "rates.xlsx", [(0.2, fmt), (0, fmt)])
+    assert result["percent"] and result["series"][0]["display"] == ["20%", "-"]
+    with pytest.raises(ValueError, match="same percentage or numeric scale"):
+        _card(tmp_path / "rates.xlsx", [(0.2, fmt), (-20, fmt), (0, fmt)])
+    with pytest.raises(ValueError, match="same percentage or numeric scale"):
+        _card(tmp_path / "rates.xlsx", [(0, fmt), (0, fmt)])

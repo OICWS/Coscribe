@@ -237,7 +237,10 @@ def displayed_text(value: Any, number_format: str = "General") -> str:
     return str(value)
 
 
-def chart_number_scale(value: float, number_format: str) -> Literal["number", "fraction", "points"]:
+_Scale = Literal["number", "fraction", "points", "neutral_zero"]
+
+
+def chart_number_scale(value: float, number_format: str) -> _Scale:
     """Chart ticks multiply only a fractional percent, never a printed percent sign."""
     if "%" not in number_format:
         return "number"
@@ -247,9 +250,17 @@ def chart_number_scale(value: float, number_format: str) -> Literal["number", "f
     if any(pattern.conditional for pattern in patterns.values()):
         raise ValueError("Choose an unambiguous percentage format for chart data cells.")
     section = _pick_section(value, sections)
+    if value == 0 and len(sections) == 3 and "%" not in section:
+        # A dash or plain 0 has no scale. Keep its display verbatim. If positive
+        # and negative sections disagree, only actual nonzero data may decide.
+        other = {_section_scale(s, patterns[s]) for s in sections[:2]}
+        return other.pop() if len(other) == 1 else "neutral_zero"
+    return _section_scale(section, patterns[section])
+
+
+def _section_scale(section: str, pattern: _Section) -> _Scale:
     if "%" not in section:
         return "number"
-    pattern = patterns[section]
     if pattern.layout_percent or pattern.exponent or pattern.general or pattern.unmeasured:
         raise ValueError("Choose an unambiguous percentage format for chart data cells.")
     scaled = pattern.codes.count("%")
