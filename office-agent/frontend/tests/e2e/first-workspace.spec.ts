@@ -35,3 +35,17 @@ test("a refused folder says why and the dialog stays", async ({ page }) => {
   await expect(dialog.getByRole("alert")).toHaveText("/nowhere doesn't exist.");
   await expect(dialog).toBeVisible();
 });
+
+test("the first workspace uses the selected language without changing the shared server", async ({ page }) => {
+  await page.route("**/api/config", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), COSCRIBE_UI_LANGUAGE: "zh-CN" } });
+  });
+  await page.route("**/api/workspace/first", (route) =>
+    route.fulfill({ json: { needed: true, suggested: "/home/someone/Documents/Coscribe" } }),
+  );
+  await page.goto(freshThreadPath("first-workspace-language"));
+  const dialog = page.getByRole("dialog", { name: "选择工作区" });
+  await expect(dialog.getByRole("button", { name: "更换…" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "使用此文件夹" })).toBeVisible();
+});

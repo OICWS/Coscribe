@@ -529,6 +529,21 @@ describe("looking at pictures", () => {
     });
   });
 
+  it("counts opaque preview-like images without listing their names in a grouped headline", () => {
+    const paths = Array.from({ length: 5 }, (_, i) => `preview/bf38e1c93a554e28aa8b1fd779c9231${i}.png`);
+    const previews = paths.map(view);
+    expect(summarizeGroupParts(previews).shown).toEqual([{ verb: "Viewed 5 images", object: null }]);
+    expect(summarizeGroupParts([view("reference.png"), ...previews]).shown).toEqual([
+      { verb: "Viewed 6 images", object: "reference.png", glue: ": " },
+    ]);
+    const failed = previews.slice(0, 2).map(item => ({ ...item, isError: true }));
+    expect(summarizeGroupParts([...previews.slice(2), ...failed]).shown).toEqual([
+      { verb: "Viewed 3 images", object: null },
+      { verb: "Couldn’t view 2 images", object: null, failed: true },
+    ]);
+    expect(summarizeItem(previews[0])).toBe(`Viewed ${paths[0].split("/").at(-1)}`);
+  });
+
   it("counts one picture viewed twice once, and pages apart from images", () => {
     expect(summarizeGroupParts([view("a.png"), view("shots/a.png")]).shown[0].verb).toBe("Viewed 2 images");
     expect(summarizeGroupParts([view("a.png"), view("a.png")]).shown).toEqual([{ verb: "Viewed", object: "a.png" }]);

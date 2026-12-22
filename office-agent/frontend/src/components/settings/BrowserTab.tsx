@@ -79,9 +79,9 @@ function LoginForm({ login, taken, onDone, onCancel }: { login: Login | null; ta
 }
 
 function ClearBrowsingData() {
-  const [note, setNote] = useState<string | null>(null);
+  const [cleared, setCleared] = useState(false);
   const clear = async () => {
-    setNote((await clearBrowsingData()) ? pv("cleared") : null);
+    setCleared(await clearBrowsingData());
   };
   return (
     <SettingRow
@@ -89,7 +89,7 @@ function ClearBrowsingData() {
       description={pv("clearHint")}
       control={
         <div className="flex items-center gap-3">
-          {note && <span className="text-sm text-[var(--muted)]">{note}</span>}
+          {cleared && <span className="text-sm text-[var(--muted)]">{pv("cleared")}</span>}
           <button type="button" className={secondaryButtonClass} onClick={() => void clear()}>
             {pv("clear")}
           </button>

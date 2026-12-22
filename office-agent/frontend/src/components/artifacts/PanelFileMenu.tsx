@@ -1,3 +1,4 @@
+import { copy } from "../../lib/artifactCopy";
 import { useEffect, useState } from "react";
 import { lookupArtifact, type ArtifactSummary } from "../../lib/artifacts";
 import { openThreadFile } from "../../lib/rest";
@@ -40,13 +41,13 @@ export function PanelFileMenu({
   const width = Math.max(MIN_WIDTH, Math.ceil(anchor.width));
   if (artifact === undefined) return null;
   if (artifact === null) {
-    const program = PROGRAMS[path.split(".").pop()?.toLowerCase() ?? ""] ?? "the default app";
+    const program = PROGRAMS[path.split(".").pop()?.toLowerCase() ?? ""] ?? copy("theDefaultApp");
     const entries: MenuEntry[] = [
-      { label: `Open in ${program}`, icon: <ExternalLinkIcon className="h-4 w-4" />, onSelect: () => open(false) },
-      { label: "Show in folder", icon: <FolderIcon className="h-4 w-4" />, onSelect: () => open(true) },
+      { label: copy("openIn", { program }), icon: <ExternalLinkIcon className="h-4 w-4" />, onSelect: () => open(false) },
+      { label: copy("showInFolder"), icon: <FolderIcon className="h-4 w-4" />, onSelect: () => open(true) },
       ...(extra?.length ? (["divider", ...extra] as MenuEntry[]) : []),
     ];
-    return <SlideMenu anchor={anchor} label="File" width={width} align="left" entries={entries} onClose={onClose} />;
+    return <SlideMenu anchor={anchor} label={copy("file")} width={width} align="left" entries={entries} onClose={onClose} />;
   }
   return (
     <ArtifactMenu

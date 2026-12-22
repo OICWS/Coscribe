@@ -1,3 +1,4 @@
+import { cx } from "../../../lib/connectionsCopy";
 import { useRef, useState } from "react";
 import { MoreIcon } from "../../icons";
 import { useClickOutside } from "../../../lib/useClickOutside";
@@ -19,7 +20,7 @@ export function ConnectorMenu({
     <div className="relative" ref={ref}>
       <button
         type="button"
-        aria-label="More connector actions"
+        aria-label={cx("more")}
         aria-haspopup="menu"
         aria-expanded={open}
         className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
@@ -41,7 +42,7 @@ export function ConnectorMenu({
               onReconnect();
             }}
           >
-            Reconnect
+            {cx("reconnect")}
           </button>
           {pinned && (
             <button
@@ -53,7 +54,7 @@ export function ConnectorMenu({
                 onCheckUpdate();
               }}
             >
-              Check for updates
+              {cx("check")}
             </button>
           )}
         </div>

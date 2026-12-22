@@ -17,7 +17,7 @@ https://ecma-international.org/wp-content/uploads/ECMA-376-4_5th_edition_decembe
 Ecma International publishes its standards for free public download
 specifically so implementers can build conforming software against them;
 these files are the standard's own schema definitions, not Anthropic's or
-any other vendor's derived work -- see `_ooxml_validate.py` for how
+any other vendor's derived work -- see `coscribe_ooxml` for how
 they're used (structural validation of hand-written OOXML fragments
 before they're allowed to reach a user's file).
 
@@ -43,7 +43,7 @@ Namespaces 1.0 itself names as this namespace's schema document,
 freely published by the W3C for exactly this kind of import). It is
 never referenced by editing the vendored `wml.xsd` on disk -- doing
 that would make it no longer byte-identical to Ecma's own download --
-instead `_ooxml_validate.py`'s `_compiled_schema` patches the missing
+instead `coscribe_ooxml`'s `_compiled_schema` patches the missing
 `schemaLocation` onto an in-memory copy of the parsed tree before
 compiling, the same "operate on a copy, never the source" discipline
 `_strip_mce_ignorable` already uses in that file.

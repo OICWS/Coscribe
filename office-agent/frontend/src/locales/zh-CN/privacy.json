@@ -45,7 +45,6 @@
   "saveLogin": "保存登录信息",
   "tryAgain": "重试",
   "loadFailed": "无法加载",
-  "loading": "正在加载…",
   "deleteHint": "登录信息将从系统钥匙串和所有已获授权的工作区中移除。此操作无法撤销。",
   "deleteLogin": "删除 {name} 的登录信息？",
   "change": "更改",

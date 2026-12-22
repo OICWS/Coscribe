@@ -1,50 +1,54 @@
 ---
-title: 排查问题
-description: 用 /doctor 检查 Coscribe 在电脑上需要的东西，解决常见问题，并报告问题。
+title: 没有回复或打不开文件怎么办？
+description: 按遇到的问题找解决办法。也可以检查模型连接和本机设置，或导出一次失败记录。
 ---
 
-## 运行检查 {#run-a-check}
+如果还能打开对话，先看下面与你的情况相符的一项。需要检查本机设置时，输入 `/doctor`。**如果已配置默认模型，这项检查会向它发送一次简短的测试请求。**
 
-在任意对话里输入 `/doctor`。Coscribe 会检查它在这台电脑上需要的东西，并显示一张卡片，列出每项结果（问题排在最前）和对应的解决办法。如果解决办法是某个设置，会直接链接到那一页。
+## 常见问题 {#common-problems}
+
+### 一直没收到回复 {#a-reply-fails-or-never-comes}
+
+1. 打开 **Settings › Providers**，检查模型名、服务地址和 API 密钥。用本地模型时，确认本地服务已启动。
+2. 如果公司网络需要代理，在 **Settings › General › Proxy** 检查设置。不确定网络是否允许访问模型服务时，可以问公司 IT 人员。
+3. 输入 `/doctor`，查看 **Model** 的结果。它检查的是默认模型。
+
+### 打不开文件，或看不到刚做的修改 {#coscribe-cant-open-a-file-or-folder}
+
+先在 Word、Excel 或 PowerPoint 中保存修改，再让 Coscribe 继续。它只能看到已保存的内容。发现文件有变化时，它会重新读取，再按新版本修改。
+
+如果提示没有权限，请确认文件所在位置。Coscribe 的文件工具可以访问工作区和你允许的文件夹。确认是要用的文件夹后，在提示中授权，或[把它加进工作区](../use/approvals.md#give-access-to-another-folder)。
+
+### 脚本无法运行 {#scripts-dont-run}
+
+在 **Settings › Capabilities** 确认 **Run scripts** 已开启，再通过 `/doctor` 查看 **Python for scripts** 和 **Script isolation**。如果隔离检查失败，在工作区设置里重新检查。选择不隔离运行会让脚本获得你的 Windows 账户权限。
+
+### 连接器断开了 {#a-connector-stops-working}
+
+在 **Settings › Connectors** 中打开对应的服务。未连接时点 **Retry**，登录过期时点 **Sign in**。
+
+### 定时任务没按时执行 {#a-scheduled-task-didnt-run}
+
+确认任务没有暂停。Coscribe 需要在窗口或系统托盘中运行。想关掉窗口后继续执行任务，在 **Settings › General** 里打开 **Keep running in the background**。如果任务到点时 Coscribe 已退出，下次启动会补跑一次。详见[定时任务](../workflows/scheduled-tasks.md)。
+
+## 看懂检查结果 {#run-a-check}
+
+在对话里输入 `/doctor` 后，检查卡会把问题排在前面。可以从卡片直接打开相应设置。
 
 | 检查项 | 检查什么 |
 |---|---|
-| **Model** | 默认模型能否回答。不能的话：检查服务商的密钥、地址和模型名称，或者网络和[代理](../reference/settings.md#general)。 |
+| **Model** | 默认模型能否回答。如果不能，检查服务商的密钥、地址和模型名称，或者网络和[代理](../reference/settings.md#general)。 |
 | **Python for scripts** | 有没有可以运行脚本的 Python。没有的话，在 **Settings** › **Capabilities** 里下载 Coscribe 自带的 Python。 |
 | **Node.js for scripts** | 有没有安装 `node` 和 `npm`，用于 Node.js 脚本。需要的话从 [nodejs.org](https://nodejs.org) 安装。 |
 | **Office conversion** | 有没有 Microsoft Office 或 LibreOffice 用来生成页面预览和转换文档。都没有的话，安装 Office，或在 **Settings** › **Capabilities** 里下载 LibreOffice。 |
 | **Browser** | 有没有安装 Microsoft Edge 或 Google Chrome，用于浏览器面板和网页截图。 |
-| **Script isolation** | 脚本能否在隔离容器里运行。自检通过之前脚本是关闭的；可以在工作区设置里重新运行自检。 |
-| **Command sandbox** | 命令是否在沙箱里运行。没有设置时，每条命令都以你的身份运行，并且要你批准。 |
+| **Script isolation** | 显示上次检查的结果。检查失败时脚本默认关闭。请到工作区设置重新检查。 |
+| **Command sandbox** | 命令是否在沙箱中运行。未隔离的命令会以你的 Windows 账户权限运行。 |
 
-## 常见问题 {#common-problems}
+## 需要报告问题时 {#report-a-problem}
 
-### 回答失败或一直没有回答 {#a-reply-fails-or-never-comes}
+在 [GitHub](https://github.com/OICWS/coscribe/issues/new) 说明你想做什么、实际发生了什么，以及 `/doctor` 的检查结果。不要贴出密钥或私人文件。
 
-运行 `/doctor`，看 **Model** 一项。常见原因是密钥过期、模型名称写错，或者网络需要代理。有些公司网络会屏蔽 AI 服务，可以问问 IT 部门，或者在 **Settings** › **General** › **Proxy** 里设置代理。
+需要附上某次失败的记录时，在侧栏右键点对应的对话，选择 **Export a failed turn…**。导出的文件包含模型、工具调用及失败情况、用量、耗时和每条工具错误的开头，不会自动附上对话正文。分享前先检查错误片段和自己填写的说明。文件由你保存，不会自动发送。
 
-### Coscribe 打不开某个文件或文件夹 {#coscribe-cant-open-a-file-or-folder}
-
-Coscribe 只在它的工作区和你允许的文件夹里工作。它请求访问另一个文件夹时，允许它，或者把这个文件夹加进工作区。见[允许访问另一个文件夹](../use/approvals.md#give-access-to-another-folder)。
-
-如果你也在编辑同一个 Word、Excel 或 PowerPoint 文件，提要求前先保存。Coscribe 会发现文件在它上次读取后变了，重新读取并在你的版本上修改，但它只能看到你保存过的内容。
-
-### 脚本不运行 {#scripts-dont-run}
-
-确认 **Settings** › **Capabilities** 里的 **Run scripts** 是打开的，然后运行 `/doctor`，看 **Python for scripts** 和 **Script isolation**。
-
-### 连接器不能用了 {#a-connector-stops-working}
-
-在 **Settings** › **Connectors** 里打开它。如果显示未连接，点 **Retry**；登录过期的话点 **Sign in**。
-
-### 定时任务没有运行 {#a-scheduled-task-didnt-run}
-
-任务只在 Coscribe 运行时执行，无论是在窗口里还是在托盘里。确认 **Settings** › **General** 里的 **Keep running in the background** 是打开的，并且任务没有被暂停。Coscribe 关闭期间到点的运行，会在它再次启动时补跑一次。见[定时任务](../workflows/scheduled-tasks.md)。
-
-## 报告问题 {#report-a-problem}
-
-到 [GitHub](https://github.com/OICWS/coscribe/issues/new) 上报告。写清楚你要它做什么、实际发生了什么，以及 `/doctor` 显示了什么。
-
-想说明某一轮哪里出了错、又不想分享对话内容，可以在侧边栏右键点击对话，选择 **Export a failed turn…**。这个文件记录了那一轮是怎么进行的：模型、工具调用和失败、用量和耗时，以及每个工具错误的开头。它不含对话里的任何文字，也不会自动发送：文件由你保存，由你决定给谁。
-
-服务器日志在 `%APPDATA%\Coscribe\logs\coscribe-server.log`。
+如果需要查看服务器日志，位置是 `%APPDATA%\Coscribe\logs\coscribe-server.log`。

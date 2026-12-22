@@ -7,7 +7,6 @@
   "writeInside": "Couldn't write inside its own folders",
   "files": "Coscribe writes and changes files in the folders of its workspace: Word, Excel, PowerPoint, PDF and text. Off, it only reads them and answers in the conversation; a script or command you approve can still write.",
   "title": "Capabilities",
-  "loading": "Loading…",
   "ask": "Off, it asks before each file change.",
   "model": "What the coding agent runs on. Left as the chat's model, it works with an OpenAI model or a provider that serves the Responses API; with Claude or Gemini in the chat, pick one here.",
   "needsCodex": " Needs Codex, under Advanced below.",

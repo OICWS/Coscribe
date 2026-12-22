@@ -1,3 +1,4 @@
+import { filesCopy } from "../../lib/filesCopy";
 import { getDocument, type PDFDocumentProxy } from "pdfjs-dist";
 import { useEffect, useRef, useState } from "react";
 
@@ -6,7 +7,7 @@ type View = {
   url: string;
   pdf?: PDFDocumentProxy;
   task?: ReturnType<typeof getDocument>;
-  error?: string;
+  error?: string | true;
   hasTrackedChanges?: boolean;
 };
 
@@ -49,7 +50,7 @@ export function useWordPreview(query: URLSearchParams, beforeReplace: () => void
         }
         if (!response.ok) {
           const body = await response.json().catch(() => null);
-          throw new Error(body?.error ?? "Couldn't prepare this Word preview.");
+          throw new Error(body?.error);
         }
         received = response.headers.get("ETag");
         const data = await response.arrayBuffer();
@@ -65,8 +66,8 @@ export function useWordPreview(query: URLSearchParams, beforeReplace: () => void
         setView({ url, pdf, task, fileRevision, hasTrackedChanges: response.headers.get("X-Coscribe-Has-Tracked-Changes") === "true" });
       } catch (error) {
         if (!abort.signal.aborted && desired === started) {
-          const message = error instanceof Error ? error.message : "Couldn't prepare this Word preview.";
-          setView((before) => ({ ...(before?.url === url ? before : { url }), error: message }));
+          const message = error instanceof Error && error.message ? error.message : true;
+          setView((before): View => ({ ...(before?.url === url ? before : { url }), error: message }));
         }
       } finally {
         void pending?.destroy().catch(() => undefined);
@@ -100,5 +101,5 @@ export function useWordPreview(query: URLSearchParams, beforeReplace: () => void
     };
   }, [url, events]);
 
-  return { pdf, fileRevision: visible?.fileRevision, error: visible?.error, hasTrackedChanges: visible?.hasTrackedChanges, retry: () => retry.current() };
+  return { pdf, fileRevision: visible?.fileRevision, error: visible?.error === true ? filesCopy("wordError") : visible?.error, hasTrackedChanges: visible?.hasTrackedChanges, retry: () => retry.current() };
 }

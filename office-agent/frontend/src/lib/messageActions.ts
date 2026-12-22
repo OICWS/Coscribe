@@ -1,3 +1,4 @@
+import { chat } from "./chatCopy";
 import { formatDate } from "./i18n";
 import { useMemo } from "react";
 import type { LogItem } from "../state/reducer";
@@ -63,7 +64,7 @@ export function useMessageActions(
 ): MessageActions | null {
   const leavesChanges = useMemo(() => messagesLeavingChanges(items), [items]);
   if (edit && rewind) {
-    return { edit, rewind, blocked: items.some(WAITING_ON_PERSON) ? "Answer the open request first" : null, leavesChanges };
+    return { edit, rewind, blocked: items.some(WAITING_ON_PERSON) ? chat("answer") : null, leavesChanges };
   }
-  return turnInFlight ? { edit: () => {}, rewind: () => {}, blocked: "Unavailable while working", leavesChanges } : null;
+  return turnInFlight ? { edit: () => {}, rewind: () => {}, blocked: chat("busy"), leavesChanges } : null;
 }

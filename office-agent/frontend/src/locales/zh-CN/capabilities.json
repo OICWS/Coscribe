@@ -7,7 +7,6 @@
   "writeInside": "无法写入自己的文件夹",
   "files": "Coscribe 可以在工作区的文件夹内创建和修改 Word、Excel、PowerPoint、PDF 和文本文件。关闭后，助手只能读取文件并在对话中回答。经你确认的脚本和命令仍能写入文件。",
   "title": "能力",
-  "loading": "正在加载…",
   "ask": "关闭后，每次更改文件前都会先询问你。",
   "model": "编程助手使用的模型。对话使用 OpenAI 模型或支持 Responses 接口的服务商时，可沿用对话模型。对话使用 Claude 或 Gemini 时，请在这里另选模型。",
   "needsCodex": "需要先在下方“高级”中安装 Codex。",
