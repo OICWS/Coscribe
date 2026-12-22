@@ -25,7 +25,7 @@ it("greets a later new conversation at once instead of waiting for the name agai
   // A name changed in Settings reaches the first new conversation after the change.
   act(() => root.render(<HomeGreeting key="third" />));
   const greetings = await import("../lib/greetings");
-  const pick = vi.spyOn(greetings, "pickGreeting");
+  const pick = vi.spyOn(greetings, "chooseGreeting");
   await act(async () => answer({ COSCRIBE_USER_NAME: "Ada" } as ConfigResponse));
   expect(pick).toHaveBeenLastCalledWith(expect.any(Date), "Ada", expect.any(Function), expect.any(String));
   act(() => root.unmount());
