@@ -818,6 +818,42 @@ def test_replace_docx_text_marks_only_the_changed_portion(tmp_path: Path) -> Non
     assert inserted == {"gadgets"}
 
 
+def test_a_word_2007_file_takes_a_tracked_replacement(tmp_path: Path) -> None:
+    """Word 2007 declares no ``w14``, the namespace of the paragraph IDs an edit adds."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import qn
+
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+    path = tmp_path / "old.docx"
+    Document().save(path)
+    with zipfile.ZipFile(path) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    parts["word/document.xml"] = f"""<w:document xmlns:ve="{mc}" xmlns:w="{w}"
+xmlns:shape="urn:shape"><w:body>
+<w:p><w:r><w:t>Delivery of 100 widgets</w:t></w:r></w:p>
+<w:p><w:r><ve:AlternateContent><ve:Choice xmlns:wps="urn:shape" Requires="wps"/>
+<ve:Fallback><w:t>shape</w:t></ve:Fallback></ve:AlternateContent></w:r></w:p>
+</w:body></w:document>""".encode()
+    with zipfile.ZipFile(path, "w") as package:
+        for name, data in parts.items():
+            package.writestr(name, data)
+
+    _tools_by_name(tmp_path)["ReplaceDocumentText"](
+        path="old.docx", find="widgets", replace="gadgets"
+    )
+
+    with zipfile.ZipFile(path) as package:
+        root = parse_xml(package.read("word/document.xml"))
+    assert [t.text for t in root.iter(qn("w:delText"))] == ["widgets"]
+    assert root.nsmap["w14"] == w14
+    assert root.get(f"{{{mc}}}Ignorable") == "w14"
+    assert all(p.get(f"{{{w14}}}paraId") for p in root.iter(qn("w:p")))
+    choice = next(root.iter(f"{{{mc}}}Choice"))
+    assert choice.nsmap["wps"] == "urn:shape"
+
+
 def test_accept_docx_tracked_changes_makes_insertions_permanent_and_removes_deletions(
     tmp_path: Path,
 ) -> None:

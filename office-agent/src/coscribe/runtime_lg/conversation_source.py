@@ -25,10 +25,12 @@ from ..tools import (
 from .checkpoints import open_checkpointer, prune_superseded_checkpoints
 from .messages import (
     extract_text,
+    is_plan_check,
     serialize_history_for_ws_lg,
     split_attached_files,
     starts_a_turn,
     strip_mode_note,
+    tool_called_at,
 )
 
 
@@ -219,6 +221,8 @@ class Transcript:
 class CheckpointConversations:
     open = staticmethod(open_checkpointer)
     prune = staticmethod(prune_superseded_checkpoints)
+    # When a tool result's call began, None for one saved before calls were timed.
+    called_at = staticmethod(tool_called_at)
 
     def __init__(
         self, checkpointer: Any, scope_for: Callable[[str], WorkspaceScope | None] | None = None
@@ -341,7 +345,7 @@ class CheckpointConversations:
             return None
         messages = []
         for message in view.messages:
-            if message.type not in ("human", "ai"):
+            if message.type not in ("human", "ai") or is_plan_check(message):
                 continue
             text = extract_text(message.content)
             if message.type == "human":

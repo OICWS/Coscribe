@@ -107,6 +107,38 @@ Path("retry").touch()
     assert not (path.parent / "workspace/retry").exists()
 
 
+@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize("shown", ["data:image/png;base64,Tft+429/+Q59", "Our billing quota"])
+def test_only_a_failed_tool_can_pass_on_a_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown: str, failed: bool
+) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake")
+    state = {"status": "completed", "output": shown}
+    if failed:
+        state = {"status": "error", "error": "HTTP 429"}
+    # One event arrives in pieces, and no piece after the first says what it belongs to.
+    script = f"""
+import json, sys, time
+sys.stdin.read()
+event = json.dumps(
+    dict(type="tool_use", part=dict(tool="read", state={state!r})), separators=(",", ":")
+)
+for start in range(0, len(event), 60):
+    sys.stdout.write(event[start : start + 60])
+    sys.stdout.flush()
+    time.sleep(.02)
+print()
+print(json.dumps(dict(type="text", part=dict(text="Billing is done.")), separators=(",", ":")))
+"""
+    monkeypatch.setattr(opencode, "COMMAND", (sys.executable, "-c", script))
+    arguments = f"--kind docx --tasks 04 --arm bare --timeout 10 --out {tmp_path}".split()
+    assert run.main(arguments) == int(failed)
+    [path] = tmp_path.glob("*/result.json")
+    result = json.loads(path.read_text(encoding="utf-8"))
+    # The stand-in reports no usage, which is an error of its own.
+    assert ("HTTP 429 warning" in result["error"]) == failed
+
+
 @pytest.mark.parametrize(
     "source,warning",
     [("model", warning) for warning in WARNINGS] + [("tool", "HTTP 429"), ("session", "HTTP 429")],

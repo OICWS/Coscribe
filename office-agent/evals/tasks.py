@@ -32,6 +32,10 @@ class Expect:
     # shape held, or its name, e.g. "Ellipse"); every other shape must come back as it was.
     original: str | None = None
     may_change: list[str] | None = None
+    # `{"slide", "shape", "fill"}`: every shape of that name on the slide has this RGB fill.
+    fills: list[dict[str, object]] = field(default_factory=list)
+    # Which look must differ from the original's: "colours", or "design" for a full redesign.
+    restyled: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,7 +138,12 @@ class Task:
     inputs: list[Path]
     expect: Expect | XlsxExpect | DocxExpect
     kind: str = "pptx"
+    # The checks that say whether the request was carried out. What the original already met is
+    # preservation, scored apart from them (`verdict.py`).
     edit_checks: tuple[str, ...] = ()
+    # The own tasks name whole shapes and may move sections; the real-file tasks grant only the
+    # literal replacement.
+    broad_scope: bool = False
 
     def source_texts(self) -> list[str]:
         """Everything a number in the deck may legitimately come from."""
@@ -194,6 +203,8 @@ def _parse_expect(raw: dict[str, object], where: Path) -> Expect:
         notes=float(raw.get("notes", 0)),  # type: ignore[arg-type]
         original=str(raw["original"]) if raw.get("original") else None,
         may_change=_unchanged(raw, where),
+        fills=_list_of(raw, "fills", dict, where),
+        restyled=str(raw["restyled"]) if raw.get("restyled") else None,
     )
 
 
@@ -436,7 +447,16 @@ def load_task(directory: Path, kind: str = "pptx") -> Task:
         inputs=inputs,
         expect=expect,
         kind=kind,
+        edit_checks=_edit_checks(raw, expect_path),
+        broad_scope=True,
     )
+
+
+def _edit_checks(raw: dict[str, object], where: Path) -> tuple[str, ...]:
+    checks = _list_of(raw, "edit_checks", str, where)
+    if checks and not raw.get("original"):
+        raise ValueError(f'{where}: "edit_checks" needs "original"')
+    return tuple(checks)
 
 
 def discover(selector: str = "all", root: Path | None = None, kind: str = "pptx") -> list[Task]:

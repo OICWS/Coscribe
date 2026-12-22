@@ -10,6 +10,7 @@ from typing import Any
 
 from .columns import explicit_width_starts, sheet_spans
 from .parts import NAMESPACE, REL_ID, rels_path, resolve_part, sheet_parts
+from .remainder import remainder
 
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
 Key = tuple[str, str, str]
@@ -42,8 +43,9 @@ def _cells(sheet: Any, fields: Fields) -> None:
                 value = vars(value).copy()
             fields[name, "cell", address] = (cell.data_type, value)
         # Resolve the shared style once. Comparing only s= would miss a changed font.
-        if cell.style_id not in styles:
-            styles[cell.style_id] = (
+        style = cell.style_id
+        if style not in styles:
+            styles[style] = (
                 cell.number_format,
                 _xml(cell.font),
                 _xml(cell.fill),
@@ -53,7 +55,7 @@ def _cells(sheet: Any, fields: Fields) -> None:
                 cell.quotePrefix,
             )
         if cell.has_style:
-            fields[name, "style", address] = styles[cell.style_id]
+            fields[name, "style", address] = styles[style]
         if cell.comment:
             fields[name, "note", address] = (cell.comment.text, cell.comment.author)
         if cell.hyperlink:
@@ -239,7 +241,48 @@ def _hidden_members(report: Any) -> frozenset[tuple[str, str, Any]]:
                 raise ValueError(f"Unverified pivot filter on {report.name} ({source.name})")
             member = members._fields[item.x]
             hidden.add((source.name, member.tagname, getattr(member, "v", None)))
-    return frozenset(hidden)
+    return frozenset(hidden | _chosen_pages(report))
+
+
+def _member(cache: Any, field: int, index: int | None) -> tuple[str, Any] | None:
+    """A cache field's shared item. Its position moves when the cache is written again."""
+    items = cache.cacheFields[field].sharedItems if field < len(cache.cacheFields) else None
+    if items is None or index is None or not 0 <= index < len(items._fields):
+        return None
+    return items._fields[index].tagname, getattr(items._fields[index], "v", None)
+
+
+def _chosen_pages(report: Any) -> set[tuple[str, str, Any]]:
+    chosen = set()
+    for page in report.pageFields:
+        if page.item is None:
+            continue
+        items = report.pivotFields[page.fld].items if page.fld < len(report.pivotFields) else ()
+        member = _member(report.cache, page.fld, items[page.item].x) if items else None
+        if member is None:
+            raise ValueError(f"Unverified pivot page filter on {report.name}")
+        chosen.add((report.cache.cacheFields[page.fld].name, "page", member))
+    return chosen
+
+
+def _pivot_data(workbook: Any, cache: Any) -> tuple[str, str, tuple[Any, ...]]:
+    """Where the source rows came from, and the copy of them kept inside the workbook."""
+    source = cache.cacheSource.worksheetSource if cache.cacheSource else None
+    sheet, area = (source.sheet or "", source.ref or "") if source else ("", "")
+    if source and source.name and not area:
+        for owner in workbook.worksheets:
+            if source.name in owner.tables:
+                sheet, area = owner.title, owner.tables[source.name].ref
+    rows = []
+    for row in cache.records.r if cache.records else ():
+        values = []
+        for column, value in enumerate(row._fields):
+            known = value.tagname, getattr(value, "v", None)
+            if value.tagname == "x":
+                known = _member(cache, column, value.v) or known
+            values.append(known)
+        rows.append(tuple(values))
+    return sheet, area, tuple(rows)
 
 
 def full_calc_on_load(root: Any) -> bool | None:
@@ -292,6 +335,7 @@ def _pivots(
                 if gaps is None:
                     raise
                 gaps[sheet.title, "pivot filter", name] = "ambiguous_pivot_filter"
+            fields[sheet.title, "pivot data", name] = _pivot_data(workbook, report.cache)
             fields[sheet.title, "refreshOnLoad", name] = bool(report.cache.refreshOnLoad)
             fields[sheet.title, "fullCalcOnLoad", name] = on_load
 
@@ -400,11 +444,20 @@ def _package_fields(
             _charts(archive, part, name, fields, gaps)
             sheet = etree.fromstring(archive.read(part))
             _extended_rules(sheet, name, fields, gaps)
+            # openpyxl has no round-trip representation for these worksheet settings.
+            for tag, label in (
+                ("cellWatches", "watched cells"),
+                ("ignoredErrors", "ignored errors"),
+            ):
+                node = sheet.find(NAMESPACE + tag)
+                if node is not None:
+                    fields[name, label, ""] = _xml_fields(node)
             for formula in sheet.iterfind(".//{*}c/{*}f"):
                 cell = formula.getparent()
                 value = cell.findtext("{*}v")
                 if value or cell.get("t") == "str":
                     fields[name, "recalculated", cell.get("r")] = (cell.get("t", "n"), value)
+        fields.update(remainder(archive, parts))
 
 
 def snapshot(path: Path | bytes, workbook: Any = None) -> Fields:
@@ -428,6 +481,13 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
             _xml(workbook._protections[0]),
         )
     }
+    for style in workbook._named_styles:
+        fields["", "named style", style.name] = (
+            style.builtinId,
+            bool(style.hidden),
+            style.number_format,
+            *map(_xml, (style.font, style.fill, style.border, style.alignment, style.protection)),
+        )
     for sheet in workbook.worksheets:
         fields[sheet.title, "sheet", ""] = True
         _cells(sheet, fields)

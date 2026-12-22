@@ -577,6 +577,21 @@ def _write_comments_part(file_path: Path | BytesIO, comments_xml: bytes) -> None
             zout.writestr(name, payload)
 
 
+def _declare_w14(document_element: Any) -> None:
+    """Bind ``w14`` on the root in place, since python-docx holds the element.
+
+    Setting an attribute is what binds it: ``cleanup_namespaces`` and moving the content to a
+    new root both merge a prefix that only an attribute value names, such as
+    ``Requires="wps"``, into another prefix for the same namespace."""
+    from lxml import etree
+
+    if document_element.nsmap.get("w14") == _tracks_constants.W14.strip("{}"):
+        return
+    etree.register_namespace("w14", _tracks_constants.W14.strip("{}"))
+    document_element.set(f"{_tracks_constants.W14}paraId", "")
+    del document_element.attrib[f"{_tracks_constants.W14}paraId"]
+
+
 def _ensure_para_ids(document_element: Any) -> None:
     """Assign a ``w14:paraId`` to every ``<w:p>`` that doesn't already have
     one. ``_native_docx_tracks.tracks.TracksMixin``'s whole paragraph-lookup
@@ -587,7 +602,9 @@ def _ensure_para_ids(document_element: Any) -> None:
     the base ``wml.xsd``, so this also adds it to the document root's
     ``mc:Ignorable`` list when missing -- the same declaration real
     Word-authored files carry, and the one ``_strip_mce_ignorable`` already
-    knows how to treat as extension content rather than a schema defect."""
+    knows how to treat as extension content rather than a schema defect.
+    A file from Word 2007 declares no ``w14`` at all, so the prefix is
+    declared too: ``mc:Ignorable`` naming an undeclared prefix is invalid."""
     existing: set[str] = set()
     missing: list[Any] = []
     for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
@@ -599,6 +616,7 @@ def _ensure_para_ids(document_element: Any) -> None:
     if not missing:
         return
 
+    _declare_w14(document_element)
     ignorable_tokens = (document_element.get(_MC_IGNORABLE) or "").split()
     if "w14" not in ignorable_tokens:
         ignorable_tokens.append("w14")

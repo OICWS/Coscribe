@@ -78,5 +78,6 @@
  "untouched": [
   "Budget!A1:C7"
  ],
- "conditional_formats_min": 1
+ "conditional_formats_min": 1,
+ "edit_checks": ["facts", "cells", "formulas", "number_formats", "bold", "recalc"]
 }

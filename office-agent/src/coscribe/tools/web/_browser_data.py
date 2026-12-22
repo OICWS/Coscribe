@@ -6,18 +6,19 @@ from __future__ import annotations
 
 import base64
 import csv
+import hashlib
 import io
 import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .._document_commit import publish_new
 from .._workspace import WorkspaceScope
 from ._browser_pages import (
     DEFAULT_TIMEOUT,
     DEFAULT_WAIT,
     SNAPSHOT_CHARS,
-    free_path,
     wait_limit,
     with_tab,
 )
@@ -46,8 +47,16 @@ def _output(scope: WorkspaceScope | None, path: str, suffix: str) -> Path:
         path = f"{path}{suffix}"
     target = scope.resolve(path, write=True)
     target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def _keep(scope: WorkspaceScope | None, target: Path, data: bytes) -> dict[str, Any]:
     # A workflow that runs every day keeps each day's file.
-    return free_path(target.parent, target.name)
+    saved = publish_new(target, lambda draft: draft.write_bytes(data))
+    return {
+        "file": scope.relative(saved) if scope is not None else str(saved),
+        "receipt": {"output_sha256": hashlib.sha256(data).hexdigest()},
+    }
 
 
 def _rows_text(header: list[str] | None, rows: list[list[str]], limit: int) -> str:
@@ -124,11 +133,10 @@ def data_tools(
         for row in ([header] if header else []) + rows:
             writer.writerow([_safe_cell(cell) for cell in row])
         # With a BOM, Excel opens it as UTF-8 and Chinese text reads right.
-        target.write_bytes(buffer.getvalue().encode("utf-8-sig"))
-        name = scope.relative(target) if scope is not None else str(target)
+        kept = _keep(scope, target, buffer.getvalue().encode("utf-8-sig"))
         preview = _rows_text(header, rows, _PREVIEW_ROWS)
-        message = with_tab(f"Saved {count} to {name}. The first rows:\n{preview}", result)
-        return {"file": name, "rows": len(rows), "message": message}
+        message = with_tab(f"Saved {count} to {kept['file']}. The first rows:\n{preview}", result)
+        return {**kept, "rows": len(rows), "message": message}
 
     def browser_save_pdf(
         path: str, landscape: bool = False, tab_id: int | str = 0
@@ -144,8 +152,7 @@ def data_tools(
         result = call("save_pdf", DEFAULT_TIMEOUT * 2, landscape=landscape, tab_id=tab_id)
         if not result.get("pdf"):
             raise ValueError("The page couldn't be printed to a PDF.")
-        target.write_bytes(base64.b64decode(str(result["pdf"])))
-        name = scope.relative(target) if scope is not None else str(target)
-        return {"file": name, "message": with_tab(f"Saved the page as {name}.", result)}
+        kept = _keep(scope, target, base64.b64decode(str(result["pdf"])))
+        return {**kept, "message": with_tab(f"Saved the page as {kept['file']}.", result)}
 
     return {"SaveTable": browser_save_table, "SavePageAsPdf": browser_save_pdf}
