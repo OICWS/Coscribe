@@ -1,5 +1,6 @@
 import { useId, useRef } from "react";
 import { CheckIcon } from "../icons";
+import { copy } from "./copy";
 import type { useSlideSaveNotice } from "./useSlideSaveNotice";
 
 type Notice = ReturnType<typeof useSlideSaveNotice>["notice"];
@@ -10,9 +11,9 @@ export function SlideSaveStatus({ notice }: { notice: Notice }) {
   const id = useId();
   const details = useRef<HTMLDivElement>(null);
   if (!notice) return null;
-  const label = "Save details";
+  const label = copy("saveDetails");
   return (
-    <div role="status" aria-live="off" aria-label="Slide save"
+    <div role="status" aria-live="off" aria-label={copy("slideSave")}
       className="shrink-0" onPointerDown={(event) => event.stopPropagation()}
       onKeyDown={(event) => event.stopPropagation()}>
       <button type="button" aria-label={label} title={label} popoverTarget={id}
@@ -44,12 +45,12 @@ export function DeckNotices({ changed, readOnly, error }: {
     <>
       {readOnly && (
         <div className="shrink-0 border-t border-[var(--border)] px-4 py-1.5 text-xs text-[var(--muted)]">
-          Read-only: The source pages for this presentation are unavailable. Ask Coscribe to change it, or open it in PowerPoint.
+          {copy("sourcePagesUnavailable")}
         </div>
       )}
       {changed && (
         <div className="shrink-0 border-t border-[var(--border)] px-4 py-1.5 text-xs text-[var(--warning)]">
-          The file has changed since Coscribe built it. Review the changes before editing.
+          {copy("fileChangedSinceBuild")}
         </div>
       )}
       {error && (

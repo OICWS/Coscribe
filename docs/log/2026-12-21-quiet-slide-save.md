@@ -8,7 +8,8 @@ The Slides header shows a quiet check after a save with a receipt. Open it for c
 effects and verification limits. Narrow panels retain the button without the text. A rejected
 generated slide save uses a separate row above the stage. A late reply from an old preview cannot
 replace the current receipt. A draft write superseded by a newer edit or a completed save no
-longer triggers an obsolete recovery warning.
+longer triggers an obsolete recovery warning. The status, receipt and warnings follow the app
+language and change with it. A receipt entry the UI does not recognise stays in the server's words.
 
 ## Not verified
 

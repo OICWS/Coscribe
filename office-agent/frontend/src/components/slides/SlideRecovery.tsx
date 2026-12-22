@@ -3,6 +3,7 @@ import { editNative } from "../../lib/nativeSlides";
 import { elementsOf, parseSection, removedObjects } from "../../lib/slideSource";
 import { getSlideParts, saveSlideSource, type SlideSave } from "../../lib/slideEditing";
 import { saveBlob, type SlideDeck } from "../../lib/slides";
+import { copy } from "./copy";
 
 type Edit = { index: number; text: string; target?: number };
 interface Draft {
@@ -22,7 +23,7 @@ async function store(thread: string, path: string, draft: Draft) {
     method: "PUT", headers: { "Content-Type": "application/json" }, body,
     keepalive: new Blob([body]).size < 60_000,
   });
-  if (!result.ok) throw new Error("Could not keep a private slide draft. Keep this panel open.");
+  if (!result.ok) throw new Error(copy("draftNotKept"));
   const accepted = (await result.json() as { accepted: boolean }).accepted;
   if (pending.get(draft.id)?.draft.sequence === draft.sequence) pending.delete(draft.id);
   return accepted;
@@ -43,14 +44,14 @@ export function slideWriter(thread: string, path: string, report: (message: stri
     let committed = false;
     const warn = () => {
       if (!committed && latest.get(id) === draft.sequence) {
-        report("Could not keep a private slide draft. Keep this panel open.");
+        report(copy("draftNotKept"));
       }
     };
     void store(thread, path, draft).then(accepted => { if (!accepted) warn(); }, warn);
     return () => {
       committed = true;
       void store(thread, path, { ...draft, edits: [] }).catch(() => {
-        if (latest.get(id) === draft.sequence) report("Could not clear the previous slide draft. Review it before applying.");
+        if (latest.get(id) === draft.sequence) report(copy("draftNotCleared"));
       });
     };
   };
