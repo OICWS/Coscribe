@@ -2,6 +2,7 @@
 
 from .comparison import Comparison, Target, compare, differences
 from .fields import Fields, body_fields, compare_fields, snapshot
+from .remainder import unlinked, untyped
 
 __all__ = [
     "Comparison",
@@ -12,4 +13,6 @@ __all__ = [
     "compare_fields",
     "differences",
     "snapshot",
+    "unlinked",
+    "untyped",
 ]

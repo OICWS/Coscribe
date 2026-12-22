@@ -42,6 +42,7 @@ def _rewrite(path: Path, edits: dict[str, tuple[bytes, bytes]], **new: bytes) ->
     path.write_bytes(out.getvalue())
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_a_lost_printer_setting_is_named_and_the_file_is_saved_in_place(tmp_path: Path) -> None:
     path = tmp_path / "sales.xlsx"
     _workbook(path)
@@ -70,6 +71,7 @@ def test_a_lost_printer_setting_is_named_and_the_file_is_saved_in_place(tmp_path
     assert load_workbook(path)["Sales"]["B2"].value == 125
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_partly_bold_text_elsewhere_sends_the_edit_to_a_copy(tmp_path: Path) -> None:
     path = tmp_path / "sales.xlsx"
     bold = CellRichText("Net ", TextBlock(InlineFont(b=True), "profit"))
@@ -103,6 +105,7 @@ def test_a_merge_may_drop_partly_bold_text_only_with_the_cells_it_empties(
     assert [str(area) for area in load_workbook(result["path"])["Sales"].merged_cells] == ["A1:B1"]
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_a_footer_openpyxl_cannot_read_sends_the_edit_to_a_copy(tmp_path: Path) -> None:
     path = tmp_path / "sales.xlsx"
     _workbook(path)
@@ -113,6 +116,7 @@ def test_a_footer_openpyxl_cannot_read_sends_the_edit_to_a_copy(tmp_path: Path) 
 
 
 @pytest.mark.parametrize("creator", ["Ana", None])
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_the_author_stays_wherever_the_file_keeps_it(tmp_path: Path, creator: str | None) -> None:
     path = tmp_path / "sales.xlsx"
     _workbook(path, lambda sheet: setattr(sheet.parent.properties, "creator", creator))
