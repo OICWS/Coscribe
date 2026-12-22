@@ -112,7 +112,28 @@ def load_watching(path: Path) -> tuple[Any, list[str]]:
             if "will be removed" in str(w.message)
         }
     )
+    _keep_properties(path, workbook)
     return workbook, dropped
+
+
+def _keep_properties(path: Path, workbook: Any) -> None:
+    """The document's own title, author and dates. openpyxl looks for them in one fixed place,
+    and signs the file as its author when they are elsewhere or missing."""
+    from coscribe_xlsx.parts import resolve_part
+    from lxml import etree
+    from openpyxl.packaging.core import DocumentProperties
+
+    creator = None
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        links = archive.read("_rels/.rels") if "_rels/.rels" in names else b"<none/>"
+        for link in etree.fromstring(links):
+            part = resolve_part("", link.get("Target", "")).lstrip("/")
+            if link.get("Type", "").endswith("/core-properties") and part in names:
+                root = etree.fromstring(archive.read(part))
+                workbook.properties = DocumentProperties.from_tree(root)
+                creator = root.findtext("{http://purl.org/dc/elements/1.1/}creator")
+    workbook.properties.creator = creator
 
 
 def losses(
@@ -183,15 +204,33 @@ class WorkbookEdit(SingleFileCommit):
         self.candidate = candidate
         self.checked = hashlib.sha256(candidate.read_bytes()).digest()
         after = snapshot(candidate, workbook)
-        unknown = [
-            f"{sheet}!{address}"
-            for (sheet, kind, address), value in after.items()
-            if kind == "cell"
-            and value[0] == "f"
-            and ((sheet, "recalculated", address) not in after or recalc["status"] == "skipped")
-        ]
+        before = self.scope.before
+        unknown = []
+        unresolved_names = []
+        for key, value in after.items():
+            sheet, kind, address = key
+            if kind != "cell" or value[0] != "f":
+                continue
+            cache = (sheet, "recalculated", address)
+            if cache not in after or recalc["status"] == "skipped":
+                unknown.append(f"{sheet}!{address}")
+            # A formerly usable value cannot prove a name is missing in Excel, and
+            # the calculator cannot vouch for a saved value it failed to compute.
+            elif (
+                after[cache] == ("e", "#NAME?")
+                and before.get(cache, ("e",))[0] in ("n", "str", "b")
+                and before.get(key) == value
+            ):
+                unresolved_names.append(f"{sheet}!{address}")
         if unknown:
             raise ValueError(
                 "Formula value unverified at " + ", ".join(unknown[:12]) + f". {NO_PREDICTIONS}"
+            )
+        if unresolved_names:
+            raise ValueError(
+                "Formula value unverified at "
+                + ", ".join(sorted(unresolved_names)[:12])
+                + ". The built-in calculator returned #NAME? for an unchanged formula with "
+                "a previously saved value. The original workbook was not changed. " + NO_PREDICTIONS
             )
         self.changes = self.scope.receipt(after)

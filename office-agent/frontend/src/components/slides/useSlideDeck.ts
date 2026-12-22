@@ -34,7 +34,7 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
       reading.current = null;
     };
   }, [threadId, path, file, request, editorKey, liveBuild]);
-  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal).then((e) => e && setError(e));
+  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal, true).then((e) => e && setError(e));
   // Remount the editor for an outside edit only once its preview has arrived.
   const current = loaded?.file === file ? loaded : null;
   useViewerContent(threadId, path, current?.deck.version ?? current?.deck, current?.deck.fileRevision);

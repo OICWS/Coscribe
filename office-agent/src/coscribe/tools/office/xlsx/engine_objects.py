@@ -142,18 +142,18 @@ def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any
     return kinds[kind](dLbls=shown)
 
 
-def _series_columns(ref: str, columns: list[str]) -> list[int]:
-    """The source columns named in `columns` (letters such as "D"), each inside the source and
-    after its category column, so a chart can take some of a table's columns as they are."""
+def _series_columns(ref: str, columns: list[str], *, separate_x: bool = False) -> list[int]:
+    """Select y columns in caller order. A separate x range frees the first source column."""
     from openpyxl.utils import column_index_from_string
 
     min_col, _, max_col, _ = _bounds(ref)
     picked = [column_index_from_string(str(c).strip().upper()) for c in columns]
-    outside = [c for c, i in zip(columns, picked, strict=True) if not min_col < i <= max_col]
+    first = min_col if separate_x else min_col + 1
+    outside = [c for c, i in zip(columns, picked, strict=True) if not first <= i <= max_col]
     if outside:
+        hint = "inside the source" if separate_x else "after its first (category) column"
         raise ValueError(
-            f"`columns` {outside} are not series columns of {ref!r}: name letters after its "
-            "first (category) column"
+            f"`columns` {outside} are not series columns of {ref!r}: name letters {hint}"
         )
     return picked
 
@@ -172,9 +172,11 @@ def _chart_series(
 
     min_col, min_row, max_col, max_row = _bounds(ref)
     if by_rows:
+        if x is not None or columns:
+            raise ValueError("`by_rows` uses row series; omit column selectors `x` and `columns`")
         _row_series(chart, source, (min_col, min_row, max_col, max_row), kind)
         return
-    if columns:
+    if columns and x is None:
         categories = Reference(source, min_col=min_col, min_row=min_row + 1, max_row=max_row)
         for col in _series_columns(ref, columns):
             values = Reference(source, min_col=col, min_row=min_row, max_row=max_row)
@@ -186,15 +188,19 @@ def _chart_series(
             chart.set_categories(categories)
         return
     if x is not None:
-        # A scatter whose x values are another column than the first: every source column is a
-        # series of y values over them.
+        # With an independent x range, even the first source column can be a y series.
         if kind != "scatter":
             raise ValueError("`x` names a scatter chart's x values; other charts use `source`")
         x_col, x_top, x_last_col, x_bottom = _bounds(x_ref)
         if x_col != x_last_col or x_bottom - x_top != max_row - min_row - 1:
             raise ValueError(f"`x` {x_ref!r} is one column as long as the source's values")
         xs = Reference(x, min_col=x_col, min_row=x_top, max_row=x_bottom)
-        for col in range(min_col, max_col + 1):
+        selected = (
+            _series_columns(ref, columns, separate_x=True)
+            if columns
+            else range(min_col, max_col + 1)
+        )
+        for col in selected:
             values = Reference(source, min_col=col, min_row=min_row, max_row=max_row)
             chart.series.append(Series(values, xs, title_from_data=True))
         return

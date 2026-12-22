@@ -188,8 +188,15 @@ for (const refusal of ["line break", "stale revision", "rejected draft"]) {
     await title.click();
     await page.getByLabel("Apply fill").click();
     const notice = page.getByRole("status", { name: "Slide save" });
-    await expect(notice).toContainText("Saved · fill on slide 1, shape 91");
-    await expect(notice).toContainText("Not verified · Layout");
+    const details = notice.getByRole("region", { name: "Save details" });
+    await expect(notice.getByRole("button", { name: "Save details" })).toBeVisible();
+    await expect(details).toBeHidden();
+    await notice.getByRole("button").click();
+    await expect(details).toBeVisible();
+    await expect(details).toContainText("Saved · fill on slide 1, shape 91");
+    await expect(details).toContainText("Not verified · Layout");
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
     const local = refusal === "line break";
     if (refusal === "rejected draft") {
       await page.getByRole("button", { name: "Apply draft" }).click();

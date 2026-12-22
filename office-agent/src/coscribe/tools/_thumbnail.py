@@ -22,7 +22,7 @@ from typing import Any
 
 from . import _office_com
 from ._page_check import page_problems
-from ._pdfium import PDFIUM_LOCK
+from ._pdfium import PDFIUM_LOCK, init_static_forms
 from .libreoffice import convert_with_libreoffice
 
 # The first start of Word or PowerPoint after a login can take half a minute.
@@ -223,6 +223,7 @@ def _render_locked(pdf_path: Path, out_dir: Path, first: int, last: int) -> list
     document = pdfium.PdfDocument(str(pdf_path))
     files: list[Path] = []
     try:
+        init_static_forms(document)
         for number in range(max(first, 1), min(last, len(document)) + 1):
             image = document[number - 1].render(scale=_PREVIEW_DPI / 72).to_pil()
             target = out_dir / f"page-{number:04d}.png"

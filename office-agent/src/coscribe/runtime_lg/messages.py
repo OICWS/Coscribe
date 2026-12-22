@@ -533,6 +533,23 @@ def timed_reply(message: Any) -> Any:
     return message.model_copy(update={"response_metadata": metadata})
 
 
+_CALLED_TIME = "coscribe_called_at"
+
+
+def timed_result(message: Any, called: datetime) -> Any:
+    """Stamp a tool's result with when its call began. The start is the safe side: a file renamed
+    while the call ran still counts as the one it touched."""
+    if not isinstance(message, ToolMessage):
+        return message
+    metadata = {**message.response_metadata, _CALLED_TIME: called.isoformat()}
+    return message.model_copy(update={"response_metadata": metadata})
+
+
+def tool_called_at(message: ToolMessage) -> str | None:
+    stamp = message.response_metadata.get(_CALLED_TIME)
+    return stamp if isinstance(stamp, str) else None
+
+
 def without_reply_times(request: Any) -> Any:
     """Only the UI reads these times. Strip them from the model's copy of history."""
     messages = list(request.messages)
