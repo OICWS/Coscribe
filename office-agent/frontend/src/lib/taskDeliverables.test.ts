@@ -95,3 +95,13 @@ it("does not carry a handoff over to a file written again", () => {
 it("hides a file no loaded turn wrote once something was handed over", () => {
   expect(names([file("unknown.pptx"), file("old.docx")], earlier)).toEqual(["old.docx"]);
 });
+
+it.each([
+  ["ConvertFile", { to_format: "pdf" }, { path: "draft.pdf" }],
+  ["ConvertFile", { to_format: "pdf", output_path: "out.pdf" }, JSON.stringify({ path: "out.pdf" })],
+  ["EditDocumentStructure", { output_path: "copy.docx" }, { ok: true }],
+])("keeps a draft hidden when %s only reads it later (%j)", (toolName, args, result) => {
+  const later: LogItem = { id: "c", kind: "tool", toolName, arguments: { path: "draft.docx", ...args }, result };
+  const items = [user("Report"), build("draft.docx"), build("final.pdf"), handoff("final.pdf"), user("Convert the draft"), later];
+  expect(names([file("draft.docx"), file("final.pdf")], items)).toEqual(["final.pdf"]);
+});
