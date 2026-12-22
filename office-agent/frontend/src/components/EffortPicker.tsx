@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useClickOutside } from "../lib/useClickOutside";
@@ -43,7 +44,7 @@ export function EffortPicker({ effort: confirmed, runsAs, levels, onChange }: Ef
   const top = index === last;
   const label = stops[index]?.label ?? "";
   const recommended = stops.findIndex((stop) => stop.value === RECOMMENDED);
-  const note = unsupported ? "This model has no effort setting." : null;
+  const note = unsupported ? chat("noEffort") : null;
 
   const pick = (next: Effort) => {
     if (next === effort || next === stops[index]?.value) return;
@@ -80,7 +81,7 @@ export function EffortPicker({ effort: confirmed, runsAs, levels, onChange }: Ef
       <button
         type="button"
         data-testid="effort-pill"
-        title="How hard the model thinks"
+        title={chat("effortHelp")}
         className={`flex h-8 items-center rounded-lg px-2 text-sm hover:bg-[var(--card-bg)] ${
           unsupported ? "text-[var(--muted)] opacity-60" : "text-[var(--muted)] hover:text-[var(--fg)]"
         }`}
@@ -95,20 +96,20 @@ export function EffortPicker({ effort: confirmed, runsAs, levels, onChange }: Ef
         >
           <div className="mb-3 flex items-center justify-between">
             <div className="text-[15px]">
-              <span className="text-[var(--muted)]">Effort</span>{" "}
+              <span className="text-[var(--muted)]">{chat("effort")}</span>{" "}
               <span className={top ? "effort-ultra-text font-medium" : "font-medium"}>{label}</span>
             </div>
             <EffortHelp ownLevels={levels !== null} />
           </div>
           <div className="mb-1.5 flex justify-between text-[13px] text-[var(--muted)]">
-            <span>Faster</span>
-            <span>Smarter</span>
+            <span>{chat("faster")}</span>
+            <span>{chat("smarter")}</span>
           </div>
           <div
             ref={trackRef}
             role="slider"
             tabIndex={unsupported ? -1 : 0}
-            aria-label="Effort"
+            aria-label={chat("effort")}
             aria-valuemin={0}
             aria-valuemax={last}
             aria-valuenow={index}
@@ -149,7 +150,7 @@ export function EffortPicker({ effort: confirmed, runsAs, levels, onChange }: Ef
           <div className="relative mt-1 h-5 text-[12px] text-[var(--muted)]">
             {recommended >= 0 && (
               <span className="absolute -translate-x-1/4 whitespace-nowrap" style={{ left: at(recommended) }}>
-                Recommended
+                {chat("recommended")}
               </span>
             )}
           </div>
@@ -161,11 +162,11 @@ export function EffortPicker({ effort: confirmed, runsAs, levels, onChange }: Ef
 }
 
 function EffortHelp({ ownLevels }: { ownLevels: boolean }) {
-  const why = "More effort lets the model reason longer: better on hard tasks, slower, and it costs more.";
+  const why = chat("effortImpact");
   return (
     <span
       className="flex h-5 w-5 cursor-help items-center justify-center rounded-full border border-[var(--border-hover)] text-[11px] text-[var(--muted)]"
-      title={`${why} ${ownLevels ? "These are this model's own levels." : "Each model runs the nearest level it supports."}`}
+      title={`${why} ${ownLevels ? chat("ownLevels") : chat("nearest")}`}
     >
       ?
     </span>

@@ -7,6 +7,7 @@ of the checkpoint; the session keeps the agent, the turn lock and the turn itsel
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -21,7 +22,7 @@ from ..runtime_lg import (
 )
 from ..runtime_lg import render_transcript_lg as _render_transcript_lg
 from ..thread_paths import thread_file
-from ..tools import TaskToolkit, WorkspaceScope
+from ..tools import SCHEDULED_THREAD_PREFIX, TaskToolkit, WorkspaceScope
 from .activity import FORKED_ACTIVITY
 from .events import EventSink
 from .export_text import conversation_markdown
@@ -52,6 +53,30 @@ def _is_compaction_summary(message: Any) -> bool:
 
 
 close_orphaned_tool_calls = chat_turn.close_orphaned_tool_calls
+
+
+logger = logging.getLogger(__name__)
+
+
+class CheckpointUpkeep:
+    def __init__(self, checkpointer: Any, thread_id: str) -> None:
+        self._checkpointer = checkpointer
+        self._thread_id = thread_id
+        self._task: asyncio.Task[None] | None = None
+
+    def after_turn(self) -> None:
+        # Scheduled and workflow runs retry from older checkpoints; only a chat prunes.
+        if self._thread_id.startswith(SCHEDULED_THREAD_PREFIX):
+            return
+        if self._task is not None and not self._task.done():
+            return
+        self._task = asyncio.get_running_loop().create_task(self._prune())
+
+    async def _prune(self) -> None:
+        try:
+            await CheckpointConversations.prune(self._checkpointer, self._thread_id)
+        except Exception:  # noqa: BLE001 -- storage upkeep never fails the conversation
+            logger.warning("Could not prune old checkpoints of %s", self._thread_id, exc_info=True)
 
 
 class HistoryHost(Protocol):

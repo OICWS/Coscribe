@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..markdown_blocks import Block, parse_blocks
 from ._outline import outline_block
+from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
 from ._tables import join_tables
 from ._xml import (
     _add_inline_runs,
@@ -24,7 +26,6 @@ from ._xml import (
 
 OPERATIONS = ("insert", "move_section", "delete_section", "join_tables")
 _PLACES = ("after", "before", "after_section")
-_HEADING_STYLE = re.compile(r"^heading ([1-9])$", re.IGNORECASE)
 
 
 @dataclass
@@ -192,26 +193,32 @@ def finish_tocs(
     return bool(toc_paragraphs)
 
 
-def _paragraphs(document: Any) -> list[tuple[Any, str, int | None]]:
-    """Each top-level paragraph's element, text and heading level (None for body text). The
-    level comes from the style's name: Word stores built-in style names in English whatever
-    the interface language."""
+def _paragraphs(document: Any, *, strict: bool = False) -> list[tuple[Any, str, int | None]]:
+    """Top-level paragraphs only: cached contents entries are not section boundaries."""
     from docx.oxml.ns import qn
 
-    names = {style.style_id: style.name or "" for style in document.styles}
-    default = document.styles.default(1)
+    resolve = paragraph_levels(document)
+    body = document.element.body
+    toc_entries = _toc_result_paragraphs(body)
     rows: list[tuple[Any, str, int | None]] = []
-    for element in document.element.body.iterchildren(qn("w:p")):
-        style = element.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
-        name = names.get(style.get(qn("w:val")), "") if style is not None else default.name
-        match = _HEADING_STYLE.match(name or "")
+    for element in body.iterchildren(qn("w:p")):
         text = "".join(t.text or "" for t in element.iter(qn("w:t"))).strip()
-        rows.append((element, text, int(match.group(1)) if match else None))
+        try:
+            level = None if element in toc_entries else resolve(element)
+        except UnclearOutline:
+            if strict:
+                raise
+            level = None  # A summary can omit an unknown heading; a section edit may not.
+        rows.append((element, text, level))
     return rows
 
 
-def _heading_levels(document: Any) -> dict[Any, int]:
-    return {element: level for element, _, level in _paragraphs(document) if level is not None}
+def _heading_levels(document: Any, *, strict: bool = False) -> dict[Any, int]:
+    return {
+        element: level
+        for element, _, level in _paragraphs(document, strict=strict)
+        if level is not None
+    }
 
 
 def _find(document: Any, text: str, what: str, *, heading: bool = False) -> Any:
@@ -223,7 +230,7 @@ def _find(document: Any, text: str, what: str, *, heading: bool = False) -> Any:
     skipped = _toc_result_paragraphs(document.element.body)
     candidates = [
         (element, body)
-        for element, body, level in _paragraphs(document)
+        for element, body, level in _paragraphs(document, strict=heading)
         if element not in skipped and (not heading or level is not None)
     ]
     matches = [e for e, body in candidates if body == wanted] or [
@@ -244,7 +251,7 @@ def _section(document: Any, heading_text: str, what: str) -> list[Any]:
     """The heading and every body element after it up to the next heading of the same or a
     higher level (or the end of the document)."""
     heading = _find(document, heading_text, what, heading=True)
-    levels = _heading_levels(document)
+    levels = _heading_levels(document, strict=True)
     level = levels[heading]
     children = [c for c in document.element.body if not c.tag.endswith("}sectPr")]
     start = children.index(heading)
@@ -257,7 +264,19 @@ def _section(document: Any, heading_text: str, what: str) -> list[Any]:
             f"{what}: the section {heading_text!r} holds a section break (a change of page "
             "layout), which this tool does not move or delete"
         )
+    check_content_control_boundaries(document, section, level, f"{what}: section {heading_text!r}")
     return section
+
+
+def _check_delete_bookmarks(section: list[Any], what: str) -> None:
+    """A retained bookmark endpoint would no longer identify a valid Word range."""
+    from docx.oxml.ns import qn
+
+    def ids(tag: str) -> Counter[str | None]:
+        return Counter(node.get(qn("w:id")) for block in section for node in block.iter(qn(tag)))
+
+    if ids("w:bookmarkStart") != ids("w:bookmarkEnd"):
+        raise ValueError(f"{what}: deleting this section would split a bookmark; no file was saved")
 
 
 def _place(document: Any, operation: dict[str, str], what: str, elements: list[Any]) -> None:
@@ -471,6 +490,7 @@ def apply_operations(
             done.append(f"{what}: moved {len(section)} block(s)")
         else:
             section = _section(document, operation.get("section", ""), what)
+            _check_delete_bookmarks(section, what)
             if change_author is None:
                 for element in section:
                     element.getparent().remove(element)

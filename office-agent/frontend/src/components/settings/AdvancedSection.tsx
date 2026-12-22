@@ -1,3 +1,4 @@
+import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import {
   getCapabilityFolders,
@@ -50,7 +51,7 @@ function LibreOfficeRow({ active }: { active: boolean }) {
   }
   return (
     <SettingRow
-      label="LibreOffice"
+      label={t("libreOffice")}
       description={
         <>
           Lets Coscribe show Word, Excel and PowerPoint files as pages and check their layout. {text}
@@ -81,7 +82,7 @@ function CodexRow({ code, folder, runsSandbox }: { code: ReturnType<typeof useCo
   }
   return (
     <SettingRow
-      label="Codex"
+      label={t("codex")}
       description={
         <>
           OpenAI's coding agent. Code runs on it{runsSandbox ? ", and so does the command sandbox" : ""}. {text}
@@ -157,12 +158,12 @@ export function AdvancedSection({ active, code, codexRunsSandbox }: AdvancedSect
     <SettingsSection title="Advanced" description="What scripts run on, and optional downloads. You choose when to download, update or remove each one.">
       <SettingRows>
         <SettingRow
-          label="Python for scripts"
+          label={t("python")}
           description="Which Python runs scripts. Coscribe picks one that works; choose another, or download Coscribe's own, if scripts can't start."
           control={opener("python", "Choose")}
         />
         <SettingRow
-          label="Packages for scripts"
+          label={t("packages")}
           description="Python and Node.js libraries that scripts can use, beyond the ones that come with Coscribe."
           control={opener("packages", "Manage")}
         />

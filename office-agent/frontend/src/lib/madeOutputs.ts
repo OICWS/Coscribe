@@ -1,5 +1,5 @@
 import type { ActivityFile } from "../types/session";
-import { editedLabel, type ArtifactKind } from "./artifacts";
+import { editedWhen, type ArtifactKind } from "./artifacts";
 import { baseName, canvasOfPage, kindOfFile } from "./fileMentions";
 import { isDocMarkdown, isDocx, isViewable, isXlsx } from "./viewers";
 
@@ -106,7 +106,7 @@ export function madeOutputs(
 /** When a file last changed, as a notice says it: "just now", "5m ago", "Nov 9". */
 export function changedWhen(iso: string | null, now: Date): string {
   if (!iso) return "";
-  return editedLabel(iso, now).replace(/^Edited /, "");
+  return editedWhen(iso, now);
 }
 
 /** The folder a file is in, as the person reads it; "" for the top of the workspace. */

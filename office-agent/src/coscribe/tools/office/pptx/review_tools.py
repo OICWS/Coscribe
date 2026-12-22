@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.theme import (
     THEME_SCHEME_SLOTS,
     parse_theme_color_slots,
@@ -15,7 +15,7 @@ from coscribe_pptx.theme import (
 
 from ..._file_locks import locked_by_path
 from ..._presentation_record import MANIFEST, pages_folder
-from ..._revisions import TurnCheck, _revision
+from ..._revisions import TurnCheck, _revision, mark_this_turn
 from .qa import (
     preview_deck,
 )
@@ -162,6 +162,16 @@ class ReviewToolsMixin(ToolkitBase):
     @locked_by_path
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
+        result = self._preview(file_path, max_slides)
+        # A look counts only when there was something to look at.
+        looked = result.get("built_from_pages") and result.get("preview_paths")
+        if looked and mark_this_turn("looked at deck", file_path.resolve()):
+            from .engine.tool import AFTER_THE_LOOK
+
+            return {**result, "next": AFTER_THE_LOOK}
+        return result
+
+    def _preview(self, file_path: Path, max_slides: int) -> dict[str, object]:
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         basis = _preview_basis(file_path)
         if basis is None:
@@ -179,7 +189,8 @@ class ReviewToolsMixin(ToolkitBase):
             and not result.get("not_checked")
             and basis == _preview_basis(file_path)
         ):
-            check.remember(result, [state_dir / "previews" / name for name in paths])
+            sheets = cast("list[str]", result.get("contact_sheets") or [])
+            check.remember(result, [state_dir / "previews" / name for name in [*paths, *sheets]])
         return result
 
 
