@@ -223,12 +223,30 @@ def test_a_caption_that_says_true_is_not_the_caption_1() -> None:
     assert _harmless(captioned("true", "1"), captioned("1", "1")) == {"pivot layout P": False}
 
 
+def test_a_note_box_may_move_but_the_label_of_a_control_may_not_change() -> None:
+    from openpyxl.comments import Comment
+
+    book = _book()
+    book["Sales"]["A1"].comment = Comment("Check", "Ann")
+    original = _bytes(book)
+    with ZipFile(BytesIO(original)) as package:
+        (part,) = [name for name in package.namelist() if name.endswith(".vml")]
+    moved = _edit(original, part, "margin-left:[0-9.]+", "margin-left:7")
+    assert _harmless(original, moved) == {"setting legacyDrawing": True}
+    box = _edit(original, part, 'ObjectType="Note"', 'ObjectType="Checkbox"')
+    changed = _edit(box, part, "margin-left:[0-9.]+", "margin-left:7")
+    assert _harmless(box, changed) == {"setting legacyDrawing": False}
+
+
 def test_a_date_system_or_a_reworded_title_is_never_a_harmless_loss() -> None:
     book = _book()
     book.properties.title = "Q3"
     original = _bytes(book)
     dates = _edit(original, "xl/workbook.xml", "<workbookPr ?/>", '<workbookPr date1904="1"/>')
     assert _harmless(original, dates) == {"setting workbookPr": False}
+    for option, harmless in (('showObjects="none"', False), ('backupFile="1"', True)):
+        changed = _edit(original, "xl/workbook.xml", "<workbookPr ?/>", f"<workbookPr {option}/>")
+        assert _harmless(original, changed) == {"setting workbookPr": harmless}
     title = _edit(original, "docProps/core.xml", "Q3", "Q4")
     assert _harmless(original, title) == {"document property title": False}
     gone = _edit(original, "docProps/core.xml", "<dc:title.*?</dc:title>", "")

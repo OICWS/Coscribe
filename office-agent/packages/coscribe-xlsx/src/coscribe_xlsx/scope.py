@@ -62,8 +62,30 @@ def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields)
     return str(value) == str(current)
 
 
-def _date_system(value: Any) -> set[str]:
-    return {part[1].get("date1904", "0") for part in value or ()} - {"0"}
+# Workbook options of the program itself. The others decide what the workbook says or shows,
+# such as its date system or whether its charts are hidden.
+_PROGRAM = {
+    *("codeName", "filterPrivacy", "backupFile", "promptedSolutions", "publishItems"),
+    *("hidePivotFieldList", "showPivotChartFilter", "showInkAnnotation", "checkCompatibility"),
+    *("showBorderUnselectedTables", "saveExternalLinkValues", "autoCompressPictures"),
+    *("allowRefreshQuery", "updateLinks"),
+}
+
+
+def _options(value: Any) -> dict[str, Any]:
+    return {k: v for part in value or () for k, v in part[1].items() if k not in _PROGRAM}
+
+
+def _controls(value: Any) -> list[Any]:
+    """The form controls in a sheet's old-style drawing, which also holds the boxes of notes."""
+    if isinstance(value, dict):
+        value = tuple(value.values())
+    if not isinstance(value, (tuple, list)):
+        return []
+    if value and isinstance(value[0], str) and value[0].endswith("}shape"):
+        kinds = [part[1].get("ObjectType") for part in value[3] if part[0].endswith("}ClientData")]
+        return [] if kinds == ["Note"] else [value]
+    return [shape for part in value for shape in _controls(part)]
 
 
 # What openpyxl writes into a picture or a chart frame that it writes anew. Anything else that
@@ -259,8 +281,9 @@ class Scope:
             # A writer drops a property or adds its own. It never has a reason to reword one.
             return old is None or new is None
         if (kind, address) == ("setting", "workbookPr"):
-            # The date system decides what every date in the workbook says.
-            return _date_system(old) == _date_system(new)
+            return _options(old) == _options(new)
+        if (kind, address) == ("setting", "legacyDrawing") and _controls(old) != _controls(new):
+            return False
         if (kind, address) in _INCIDENTAL:
             # Without its drawing a note or a form control has lost its box, not its look.
             return address not in ("legacyDrawing", "comments") or new is not None
