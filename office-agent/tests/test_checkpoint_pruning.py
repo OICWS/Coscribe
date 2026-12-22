@@ -1,0 +1,164 @@
+"""Bug 51: a conversation's checkpoints must not grow with the square of its length."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
+
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
+from langgraph.types import Command, interrupt
+
+from coscribe.runtime_lg import CheckpointConversations
+
+PAYLOAD = "x" * 8192
+
+
+def _agent(checkpointer: Any, *, ask: bool = False) -> Any:
+    """Three checkpointed steps per turn, like a model call, a tool and the reply."""
+
+    def call(state: MessagesState) -> dict[str, Any]:
+        n = len(state["messages"])
+        return {
+            "messages": [
+                AIMessage(content="", tool_calls=[{"name": "Read", "args": {}, "id": f"c{n}"}])
+            ]
+        }
+
+    def tool(state: MessagesState) -> dict[str, Any]:
+        if ask:
+            interrupt({"approve": "Write"})
+        call_id = state["messages"][-1].tool_calls[0]["id"]
+        return {"messages": [ToolMessage(content=PAYLOAD, tool_call_id=call_id)]}
+
+    def reply(state: MessagesState) -> dict[str, Any]:
+        return {"messages": [AIMessage(content="done")]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("call", call)
+    graph.add_node("tool", tool)
+    graph.add_node("reply", reply)
+    graph.add_edge(START, "call")
+    graph.add_edge("call", "tool")
+    graph.add_edge("tool", "reply")
+    graph.add_edge("reply", END)
+    return graph.compile(checkpointer=checkpointer)
+
+
+async def _turns(agent: Any, thread: str, count: int, prune: bool) -> None:
+    config = {"configurable": {"thread_id": thread}}
+    for i in range(count):
+        await agent.ainvoke({"messages": [HumanMessage(content=f"turn {i}")]}, config)
+        if prune:
+            await CheckpointConversations.prune(agent.checkpointer, thread)
+
+
+async def _stored_bytes(saver: AsyncSqliteSaver, thread: str) -> int:
+    cursor = await saver.conn.execute(
+        "SELECT COALESCE(SUM(LENGTH(checkpoint)), 0) FROM checkpoints WHERE thread_id = ?",
+        (thread,),
+    )
+    row = await cursor.fetchone()
+    return int(row[0])
+
+
+async def _texts(agent: Any, thread: str) -> list[Any]:
+    state = await agent.aget_state({"configurable": {"thread_id": thread}})
+    return [(m.id, m.content) for m in state.values["messages"]]
+
+
+async def test_storage_stays_within_a_fixed_multiple_of_the_latest_checkpoint(
+    tmp_path: Path,
+) -> None:
+    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+        agent = _agent(saver)
+        await _turns(agent, "kept", 16, prune=False)
+        await _turns(agent, "pruned", 16, prune=True)
+        unpruned = await _stored_bytes(saver, "kept")
+        pruned = await _stored_bytes(saver, "pruned")
+        kept_texts = [c for _, c in await _texts(agent, "kept")]
+        pruned_texts = [c for _, c in await _texts(agent, "pruned")]
+        latest = (await saver.aget_tuple({"configurable": {"thread_id": "pruned"}})).checkpoint
+        latest_bytes = len(saver.serde.dumps_typed(latest)[1])
+
+    # Without pruning, 16 turns of 8 KiB results keep ~1 MB; the history itself is ~134 KB.
+    assert unpruned > 6 * latest_bytes
+    assert pruned < 2 * latest_bytes
+    assert pruned_texts == kept_texts
+
+
+async def test_paging_back_still_finds_each_compacted_epoch(tmp_path: Path) -> None:
+    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+        agent = _agent(saver)
+        config = {"configurable": {"thread_id": "t"}}
+        await _turns(agent, "t", 3, prune=True)
+        first_epoch = await _texts(agent, "t")
+        summary = HumanMessage(content="Context compacted", id="summary-1")
+        await agent.aupdate_state(
+            config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), summary]}
+        )
+        await _turns(agent, "t", 3, prune=True)
+        current = await _texts(agent, "t")
+        # A clear (or rewind) is a removal too; what it removed stays reachable.
+        await agent.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES)]})
+        await _turns(agent, "t", 1, prune=True)
+
+        history = [
+            [(m.id, m.content) for m in s.values.get("messages", [])]
+            async for s in agent.aget_state_history(config)
+        ]
+
+    assert first_epoch in history
+    assert current in history
+    assert current[0][0] == "summary-1"
+    assert len(history) <= 5
+
+
+async def test_an_open_approval_resumes_after_a_restart(tmp_path: Path) -> None:
+    path = str(tmp_path / "cp.db")
+    config = {"configurable": {"thread_id": "t"}}
+    async with AsyncSqliteSaver.from_conn_string(path) as saver:
+        await _turns(_agent(saver), "t", 2, prune=True)
+        asking = _agent(saver, ask=True)
+        await asking.ainvoke({"messages": [HumanMessage(content="write it")]}, config)
+        await CheckpointConversations.prune(saver, "t")
+        assert (await asking.aget_state(config)).next == ("tool",)
+
+    async with AsyncSqliteSaver.from_conn_string(path) as reopened:
+        resumed = _agent(reopened, ask=True)
+        state = await resumed.aget_state(config)
+        assert state.tasks[0].interrupts[0].value == {"approve": "Write"}
+        await resumed.ainvoke(Command(resume=True), config)
+        texts = [c for _, c in await _texts(resumed, "t")]
+
+    assert texts[-4:] == ["write it", "", PAYLOAD, "done"]
+    assert texts.count("done") == 3
+
+
+async def test_other_threads_and_namespaces_are_untouched(tmp_path: Path) -> None:
+    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+        agent = _agent(saver)
+        await _turns(agent, "mine", 3, prune=False)
+        await _turns(agent, "other", 3, prune=False)
+        cursor = await saver.conn.execute(
+            "SELECT checkpoint_id, checkpoint FROM checkpoints WHERE thread_id = 'other'"
+        )
+        before = await cursor.fetchall()
+        removed = await CheckpointConversations.prune(saver, "mine")
+        cursor = await saver.conn.execute(
+            "SELECT checkpoint_id, checkpoint FROM checkpoints WHERE thread_id = 'other'"
+        )
+        after = await cursor.fetchall()
+
+    assert removed > 0
+    assert after == before
+
+
+async def test_a_saver_without_sqlite_is_left_alone() -> None:
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    assert await CheckpointConversations.prune(InMemorySaver(), "t") == 0

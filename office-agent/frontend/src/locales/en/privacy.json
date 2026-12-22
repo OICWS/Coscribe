@@ -45,7 +45,6 @@
   "saveLogin": "Save login",
   "tryAgain": "Retry",
   "loadFailed": "Couldn't load",
-  "loading": "Loading…",
   "deleteHint": "It is removed from the keychain and from every workspace that was given it. This can't be undone.",
   "deleteLogin": "Delete the login for {name}?",
   "change": "Change",

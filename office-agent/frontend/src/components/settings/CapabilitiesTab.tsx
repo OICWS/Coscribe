@@ -13,6 +13,7 @@ import { ConfiguredModelSelect } from "./ConfiguredModelSelect";
 import { CODE_MODEL_KEY, CODE_MODULE_ENABLED_KEY } from "./fields";
 import { SettingRow, SettingRows, SettingsSection, SubRows } from "./SettingRow";
 import { useCommandSandbox } from "./useCommandSandbox";
+import { ListSkeleton } from "../Skeleton";
 
 function useCapabilities(active: boolean) {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
@@ -154,7 +155,7 @@ export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments, 
   const code = useCodeStatus();
 
   if (capabilities === null) {
-    return <p className="text-sm text-[var(--muted)]">{error ?? cap("loading")}</p>;
+    return error ? <p className="text-sm text-[var(--muted)]">{error}</p> : <ListSkeleton label={t("loadingList")} rows={4} />;
   }
   return (
     <div className="flex flex-col gap-10">

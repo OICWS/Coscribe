@@ -8,6 +8,7 @@ import { DEFAULT_ENVIRONMENT, EnvironmentDialog, whereItsConversationsGo } from 
 import { MoreIcon, PencilIcon, PlusIcon, TrashIcon } from "../icons";
 import { itemClass, menuClass } from "../menuStyle";
 import { SettingsSection, secondaryButtonClass } from "./SettingRow";
+import { ListSkeleton } from "../Skeleton";
 
 /** How far it reaches beyond its folders, in a line. */
 function accessSummary(environment: Environment): string {
@@ -119,7 +120,7 @@ export function EnvironmentsSection({ active }: { active: boolean }) {
           </span>
         </div>
         {environments === null ? (
-          <p className="px-4 py-3 text-[var(--muted)]">{ws("loading")}</p>
+          <ListSkeleton label={t("loadingWorkspaces")} rows={3} className="px-2 py-2" />
         ) : (
           environments.map((environment) => {
             const [main, ...others] = environment.folders;

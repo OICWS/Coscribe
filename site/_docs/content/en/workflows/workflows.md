@@ -1,75 +1,76 @@
 ---
-title: Workflows
-description: Save a job as fixed steps, start it on a schedule or an event, and choose how much AI may decide when a step stops working.
+title: Save recurring work as a workflow
+description: Set up a monthly sales report, reuse the calculations and choose where AI can help.
 ---
 
-A workflow is a task made of fixed steps. Unlike a scheduled task that follows written instructions, a workflow does the same steps each time and checks them as they run, so you can see what it will do before it does it. Scheduling, permissions and run reports work as for [Scheduled tasks](scheduled-tasks.md).
+If you prepare a sales report every month, [choose where you want AI to help](#kinds-of-steps).
 
-## Make a workflow
+- **Same spreadsheet every month?** Run fixed steps to total sales by store without using AI.
+- **Need a short summary?** Keep the calculations and ask AI to write just the summary.
+- **Sales dropped unexpectedly?** Choose which records AI can read, then let it investigate and show you the evidence.
 
-The easiest way is to do the job once in a chat, then make a workflow from it:
+## Save the steps and try them once {#make-a-workflow}
 
-- Choose **Save as workflow** when Coscribe offers **Save this job?**, or in the **Task details** panel.
-- Or type `/saveworkflow` in the message box, followed by a name if you like.
+In a conversation, attach a sales sheet covering this month and last month. Try this request.
 
-Coscribe drafts the steps from the conversation. Look them over, then save.
+> Total this month’s sales by store. List the three stores with the biggest changes from last month. Save a separate monthly report and keep the original sheet.
 
-You can also start from nothing: **Scheduled** › **New task** › **Build a workflow**. Give it a name and a schedule, save, then add the steps on its page.
+Check the results. Choose **Save as workflow** on the **Save this job?** card or in **Task details** to draft steps from the conversation. You can also type `/saveworkflow Store report`. The name is optional.
 
-## The workflow page
+1. Check the inputs, calculations and destination in the draft. Set **Frequency** to **Manual** and save.
+2. In **Steps**, look under **Inputs** for the sales sheet. If it’s missing, click **Add an input** to add a file input. Click **Save inputs**, then use that input in the step that reads the sheet.
+3. Click **Run now** and select a copy of the sheet when prompted. Check the results before you [schedule the report](scheduled-tasks.md).
 
-The page has four tabs:
+To start from scratch, choose **Scheduled › New task › Build a workflow**. Give it a name and a schedule, save it, then add steps. **Run now** becomes available once the workflow has steps.
 
-- **Overview** says what the workflow does in plain words: when it runs, what it works on, where it stops and waits for you, and what it may touch. **Show the flowchart** draws the steps.
-- **Steps** lists the steps, where you add, change and reorder them. The view can also be a **Flowchart**.
-- **Runs** lists past runs.
-- **Settings** holds the schedule, workspace and permissions.
+## Find and change your steps {#the-workflow-page}
 
-**Run now** is greyed out until the workflow has steps. If the workflow takes inputs, such as a file, it asks for them first.
+- **Overview** shows the schedule, inputs, access and where the workflow waits for you. Click **Show the flowchart** to see the sequence.
+- **Steps** lets you add, edit and reorder steps. Switch to **Flowchart** to follow each path.
+- **Runs** lists past runs and their reports.
+- **Settings** holds the schedule, workspace and permissions. Allowed steps run without asking each time. Insert an **Approval** step wherever you want to review the work.
 
-## Kinds of steps
+## Choose where AI helps {#kinds-of-steps}
 
-**Add a step** offers these kinds:
+You can combine these three approaches in the same report.
 
-| Step | What it does |
+- **Repeat the calculations.** If the sheet has the same layout each month, use **Tool** to read it, **Script** to calculate totals with a Python script you’ve reviewed, and **Check** to verify the totals. These steps can run without asking a model to make decisions.
+- **Ask AI for a summary.** Keep the calculations and add a **Model** step. Ask it to return two fields based on the totals, “Main changes” and “Items to check”. Each time this step runs, it makes one model call.
+- **Ask AI to investigate a change.** If stores send different records, give an **Agent** step a goal such as “Find the refunds for the store with the biggest change.” Choose **Within limits** and list the tools, folders and sites it can use. Add an **Approval** step to review the findings before continuing.
+
+In **Steps**, choose **Add a step** to see more options.
+
+| What you need | Step |
 |---|---|
-| **Tool** | Uses one of Coscribe's tools, with no model involved. |
-| **Script** | Runs a fixed Python script you've reviewed. |
-| **Model** | One model call that must return set fields. |
-| **Agent** | Works toward a goal with tools, within the limits you set: the tools it may call, the folders it may change and the sites it may open. |
-| **Check** | Stops the run unless values hold. |
-| **Approval** | Pauses until you approve. |
-| **Ask you** | Pauses until you fill in values the later steps use. |
-| **Wait** | Pauses for a while, until a time, or until a file appears. |
-| **Remember** | Keeps a value for the next run, such as what was already handled. |
-| **Run a task** | Runs another of your tasks as one step and uses its results. |
-| **If / otherwise** | Runs different steps depending on a value. |
-| **Choose a path** | Several paths, picked by what a value is. |
-| **At the same time** | Runs 2 to 6 lanes of steps at once, then goes on. |
-| **For each** | Repeats steps for every item in a list. |
+| Ask for the month or pause for a decision | **Ask you** collects a value for later steps. **Approval** waits for your go-ahead. |
+| Wait for a file, a specific time or a period of time | **Wait** |
+| Keep a list of stores already processed for the next run | **Remember** |
+| Run another task and use its results | **Run a task** |
+| Pick between two paths or choose one of several | **If / otherwise** or **Choose a path** |
+| Repeat the same steps for every store | **For each** |
+| Run 2 to 6 groups of steps in parallel, then continue | **At the same time** |
 
-For each step you can choose what happens if it fails: **Stop the run**, **Skip it and go on**, or **Run other steps instead**. A step can also try again a set number of times.
+## Decide what happens if a step fails {#autonomy}
 
-## When a step stops working {#autonomy}
+For steps that support retries, you can set how many times to try again. If it still fails, choose **Stop the run**, **Skip it and go on** or **Run other steps instead** to follow a backup sequence you’ve saved.
 
-Websites change and files differ from run to run. The **If a step stops working** setting decides how much AI may decide when that happens:
+Under **Settings › If a step stops working**, choose how much freedom AI has to adapt. **Match the steps** automatically selects the lowest level your saved steps need.
 
-| Level | What happens |
+| Setting | What it allows |
 |---|---|
-| **Fixed** | Only the saved steps run. If one fails, the run stops and tells you. |
-| **Self-healing** | If a website changed, AI does that step on the page as it is now. |
-| **Proactive** | AI steps decide how to do their part. If a step fails, AI may add a few steps; any that change something wait for you. |
-| **Autonomous** | AI may do the whole task its own way. |
+| **Fixed** | Only saved steps run. By default, a failure stops the run and alerts you. Any **Model** step you included still calls a model. |
+| **Self-healing** | If a site changes and a browser step fails, AI can try to complete that step on the new page. |
+| **Proactive** | An **Agent** can decide how to do its part. AI can add steps after a failure. New actions that change something wait for your approval. |
+| **Autonomous** | AI can decide how to do the whole task, subject to the task’s permissions. |
 
-When a run worked around a change, Coscribe can suggest updated steps for you to review, so the next run doesn't have to.
+An **Agent** step needs at least **Proactive**. An agent set to **Whole task** needs **Autonomous**. Options below what your steps require are unavailable. If Coscribe works around a website change, it may suggest updated steps for you to review.
 
-## Start a workflow on an event {#start-on-an-event}
+## Start when a file arrives {#start-on-an-event}
 
-Besides the schedules every task has, a workflow's **Frequency** can be:
+To run the report when you drop a sales sheet into a folder, first give the workflow a file input. Set **Frequency** to **When a file arrives in a folder** and select the **Folder to watch**. Optionally enter a **File name pattern**. Each new file starts a separate run with that file as input. Files that arrived while Coscribe was closed are picked up when it restarts.
 
-- **Every few minutes**.
-- **When a file arrives in a folder**: pick the **Folder to watch** and, if you like, a **File name pattern**. Each new file starts a run, with the file as the workflow's file input. The option needs a workflow that takes a file.
-- **When something new shows up in a connector**: pick a connector and what to ask it. Coscribe asks every few minutes, and each new item starts a run. The first check takes what is already there as seen.
-- **When a program sends it an event**: another program on the same computer sends a request to an address Coscribe shows, with a key. **Wait for a sample** keeps the next event so you can pick which of its fields fill the inputs. The address only accepts requests from your own computer.
+Three other options are available.
 
-A file that arrived while Coscribe was closed starts a run when Coscribe starts again.
+- **Every few minutes** runs the workflow at regular intervals.
+- **When something new shows up in a connector** checks your chosen connector every few minutes. The first check marks existing items as seen. Each new item starts a run.
+- **When a program sends it an event** lets a program on the same computer send a request with a key to the address shown. Click **Wait for a sample** to choose which parts of the next request supply the inputs. The address only accepts requests from your computer.

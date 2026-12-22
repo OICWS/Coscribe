@@ -147,7 +147,7 @@ Nothing is pushed to `main` directly.
   same part, tell the maintainer instead of racing.
 - One area per PR, about 600 changed lines at most (generated catalogs and
   icons excepted). Land partial work behind an unused code path ("part 1:
-  nothing applies it yet") by default. Under `docs/workflow.md` rule 8, Main Dev may
+  nothing applies it yet") by default. Under `docs/workflow.md` rule 8, Codex may
   stack on its own declared prerequisite in that batch, including an explicitly named
   carry-over. Merge the prerequisite first, then sync, retarget and recheck on `main`.
 - The description names the documents the change was checked against: `docs/doc-map.toml` maps
@@ -173,8 +173,8 @@ Nothing is pushed to `main` directly.
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR,
-  never its own, or turns on its auto-merge after reading the diff (decision 0085).
+- **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR
+  or turns on its auto-merge after reading the diff (decisions 0085 and 0089).
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 

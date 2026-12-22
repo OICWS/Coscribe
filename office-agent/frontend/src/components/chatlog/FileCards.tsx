@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext } from "react";
 import { KINDS } from "../../lib/artifacts";
 import { baseName, KIND_WORDS, kindOfFile, madeFiles } from "../../lib/fileMentions";
@@ -35,8 +36,8 @@ export function FileCards({ items, pending = false, building = [] }: {
   const paths = pending ? building : (sent.length ? sent : madeFiles(items)).filter((path) => !building.includes(path));
   if (!view || paths.length === 0) return null;
   return (
-    <div className="mt-2 flex flex-col gap-2" aria-label={sent.length > 0 ? "Result" : undefined} role={sent.length > 0 ? "group" : undefined}>
-      {sent.length > 0 && <p className="text-xs font-medium text-[var(--muted)]">Result</p>}
+    <div className="mt-2 flex flex-col gap-2" aria-label={sent.length > 0 ? chat("result") : undefined} role={sent.length > 0 ? "group" : undefined}>
+      {sent.length > 0 && <p className="text-xs font-medium text-[var(--muted)]">{chat("result")}</p>}
       {paths.map((path) => (
         <FileCard key={path} path={path} view={view} calls={items.length} sent={sent.length > 0} building={pending} />
       ))}
@@ -78,7 +79,7 @@ function FileCard({ path, view, calls, sent, building }: {
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">{stem}</span>
         <span className="block truncate text-xs text-[var(--muted)]">
-          {type} · {building ? "In progress" : name.slice(stem.length)}
+          {type} · {building ? chat("building") : name.slice(stem.length)}
         </span>
       </span>
       <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />

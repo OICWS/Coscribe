@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { arrangeSlides, getSlideParts, type Arrange } from "../../lib/slideEditing";
+import { arrangeSlides, getSlideParts, type Arrange, type SlideSave } from "../../lib/slideEditing";
 import { defaultInk, slideLayouts, type SlideLayout } from "../../lib/slideLayouts";
 import { accentOf, parseSection, styleOf } from "../../lib/slideSource";
 import type { SlideDeck } from "../../lib/slides";
@@ -20,7 +20,7 @@ export function useSlideArranging({
   path: string;
   version: string | null;
   layoutDeck: () => Promise<SlideDeck | null>;
-  onDone: (index: number) => void;
+  onDone: (index: number, result: SlideSave) => void;
   onProblem: (message: string | null) => void;
 }) {
   const [dialog, setDialog] = useState<{ after: number; layouts: SlideLayout[]; version: string } | null>(null);
@@ -29,9 +29,9 @@ export function useSlideArranging({
 
   const act = (change: Arrange) => {
     if (!version) return;
-    void arrangeSlides(threadId, path, version, change).then(({ index }) => {
+    void arrangeSlides(threadId, path, version, change).then((result) => {
       onProblem(null);
-      onDone(index);
+      onDone(result.index, result);
     }, fail);
   };
   const openNew = (after: number) => {
