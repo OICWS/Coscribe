@@ -211,6 +211,15 @@ def test_only_display_options_of_a_pivot_table_may_go() -> None:
     assert _harmless(_pivot("sum"), _pivot("sum", extension)) == {"pivot layout P": False}
 
 
+def test_a_caption_that_says_true_is_not_the_caption_1() -> None:
+    def captioned(name: str, option: str) -> bytes:
+        tail = f'<rowItems/><pivotTableStyleInfo name="{name}" showRowHeaders="{option}"/>'
+        return _pivot("sum", tail)
+
+    assert _harmless(captioned("true", "1"), captioned("true", "true")) == {}
+    assert _harmless(captioned("true", "1"), captioned("1", "1")) == {"pivot layout P": False}
+
+
 def test_a_date_system_or_a_reworded_title_is_never_a_harmless_loss() -> None:
     book = _book()
     book.properties.title = "Q3"

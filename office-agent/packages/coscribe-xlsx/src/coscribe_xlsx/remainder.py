@@ -157,6 +157,15 @@ _DEFAULTS: dict[str, dict[str, str]] = {
 _BOOKKEEPING = {"count", "uniqueCount", "manualBreakCount", "calcId", "fullCalcOnLoad"} | {
     "defaultThemeVersion"
 }
+# Attributes that hold a person's words, where `true` is not another way to write `1`.
+_WORDS = frozenset(
+    "altText caption codeName colHeaderCaption comment customMenu dataCaption descr description "
+    "display displayFolder displayName error errorCaption errorTitle grandTotalCaption help "
+    "location memberName missingCaption name prompt promptTitle propertyName rowHeaderCaption "
+    "statusBar stringValue1 stringValue2 subtotalCaption tag text title tooltip totalsRowLabel "
+    "uniqueName userName value".split()
+)
+_WORDS_IN_VAL = {"filter", "customFilter"}
 _BOOKKEEPING_EXTENSIONS = {
     "http://schemas.microsoft.com/office/mac/excel/2008/main",
     "{140A7094-0E35-4892-8432-C4D2E57EDEB5}",  # the reference base of chart tracking
@@ -249,7 +258,9 @@ def canonical(node: Any, links: dict[str, Any] | None = None) -> tuple[Any, ...]
             continue
         if links and name.startswith(REL_ID[:-2]):
             value = links.get(value, value)
-        elif value in ("true", "false"):
+        elif value in ("true", "false") and not (
+            name in _WORDS or (name == "val" and tag in _WORDS_IN_VAL)
+        ):
             value = "1" if value == "true" else "0"
         if defaults.get(name) != value:
             attributes[name] = value
