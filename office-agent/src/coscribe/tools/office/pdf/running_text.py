@@ -153,10 +153,10 @@ def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[lis
             )
             shown_since_move = True
             strings = operands[-1] if name == b"TJ" else [operands[-1]]
-            width = _decode(run, strings, fonts.get(text.font))
-            run.start = _point(placed, advance)
+            width, first, last = _decode(run, strings, fonts.get(text.font))
+            run.start = _point(placed, advance + first)
+            run.end = _point(placed, advance + last)
             advance += width
-            run.end = _point(placed, advance)
             runs.append(run)
     return runs, ctms
 
@@ -177,9 +177,14 @@ def _point(matrix: list[float], along: float) -> tuple[float, float]:
     return matrix[0] * along + matrix[4], matrix[1] * along + matrix[5]
 
 
-def _decode(run: _Run, strings: list[Any], decoder: _Font | None) -> float:
-    """Reads what the op shows into `run`; returns how far it moves along the line."""
-    ems = 0.0
+def _decode(run: _Run, strings: list[Any], decoder: _Font | None) -> tuple[float, float, float]:
+    """Reads what the op shows into `run`; returns how far it moves along the line, and where on
+    the way its characters start and end."""
+
+    def along(ems: float) -> float:
+        return (ems * run.size + len(run.codes) * run.spacing) * run.hscale
+
+    ems = first = last = 0.0
     for item in strings:
         if isinstance(item, (int, float)):
             ems -= float(item) / 1000
@@ -189,11 +194,15 @@ def _decode(run: _Run, strings: list[Any], decoder: _Font | None) -> float:
         if decoder is None:
             continue
         codes = decoder.split(_raw(item))
+        if codes and not run.codes:
+            first = along(ems)
         ems += decoder.measure(codes)
         for code in codes:
             run.codes.append(code)
             run.chars.append(decoder.text.get(code, "\ufffd"))
-    return (ems * run.size + len(run.codes) * run.spacing) * run.hscale
+        if codes:
+            last = along(ems)
+    return along(ems), first, last
 
 
 def _pattern(text: str) -> re.Pattern[str]:
@@ -220,9 +229,12 @@ class _Found:
     end_char: int = 0
 
 
-def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found | None:
+def _find(
+    runs: list[_Run], pattern: re.Pattern[str], height: float, *, whole_line: bool = False
+) -> _Found | None:
     """The match nearest the top or bottom edge, within the page's margins: a label, not the
-    same words in the body, nor words and a number from different places."""
+    same words in the body, nor words and a number from different places. `whole_line` is for a
+    text read off a page as a line, which can have a title at its left and a date at its right."""
     joined, where = "", []
     last: _Run | None = None
     for r_index, run in enumerate(runs):
@@ -231,7 +243,7 @@ def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found |
         apart = last is not None and not run.goes_on_from(last)
         last = run
         for c_index, char in enumerate(run.chars):
-            if c_index in run.apart or (apart and c_index == 0):
+            if not whole_line and (c_index in run.apart or (apart and c_index == 0)):
                 joined += _BREAK
                 where.append((r_index, c_index))
             joined += char
@@ -596,7 +608,7 @@ class _Pages:
         runs, height = _visible_runs(runs, self.pages[index])
         if self.header_only:
             runs = [run for run in runs if run.y >= 0.9 * height]
-        return _find(runs, self.pattern, height), ctms, fonts
+        return _find(runs, self.pattern, height, whole_line=self.header_only), ctms, fonts
 
     def copy(self, source: int, index: int) -> tuple[bool, str]:
         """The label copied from page `source` onto page `index`: whether it was, and why it
