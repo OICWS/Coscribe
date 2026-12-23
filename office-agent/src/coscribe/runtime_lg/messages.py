@@ -551,13 +551,14 @@ def tool_called_at(message: ToolMessage) -> str | None:
 
 
 def without_reply_times(request: Any) -> Any:
-    """Only the UI reads these times. Strip them from the model's copy of history."""
+    """Strip UI-only times and memory accounting from the model's copy of history."""
     messages = list(request.messages)
     changed = False
     for index, message in enumerate(messages):
-        if isinstance(message, AIMessage) and _REPLY_TIME in message.response_metadata:
+        key = _REPLY_TIME if isinstance(message, AIMessage) else "coscribe_memory"
+        if key in message.response_metadata:
             metadata = message.response_metadata.copy()
-            del metadata[_REPLY_TIME]
+            del metadata[key]
             messages[index] = message.model_copy(update={"response_metadata": metadata})
             changed = True
     return request.override(messages=messages) if changed else request

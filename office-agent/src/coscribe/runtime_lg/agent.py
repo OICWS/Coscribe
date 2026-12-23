@@ -570,6 +570,7 @@ def build_langgraph_agent(
     open_tasks: Callable[[], str] | None = None,
     on_write: Callable[[Path, bool], None] | None = None,
     on_move: Callable[[Path, Path], None] | None = None,
+    on_context: Callable[[Any, Any], Any] | None = None,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
 
@@ -714,6 +715,8 @@ def build_langgraph_agent(
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
+    if on_context is not None:
+        middleware.append(_PatchModelCall(response=on_context))
     middleware.append(_PatchModelCall(without_reply_times, _completed_response))
 
     return create_agent(

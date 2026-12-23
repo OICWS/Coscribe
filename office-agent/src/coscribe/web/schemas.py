@@ -265,6 +265,10 @@ class ThreadFork(BaseModel):
     title: str
 
 
+class CompactThreshold(BaseModel):
+    percent: int | None = Field(strict=True, ge=30, le=99)
+
+
 class ThreadMetaPatch(BaseModel):
     # None leaves it; "" takes the conversation out of its group.
     group: str | None = None
