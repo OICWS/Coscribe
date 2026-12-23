@@ -31,11 +31,17 @@ _TOKENS = re.compile(
 )
 _TEXT = re.compile(r'"((?:[^"]|"")*)"')
 _CELL = re.compile(
-    r"(?:(?P<sheet>'(?:[^']|'')+'|[^\W\d][\w.]*)!)?(?P<cell>\$?[A-Z]{1,3}\$?[1-9]\d{0,6})",
-    re.IGNORECASE,
+    r"(?:(?P<sheet>'(?:[^']|'')+'|[^\W\d][\w.]*)!)?"
+    r"(?P<cell>\$?(?P<column>[A-Za-z]{1,3})\$?(?P<row>[1-9][0-9]{0,6}))"
 )
 # A link that begins with this text leads to a file or a web page.
-_OUTSIDE = re.compile(r'(?:CONCAT(?:ENATE)?\s*\(\s*)?"[^"#\s]', re.IGNORECASE)
+_OUTSIDE = re.compile(r"""(?:CONCAT(?:ENATE)?\s*\(\s*)?"[^"#\s\[']""", re.IGNORECASE)
+# `[Book.xlsx]Sales!A1` or `Book.xlsx!Plan1[Actual]`: the file can be this workbook.
+_IN_FILE = re.compile(
+    r"\s*#?\s*(?P<quote>')?"
+    r"(?:\[[^\[\]]*\.xl\w+\]|(?P<file>[^'!\[\]#]*\.xl\w+)(?='?!))(?P<rest>.*)",
+    re.IGNORECASE | re.DOTALL,
+)
 _NAMES = re.compile(
     r""" "(?:[^"]|"")*" | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:[\w.]*![\w.\\?]*)?
         | (?P<of>(?:'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<name>[\w.\\?]+)(?!\s*\(|[!\w.\\?])
@@ -85,22 +91,23 @@ def addresses(formula: str) -> Iterator[Address]:
 def _address(formula: str, start: int, end: int, link: bool) -> Address | None:
     argument = formula[start:end].strip()
     start = formula.index(argument, start)
-    if link and _OUTSIDE.match(argument):
-        return None
     if text := _TEXT.fullmatch(argument):
         return Address(start, link, text[1].replace('""', '"'))
-    if (cell := _CELL.fullmatch(argument)) and _column(cell["cell"]) <= 16384:
+    if link and _OUTSIDE.match(argument):
+        return None
+    if (cell := _CELL.fullmatch(argument)) and _on_a_sheet(cell):
         sheet = cell["sheet"] or ""
         sheet = sheet[1:-1].replace("''", "'") if sheet.startswith("'") else sheet
         return Address(start, link, None, sheet, cell["cell"].upper())
     return Address(start, link)
 
 
-def _column(cell: str) -> int:
+def _on_a_sheet(cell: re.Match[str]) -> bool:
+    """Past the last row or column of a sheet, `A1048577` and `XFE1` are defined names."""
     from openpyxl.utils import column_index_from_string
 
-    letters = re.sub(r"[$\d]", "", cell).upper()
-    return column_index_from_string(letters) if letters <= "ZZZ" else 0
+    column = column_index_from_string(cell["column"].upper())
+    return column <= 16384 and int(cell["row"]) <= 1048576
 
 
 def texts_at(formula: str) -> dict[int, str]:
@@ -157,6 +164,14 @@ def without_results(texts: Texts, areas: Iterable[str]) -> Texts:
     return texts
 
 
+def _in_file(text: str) -> str:
+    """The address behind the name of a file, or an empty text."""
+    if (match := _IN_FILE.match(text)) is None:
+        return ""
+    rest = match["rest"]
+    return ("'" + rest if match["quote"] and not match["file"] else rest.lstrip("'")).lstrip("!")
+
+
 def refuse_unknown(
     formula: str,
     held: Callable[[Address], Held],
@@ -166,6 +181,11 @@ def refuse_unknown(
     gives the cells an address can come from."""
     for address in addresses(formula):
         if address.text is not None:
+            if moved(_in_file(address.text)):
+                raise ValueError(
+                    f"{formula} reads an address with the name of a file, which does not follow "
+                    "this change. Write it without the file if it is this workbook"
+                )
             continue
         cells = held(address) if address.cell else None
         if cells is None and address.cell and address.cell.count("$") < 2:
@@ -184,7 +204,8 @@ def refuse_unknown(
                     f"{formula} reads its address from {where}, where a formula builds it, so it "
                     "cannot follow this change. Write that address as a text first"
                 )
-            if (not address.link or text.startswith("#")) and moved(text.removeprefix("#")):
+            inside = text.removeprefix("#") if text.startswith("#") or not address.link else ""
+            if moved(inside) or moved(_in_file(text)):
                 raise ValueError(
                     f"{formula} reads its address from {where}, which holds {text!r}. That text "
                     "does not follow this change, so change one of the two first"

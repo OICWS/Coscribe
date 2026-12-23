@@ -321,6 +321,7 @@ BUILT = [
     'INDIRECT("Summary!$A$1")',
     "Stored",
     "Summary!Stored",
+    "A1048577",
     "Keys[Value]",
     "'[Other.xlsx]Summary'!$A$1",
     '{"Sales!B2"}',
@@ -331,7 +332,8 @@ BUILT = [
 
 def _far(path: Path, place: str, formula: str, stored: str = '"Archive!A1"') -> bytes:
     book = load_workbook(path)
-    book.defined_names["Stored"] = DefinedName("Stored", attr_text=stored)
+    for name in ("Stored", "A1048577"):
+        book.defined_names[name] = DefinedName(name, attr_text=stored)
     if place == "name":
         book.defined_names["Far"] = DefinedName("Far", attr_text=formula)
     elif place == "cell":
@@ -448,6 +450,34 @@ def test_a_cell_that_moves_with_a_rule_is_read_at_each_place(
     book.save(path)
     with pytest.raises(ValueError, match="name Far: .*Put [$] before"):
         _edit(path, _rename("Revenue", "Sales"))
+
+
+@pytest.mark.parametrize(
+    ("text", "stops"),
+    [
+        ("[book.xlsx]Sales!A1", True),
+        ("#'[book.xlsx]Sales'!A1", True),
+        ("[book.xlsx]Archive!A1", False),
+        ("[book.xlsx]Plan!A1", True),
+        ("book.xlsx!Plan1[Actual]", True),
+        ("'book.xlsx'!Plan1", True),
+        ("book.xlsx!Other1", False),
+    ],
+)
+@pytest.mark.parametrize("form", ['INDIRECT("{}")', 'HYPERLINK("{}")', "INDIRECT(Summary!$A$1)"])
+def test_an_address_with_the_name_of_the_file_stops_a_change(
+    tmp_path: Path, form: str, text: str, stops: bool
+) -> None:
+    """Excel takes the name of the open workbook too."""
+    path = _plan(tmp_path)
+    book = load_workbook(path)
+    book["Summary"]["A1"] = text
+    del book.defined_names["Spent"]
+    book.save(path)
+    original = _far(path, "name", form.format(text))
+    with pytest.raises(ValueError, match="name Far: ") if stops else nullcontext():
+        _edit(path, _rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Plan"})
+    assert (path.read_bytes() == original) == stops
 
 
 def test_a_result_of_an_array_formula_is_not_read_as_a_text(tmp_path: Path) -> None:
@@ -982,7 +1012,12 @@ def test_a_heading_that_a_table_cannot_have_is_refused(tmp_path: Path, heading: 
         ("SUM(INDIRECT(IF(1,INDIRECT(B2),3)))", [("B2", None), ("", None)]),
         ("INDIRECT('a,(b'!$A$1,FALSE)", [("$A$1", None)]),
         ("INDIRECT(T[a,(b])", [("", None)]),
-        ("INDIRECT(XFE1)", [("", None)]),  # A name: Excel's last column is XFD.
+        # The last column of a sheet is XFD and the last row 1048576. The others are names.
+        ("INDIRECT(XFD1048576)", [("XFD1048576", None)]),
+        ("INDIRECT(XFE1)", [("", None)]),
+        ("INDIRECT(A1048577)", [("", None)]),
+        ("INDIRECT(\u212a1)", [("", None)]),  # The sign for kelvin is no column K.
+        ("INDIRECT(A1\u0663)", [("", None)]),
         ('INDIRECT("a""b!A1")', [("", 'a"b!A1')]),
         ('"INDIRECT(1&2)"&Indirect!A1&Indirect[a]', []),
     ],
