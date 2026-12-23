@@ -164,6 +164,20 @@ class PreviewCleanup:
                 )
             return await asyncio.to_thread(self._remove, unused)
 
+    async def stored_conversations(self) -> AsyncIterator[tuple[str, bytes]]:
+        """Each conversation's ID with everything one of its stored checkpoints holds, packed:
+        text in it is plain UTF-8."""
+        saver = self._checkpointer()
+        await saver.setup()
+        cursor = await saver.conn.execute("SELECT DISTINCT thread_id FROM checkpoints")
+        threads = [str(thread_id) for (thread_id,) in await cursor.fetchall()]
+        async for (thread_id, _), data in _checkpoints(saver, threads):
+            yield thread_id, data
+
+    def turn_running(self) -> bool:
+        """Whether a conversation is at work, or waits for the person part way."""
+        return any(session._turn_lock.locked() for session in self._sessions.values())
+
     async def _unused(self) -> set[str]:
         names = await asyncio.to_thread(self._old_pictures)
         return names - await self._named() if names else names
