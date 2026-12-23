@@ -390,3 +390,35 @@ def test_find_and_replace_refuses_words_that_are_only_partly_linked(tmp_path: Pa
     with pytest.raises(ValueError, match="link on only some"):
         tools["EditSlideText"](path="deck.pptx", slide=1, find="see prices", replace="our rates")
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("writer", ("title", "content", "cell", "cells"))
+def test_emphasis_that_ends_inside_a_date_keeps_the_date_whole(tmp_path: Path, writer: str) -> None:
+    from pptx import Presentation
+
+    path = _rich_deck(tmp_path)
+    prs = Presentation(path)
+    for body, _ in _bodies(prs.slides[0]):
+        body.find(".//{*}fld/{*}t").text = "2026-12-23"
+    prs.save(path)
+    before = _body_xml(path, writer)
+
+    _write(path, writer, "Margin 12%, see prices for **page 2026**-12-23")
+
+    after = _body_xml(path, writer)
+    assert after.count("2026-12-23") == after.count("-12-23") == 1
+    assert after.split("<a:fld")[1] == before.split("<a:fld")[1]
+    assert 'b="1"/><a:t>page </a:t>' in after
+
+
+def test_a_line_that_only_loses_its_bullet_loses_it(tmp_path: Path) -> None:
+    path = _rich_deck(tmp_path)
+    tools: Any = _tools_by_name(tmp_path)
+    for _ in range(2):
+        receipt = tools["EditSlideText"](path="deck.pptx", slide=1, content=_SAYS)["receipt"]
+        assert _body_xml(path, "content").count("<a:buNone/>") == 1
+    assert receipt["requested"] == []
+    # Read shows every line as a bullet, so its text written back asks for nothing.
+    before = _body_xml(path, "content")
+    _write(path, "content", _SAYS)
+    assert _body_xml(path, "content") == before
