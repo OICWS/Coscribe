@@ -330,6 +330,7 @@ def _validate_and_build_schedule(
     approval_mode: str,
     workflow: dict[str, Any] | None = None,
     watch: dict[str, Any] | None = None,
+    saved: ScheduleRule | None = None,
 ) -> tuple[ScheduleRule, str | None, dict[str, Any] | None]:
     """Validation and the ScheduleRule for create_trigger and update_trigger, in one place so
     the two can't drift apart."""
@@ -361,7 +362,8 @@ def _validate_and_build_schedule(
     next_run_at = compute_next_run_at(rule, datetime.now())
     # "manual", "folder" and "webhook" never have a next_run_at by design (see ScheduleRule.kind)
     # -- only every other kind treats a None result as "at was in the past."
-    if next_run_at is None and kind not in ("manual", "folder", "webhook"):
+    # An edit of something else leaves a "once" task that already ran as it is.
+    if next_run_at is None and kind not in ("manual", "folder", "webhook") and rule != saved:
         raise ValueError(f"at must be in the future, got {at!r}")
     return rule, next_run_at, normalized_workflow
 
@@ -487,6 +489,7 @@ def update_trigger(
         approval_mode=approval_mode,
         workflow=workflow,
         watch=watch,
+        saved=trigger.schedule,
     )
     check_calls(store, trigger_id, normalized_workflow)
     steps = _checked_steps(max_steps, trigger.max_steps)
@@ -570,7 +573,7 @@ def edit_draft(store: ScheduledTriggerStore, changes: dict[str, Any]) -> dict[st
     rule = trigger.schedule
     current: dict[str, Any] = {
         "name": trigger.name,
-        "kind": "manual" if rule.kind == "once" else rule.kind,
+        "kind": rule.kind,
         "at": rule.at,
         "prompt": trigger.prompt,
         "weekday": rule.weekday,

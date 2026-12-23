@@ -1,5 +1,6 @@
 import { formatDate } from "../../lib/i18n";
 import { copy } from "./copy";
+import { useSentText } from "../../lib/useSentText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDocComments, type DocComment } from "../../lib/docComments";
@@ -34,7 +35,18 @@ export function useDocComments(threadId: string, path: string, refreshKey: strin
     const timer = setInterval(() => void refresh(), ANSWER_POLL_MS);
     return () => clearInterval(timer);
   }, [waiting, refresh]);
-  const act = useCallback((job: Promise<unknown>) => job.then(refresh, (e: unknown) => setFailed(copy("writeFailed", { reason: e instanceof Error ? e.message : String(e) }))), [refresh]);
+  // Whether it was stored: what was typed for it stays in its box when it was not.
+  const act = useCallback(
+    (job: Promise<unknown>): Promise<boolean> =>
+      job.then(
+        () => refresh().then(() => true),
+        (e: unknown) => {
+          setFailed(copy("writeFailed", { reason: e instanceof Error ? e.message : String(e) }));
+          return false;
+        },
+      ),
+    [refresh],
+  );
   return { comments, failed, refresh, act };
 }
 
@@ -102,13 +114,13 @@ function Card({
   focused: boolean;
   hint: string;
   onResolve: (resolved: boolean) => void;
-  onReply: (text: string) => void;
-  onEdit: (text: string) => void;
+  onReply: (text: string) => Promise<boolean>;
+  onEdit: (text: string) => Promise<boolean>;
   onDelete: () => void;
 }) {
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [reply, setReply] = useState("");
+  const reply = useSentText();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: "nearest" });
@@ -144,8 +156,9 @@ function Card({
           onChange={setEditing}
           onCancel={() => setEditing(null)}
           onSave={() => {
-            if (editing.trim()) onEdit(editing.trim());
-            setEditing(null);
+            const sent = editing;
+            if (!sent.trim()) return setEditing(null);
+            void onEdit(sent.trim()).then((stored) => stored && setEditing((now) => (now === sent ? null : now)));
           }}
         />
       )}
@@ -166,17 +179,15 @@ function Card({
         className="mt-2 flex items-center gap-1"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!reply.trim()) return;
-          onReply(reply.trim());
-          setReply("");
+          void reply.send(onReply);
         }}
       >
         <input
           aria-label={copy("reply")}
           placeholder={copy("reply")}
-          value={reply}
+          value={reply.text}
           className="h-7 min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--field-bg)] px-2 text-xs outline-none focus:border-[var(--focus)]"
-          onChange={(e) => setReply(e.target.value)}
+          onChange={(e) => reply.setText(e.target.value)}
         />
         <button type="button" className={ghost} onClick={() => onResolve(!comment.resolved)}>
           {comment.resolved ? copy("reopen") : copy("resolve")}
@@ -207,8 +218,8 @@ export function CommentsPopover({
   /** Absent where there is no conversation to send to. */
   onSendUnsent?: (unsent: DocComment[]) => void;
   onResolve: (id: string, resolved: boolean) => void;
-  onReply: (id: string, text: string) => void;
-  onEdit: (id: string, text: string) => void;
+  onReply: (id: string, text: string) => Promise<boolean>;
+  onEdit: (id: string, text: string) => Promise<boolean>;
   onDelete: (id: string) => void;
   onClose: () => void;
 }) {

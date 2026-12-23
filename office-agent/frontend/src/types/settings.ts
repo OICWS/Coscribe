@@ -563,8 +563,8 @@ export interface CreateScheduledTaskPayload {
   prompt: string;
   weekday?: number;
   day_of_month?: number;
-  start_date?: string;
-  model?: string;
+  start_date?: string | null;
+  model?: string | null;
   approval_mode?: ApprovalMode;
   max_steps?: number;
   notes_enabled?: boolean;

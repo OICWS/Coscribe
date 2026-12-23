@@ -1,13 +1,11 @@
 import { formatDate } from "../lib/i18n";
 import { taskText } from "../lib/scheduleCopy";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   deleteScheduledTask,
   getEnvironments,
-  getTaskNotes,
   pauseScheduledTask,
   resumeScheduledTask,
-  saveTaskNotes,
   patchScheduledTask,
 } from "../lib/rest";
 import { goToThread } from "../lib/nav";
@@ -25,15 +23,13 @@ import { RunStatusIcon } from "./RunStatusIcon";
 import { ScheduledTaskSimple } from "./workflow";
 import { TaskReachProvider, TaskReachSection } from "./TaskReachSection";
 import { TaskMemorySection } from "./workflow";
+import { TaskNotesSection } from "./TaskNotesSection";
 import { ToggleSwitch } from "./ToggleSwitch";
 import { RunInputsDialog } from "./workflow";
 import { TaskSettingsTab } from "./workflow";
 import { ViewToggle } from "./workflow";
 import { WorkflowCanvas } from "./workflow";
 import { WorkflowEditor } from "./workflow";
-
-// Mirrors tools/bookkeeping/scheduled_tasks.py's MAX_NOTES_CHARS.
-const MAX_NOTES_CHARS = 4000;
 
 const APPROVAL_LABEL: Record<ScheduledTask["approval_mode"], string> = {
   get manual() { return taskText("askBeforeEveryAction"); },
@@ -90,99 +86,6 @@ function InstructionsSection({ prompt }: { prompt: string }) {
           {expanded ? taskText("showLess") : taskText("showAll")}
         </button>
       )}
-    </div>
-  );
-}
-
-type NotesState = "idle" | "saving" | "saved" | "error";
-
-/** The task's memory across runs: shown to every run at its start and
- * rewritten by the run itself, but also the user's to read and correct.
- * Saved on blur rather than with a button -- it's a scratchpad, not a
- * form. */
-function NotesSection({ task, onChanged }: { task: ScheduledTask; onChanged: () => void }) {
-  const [notes, setNotes] = useState("");
-  const savedNotesRef = useRef("");
-  const [status, setStatus] = useState<NotesState>("idle");
-  const [error, setError] = useState<string | null>(null);
-  const [focused, setFocused] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  // Re-read after every run too: the run itself rewrites the notes.
-  const lastRunFinishedAt = task.runs[task.runs.length - 1]?.finished_at ?? null;
-  useEffect(() => {
-    if (focused) return;
-    getTaskNotes(task.trigger_id).then((result) => {
-      if ("notes" in result) {
-        setNotes(result.notes);
-        savedNotesRef.current = result.notes;
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [task.trigger_id, lastRunFinishedAt]);
-
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [notes]);
-
-  const save = async () => {
-    setFocused(false);
-    if (notes.trim() === savedNotesRef.current.trim()) return;
-    setStatus("saving");
-    const result = await saveTaskNotes(task.trigger_id, notes);
-    if ("error" in result) {
-      setStatus("error");
-      setError(result.error);
-      return;
-    }
-    savedNotesRef.current = result.notes;
-    setNotes(result.notes);
-    setError(null);
-    setStatus("saved");
-  };
-
-  const toggleNotes = async () => {
-    await patchScheduledTask(task.trigger_id, { notes_enabled: !task.notes_enabled });
-    onChanged();
-  };
-
-  return (
-    <div>
-      <div className="mb-1 flex items-center justify-between gap-3">
-        <span className="text-sm text-[var(--muted)]">{taskText("notes")}</span>
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--muted)]">
-          {taskText("rememberBetweenRuns")}
-          <ToggleSwitch on={task.notes_enabled} onClick={toggleNotes} label={taskText("rememberBetweenRuns")} />
-        </label>
-      </div>
-      <textarea
-        ref={textareaRef}
-        rows={2}
-        value={notes}
-        maxLength={MAX_NOTES_CHARS}
-        disabled={!task.notes_enabled}
-        placeholder={
-          task.notes_enabled
-            ? taskText("eachRunWritesWhatTheNext")
-            : taskText("runsStartWithoutNotes")
-        }
-        onFocus={() => {
-          setFocused(true);
-          setStatus("idle");
-        }}
-        onBlur={save}
-        onChange={(e) => setNotes(e.target.value)}
-        className="-mx-2 block w-[calc(100%+1rem)] resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-2 py-1.5 text-sm leading-relaxed outline-none transition-colors placeholder:text-[var(--muted)] hover:border-[var(--border)] focus:border-[var(--border-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-      />
-      <div className="mt-1 h-4 text-xs text-[var(--muted)]" aria-live="polite">
-        {status === "saving" && taskText("saving")}
-        {status === "saved" && taskText("saved")}
-        {status === "error" && <span className="text-[var(--danger)]">{error}</span>}
-        {status === "idle" && focused && `${notes.length} / ${MAX_NOTES_CHARS}`}
-      </div>
     </div>
   );
 }
@@ -258,7 +161,8 @@ function RunsSection({ task, onShowAll }: { task: ScheduledTask; onShowAll?: () 
 interface ScheduledTaskDetailProps {
   task: ScheduledTask;
   onEdit: () => void;
-  onRunNow: (inputs?: Record<string, unknown>) => void;
+  /** Resolves to why the run did not start, or null. */
+  onRunNow: (inputs?: Record<string, unknown>) => Promise<string | null>;
   onDeleted: () => void;
   onChanged: () => void;
   /** Opens this workflow step for editing (from a run's "Edit step"). */
@@ -331,7 +235,7 @@ function InstructionsBody({ task, onChanged }: { task: ScheduledTask; onChanged:
         <div className="text-sm text-[var(--muted)]">{APPROVAL_DESCRIPTION[task.approval_mode]}</div>
         <div className="text-sm text-[var(--muted)]">{taskText("stepLimit", { count: task.max_steps ?? 150 })}</div>
       </div>
-      <NotesSection task={task} onChanged={onChanged} />
+      <TaskNotesSection key={task.trigger_id} task={task} onChanged={onChanged} />
       <TaskMemorySection task={task} refresh={`${task.last_run_at}:${task.last_run_status}`} />
       <WebhookSection task={task} />
       <RunsSection task={task} />
@@ -501,13 +405,17 @@ export function ScheduledTaskDetail({
 }: ScheduledTaskDetailProps) {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [startProblem, setStartProblem] = useState<string | null>(null);
   const [askingInputs, setAskingInputs] = useState(false);
   const workflow = task.workflow;
 
   const start = (inputs?: Record<string, unknown>) => {
     setAskingInputs(false);
     setStarting(true);
-    onRunNow(inputs);
+    setStartProblem(null);
+    void onRunNow(inputs)
+      .then(setStartProblem)
+      .finally(() => setStarting(false));
   };
 
   const toggleEnabled = async () => {
@@ -568,6 +476,12 @@ export function ScheduledTaskDetail({
             </button>
           </div>
         </div>
+
+        {startProblem && (
+          <p role="alert" className="mt-2 text-sm text-[var(--danger)]">
+            {taskText("notStarted", { reason: startProblem })}
+          </p>
+        )}
 
         <StatusRow task={task} onToggle={toggleEnabled} />
 

@@ -1,4 +1,5 @@
 {
+  "taskNotStarted": "“{name}” did not start. {reason}",
   "optionsFor": "Options for {v1}",
   "runNow": "Run now",
   "pause": "Pause",

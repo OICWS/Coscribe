@@ -161,6 +161,7 @@ export function UserMessageView({
   reaction?: string | null;
 }) {
   const actions = useContext(MessageActionsContext);
+  const composerHasDraft = useContext(SteerActionsContext)?.composerHasDraft ?? false;
   const [editing, setEditing] = useState(false);
   // Read on hover, so "2 minutes ago" is current when it shows.
   const [now, setNow] = useState(() => Date.now());
@@ -215,7 +216,9 @@ export function UserMessageView({
         {...(actions && blocked === null
           ? {
               blocked: null,
-              onRewind: () => actions.rewind(item.turnIndex, item.text),
+              // Rewind puts the message in the box, where it would mix with what is typed there.
+              rewindBlocked: composerHasDraft ? chat("clearFirstRewind") : null,
+              onRewind: () => actions.rewind(item.turnIndex, { text: item.text, images: item.images, files: item.files }),
               onEdit: () => setEditing(true),
             }
           : { blocked: blocked ?? undefined })}

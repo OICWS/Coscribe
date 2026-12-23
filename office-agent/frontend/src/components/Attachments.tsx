@@ -13,8 +13,11 @@ const WordPreview = lazy(() => import("./files").then((m) => m.loadWordPreview()
 // Loaded with the menu: the artifacts feature reaches the panels, which a message bubble does not need.
 const PanelFileMenu = lazy(() => import("./artifacts").then((m) => ({ default: m.PanelFileMenu })));
 
-function pdfPageUrl(path: string, threadId: string, page: number, width: number): string {
+/** `look` tells one opening from the next: the page keeps a picture it already drew for the same
+ * address, and the file may have been edited since. */
+function pdfPageUrl(path: string, threadId: string, page: number, width: number, look?: number): string {
   const query = new URLSearchParams({ path, page: String(page), width: String(width) });
+  if (look) query.set("look", String(look));
   if (threadId) query.set("thread_id", threadId);
   return `/api/attachment/pdf/page?${query}`;
 }
@@ -266,6 +269,7 @@ export function AttachmentDialog({
   onAnnotated?: (dataUrl: string) => void;
 }) {
   const { pages, start, error, failed } = usePdfPages(view, threadId, initialPage);
+  const [look] = useState(() => Date.now());
   const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
 
   const pdf = view.kind === "pdf";
@@ -328,7 +332,7 @@ export function AttachmentDialog({
                   {Array.from({ length: Math.min(pages, 50) }, (_, i) => (
                     <img
                       key={i}
-                      {...imageProps(pdfPageUrl(view.path, threadId, start + i, 900), chat("page", { page: start + i }))}
+                      {...imageProps(pdfPageUrl(view.path, threadId, start + i, 900, look), chat("page", { page: start + i }))}
                       loading={start + i === initialPage ? "eager" : "lazy"}
                       onLoad={start + i === initialPage ? (event) => event.currentTarget.scrollIntoView({ block: "start" }) : undefined}
                       onError={start + i === initialPage ? failed : undefined}

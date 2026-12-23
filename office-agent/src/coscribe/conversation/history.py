@@ -28,7 +28,7 @@ from .events import EventSink
 from .export_text import conversation_markdown
 from .side_chat import answer_side_question
 from .turn_lock import TurnLock
-from .turn_text import reject_stale_file
+from .turn_text import reject_stale_file, usage_after_compaction, usage_event
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -129,6 +129,7 @@ class HistoryHost(Protocol):
     lg_agent: Any
     model: Any
     active_run_prompt: str | None
+    _last_usage_metadata: chat_turn.UsageMetadata | None
     _turn_lock: TurnLock
     _current_turn_task: asyncio.Task[None] | None
     _checkpoint_upkeep: CheckpointUpkeep
@@ -355,6 +356,10 @@ class ConversationHistory:
                 "tokens_saved": tokens_saved,
             }
         )
+        host = self._host
+        host._last_usage_metadata = usage_after_compaction(host._last_usage_metadata, tokens_saved)
+        if host._last_usage_metadata is not None:
+            await websocket.send_json(usage_event(host._last_usage_metadata))
 
     async def _handle_clear(self, websocket: EventSink) -> None:
         """Wipe this thread's conversation history and start fresh -- unlike
@@ -384,6 +389,7 @@ class ConversationHistory:
             )
             return
         await chat_turn.remove_history(self._host.lg_agent, self._host.config)
+        self._host._last_usage_metadata = None
         await websocket.send_json({"type": "cleared"})
 
     async def export_markdown(self) -> str:
@@ -477,6 +483,9 @@ class ConversationHistory:
             except asyncio.CancelledError:
                 await self.send_history(websocket)
                 raise
+        # An edit that names no pictures changes the words only.
+        if images is None:
+            images = chat_turn.extract_images(to_remove[0].content) or None
         await chat_turn.remove_history(self._host.lg_agent, self._host.config, to_remove)
 
         await self._host._handle_user_message_locked(

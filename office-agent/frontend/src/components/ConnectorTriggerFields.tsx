@@ -1,5 +1,5 @@
 import { triggersText } from "../lib/triggersCopy";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { checkConnectorTool, getTools } from "../lib/rest";
 import { connectorLabel } from "../lib/runLabels";
 import { matchingField } from "../lib/itemFields";
@@ -132,6 +132,8 @@ function CheckResult({ result }: { result: ConnectorCheckResult }) {
   );
 }
 
+const questionOf = (form: ScheduleForm) => JSON.stringify([form.kind, form.tool, form.args]);
+
 /** The controls a "connector" schedule needs, under the Frequency row. */
 export function ConnectorTriggerFields({
   form,
@@ -153,16 +155,26 @@ export function ConnectorTriggerFields({
   const tool = tools?.find((entry) => entry.name === form.tool);
   const inputs = workflow?.inputs ?? [];
   const fields = result && "fields" in result ? (result.fields ?? {}) : {};
+  // The answer can come after another frequency, tool or argument was picked: it is about the
+  // question that was asked, and the form as it is then keeps everything else.
+  const latest = useRef<ScheduleForm | null>(form);
+  useEffect(() => {
+    latest.current = form;
+    return () => void (latest.current = null);
+  }, [form]);
   const check = async () => {
     setChecking(true);
+    const asked = questionOf(form);
     const found = await checkConnectorTool(form.tool, form.args, form.trustUnmarked);
     setChecking(false);
+    const now = latest.current;
+    if (!now || questionOf(now) !== asked) return;
     setResult(found);
     // What it found names the fields: an input not picked yet takes the one named like it, saved.
     if ("fields" in found && found.fields) {
       const paths = Object.keys(found.fields);
       const picked = Object.fromEntries(inputs.map((input) => [input.name, matchingField(input, paths)]));
-      onChange({ ...form, inputsFrom: { ...picked, ...form.inputsFrom } });
+      onChange({ ...now, inputsFrom: { ...picked, ...now.inputsFrom } });
     }
   };
   if (tools === null) return null;

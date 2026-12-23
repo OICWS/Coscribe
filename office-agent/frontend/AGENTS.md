@@ -52,6 +52,11 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - Add matching English and Simplified Chinese entries for every new UI string in the area's
   JSON files (decision 0086). Store keys in constants and translate at render time so switching
   languages updates the UI. Never call a translation function at module scope.
+- What a person typed is never replaced or dropped by an answer that comes late or fails. A text the
+  server keeps goes through `lib/serverDraft.ts`; a text sent once through `lib/useSentText.ts`; a
+  request that ends by opening a page asks `markPage()` in `lib/nav.ts` before it sends. Add a new
+  box or opener to the list in the matching class test (`components/keptDrafts.test.tsx`,
+  `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
 - Unused files and exports fail `knip` (`knip.json`).
 - In the generated Slides source editor, free pictures and shapes show four corner grips.
   Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
@@ -161,3 +166,5 @@ under `src/`, and the per-area catalogs, wire contract and launch-token rule hol
 and the per-area catalogs, launch-token rule and size of `App.tsx` hold.
 2026-12-22: read against the code with the workflow language pull requests (#1755, #1756, #1757, #1760, #1762); every
 file and test it names exists, each area has both catalogs, and no translation runs at module scope.
+2026-12-23: read against the code with the drafts and schedule form (Batch 45 R4 in #1341); every file and test it
+names exists, and the shared draft rule, wire contract, launch-token rule and both catalogs hold.
