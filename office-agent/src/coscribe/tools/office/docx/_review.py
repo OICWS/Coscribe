@@ -11,12 +11,15 @@ import re
 import secrets
 import zipfile
 from collections.abc import Callable, Iterator
-from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
 
+from coscribe_docx import SYMBOLS, read_paragraph
 from coscribe_ooxml import assert_wml_valid
 from lxml import etree
+
+from ..._native_docx_tracks.spans import line_breaks, own_runs, paragraph_items
+from ..._native_docx_tracks.tracks import _norm, _span
 
 _W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
@@ -194,9 +197,9 @@ def read_review(data: bytes) -> dict[str, Any]:
             open_ranges.add(el.get(f"{W}id", ""))
         elif el.tag == f"{W}commentRangeEnd":
             open_ranges.discard(el.get(f"{W}id", ""))
-        elif el.tag == f"{W}t":
+        elif el.tag == f"{W}t" or (el.tag in SYMBOLS and el.getparent().tag == f"{W}r"):
             for comment_id in open_ranges:
-                anchors.setdefault(comment_id, []).append(el.text or "")
+                anchors.setdefault(comment_id, []).append(SYMBOLS.get(el.tag, el.text or ""))
     other = sum(1 for name in _OTHER_CHANGES for _ in pkg.document.iter(f"{W}{name}"))
     other += sum(1 for el in pkg.document.iter(f"{W}ins", f"{W}del") if el not in text_changes)
 
@@ -287,72 +290,30 @@ def _new_para_id(pkg: _Package, comments: Any) -> str:
             return candidate
 
 
-def _paragraph_text_runs(paragraph: Any) -> list[Any]:
-    runs = []
-    for run in paragraph.iter(f"{W}r"):
-        # A text box's paragraphs sit inside this one's runs, and are searched on their own.
-        if next(run.iterancestors(f"{W}p")) is not paragraph:
-            continue
-        if any(a.tag == f"{W}del" for a in run.iterancestors()):
-            continue
-        if run.find(f"{W}t") is not None:
-            runs.append(run)
-    return runs
-
-
-def _split_run(run: Any, at: int) -> Any:
-    """Splits a run of one `w:t` at character `at`; returns the second half."""
-    second = deepcopy(run)
-    first_t, second_t = run.find(f"{W}t"), second.find(f"{W}t")
-    text = first_t.text or ""
-    first_t.text, second_t.text = text[:at], text[at:]
-    for t in (first_t, second_t):
-        t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
-    run.addnext(second)
-    return second
-
-
-def _splittable(run: Any) -> bool:
-    return [c.tag for c in run if c.tag != f"{W}rPr"] == [f"{W}t"]
-
-
-def _anchor_words(document: Any, words: str) -> tuple[Any, Any]:
-    """The first and last run holding exactly `words`, split out of their
-    runs where that can be done without losing anything."""
-    found = []
-    for paragraph in document.iter(f"{W}p"):
-        runs = _paragraph_text_runs(paragraph)
-        text = "".join(_text(r) for r in runs)
-        start = text.find(words)
-        while start >= 0:
-            found.append((runs, start))
-            start = text.find(words, start + 1)
+def _anchor_words(document: Any, words: str) -> tuple[Any, int, int]:
+    """The paragraph that holds `words`, and which of its characters they are."""
+    words = line_breaks(words)
+    read = [(p, read_paragraph(p)) for p in document.iter(f"{W}p")]
+    found = [
+        (p, paragraph, at.start(), at.start() + len(words))
+        for p, paragraph in read
+        for at in re.finditer(f"(?={re.escape(words)})", paragraph.text)
+    ]
+    if not found and (wanted := _norm(words)[0].strip()):
+        # Read shows a tab as a space, and a caller may type a straight quote for a curly one.
+        for p, paragraph in read:
+            text, places = _norm(paragraph.text)
+            found += [
+                (p, paragraph, *_span(paragraph.text, places, at.start(), at.start() + len(wanted)))
+                for at in re.finditer(f"(?={re.escape(wanted)})", text)
+            ]
     if len(found) != 1:
         raise ValueError(
             f"the words to comment on appear {len(found)} times in the document; "
             "give a longer passage that appears exactly once"
         )
-    runs, start = found[0]
-    end = start + len(words)
-    first = last = None
-    offset = 0
-    for run in runs:
-        length = len(_text(run))
-        run_start, run_end = offset, offset + length
-        offset = run_end
-        if run_end <= start or run_start >= end:
-            continue
-        if first is None:
-            first = run
-            if run_start < start and _splittable(run):
-                first = _split_run(run, start - run_start)
-                run_start = start
-            if first is not run:
-                run = first
-        last = run
-        if run_end > end and _splittable(run):
-            _split_run(run, end - run_start)
-    return first, last
+    p, _, start, end = found[0]
+    return p, start, end
 
 
 def _comment_element(comment_id: int, author: str, text: str, para_id: str) -> Any:
@@ -524,16 +485,25 @@ class _Review:
     def _comment_on(self, words: str, text: str) -> str:
         if not words:
             raise ValueError('a new comment needs "on": the words it is about')
-        first, last = _anchor_words(self.pkg.document, words)
+        paragraph, begin, stop = _anchor_words(self.pkg.document, words)
+        content = paragraph_items(paragraph)
+        runs = own_runs(read_paragraph(paragraph).characters[begin:stop])
         comment_id, para_id = self._add_comment(text)
         self._entry(para_id)
         start = etree.Element(f"{W}commentRangeStart")
         start.set(f"{W}id", str(comment_id))
-        first.addprevious(start)
+        runs[0].addprevious(start)
         end = etree.Element(f"{W}commentRangeEnd")
         end.set(f"{W}id", str(comment_id))
-        last.addnext(end)
-        end.addnext(_reference_run(comment_id))
+        runs[-1].addnext(end)
+        reference = _reference_run(comment_id)
+        end.addnext(reference)
+        marks = [start, end, reference[-1]]
+        placed = {o.element: o.at for o in read_paragraph(paragraph).objects}
+        if (placed[start], placed[end]) != (begin, stop) or content != paragraph_items(
+            paragraph, without=marks
+        ):
+            raise ValueError("the comment cannot be put on exactly these words")
         return f"added comment {comment_id}"
 
     def finish(self) -> bytes:
