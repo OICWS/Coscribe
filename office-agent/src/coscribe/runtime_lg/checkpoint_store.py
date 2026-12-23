@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
-import sqlite3
 import weakref
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
@@ -36,8 +35,6 @@ STOP_RESERVE = 512 * MiB
 FLOOR = 128 * MiB
 # SQLite keeps a WAL at its largest size until told otherwise.
 WAL_LIMIT = 64 * MiB
-# Compact on open only when this much of the file is free pages.
-COMPACT_WASTE = 256 * MiB
 _SQL_VARIABLES = 500
 
 Ids = frozenset[str] | None
@@ -216,46 +213,8 @@ async def prune_all(saver: Any, thread_ids: list[str]) -> int:
     return removed
 
 
-def compact_if_wasteful(path: Path) -> bool:
-    """Shrink a database that is mostly free pages, before this process opens it.
-
-    An in-place `VACUUM` is one SQLite transaction: other connections, in this process or
-    another, are locked out until it commits, and an interruption leaves the old file whole.
-    It needs room for about two copies of the live data, so it is skipped without that plus
-    the start reserve, and when another connection is using the file."""
-    if not path.exists():
-        return False
-    conn = sqlite3.connect(path, timeout=1)
-    try:
-        page_size, pages, free_pages = (
-            conn.execute(f"PRAGMA {name}").fetchone()[0]
-            for name in ("page_size", "page_count", "freelist_count")
-        )
-        waste = free_pages * page_size
-        live = (pages - free_pages) * page_size
-        if waste < COMPACT_WASTE or waste < live:
-            return False
-        if free_space(path) < 2 * live + START_RESERVE:
-            logger.warning("Not compacting %s: no room for %s twice", path, format_size(live))
-            return False
-        try:
-            conn.execute("VACUUM")
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        except sqlite3.OperationalError:
-            logger.warning("Not compacting %s: it is in use", path, exc_info=True)
-            return False
-        logger.info("Compacted %s, %s freed", path, format_size(waste))
-        return True
-    finally:
-        conn.close()
-
-
 @asynccontextmanager
 async def open_checkpointer(path: Path) -> AsyncIterator[BoundedSqliteSaver]:
-    try:
-        await asyncio.to_thread(compact_if_wasteful, path)
-    except (sqlite3.Error, OSError):
-        logger.warning("Could not compact %s", path, exc_info=True)
     async with BoundedSqliteSaver.from_conn_string(str(path)) as opened:
         saver = cast(BoundedSqliteSaver, opened)
         saver.path = path

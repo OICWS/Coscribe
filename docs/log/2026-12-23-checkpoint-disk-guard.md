@@ -14,11 +14,9 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
   Other runs fail their next checkpoint below 512 MB; a task's result is still recorded down to
   128 MB, below which nothing is written. The check samples free space before each write; it is
   not a hard quota, so one write can still pass the line.
-- Shrinking grown files: on start the app trims every stored chat in the background. When the
-  file is opened and at least 256 MB and more than half of it is free pages, an in-place
-  `VACUUM` shrinks it. It is one SQLite transaction, so other connections are locked out and an
-  interruption leaves the old file whole. Skipped without room for twice the live data plus
-  1 GB, or while another connection is using the file. The WAL is capped at 64 MB.
+- Grown files: on start the app trims every stored chat in the background, so SQLite reuses
+  the freed pages and the file stops growing. Shrinking it is a separate PR. The WAL is capped
+  at 64 MB.
 - The full trim now keeps the latest checkpoint's parent too, and reads one checkpoint at a
   time.
 
@@ -30,4 +28,4 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
 ## Follow-ups
 - The structural fix in Bug 51: append-only JSONL events and payload references instead of
   full-state snapshots (Collins approved the direction on 2026-12-23).
-- A grown file shrinks only at the second start: the first trims it, the next compacts it.
+- Shrinking a file that already grew (in-place `VACUUM` with a room check), in its own PR.
