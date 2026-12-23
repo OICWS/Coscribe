@@ -30,8 +30,9 @@ def refresh(
     return bool(stale)
 
 
-def shows(formula: str, references: References, changed: Reached) -> bool:
-    reads = references.read(formula.lstrip("="))
+def shows(formula: str, references: References, changed: Reached, sheet: str = "") -> bool:
+    """`sheet` is where an address without a sheet name points, as a control has it."""
+    reads = references.read(formula.lstrip("="), (sheet, 1, 1) if sheet else None)
     return reads.unknown or any(changed.touch(*area) for area in reads.areas)
 
 

@@ -208,3 +208,22 @@ def test_untouched_content_stays(book: Path, tool: str, call: dict[str, Any]) ->
     assert 'name="ReviewApproval"' in after[_part_with(book, "xl/worksheets/sheet", "<control ")]
     assert "<x:Checked>2</x:Checked>" in after[_part_with(book, "xl/drawings/vml", "Checkbox")]
     assert _part_with(book, "xl/ctrlProps/", 'checked="Mixed"')
+
+
+def test_check_boxes_on_another_sheet_do_not_send_an_edit_to_the_rebuild(
+    book: Path, request: pytest.FixtureRequest
+) -> None:
+    """Their links name no sheet, `$E$1`, which is the sheet they are on."""
+    request.getfixturevalue("no_rebuild")
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(book.parent)}
+    tools["WriteCells"](path=book.name, **_write("=B2*2", at="E1"))
+    assert load_workbook(book)["Sales"]["E1"].value == "=B2*2"
+
+
+def test_a_check_box_that_shows_the_written_cell_needs_the_rebuild(
+    book: Path, request: pytest.FixtureRequest
+) -> None:
+    request.getfixturevalue("no_rebuild")
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(book.parent)}
+    with pytest.raises(pytest.fail.Exception, match="rebuilt"):
+        tools["WriteCells"](path=book.name, **_write(True, sheet="Tasks", at="E1"))

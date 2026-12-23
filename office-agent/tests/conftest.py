@@ -51,6 +51,17 @@ def workbook_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(build, "_patch", lambda *_: None)
 
 
+@pytest.fixture
+def no_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail when an edit of a workbook goes through openpyxl."""
+    from coscribe.tools.office.xlsx import build
+
+    def rebuilt(*_: object, **__: object) -> None:
+        pytest.fail("the whole workbook was rebuilt")
+
+    monkeypatch.setattr(build, "_save", rebuilt)
+
+
 @pytest.fixture(autouse=True)
 def _allowed_folders_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Adding to Settings' Allowed folders writes the `.env` the server reads from its working

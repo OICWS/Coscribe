@@ -15,7 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from coscribe_xlsx.parts import NAMESPACE, sheet_parts
+from coscribe_xlsx.parts import NAMESPACE, rels_path, resolve_part, sheet_parts
 
 from .affected import Area, Cell, Reached, References, Unsupported, formulas, reached
 from .blocks import Block
@@ -154,8 +154,15 @@ class CellPatch:
                 or rules.get("fullPrecision") in ("0", "false")
             ):
                 raise Unsupported("iterative or rounded calculation")
-        shown: set[str] = set()
+        owners = {
+            resolve_part(part, rel.get("Target")): sheet
+            for sheet, part in self.parts.items()
+            if (rels := rels_path(part)) in self.entries
+            for rel in etree.fromstring(self.entries[rels])
+            if rel.get("TargetMode") != "External"
+        }
         for name, data in self.entries.items():
+            shown: set[str] = set()
             if name.endswith(".vml"):
                 shown.update(_VML_FORMULA.findall(data.decode("utf-8", "replace")))
             elif name.startswith(("xl/drawings/", "xl/ctrlProps/")) and name.endswith(".xml"):
@@ -163,9 +170,9 @@ class CellPatch:
                     shown.update(node.get(key, "") for key in ("textlink", *_CONTROL_FORMULAS))
             elif name == "docProps/custom.xml":
                 shown.update(n.get("linkTarget", "") for n in etree.fromstring(data))
-        for formula in shown - {""}:
-            if shows(formula, self.references, self.changed):
-                raise Unsupported("a shape or a control that shows a changed cell")
+            for formula in shown - {""}:
+                if shows(formula, self.references, self.changed, owners.get(name, "")):
+                    raise Unsupported("a shape or a control that shows a changed cell")
 
     def save(self, target: Path) -> dict[str, Any]:
         """Write the patched workbook to `target` and report its formulas as `recalculate` does."""

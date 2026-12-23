@@ -79,14 +79,6 @@ def path(tmp_path: Path) -> Path:
     return tmp_path / "sales.xlsx"
 
 
-@pytest.fixture
-def no_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
-    def rebuilt(*_: Any, **__: Any) -> None:
-        pytest.fail("the whole workbook was rebuilt")
-
-    monkeypatch.setattr(build, "_save", rebuilt)
-
-
 @pytest.mark.usefixtures("no_rebuild")
 @pytest.mark.parametrize(
     "special",
