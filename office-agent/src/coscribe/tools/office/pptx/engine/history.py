@@ -96,7 +96,7 @@ def record_state(folder: Path, pages: list[Path], by: str) -> None:
     inputs = _build_inputs(folder)
     digest = _digest(folder, pages, inputs)
     states = log["states"][: log["at"] + 1]
-    if states and states[-1]["digest"] == digest:
+    if states and states[-1].get("digest") == digest:
         return
     number = _next_number(folder, log)
     target = root / str(number)

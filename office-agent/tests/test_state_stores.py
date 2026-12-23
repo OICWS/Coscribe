@@ -3,6 +3,7 @@ damaged one is kept beside the one that replaces it."""
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -254,7 +255,6 @@ _OWN_REPLACE = {
     "tools/_move_doc.py": "renames inside a private copy",
     "tools/document_files.py": "restores the person's document",
     "tools/libreoffice.py": "moves a converted file inside a scratch folder",
-    "tools/libreoffice_install.py": "moves an unpacked program into place",
     "tools/office/pptx/engine/history.py": "rebuilds a private candidate deck",
     "tools/office/pptx/engine/import_preview.py": "moves a rendered picture",
     "tools/office/xlsx/build.py": "hands a finished workbook to the shared save",
@@ -330,3 +330,48 @@ def test_a_record_with_a_byte_order_mark_is_read(tmp_path: Path) -> None:
     record.write_bytes(b'\xef\xbb\xbf{"a": 1}')
     assert read_state(record, dict, changing=True) == {"a": 1}
     assert list(tmp_path.iterdir()) == [record]
+
+
+@pytest.mark.parametrize("change", ["rename", "delete"])
+def test_a_group_changes_for_all_its_conversations_or_none(
+    change: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ThreadMetaStore(tmp_path)
+    store.add_group("Incoming")
+    for thread_id in ("a", "b", "c"):
+        store.update(thread_id, group="Incoming" if thread_id != "c" else None)
+    busy_file = store._path("b")
+    read_text = Path.read_text
+
+    def busy(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == busy_file:
+            raise PermissionError("held by a scanner")
+        return read_text(self, *args, **kwargs)
+
+    def run() -> None:
+        if change == "rename":
+            store.rename_group("Incoming", "Finished")
+        else:
+            store.delete_group("Incoming")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", busy)
+        with pytest.raises(StateUnreadable):
+            run()
+    assert store.groups() == ["Incoming"]
+    assert [store.get(t)["group"] for t in "abc"] == ["Incoming", "Incoming", None]
+
+    run()
+    after = "Finished" if change == "rename" else None
+    assert store.groups() == ([after] if after else [])
+    assert [store.get(t)["group"] for t in "abc"] == [after, after, None]
+
+
+def test_a_deck_state_without_its_digest_does_not_stop_the_next_build(tmp_path: Path) -> None:
+    _deck_history(tmp_path, "a")
+    record = tmp_path / history.HISTORY / "states.json"
+    log = json.loads(record.read_text(encoding="utf-8"))
+    del log["states"][-1]["digest"]
+    record.write_text(json.dumps(log), encoding="utf-8")
+    _deck_history(tmp_path, "b")
+    assert [s["dir"] for s in history.read_log(tmp_path)["states"]] == ["1", "2"]

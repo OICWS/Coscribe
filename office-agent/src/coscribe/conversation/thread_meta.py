@@ -91,10 +91,12 @@ class ThreadMetaStore:
         return name
 
     def _members(self, group: str) -> list[str]:
+        """Read as for a change: a conversation passed over because its record can't be read now
+        would be left in a group that is gone."""
         found = []
         for path in self.root.glob("*.meta.json"):
             thread_id = path.name.removesuffix(".meta.json")
-            if self.get(thread_id)["group"] == group:
+            if self.get(thread_id, changing=True)["group"] == group:
                 found.append(thread_id)
         return found
 
@@ -108,11 +110,12 @@ class ThreadMetaStore:
         clash = next((g for g in groups if g != old and g.casefold() == new.casefold()), None)
         if clash is not None:
             raise ValueError(f"There's already a group called {clash!r}.")
+        # The list last: stopped half way, the old name is still there to try again with.
+        for thread_id in self._members(old):
+            self.update(thread_id, group=new)
         tools.document_files.write_state_json(
             self._groups_path, [new if g == old else g for g in groups], root=self.root
         )
-        for thread_id in self._members(old):
-            self.update(thread_id, group=new)
         return new
 
     def delete_group(self, name: str) -> None:
@@ -120,11 +123,11 @@ class ThreadMetaStore:
         groups = self.groups(changing=True)
         if name not in groups:
             raise KeyError(name)
+        for thread_id in self._members(name):
+            self.update(thread_id, group=None)
         tools.document_files.write_state_json(
             self._groups_path, [g for g in groups if g != name], root=self.root
         )
-        for thread_id in self._members(name):
-            self.update(thread_id, group=None)
 
 
 class ThreadModelStore:

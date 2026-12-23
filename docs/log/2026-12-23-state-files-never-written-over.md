@@ -11,6 +11,8 @@ Sixteen modules also replaced files directly, which Windows refuses while a scan
 - About forty modules use it: conversations, scheduled tasks, connectors, secrets, environments,
   permissions, the sandbox and its folder grants, the Slides undo history. Where the document is
   already saved, one entry is left out with a warning instead of failing the save.
+- Renaming or deleting a group of conversations reads all its members first and changes the list
+  last, so one that can't be read is never left in a group that is gone.
 - A Doc's note of the person's edits keeps its record until the Doc has been read (Bug 247).
 - A deck whose undo record is damaged can be built again; its older pages stay.
 - The isolation self-test has one 60-second limit for its output and its end. A test that hangs is
