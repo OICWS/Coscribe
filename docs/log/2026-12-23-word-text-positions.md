@@ -18,10 +18,14 @@ And the save check let a named paragraph change in any way, so the receipt was c
   cell. `check_edit` binds an exact anchor with its tabs and breaks, and reports text that passed
   one of them.
 - Refused before writing: changing text across a field, a formula or a picture, the value of a
-  field, and text in an inline content control.
+  field, and text in an inline content control. The text of a link or a form field that Word
+  stores as a field stays editable.
 
 ## Not verified
 - Opening the results in the real Word on Windows.
 
 ## Follow-ups
+- A field that spans several paragraphs (a long quote, a bibliography) is only seen in the
+  paragraph where it begins, so its text in the ones after that can still be edited. A table of
+  contents is left out as before.
 - `InsertWordDesign`'s `near_text` still joins `w:t` texts to find its paragraph.

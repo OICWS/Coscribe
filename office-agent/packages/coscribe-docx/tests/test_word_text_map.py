@@ -77,7 +77,7 @@ def test_each_character_knows_its_place_and_what_holds_it() -> None:
     read = read_paragraph(paragraph)
 
     assert [c.offset for c in read.characters] == [0, 1, 0, 0]
-    assert [bool(c.fixed) for c in read.characters] == [False, False, False, True]
+    assert [bool(c.fixed) for c in read.characters] == [False, False, True, True]
     begin = read.characters[2].field
     assert read.field_ends[begin].getparent() is paragraph[4]
     assert [(o.at, etree.QName(o.element).localname) for o in read.objects] == [
@@ -86,6 +86,28 @@ def test_each_character_knows_its_place_and_what_holds_it() -> None:
         (2, "fldChar"),
         (3, "fldChar"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("instruction", "fixed"),
+    [
+        (' HYPERLINK "https://example.org" ', False),
+        (" FORMTEXT ", False),
+        (" AUTHOR ", True),
+        ("", True),
+    ],
+)
+def test_a_field_whose_text_a_person_types_is_not_fixed(instruction: str, fixed: bool) -> None:
+    paragraph = _paragraph(
+        _mark("begin")
+        + _run(f"<w:instrText>{instruction[:4]}</w:instrText>")
+        + _run(f"<w:instrText>{instruction[4:]}</w:instrText>")
+        + _mark("separate")
+        + _run("<w:t>a</w:t>")
+        + _mark("end")
+        + _run("<w:t>b</w:t>")
+    )
+    assert [bool(c.fixed) for c in read_paragraph(paragraph).characters] == [fixed, False]
 
 
 def test_a_cells_text_is_its_own() -> None:

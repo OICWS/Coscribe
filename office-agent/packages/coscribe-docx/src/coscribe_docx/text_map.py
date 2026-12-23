@@ -33,6 +33,9 @@ _FIXED_HOLDERS = {
     W + "sdt": "a content control",
     W + "moveTo": "a tracked move",
 }
+# The text these show is typed by a person. Word works out what any other field shows, and writes
+# it again.
+_TYPED_FIELDS = {"HYPERLINK", "FORMTEXT"}
 # No content of their own: a program's notes about pages and spelling.
 _NOTES = {W + "lastRenderedPageBreak", W + "proofErr"}
 # Something shown in the line that has no character here.
@@ -52,10 +55,14 @@ class Character:
     holder: Any  # the outermost element whose text is not for an edit to change
     revision: Any  # the pending insertion it belongs to
     field: Any  # the `w:fldChar` that begins the field whose result it is in
+    computed: bool  # that result is Word's to write
 
     @property
     def fixed(self) -> str:
-        return _FIXED_HOLDERS[self.holder.tag] if self.holder is not None else ""
+        """What it is a part of when a text edit is not to change it, or an empty string."""
+        if self.holder is not None:
+            return _FIXED_HOLDERS[self.holder.tag]
+        return _FIXED_HOLDERS[W + "fldSimple"] if self.computed else ""
 
 
 @dataclass(eq=False, slots=True)
@@ -102,13 +109,14 @@ def read_paragraph(paragraph: Any) -> ParagraphText:
     """The paragraph as a reader sees it with every tracked change accepted. A text box's
     paragraphs are not part of the one it is anchored in."""
     found = ParagraphText()
-    # Fields nest. Each with whether its result has begun: what comes before that is not shown.
+    # Fields nest. Each with whether its result has begun (what comes before that is not shown)
+    # and its instruction.
     open_fields: list[list[Any]] = []
 
     def in_run(run: Any, holder: Any, revision: Any) -> None:
         for child in run:
             spots: list[tuple[str, int | None]] = []
-            if any(not shown for _, shown in open_fields):
+            if any(not shown for _, shown, _ in open_fields):
                 pass
             elif child.tag == W + "t":
                 text = child.text or ""
@@ -121,15 +129,21 @@ def read_paragraph(paragraph: Any) -> ParagraphText:
                 if child.tag == W + "fldChar":
                     kind = child.get(W + "fldCharType")
                     if kind == "begin":
-                        open_fields.append([child, False])
+                        open_fields.append([child, False, ""])
                     elif kind == "separate" and open_fields:
                         open_fields[-1][1] = True
                     elif kind == "end" and open_fields:
                         found.field_ends[open_fields.pop()[0]] = child
+                elif child.tag == W + "instrText" and open_fields:
+                    open_fields[-1][2] += child.text or ""
                 continue
             within = open_fields[0][0] if open_fields else None
+            kinds = {(instruction.split() or [""])[0].upper() for _, _, instruction in open_fields}
+            computed = bool(kinds - _TYPED_FIELDS)
             for ch, offset in spots:
-                found.characters.append(Character(ch, child, offset, run, holder, revision, within))
+                found.characters.append(
+                    Character(ch, child, offset, run, holder, revision, within, computed)
+                )
 
     def visit(parent: Any, holder: Any, revision: Any) -> None:
         for child in parent:

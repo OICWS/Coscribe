@@ -759,6 +759,41 @@ def test_the_value_of_a_field_is_not_edited_away(
     assert path.read_bytes() == original
 
 
+@pytest.mark.parametrize("track_changes", [True, False])
+@pytest.mark.parametrize("between", ["field", "simple field", "content control"])
+def test_a_fields_value_alone_is_refused_by_name(
+    tmp_path: Path, between: str, track_changes: bool
+) -> None:
+    path = _write(tmp_path, BETWEEN[between])
+    original = path.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+
+    for change in (
+        lambda: toolkit.replace_docx_text("a.docx", "4857", "12", track_changes=track_changes),
+        lambda: toolkit.delete_docx_text("a.docx", "4857", track_changes=track_changes),
+        lambda: toolkit.insert_docx_text("a.docx", "0", "48", "57", track_changes=track_changes),
+        lambda: toolkit.edit_docx_text("a.docx", [{"old_text": "4857", "new_text": "12"}]),
+    ):
+        with pytest.raises(ValueError, match="value of a field|content control"):
+            change()
+
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("track_changes", [True, False])
+def test_the_text_of_a_link_made_as_a_field_is_edited(tmp_path: Path, track_changes: bool) -> None:
+    link = _VALUE.replace("DOCPROPERTY Title", 'HYPERLINK "https://example.org"')
+    path = _write(tmp_path, link)
+    toolkit = DocxToolkit(tmp_path)
+
+    toolkit.replace_docx_text("a.docx", "4857", "our terms", track_changes=track_changes)
+    toolkit.accept_docx_tracked_changes("a.docx")
+
+    after = _content(path)
+    assert _text(after) == "our terms"
+    assert sum(b"fldChar" in what for _, what in after) == 3
+
+
 def test_text_beside_a_field_is_edited_with_the_value_in_the_request(tmp_path: Path) -> None:
     path = _write(tmp_path, f"<w:r><w:t>Order </w:t></w:r>{_VALUE}<w:r><w:t> received</w:t></w:r>")
     toolkit = DocxToolkit(tmp_path)
@@ -819,7 +854,7 @@ def _with_a_fixed_neighbour(root: Path, fixed: str) -> Path:
 
 
 @pytest.mark.parametrize("operation", _ELSEWHERE)
-@pytest.mark.parametrize("fixed", [_SIMPLE, _CONTROL])
+@pytest.mark.parametrize("fixed", [_SIMPLE, _VALUE, _CONTROL])
 def test_the_same_text_in_another_paragraphs_field_does_not_count(
     tmp_path: Path, fixed: str, operation: str
 ) -> None:

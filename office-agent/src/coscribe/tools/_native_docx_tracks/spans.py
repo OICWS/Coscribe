@@ -265,7 +265,11 @@ def _outside(paragraph: ParagraphText, at: int, *, after: bool) -> Any:
         if neighbour is not None and neighbour.holder is c.holder:
             raise ValueError(f"Cannot insert text inside {c.fixed}; choose a place beside it")
         return c.holder
-    if c.field is None or (neighbour is not None and neighbour.field is c.field):
+    if c.field is not None and neighbour is not None and neighbour.field is c.field:
+        if c.fixed and neighbour.fixed:
+            raise ValueError(f"Cannot insert text inside {c.fixed}; choose a place beside it")
+        return None
+    if c.field is None:
         return None
     # Word writes a field's value again, so the new text goes outside the field's own marks.
     mark = paragraph.field_ends.get(c.field) if after else c.field
