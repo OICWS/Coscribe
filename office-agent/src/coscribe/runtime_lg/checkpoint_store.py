@@ -59,6 +59,8 @@ def free_space(path: Path) -> int:
 
 def _ids_of(checkpoint: Any) -> Ids:
     """None when this checkpoint can't be proved redundant, so it is kept."""
+    if "message_ranges" in checkpoint:
+        return frozenset(str(n) for a, b in checkpoint["message_ranges"] for n in range(a, b))
     messages = checkpoint.get("channel_values", {}).get("messages")
     if not isinstance(messages, list):
         return None
@@ -106,10 +108,13 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
             raise LowDiskSpace(free)
         stop(free)
 
+    async def _save(self, config: Any, checkpoint: Any, metadata: Any, versions: Any) -> Any:
+        self._check_space(str(config["configurable"]["thread_id"]))
+        return await super().aput(config, checkpoint, metadata, versions)
+
     async def aput(self, config: Any, checkpoint: Any, metadata: Any, new_versions: Any) -> Any:
         thread_id = str(config["configurable"]["thread_id"])
-        self._check_space(thread_id)
-        saved = await super().aput(config, checkpoint, metadata, new_versions)
+        saved = await self._save(config, checkpoint, metadata, new_versions)
         if thread_id in self._bounded and config["configurable"].get("checkpoint_ns", "") == "":
             recent = self._recent.setdefault(thread_id, [])
             recent.append((checkpoint["id"], _ids_of(checkpoint)))
