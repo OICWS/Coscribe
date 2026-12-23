@@ -272,11 +272,8 @@ def _with_merge(path: Path) -> None:
     ("prepare", "sheet", "at", "value"),
     [
         (_with_table, "Archive", "A2", "Header"),
-        (lambda path: None, "Sales", "D1", 3),
-        (lambda path: None, "Sales", "B1", "=1+1"),
-        (lambda path: None, "Sales", "H9", "a cell the file does not have"),
-        (lambda path: None, "Sales", "A1", {"v": "styled", "s": {"bold": True}}),
-        (lambda path: None, "Sales", "A1", "2026-01-05"),
+        (lambda path: None, "Sales", "A1", {"v": "Label", "note": "a note"}),
+        (lambda path: None, "Added", "A1", "a new sheet"),
         (
             lambda path: _put(path, ("xl/workbook.xml", "<calcPr ", '<calcPr iterate="1" ')),
             "Sales",
@@ -297,12 +294,16 @@ def test_what_a_patch_cannot_settle_goes_to_the_rebuild(
     path: Path, prepare: Callable[[Path], None], sheet: str, at: str, value: Any
 ) -> None:
     from coscribe.tools.office.xlsx.blocks import parse_blocks
+    from coscribe.tools.office.xlsx.engine_openpyxl import write_block
     from coscribe.tools.office.xlsx.patch import CellPatch
 
     prepare(path)
     blocks = parse_blocks([{"sheet": sheet, "at": at, "rows": [[value]]}])
+    workbook = load_workbook(path)
     with pytest.raises(affected.Unsupported):
-        CellPatch(path, load_workbook(path), blocks, {})
+        patch = CellPatch(path, workbook, blocks, {})
+        write_block(workbook, blocks[0])
+        patch.bind()
 
 
 @pytest.mark.parametrize(
@@ -404,3 +405,128 @@ def test_a_long_running_total_is_followed_in_either_direction(step: int) -> None
     for row in rows:
         book.active.cell(row, 1, f"=A{row - step}+1")
     assert len(affected.reached(book, [("Sheet", first, 1)], [])) == 1998
+
+
+STYLES = "xl/styles.xml"
+
+
+def _call(path: Path, *blocks: dict[str, Any], **more: Any) -> dict[str, Any]:
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(path.parent)}
+    return tools["WriteCells"](path=path.name, blocks=list(blocks), overwrite=True, **more)
+
+
+@pytest.mark.usefixtures("no_rebuild")
+@pytest.mark.parametrize(
+    ("block", "changed", "shown"),
+    [
+        ({"at": "F1", "rows": [["=B1+C1"]]}, {SHEET}, {"F1": 5}),
+        ({"at": "B1", "rows": [["=1+4"]]}, {SHEET}, {"B1": 5, "D1": 10, "E1": 13}),
+        ({"at": "D1", "rows": [["=B1*3"]]}, {SHEET}, {"D1": 6, "E1": 9}),
+        ({"at": "D1", "rows": [[1]]}, {SHEET}, {"D1": 1, "E1": 4}),
+        ({"at": "H9", "rows": [["far"]]}, {SHEET}, {"H9": "far"}),
+        ({"at": "A3", "rows": [["Third", 4, 1]]}, {SHEET}, {"A3": "Third", "C3": 1, "E2": "high"}),
+        ({"at": "G1", "rows": [["=B1"]], "fill_down_to": 2}, {SHEET}, {"G1": 2, "G2": 5}),
+        ({"at": "A1", "rows": [["Label"]], "style": {"bold": True}}, {SHEET, STYLES}, {}),
+        ({"at": "B3", "rows": [["=B1+B2"]], "like": "B1"}, {SHEET}, {"B3": 7}),
+        (
+            {"at": "F2", "rows": [["2026-12-23"]]},
+            {SHEET, STYLES},
+            {"F2": dt.datetime(2026, 12, 23)},
+        ),
+    ],
+    ids=[
+        "a formula in a new cell",
+        "a formula in place of a value",
+        "a formula in place of a formula",
+        "a value in place of a formula",
+        "a far cell",
+        "a new row",
+        "a filled column",
+        "a look",
+        "a copied look",
+        "a date",
+    ],
+)
+def test_a_formula_a_look_or_a_new_cell_changes_only_its_parts(
+    path: Path, block: dict[str, Any], changed: set[str], shown: dict[str, Any]
+) -> None:
+    before = _parts(path)
+    result = _call(path, {"sheet": "Sales", **block})
+    assert result["receipt"]["collateral"] == [] and not result["saved_as_copy"]
+    after = _parts(path)
+    assert before.keys() == after.keys()
+    assert {name for name in before if before[name] != after[name]} == changed
+    values = load_workbook(path, data_only=True)["Sales"]
+    assert {cell: values[cell].value for cell in shown} == shown
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_new_look_keeps_what_it_does_not_name(path: Path) -> None:
+    from openpyxl.styles import Alignment, Font, Protection
+
+    book = load_workbook(path)
+    cell = book["Sales"]["B1"]
+    cell.font = Font(name="Georgia", size=9, italic=True)
+    cell.alignment = Alignment(textRotation=45, horizontal="right")
+    cell.protection = Protection(locked=False)
+    cell.number_format = "0.0"
+    book.save(path)
+    _write(path, "A1", "with saved results")
+    style = {"bold": True, "num": "#,##0.00", "fill": "FFEE00", "align": "left"}
+    _call(path, {"sheet": "Sales", "at": "B1", "rows": [[2]], "style": style})
+    cell = load_workbook(path)["Sales"]["B1"]
+    assert (cell.font.name, cell.font.sz, cell.font.i, cell.font.b) == ("Georgia", 9, True, True)
+    assert (cell.alignment.textRotation, cell.alignment.horizontal) == (45, "left")
+    assert not cell.protection.locked
+    assert (cell.number_format, cell.fill.fgColor.rgb) == ("#,##0.00", "00FFEE00")
+    # The other cells keep the look they had, whose numbers did not move.
+    assert load_workbook(path)["Sales"]["B2"].font.name == "Calibri"
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_the_same_look_is_added_once(path: Path) -> None:
+    look = {"sheet": "Sales", "at": "A1", "rows": [["Label"], ["Other"]], "style": {"bold": True}}
+    _call(path, look)
+    first = _parts(path)[STYLES]
+    _call(path, {"sheet": "Archive", "at": "A1", "rows": [["00127"]], "style": {"bold": True}})
+    assert _parts(path)[STYLES] == first
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_cells_that_share_a_formula_keep_it_when_its_first_cell_changes(path: Path) -> None:
+    _put(
+        path,
+        _cell("D1", '<f t="shared" ref="D1:D2" si="0">B1*2</f><v>4</v>'),
+        _cell("D2", '<f t="shared" si="0"/><v>10</v>'),
+    )
+    _call(path, {"sheet": "Sales", "at": "D1", "rows": [["=B1*3"]]})
+    assert [load_workbook(path)["Sales"][c].value for c in ("D1", "D2")] == ["=B1*3", "=B2*2"]
+    values = load_workbook(path, data_only=True)["Sales"]
+    assert [values[c].value for c in ("D1", "D2", "E1", "E2")] == [6, 10, 9, "high"]
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_the_order_of_calculation_forgets_a_formula_that_is_gone(path: Path) -> None:
+    chain = "xl/calcChain.xml"
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    relation = (
+        '<Relationship Id="rId99" Target="calcChain.xml" Type="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships/calcChain"/></Relationships>'
+    )
+    _put(
+        path,
+        ("xl/_rels/workbook.xml.rels", "</Relationships>", relation),
+        (
+            "[Content_Types].xml",
+            "</Types>",
+            '<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-'
+            'officedocument.spreadsheetml.calcChain+xml"/></Types>',
+        ),
+        **{
+            chain: f'<calcChain xmlns="{main}"><c r="C1" i="2"/><c r="D1" i="1"/><c r="E1"/>'
+            '<c r="D2"/><c r="E2"/></calcChain>'
+        },
+    )
+    _call(path, {"sheet": "Sales", "at": "D1", "rows": [[1]]})
+    left = re.findall(r'<c r="(\w+)" i="(\d)"', _parts(path)[chain].decode())
+    assert left == [("C1", "2"), ("E1", "1"), ("D2", "1"), ("E2", "1")]

@@ -44,6 +44,7 @@ from .guard import (
     load_watching,
     losses,
 )
+from .original import Original
 from .overview import sheet_layout
 from .patch import CellPatch
 
@@ -70,6 +71,7 @@ def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Writte
         restore_inherited_widths(path, sheet)
     if edit:
         edit.scope.before = snapshot(path, workbook)
+        edit.original = Original(path, workbook)
     written.sheets_with_content = {
         sheet.title
         for sheet in workbook.worksheets
@@ -174,16 +176,24 @@ def _put_features(
     workbook: Any,
     controls: dict[str, SheetControls],
     sparkline_source: Path | None,
+    edit: WorkbookEdit | None,
 ) -> bool:
     """Put features openpyxl did not write back in one pass. Report retained sparklines."""
     kept = {name: c for name, c in controls.items() if name in workbook.sheetnames and c.boxes}
-    if not kept and sparkline_source is None:
+    if not kept and sparkline_source is None and edit is None:
         return False
     with zipfile.ZipFile(temporary) as archive:
         infos = archive.infolist()
         entries = {info.filename: archive.read(info.filename) for info in infos}
+    if edit:
+        edit.original.numbers(
+            workbook, entries, {(s, at) for s, kind, at in edit.scope.requested if kind == "cell"}
+        )
     for name, sheet_controls in kept.items():
-        put(entries, name, sheet_controls)
+        if edit and not sheet_controls.planned:
+            edit.original.controls(name, entries, name)
+        else:
+            put(entries, name, sheet_controls)
     restored = sparkline_source is not None and carry_sparklines(sparkline_source, entries)
     with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
         for info in infos:
@@ -319,10 +329,10 @@ def _finish(
     try:
         carried, refused = controls if controls is not None else _controls(path)
         if edit:
-            edit.scope.controls(name for name, found in carried.items() if found.boxes)
+            edit.scope.controls(name for name, found in carried.items() if found.planned)
         # The openpyxl warning still goes to the guard, so the original is never replaced.
         source = path if cell_edit and dropped == [SPARKLINES] else None
-        restored = _put_features(temporary, workbook, carried, source)
+        restored = _put_features(temporary, workbook, carried, source, edit)
         lost = (
             []
             if before is None
@@ -341,6 +351,7 @@ def _finish(
         values = load_workbook(str(temporary), data_only=True)
         if edit:
             fill_chart_values(temporary, saved, values)
+            edit.original.charts(temporary, workbook, edit.scope.charts)
             edit.verify(temporary, saved, recalc)
             # openpyxl's own warnings already name the extensions it dropped.
             named = bool(dropped) or any(item.startswith("sheet extensions") for item in lost)
@@ -427,19 +438,28 @@ def _patch(path: Path, workbook: Any, blocks: list[Block], edit: WorkbookEdit) -
 
 
 def _finish_patch(
-    path: Path, workbook: Any, written: Written, patch: CellPatch, edit: WorkbookEdit
+    path: Path,
+    workbook: Any,
+    written: Written,
+    patch: CellPatch,
+    edit: WorkbookEdit,
+    like_left: dict[str, set[int]],
 ) -> dict[str, Any] | None:
-    """Save new cell values without rebuilding the workbook, or None when that is not certain."""
+    """Save changed cells without rebuilding the workbook, or None when that is not certain."""
     from openpyxl import load_workbook
 
     temporary = _temporary(path)
     try:
         try:
+            patch.bind()
             recalc = patch.save(temporary)
             for name, cells in written.cells.items():
                 sheet = workbook[name]
                 starts = explicit_width_starts(path, name)
-                widen_in_file(temporary, sheet, [sheet[c] for c, _ in cells], starts)
+                widen_in_file(
+                    temporary, sheet, [sheet[c] for c, _ in cells], starts, like_left.get(name)
+                )
+            _widen(temporary, _formula_cells(workbook, written))
             saved = load_workbook(str(temporary))
             values = load_workbook(str(temporary), data_only=True)
             edit.verify(temporary, saved, recalc)
@@ -475,8 +495,9 @@ def write_cells(
     for block in parsed:
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
-    if patch and edit and (report := _finish_patch(path, workbook, written, patch, edit)):
-        return report
+    if patch and edit:
+        if report := _finish_patch(path, workbook, written, patch, edit, like_left):
+            return report
     _fit(workbook, path, written, like_left)
     return _finish(
         path, workbook, dropped, written, deleted=False, base=base, cell_edit=True, edit=edit
@@ -504,6 +525,7 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
             if edit:
                 edit.scope.checkboxes(op, planned.boxes)
             sheet_controls = controls.setdefault(op["sheet"], SheetControls())
+            sheet_controls.planned = True
             again = {(b.col, b.row) for b in planned.boxes}
             sheet_controls.boxes = [
                 b for b in sheet_controls.boxes if (b.col, b.row) not in again

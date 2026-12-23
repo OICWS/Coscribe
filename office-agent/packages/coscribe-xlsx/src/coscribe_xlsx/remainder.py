@@ -23,6 +23,7 @@ KINDS = frozenset(
     {
         "active sheet",
         "chart frame",
+        "chart part",
         "cell metadata",
         "document property",
         "extension",
@@ -348,9 +349,15 @@ def _objects(package: Package, drawing: str, sheet: str, fields: Remainder) -> N
 
     package.seen.add(drawing)
     links: dict[str, Any] = {}
+    charts: dict[str, list[Any]] = {}
     for rid, kind, target, external in package.relations(drawing):
         if kind in _FOLLOWED:
             package.seen.add(target)
+            # Its style, colors and the shapes drawn on it. Their file numbers can change.
+            charts[rid] = [
+                (kin, part if outside else package.content(part))
+                for _, kin, part, outside in package.relations(target)
+            ]
         else:
             links[rid] = (kind, target if external else package.content(target))
     for anchor in package.xml(drawing):
@@ -359,9 +366,11 @@ def _objects(package: Package, drawing: str, sheet: str, fields: Remainder) -> N
         column = int(anchor.findtext("{*}from/{*}col", "0")) + 1
         row = int(anchor.findtext("{*}from/{*}row", "0")) + 1
         at = f"{get_column_letter(column)}{row}"
-        if anchor.find(".//{*}chart") is None:
+        chart = anchor.find(".//{*}chart")
+        if chart is None:
             _put(fields, sheet, "object", at, canonical(anchor, links))
             continue
+        _put(fields, sheet, "chart part", at, charts.get(chart.get(REL_ID, "")) or None)
         frame = anchor.find("{*}graphicFrame")
         about = anchor.find(".//{*}cNvPr")
         said = [
