@@ -275,6 +275,14 @@ def test_check_boxes_stay_on_their_sheet_in_the_order_given(tmp_path: Path, exis
             'HYPERLINK(IF(B1="Sales!A1","#\'New one\'!"&"A1",MID("Sales!A1",1,2)),A1)',
         ),
         ('HYPERLINK("Sales!report.xlsx","go")', 'HYPERLINK("Sales!report.xlsx","go")'),
+        (
+            'HYPERLINK(IF(A1,"#","Sales!report.xlsx"),"go")',
+            'HYPERLINK(IF(A1,"#","Sales!report.xlsx"),"go")',
+        ),
+        (
+            'HYPERLINK(IF(A1,"#"&"Sales!A1","Sales!report.xlsx"),"go")',
+            'HYPERLINK(IF(A1,"#"&"\'New one\'!A1","Sales!report.xlsx"),"go")',
+        ),
         ('HYPERLINK("#Old"&"Sales!A1","go")', 'HYPERLINK("#Old"&"Sales!A1","go")'),
         (
             'HYPERLINK(CONCATENATE("#",IF(A1,"Sales!A1","Old!A1")),"go")',
@@ -567,6 +575,16 @@ def test_an_address_of_a_column_is_followed_only_where_it_is_whole(
             _renamed(f"=SUM(INDIRECT({argument}))", tables)
     else:
         assert _renamed(f"=SUM(INDIRECT({argument}))", tables) == f"=SUM(INDIRECT({expected}))"
+
+
+def test_a_link_from_parts_stops_a_heading_only_inside_the_workbook() -> None:
+    from coscribe.tools.office.xlsx.table_headings import _renamed
+
+    tables = {"plan1": {"actual": "Budget"}}
+    with pytest.raises(ValueError, match="from parts"):
+        _renamed('=HYPERLINK("#"&A1&"Plan1[Actual]")', tables)
+    file = '=HYPERLINK(IF(A1,"#","Plan1[Actual]"))'
+    assert _renamed(file, tables) == file
 
 
 @pytest.mark.parametrize("text", ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]"])

@@ -83,6 +83,8 @@ class Address:
     # Something stands before it in the address, or before or after it.
     led: bool = False
     joined: bool = False
+    # `"#"` stands before it.
+    marked: bool = False
 
     def join(self, formula: str, start: int, end: int, call: str = "", at: int = 0) -> None:
         """What `&` beside `formula[start:end]`, or its place `at` in a CONCAT, adds to it."""
@@ -90,7 +92,9 @@ class Address:
         before = left.endswith("&") or (call.startswith("CONCAT") and at > 0)
         after = formula[end:].lstrip().startswith("&")
         # The mark of a place in this workbook is no part of a name.
-        self.led |= before and not re.search(r'"#"\s*[&,]$', left)
+        marked = before and bool(re.search(r'"#"\s*[&,]$', left))
+        self.marked |= marked
+        self.led |= before and not marked
         self.joined |= before or after
 
 
@@ -129,9 +133,15 @@ def text_addresses(formula: str) -> dict[int, Address]:
 
 
 def _places(formula: str, call: str, texts: list[Address]) -> dict[int, Address]:
-    if call == "HYPERLINK" and not any(formula.startswith('"#"', text.start) for text in texts):
-        # Without the mark it is a file, and `Sales!plan.xlsx` is a file name.
-        texts = [text for text in texts if formula.startswith('"#', text.start)]
+    if call == "HYPERLINK":
+        # Without the mark it is a file, and `Sales!plan.xlsx` is a file name. What stands before
+        # a later part can hold the mark.
+        marks = any(formula.startswith('"#"', text.start) for text in texts)
+        texts = [
+            text
+            for text in texts
+            if text.marked or formula.startswith('"#', text.start) or (marks and text.led)
+        ]
     return {text.start: text for text in texts}
 
 
