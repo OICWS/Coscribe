@@ -330,38 +330,109 @@ async def test_a_picture_made_during_the_look_stays(
     monkeypatch.setattr(clean, "_named", named)
     await clean.run()
 
-    assert len(made) == 2 and left(tmp_path) == set(made)
+    assert len(made) == 1 and left(tmp_path) == set(made)
 
 
-async def test_a_chat_copied_and_deleted_during_the_look_keeps_its_picture(
+async def test_a_picture_carried_from_chat_to_chat_during_the_look_stays(
     tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Each time the store is listed the picture's chat is still there, and each time the chats
+    are then read it has moved on to a copy."""
     shown = picture(tmp_path)
     picture(tmp_path)
     agent = chat(saver)
     await turn(agent, "a-first", "hello")
-    await turn(agent, "parent", shown)
-    clean = cleanup(tmp_path, saver)
-    real = saver.alist
-    moved = False
+    await turn(agent, "copy-0", shown)
+    real, moves = saver.alist, 0
 
     def alist(*args: Any, **kwargs: Any) -> Any:
         async def pages() -> AsyncIterator[Any]:
-            nonlocal moved
-            if not moved:
-                # The list of conversations is taken: the copy is not in it, its source is gone.
-                moved = True
-                await turn(agent, "copy", shown)
-                await saver.adelete_thread("parent")
+            nonlocal moves
+            await turn(agent, f"copy-{moves + 1}", shown)
+            await saver.adelete_thread(f"copy-{moves}")
+            moves += 1
             async for page in real(*args, **kwargs):
                 yield page
 
         return pages()
 
     monkeypatch.setattr(saver, "alist", alist)
-    await clean.run()
+    clean = cleanup(tmp_path, saver)
 
-    assert moved and left(tmp_path) == {shown}
+    for _ in range(3):
+        done = await clean.run()
+        assert done.files == 0 and done.changed
+    assert moves > 2 and shown in left(tmp_path)
+
+    monkeypatch.setattr(saver, "alist", real)
+    assert (await clean.run()).files == 1
+    assert left(tmp_path) == {shown}
+
+
+async def test_a_record_that_moves_while_the_files_are_read_keeps_its_picture(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview_cleanup, "_BETWEEN_TRIES", 0)
+    shown = picture(tmp_path)
+    picture(tmp_path)
+    record = tmp_path / "wakes" / "0.json"
+    record.parent.mkdir()
+    record.write_text(json.dumps({"picture": shown}))
+    clean = cleanup(tmp_path, saver)
+    real, moves, stop = clean._in_files, 0, 3
+
+    def in_files() -> set[str]:
+        nonlocal moves
+        if moves == stop:
+            return real()
+        # Away while the files are read, and back under another name afterwards.
+        data = (record.parent / f"{moves}.json").read_text()
+        (record.parent / f"{moves}.json").unlink()
+        named = real()
+        moves += 1
+        (record.parent / f"{moves}.json").write_text(data)
+        return named
+
+    monkeypatch.setattr(clean, "_in_files", in_files)
+    assert (await clean.run()).files == 1
+    assert moves == stop and left(tmp_path) == {shown}
+
+    stop = 1000
+    picture(tmp_path)
+    done = await clean.run()
+    assert done.files == 0 and done.changed
+
+
+async def test_nothing_goes_while_a_chat_is_being_copied(tmp_path: Path, saver: Any) -> None:
+    picture(tmp_path)
+    clean = cleanup(tmp_path, saver)
+    with preview_cleanup.copies.one():
+        copying = asyncio.create_task(clean.run())
+        await asyncio.sleep(0.2)
+        assert not copying.done() and len(left(tmp_path)) == 1
+
+    assert (await copying).files == 1
+
+
+async def test_a_run_that_something_changed_under_is_repeated_soon(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview_cleanup, "START_DELAY", 0)
+    monkeypatch.setattr(preview_cleanup, "HOUR", 0.01)
+    clean = cleanup(tmp_path, saver)
+    runs = 0
+
+    async def run() -> preview_cleanup.Removed:
+        nonlocal runs
+        runs += 1
+        return preview_cleanup.Removed(kept_all_because="moved", changed=runs < 3)
+
+    monkeypatch.setattr(clean, "run", run)
+    app = asyncio.create_task(clean.repeat())
+    await asyncio.sleep(0.5)
+    app.cancel()
+
+    assert runs == 3
 
 
 async def test_a_turn_can_save_while_the_chats_are_read(
