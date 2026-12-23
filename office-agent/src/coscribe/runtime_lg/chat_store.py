@@ -274,7 +274,7 @@ class ChatSaver(BoundedSqliteSaver):
     reader: sqlite3.Connection
     reads: ThreadPoolExecutor
 
-    def _write(self, config: Any, cp: Any, metadata: Any) -> Any:
+    def _write(self, config: Any, cp: Any, metadata: Any, drop: str | None) -> Any:
         c = config["configurable"]
         thread, ns = str(c["thread_id"]), c["checkpoint_ns"]
         with closing(sqlite3.connect(self.database)) as db, db:
@@ -285,23 +285,27 @@ class ChatSaver(BoundedSqliteSaver):
                 "INSERT OR REPLACE INTO checkpoints VALUES(?,?,?,?,?,?,?)",
                 (thread, ns, cp["id"], c.get("checkpoint_id"), *packed, meta),
             )
+            if drop is not None:
+                where = " WHERE thread_id=? AND checkpoint_ns='' AND checkpoint_id=?"
+                db.execute("DELETE FROM writes" + where, (thread, drop))
+                db.execute("DELETE FROM checkpoints" + where, (thread, drop))
         return {
             "configurable": {"thread_id": thread, "checkpoint_ns": ns, "checkpoint_id": cp["id"]}
         }
 
-    async def _save(self, config: Any, checkpoint: Any, metadata: Any, versions: Any) -> Any:
-        async with self.lock:
-            self._check_space(str(config["configurable"]["thread_id"]))
-            task = asyncio.create_task(asyncio.to_thread(self._write, config, checkpoint, metadata))
+    async def _save(self, config: Any, checkpoint: Any, metadata: Any, drop: str | None) -> Any:
+        task = asyncio.create_task(
+            asyncio.to_thread(self._write, config, checkpoint, metadata, drop)
+        )
+        try:
+            return await asyncio.shield(task)
+        except BaseException:
+            # Cancellation must not let a second writer use an uncommitted index.
             try:
-                return await asyncio.shield(task)
-            except BaseException:
-                # Cancellation must not let a second writer use an uncommitted index.
-                try:
-                    await task
-                finally:
-                    self.log.cache = ("", [])
-                raise
+                await task
+            finally:
+                self.log.cache = ("", [])
+            raise
 
     def _load(self, result: Any) -> Any:
         if result:
