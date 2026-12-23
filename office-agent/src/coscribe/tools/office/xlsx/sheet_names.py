@@ -7,7 +7,7 @@ first gets a private name: whatever still has that name at the end depended on t
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from html import escape, unescape
 from typing import Any
@@ -25,6 +25,7 @@ from .text_addresses import (
     plain,
     sheet_from_cells,
     spells,
+    tables_in,
     text_addresses,
     with_names,
 )
@@ -164,6 +165,8 @@ class Sheets:
     names: dict[str, str] = field(default_factory=dict)
     # The name a deleted sheet had by its private one.
     deleted: dict[str, str] = field(default_factory=dict)
+    # The tables on the deleted sheets, in lower case.
+    tables: set[str] = field(default_factory=set)
 
     @property
     def moved(self) -> dict[str, str]:
@@ -242,16 +245,14 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
     if not old:
         return  # Excel reads a name in any case.
     where = _Places(entries)
-    book = etree.fromstring(entries["xl/workbook.xml"]).iter("{*}definedName")
-    names = by_name((node.get("name", ""), node.text or "") for node in book)
+    names = _defined(entries)
     others = {title.casefold() for title in sheet_parts(entries)} - set(old)
     whole = []
     for part, data in entries.items():
         if not part.endswith(".xml") or part.startswith(_WITHOUT) or not _INDIRECT.search(data):
             continue
         for node, said, put in _references(etree.fromstring(data), part):
-            tag, parent = node.tag.rpartition("}")[2], node.getparent()
-            if put.of is not renamed or tag in _WITH_RESULTS or parent.tag.endswith("}c"):
+            if put.of is not renamed or not _shows_no_result(node):
                 continue
             full = with_names(said, names)
             if (how := sheet_from_cells(full)) == "part":
@@ -280,6 +281,17 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
         )
 
 
+def _defined(entries: Mapping[str, bytes]) -> dict[str, list[str]]:
+    from lxml import etree
+
+    book = etree.fromstring(entries["xl/workbook.xml"]).iter("{*}definedName")
+    return by_name((node.get("name", ""), node.text or "") for node in book)
+
+
+def _shows_no_result(node: Any) -> bool:
+    return _local(node) not in _WITH_RESULTS and not node.getparent().tag.endswith("}c")
+
+
 def _may_name(text: str, sheets: list[str], others: set[str]) -> bool:
     """Whether the text can be the address, or the end of one, on one of the sheets."""
     if not (found := _ADDRESS.fullmatch(plain(text))):
@@ -291,18 +303,18 @@ def _may_name(text: str, sheets: list[str], others: set[str]) -> bool:
 
 
 def _addresses_in_cells(
-    entries: dict[str, bytes], sheets: list[str], others: set[str]
+    entries: Mapping[str, bytes], sheets: list[str], others: set[str]
 ) -> Iterator[str]:
-    """The texts in cells that can be the address, or the end of one, on one of the sheets."""
+    return (text for text in _texts_in_cells(entries) if _may_name(text, sheets, others))
+
+
+def _texts_in_cells(entries: Mapping[str, bytes]) -> Iterator[str]:
     from lxml import etree
 
     for part, data in entries.items():
-        if part != "xl/sharedStrings.xml" and not part.startswith("xl/worksheets/sheet"):
-            continue
-        for node in etree.fromstring(data).iter("{*}si", "{*}is", "{*}v"):
-            text = "".join(node.itertext())
-            if _may_name(text, sheets, others):
-                yield text
+        if part == "xl/sharedStrings.xml" or part.startswith("xl/worksheets/sheet"):
+            for node in etree.fromstring(data).iter("{*}si", "{*}is", "{*}v"):
+                yield "".join(node.itertext())
 
 
 def users_of(entries: dict[str, bytes], sheets: Sheets) -> list[str]:
@@ -312,7 +324,69 @@ def users_of(entries: dict[str, bytes], sheets: Sheets) -> list[str]:
     gone |= {f"{first}:{last}".casefold(): "" for first, last in around}
     ends = {name: "" for pair in around for name in pair}
     found = _visit(dict(entries), gone, {**sheets.deleted, **ends})
+    found += _users_of_tables(entries, sheets.tables - set(tables(entries).values()))
     return list(dict.fromkeys(found))
+
+
+def tables(entries: Mapping[str, bytes]) -> dict[str, str]:
+    """The name of each table by its part, in lower case, as Excel compares them."""
+    from lxml import etree
+
+    return {
+        part: etree.fromstring(data).get("displayName", "").casefold()
+        for part, data in entries.items()
+        if part.startswith("xl/tables/") and part.endswith(".xml")
+    }
+
+
+def tables_on(entries: Mapping[str, bytes], sheets: Iterable[str]) -> set[str]:
+    from lxml import etree
+
+    parts, names, found = sheet_parts(dict(entries)), tables(entries), set()
+    for sheet in sheets:
+        if links := entries.get(rels_path(parts[sheet])):
+            for link in etree.fromstring(links):
+                found.add(names.get(resolve_part(parts[sheet], link.get("Target", "")), ""))
+    return found - {""}
+
+
+def _users_of_tables(entries: Mapping[str, bytes], gone: set[str]) -> list[str]:
+    from lxml import etree
+
+    if not gone:
+        return []
+    where, names, found = _Places(entries), _defined(entries), []
+    held = None
+    for part, data in entries.items():
+        if not part.startswith("xl/") or not part.endswith(".xml") or part.startswith(_WITHOUT):
+            continue
+        root = etree.fromstring(data)
+        for node in root.iter("{*}worksheetSource"):
+            if node.get("name", "").casefold() in gone and not node.get(_RELATED):
+                found.append(f"{where.of(part, node)} ({node.get('name')})")
+        for node, said, put in _references(root, part):
+            if put.of is not renamed:
+                continue
+            uses = tables_in(said) & gone
+            if not uses and _INDIRECT.search(said.encode()):
+                full = with_names(said, names)
+                for text in text_addresses(full).values():
+                    parts = [plain(one) for one in text.parts]
+                    uses |= tables_in(text.text) & gone
+                    uses |= {table for table in gone if spells(parts, table)}
+                if not uses and _shows_no_result(node) and sheet_from_cells(full):
+                    held = _tables_in_cells(entries, gone) if held is None else held
+                    uses = held
+            if uses:
+                found.append(f"{where.of(part, node)} ({said})")
+    return found
+
+
+def _tables_in_cells(entries: Mapping[str, bytes], gone: set[str]) -> set[str]:
+    """The tables that a text in a cell can name, whole or by the end of an address."""
+    texts = [plain(text) for text in _texts_in_cells(entries)]
+    begins = {text.partition("[")[0].strip() for text in texts if "[" in text}
+    return {table for table in gone if table in texts or any(map(table.endswith, begins))}
 
 
 def _around(order: list[str], deleted: Mapping[str, str]) -> set[tuple[str, str]]:

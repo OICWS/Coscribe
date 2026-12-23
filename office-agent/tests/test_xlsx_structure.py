@@ -372,6 +372,9 @@ def test_a_list_with_a_split_name_stops_the_change_of_its_sheet(tmp_path: Path) 
         ('IF(Summary!B9,"Archive!B2",Summary!A1)', "Sales!B2", True),
         ("Summary!A1&Summary!B1", "Sales!", True),
         ('"Sa"&Summary!A1', "les!B2", True),
+        ("SUBSTITUTE(Summary!A1,Summary!B1,Summary!C1)", "Archive!B2", True),
+        ("MID(Summary!A1,2,99)", "xSales!B2", True),
+        ("TRIM(Summary!A1)", "Archive!B2", False),
         ("Summary!A1&Summary!B1", "Well done!", False),
         ("Summary!A1", "Sales!B2", True),
         ("Summary!A1", "'sales'!B2", True),
@@ -746,6 +749,41 @@ def _plan(folder: Path) -> Path:
     tools = {tool.__name__: tool for tool in build_spreadsheet_tools(folder)}
     tools["RecalculateSpreadsheet"](path=path.name)
     return path
+
+
+@pytest.mark.parametrize(
+    ("formula", "text", "stops"),
+    [
+        ("SUM(Plan1[Actual])", "", True),
+        ("ROWS(plan1)", "", True),
+        ('SUM(INDIRECT("Plan1[Actual]"))', "", True),
+        ('SUM(INDIRECT("Pl"&"an1[Actual]"))', "", True),
+        ("SUM(INDIRECT(Summary!$A$1))", "Plan1[Actual]", True),
+        ("SUM(INDIRECT(Summary!$A$1&Summary!$B$1))", "an1[Actual]", True),
+        ("SUM(INDIRECT(Summary!$A$1))", "Other1[Actual]", False),
+        ("SUM(Other1[Plan1])", "", False),
+        ("SUM([1]!Plan1[Actual])", "", False),
+        ('"Plan1[Actual]"', "", False),
+    ],
+)
+def test_a_table_that_is_in_use_keeps_its_sheet(
+    tmp_path: Path, formula: str, text: str, stops: bool
+) -> None:
+    path = _plan(tmp_path)
+    book = load_workbook(path)
+    book.defined_names["Spent"] = DefinedName("Spent", attr_text=formula)
+    book["Summary"]["A1"] = text or None
+    book.save(path)
+    original = path.read_bytes()
+    drop = {"op": "delete_sheet", "sheet": "Plan"}
+    if stops:
+        with pytest.raises(ValueError, match="still uses .*'Plan'.*name Spent"):
+            _edit(path, drop)
+        assert path.read_bytes() == original
+    else:
+        _edit(path, drop)
+        path.write_bytes(original)
+    _edit(path, {"op": "name", "name": "Spent", "ref": "Summary!$B$1"}, drop)
 
 
 def test_a_heading_takes_its_column_and_formulas_along(tmp_path: Path) -> None:

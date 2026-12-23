@@ -50,7 +50,7 @@ from .guard import (
 from .original import Original, put_numbers, rounded_numbers
 from .overview import sheet_layout
 from .patch import CellPatch
-from .sheet_names import Sheets, rename, settle, users_of
+from .sheet_names import Sheets, rename, settle, tables_on, users_of
 from .table_headings import follow_headings
 
 _RESULTS_LISTED = 40
@@ -559,6 +559,8 @@ def _with_new_names(path: Path, sheets: Sheets) -> Iterator[Path]:
     with zipfile.ZipFile(path) as archive:
         infos = archive.infolist()
         entries = {info.filename: archive.read(info) for info in infos}
+    gone = [old for old, new in sheets.names.items() if new in sheets.deleted]
+    sheets.tables = tables_on(entries, gone)
     rename(entries, sheets.moved)
     with tempfile.TemporaryDirectory(prefix="coscribe_xlsx_") as folder:
         copy = Path(folder) / f"renamed{path.suffix}"

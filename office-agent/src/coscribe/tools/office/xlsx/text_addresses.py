@@ -29,6 +29,9 @@ _NO_TEXT = {
     *("COLUMN", "COLUMNS", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "SUM", "SUMIF", "SUMIFS"),
     *("SUMPRODUCT", "MIN", "MAX", "EXACT", "ISNUMBER", "ISTEXT", "ISERROR", "ISBLANK", "INDIRECT"),
 }
+# These make another text of what they read, from this argument on. `SUBSTITUTE(A1," ","_")` shows
+# what it puts in.
+_CHANGERS = {"SUBSTITUTE": 1, "REPLACE": 0, "LEFT": 0, "RIGHT": 0, "MID": 0, "CLEAN": 0}
 _LOOKUPS = {"VLOOKUP", "HLOOKUP", "LOOKUP", "XLOOKUP"}
 # What these return comes from the texts and cells in the formula.
 _KNOWN = (_NO_TEXT | _LOOKUPS | _JOINED) - {"INDIRECT"} | {
@@ -46,8 +49,8 @@ _READS = re.compile(r"[\[$]|\b(?!(?:TRUE|FALSE)\b)[^\W\d][\w.]*(?![\w.]|\s*\()",
 
 
 _NAMED = re.compile(
-    r""" "(?:[^"]|"")*" | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]
-        | (?:(?:'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<name>[\w.\\?]+)(?!\s*\(|[!\w.\\?])
+    r""" "(?:[^"]|"")*" | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:[\w.]*![\w.\\?]*)?
+        | (?P<of>(?:'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<name>[\w.\\?]+)(?!\s*\(|[!\w.\\?])
         | '(?:[^']|'')*' """,
     re.VERBOSE,
 )
@@ -62,6 +65,12 @@ def by_name(defined: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
     for name, formula in defined:
         names.setdefault(name.casefold(), []).append(formula.removeprefix("="))
     return names
+
+
+def tables_in(formula: str) -> set[str]:
+    """The names in the formula that can be tables. One behind `!` belongs to a sheet or a file."""
+    found = _NAMED.finditer(formula)
+    return {match["name"].casefold() for match in found if match["name"] and not match["of"]}
 
 
 def with_names(formula: str, names: Mapping[str, list[str]], inside: frozenset[str] = _TOP) -> str:
@@ -236,7 +245,12 @@ def sheet_from_cells(formula: str) -> str:
         split = any(
             "!" in t.text and (t.led or t.changed or not PARTS.match(t.text)) for t in texts
         )
-        if _foreign(argument) or (split and (reads or changed)):
+        unseen = any(
+            _READS.search(_bare(",".join(given[first:])))
+            for changer, first in _CHANGERS.items()
+            for given in _calls_of(argument, changer)
+        )
+        if _foreign(argument) or unseen or (split and (reads or changed)):
             return "part"
         how = "whole" if reads else how
     return how
