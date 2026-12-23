@@ -70,7 +70,6 @@ import {
   investigateWorkflowRun,
   retryWorkflowRun,
   stopWorkflowRun,
-  runScheduledTaskNow,
   patchScheduledTask,
   type WorkflowDraftResult,
 } from "./lib/rest";
@@ -79,7 +78,7 @@ import { useInvestigationHandoff } from "./lib/useInvestigationHandoff";
 import { useThreadList } from "./lib/useThreadList";
 import { shortLabel } from "./lib/threadStatus";
 import {
-  goToThread, markPage,
+  goToThread,
   readPage,
   SCHEDULED_THREAD_PREFIX,
   showChat,
@@ -95,6 +94,7 @@ import { EMPTY_WORKFLOW } from "./lib/workflowEdit";
 import { recordKey, workflowProgress, workflowRunLabel } from "./lib/workflowProgress";
 import { connect, resolveThreadId, type AgentSocket, type ConnectionStatus } from "./lib/ws";
 import { cardAnswers } from "./components/folderActions";
+import { runTaskAndOpen } from "./lib/runTask";
 import { chatReducer, initialChatState, TASK_DRAFT_SAVED_PREFIX, type LogItem } from "./state/reducer";
 import type { ApprovalScope } from "./types/session";
 import type { ScheduledRun, ScheduledTask } from "./types/settings";
@@ -534,15 +534,7 @@ function App() {
     return null;
   };
 
-  /** Resolves to why the run did not start, for the page that asked to show, or null. */
-  const runTaskNow = async (task: ScheduledTask, inputs?: Record<string, unknown>): Promise<string | null> => {
-    const stillHere = markPage();
-    const result = await runScheduledTaskNow(task.trigger_id, inputs);
-    if ("error" in result) return result.error;
-    refreshScheduledTasks();
-    if (stillHere()) goToThread(result.run.thread_id);
-    return null;
-  };
+  const runTaskNow = (task: ScheduledTask, inputs?: Record<string, unknown>) => runTaskAndOpen(task, inputs, refreshScheduledTasks);
 
   /** "Create with coscribe": a fresh chat, pre-seeded so the model knows
    * the goal is a task -- it drafts one (create_scheduled_task) once it

@@ -11,6 +11,7 @@ pytest.importorskip("langgraph", reason="needs the langgraph_spike extra install
 from langchain_core.messages import (
     AIMessage,
 )
+from langchain_core.messages.ai import UsageMetadata
 
 from coscribe.tools import TaskToolkit
 
@@ -470,3 +471,65 @@ def test_a_finished_turn_prunes_superseded_checkpoints_and_paging_still_works(
     assert [e["text"] for e in older["entries"] if e["kind"] == "user"] == [
         f"turn {i}" for i in range(4)
     ]
+
+
+PICTURE = "data:image/png;base64,iVBORw0KGgo="
+
+
+def test_an_edit_of_the_words_keeps_the_pictures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="seen"), AIMessage(content="seen again")]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_edit_picture") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json({"type": "user_message", "text": "What is this", "images": [PICTURE]})
+            _receive_until(ws, "tasks_changed")
+            ws.send_json({"type": "edit_message", "index": 0, "text": "What is marked here"})
+            _receive_until(ws, "tasks_changed")
+
+        with client.websocket_connect("/ws/t_edit_picture") as ws:
+            ws.receive_json()  # state
+            history = ws.receive_json()
+
+    assert history["entries"][0]["text"] == "What is marked here"
+    assert history["entries"][0]["images"] == [PICTURE]
+
+
+@pytest.mark.parametrize("command", ["/compact", "/clear"])
+def test_the_context_figure_is_not_left_at_what_it_was_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    usage = UsageMetadata(input_tokens=49_000, output_tokens=1_000, total_tokens=50_000)
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="one " * 500, usage_metadata=usage),
+            AIMessage(content="two " * 500, usage_metadata=usage),
+            AIMessage(content="short summary"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_usage") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            for text in ("turn one", "turn two"):
+                ws.send_json({"type": "user_message", "text": text})
+                _receive_until(ws, "tasks_changed")
+            url = "/api/threads/t_usage/context-breakdown"
+            assert client.get(url).json()["total_tokens"] == 50_000
+            ws.send_json({"type": "user_message", "text": command})
+            if command == "/compact":
+                saved = _receive_until(ws, "compacted")[-1]["tokens_saved"]
+                reported = ws.receive_json()
+                assert saved > 0
+                assert reported["type"] == "usage" and reported["total_is_estimated"] is True
+                assert reported["total_tokens"] == 50_000 - saved
+            else:
+                _receive_until(ws, "cleared")
+            after = client.get(url).json()
+
+    assert after["total_tokens"] < 50_000
+    assert after["total_is_estimated"] is True

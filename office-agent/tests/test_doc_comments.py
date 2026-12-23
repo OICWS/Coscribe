@@ -159,3 +159,31 @@ def test_a_comment_is_edited_and_marked_sent_without_losing_its_replies(tmp_path
         edit_doc_comment(path, made["id"], "   ")
     with pytest.raises(DocCommentNotFound):
         mark_doc_comment_sent(path, "nope")
+
+
+@pytest.mark.parametrize(("seen", "lands"), [("Second paragraph.", 3), ("Plan", None)])
+def test_a_comment_goes_to_the_block_its_writer_saw_or_nowhere(
+    tmp_path: Path, seen: str, lands: int | None
+) -> None:
+    """Another window put a block first, so the index the person's page holds is one off."""
+    path = _doc(tmp_path)
+    _edit(path, Insert(-1, "A new first block."))
+
+    if lands is None:
+        with pytest.raises(DocCommentRefused) as refused:
+            add_doc_comment(path, block=2, text="30 days?", author="Ana", sent=False, seen=seen)
+        assert refused.value.code == "moved"
+        assert read_doc_comments(path) == []
+        return
+    add_doc_comment(path, block=2, text="30 days?", author="Ana", sent=False, seen=seen)
+    assert read_doc_comments(path)[0]["block"] == lands
+
+
+def test_a_comment_on_a_text_that_is_there_twice_after_a_move_is_refused(tmp_path: Path) -> None:
+    path = _doc(tmp_path)
+    _edit(path, Insert(-1, "New."), Insert(2, "First paragraph."))
+
+    with pytest.raises(DocCommentRefused):
+        add_doc_comment(path, block=1, text="?", author="Ana", sent=False, seen="First paragraph.")
+    add_doc_comment(path, block=2, text="?", author="Ana", sent=False, seen="First paragraph.")
+    assert read_doc_comments(path)[0]["block"] == 2
