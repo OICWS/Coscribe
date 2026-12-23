@@ -391,6 +391,63 @@ def test_compaction_leaves_the_file_alone_without_room_or_while_open(
         ]
 
 
+async def test_a_run_refused_on_low_space_keeps_its_finished_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Chat turns write checkpoints synchronously, so a refused checkpoint stops the run
+    before another tool acts, and the results already finished stay in its state."""
+    from coscribe.runtime_lg import checkpoint_store
+    from coscribe.runtime_lg.checkpoint_store import STOP_RESERVE, LowDiskSpace
+
+    low = [False]
+    ran: list[str] = []
+    monkeypatch.setattr(
+        checkpoint_store, "free_space", lambda path: STOP_RESERVE - 1 if low[0] else 10**12
+    )
+
+    def call(state: MessagesState) -> dict[str, Any]:
+        n = len(state["messages"])
+        if n >= 6:
+            return {"messages": [AIMessage(content="done")]}
+        return {
+            "messages": [
+                AIMessage(content="", tool_calls=[{"name": "Read", "args": {}, "id": f"c{n}"}])
+            ]
+        }
+
+    def tool(state: MessagesState) -> dict[str, Any]:
+        call_id = state["messages"][-1].tool_calls[0]["id"]
+        ran.append(call_id)
+        low[0] = len(ran) == 2
+        return {"messages": [ToolMessage(content="read", tool_call_id=call_id)]}
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("call", call)
+    graph.add_node("tool", tool)
+    graph.add_edge(START, "call")
+    graph.add_conditional_edges(
+        "call", lambda state: "tool" if state["messages"][-1].tool_calls else END
+    )
+    graph.add_edge("tool", "call")
+    config = {"configurable": {"thread_id": "scheduled-x-1"}}
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+        agent = graph.compile(checkpointer=saver)
+        with pytest.raises(LowDiskSpace):
+            await agent.ainvoke({"messages": [HumanMessage("go")]}, config, durability="sync")
+        low[0] = False
+        state = await agent.aget_state(config)
+        cursor = await saver.conn.execute(
+            "SELECT COUNT(*) FROM writes AS w WHERE NOT EXISTS (SELECT 1 FROM checkpoints AS c"
+            " WHERE c.thread_id = w.thread_id AND c.checkpoint_id = w.checkpoint_id)"
+        )
+        orphaned = (await cursor.fetchone())[0]
+
+    kept = [m.tool_call_id for m in state.values["messages"] if isinstance(m, ToolMessage)]
+    assert ran == ["c1", "c3"]
+    assert kept == ran
+    assert orphaned == 0
+
+
 async def test_stored_chats_are_trimmed_but_runs_are_not(tmp_path: Path) -> None:
     async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
         agent = _agent(saver)
