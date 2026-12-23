@@ -4,7 +4,6 @@ CJK text that reads back as the characters on the page."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -13,7 +12,7 @@ from coscribe_pdf import readable
 
 from .layers import carry_layers
 from .navigation import keep_navigation, pin_inserted_links
-from .page_resources import drawn_objects, value
+from .radicals import HEX, Meant, meant, text_maps
 from .running_text import apply_running_text, page_label, running_header
 from .tags import prune_tags, verify_tags
 from .xmp_properties import check_xmp_properties
@@ -24,7 +23,6 @@ _PROPERTIES = {
     "subject": "/Subject",
     "keywords": "/Keywords",
 }
-_HEX = rb"<([0-9A-Fa-f]*)>"
 _ENTRY = re.compile(r"\D\s*(\d{1,4})\s*$")
 
 
@@ -44,38 +42,6 @@ def page_numbers(spec: Any, count: int) -> list[int]:
             raise ValueError(f"pages {spec!r}: the file has pages 1 to {count}")
         found.extend(range(low - 1, high))
     return found
-
-
-def _reads_as(value: bytes) -> str:
-    try:
-        return bytes.fromhex(value.decode()).decode("utf-16-be")
-    except (UnicodeDecodeError, ValueError):
-        return ""
-
-
-def _drawn_apart(maps: list[bytes]) -> frozenset[str]:
-    """The radicals a typeface draws with a glyph of their own. A PDF maker that shares one glyph
-    between ⽬ and 目 leaves only one of them in the map; when both are there, each code reads as
-    what it draws."""
-    texts: set[str] = set()
-    for data in maps:
-        for block in re.findall(rb"beginbfchar(.*?)endbfchar", data, re.S):
-            for target in re.findall(rb"<[0-9A-Fa-f]+>\s*" + _HEX, block):
-                texts.update(_reads_as(target))
-        for block in re.findall(rb"beginbfrange(.*?)endbfrange", data, re.S):
-            for low, high, target in re.findall(
-                _HEX + rb"\s*" + _HEX + rb"\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])", block
-            ):
-                if target.startswith(b"["):
-                    for item in re.findall(_HEX, target):
-                        texts.update(_reads_as(item))
-                    continue
-                first = _reads_as(target[1:-1])
-                span = min(int(high, 16) - int(low, 16), 0xFFFF)
-                if len(first) == 1:
-                    top = min(ord(first) + span, 0x10FFFF)
-                    texts.update(map(chr, range(ord(first), top + 1)))
-    return frozenset(c for c in texts if readable(c) != c and readable(c) in texts)
 
 
 def _fixed_hex(value: bytes, apart: frozenset[str]) -> bytes:
@@ -102,7 +68,7 @@ def _fixed_ranges(block: bytes, apart: frozenset[str]) -> bytes:
                 + b" "
                 + high
                 + b" "
-                + re.sub(_HEX, lambda m: b"<" + _fixed_hex(m.group(1), apart) + b">", target)
+                + re.sub(HEX, lambda m: b"<" + _fixed_hex(m.group(1), apart) + b">", target)
             )
         start = int(low[1:-1], 16)
         end = int(high[1:-1], 16)
@@ -130,7 +96,7 @@ def repaired_cmap(data: bytes, apart: frozenset[str] = frozenset()) -> bytes:
 
     def chars(block: re.Match[bytes]) -> bytes:
         body = re.sub(
-            rb"(<[0-9A-Fa-f]+>)\s*" + _HEX,
+            rb"(<[0-9A-Fa-f]+>)\s*" + HEX,
             lambda m: m.group(1) + b" <" + _fixed_hex(m.group(2), apart) + b">",
             block.group(2),
         )
@@ -145,35 +111,12 @@ def repaired_cmap(data: bytes, apart: frozenset[str] = frozenset()) -> bytes:
     )
 
 
-def _text_maps(writer: Any) -> Iterator[tuple[str, Any]]:
-    """Each font's ToUnicode stream once, with the typeface it belongs to: the fonts of the pages
-    and of the forms they draw."""
-    seen: set[int] = set()
-    for page in writer.pages:
-        for holder in drawn_objects(page):
-            resources = value(holder, "/Resources", {})
-            for ref in value(resources, "/Font", {}).values():
-                font = ref.get_object()
-                for item in [font, *[d.get_object() for d in value(font, "/DescendantFonts", [])]]:
-                    if "/ToUnicode" not in item:
-                        continue
-                    stream = item["/ToUnicode"]
-                    if id(stream) not in seen and hasattr(stream, "get_data"):
-                        seen.add(id(stream))
-                        yield str(value(font, "/BaseFont", "")).split("+")[-1], stream
-
-
-def repair_text(writer: Any) -> int:
+def repair_text(writer: Any, meant: Meant) -> int:
     """Rewrites each font's ToUnicode map that sends CJK text to radicals; how many it changed."""
-    found = [(face, stream, stream.get_data()) for face, stream in _text_maps(writer)]
-    # One typeface can be cut into several fonts, each with a part of its characters.
-    faces: dict[str, list[bytes]] = {}
-    for face, _, data in found:
-        faces.setdefault(face, []).append(data)
-    apart = {face: _drawn_apart(maps) for face, maps in faces.items()}
     changed = 0
-    for face, stream, data in found:
-        fixed = repaired_cmap(data, apart[face])
+    for face, stream in text_maps(writer.pages):
+        data = stream.get_data()
+        fixed = repaired_cmap(data, meant.apart(face))
         if fixed != data:
             stream.set_data(fixed)
             changed += 1
@@ -456,11 +399,12 @@ def apply_edits(
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
     check_xmp_properties(writer, ops)
+    radicals = meant(writer, order)
     tags, _ = arrange(writer, order, ops)
     # Read before a label is copied onto a page that went in, which would read as an entry.
     note = _page_order_note(writer, order, before, numbering_notes) if page_ops else ""
     texts = _running_edits(writer, running, order, before, label, header)
-    repaired = repair_text(writer)
+    repaired = repair_text(writer, radicals)
     if any(op["op"] == "keep" for op in page_ops):
         # Removing a field from the tree still leaves its object in the writer. Clone only
         # objects reachable from the extracted document so orphan widgets don't travel with it.

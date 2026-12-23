@@ -16,6 +16,7 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._revisions import WholeFileWrite
 from ..._workspace import WorkspaceScope
 from . import edit
+from .radicals import meant
 from .running_text import page_label, running_header
 
 
@@ -64,6 +65,7 @@ def _layout(
     reordered = list(map(id, order)) != original
     if reordered:
         requested.append("page order (" + ", ".join(op["op"] for op in page_ops) + ")")
+    radicals = meant(writer, order)
     if reordered or running:
         _, effects = edit.arrange(writer, order, ops)
         allowed.extend(effects)
@@ -71,7 +73,7 @@ def _layout(
         # report of extra pages changed cannot enlarge an explicit scope.
         for text in edit._running_edits(writer, running, order, original, label, header):
             allowed.extend(f"running text on page {n}" for n in text["changed"] + text["copied_to"])
-    if repair and edit.repair_text(writer):
+    if repair and edit.repair_text(writer, radicals):
         allowed.append("repaired font maps")
     planned = BytesIO()
     writer.write(planned)

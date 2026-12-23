@@ -42,7 +42,7 @@ page-image conversion (`tools/pdf_pages.py`), Word, Excel or PowerPoint.
 - `copy_header` looks for a repeated top line on original pages and copies it only to
   pages inserted by this call. It uses the same content and resource copier as `running_text`.
 - A label's words and number read on, on one line. A copy outside the target page is not drawn.
-- A radical stays when its typeface also draws the ideograph; alone it is read as the ideograph.
+- `radicals.py`: a radical stays when the file also draws or spells out its ideograph.
 - `running_text` changes only the label's own text-showing ops and the line starts that place
   them, and moves the line start back before text placed after it in the same text object; a digit a font subset lacks comes from another subset of the same font, never from a
   different font, and a page it cannot change is named in the report, not drawn over.

@@ -8,7 +8,14 @@ from typing import Any
 
 import pytest
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import DictionaryObject, NameObject, StreamObject
+from pypdf.generic import (
+    ArrayObject,
+    DictionaryObject,
+    NameObject,
+    NumberObject,
+    StreamObject,
+    TextStringObject,
+)
 from reportlab.pdfgen import canvas
 
 from coscribe.tools.office.document_tools import build_document_tools
@@ -170,6 +177,67 @@ def test_a_radical_drawn_apart_from_its_ideograph_stays_through_a_title_edit(
 
     assert _texts(tmp_path / "terms.pdf") == before
     assert report["fonts_whose_text_was_repaired"] == 0
+
+
+def _tag_pages(writer: PdfWriter, elements: list[DictionaryObject]) -> None:
+    """A structure tree with one of `elements` for the marked content 0 of each page."""
+    root = DictionaryObject({NameObject("/Type"): NameObject("/StructTreeRoot")})
+    writer.root_object[NameObject("/StructTreeRoot")] = writer._add_object(root)
+    nums, kids = ArrayObject(), ArrayObject()
+    for number, (page, element) in enumerate(zip(writer.pages, elements, strict=True)):
+        page[NameObject("/StructParents")] = NumberObject(number)
+        element[NameObject("/S")] = NameObject("/Span")
+        element[NameObject("/P")] = root.indirect_reference
+        element[NameObject("/Pg")] = page.indirect_reference
+        element[NameObject("/K")] = NumberObject(0)
+        kids.append(writer._add_object(element))
+        nums.extend([NumberObject(number), ArrayObject([kids[-1]])])
+    root[NameObject("/K")] = kids
+    root[NameObject("/ParentTree")] = DictionaryObject({NameObject("/Nums"): nums})
+
+
+@pytest.mark.parametrize(
+    "spelled",
+    [
+        b"/Span << /ActualText <feff76ee> >> BDC",
+        b"/Span <</ActualText (\\376\\377v\\356)>> BDC",
+        b"/Span /Meant BDC",
+        b"/Span << /MCID 0 >> BDC",
+    ],
+    ids=["hex", "literal", "property list", "structure"],
+)
+@pytest.mark.parametrize("op", ["title", "delete", "insert"])
+def test_a_radical_stays_where_the_file_spells_out_the_ideograph(
+    tmp_path: Path, spelled: bytes, op: str
+):
+    """Cairo and Chrome share one glyph between ⽬ and 目, map it to ⽬ and write 目 beside it."""
+    _radical_pdf(tmp_path / "terms.pdf")
+    writer = PdfWriter(clone_from=PdfReader(str(tmp_path / "terms.pdf")))
+    writer.append(PdfReader(str(tmp_path / "terms.pdf")))
+    text = DictionaryObject({NameObject("/ActualText"): TextStringObject("目")})
+    page = writer.pages[1]
+    for marked in writer.pages if b"/MCID" in spelled else [page]:
+        content = marked.get_contents()
+        content.set_data(spelled + b"\n" + content.get_data() + b"\nEMC")
+        marked[NameObject("/Contents")] = writer._add_object(content)
+    if b"/Meant" in spelled:
+        page["/Resources"][NameObject("/Properties")] = DictionaryObject(
+            {NameObject("/Meant"): text}
+        )
+    elif b"/MCID" in spelled:
+        _tag_pages(writer, [DictionaryObject(), text])
+    writer.write(tmp_path / "terms.pdf")
+    _pdf(tmp_path / "book.pdf", ["cover"])
+    ops = {
+        "title": {"op": "properties", "title": "Terms"},
+        "delete": {"op": "delete", "pages": "2"},
+        "insert": {"op": "insert", "from": "terms.pdf", "pages": "1"},
+    }
+
+    name = "book.pdf" if op == "insert" else "terms.pdf"
+    _tools(tmp_path)["EditPdf"](path=name, ops=[ops[op]])
+
+    assert "⽬" in "".join(_texts(tmp_path / name))
 
 
 def test_only_the_characters_side_of_a_cmap_changes():
