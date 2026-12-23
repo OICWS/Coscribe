@@ -8,7 +8,10 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
 - `runtime_lg/checkpoint_store.py`: `BoundedSqliteSaver` drops a chat's superseded checkpoint
   (and its writes) as soon as two newer ones exist, so a turn keeps the latest checkpoint, its
   parent and the last one before each removal. A 60-call turn (120 steps) peaked at 4
-  checkpoint rows, against about 120 before. Scheduled and workflow runs are never pruned.
+  checkpoint rows, against about 120 before. Scheduled runs and workflow step graphs are never
+  pruned, because they retry from older checkpoints; a workflow's agent step (its
+  `workflow-agent-` thread) is trimmed at start like a chat, keeping its latest checkpoint,
+  parent and pending writes.
 - Low space: a chat turn doesn't start with less than 1 GB free on the database's disk; a
   running chat is stopped through Stop below 512 MB, with a message saying how much is free.
   Other runs fail their next checkpoint below 512 MB; a task's result is still recorded down to
