@@ -75,49 +75,80 @@ def _returns(call: str, at: int, last: int) -> bool:
     return call in _JOINED
 
 
-def text_addresses(formula: str) -> set[int]:
-    """Where a text starts that tells INDIRECT or HYPERLINK the place. A label or a text that is
-    compared only looks like one."""
-    found: set[int] = set()
-    # Each open call with its present argument, and the texts that its arguments can be.
-    calls: list[tuple[str, int, list[tuple[int, int]]]] = []
+@dataclass
+class Address:
+    """A text that can be the address INDIRECT or HYPERLINK reads."""
+
+    start: int
+    # Something stands before it in the address, or before or after it.
+    led: bool = False
+    joined: bool = False
+
+    def join(self, formula: str, start: int, end: int, call: str = "", at: int = 0) -> None:
+        """What `&` beside `formula[start:end]`, or its place `at` in a CONCAT, adds to it."""
+        left = formula[:start].rstrip()
+        before = left.endswith("&") or (call.startswith("CONCAT") and at > 0)
+        after = formula[end:].lstrip().startswith("&")
+        # The mark of a place in this workbook is no part of a name.
+        self.led |= before and not re.search(r'"#"\s*[&,]$', left)
+        self.joined |= before or after
+
+
+def text_addresses(formula: str) -> dict[int, Address]:
+    """The texts that tell INDIRECT or HYPERLINK the place, by where they start. A label or a text
+    that is compared only looks like one."""
+    found: dict[int, Address] = {}
+    # Each open call with its start, its present argument, and the texts its arguments can be.
+    calls: list[tuple[str, int, int, list[tuple[int, Address]]]] = []
     for token in _CALLS.finditer(formula):
         if token["open"]:
-            calls.append((token["call"].upper().rpartition(".")[2], 0, []))
+            calls.append((token["call"].upper().rpartition(".")[2], token.start(), 0, []))
         elif not calls:
             continue
         elif token["next"]:
-            call, at, texts = calls.pop()
-            calls.append((call, at + 1, texts))
+            call, start, at, texts = calls.pop()
+            calls.append((call, start, at + 1, texts))
         elif token["text"]:
             around = formula[: token.start()].rstrip()[-1:] + formula[token.end() :].lstrip()[:1]
             if not set(around) & set("=<>"):
-                calls[-1][2].append((calls[-1][1], token.start()))
+                call, _, at, texts = calls[-1]
+                texts.append((at, text := Address(token.start())))
+                text.join(formula, token.start(), token.end(), call, at)
         elif token["close"]:
-            call, last, texts = calls.pop()
+            call, start, last, texts = calls.pop()
             if call in _BY_TEXT:
-                places = {start for at, start in texts if at == 0}
-                if call == "HYPERLINK" and not any(formula.startswith('"#"', p) for p in places):
-                    # Without the mark it is a file, and `Sales!plan.xlsx` is a file name.
-                    places = {start for start in places if formula.startswith('"#', start)}
-                found |= places
+                found |= _places(formula, call, [text for at, text in texts if at == 0])
             elif calls:
-                calls[-1][2].extend(
-                    (calls[-1][1], start) for at, start in texts if _returns(call, at, last)
-                )
+                outer, _, place, others = calls[-1]
+                for at, text in texts:
+                    if _returns(call, at, last):
+                        text.joined |= call.startswith("CONCAT") and last > 0
+                        text.join(formula, start, token.end(), outer, place)
+                        others.append((place, text))
     return found
+
+
+def _places(formula: str, call: str, texts: list[Address]) -> dict[int, Address]:
+    if call == "HYPERLINK" and not any(formula.startswith('"#"', text.start) for text in texts):
+        # Without the mark it is a file, and `Sales!plan.xlsx` is a file name.
+        texts = [text for text in texts if formula.startswith('"#', text.start)]
+    return {text.start: text for text in texts}
 
 
 def renamed(formula: str, names: Mapping[str, str]) -> str:
     """`formula` with the sheets in it under their present names.
 
     `names` has the present name of each sheet by its old one in lower case."""
-    places = text_addresses(formula) if '"' in formula else set()
+    places = text_addresses(formula) if '"' in formula else {}
 
     def change(match: re.Match[str]) -> str:
         if text := match["text"]:
             inner = text[1:-1].replace('""', '"')
-            if match.start() in places and _PARTS.match(inner.removeprefix("#")):
+            if (
+                (place := places.get(match.start()))
+                and not place.led
+                and _PARTS.match(inner.removeprefix("#"))
+            ):
                 mark = "#" if inner.startswith("#") else ""
                 inner = mark + renamed(inner.removeprefix("#"), names)
                 return '"' + inner.replace('"', '""') + '"'
@@ -275,7 +306,9 @@ def _visit(
         if not part.startswith("xl/") or part.startswith(_WITHOUT):
             continue
         # openpyxl writes a letter outside ASCII as its number.
-        plain = (unescape(text) if "&#" in text else text).casefold()
+        plain = unescape(text) if "&#" in text else text
+        # A link has its place as in a web address.
+        plain = (unquote(plain) if part.endswith(".rels") else plain).casefold()
         if not any(hint.casefold() in plain for hint in hints):
             continue
         if part.endswith(".vml"):
@@ -289,7 +322,8 @@ def _visit(
         for node, said, put in _references(root, part):
             if (new := put.of(said, names)) != said:
                 put.to(new)
-                found.append(f"{where.of(part, node)} ({said})")
+                shown = unquote(said) if part.endswith(".rels") else said
+                found.append(f"{where.of(part, node)} ({shown})")
         if len(found) > before:
             entries[part] = etree.tostring(
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
@@ -401,6 +435,9 @@ class _Places:
             if tag == "hyperlink":
                 return f"link {title}!{node.get('ref')}"
             return f"rule or sparkline on {title}"
+        if part.endswith(".rels"):
+            owner = part.replace("_rels/", "").removesuffix(".rels")
+            return f"link on {self._sheets.get(owner) or self._owner(owner) or part}"
         kinds = {"charts": "chart", "tables": "table on", "pivotCache": "pivot table data of"}
         kind = kinds.get(part.split("/")[1], "object on")
         return f"{kind} {self._owner(part) or part}".strip()

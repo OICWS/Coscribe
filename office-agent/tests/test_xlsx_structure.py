@@ -275,6 +275,11 @@ def test_check_boxes_stay_on_their_sheet_in_the_order_given(tmp_path: Path, exis
             'HYPERLINK(IF(B1="Sales!A1","#\'New one\'!"&"A1",MID("Sales!A1",1,2)),A1)',
         ),
         ('HYPERLINK("Sales!report.xlsx","go")', 'HYPERLINK("Sales!report.xlsx","go")'),
+        ('HYPERLINK("#Old"&"Sales!A1","go")', 'HYPERLINK("#Old"&"Sales!A1","go")'),
+        (
+            'HYPERLINK(CONCATENATE("#",IF(A1,"Sales!A1","Old!A1")),"go")',
+            'HYPERLINK(CONCATENATE("#",IF(A1,"\'New one\'!A1","Old!A1")),"go")',
+        ),
         ('HYPERLINK("#"&"Sales!A1","go")', 'HYPERLINK("#"&"\'New one\'!A1","go")'),
         (
             'HYPERLINK(SWITCH(A1,"Sales!A1","#Sales!B1","Sales!B1","x","#Sales!C1"),"go")',
@@ -541,6 +546,9 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
         ('A1&"["&B1&"]"', None),
         ('CONCATENATE("Plan1","[Actual]")', None),
         ('"Pl"&"an1[Actual]"', None),
+        ('CONCATENATE("Other","Plan1[Actual]")', None),
+        ('"Other"&IF(A1,"Plan1[Actual]","Plan1[Item]")', None),
+        ('CONCATENATE("Plan1[Actual]")', 'CONCATENATE("Plan1[Budget]")'),
         ('IF(A1,"Plan1[Actual]","Plan1[Item]")', 'IF(A1,"Plan1[Budget]","Plan1[Item]")'),
         ('"Other["&A1&"]"', '"Other["&A1&"]"'),
         ("'[Other.xlsx]Sheet1'!Plan1[Actual]", "'[Other.xlsx]Sheet1'!Plan1[Actual]"),
@@ -592,6 +600,21 @@ def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:
     saved = {str(a.sqref): a.rules[0] for a in load_workbook(path)["Plan"].conditional_formatting}
     assert saved["E1:E3"].formula == ['SUM(INDIRECT("Plan1[Budget]"))>100']
     assert saved["B2:B3"].colorScale.cfvo[1].val == 'SUM(INDIRECT("Plan1[Budget]"))'
+
+
+def test_a_link_with_an_encoded_sheet_name_follows(tmp_path: Path) -> None:
+    from openpyxl.worksheet.hyperlink import Hyperlink
+
+    path = _book(tmp_path)
+    _edit(path, _rename("Sales", "收入"))
+    book = load_workbook(path)
+    book["Summary"]["F4"] = "go"
+    book["Summary"]["F4"].hyperlink = Hyperlink(ref="F4", target="#%E6%94%B6%E5%85%A5!A1")
+    book.save(path)
+    with pytest.raises(ValueError, match=r"link on Summary \(#'?收入'?!A1\)"):
+        _edit(path, {"op": "delete_sheet", "sheet": "收入"})
+    _edit(path, _rename("收入", "Revenue"))
+    assert load_workbook(path)["Summary"]["F4"].hyperlink.target == "#Revenue!A1"
 
 
 def test_a_link_into_another_file_keeps_its_sheet(tmp_path: Path) -> None:

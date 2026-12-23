@@ -69,20 +69,18 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
         new = None if text.startswith("#") else names.get(name.casefold())
         return text if new is None else at + re.sub(r"([\[\]#'@])", r"'\1", new)
 
-    places = text_addresses(formula) if '"' in formula else set()
+    places = text_addresses(formula) if '"' in formula else {}
 
     def change(match: re.Match[str]) -> str:
         if match["body"] is None:
-            if match.start() not in places:
+            if not (place := places.get(match.start())):
                 return match[0]
             text = match[0][1:-1].replace('""', '"')
-            before, after = formula[: match.start()].rstrip()[-1:], formula[match.end() :].lstrip()
             part = _BEGUN.match(text.removeprefix("#"))
             whole = part and text.endswith("]") and text.count("[") == text.count("]")
-            joined = before == "&" or after.startswith("&")
-            other = part and before != "&" and part[1].casefold() not in tables
+            other = part and not place.led and part[1].casefold() not in tables
             # With `!` the bracket is around the name of another file.
-            if "[" in text and "!" not in text and not other and (joined or not whole):
+            if "[" in text and "!" not in text and not other and (place.joined or not whole):
                 raise ValueError(
                     f"{formula} puts a column name together from parts, so it cannot follow a new "
                     "heading. Change that formula first"
