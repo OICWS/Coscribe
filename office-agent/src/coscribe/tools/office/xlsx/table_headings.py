@@ -12,7 +12,7 @@ from typing import Any
 
 from coscribe_xlsx import describe
 
-from .sheet_names import text_addresses
+from .text_addresses import text_addresses
 
 # A table name can begin with a backslash.
 _TABLE = r"(?:[^\W\d]|\\)[\w.?\\]*"

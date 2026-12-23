@@ -259,10 +259,17 @@ def test_a_name_built_from_a_cell_stops_a_rename(tmp_path: Path) -> None:
         ('LOWER("Sales!B2")', True),
         ('"Sales"&"!B2"', True),
         ('"\'"&"Sales\'!B2"', True),
+        ('"Sa"&"les!B2"', True),
+        ('CONCATENATE("Sa","les","!B2")', True),
+        ('"\'S"&"ale"&"s\'!B2"', True),
+        ('"Sa"&IF(TRUE,"les","x")&"!B2"', True),
+        ('"Sa"&"lesman!B2"', False),
+        ('MID("XSales!B2",2,9)', True),
         ('ADDRESS(2,2,1,1,"Sales")', True),
         ('SUBSTITUTE("X!B2","X","Sales")', True),
         ('"Summary!B"&MATCH("Sales",Summary!A1:A9,0)', False),
-        ('VLOOKUP("Sales",Summary!A1:B9,2,0)&"!B2"', False),
+        ("\"'Archive'!B\"&Summary!A1", False),
+        ('SUBSTITUTE(Summary!A1," ","_")', False),
         ('LOWER("Archive!B2")', False),
         ('"Old"&"Sales!B2"', False),
     ],
@@ -284,6 +291,44 @@ def test_an_address_from_parts_stops_a_change_of_its_sheet(
             _edit(path, op)
             assert load_workbook(path).defined_names["Far"].attr_text.count(argument) == 1
             path.write_bytes(original)
+
+
+@pytest.mark.parametrize(
+    ("argument", "text", "stops"),
+    [
+        ('Summary!A1&"!B2"', "Archive", True),
+        ('VLOOKUP("Sales",Summary!A1:B9,2,0)&"!B2"', "Archive", True),
+        ("ADDRESS(2,2,1,1,Summary!A1)", "Archive", True),
+        ("Summary!A1", "Sales!B2", True),
+        ("Summary!A1", "'sales'!B2", True),
+        ("Summary!A1", "Archive!B2", False),
+        ("Summary!A1", "Regions", False),
+    ],
+)
+@pytest.mark.parametrize("place", ["name", "list"])
+def test_a_sheet_that_comes_from_a_cell_stops_what_shows_no_result(
+    tmp_path: Path, place: str, argument: str, text: str, stops: bool
+) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    book["Summary"]["A1"] = text
+    if place == "name":
+        book.defined_names["Far"] = DefinedName("Far", attr_text=f"INDIRECT({argument})")
+    else:
+        rule = DataValidation(type="list", formula1=f"INDIRECT({argument})")
+        rule.add("C5")
+        book["Summary"].add_data_validation(rule)
+    book.save(path)
+    original = path.read_bytes()
+    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
+        if stops:
+            with pytest.raises(ValueError, match="(name Far|on Summary): .*from a cell"):
+                _edit(path, op)
+            assert path.read_bytes() == original
+        else:
+            _edit(path, op)
+            path.write_bytes(original)
+    _edit(path, _rename("Sales", "SALES"))
 
 
 @pytest.mark.parametrize("name", ["archive", "", "a/b", "x" * 32, "'a"])

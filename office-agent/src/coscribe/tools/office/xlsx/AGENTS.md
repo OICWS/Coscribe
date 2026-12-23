@@ -36,7 +36,8 @@ or PowerPoint, or how the viewer draws a workbook.
   a macro, whose kept result `recalc.unchanged` lists. A test of the rebuild with a cell edit
   uses the `workbook_rebuild` fixture.
 - A structure operation takes every reference along or is refused with the places named (0095):
-  sheets in `sheet_names.py`, table headings in `table_headings.py`. Add a new way to name a sheet
+  sheets in `sheet_names.py`, table headings in `table_headings.py`, texts that INDIRECT reads in
+  `text_addresses.py`. Add a new way to name a sheet
   there, not in one operation.
 - What openpyxl changes in content nobody named is put back in `original.py`, for every operation
   (`tests/test_xlsx_untouched_content.py`).

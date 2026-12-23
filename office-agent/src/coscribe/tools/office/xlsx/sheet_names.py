@@ -17,34 +17,10 @@ from coscribe_xlsx import chart_places
 from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
 
 from .helpers import split_sheet_ref
+from .text_addresses import PARTS, Address, sheet_from_cells, text_addresses
 
 # No sheet of a user has this in its name. It never reaches a saved file.
 _PRIVATE = "\ue000"
-_NAME = r"""[^\s'"!(),;:+\-*/^&=<>{}\[\]%@\#]+"""
-_PARTS = re.compile(
-    rf""" (?P<text>"(?:[^"]|"")*")
-        | (?P<quoted>'(?:[^']|'')*')!
-        | \#[A-Z/0]+[!?]?
-        # A structured reference, or another file with the sheet it names.
-        | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:{_NAME}!)?
-        | (?P<plain>{_NAME}(?::{_NAME})?)! """,
-    re.VERBOSE,
-)
-# These find a sheet by their first argument, such as INDIRECT("Sales!B2").
-_BY_TEXT = {"INDIRECT", "HYPERLINK"}
-_JOINED = {"", "IFERROR", "IFNA", "CONCAT", "CONCATENATE", "T"}
-# These return no part of their texts: a number, or what stands beside the text they look up.
-_NO_TEXT = {
-    *("MATCH", "XMATCH", "SEARCH", "SEARCHB", "FIND", "FINDB", "LEN", "LENB", "ROW", "ROWS"),
-    *("COLUMN", "COLUMNS", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "SUM", "SUMIF", "SUMIFS"),
-    *("SUMPRODUCT", "MIN", "MAX", "EXACT", "ISNUMBER", "ISTEXT", "ISERROR", "ISBLANK", "INDIRECT"),
-}
-_LOOKUPS = {"VLOOKUP", "HLOOKUP", "LOOKUP", "XLOOKUP"}
-_CALLS = re.compile(
-    r""" (?P<text>"(?:[^"]|"")*") | '(?:[^']|'')*' | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]
-        | (?P<open>(?P<call>[\w.]*)\s*[({]) | (?P<close>[)}]) | (?P<next>,) """,
-    re.VERBOSE,
-)
 _CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
 _VML_FORMULA = re.compile(r"(<\w+:Fmla(?!Macro)\w+>)([^<]*)(?=<)")
 _FORMULAS = {
@@ -55,6 +31,9 @@ _ATTRIBUTES = {
     *("textlink", "location", "fmlaLink", "fmlaRange", "fmlaTxbx", "fmlaGroup"),
     *("linkedCell", "listFillRange"),
 }
+_INDIRECT = re.compile(rb"INDIRECT\s*\(", re.IGNORECASE)
+# Formulas that stand for those in the cells of a table.
+_WITH_RESULTS = {"calculatedColumnFormula", "totalsRowFormula"}
 _RELATED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 # Elements whose `sheet` is a plain name.
 _SOURCES = {"worksheetSource", "rangeSet", "dataRef"}
@@ -71,108 +50,40 @@ def _spelled(name: str, quoted: bool = False) -> str:
     return name if plain and not quoted else "'" + name.replace("'", "''") + "'"
 
 
-def _returns(call: str, at: int, last: int) -> bool | None:
-    """Whether a function can return the text of its argument `at`, counted from 0. None means
-    that it can return a changed text."""
-    if call in ("IF", "CHOOSE"):
-        return at > 0
-    if call == "IFS":
-        return at % 2 == 1
-    if call == "SWITCH":  # The value, then pairs of a case and its result, then the default.
-        return at > 0 and (at % 2 == 0 or at == last)
-    if call in _NO_TEXT or (call in _LOOKUPS and at == 0):
-        return False
-    return True if call in _JOINED else None
-
-
-@dataclass
-class Address:
-    """A text that can be the address INDIRECT or HYPERLINK reads."""
-
-    start: int
-    # Something stands before it in the address, or before or after it.
-    led: bool = False
-    joined: bool = False
-    # `"#"` stands before it.
-    marked: bool = False
-    # A function such as LOWER or SUBSTITUTE makes another text of it.
-    changed: bool = False
-
-    def join(self, formula: str, start: int, end: int, call: str = "", at: int = 0) -> None:
-        """What `&` beside `formula[start:end]`, or its place `at` in a CONCAT, adds to it."""
-        left = formula[:start].rstrip()
-        before = left.endswith("&") or (call.startswith("CONCAT") and at > 0)
-        after = formula[end:].lstrip().startswith("&")
-        # The mark of a place in this workbook is no part of a name.
-        marked = before and bool(re.search(r'"#"\s*[&,]$', left))
-        self.marked |= marked
-        self.led |= before and not marked
-        self.joined |= before or after
-
-
-def text_addresses(formula: str) -> dict[int, Address]:
-    """The texts that tell INDIRECT or HYPERLINK the place, by where they start. A label or a text
-    that is compared only looks like one."""
-    found: dict[int, Address] = {}
-    # Each open call with its start, its present argument, and the texts its arguments can be.
-    calls: list[tuple[str, int, int, list[tuple[int, Address]]]] = []
-    for token in _CALLS.finditer(formula):
-        if token["open"]:
-            calls.append((token["call"].upper().rpartition(".")[2], token.start(), 0, []))
-        elif not calls:
-            continue
-        elif token["next"]:
-            call, start, at, texts = calls.pop()
-            calls.append((call, start, at + 1, texts))
-        elif token["text"]:
-            around = formula[: token.start()].rstrip()[-1:] + formula[token.end() :].lstrip()[:1]
-            if not set(around) & set("=<>"):
-                call, _, at, texts = calls[-1]
-                texts.append((at, text := Address(token.start())))
-                text.join(formula, token.start(), token.end(), call, at)
-        elif token["close"]:
-            call, start, last, texts = calls.pop()
-            if call in _BY_TEXT:
-                found |= _places(formula, call, [text for at, text in texts if at == 0])
-            elif calls:
-                outer, _, place, others = calls[-1]
-                for at, text in texts:
-                    returned = _returns(call, at, last)
-                    if returned is not False:
-                        text.changed |= returned is None
-                        text.joined |= call.startswith("CONCAT") and last > 0
-                        text.join(formula, start, token.end(), outer, place)
-                        others.append((place, text))
-    return found
-
-
-def _places(formula: str, call: str, texts: list[Address]) -> dict[int, Address]:
-    if call == "HYPERLINK":
-        # Without the mark it is a file, and `Sales!plan.xlsx` is a file name. What stands before
-        # a later part can hold the mark.
-        marks = any(formula.startswith('"#"', text.start) for text in texts)
-        texts = [
-            text
-            for text in texts
-            if text.marked
-            or formula.startswith('"#', text.start)
-            or (marks and (text.led or text.changed))
-        ]
-    return {text.start: text for text in texts}
-
-
-def _names_a_sheet(text: str, place: Address, names: Mapping[str, str]) -> bool:
-    """Whether a part of an address has the name of a sheet that gets another one."""
+def _names_a_sheet(place: Address, names: Mapping[str, str]) -> bool:
+    """Whether a text in an address, or a few together, have the name of a sheet that gets another
+    one."""
+    parts = [_plain(part) for part in place.parts]
     for old, new in names.items():
         if old == new.casefold():
             continue
         name = re.escape(old)
         if place.changed:
-            pattern = rf"(?<!\w){name}(?!\w)"
+            # A short name such as `A` stands in many addresses.
+            pattern = name if len(old) > 2 else rf"(?<!\w){name}(?!\w)"
         else:  # `"Sales"&"!A1"`, or `"'"&"Sales'!A1"`
             pattern = rf"^[#']*{name}'?$|^{name}'!"
-        if re.search(pattern, text.casefold()):
+        if re.search(pattern, _plain(place.text)) or _spells(parts, old):
             return True
+    return False
+
+
+def _plain(text: str) -> str:
+    return text.replace("''", "'").casefold()
+
+
+def _spells(parts: list[str], name: str) -> bool:
+    """Whether some of the parts, in their order, make `name`, as `"Sa"&"les!A1"` does."""
+    left: set[str] = set()  # what a part to come has to begin with
+    for part in filter(None, parts):
+        if any(re.match(rf"{re.escape(rest)}(?!\w)", part) for rest in left):
+            return True
+        left |= {rest.removeprefix(part) for rest in left if rest.startswith(part)}
+        left |= {
+            name[at:]
+            for at in range(1, len(name))
+            if re.search(rf"(?<!\w){re.escape(name[:at])}$", part)
+        }
     return False
 
 
@@ -189,12 +100,12 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
             if (
                 (place := places.get(match.start()))
                 and not (place.led or place.changed)
-                and _PARTS.match(inner.removeprefix("#"))
+                and PARTS.match(inner.removeprefix("#"))
             ):
                 mark = "#" if inner.startswith("#") else ""
                 inner = mark + renamed(inner.removeprefix("#"), names)
                 return '"' + inner.replace('"', '""') + '"'
-            if place and _names_a_sheet(inner, place, names):
+            if place and _names_a_sheet(place, names):
                 raise ValueError(
                     f"{formula} puts the name of a sheet together from parts, so it cannot follow "
                     "the change of that sheet. Change that formula first"
@@ -222,7 +133,7 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
             return f"{':'.join(new)}!" if simple else _spelled(":".join(new), True) + "!"
         return before + _spelled(new[0], bool(quoted)) + "!"
 
-    return _PARTS.sub(change, formula)
+    return PARTS.sub(change, formula)
 
 
 def _range(ref: str, names: Mapping[str, str]) -> str:
@@ -325,8 +236,52 @@ def settle(titles: list[str], ops: list[dict[str, Any]]) -> Sheets:
 def rename(entries: dict[str, bytes], moved: Mapping[str, str]) -> None:
     """Give the sheets in the package their new names, wherever a part names them."""
     names = {old.casefold(): new for old, new in moved.items()}
+    _refuse_sheets_from_cells(entries, [old for old, new in names.items() if old != new.casefold()])
     known = {title.casefold(): title for title in sheet_parts(entries)}
     _visit(entries, {**known, **names}, moved)
+
+
+def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None:
+    """Refuse where a name, a rule or a list can take one of the sheets from a cell. The result of
+    a formula in a cell is compared after the change, but nothing shows what these find."""
+    from lxml import etree
+
+    if not old:
+        return  # Excel reads a name in any case.
+    where = _Places(entries)
+    whole = []
+    for part, data in entries.items():
+        if not part.endswith(".xml") or part.startswith(_WITHOUT) or not _INDIRECT.search(data):
+            continue
+        for node, said, put in _references(etree.fromstring(data), part):
+            tag, parent = node.tag.rpartition("}")[2], node.getparent()
+            if put.of is not renamed or tag in _WITH_RESULTS or parent.tag.endswith("}c"):
+                continue
+            if (how := sheet_from_cells(said)) == "part":
+                raise ValueError(
+                    f"{where.of(part, node)}: {said} takes the name of a sheet from a cell, so "
+                    "nothing shows whether it still finds the same cells. Change that formula first"
+                )
+            whole += [f"{where.of(part, node)}: {said}"] if how else []
+    if whole and (text := next(_addresses_in_cells(entries, old), None)):
+        raise ValueError(
+            f"{whole[0]} takes an address from a cell, and a cell has the address {text!r}. "
+            "Change that text first"
+        )
+
+
+def _addresses_in_cells(entries: dict[str, bytes], sheets: list[str]) -> Iterator[str]:
+    from lxml import etree
+
+    names = "|".join(re.escape(sheet) for sheet in sheets)
+    address = re.compile(rf"\s*'?(?:{names})'?![^\s!]+\s*")
+    for part, data in entries.items():
+        if part != "xl/sharedStrings.xml" and not part.startswith("xl/worksheets/sheet"):
+            continue
+        for node in etree.fromstring(data).iter("{*}si", "{*}is", "{*}v"):
+            text = "".join(node.itertext())
+            if address.fullmatch(_plain(text)):
+                yield text
 
 
 def users_of(entries: dict[str, bytes], sheets: Sheets) -> list[str]:
@@ -361,6 +316,7 @@ def _visit(
         _PRIVATE if name[0] == _PRIVATE else max(re.findall(r"\w+", name) or [""], key=len)
         for name in wanted
     ]
+    hints += ["indirect(", "hyperlink("]  # They can make a name of parts.
     found = []
     for part, data in list(entries.items()):
         text = data.decode("utf-8", "replace") if part.endswith((".xml", ".vml", ".rels")) else ""
