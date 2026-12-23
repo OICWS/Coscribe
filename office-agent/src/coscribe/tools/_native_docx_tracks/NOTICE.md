@@ -43,7 +43,7 @@ they are plain functions in `_constants.py`.
   and arguments; upstream's `position` argument and `get_body_text` are gone.
 - `_norm` maps each character of a case-fold expansion back to its original character, and
   `_resolve` refuses a match that would split one.
-- `_find_in_norm` lets a match and its context share the whitespace between them. `_readable`
-  prefers a match in text an edit can change over one in a field's value.
+- `_find_in_norm` lets a match and its context share the whitespace between them. A match
+  in text an edit can change goes before one in a field's value (`_is_fixed`).
 - `_constants.py` holds `W`, `W14`, `_now_iso`, `_preserve`, `_find_para` and `_next_markup_id`
   from `docx_mcp/document/base.py` at the same pinned commit, with the same bodies.

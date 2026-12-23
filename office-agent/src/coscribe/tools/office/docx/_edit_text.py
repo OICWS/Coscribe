@@ -11,7 +11,7 @@ from coscribe_docx import read_paragraph
 
 from ..._native_docx_tracks._constants import W
 from ..._native_docx_tracks.spans import Change, Plan, changed_words, write
-from ..._native_docx_tracks.tracks import _norm, _readable, _span
+from ..._native_docx_tracks.tracks import _is_fixed, _norm, _span
 from ._xml import _left_out, _toc_result_paragraphs
 
 # Read shows a Word file as markdown, so an old_text copied from it can carry marks the
@@ -40,15 +40,20 @@ def _starts(normalized: str, find: str) -> list[int]:
 
 
 def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
-    """Each paragraph holding `find`, with where it starts in the paragraph's normalized text."""
-    counted = []
+    """Each paragraph holding `find`, with where it starts in the paragraph's normalized text.
+    Text an edit cannot change counts only when `find` is nowhere else in the document."""
+    counted: dict[bool, list[tuple[Any, list[int]]]] = {False: [], True: []}
     for paragraph in paragraphs:
         read = read_paragraph(paragraph)
         text, places = _norm(read.text)
-        spans = [(at, at + len(find)) for at in _starts(text, find)]
-        if spans:
-            counted.append((paragraph, [at for at, _ in _readable(read, places, spans)]))
-    return counted
+        starts: dict[bool, list[int]] = {False: [], True: []}
+        for at in _starts(text, find):
+            fixed = _is_fixed(read, *_span(read.text, places, at, at + len(find)))
+            starts[fixed].append(at)
+        for fixed, found in starts.items():
+            if found:
+                counted[fixed].append((paragraph, found))
+    return counted[False] or counted[True]
 
 
 def _apply(

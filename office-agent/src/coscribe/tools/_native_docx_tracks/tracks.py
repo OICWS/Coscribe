@@ -155,15 +155,10 @@ def _find_in_norm(
     return results
 
 
-def _readable(
-    paragraph: ParagraphText, orig_idx: list[int], matches: list[tuple[int, int]]
-) -> list[tuple[int, int]]:
-    """Without the matches wholly in text an edit cannot change (a field's value, a content
-    control), as long as there is another one."""
-    free = [
-        (s, e) for s, e in matches if any(not paragraph.characters[i].fixed for i in orig_idx[s:e])
-    ]
-    return free or matches
+def _is_fixed(paragraph: ParagraphText, start: int, end: int) -> bool:
+    """Whether characters *start* to *end* are all text an edit cannot change (a field's
+    value, a content control)."""
+    return all(c.fixed for c in paragraph.characters[start:end])
 
 
 def _span(text: str, orig_idx: list[int], ns: int, ne: int) -> tuple[int, int]:
@@ -212,7 +207,8 @@ def _resolve(
 
     def find_all(before: str, after: str) -> list[tuple[int, int]]:
         found = _find_in_norm(norm_text, norm_find, before, after)
-        return _readable(paragraph, orig_idx, found)
+        text = paragraph.text
+        return [m for m in found if not _is_fixed(paragraph, *_span(text, orig_idx, *m))] or found
 
     # Strategy 1: full context
     if norm_before or norm_after:

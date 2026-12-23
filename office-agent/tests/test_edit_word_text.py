@@ -797,6 +797,58 @@ def test_a_match_in_a_fields_value_does_not_make_the_text_ambiguous(tmp_path: Pa
     assert _text(_content(path)) == "Ref 12 is 4857"
 
 
+_ELSEWHERE: dict[str, Edit] = {
+    "insert": lambda t: t.insert_docx_text("a.docx", "0", "4857", track_changes=False),
+    "delete": lambda t: t.delete_docx_text("a.docx", "4857", track_changes=False),
+    "replace": lambda t: t.replace_docx_text("a.docx", "4857", "12", track_changes=False),
+    "Edit": lambda t: t.edit_docx_text("a.docx", [{"old_text": "4857", "new_text": "12"}]),
+    "Edit every one": lambda t: t.edit_docx_text(
+        "a.docx", [{"old_text": "4857", "new_text": "12", "replace_all": True}]
+    ),
+}
+
+
+def _with_a_fixed_neighbour(root: Path, fixed: str) -> Path:
+    path = _write(root, "<w:r><w:t>Ref 4857 is open</w:t></w:r>")
+    document = Document(str(path))
+    document.element.body.insert(
+        1, parse_xml(f"<w:p {nsdecls('w')}><w:r><w:t>Total </w:t></w:r>{fixed}</w:p>")
+    )
+    document.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize("operation", _ELSEWHERE)
+@pytest.mark.parametrize("fixed", [_SIMPLE, _CONTROL])
+def test_the_same_text_in_another_paragraphs_field_does_not_count(
+    tmp_path: Path, fixed: str, operation: str
+) -> None:
+    path = _with_a_fixed_neighbour(tmp_path, fixed)
+    after = {"insert": "Ref 48570 is open", "delete": "Ref  is open"}
+
+    _ELSEWHERE[operation](DocxToolkit(tmp_path))
+
+    body = Document(str(path)).element.body
+    assert _text(_content(path)) == after.get(operation, "Ref 12 is open")
+    assert "4857" in "".join(t.text for t in body[1].iter(qn("w:t")))
+
+
+@pytest.mark.parametrize("track_changes", [True, False])
+def test_a_context_that_names_the_field_is_not_taken_for_other_text(
+    tmp_path: Path, track_changes: bool
+) -> None:
+    path = _with_a_fixed_neighbour(tmp_path, _SIMPLE)
+    original = path.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+
+    with pytest.raises(ValueError, match="different paragraphs"):
+        toolkit.delete_docx_text("a.docx", "4857", "Total ", track_changes=track_changes)
+    with pytest.raises(ValueError, match="value of a field"):
+        toolkit.replace_docx_text("a.docx", "4857", "1", "Total ", track_changes=track_changes)
+
+    assert path.read_bytes() == original
+
+
 def test_an_insertion_parts_another_pending_one_and_either_can_be_settled(tmp_path: Path) -> None:
     """Bug 351."""
     path = _write(
