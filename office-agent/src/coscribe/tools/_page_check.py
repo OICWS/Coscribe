@@ -5,12 +5,13 @@ holds only a line or two. The file alone can't say any of this; only the PDF the
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ._pdfium import PDFIUM_LOCK
+from ._pdfium import PDFIUM_LOCK, page_characters
 
 # A character this far past the paper (in points) has left it; nearer is rounding.
 _EDGE_PT = 1.0
@@ -41,7 +42,8 @@ class _Page:
     lines: Counter[tuple[int, str]] = field(default_factory=Counter)
     lowest: dict[tuple[int, str], float] = field(default_factory=dict)
     in_margin: set[tuple[int, str]] = field(default_factory=set)
-    drawings: list[tuple[int, tuple[int, ...]]] = field(default_factory=list)
+    drawings: list[tuple[Any, ...]] = field(default_factory=list)
+    # A picture or gradient in the body, which can differ from another of the same place and size.
     body_image: bool = False
     off: bool = False
     height: float = 0.0
@@ -199,7 +201,7 @@ def _page_facts(page: Any) -> _Page:
     textpage = page.get_textpage()
     words: dict[int, list[str]] = {}
     lowest: dict[int, float] = {}
-    for position, char in enumerate(textpage.get_text_range()):
+    for position, char in page_characters(textpage):
         if char.isspace() or char in _NOT_LETTERS:
             continue
         left, bottom, right, top = textpage.get_charbox(position)
@@ -223,12 +225,39 @@ def _page_facts(page: Any) -> _Page:
         if obj.type == pdfium_c.FPDF_PAGEOBJ_TEXT:
             continue
         bounds = obj.get_bounds()
-        facts.drawings.append((obj.type, tuple(round(v) for v in bounds)))
-        if obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE:
+        look = _path_look(obj) if obj.type == pdfium_c.FPDF_PAGEOBJ_PATH else ()
+        facts.drawings.append((obj.type, tuple(round(v) for v in bounds), look))
+        if obj.type in (pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_SHADING):
             _, bottom, _, top = bounds
             if top > bottom_edge + band and bottom < top_edge - band:
                 facts.body_image = True
     return facts
+
+
+def _path_look(path: Any) -> tuple[Any, ...]:
+    """What a line or shape looks like: two charts can fill the same rectangle."""
+    from ctypes import byref, c_float, c_int, c_uint
+
+    import pypdfium2.raw as pdfium_c
+
+    x, y, width, mode, stroked = c_float(), c_float(), c_float(), c_int(), c_int()
+    shape, matrix = hashlib.sha256(), path.get_matrix()
+    for index in range(pdfium_c.FPDFPath_CountSegments(path)):
+        segment = pdfium_c.FPDFPath_GetPathSegment(path, index)
+        pdfium_c.FPDFPathSegment_GetPoint(segment, byref(x), byref(y))
+        kind = pdfium_c.FPDFPathSegment_GetType(segment)
+        # As near as the bounds are compared, so a header rule a hair off is still the same rule.
+        at_x, at_y = matrix.on_point(x.value, y.value)
+        shape.update(f"{kind} {at_x:.0f} {at_y:.0f};".encode())
+    pdfium_c.FPDFPath_GetDrawMode(path, byref(mode), byref(stroked))
+    pdfium_c.FPDFPageObj_GetStrokeWidth(path, byref(width))
+    colours = []
+    for read in (pdfium_c.FPDFPageObj_GetFillColor, pdfium_c.FPDFPageObj_GetStrokeColor):
+        channels = [c_uint() for _ in range(4)]
+        read(path, *map(byref, channels))
+        colours.append(tuple(channel.value for channel in channels))
+    paint = (mode.value, stroked.value, round(width.value, 1), *colours)
+    return shape.hexdigest(), paint
 
 
 def _in_margin(facts: _Page) -> set[tuple[int, str]]:

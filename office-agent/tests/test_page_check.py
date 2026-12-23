@@ -205,3 +205,33 @@ def test_a_pdf_the_check_cannot_read_still_gets_a_preview_and_says_so(
     assert result["page_check"] == (
         "not checked (Microsoft Word laid it out, but its PDF could not be read)"
     )
+
+
+def _drawn(path: Path, drawings: list[list[str]]) -> Path:
+    """Pages with a header rule and the given drawings, as PDF path operators."""
+    from pypdf import PdfWriter
+    from pypdf.generic import NameObject, StreamObject
+
+    writer = PdfWriter()
+    for shapes in drawings:
+        page = writer.add_blank_page(595, 842)
+        stream = StreamObject()
+        stream.set_data("\n".join(["72 800 m 520 800 l S", *shapes]).encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+def test_different_drawings_of_one_size_are_not_an_empty_page(tmp_path: Path) -> None:
+    rising = ["1 0 0 RG", "100 300 m 400 600 l S"]
+    falling = ["0 0 1 RG", "100 600 m 400 300 l S"]
+    blue = ["0 0 1 RG", "100 300 m 400 600 l S"]
+
+    for pages in ([rising, falling], [rising, blue], [rising, falling, blue]):
+        assert page_problems(_drawn(tmp_path / "charts.pdf", pages))["problems"] == []
+
+    with_blank = _drawn(tmp_path / "blank.pdf", [rising, falling, []])
+    assert page_problems(with_blank)["problems"] == ["empty page: 3"]
+    # A frame every page carries is still no content of its own.
+    framed = _drawn(tmp_path / "frame.pdf", [["60 60 475 700 re S"]] * 3)
+    assert page_problems(framed)["problems"] == ["empty page: 1, 2, 3"]

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import NameObject, StreamObject
+from pypdf.generic import DictionaryObject, NameObject, StreamObject
 from reportlab.pdfgen import canvas
 
 from coscribe.tools.office.document_tools import build_document_tools
@@ -112,6 +112,66 @@ def test_chinese_text_mapped_to_radicals_is_flagged_on_reading_and_repaired_on_s
     assert "目金" in after and "radicals" not in after
 
 
+def test_radicals_inside_a_form_the_page_draws_are_repaired_too(tmp_path: Path):
+    _radical_pdf(tmp_path / "toc.pdf")
+    writer = PdfWriter(clone_from=PdfReader(str(tmp_path / "toc.pdf")))
+    page = writer.pages[0]
+    form = page.get_contents().clone(writer, force_duplicate=True)
+    form.update(
+        {
+            NameObject("/Type"): NameObject("/XObject"),
+            NameObject("/Subtype"): NameObject("/Form"),
+            NameObject("/BBox"): page.mediabox,
+            NameObject("/Resources"): page["/Resources"],
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/XObject"): DictionaryObject({NameObject("/Stamp"): writer._add_object(form)})}
+    )
+    drawing = StreamObject()
+    drawing.set_data(b"/Stamp Do")
+    page[NameObject("/Contents")] = writer._add_object(drawing)
+    writer.write(tmp_path / "toc.pdf")
+    tools = _tools(tmp_path)
+    assert "⽬⾦" in tools["ReadPdf"](path="toc.pdf")
+
+    report = tools["EditPdf"](path="toc.pdf", ops=[], save_as="fixed.pdf")
+
+    assert report["fonts_whose_text_was_repaired"] == 1
+    assert "目金" in tools["ReadPdf"](path="fixed.pdf")
+
+
+@pytest.mark.parametrize("fonts", [1, 2])
+def test_a_radical_drawn_apart_from_its_ideograph_stays_through_a_title_edit(
+    tmp_path: Path, fonts: int
+):
+    """The typeface draws ⽬ and 目 with two glyphs, in one font or cut into two."""
+    _pdf(tmp_path / "terms.pdf", ["AB", "AB"])
+    writer = PdfWriter(clone_from=PdfReader(str(tmp_path / "terms.pdf")))
+    shared = next(iter(writer.pages[0]["/Resources"]["/Font"].values())).get_object()
+    maps = [b"<41> <2F6C>\n<42> <76EE>"] if fonts == 1 else [b"<41> <2F6C>", b"<42> <76EE>"]
+    for number, page in enumerate(writer.pages):
+        cmap = StreamObject()
+        data = maps[number % fonts]
+        cmap.set_data(b"1 beginbfchar\n" + data + b"\nendbfchar\n")
+        font = DictionaryObject(shared)
+        font[NameObject("/BaseFont")] = NameObject(f"/ABCDE{number}+Terms")
+        font[NameObject("/ToUnicode")] = writer._add_object(cmap)
+        page["/Resources"][NameObject("/Font")] = DictionaryObject(
+            {NameObject("/F1"): writer._add_object(font)}
+        )
+    writer.write(tmp_path / "terms.pdf")
+    before = _texts(tmp_path / "terms.pdf")
+    assert "⽬" in "".join(before)
+
+    report = _tools(tmp_path)["EditPdf"](
+        path="terms.pdf", ops=[{"op": "properties", "title": "Terms"}]
+    )
+
+    assert _texts(tmp_path / "terms.pdf") == before
+    assert report["fonts_whose_text_was_repaired"] == 0
+
+
 def test_only_the_characters_side_of_a_cmap_changes():
     cmap = (
         b"2 beginbfchar\n<2F6C> <2F6C>\n<0003> <0020>\nendbfchar\n"
@@ -156,15 +216,12 @@ def test_a_position_from_an_older_pdf_cannot_change_the_cover(tmp_path: Path, op
     _pdf(tmp_path / "new.pdf", ["preface"])
     reader = _tools(tmp_path)
     assert "end" in reader["ReadPdf"](path="book.pdf", start_page=2)
-    _tools(tmp_path)["EditPdf"](
-        path="book.pdf", ops=[{"op": "insert", "from": "new.pdf", "at": 1}]
-    )
+    _tools(tmp_path)["EditPdf"](path="book.pdf", ops=[{"op": "insert", "from": "new.pdf", "at": 1}])
     before = book.read_bytes()
     with pytest.raises(ValueError, match="changed.*Read"):
         reader["EditPdf"](path="book.pdf", ops=[op])
     assert book.read_bytes() == before
     assert _texts(book) == ["preface", "cover", "end"]
-
 
 
 @pytest.mark.parametrize(
@@ -379,3 +436,15 @@ def test_delete_named_radio_selection_keeps_supported_default(tmp_path: Path):
     assert "/Opt" not in parent
     assert parent["/V"] == widget.get_object()["/AS"] == "/Off"
     assert parent["/DV"] == "/First"
+
+
+def test_a_table_row_taller_than_a_page_goes_on_over_the_next(tmp_path: Path):
+    words = [f"clause{n}" for n in range(3000)]
+    content = f"| Term | Text |\n| --- | --- |\n| Scope | {' '.join(words)} |\n| Fee | 200 |"
+
+    _tools(tmp_path)["WritePdf"](path="terms.pdf", content=content)
+
+    pages = _texts(tmp_path / "terms.pdf")
+    assert len(pages) > 1
+    assert [w for w in " ".join(pages).split() if w.startswith("clause")] == words
+    assert "200" in pages[-1]

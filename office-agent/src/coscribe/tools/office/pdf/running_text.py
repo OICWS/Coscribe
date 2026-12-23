@@ -18,8 +18,13 @@ _STATE = {
     b"cs", b"CS", b"sc", b"SC", b"scn", b"SCN", b"gs",
 }  # fmt: skip
 _NUMBER = "{n}"
+# Stands where text does not read on, so no label is found across it.
+_BREAK = "\0"
 # A running header or footer sits in the top or bottom 15% of the page, outside the body.
 _MARGIN = 0.35
+# Text further on than this many times its size stands for itself: a year at the right of a footer
+# is not the number of the "Page" at its left.
+_LABEL_GAP = 3.0
 
 
 @dataclass
@@ -39,6 +44,23 @@ class _Run:
     chars: list[str] = field(default_factory=list)
     hscale: float = 1.0
     spacing: float = 0.0
+    # Where it starts and ends on the page.
+    start: tuple[float, float] = (0.0, 0.0)
+    end: tuple[float, float] = (0.0, 0.0)
+    # The characters a wide space inside the op sets apart from those before them.
+    apart: set[int] = field(default_factory=set)
+
+    def goes_on_from(self, other: _Run) -> bool:
+        """Whether it reads on from `other`: next on the same line, close to its end."""
+        size = max(abs(other.size * other.scale), abs(self.size * self.scale))
+        along = (other.end[0] - other.start[0], other.end[1] - other.start[1])
+        length = (along[0] ** 2 + along[1] ** 2) ** 0.5
+        if not length:
+            return False
+        step = (self.start[0] - other.start[0], self.start[1] - other.start[1])
+        off_line = abs(along[0] * step[1] - along[1] * step[0]) / length
+        ahead = (along[0] * step[0] + along[1] * step[1]) / length
+        return bool(off_line <= size / 2 and -size / 2 <= ahead <= length + _LABEL_GAP * size)
 
 
 @dataclass
@@ -94,6 +116,7 @@ def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[lis
     mover: int | None = None
     shown_since_move = False
     begin = 0
+    advance = 0.0  # how far the text shown since the line start reaches
     ctms: list[list[float]] = []
     for index, (operands, name) in enumerate(ops):
         ctms.append(ctm)
@@ -104,16 +127,16 @@ def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[lis
         elif name == b"cm":
             ctm = _multiply([float(v) for v in operands], ctm)
         elif name == b"BT":
-            line, mover, begin = list(_IDENTITY), None, index
+            line, mover, begin, advance = list(_IDENTITY), None, index, 0.0
         elif name in (b"Tf", b"TL", b"Tz", b"Tc"):
             text.set(name, operands)
         elif name in _MOVE:
             line, text.leading = _moved(name, operands, line, text.leading)
-            mover, shown_since_move = index, False
+            mover, shown_since_move, advance = index, False, 0.0
         elif name in _SHOW:
             if name in (b"'", b'"'):
                 line = _multiply([1, 0, 0, 1, 0, -text.leading], line)
-                mover, shown_since_move = index, False
+                mover, shown_since_move, advance = index, False, 0.0
             placed = _multiply(line, ctm)
             run = _Run(
                 op=index,
@@ -130,7 +153,10 @@ def _runs(ops: list[Any], fonts: dict[str, _Font]) -> tuple[list[_Run], list[lis
             )
             shown_since_move = True
             strings = operands[-1] if name == b"TJ" else [operands[-1]]
-            _decode(run, strings, fonts.get(text.font))
+            width = _decode(run, strings, fonts.get(text.font))
+            run.start = _point(placed, advance)
+            advance += width
+            run.end = _point(placed, advance)
             runs.append(run)
     return runs, ctms
 
@@ -147,13 +173,27 @@ def _moved(
     return _multiply([1, 0, 0, 1, tx, ty], line), leading
 
 
-def _decode(run: _Run, strings: list[Any], decoder: _Font | None) -> None:
+def _point(matrix: list[float], along: float) -> tuple[float, float]:
+    return matrix[0] * along + matrix[4], matrix[1] * along + matrix[5]
+
+
+def _decode(run: _Run, strings: list[Any], decoder: _Font | None) -> float:
+    """Reads what the op shows into `run`; returns how far it moves along the line."""
+    ems = 0.0
     for item in strings:
-        if isinstance(item, (int, float)) or decoder is None:
+        if isinstance(item, (int, float)):
+            ems -= float(item) / 1000
+            if -float(item) / 1000 > _LABEL_GAP:
+                run.apart.add(len(run.chars))
             continue
-        for code in decoder.split(_raw(item)):
+        if decoder is None:
+            continue
+        codes = decoder.split(_raw(item))
+        ems += decoder.measure(codes)
+        for code in codes:
             run.codes.append(code)
             run.chars.append(decoder.text.get(code, "\ufffd"))
+    return (ems * run.size + len(run.codes) * run.spacing) * run.hscale
 
 
 def _pattern(text: str) -> re.Pattern[str]:
@@ -182,10 +222,18 @@ class _Found:
 
 def _find(runs: list[_Run], pattern: re.Pattern[str], height: float) -> _Found | None:
     """The match nearest the top or bottom edge, within the page's margins: a label, not the
-    same words in the body."""
+    same words in the body, nor words and a number from different places."""
     joined, where = "", []
+    last: _Run | None = None
     for r_index, run in enumerate(runs):
+        if not run.chars:
+            continue
+        apart = last is not None and not run.goes_on_from(last)
+        last = run
         for c_index, char in enumerate(run.chars):
+            if c_index in run.apart or (apart and c_index == 0):
+                joined += _BREAK
+                where.append((r_index, c_index))
             joined += char
             # One glyph can read as several characters (a ligature): each points back to it.
             where.extend([(r_index, c_index)] * len(char))
@@ -492,13 +540,32 @@ def _copy_resources(block: list[Any], source: Any, target: Any) -> list[Any]:
     return out
 
 
+def _visible_box(page: Any) -> tuple[float, float, float, float]:
+    """The left, bottom, right and top of what a reader shows of the page."""
+    media = page.mediabox
+    crop = page["/CropBox"] if "/CropBox" in page else media
+    left, bottom = (max(float(media[i]), float(crop[i])) for i in (0, 1))
+    right, top = (min(float(media[i]), float(crop[i])) for i in (2, 3))
+    return left, bottom, right, top
+
+
+def _fits(found: _Found, source: Any, target: Any) -> bool:
+    """Whether a label drawn at the same place of the target page shows there whole."""
+    left, bottom, right, top = _visible_box(source)
+    low_x, low_y, high_x, high_y = _visible_box(target)
+    for run in found.runs:
+        for x, y in (run.start, run.end):
+            # The end is an estimate when the font gives no widths, never past the source's edge.
+            x, y = min(max(x, left), right), min(max(y, bottom), top)
+            if not (low_x - 1 <= x <= high_x + 1 and low_y - 1 <= y <= high_y + 1):
+                return False
+    return True
+
+
 def _visible_runs(runs: list[_Run], page: Any) -> tuple[list[_Run], float]:
     # Margin fractions are relative to the visible page, not the PDF coordinate origin.
     # Leave the drawing transformations intact: only the positions used to select text move.
-    media = page.mediabox
-    crop = page["/CropBox"] if "/CropBox" in page else media
-    bottom = max(float(media[1]), float(crop[1]))
-    top = min(float(media[3]), float(crop[3]))
+    _, bottom, _, top = _visible_box(page)
     visible = [run for run in runs if bottom <= run.y <= top]
     for run in visible:
         run.y -= bottom
@@ -540,6 +607,10 @@ class _Pages:
         assert s_found is not None
         if not s_found.alone:
             return False, f"page {source + 1} draws it in one piece with other text"
+        if not _fits(s_found, self.pages[source], self.pages[index]):
+            return False, (
+                f"this page is smaller than page {source + 1}, and the copy would lie outside it"
+            )
         block = _block(self.streams[source].operations, s_found, s_ctms)
         if block is None:
             return False, f"page {source + 1} draws it in pieces"

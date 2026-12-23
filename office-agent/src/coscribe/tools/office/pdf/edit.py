@@ -4,13 +4,16 @@ CJK text that reads back as the characters on the page."""
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from coscribe_pdf import readable
 
+from .layers import carry_layers
 from .navigation import keep_navigation, pin_inserted_links
+from .page_resources import drawn_objects, value
 from .running_text import apply_running_text, page_label, running_header
 from .tags import prune_tags, verify_tags
 from .xmp_properties import check_xmp_properties
@@ -32,9 +35,9 @@ def page_numbers(spec: Any, count: int) -> list[int]:
         return list(range(count))
     found: list[int] = []
     for part in text.split(","):
-        first, _, last = part.strip().partition("-")
+        first, dash, last = part.strip().partition("-")
         try:
-            low, high = int(first), int(last or first)
+            low, high = int(first), int(last if dash else first)
         except ValueError:
             raise ValueError(f"pages {spec!r}: write numbers and ranges like 2 or 3-5") from None
         if not 1 <= low <= high <= count:
@@ -43,18 +46,54 @@ def page_numbers(spec: Any, count: int) -> list[int]:
     return found
 
 
-def _fixed_hex(value: bytes) -> bytes:
+def _reads_as(value: bytes) -> str:
+    try:
+        return bytes.fromhex(value.decode()).decode("utf-16-be")
+    except (UnicodeDecodeError, ValueError):
+        return ""
+
+
+def _drawn_apart(maps: list[bytes]) -> frozenset[str]:
+    """The radicals a typeface draws with a glyph of their own. A PDF maker that shares one glyph
+    between ⽬ and 目 leaves only one of them in the map; when both are there, each code reads as
+    what it draws."""
+    texts: set[str] = set()
+    for data in maps:
+        for block in re.findall(rb"beginbfchar(.*?)endbfchar", data, re.S):
+            for target in re.findall(rb"<[0-9A-Fa-f]+>\s*" + _HEX, block):
+                texts.update(_reads_as(target))
+        for block in re.findall(rb"beginbfrange(.*?)endbfrange", data, re.S):
+            for low, high, target in re.findall(
+                _HEX + rb"\s*" + _HEX + rb"\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])", block
+            ):
+                if target.startswith(b"["):
+                    for item in re.findall(_HEX, target):
+                        texts.update(_reads_as(item))
+                    continue
+                first = _reads_as(target[1:-1])
+                span = min(int(high, 16) - int(low, 16), 0xFFFF)
+                if len(first) == 1:
+                    top = min(ord(first) + span, 0x10FFFF)
+                    texts.update(map(chr, range(ord(first), top + 1)))
+    return frozenset(c for c in texts if readable(c) != c and readable(c) in texts)
+
+
+def _fixed_hex(value: bytes, apart: frozenset[str]) -> bytes:
     if len(value) % 4:
         return value
     try:
         text = bytes.fromhex(value.decode()).decode("utf-16-be")
     except (UnicodeDecodeError, ValueError):
         return value
-    fixed = "".join(readable(c) for c in text)
+    fixed = "".join(_ideograph(c, apart) for c in text)
     return value if fixed == text else fixed.encode("utf-16-be").hex().upper().encode()
 
 
-def _fixed_ranges(block: bytes) -> bytes:
+def _ideograph(char: str, apart: frozenset[str]) -> str:
+    return char if char in apart else readable(char)
+
+
+def _fixed_ranges(block: bytes, apart: frozenset[str]) -> bytes:
     def one(match: re.Match[bytes]) -> bytes:
         low, high, target = match.group(1), match.group(2), match.group(3)
         if target.startswith(b"["):
@@ -63,7 +102,7 @@ def _fixed_ranges(block: bytes) -> bytes:
                 + b" "
                 + high
                 + b" "
-                + re.sub(_HEX, lambda m: b"<" + _fixed_hex(m.group(1)) + b">", target)
+                + re.sub(_HEX, lambda m: b"<" + _fixed_hex(m.group(1), apart) + b">", target)
             )
         start = int(low[1:-1], 16)
         end = int(high[1:-1], 16)
@@ -75,25 +114,24 @@ def _fixed_ranges(block: bytes) -> bytes:
         if len(base) != 1 or end - start > 0xFF:
             return match.group(0)
         mapped = [chr(ord(base) + i) for i in range(end - start + 1)]
-        if all(readable(c) == c for c in mapped):
+        fixed = [_ideograph(c, apart) for c in mapped]
+        if fixed == mapped:
             return match.group(0)
         # A run of radicals is no longer a run once each becomes its ideograph: spelled out.
-        items = b" ".join(
-            b"<" + readable(c).encode("utf-16-be").hex().upper().encode() + b">" for c in mapped
-        )
+        items = b" ".join(b"<" + c.encode("utf-16-be").hex().upper().encode() + b">" for c in fixed)
         return low + b" " + high + b" [" + items + b"]"
 
     return re.sub(rb"(<[0-9A-Fa-f]+>)\s*(<[0-9A-Fa-f]+>)\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])", one, block)
 
 
-def repaired_cmap(data: bytes) -> bytes:
+def repaired_cmap(data: bytes, apart: frozenset[str] = frozenset()) -> bytes:
     """A ToUnicode CMap whose targets are the ideographs, not the radicals; the codes the page
-    uses (the source side) stay as they are."""
+    uses (the source side) stay as they are, and so do the radicals in `apart`."""
 
     def chars(block: re.Match[bytes]) -> bytes:
         body = re.sub(
             rb"(<[0-9A-Fa-f]+>)\s*" + _HEX,
-            lambda m: m.group(1) + b" <" + _fixed_hex(m.group(2)) + b">",
+            lambda m: m.group(1) + b" <" + _fixed_hex(m.group(2), apart) + b">",
             block.group(2),
         )
         return block.group(1) + body + block.group(3)
@@ -101,34 +139,44 @@ def repaired_cmap(data: bytes) -> bytes:
     data = re.sub(rb"(beginbfchar)(.*?)(endbfchar)", chars, data, flags=re.S)
     return re.sub(
         rb"(beginbfrange)(.*?)(endbfrange)",
-        lambda b: b.group(1) + _fixed_ranges(b.group(2)) + b.group(3),
+        lambda b: b.group(1) + _fixed_ranges(b.group(2), apart) + b.group(3),
         data,
         flags=re.S,
     )
 
 
+def _text_maps(writer: Any) -> Iterator[tuple[str, Any]]:
+    """Each font's ToUnicode stream once, with the typeface it belongs to: the fonts of the pages
+    and of the forms they draw."""
+    seen: set[int] = set()
+    for page in writer.pages:
+        for holder in drawn_objects(page):
+            resources = value(holder, "/Resources", {})
+            for ref in value(resources, "/Font", {}).values():
+                font = ref.get_object()
+                for item in [font, *[d.get_object() for d in value(font, "/DescendantFonts", [])]]:
+                    if "/ToUnicode" not in item:
+                        continue
+                    stream = item["/ToUnicode"]
+                    if id(stream) not in seen and hasattr(stream, "get_data"):
+                        seen.add(id(stream))
+                        yield str(value(font, "/BaseFont", "")).split("+")[-1], stream
+
+
 def repair_text(writer: Any) -> int:
     """Rewrites each font's ToUnicode map that sends CJK text to radicals; how many it changed."""
-    seen: set[int] = set()
+    found = [(face, stream, stream.get_data()) for face, stream in _text_maps(writer)]
+    # One typeface can be cut into several fonts, each with a part of its characters.
+    faces: dict[str, list[bytes]] = {}
+    for face, _, data in found:
+        faces.setdefault(face, []).append(data)
+    apart = {face: _drawn_apart(maps) for face, maps in faces.items()}
     changed = 0
-    for page in writer.pages:
-        resources = page.get("/Resources")
-        fonts = resources.get_object().get("/Font") if resources is not None else None
-        for ref in fonts.get_object().values() if fonts is not None else []:
-            font = ref.get_object()
-            for item in [font, *[d.get_object() for d in font.get("/DescendantFonts", [])]]:
-                to_unicode = item.get("/ToUnicode")
-                if to_unicode is None:
-                    continue
-                stream = to_unicode.get_object()
-                if id(stream) in seen:
-                    continue
-                seen.add(id(stream))
-                data = stream.get_data()
-                fixed = repaired_cmap(data)
-                if fixed != data:
-                    stream.set_data(fixed)
-                    changed += 1
+    for face, stream, data in found:
+        fixed = repaired_cmap(data, apart[face])
+        if fixed != data:
+            stream.set_data(fixed)
+            changed += 1
     return changed
 
 
@@ -155,6 +203,8 @@ def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
             raise ValueError("that would delete every page")
         return [p for i, p in enumerate(order) if i not in gone]
     picked = page_numbers(op["pages"], len(order))
+    if len(set(picked)) != len(picked):
+        raise ValueError("list each page only once")
     moving = [order[i] for i in picked]
     rest = [p for i, p in enumerate(order) if i not in set(picked)]
     to = int(op["to"])
@@ -330,6 +380,33 @@ def _page_order_note(writer: Any, order: list[Any], before: list[int], notes: li
     return " ".join(filter(None, [_stale_contents(writer, order, set(before)), *notes]))
 
 
+def arrange(
+    writer: Any, order: list[Any], ops: list[dict[str, Any]]
+) -> tuple[list[Any] | None, list[str]]:
+    """Gives `writer` the pages in `order`, with what belongs to each page: its label, links and
+    bookmarks, form fields and layers. The tags to verify, and what changed with the pages."""
+    page_ops = [op["op"] for op in ops if op["op"] in ("insert", "delete", "keep", "move")]
+    extract = "keep" in page_ops
+    before = [page.indirect_reference for page in writer.pages]
+    moved = [page.indirect_reference for page in order] != before
+    effects = []
+    pin_inserted_links(writer, order)
+    if extract or "delete" in page_ops:
+        _prune_deleted_widgets(writer, order)
+    if (moved or extract) and keep_navigation(writer, order, extract=extract):
+        effects.append("opening page, which was removed")
+    tags = prune_tags(writer, order)
+    kept = {id(page) for page in order} if extract else set()
+    for i in range(len(writer.pages) - 1, -1, -1):
+        # Also break less common references to an omitted page.
+        writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
+    for page in order:
+        writer.add_page(page)
+    if moved and carry_layers(writer, order):
+        effects.append("layers of the inserted pages")
+    return tags, effects
+
+
 def apply_edits(
     source: Path | BytesIO, target: Path, ops: list[dict[str, Any]], resolve: Any
 ) -> dict[str, Any]:
@@ -379,23 +456,12 @@ def apply_edits(
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
     check_xmp_properties(writer, ops)
-    pin_inserted_links(writer, order)
-    extract = any(op["op"] == "keep" for op in page_ops)
-    if extract or any(op["op"] == "delete" for op in page_ops):
-        _prune_deleted_widgets(writer, order)
-        keep_navigation(writer, order, extract=extract)
-    tags = prune_tags(writer, order)
-    kept = {id(page) for page in order} if extract else set()
-    for i in range(len(writer.pages) - 1, -1, -1):
-        # Also break less common references to an omitted page, such as an opening action.
-        writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
-    for page in order:
-        writer.add_page(page)
+    tags, _ = arrange(writer, order, ops)
     # Read before a label is copied onto a page that went in, which would read as an entry.
     note = _page_order_note(writer, order, before, numbering_notes) if page_ops else ""
     texts = _running_edits(writer, running, order, before, label, header)
     repaired = repair_text(writer)
-    if extract:
+    if any(op["op"] == "keep" for op in page_ops):
         # Removing a field from the tree still leaves its object in the writer. Clone only
         # objects reachable from the extracted document so orphan widgets don't travel with it.
         extracted = BytesIO()

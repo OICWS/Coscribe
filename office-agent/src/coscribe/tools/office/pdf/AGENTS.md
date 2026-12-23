@@ -1,21 +1,16 @@
 # tools.office.pdf: PDF read, write and modify tools
 
 ## Purpose
-Owns the PDF tools of the app. Page text and the CJK radical check come from the PDF engine,
-`coscribe_pdf` (`office-agent/packages/coscribe-pdf/`), which Grep and the standalone `coscribe-mcp`
-server read with too, so a reading change goes there, not here. This component owns the page
-fonts used when
-writing (`fonts.py`) and `WritePdf`, which renders the shared markdown subset with
-`reportlab`, and `EditPdf` (`edit.py`), which puts pages in, takes them out or moves them with
-`pypdf`, keeps the file's properties and repairs ToUnicode maps that send CJK text to radicals,
-and its `running_text` and `copy_header` ops (`running_text.py`), which finds a header or page-number label in each
-page's content stream, rewrites its number in the page's own font codes and copies it onto a page
-that lacks it, reading the page's fonts through `running_fonts.py`. Does not own the page-image conversion (`tools/pdf_pages.py`), Word, Excel or
-PowerPoint.
+Owns the PDF tools of the app: `WritePdf`, which renders the shared markdown subset with
+`reportlab` (fonts in `fonts.py`), and `EditPdf` (`edit.py`), which puts pages in, takes them out or
+moves them with `pypdf`, keeps the file's properties, repairs ToUnicode maps that send CJK text to
+radicals, and rewrites or copies a header or page number in the page's own font (`running_text.py`,
+`running_fonts.py`). Page text and the CJK radical check come from the PDF engine, `coscribe_pdf`,
+which Grep and `coscribe-mcp` read with too, so a reading change goes there. Does not own the
+page-image conversion (`tools/pdf_pages.py`), Word, Excel or PowerPoint.
 
 ## Public interface
-`ApprovedInsert`, `PdfToolkit`, `build_pdf_tools`, `pdf_page_texts`, `PDFIUM_LOCK` (the lock around pdfium, shared with `tools/pdf_pages.py`). Import them from `coscribe.tools.office.pdf`; the coordinator
-reaches them through `coscribe.tools.office.document_tools`.
+`ApprovedInsert`, `PdfToolkit`, `build_pdf_tools`, `pdf_page_texts`, `PDFIUM_LOCK` (the lock around pdfium, shared with `tools/pdf_pages.py`). The coordinator reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe_pdf` (the engine), `coscribe.runtime`, `coscribe.tools._output_truncation`, `coscribe.tools._thumbnail`,
@@ -38,11 +33,16 @@ reaches them through `coscribe.tools.office.document_tools`.
   branches and verifies the reading order on the staged file. Unsupported mappings stop the edit.
 - For one scheduled insertion, `ApprovedInsert` resolves files, renders the approved bytes and
   checks the same receipt and page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
+- `edit.arrange` is the one place that rebuilds the page tree, and `verified.py` plans with it too.
+  What belongs to a page goes with it or stops the change: labels, bookmarks and the opening page
+  (`navigation.py`), and layers with whether they show (`layers.py`). An inserted page keeps the label of its own document.
 - A named link belongs to the document that defines the name. `navigation.py` points links of
   inserted pages at that document's pages, and refuses when that page is left out but the name exists here.
 - pypdf writes an encrypted file open. The receipt says so in `not_kept` (0090).
 - `copy_header` looks for a repeated top line on original pages and copies it only to
   pages inserted by this call. It uses the same content and resource copier as `running_text`.
+- A label's words and number read on, on one line. A copy outside the target page is not drawn.
+- A radical stays when its typeface also draws the ideograph; alone it is read as the ideograph.
 - `running_text` changes only the label's own text-showing ops and the line starts that place
   them, and moves the line start back before text placed after it in the same text object; a digit a font subset lacks comes from another subset of the same font, never from a
   different font, and a page it cannot change is named in the report, not drawn over.
@@ -50,11 +50,10 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Tests
 `tests/test_documents_tool.py` (the PDF cases), `tests/test_verified_pdf_writers.py`,
 `tests/test_pdf_edit.py`, `tests/test_pdf_xmp_properties.py`, `tests/test_pdf_insert_links.py`, `tests/test_pdf_tags.py`, `tests/test_pdf_page_forms.py`,
-`tests/test_pdf_running_text.py`, `tests/web/test_scheduled_pdf.py`.
+`tests/test_pdf_running_text.py`, `tests/test_pdf_page_operations.py`, `tests/web/test_scheduled_pdf.py`.
 
 ## Verify by hand
 A written PDF with CJK text opened in a real PDF reader on Windows.
 
 ## Reviewed
-2026-11-30 (EditPdf added; running_text added). 2026-12-07 (SearchPdf merged into Grep).
-2026-12-12 (approved insertion and recovery). 2026-12-19 (verified PDF writes). 2026-12-22 (Info/XMP property guard).
+2026-12-22 (Info/XMP property guard). 2026-12-23 (what goes with a page).
