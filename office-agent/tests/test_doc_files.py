@@ -220,7 +220,7 @@ def test_block_save_retries_a_transient_windows_lock_on_the_body(
     import os
     from types import SimpleNamespace
 
-    from coscribe.tools import _file_locks
+    from coscribe import state_files
 
     path = _doc(tmp_path)
     replace = os.replace
@@ -234,7 +234,7 @@ def test_block_save_retries_a_transient_windows_lock_on_the_body(
                 raise PermissionError("scanner has the document open")
         replace(src, dst)
 
-    monkeypatch.setattr(_file_locks, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(state_files, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(os, "replace", locked_once)
     edit = {"op": "replace", "index": 0, "expected": "# Plan", "text": "# Final"}
     saved = save_doc_edits(path, read_doc_file(path)["version"], [edit])
@@ -242,6 +242,41 @@ def test_block_save_retries_a_transient_windows_lock_on_the_body(
     assert attempts == 2
     assert saved == read_doc_file(path)
     assert saved["blocks"][0]["text"] == "# Final"
+
+
+def test_a_doc_that_cannot_be_read_now_is_compared_at_a_later_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bug 247: the state from before the person's edits was removed before the Doc was read."""
+    path, state = _doc(tmp_path), tmp_path / "state"
+    remember_doc_before_edit(path, state)
+    path.write_text(path.read_text(encoding="utf-8") + "\nMine.\n", encoding="utf-8")
+    read_text = Path.read_text
+
+    def busy(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path:
+            raise PermissionError("a sync client has the document open")
+        return read_text(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", busy)
+        with pytest.raises(PermissionError):
+            doc_edits_since_told(path, state)
+    told = doc_edits_since_told(path, state)
+    assert told is not None
+    assert told["added"] == ["paragraph: Mine."]
+
+
+@pytest.mark.parametrize("damage", ["{", "[]", '{"lines": 3}'])
+def test_a_damaged_record_of_a_doc_does_not_stop_later_notes(tmp_path: Path, damage: str) -> None:
+    path, state = _doc(tmp_path), tmp_path / "state"
+    remember_doc_before_edit(path, state)
+    record = next(state.rglob("*.json"))
+    record.write_text(damage, encoding="utf-8")
+    assert doc_edits_since_told(path, state) is None
+    remember_doc_before_edit(path, state)
+    path.write_text(path.read_text(encoding="utf-8") + "\nMine.\n", encoding="utf-8")
+    assert doc_edits_since_told(path, state) is not None
 
 
 def _alias_edit(text: str) -> list[dict[str, Any]]:

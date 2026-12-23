@@ -482,12 +482,21 @@ def _axes(chart: Any, op: dict[str, Any]) -> None:
 _TEXT_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
 
 
-def _text_number(value: Any) -> tuple[float, str | None] | None:
+def _text_number(value: Any, *, chart_cell: str | None = None) -> tuple[float, str | None] | None:
     """A number written as text ("82", "1,240", "28.67%") and the format that keeps its look."""
     if not isinstance(value, str) or not _TEXT_NUMBER.fullmatch(text := value.strip()):
         return None
     digits = text.rstrip("%").replace(",", "")
     number = float(digits) if "." in digits else int(digits)
+    if chart_cell is not None and "." not in digits and not text.endswith("%"):
+        # The matched integer may use grouping and Unicode decimal digits.
+        unsigned = digits.lstrip("+-")
+        padded = len(unsigned) > 1 and int(unsigned[0]) == 0
+        if padded or any(int(d) for d in unsigned[15:]) or float(digits) != number:
+            raise ValueError(
+                f"Cannot convert {chart_cell} to a chart number without losing digits. "
+                "Select quantity columns or use a category."
+            )
     if not text.endswith("%"):
         return number, None
     decimals = len(digits.partition(".")[2])
@@ -510,7 +519,9 @@ def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
                 continue
             for row in workbook[name].iter_rows(min_row, max_row, min_col, max_col):
                 for cell in row:
-                    if (found := _text_number(cell.value)) is None:
+                    if (
+                        found := _text_number(cell.value, chart_cell=f"{name}!{cell.coordinate}")
+                    ) is None:
                         continue
                     cell.value, number_format = found
                     if number_format:

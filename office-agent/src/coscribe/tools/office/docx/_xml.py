@@ -381,6 +381,9 @@ def _apply_page_setup(document: Any, page_size: str, orientation: str) -> None:
         elif orientation_key == "portrait":
             width, height = min(width, height), max(width, height)
             section.orientation = WD_ORIENT.PORTRAIT
+        elif page_size and section.orientation == WD_ORIENT.LANDSCAPE:
+            # Paper presets are portrait; keep this section's inherited direction.
+            width, height = height, width
         section.page_width = Emu(int(width))
         section.page_height = Emu(int(height))
 

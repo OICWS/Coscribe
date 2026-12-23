@@ -141,3 +141,41 @@ it.each([
   const items = [user("Report"), build("draft.docx"), build("final.pdf"), handoff("final.pdf"), user("Convert the draft"), later];
   expect(names([file("draft.docx"), file("final.pdf")], items)).toEqual(["final.pdf"]);
 });
+
+const at = (path: string, absolute_path: string): ActivityFile => ({ ...file(path), absolute_path });
+const delivered = (outputs: ActivityFile[], items: LogItem[], root: string, references: ActivityFile[] = []) =>
+  deliverables({ outputs, references }, deliveryEvidence(items, root)).map((f) => f.path);
+
+it("keeps the exact Unix handoff and its original action path, in either activity order", () => {
+  const draft = at("Stack/Bill.csv", "/north/Stack/Bill.csv");
+  const final = at("stack/Bill.csv", "/north/stack/Bill.csv");
+  for (const pair of [[draft, final], [final, draft]]) {
+    expect(delivered(pair, [handoff(final.path)], "/north")).toEqual([final.path]);
+    expect(delivered(pair, [handoff(draft.path, final.path)], "/north")).toEqual(pair.map((f) => f.path));
+  }
+  expect(delivered([draft, final, final], [user('Deliver "Bill.csv"')], "/north")).toEqual([]);
+  expect(delivered([draft, final, final], [handoff(final.path)], "/north")).toEqual([final.path]);
+});
+
+it("distinguishes a requested name and an earlier handoff from a case-only sibling", () => {
+  const upper = file("Memo.csv"), lower = file("memo.csv");
+  expect(delivered([upper, lower], [user('Deliver "memo.csv"')], "/home/qa")).toEqual([lower.path]);
+  const history = [user("Build"), handoff(upper.path), user("Next"), build(lower.path), handoff("other.pdf")];
+  expect(delivered([upper, lower], history, "/home/qa")).toEqual([upper.path]);
+});
+
+it.each([["E:\\Work", "e:/WORK/Stack/BILL.CSV"], ["\\\\Desk\\Share", "//desk/share/Stack/BILL.CSV"]])(
+  "accepts Windows aliases in %s but returns the real file path only once", (root, alias) => {
+    const file = at("Stack/Bill.csv", root + "\\Stack\\Bill.csv");
+    const same = at("stack/bill.CSV", root + "\\stack\\bill.CSV");
+    expect(delivered([file, same], [handoff("sTaCk\\Bill.CsV", alias)], root)).toEqual([file.path]);
+    expect(delivered([file], [user('Please deliver "bill.CSV".')], root)).toEqual([file.path]);
+  },
+);
+
+it("uses the sent folder even when the activity gives both roots the same display path", () => {
+  const local = at("stack/Bill.csv", "/north/stack/Bill.csv"), shared = at(local.path, "/south/stack/Bill.csv");
+  expect(delivered([shared, local], [handoff(local.path)], "/north")).toEqual([local.path]);
+  expect(delivered([local], [handoff(shared.absolute_path!)], "/north", [shared])).toEqual([shared.absolute_path]);
+  expect(delivered([local, shared], [handoff(local.path, shared.absolute_path!)], "/north")).toEqual([local.path, shared.absolute_path]);
+});

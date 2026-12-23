@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ...state_files import forget_state, read_state, write_state
 from ...workflow_spec import WorkflowInput, input_values
 from ._trigger_files import trigger_file
 
@@ -181,7 +181,7 @@ class ConnectorItems:
     def unseen(self, trigger_id: str, asked: Any, items: list[Any]) -> list[tuple[str, Any]] | None:
         """The items not seen yet, in the answer's order, each with its key; None on the first look
         at what `asked` names (a tool and its arguments), which takes them all as seen."""
-        state = self.read(trigger_id)
+        state = self.read(trigger_id, changing=True)
         keys = [(item_key(item), item) for item in items]
         if state.get("asked") != asked:
             # A task that asks something else starts over, as a folder task does on a new folder.
@@ -265,7 +265,7 @@ class ConnectorItems:
     ) -> None:
         """Record a check: the keys it took (started or refused, never asked about again), the items
         it refused and why, and how it went."""
-        state = self.read(trigger_id)
+        state = self.read(trigger_id, changing=True)
         state["seen"] = [*(state.get("seen") or []), *taken][-_MAX_KEYS:]
         state["missed"] = [*(state.get("missed") or []), *missed][-_MAX_MISSED:]
         state["last_check"] = {
@@ -282,21 +282,13 @@ class ConnectorItems:
         return {"last_check": state.get("last_check"), "missed": state.get("missed") or []}
 
     def forget(self, trigger_id: str) -> None:
-        self._path(trigger_id).unlink(missing_ok=True)
+        forget_state(self._path(trigger_id))
 
-    def read(self, trigger_id: str) -> dict[str, Any]:
-        try:
-            data = json.loads(self._path(trigger_id).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def read(self, trigger_id: str, *, changing: bool = False) -> dict[str, Any]:
+        return read_state(self._path(trigger_id), dict, changing=changing)
 
     def _write(self, trigger_id: str, state: dict[str, Any]) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._path(trigger_id)
-        tmp_path = path.with_suffix(".tmp")
-        tmp_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp_path, path)
+        write_state(self._path(trigger_id), state)
 
     def _path(self, trigger_id: str) -> Path:
         return trigger_file(self.root, trigger_id, ".connector.json")

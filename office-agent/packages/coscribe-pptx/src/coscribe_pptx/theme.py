@@ -124,7 +124,7 @@ def apply_cjk_font_fix(prs: PresentationType) -> None:
             if font is None:
                 continue
             ea = font.find(qn("a:ea"))
-            if ea is None:
+            if ea is None or ea.get("typeface"):
                 continue
             ea.set("typeface", _CJK_FALLBACK_TYPEFACE)
             changed = True

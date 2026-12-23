@@ -34,7 +34,7 @@ LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOff
 `coscribe.tools`, not a submodule.
 
 ## Depends on
-`coscribe.needs_permission`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
+`coscribe.needs_permission`, `coscribe.runtime`, `coscribe.state_files`, `coscribe.thread_paths`, `coscribe.workflow_spec`.
 
 ## Invariants
 - `WholeFileWrite` in `_revisions.py` uses `SingleFileCommit` for Word and PowerPoint packages. Only replacements add a receipt.
