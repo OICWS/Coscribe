@@ -27,7 +27,7 @@ def specs() -> ModuleType:
     return module
 
 
-def _folder(root: Path, files: str, run: list[str], left_out: dict[str, str]) -> Path:
+def _folder(root: Path, files: str, run: list[str], left_out: dict[str, Any]) -> Path:
     for name in files.split():
         (root / f"{name}.spec.ts").write_text("")
     (root / "specs.json").write_text(json.dumps({"run": run, "left_out": left_out}))
@@ -53,6 +53,8 @@ def test_every_spec_file_is_listed_and_exists() -> None:
         ("a b", ["a", "a", "b"], {}, "a.spec.ts is listed twice"),
         ("a b", ["a", "b"], {"b": "why"}, "b.spec.ts is in both lists"),
         ("a b", ["a"], {"b": " "}, "b.spec.ts is left out without a reason"),
+        ("a b", ["a"], {"b": None}, "b.spec.ts is left out without a reason"),
+        ("a b", ["a"], {"b": ["why"]}, "b.spec.ts is left out without a reason"),
         ("a", [], {"a": "why"}, "no spec runs"),
     ],
 )
@@ -61,7 +63,7 @@ def test_a_list_that_does_not_match_the_files_is_refused(
     tmp_path: Path,
     files: str,
     run: list[str],
-    left_out: dict[str, str],
+    left_out: dict[str, Any],
     problem: str,
 ) -> None:
     folder = _folder(tmp_path, files, run, left_out)

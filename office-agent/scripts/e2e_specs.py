@@ -28,7 +28,7 @@ def selected(folder: Path) -> list[str]:
     problems += [
         f"{n}{SUFFIX} is left out without a reason"
         for n, why in left_out.items()
-        if not str(why).strip()
+        if not (isinstance(why, str) and why.strip())
     ]
     if not run:
         problems.append("no spec runs")
