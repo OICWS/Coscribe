@@ -19,9 +19,13 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
   refused checkpoint ends the run before another tool acts, and the finished results stay in
   its state. The check samples free space before each write; it is not a hard quota, so one
   write can still pass the line.
-- Grown files: on start the app trims every stored chat in the background, so SQLite reuses
-  the freed pages and the file stops growing. Shrinking it is a separate PR. The WAL is capped
-  at 64 MB.
+- Shrinking grown files: on start the app trims every stored chat in the background. When the
+  file is opened and at least 256 MB and more than half of it is free pages, an in-place
+  `VACUUM` shrinks it. It is one SQLite transaction, so other connections are locked out and an
+  interruption leaves the old file whole. Skipped without room for twice the live data plus
+  1 GB, or while any other connection has the file open: the vacuum runs out of WAL mode,
+  which SQLite allows only to a lone connection, so no reader can make the file grow. The WAL
+  is capped at 64 MB.
 - The full trim now keeps the latest checkpoint's parent too, and reads one checkpoint at a
   time.
 
@@ -33,4 +37,4 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
 ## Follow-ups
 - The structural fix in Bug 51: append-only JSONL events and payload references instead of
   full-state snapshots (Collins approved the direction on 2026-12-23).
-- Shrinking a file that already grew (in-place `VACUUM` with a room check), in its own PR.
+- A grown file shrinks only at the second start: the first trims it, the next compacts it.
