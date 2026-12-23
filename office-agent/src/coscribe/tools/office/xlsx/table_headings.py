@@ -14,9 +14,11 @@ from coscribe_xlsx import describe
 
 from .sheet_names import text_addresses
 
+# A table name can begin with a backslash.
+_TABLE = r"(?:[^\W\d]|\\)[\w.?\\]*"
 _REFERENCES = re.compile(
-    r""" "(?:[^"]|"")*" | '(?:[^']|'')*'!
-        | (?P<table>[^\W\d][\w.\\]*)?
+    rf""" "(?:[^"]|"")*" | '(?:[^']|'')*'!
+        | (?P<table>{_TABLE})?
           \[(?P<body>(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*)\]
           # Not another file, as in `[1]Sales!A1`.
           (?![^\s'"(),;:+\-*/^&=<>\[\]]*!) """,
@@ -24,7 +26,7 @@ _REFERENCES = re.compile(
 )
 _INNER = re.compile(r"\[((?:[^\[\]']|'.)*)\]")
 # A text such as `Sales[`, which a formula completes.
-_BEGUN = re.compile(r"([^\W\d][\w.\\]*)\[")
+_BEGUN = re.compile(rf"({_TABLE})\[")
 # (sheet, field, address), as in the comparison of the saved file.
 Key = tuple[str, str, str]
 

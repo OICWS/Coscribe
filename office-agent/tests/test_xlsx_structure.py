@@ -577,6 +577,18 @@ def test_an_address_of_a_column_is_followed_only_where_it_is_whole(
         assert _renamed(f"=SUM(INDIRECT({argument}))", tables) == f"=SUM(INDIRECT({expected}))"
 
 
+def test_a_table_name_that_begins_with_a_backslash_is_read_whole() -> None:
+    from coscribe.tools.office.xlsx.table_headings import _renamed
+
+    formula = r'=SUM(\Plan1[Actual],Plan1[Actual],INDIRECT("\Plan1[Actual]"))'
+    assert _renamed(formula, {"plan1": {"actual": "Budget"}}) == (
+        r'=SUM(\Plan1[Actual],Plan1[Budget],INDIRECT("\Plan1[Actual]"))'
+    )
+    assert _renamed(formula, {r"\plan1": {"actual": "Budget"}}) == (
+        r'=SUM(\Plan1[Budget],Plan1[Actual],INDIRECT("\Plan1[Budget]"))'
+    )
+
+
 def test_a_link_from_parts_stops_a_heading_only_inside_the_workbook() -> None:
     from coscribe.tools.office.xlsx.table_headings import _renamed
 
