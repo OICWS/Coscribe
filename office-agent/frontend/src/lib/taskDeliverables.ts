@@ -6,11 +6,17 @@ import { sentPaths } from "./madeOutputs";
 import { groupTurns } from "./transcriptGrouping";
 
 export const EMPTY_OUTPUTS = "Finished files and files you requested appear here. Find working files in Workspace.";
-const key = (path: string) => path.replaceAll("\\", "/").replace(/^\.\//, "").toLowerCase();
+type PathKey = (path: string) => string;
+const windowsRoot = /^(?:[a-z]:[\\/]|\\\\)/i;
+// The server's workspace decides how to compare names, not the browser's OS.
+// With no workspace yet, only an explicitly Windows path is known to be one.
+const fileKey = (root: string): PathKey => (path) =>
+  (windowsRoot.test(root || path) ? path.replaceAll("\\", "/").toLowerCase() : path).replace(/^\.\//, "");
 
 /** Only file names go to a detached panel. A whole token or quoted name counts,
  * never an extension, an assistant mention or a substring of a different file. */
-export function deliveryEvidence(items: LogItem[]) {
+export function deliveryEvidence(items: LogItem[], workspaceRoot = "") {
+  const key = fileKey(workspaceRoot);
   const requested: string[] = [];
   for (const item of items) {
     if (item.kind !== "user" && !(item.kind === "steer" && item.status === "delivered")) continue;
@@ -20,7 +26,7 @@ export function deliveryEvidence(items: LogItem[]) {
       if (/\.[a-z0-9]+$/i.test(name)) requested.push(key(name));
     }
   }
-  return { ...handoffs(items), requested, working: deckWorkingFiles(items) };
+  return { ...handoffs(items, key), requested, working: deckWorkingFiles(items, key), workspaceRoot };
 }
 
 // A tool can name one file by its workspace path or its absolute path.
@@ -34,7 +40,7 @@ const INPUT_ARGS = ["source_path", "template_path", "image_path", "audio_path"];
 
 // A replay can list a tool's output as a read when the original writer is no
 // longer in the catalog. Only count first writes in the same turn as a build.
-function deckWorkingFiles(items: LogItem[]) {
+function deckWorkingFiles(items: LogItem[], key: PathKey) {
   const inputs = new Set<string>();
   const written = new Set<string>();
   const working = new Set<string>();
@@ -62,6 +68,7 @@ function deckWorkingFiles(items: LogItem[]) {
 
 export function taskReferences(activity: ThreadActivity, evidence: DeliveryEvidence) {
   if (!evidence.working.length || activity.run_files !== undefined) return activity.references;
+  const key = fileKey(evidence.workspaceRoot);
   const working = new Set(evidence.working);
   const keep = new Set([...evidence.sent, ...evidence.requested]);
   for (const file of activity.attachments ?? []) {
@@ -77,7 +84,7 @@ export function taskReferences(activity: ThreadActivity, evidence: DeliveryEvide
 /** What each turn handed over, and what it wrote beside that: a handoff says which of its own
  * turn's files are the result, and nothing about another turn's. Writing a file again ends an
  * earlier handoff of it, even in a build that reports a problem, since that may have replaced it. */
-function handoffs(items: LogItem[]) {
+function handoffs(items: LogItem[], key: PathKey) {
   const sent = new Set<string>();
   const written = new Set<string>();
   const drafts = new Set<string>();
@@ -103,6 +110,16 @@ export function deliverables(activity: Pick<ThreadActivity, "outputs" | "referen
   // Only workflow activity carries run_files (null for older runs). Its outputs
   // are completed step records, with no chat transcript to infer delivery from.
   const workflow = activity.run_files !== undefined;
+  const root = evidence.workspaceRoot;
+  const key = fileKey(root);
+  // Activity may shorten an extra-folder file against its own root. Only a
+  // primary workspace path may be used as a relative open/download target.
+  const target = (file: ActivityFile) => {
+    const full = file.absolute_path;
+    return root && full && !absolute(key(file.path)) && key(full) !== key(root).replace(/\/$/, "") + "/" + key(file.path)
+      ? { ...file, path: full }
+      : file;
+  };
   const sent = new Set(evidence.sent);
   const requested = new Set(evidence.requested);
   const written = new Set(evidence.written);
@@ -116,7 +133,7 @@ export function deliverables(activity: Pick<ThreadActivity, "outputs" | "referen
   const matches = (file: ActivityFile, paths: Set<string>) =>
     paths.has(key(file.path)) || (!!file.absolute_path && paths.has(key(file.absolute_path)));
   const handedOver = (file: ActivityFile) => matches(file, sent);
-  return [...activity.outputs, ...activity.references.filter(handedOver)].filter((file) => {
+  return [...activity.outputs.map(target), ...activity.references.map(target).filter(handedOver)].filter((file) => {
     const id = key(file.absolute_path ?? file.path);
     if (!file.exists || seen.has(id)) return false;
     const named = matches(file, requested) || (counts.get(key(file.name)) === 1 && requested.has(key(file.name)));
