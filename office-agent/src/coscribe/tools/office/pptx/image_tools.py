@@ -435,7 +435,7 @@ class ImageToolsMixin(ToolkitBase):
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         apply_shape_effect(shape, effect, color.upper(), opacity, size_pt, distance_pt, direction)
         assert_ooxml_valid(target_slide.element, "AddShapeEffect")
-        edit.scope.request(slide, shape.shape_id, "shape")
+        edit.scope.request(slide, shape.shape_id, "effect")
         result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None

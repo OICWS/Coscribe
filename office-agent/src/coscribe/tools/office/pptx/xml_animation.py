@@ -21,6 +21,7 @@ from coscribe_pptx.animation import (
     timing_root_child_list,
     verify_animation_readback,
 )
+from coscribe_pptx.text_edit import plain_lines, rewrite_text
 from coscribe_pptx.transitions import (
     TRANSITIONS,
     set_slide_transition,
@@ -181,7 +182,10 @@ class XmlAnimationMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         with edit.related_parts(target_slide.part):
             notes_slide = target_slide.notes_slide
-            notes_slide.notes_text_frame.text = notes
+            frame = notes_slide.notes_text_frame
+            if frame is None:
+                raise ValueError(f"The notes page of slide {slide} has no place for text.")
+            rewrite_text(frame._txBody, plain_lines(notes), f"The notes of slide {slide}")
         # First use creates a notes master linked from the presentation.
         edit.relationships(edit.prs.part)
         edit.target_part(notes_slide.part)
