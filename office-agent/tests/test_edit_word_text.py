@@ -9,7 +9,6 @@ from typing import Any
 import pytest
 
 from coscribe.tools import build_file_tools
-from coscribe.tools._native_docx_tracks.tracks import _widen_insertion
 from coscribe.tools.office.docx import DocxToolkit, build_docx_tools
 from coscribe.tools.office.docx._edit_text import without_markdown
 
@@ -236,20 +235,6 @@ def test_replace_document_text_puts_an_inserted_word_in_its_place(
 )
 def test_read_markdown_marks_are_left_out(markdown: str, plain: str) -> None:
     assert without_markdown(markdown) == plain
-
-
-@pytest.mark.parametrize(
-    ("parts", "widened"),
-    [
-        (("in the ", "", "far ", "north"), ("in the ", "north", "far north", "")),
-        (("the north", "", " today", ""), ("the ", "north", "north today", "")),
-        (("a ", "b", "c", " d"), ("a ", "b", "c", " d")),
-    ],
-)
-def test_a_pure_insertion_takes_a_neighbouring_word(
-    parts: tuple[str, str, str, str], widened: tuple[str, str, str, str]
-) -> None:
-    assert _widen_insertion(*parts) == widened
 
 
 def test_a_plain_match_has_no_note_and_literal_marks_are_text(tmp_path: Path) -> None:

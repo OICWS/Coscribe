@@ -28,6 +28,12 @@ reaches them through `coscribe.tools.office.document_tools`.
   publishes (0084, and 0090 for everything without a field of its own). Bind revision decisions by author or requested change IDs. Report
   generated paragraph IDs separately. Preserve section properties, explicit and inherited
   header and footer bindings outside gallery targets, shared styles and numbering definitions.
+- Every edit of text inside a paragraph (insert, delete, replace, Edit, MultiEdit, a comment on
+  words) finds its place with `coscribe_docx.read_paragraph` and changes it through
+  `_native_docx_tracks/spans.py`. Never join `w:t` texts to search a paragraph: that hides tabs,
+  breaks and fields. `ParagraphEdit` compares the saved paragraph with the text the request asks
+  for and with everything beside it, and for a tracked edit rejects it on a copy to see the
+  original come back.
 - An export may leave marker paragraphs (`§callout:…§`, `§chart:…§`) in the markdown it hands `docx_from_markdown`; `_markers.py` turns them into a framed callout and a native chart, and a `☐ `/`☑ ` list item into a box without a bullet. `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
   raises instead of producing a file Word repairs (`coscribe_ooxml`).
@@ -40,6 +46,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Tests
 `tests/test_verified_whole_file_writers.py`,
 `tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py`,
+`tests/test_word_text_positions.py` (every text edit on every kind of paragraph content),
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_docx_embed.py`,
 `tests/test_word_designs.py`, `tests/test_docx_unshown.py`.
@@ -50,4 +57,4 @@ accepted there; an embedded file's icon double-clicked there opens the file; a g
 inserted by `InsertWordDesign` matches the one Word's Insert menu adds.
 
 ## Reviewed
-2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file).
+2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits).

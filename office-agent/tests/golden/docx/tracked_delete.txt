@@ -73,7 +73,7 @@
           <w:rPr>
             <w:b/>
           </w:rPr>
-          <w:delText xml:space="preserve">12%</w:delText>
+          <w:delText>12%</w:delText>
         </w:r>
         <w:r>
           <w:delText xml:space="preserve"> and costs</w:delText>

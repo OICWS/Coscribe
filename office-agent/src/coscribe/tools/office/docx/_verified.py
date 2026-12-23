@@ -16,6 +16,7 @@ from lxml import etree
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W
+from ..._native_docx_tracks.spans import Plan
 from ._review import _changes
 from ._xml import _locate_paragraph, _locate_replacement, _TrackedDocxHost
 
@@ -170,14 +171,18 @@ class WordEdit(SingleFileCommit):
             )
             for key in (planned.keys() & self.revisions.keys()) - self.selected:
                 original, edited = self.revisions[key], planned[key]
-                if len(original) == len(edited) == 1 and key.startswith("revision ins "):
-                    old, new = original[0], edited[0]
-                    if (
+                # An insertion another one parted has two halves with one id.
+                if (
+                    key.startswith("revision ins ")
+                    and len(original) == len(edited)
+                    and all(
                         old.attributes == new.attributes
                         and old.text == new.text
-                        and old.anchors < new.anchors
-                    ):
-                        self.planned[key] = edited
+                        and old.anchors <= new.anchors
+                        for old, new in zip(original, edited, strict=True)
+                    )
+                ):
+                    self.planned[key] = edited
         self.parts = comments
         self._plan_links(links)
 
@@ -304,7 +309,7 @@ class WordEdit(SingleFileCommit):
 class ParagraphEdit(WordEdit):
     def __init__(self, path: Path, action: str) -> None:
         super().__init__(path, action)
-        self.targets: set[Any] = set()
+        self.plans: dict[Any, Plan] = {}
 
     def locate(
         self, find: str, before: str, after: str, ignore_case: bool
@@ -313,14 +318,29 @@ class ParagraphEdit(WordEdit):
         root = self.document.element
         locate = _locate_replacement if self.action == "ReplaceDocumentText" else _locate_paragraph
         para_id = locate(root, find, before, after, ignore_case=ignore_case)
-        self.targets.add(host._find_para(root, para_id))
+        host.plans = self.plans
         return host, para_id
+
+    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
+        result = super().prepare(inputs, stage)
+        # The comparison of the file lets a named paragraph change in any way.
+        main = str(self.document.part.partname).lstrip("/")
+        parser = etree.XMLParser(resolve_entities=False)
+        original, saved = (
+            list(etree.fromstring(ZipFile(source).read(main), parser=parser).iter(W + "p"))
+            for source in (BytesIO(self.original), stage)
+        )
+        for i, element in enumerate(self.document.element.iter(W + "p")):
+            plan = self.plans.get(element)
+            if plan and (wrong := plan.check(original[i], saved[i])):
+                raise ValueError(f"Word save refused in paragraph {i + 1}: {wrong}")
+        return result
 
     def scope(self, before: Fields, after: Fields) -> tuple[set[str], set[str]]:
         selected = {
             f"paragraph {i}"
             for i, p in enumerate(self.document.element.iter(W + "p"), 1)
-            if p in self.targets
+            if p in self.plans
         }
         generated = {
             key

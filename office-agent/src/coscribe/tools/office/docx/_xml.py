@@ -11,8 +11,11 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
+from coscribe_docx import ParagraphText, read_paragraph
+
 from ..._native_docx_tracks import _constants as _tracks_constants
-from ..._native_docx_tracks.tracks import TracksMixin, _find_in_norm, _flatten_para, _norm, _resolve
+from ..._native_docx_tracks.spans import Plan
+from ..._native_docx_tracks.tracks import TracksMixin, _find_in_norm, _norm, _readable, _resolve
 from ..markdown_blocks import Block, parse_inline_spans
 from ..table_layout import _numeric_columns, _table_layout
 from ._style import TABLE_STYLE_ID, is_total_row, set_table_look
@@ -636,6 +639,22 @@ def _text_column_emu(document: Any) -> int:
     return int((section.page_width or 0) - (section.left_margin or 0) - (section.right_margin or 0))
 
 
+def _left_out(document_element: Any, needle: str) -> str:
+    """What to say when the text is only there with something between its words left out."""
+    for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
+        letters = [
+            c.text
+            for c in read_paragraph(paragraph).characters
+            if not (c.fixed or c.field is not None or c.text in "\t\n")
+        ]
+        if needle in _norm("".join(letters))[0]:
+            return (
+                " A field, a content control, a tab or a line break stands between its words: "
+                "give the text on one side of it."
+            )
+    return ""
+
+
 def _locate_replacement(
     document_element: Any,
     find: str,
@@ -656,16 +675,20 @@ def _locate_replacement(
     for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
         if paragraph in toc_entries:
             continue
-        accepted = "".join(slot.char for slot in _flatten_para(paragraph))
-        text = _norm(accepted, ignore_case=ignore_case)[0]
+        read = read_paragraph(paragraph)
+        text, places = _norm(read.text, ignore_case=ignore_case)
         # Count occurrences, including ties inside a single paragraph. The track
         # resolver's paragraph-local fallback would hide those ties elsewhere.
-        plain.extend(paragraph for _ in _find_in_norm(text, needle, "", ""))
+        found = _readable(read, places, _find_in_norm(text, needle, "", ""))
+        plain.extend(paragraph for _ in found)
         if before or after:
-            contextual.extend(paragraph for _ in _find_in_norm(text, needle, before, after))
+            found = _readable(read, places, _find_in_norm(text, needle, before, after))
+            contextual.extend(paragraph for _ in found)
 
     if not plain:
-        raise ValueError(f"Text {find!r} not found in the document")
+        raise ValueError(
+            f"Text {find!r} not found in the document." + _left_out(document_element, needle)
+        )
     matches = contextual or plain
     if len(matches) != 1:
         raise ValueError(
@@ -704,7 +727,6 @@ def _locate_paragraph(
         para_id = paragraph.get(f"{_tracks_constants.W14}paraId", "")
         try:
             _resolve(
-                document_element,
                 paragraph,
                 find,
                 context_before,
@@ -723,7 +745,10 @@ def _locate_paragraph(
                 f"Text {find!r} is ambiguous within a paragraph; provide "
                 f"context_before/context_after. " + "; ".join(ambiguous_within)
             )
-        raise ValueError(f"Text {find!r} not found in the document")
+        needle = _norm(find, ignore_case=ignore_case)[0]
+        raise ValueError(
+            f"Text {find!r} not found in the document." + _left_out(document_element, needle)
+        )
     if len(matches) > 1:
         raise ValueError(
             f"Text {find!r} found in {len(matches)} different paragraphs; "
@@ -737,24 +762,23 @@ class _TrackedDocxHost(TracksMixin):
     python-docx ``Document`` -- coscribe already has the tree in memory via
     ``Document(path)``/``document.save()``, so it doesn't need docx-mcp's
     own unzip/parse/repack lifecycle (see ``_native_docx_tracks/NOTICE.md``).
-    Only ``_require`` and ``_mark`` are adapter-specific; ``_find_para``/
-    ``_next_markup_id``/``_make_run`` are the same plain functions
-    ``tracks.py`` itself was extracted alongside (see ``_constants.py``),
-    bound here via ``staticmethod`` since ``tracks.py`` calls them as
-    ``self.<name>(...)``."""
+    ``plans`` collects what each edited paragraph has to say, for the check
+    of the saved file."""
 
     _find_para = staticmethod(_tracks_constants._find_para)
-    _next_markup_id = staticmethod(_tracks_constants._next_markup_id)
-    _make_run = staticmethod(_tracks_constants._make_run)
 
     def __init__(self, document: Any) -> None:
         self._document_element = document.element
+        self.plans: dict[Any, Plan] = {}
         _ensure_para_ids(self._document_element)
 
     def _require(self, rel_path: str) -> Any:
         if rel_path != "word/document.xml":
             raise RuntimeError(f"{rel_path} not supported by tracked-change edits")
         return self._document_element
+
+    def _plan(self, para: Any, paragraph: ParagraphText, *, tracked: bool) -> Plan:
+        return self.plans.setdefault(para, Plan(paragraph, tracked=tracked))
 
     def _mark(self, rel_path: str) -> None:
         pass  # python-docx re-serializes the whole tree on save() regardless
