@@ -13,17 +13,16 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
   running chat is stopped through Stop below 512 MB, with a message saying how much is free.
   Other runs fail their next checkpoint write below 512 MB, and every write fails below 128 MB.
 - Shrinking grown files: on start the app trims every stored chat in the background. When the
-  file is opened and at least 256 MB and more than half of it is free pages, `VACUUM INTO`
-  writes a compact copy, which is checked (`quick_check`, row counts) and swapped in with one
-  rename. Skipped without room for the copy plus 1 GB, or while another process has the file
-  open. The original is never changed in place. The WAL is capped at 64 MB.
+  file is opened and at least 256 MB and more than half of it is free pages, an in-place
+  `VACUUM` shrinks it. It is one SQLite transaction, so other connections are locked out and an
+  interruption leaves the old file whole. Skipped without room for twice the live data plus
+  1 GB, or while another connection is using the file. The WAL is capped at 64 MB.
 - The full trim now keeps the latest checkpoint's parent too, and reads one checkpoint at a
   time.
 
 ## Not verified
-- The maintainer's 41 GB database, and Windows disk and file-lock behaviour (the swap uses
-  `os.replace`; a file another process holds open is left alone). CI's Windows job runs the
-  same tests.
+- The maintainer's 41 GB database, and Windows disk and file-lock behaviour. CI's Windows job
+  runs the same tests.
 - A real 1,800-step turn; the tests use 120 steps with 8 KiB results.
 
 ## Follow-ups

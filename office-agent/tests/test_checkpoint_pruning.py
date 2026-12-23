@@ -301,7 +301,6 @@ def test_a_mostly_empty_database_is_compacted_into_a_checked_copy(
         assert conn.execute("SELECT thread_id, LENGTH(checkpoint) FROM checkpoints").fetchall() == [
             ("t0", 65536)
         ]
-    assert not (tmp_path / "cp.db.compact").exists()
     assert checkpoint_store.compact_if_wasteful(path) is False
 
 
@@ -322,16 +321,26 @@ def test_compaction_leaves_the_file_alone_without_room_or_while_open(
     assert path.read_bytes() == original
 
     monkeypatch.setattr(checkpoint_store, "free_space", lambda p: 1 << 40)
+    # Another process mid-transaction, which may commit while compaction would run.
     holder = sqlite3.connect(path)
-    holder.execute("PRAGMA journal_mode=WAL")
-    holder.execute("SELECT COUNT(*) FROM checkpoints").fetchall()
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("INSERT INTO writes VALUES ('t1', x'01')")
     try:
         assert checkpoint_store.compact_if_wasteful(path) is False
     finally:
+        holder.commit()
         holder.close()
     with sqlite3.connect(path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0] == 1
-    assert not (tmp_path / "cp.db.compact").exists()
+        assert conn.execute("SELECT COUNT(*) FROM writes").fetchone()[0] == 2
+
+    # Compacting afterwards keeps what the other process committed.
+    assert checkpoint_store.compact_if_wasteful(path) is True
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT thread_id FROM writes ORDER BY thread_id").fetchall() == [
+            ("t0",),
+            ("t1",),
+        ]
 
 
 async def test_stored_chats_are_trimmed_but_runs_are_not(tmp_path: Path) -> None:

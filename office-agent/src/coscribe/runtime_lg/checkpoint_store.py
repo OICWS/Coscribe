@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import shutil
 import sqlite3
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -206,19 +205,16 @@ async def prune_all(saver: Any, thread_ids: list[str]) -> int:
 
 
 def compact_if_wasteful(path: Path) -> bool:
-    """Shrink a database that is mostly free pages, before anything opens it.
+    """Shrink a database that is mostly free pages, before this process opens it.
 
-    `VACUUM INTO` writes a compact copy beside it; the copy is checked and then swapped in
-    with one rename, so the original is never changed in place and an interrupted run
-    leaves it whole. Skipped when the disk can't hold the copy plus the start reserve, or
-    when another process still has the database open (its WAL is still there)."""
+    An in-place `VACUUM` is one SQLite transaction: other connections, in this process or
+    another, are locked out until it commits, and an interruption leaves the old file whole.
+    It needs room for about two copies of the live data, so it is skipped without that plus
+    the start reserve, and when another connection is using the file."""
     if not path.exists():
         return False
-    copy = path.with_name(path.name + ".compact")
-    copy.unlink(missing_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=1)
     try:
-        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         page_size, pages, free_pages = (
             conn.execute(f"PRAGMA {name}").fetchone()[0]
             for name in ("page_size", "page_count", "freelist_count")
@@ -227,43 +223,19 @@ def compact_if_wasteful(path: Path) -> bool:
         live = (pages - free_pages) * page_size
         if waste < COMPACT_WASTE or waste < live:
             return False
-        if free_space(path) < live + START_RESERVE:
-            logger.warning(
-                "Not compacting %s: the disk can't hold a %s copy", path, format_size(live)
-            )
+        if free_space(path) < 2 * live + START_RESERVE:
+            logger.warning("Not compacting %s: no room for %s twice", path, format_size(live))
             return False
-        counts = _row_counts(conn)
-        conn.execute("VACUUM INTO ?", (str(copy),))
-    finally:
-        conn.close()
-    try:
-        check = sqlite3.connect(copy)
         try:
-            healthy = check.execute("PRAGMA quick_check").fetchone()[0] == "ok"
-            healthy = healthy and _row_counts(check) == counts
-        finally:
-            check.close()
-        busy = any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm"))
-        if not healthy or busy:
-            logger.warning(
-                "Not compacting %s: %s", path, "copy failed its check" if not healthy else "in use"
-            )
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.OperationalError:
+            logger.warning("Not compacting %s: it is in use", path, exc_info=True)
             return False
-        os.replace(copy, path)
         logger.info("Compacted %s, %s freed", path, format_size(waste))
         return True
     finally:
-        copy.unlink(missing_ok=True)
-
-
-def _row_counts(conn: sqlite3.Connection) -> tuple[int, ...]:
-    return tuple(
-        conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]  # noqa: S608
-        for table in ("checkpoints", "writes")
-        if conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
-        ).fetchone()
-    )
+        conn.close()
 
 
 @asynccontextmanager
