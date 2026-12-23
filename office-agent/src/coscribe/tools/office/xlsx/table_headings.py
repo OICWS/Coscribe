@@ -9,6 +9,10 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
+from coscribe_xlsx import describe
+
+from .sheet_names import text_addresses
+
 _REFERENCES = re.compile(
     r""" "(?:[^"]|"")*" | '(?:[^']|'')*'!
         | (?P<table>[^\W\d][\w.\\]*)?
@@ -18,6 +22,8 @@ _REFERENCES = re.compile(
     re.VERBOSE,
 )
 _INNER = re.compile(r"\[((?:[^\[\]']|'.)*)\]")
+# A text such as `Sales[`, which a formula completes.
+_BEGUN = re.compile(r"([^\W\d][\w.\\]*)\[")
 # (sheet, field, address), as in the comparison of the saved file.
 Key = tuple[str, str, str]
 
@@ -62,7 +68,22 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
         new = None if text.startswith("#") else names.get(name.casefold())
         return text if new is None else at + re.sub(r"([\[\]#'@])", r"'\1", new)
 
+    places = text_addresses(formula) if '"' in formula else set()
+
     def change(match: re.Match[str]) -> str:
+        if match["body"] is None:
+            if match.start() not in places:
+                return match[0]
+            text = match[0][1:-1].replace('""', '"')
+            part = _BEGUN.search(text)
+            whole = text.count("[") <= text.count("]")
+            if part and not whole and part[1].casefold() in tables:
+                raise ValueError(
+                    f"{formula} puts a column name of the table {part[1]} together from parts, "
+                    "so it cannot follow a new heading. Change that formula first"
+                )
+            text = _renamed(text, tables)
+            return '"' + text.replace('"', '""') + '"'
         names = tables.get((match["table"] or owner).casefold())
         if not names:
             return match[0]
@@ -134,7 +155,11 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
         # A formula of this call already uses the headings as they will be.
         if not isinstance(text, str) or (key[1] == "cell" and (key[0], key[2]) in new):
             continue
-        if (now := _renamed(text, tables, owner(key) if "[" in text else "")) != text:
+        try:
+            now = _renamed(text, tables, owner(key) if "[" in text else "")
+        except ValueError as exc:
+            raise ValueError(f"{describe(key)}: {exc}") from None
+        if now != text:
             setattr(holder, attribute, now)
             changed.add(key)
     return changed

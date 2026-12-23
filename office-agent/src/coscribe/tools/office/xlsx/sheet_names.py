@@ -50,6 +50,7 @@ _ATTRIBUTES = {
     *("textlink", "location", "fmlaLink", "fmlaRange", "fmlaTxbx", "fmlaGroup"),
     *("linkedCell", "listFillRange"),
 }
+_RELATED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 # Elements whose `sheet` is a plain name.
 _SOURCES = {"worksheetSource", "rangeSet", "dataRef"}
 _WITHOUT = ("xl/sharedStrings.xml", "xl/styles.xml", "xl/calcChain.xml", "xl/theme/")
@@ -65,7 +66,7 @@ def _spelled(name: str, quoted: bool = False) -> str:
     return name if plain and not quoted else "'" + name.replace("'", "''") + "'"
 
 
-def _addresses(formula: str) -> set[int]:
+def text_addresses(formula: str) -> set[int]:
     """Where a text starts that tells INDIRECT or HYPERLINK the place. A label or a text that is
     compared only looks like one."""
     found: set[int] = set()
@@ -93,12 +94,12 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
     """`formula` with the sheets in it under their present names.
 
     `names` has the present name of each sheet by its old one in lower case."""
-    addresses = _addresses(formula) if '"' in formula else set()
+    places = text_addresses(formula) if '"' in formula else set()
 
     def change(match: re.Match[str]) -> str:
         if text := match["text"]:
             inner = text[1:-1].replace('""', '"')
-            if match.start() in addresses and _PARTS.match(inner.removeprefix("#")):
+            if match.start() in places and _PARTS.match(inner.removeprefix("#")):
                 mark = "#" if inner.startswith("#") else ""
                 inner = mark + renamed(inner.removeprefix("#"), names)
                 return '"' + inner.replace('"', '""') + '"'
@@ -320,6 +321,8 @@ def _references(root: Any, part: str) -> Iterator[tuple[Any, str, _Put]]:
             yield node, node.text, _Put(_pivot_chart, text)
         elif tag == "cfvo" and node.get("type") == "formula" and node.get("val"):
             yield node, node.get("val"), _Put(renamed, attribute("val"))
+        elif node.get(_RELATED) and (tag in _SOURCES or tag == "hyperlink"):
+            continue  # The sheet is in another file.
         elif tag in _SOURCES and node.get("sheet"):
             yield node, node.get("sheet"), _Put(_exact, attribute("sheet"))
         elif tag == "sheet" and part == "xl/workbook.xml":
