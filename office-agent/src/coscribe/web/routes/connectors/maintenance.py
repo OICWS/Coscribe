@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import re
 import shutil
 import subprocess
@@ -13,6 +12,7 @@ from fastapi import (
     APIRouter,
 )
 
+from ....state_files import write_state
 from ....tools import (
     validate_mcp_config,
 )
@@ -88,7 +88,7 @@ def router(state: AppState) -> APIRouter:
         except ValueError as exc:
             return {"error": str(exc), "connected": False}
         if payload is not None:
-            settings.mcp_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
+            write_state(settings.mcp_config_path, raw, indent=2, private=True)
         connected, error = await manager.replace_locked(name, config)
         await manager.refresh_all_sessions_extra_tools()
         return {"connected": connected, "error": error}

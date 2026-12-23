@@ -492,6 +492,40 @@ def test_pre_mutex_probe_result_is_rechecked_once_and_failure_still_blocks(
     assert isolation_status(tmp_path)["failed"] == "read outside"
 
 
+@pytest.mark.parametrize("stream", ["stdout", "stderr", "neither"])
+def test_a_test_process_that_never_ends_fails_the_test_in_time(
+    stream: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It hangs with a pipe open, or after closing both."""
+    close = {"stdout": "os.close(2)", "stderr": "os.close(1)", "neither": "os.close(1);os.close(2)"}
+    started: list[subprocess.Popen[bytes]] = []
+
+    def hang(*_: object) -> subprocess.Popen[bytes]:
+        code = f"import os,time;{close[stream]};time.sleep(60)"
+        proc = subprocess.Popen(
+            [sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+        started.append(proc)
+        return proc
+
+    stopped = []
+
+    def stop(argv: list[str], **_: object) -> None:
+        stopped.append(argv)
+        started[0].kill()
+
+    monkeypatch.setattr(isolation, "start", hang)
+    monkeypatch.setattr(isolation, "_SELF_TEST_SECONDS", 1.0)
+    monkeypatch.setattr(isolation.subprocess, "run", stop)
+    before = time.monotonic()
+    result = isolation._run_self_test(tmp_path, Path(sys.executable), [])
+    assert time.monotonic() - before < 20
+    assert (result.ok, result.failed) == (False, "start a script in isolation")
+    assert "timed out" in result.detail
+    assert stopped == [["taskkill", "/F", "/T", "/PID", str(started[0].pid)]]
+    assert not list(tmp_path.glob("isolation-test-*"))
+
+
 def test_profile_lock_fails_closed_and_releases_only_owned_handles(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

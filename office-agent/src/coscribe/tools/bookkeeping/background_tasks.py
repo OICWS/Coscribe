@@ -53,7 +53,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ...runtime import tool_metadata
-from .._file_locks import read_text_with_retry, replace_with_retry
+from ...state_files import write_state
+from .._file_locks import read_text_with_retry
 from .._workspace import WorkspaceScope
 from ..exec import (
     Isolation,
@@ -223,12 +224,7 @@ class BackgroundTaskStore:
         self.root = Path(state_dir) / "background_tasks"
 
     def save(self, task: BackgroundTask) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._json_path(task.task_id)
-        tmp_path = path.with_suffix(".tmp")
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(task.to_dict(), handle, ensure_ascii=False, indent=2)
-        replace_with_retry(tmp_path, path)
+        write_state(self._json_path(task.task_id), task.to_dict(), indent=2)
 
     def load(self, task_id: str) -> BackgroundTask | None:
         if not _SAFE_ID.fullmatch(task_id):

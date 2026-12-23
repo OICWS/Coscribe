@@ -15,6 +15,7 @@ the old state, and the save reported success (batch 45 R3, 13 bugs in #1609).
   setting (Bug 261), panes can be frozen again (Bug 284), a name is one name in any letter case
   (Bug 287), and one column of a group can change (Bug 325).
 - A chart no longer turns text under it into numbers (Bug 289). It names those cells instead.
+  #1907 still turned ordinary counts into numbers. Now it leaves them to the caller as well.
 
 ## Checked
 - 62 of the 69 new test cases fail without the change.

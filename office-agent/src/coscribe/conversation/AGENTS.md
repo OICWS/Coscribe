@@ -21,7 +21,7 @@ import loads the package's `__init__`, so the whole session comes with it. Tests
 still reach into `session` for private helpers and to patch it; do not copy that into `src`.
 
 ## Depends on
-`coscribe`, `coscribe.code_runtime`, `coscribe.config`, `coscribe.coordinator`, `coscribe.runtime`,
+`coscribe`, `coscribe.code_runtime`, `coscribe.config`, `coscribe.coordinator`, `coscribe.runtime`, `coscribe.state_files`,
 `coscribe.runtime_lg`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants

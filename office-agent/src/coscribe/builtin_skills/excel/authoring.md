@@ -56,6 +56,7 @@ refuses.
     never split, rename or retype their columns for the chart. The `chart` op refuses
     counts written as text ("82"), which Excel would plot as 0, and names their cells. Only
     where they are quantities, write those cells as numbers first, and say so.
+    Chart codes and other identifiers as categories, or leave them out with `columns`.
   - A chart on another sheet, or of columns that are not side by side, still charts their
     cells: `source` is their table (`'Data'!A3:L12`) and `columns` names the series (`["D"]`).
     Don't copy or rescale values into a helper range for it. A table laid out across (ages

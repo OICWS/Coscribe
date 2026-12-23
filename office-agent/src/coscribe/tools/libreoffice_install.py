@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 import platform
 import shutil
 import subprocess
@@ -23,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TypedDict
 
+from ..state_files import replace_with_retry
 from ._office_bins import run_killable
 from .libreoffice import convert_to_pdf, own_root, version_folders
 
@@ -175,7 +175,8 @@ def install_libreoffice(
         final = install_dir(state_dir)
         shutil.rmtree(final, ignore_errors=True)
         try:
-            os.replace(unpacked, final)
+            # A virus scanner can hold a file of the folder just unpacked for a few seconds.
+            replace_with_retry(unpacked, final, attempts=20, delay=0.05)
         except OSError as exc:
             raise LibreOfficeUnavailable(
                 "LibreOffice could not be moved into place. "
