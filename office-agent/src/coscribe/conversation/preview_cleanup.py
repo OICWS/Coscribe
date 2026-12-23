@@ -176,7 +176,7 @@ class PreviewCleanup:
                 raise _Changed("something was saved meanwhile")
             if names & self._on_screen():
                 raise _Changed("a card opened meanwhile")
-            return await asyncio.to_thread(self._remove)
+            return await asyncio.to_thread(self._remove, names)
 
     @asynccontextmanager
     async def _no_saves(self, saver: Any) -> AsyncIterator[None]:
@@ -229,9 +229,11 @@ class PreviewCleanup:
         with suppress(OSError):
             (folder / _GOING).rmdir()
 
-    def _remove(self) -> Removed:
+    def _remove(self, names: Iterable[str]) -> Removed:
+        """Only what this run looked for: another app on the same folder may be moving others."""
         files = size = 0
-        for path in list((self._state_dir / "previews" / _GOING).glob("*")):
+        for name in names:
+            path = self._state_dir / "previews" / _GOING / name
             try:
                 freed = path.stat().st_size
                 path.unlink()
