@@ -567,15 +567,18 @@ def _next_year() -> str:
     return f"{datetime.now().year + 1}"
 
 
+_LATER = _next_year() + "-03-01"
+
+
 @pytest.mark.parametrize(
     "schedule",
     [
         {"kind": "once", "at": _next_year() + "-04-25T10:15"},
-        {"kind": "hourly", "at": "00:45", "start_date": _next_year() + "-03-01"},
-        {"kind": "daily", "at": "16:30", "start_date": _next_year() + "-03-01"},
-        {"kind": "weekdays", "at": "07:05", "start_date": _next_year() + "-03-01"},
-        {"kind": "weekly", "at": "09:00", "weekday": 4, "start_date": _next_year() + "-03-01"},
-        {"kind": "monthly", "at": "09:00", "day_of_month": 31, "start_date": _next_year() + "-01-15"},
+        {"kind": "hourly", "at": "00:45", "start_date": _LATER},
+        {"kind": "daily", "at": "16:30", "start_date": _LATER},
+        {"kind": "weekdays", "at": "07:05", "start_date": _LATER},
+        {"kind": "weekly", "at": "09:00", "weekday": 4, "start_date": _LATER},
+        {"kind": "monthly", "at": "09:00", "day_of_month": 31, "start_date": _LATER},
     ],
     ids=lambda schedule: schedule["kind"],
 )
@@ -592,7 +595,8 @@ def test_a_draft_that_changes_something_else_keeps_the_whole_schedule(
 
 def test_a_one_time_task_that_already_ran_can_still_be_renamed(tmp_path: Path) -> None:
     store = ScheduledTriggerStore(tmp_path)
-    task = create_trigger(store, name="Send", kind="once", at=_next_year() + "-04-25T10:15", prompt="p")
+    later = _next_year() + "-04-25T10:15"
+    task = create_trigger(store, name="Send", kind="once", at=later, prompt="p")
     past = replace(task.schedule, at="2020-04-25T10:15")
     store.save(replace(task, schedule=past, next_run_at=None))
 

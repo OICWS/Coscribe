@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScheduledTask } from "../types/settings";
 
 window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
-const { TaskNotesSection } = await import("../components/TaskNotesSection");
-const { TaskOverviewLine } = await import("../components/workflow");
+const { TaskNotesSection } = await import("./TaskNotesSection");
+const { TaskOverviewLine } = await import("./workflow");
 
 /** One request held until the test answers it. */
 interface Call {

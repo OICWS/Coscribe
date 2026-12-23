@@ -189,10 +189,10 @@ export function FrequencyRow({
         />
       )}
       {later && startsLater(form.kind) && (
-        <>
+        <div className="flex w-full items-center gap-2 pl-[6.5rem]">
           <label htmlFor="task-start-date" className="text-sm text-[var(--muted)]">{taskText("startsOn")}</label>
           <input id="task-start-date" type="date" className={control} value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} />
-        </>
+        </div>
       )}
       {form.kind === "monthly" && (
         <>

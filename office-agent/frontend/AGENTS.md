@@ -55,7 +55,7 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - What a person typed is never replaced or dropped by an answer that comes late or fails. A text the
   server keeps goes through `lib/serverDraft.ts`; a text sent once through `lib/useSentText.ts`; a
   request that ends by opening a page asks `markPage()` in `lib/nav.ts` before it sends. Add a new
-  box or opener to the list in the matching class test (`lib/serverDraft.test.tsx`,
+  box or opener to the list in the matching class test (`components/keptDrafts.test.tsx`,
   `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
 - Unused files and exports fail `knip` (`knip.json`).
 - In the generated Slides source editor, free pictures and shapes show four corner grips.
