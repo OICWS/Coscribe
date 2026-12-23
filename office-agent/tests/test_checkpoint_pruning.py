@@ -380,10 +380,10 @@ def test_compaction_leaves_the_file_alone_without_room_or_while_open(
         else:
             other.execute("INSERT INTO writes VALUES ('t2', x'02')")
             other.commit()
-        size = path.stat().st_size
+        size = checkpoint_store._on_disk(path)
         try:
             assert checkpoint_store.compact_if_wasteful(path) is False
-            assert path.stat().st_size == size
+            assert checkpoint_store._on_disk(path) == size
         finally:
             other.close()
 
