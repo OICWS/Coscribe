@@ -61,6 +61,7 @@ from langchain_core.messages import (
 from langchain_core.tools import BaseTool
 
 from ..tool_titles import TOOL_TITLES, current_tool_call, current_tool_name, former_tool_names
+from .certain_arguments import certain_arguments
 from .connector_results import selected_arguments, with_references
 from .messages import starts_a_turn
 from .search_words import query_words, tokenize
@@ -464,6 +465,7 @@ def _with_current_call_names(
     for call in message.tool_calls:
         name, args = current_tool_call(call["name"], call["args"])
         if history is not None:
+            args = certain_arguments(name, args)
             selected = selected_arguments(history, name, args)
             if selected is None:
                 return AIMessage(
@@ -504,8 +506,9 @@ def renamed_tools_in_reply(
     request: ModelRequest[Any],
     response: ModelResponse[Any] | AIMessage,
 ) -> ModelResponse[Any] | AIMessage:
-    """The model's reply with a call by a tool's old id made under its current one, so the
-    approvals and the tool node see a tool they know."""
+    """The model's reply with a call by a tool's old id made under its current one, and arguments
+    it got nearly right under their own names, so the approvals and the tool node see a call
+    they know."""
     # Context editing clears older artifacts from request.messages. Only the conversation's
     # retained results can establish what a connector reference means.
     history = request.state["messages"]
