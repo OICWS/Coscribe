@@ -29,9 +29,11 @@ _NO_TEXT = {
     *("COLUMN", "COLUMNS", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "SUM", "SUMIF", "SUMIFS"),
     *("SUMPRODUCT", "MIN", "MAX", "EXACT", "ISNUMBER", "ISTEXT", "ISERROR", "ISBLANK", "INDIRECT"),
 }
-# These make another text of what they read, from this argument on. `SUBSTITUTE(A1," ","_")` shows
-# what it puts in.
-_CHANGERS = {"SUBSTITUTE": 1, "REPLACE": 0, "LEFT": 0, "RIGHT": 0, "MID": 0, "CLEAN": 0, "TEXT": 1}
+# These make another text of what they read, from this argument on.
+_CHANGERS = {"REPLACE": 0, "LEFT": 0, "RIGHT": 0, "MID": 0, "CLEAN": 0, "TEXT": 1}
+_CUTTERS = ("REPLACE", "LEFT", "RIGHT", "MID", "CLEAN")
+# `SUBSTITUTE(A1," ","_")` is the usual way from a heading to a name, see `folded`.
+_GAPS = {'""', '" "', '"_"', '"-"'}
 _CHAR = re.compile(r"\b(?:_xlfn\.)?(?:UNI)?CHAR\s*\(", re.IGNORECASE)
 _LOOKUPS = {"VLOOKUP", "HLOOKUP", "LOOKUP", "XLOOKUP"}
 # What these return comes from the texts and cells in the formula.
@@ -126,7 +128,8 @@ class Address:
     def join(self, formula: str, start: int, end: int, call: str = "", at: int = 0) -> None:
         """What `&` beside `formula[start:end]`, or its place `at` in a CONCAT, adds to it."""
         left = formula[:start].rstrip()
-        before = left.endswith("&") or (call.startswith("CONCAT") and at > 0)
+        inside = (call.startswith("CONCAT") and at > 0) or (call == "TEXTJOIN" and at > 2)
+        before = left.endswith("&") or inside
         after = formula[end:].lstrip().startswith("&")
         # The mark of a place in this workbook is no part of a name. After `A1&` it can be a place
         # in another file.
@@ -220,6 +223,11 @@ def _foreign(argument: str) -> bool:
 
 
 def _remakes(argument: str) -> bool:
+    """Whether a function makes another text of what cells hold than `folded` can match."""
+    if any(
+        {text.strip() for text in given[1:3]} - _GAPS for given in _calls_of(argument, "SUBSTITUTE")
+    ):
+        return True
     return any(
         _READS.search(_bare(",".join(given[first:])))
         for changer, first in _CHANGERS.items()
@@ -227,17 +235,34 @@ def _remakes(argument: str) -> bool:
     )
 
 
-def remakes_cells(formula: str) -> bool:
-    """Whether an INDIRECT reads an address that no cell and no text in the formula has, since a
-    function makes it of what cells hold. CHAR makes one sign, see `makes_brackets`. An address
-    with `!` is no table of this workbook."""
+def makes_a_table(formula: str) -> bool:
+    """Whether a function in an INDIRECT can make the address of a table that no cell and no text
+    in the formula has. CHAR makes one sign, see `makes_brackets`. An address with `!` is no table
+    of this workbook."""
     for argument in (arguments[0] for arguments in _calls_of(formula, "INDIRECT")):
         texts = text_addresses(f"INDIRECT({argument})").values()
         if any("!" in text.text and not text.changed for text in texts):
             continue
-        if _remakes(argument) or (
-            _READS.search(_bare(argument)) and _foreign(_CHAR.sub("(", argument))
-        ):
+        changes = any(next(_calls_of(argument, name), None) for name in _CUTTERS)
+        if changes or _remakes(argument) or _foreign(_CHAR.sub("(", argument)):
+            return True
+    return False
+
+
+def joins_a_table(formula: str, tables: Iterable[str]) -> bool:
+    """Whether an INDIRECT can join what cells hold to the name of one of the tables, as
+    `A1&B1&"[Actual]"` can. No single cell shows that name then."""
+    for argument in (arguments[0] for arguments in _calls_of(formula, "INDIRECT")):
+        bare = _bare(argument)
+        joins = "&" in bare or re.search(r"\b(?:CONCAT|CONCATENATE|TEXTJOIN)\s*\(", bare, re.I)
+        if not joins or not (_READS.search(bare) or _CHAR.search(bare)):
+            continue
+        texts = list(text_addresses(f"INDIRECT({argument})").values())
+        if any("!" in text.text and not text.changed for text in texts):
+            continue  # A sheet or a file
+        begins = plain(texts[0].text) if texts and argument.lstrip().startswith('"') else ""
+        name, bracket, _ = begins.partition("[")
+        if any(table == name if bracket else table.startswith(name) for table in tables):
             return True
     return False
 
@@ -283,6 +308,11 @@ def plain(text: str) -> str:
     return text.replace("''", "'").casefold()
 
 
+def folded(text: str) -> str:
+    """The text without what TRIM and SUBSTITUTE put in the gaps of a name."""
+    return re.sub("[ _-]", "", plain(text))
+
+
 def spells(parts: list[str], name: str) -> bool:
     """Whether some of the parts, in their order, make `name`, as `"Sa"&"les!A1"` does."""
     left: set[str] = set()  # what a part to come has to begin with
@@ -301,7 +331,9 @@ def spells(parts: list[str], name: str) -> bool:
 _TOKENS = re.compile(
     r""" \s*(?: (?P<text>"(?:[^"]|"")*") | (?P<number>\d+)(?![\w.!:])
         | (?:(?P<sheet>'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<cell>\$?[A-Z]{1,3}\$?\d+)(?![\w.:!(\#])
-        | (?:_XLFN\.)?(?P<call>CHAR|UNICHAR|CONCAT|CONCATENATE|T)\s*\( | (?P<mark>[&,()]) )\s* """,
+        | (?:_XLFN\.)?
+          (?P<call>CHAR|UNICHAR|CONCAT|CONCATENATE|T|LOWER|UPPER|PROPER|TRIM)\s*\(
+        | (?P<mark>[&,()]) )\s* """,
     re.VERBOSE | re.IGNORECASE,
 )
 
@@ -360,4 +392,6 @@ def _term(tokens: list[re.Match[str]], read: Callable[[str, str], str | None]) -
     if "CHAR" in (token["call"] or "").upper():
         code = parts[0]
         return chr(int(code)) if code.isdecimal() and 0 < int(code) < 128 else None
-    return "".join(parts)
+    # LOWER, UPPER and PROPER change only the case, which no address depends on.
+    text = "".join(parts)
+    return re.sub(" +", " ", text).strip(" ") if (token["call"] or "").upper() == "TRIM" else text

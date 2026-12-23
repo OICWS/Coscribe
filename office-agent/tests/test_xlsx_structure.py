@@ -324,10 +324,11 @@ def test_a_name_built_from_a_cell_stops_a_rename(tmp_path: Path, space: str) -> 
         ('SUBSTITUTE(Summary!A1," ","_")', False),
         ('SUBSTITUTE("Xles!B2","X","Sa")', True),
         ('CHAR(83)&"ales!B2"', True),
-        ('LOWER("Archive!B2")', True),  # Whether a function changes the name is not known.
+        ('LOWER("Archive!B2")', False),
         ('"Archive"&"!B2"', False),
         ("ADDRESS(ROW()+1,2)", False),
         ('"Old"&"Sales!B2"', False),
+        ('IF(TRUE,"","Old")&"Sales!B2"', True),
     ],
 )
 def test_an_address_from_parts_stops_a_change_of_its_sheet(
@@ -804,7 +805,17 @@ def _plan(folder: Path) -> Path:
         ("SUM(INDIRECT(Summary!$A$1&Summary!$B$1))", "an1[Actual]", False),
         ("SUM(INDIRECT(Summary!$A$1))", "Other1[Actual]", False),
         ("SUM(INDIRECT(Summary!$B$1))", "Plan1[Actual]", False),
-        ("SUM(INDIRECT(TRIM(Summary!$B$1)))", "Plan1[Actual]", True),
+        ("SUM(INDIRECT(TRIM(Summary!$A$1)))", " Plan1[Actual]", True),
+        ("SUM(INDIRECT(TRIM(Summary!$B$1)))", "Plan1[Actual]", False),
+        ("SUM(INDIRECT(IFERROR(Summary!$B$1,0)))", "Plan1[Actual]", True),
+        ('SUM(INDIRECT(LOWER(Summary!$A$1&"an1")&"[Actual]"))', "Pl", True),
+        ('SUM(INDIRECT(LOWER(Summary!$A$1&"an1")&"[Actual]"))', "Cl", False),
+        ('SUM(INDIRECT(Summary!A1&Summary!B1&"[Actual]"))', "Pl", True),
+        ("ROWS(INDIRECT(CONCAT(Summary!A1,Summary!B1)))", "Pl", True),
+        ('SUM(INDIRECT("Pl"&Summary!A1))', "an1", True),
+        ('SUM(INDIRECT("Other1["&Summary!A1&"]"))', "Actual", False),
+        ('SUM(INDIRECT("B"&Summary!A1))', "5", False),
+        ("SUM(INDIRECT(TRIM(Summary!A1)))", " Plan1 ", True),
         ('HYPERLINK("#Plan1","go")', "", True),
         ('HYPERLINK("#"&"Plan1[Actual]","go")', "", True),
         ('HYPERLINK("Plan1.xlsx","Plan1")', "", False),
@@ -941,7 +952,7 @@ def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> No
     path = _plan(tmp_path)
     swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
     _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1[Item] [note]"], [text]]})
-    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT (TRIM(A9)))"]]})
+    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT (IFERROR(A9,0)))"]]})
     original = path.read_bytes()
     with pytest.raises(ValueError, match=r"Plan!A9 holds .*INDIRECT in cell Plan!G1"):
         _cells(path, swap)

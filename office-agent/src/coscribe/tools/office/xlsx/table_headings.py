@@ -19,9 +19,10 @@ from .text_addresses import (
     READERS,
     Address,
     by_name,
+    folded,
+    makes_a_table,
     makes_brackets,
     plain,
-    remakes_cells,
     resolved,
     spells,
     text_addresses,
@@ -233,7 +234,7 @@ def _refuse_addresses_in_cells(
             whole = [
                 table + bracket + rest
                 for table in tables
-                if bracket and table.endswith(begin.strip().casefold())
+                if bracket and folded(table).endswith(folded(begin))
             ]
             if (not bracket and "]" in begin) or any(
                 text.count("[") > text.count("]") or _renamed(text, tables) != text
@@ -341,7 +342,7 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
             at = key if full == text else (key[0], "name", key[2])
             elsewhere = _reads_elsewhere(workbook, at, full, tables)
             # The calculator finds no table for an INDIRECT, so a result in a cell shows nothing.
-            if not elsewhere and remakes_cells(full):
+            if not elsewhere and makes_a_table(full):
                 raise ValueError(_FROM_PARTS.format(text))
             if full != text and not elsewhere:
                 _refuse_addresses_in_names(text, full, tables)

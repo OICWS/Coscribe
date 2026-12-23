@@ -23,6 +23,9 @@ from .text_addresses import (
     READERS,
     Address,
     by_name,
+    folded,
+    joins_a_table,
+    makes_a_table,
     plain,
     resolved,
     sheet_from_cells,
@@ -78,6 +81,8 @@ def _names_a_sheet(place: Address, names: Mapping[str, str]) -> bool:
             pattern = name if len(old) > 2 else rf"(?<!\w){name}(?!\w)"
         else:  # `"Sales"&"!A1"`, or `"'"&"Sales'!A1"`
             pattern = rf"^[#']*{name}'?$|^{name}'!"
+            if "" in parts:  # Perhaps nothing stands before it, as in `""&"Sales!A1"`.
+                pattern += rf"|^{name}!"
         if re.search(pattern, plain(place.text)) or spells(parts, old):
             return True
     return False
@@ -364,7 +369,7 @@ def _may_name(text: str, sheets: list[str], others: set[str]) -> bool:
     if not (found := _ADDRESS.fullmatch(plain(text).removeprefix("#"))):
         return False
     sheet = found["sheet"].strip("'")
-    return any(old.endswith(sheet) for old in sheets) or bool(
+    return any(folded(old).endswith(folded(sheet)) for old in sheets) or bool(
         found["cells"] and sheet not in others
     )
 
@@ -440,13 +445,15 @@ def _users_of_tables(entries: Mapping[str, bytes], gone: set[str]) -> list[str]:
             if not uses and READERS.search(said):
                 full = with_names(said, names)
                 for text in text_addresses(full).values():
-                    parts = [plain(one) for one in text.parts]
+                    parts = [plain(one).strip() for one in text.parts]
                     uses |= tables_in(text.text) & gone
                     uses |= {table for table in gone if spells(parts, table)}
                 known = resolved(full, cells.of(part))
                 if known is not None:
                     uses |= {table for text in known for table in tables_in(text)} & gone
-                elif not uses and _shows_no_result(node) and sheet_from_cells(full):
+                elif not uses and (makes_a_table(full) or joins_a_table(full, gone)):
+                    uses = gone
+                elif not uses and sheet_from_cells(full):
                     held = _tables_in_cells(entries, gone) if held is None else held
                     uses = held
             if uses:
@@ -456,9 +463,9 @@ def _users_of_tables(entries: Mapping[str, bytes], gone: set[str]) -> list[str]:
 
 def _tables_in_cells(entries: Mapping[str, bytes], gone: set[str]) -> set[str]:
     """The tables that a text in a cell can name, whole or by the end of an address."""
-    texts = [plain(text) for text in _texts_in_cells(entries)]
-    begins = {text.partition("[")[0].strip() for text in texts if "[" in text}
-    return {table for table in gone if table in texts or any(map(table.endswith, begins))}
+    texts = {folded(text) for text in _texts_in_cells(entries)}
+    begins = tuple({text.partition("[")[0] for text in texts if "[" in text})
+    return {table for table in gone if folded(table) in texts or folded(table).endswith(begins)}
 
 
 def _around(order: list[str], deleted: Mapping[str, str]) -> set[tuple[str, str]]:
