@@ -26,6 +26,12 @@ _NO_TEXT = {
     *("SUMPRODUCT", "MIN", "MAX", "EXACT", "ISNUMBER", "ISTEXT", "ISERROR", "ISBLANK", "INDIRECT"),
 }
 _LOOKUPS = {"VLOOKUP", "HLOOKUP", "LOOKUP", "XLOOKUP"}
+# What these return comes from the texts and cells in the formula.
+_KNOWN = (_NO_TEXT | _LOOKUPS | _JOINED) - {"INDIRECT"} | {
+    *("IF", "IFS", "CHOOSE", "SWITCH", "AND", "OR", "NOT", "INDEX", "TEXTJOIN", "TEXT", "VALUE"),
+    *("SUBSTITUTE", "REPLACE", "LOWER", "UPPER", "PROPER", "TRIM", "CLEAN", "LEFT", "RIGHT", "MID"),
+    *("ABS", "INT", "ROUND", "MOD", "AVERAGE", "TODAY", "YEAR", "MONTH", "DAY", "WEEKNUM"),
+}
 _CALLS = re.compile(
     r""" (?P<text>"(?:[^"]|"")*") | '(?:[^']|'')*' | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]
         | (?P<open>(?P<call>[\w.]*)\s*[({]) | (?P<close>[)}]) | (?P<next>,) """,
@@ -64,6 +70,8 @@ class Address:
     changed: bool = False
     # All the texts of the same address, in their order.
     parts: list[str] = field(default_factory=list)
+    # A function in the address brings a text that the formula does not show.
+    foreign: bool = False
 
     def join(self, formula: str, start: int, end: int, call: str = "", at: int = 0) -> None:
         """What `&` beside `formula[start:end]`, or its place `at` in a CONCAT, adds to it."""
@@ -103,8 +111,11 @@ def text_addresses(formula: str) -> dict[int, Address]:
             if call in _BY_TEXT:
                 places = _places(formula, call, [text for at, text in texts if at == 0])
                 parts = [text.text for text in places.values()]
+                foreign = bool(places) and _foreign(
+                    next(_calls_of(formula[start : token.end()], call))[0]
+                )
                 for text in places.values():
-                    text.parts = parts
+                    text.parts, text.foreign = parts, foreign
                 found |= places
             elif calls:
                 outer, _, place, others = calls[-1]
@@ -133,30 +144,64 @@ def _places(formula: str, call: str, texts: list[Address]) -> dict[int, Address]
     return {text.start: text for text in texts}
 
 
-def _arguments(formula: str, name: str) -> Iterator[str]:
-    """The first argument of each call of a function."""
+def _calls_of(formula: str, name: str) -> Iterator[list[str]]:
+    """The arguments of each call of a function."""
     for call in re.finditer(rf"\b{name}\s*\(", formula, re.IGNORECASE):
-        depth, end = 0, len(formula)
-        for token in _CALLS.finditer(formula, call.end()):
+        depth, begin, arguments = 0, call.end(), []
+        for token in _CALLS.finditer(formula, begin):
             if not depth and (token["next"] or token["close"]):
-                end = token.start()
-                break
+                arguments.append(formula[begin : token.start()])
+                begin = token.end()
+                if token["close"]:
+                    break
             depth += bool(token["open"]) - bool(token["close"])
-        yield formula[call.end() : end]
+        yield arguments or [formula[begin:]]
+
+
+def _foreign(argument: str) -> bool:
+    """Whether a function in it can bring a text that no literal and no cell shows, as CHAR can."""
+    for token in _CALLS.finditer(argument):
+        name = (token["call"] or "").upper().rpartition(".")[2]
+        # ADDRESS names a sheet only in its fifth argument.
+        if name and name not in _KNOWN and name != "ADDRESS":
+            return True
+    return any(len(arguments) > 4 for arguments in _calls_of(argument, "ADDRESS"))
 
 
 def sheet_from_cells(formula: str) -> str:
-    """How an INDIRECT in the formula takes its sheet from a cell: "part" as in `A1&"!B2"`,
-    "whole" where a cell can hold the full address, and "" where the formula names the sheet."""
+    """How an INDIRECT in the formula hides its sheet: "part" where it is put together, as in
+    `A1&"!B2"`, "whole" where a cell can hold the address, and "" where the formula names it."""
     how = ""
-    for argument in _arguments(formula, "INDIRECT"):
-        bare = re.sub(r'"(?:[^"]|"")*"', '""', argument)
-        if not _READS.search(bare):
-            continue
-        texts = text_addresses(f"INDIRECT({argument})").values()
-        sheets = [text for text in texts if "!" in text.text]
-        known = all(PARTS.match(t.text) and not (t.led or t.changed) for t in sheets)
-        if not known or "ADDRESS(" in bare.upper():
+    for argument in (arguments[0] for arguments in _calls_of(formula, "INDIRECT")):
+        texts = list(text_addresses(f"INDIRECT({argument})").values())
+        begins = argument.lstrip().startswith('"') and texts and texts[0].text
+        if begins and "!" in begins and PARTS.match(begins):
+            continue  # Whatever follows is on this sheet.
+        reads = bool(_READS.search(re.sub(r'"(?:[^"]|"")*"', '""', argument)))
+        changed = any(text.changed for text in texts)
+        split = any(
+            "!" in t.text and (t.led or t.changed or not PARTS.match(t.text)) for t in texts
+        )
+        if _foreign(argument) or (split and (reads or changed)):
             return "part"
-        how = how if sheets else "whole"
+        how = "whole" if reads else how
     return how
+
+
+def plain(text: str) -> str:
+    return text.replace("''", "'").casefold()
+
+
+def spells(parts: list[str], name: str) -> bool:
+    """Whether some of the parts, in their order, make `name`, as `"Sa"&"les!A1"` does."""
+    left: set[str] = set()  # what a part to come has to begin with
+    for part in filter(None, parts):
+        if any(re.match(rf"{re.escape(rest)}(?!\w)", part) for rest in left):
+            return True
+        left |= {rest.removeprefix(part) for rest in left if rest.startswith(part)}
+        left |= {
+            name[at:]
+            for at in range(1, len(name))
+            if re.search(rf"(?<!\w){re.escape(name[:at])}$", part)
+        }
+    return False

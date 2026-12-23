@@ -12,7 +12,7 @@ from typing import Any
 
 from coscribe_xlsx import describe
 
-from .text_addresses import text_addresses
+from .text_addresses import Address, plain, spells, text_addresses
 
 # A table name can begin with a backslash.
 _TABLE = r"(?:[^\W\d]|\\)[\w.?\\]*"
@@ -62,6 +62,17 @@ def _headings(table: Any, sheet: Any, written: set[str]) -> dict[str, str]:
     return {was: now for was, now in zip(old, names, strict=True) if was != now}
 
 
+def _hides(place: Address, tables: Mapping[str, Mapping[str, str]]) -> bool:
+    """Whether the brackets can come from a function, as in `"Sales"&CHAR(91)&"Actual"`."""
+    if not place.foreign:
+        return False
+    parts = [plain(part) for part in place.parts]
+    names = {*tables, *(old for columns in tables.values() for old in columns)}
+    return any(
+        spells(parts, name) or any(part.strip("#[]") == name for part in parts) for name in names
+    )
+
+
 def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str = "") -> str:
     """`owner` is the table the formula is in, which `[@Actual]` there does not name."""
 
@@ -84,7 +95,7 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
             # With `!` the bracket is around the name of another file.
             outside = "!" in re.sub(r"\[[^\[\]]*\]?", "", text)
             split = place.joined or place.changed or not whole
-            if "[" in text and not outside and not other and split:
+            if ("[" in text and not outside and not other and split) or _hides(place, tables):
                 raise ValueError(
                     f"{formula} puts a column name together from parts, so it cannot follow a new "
                     "heading. Change that formula first"

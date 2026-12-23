@@ -17,11 +17,14 @@ from coscribe_xlsx import chart_places
 from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
 
 from .helpers import split_sheet_ref
-from .text_addresses import PARTS, Address, sheet_from_cells, text_addresses
+from .text_addresses import PARTS, Address, plain, sheet_from_cells, spells, text_addresses
 
 # No sheet of a user has this in its name. It never reaches a saved file.
 _PRIVATE = "\ue000"
 _CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
+_ADDRESS = re.compile(
+    r"\s*(?P<sheet>[^!]*)!(?P<cells>\$?[a-z]{1,3}\$?\d+(?::[^\s!]*)?|[^\W\d][\w.]*(?:\[.*\])?)?\s*"
+)
 _VML_FORMULA = re.compile(r"(<\w+:Fmla(?!Macro)\w+>)([^<]*)(?=<)")
 _FORMULAS = {
     *("f", "formula", "formula1", "formula2", "definedName", "sqref"),
@@ -53,7 +56,7 @@ def _spelled(name: str, quoted: bool = False) -> str:
 def _names_a_sheet(place: Address, names: Mapping[str, str]) -> bool:
     """Whether a text in an address, or a few together, have the name of a sheet that gets another
     one."""
-    parts = [_plain(part) for part in place.parts]
+    parts = [plain(part) for part in place.parts]
     for old, new in names.items():
         if old == new.casefold():
             continue
@@ -63,27 +66,8 @@ def _names_a_sheet(place: Address, names: Mapping[str, str]) -> bool:
             pattern = name if len(old) > 2 else rf"(?<!\w){name}(?!\w)"
         else:  # `"Sales"&"!A1"`, or `"'"&"Sales'!A1"`
             pattern = rf"^[#']*{name}'?$|^{name}'!"
-        if re.search(pattern, _plain(place.text)) or _spells(parts, old):
+        if re.search(pattern, plain(place.text)) or spells(parts, old):
             return True
-    return False
-
-
-def _plain(text: str) -> str:
-    return text.replace("''", "'").casefold()
-
-
-def _spells(parts: list[str], name: str) -> bool:
-    """Whether some of the parts, in their order, make `name`, as `"Sa"&"les!A1"` does."""
-    left: set[str] = set()  # what a part to come has to begin with
-    for part in filter(None, parts):
-        if any(re.match(rf"{re.escape(rest)}(?!\w)", part) for rest in left):
-            return True
-        left |= {rest.removeprefix(part) for rest in left if rest.startswith(part)}
-        left |= {
-            name[at:]
-            for at in range(1, len(name))
-            if re.search(rf"(?<!\w){re.escape(name[:at])}$", part)
-        }
     return False
 
 
@@ -259,8 +243,9 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
                 continue
             if (how := sheet_from_cells(said)) == "part":
                 raise ValueError(
-                    f"{where.of(part, node)}: {said} takes the name of a sheet from a cell, so "
-                    "nothing shows whether it still finds the same cells. Change that formula first"
+                    f"{where.of(part, node)}: {said} puts the name of a sheet together from parts "
+                    "or takes it from a cell, and has no result that shows whether it still finds "
+                    "the same cells. Change that formula first"
                 )
             whole += [f"{where.of(part, node)}: {said}"] if how else []
     if whole and (text := next(_addresses_in_cells(entries, old), None)):
@@ -271,16 +256,21 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
 
 
 def _addresses_in_cells(entries: dict[str, bytes], sheets: list[str]) -> Iterator[str]:
+    """The texts in cells that can be the address, or the end of one, on one of the sheets."""
     from lxml import etree
 
-    names = "|".join(re.escape(sheet) for sheet in sheets)
-    address = re.compile(rf"\s*'?(?:{names})'?![^\s!]+\s*")
+    others = {title.casefold() for title in sheet_parts(entries)} - set(sheets)
     for part, data in entries.items():
         if part != "xl/sharedStrings.xml" and not part.startswith("xl/worksheets/sheet"):
             continue
         for node in etree.fromstring(data).iter("{*}si", "{*}is", "{*}v"):
             text = "".join(node.itertext())
-            if address.fullmatch(_plain(text)):
+            if not (found := _ADDRESS.fullmatch(plain(text))):
+                continue
+            sheet = found["sheet"].strip("'")
+            if any(old.endswith(sheet) for old in sheets) or (
+                found["cells"] and sheet not in others
+            ):
                 yield text
 
 
