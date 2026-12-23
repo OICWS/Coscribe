@@ -96,7 +96,11 @@ def text_addresses(formula: str) -> set[int]:
         elif token["close"]:
             call, last, texts = calls.pop()
             if call in _BY_TEXT:
-                found |= {start for at, start in texts if at == 0}
+                places = {start for at, start in texts if at == 0}
+                if call == "HYPERLINK" and not any(formula.startswith('"#"', p) for p in places):
+                    # Without the mark it is a file, and `Sales!plan.xlsx` is a file name.
+                    places = {start for start in places if formula.startswith('"#', start)}
+                found |= places
             elif calls:
                 calls[-1][2].extend(
                     (calls[-1][1], start) for at, start in texts if _returns(call, at, last)

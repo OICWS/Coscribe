@@ -76,9 +76,13 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
             if match.start() not in places:
                 return match[0]
             text = match[0][1:-1].replace('""', '"')
-            part = _BEGUN.search(text)
-            whole = text.count("[") <= text.count("]")
-            if not whole and (part is None or part[1].casefold() in tables):
+            before, after = formula[: match.start()].rstrip()[-1:], formula[match.end() :].lstrip()
+            part = _BEGUN.match(text.removeprefix("#"))
+            whole = part and text.endswith("]") and text.count("[") == text.count("]")
+            joined = before == "&" or after.startswith("&")
+            other = part and before != "&" and part[1].casefold() not in tables
+            # With `!` the bracket is around the name of another file.
+            if "[" in text and "!" not in text and not other and (joined or not whole):
                 raise ValueError(
                     f"{formula} puts a column name together from parts, so it cannot follow a new "
                     "heading. Change that formula first"

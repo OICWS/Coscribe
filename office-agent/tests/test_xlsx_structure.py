@@ -274,6 +274,8 @@ def test_check_boxes_stay_on_their_sheet_in_the_order_given(tmp_path: Path, exis
             'HYPERLINK(IF(B1="Sales!A1","#Sales!"&"A1",MID("Sales!A1",1,2)),A1)',
             'HYPERLINK(IF(B1="Sales!A1","#\'New one\'!"&"A1",MID("Sales!A1",1,2)),A1)',
         ),
+        ('HYPERLINK("Sales!report.xlsx","go")', 'HYPERLINK("Sales!report.xlsx","go")'),
+        ('HYPERLINK("#"&"Sales!A1","go")', 'HYPERLINK("#"&"\'New one\'!A1","go")'),
         (
             'HYPERLINK(SWITCH(A1,"Sales!A1","#Sales!B1","Sales!B1","x","#Sales!C1"),"go")',
             'HYPERLINK(SWITCH(A1,"Sales!A1","#\'New one\'!B1","Sales!B1","x",'
@@ -503,6 +505,32 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
     _cells(path, {"sheet": "Plan", "at": "G2", "rows": [["none"]]})
     _cells(path, swap)
     assert load_workbook(path)["Plan"]["G1"].value == '=SUM(INDIRECT("Plan1[Budget]"))'
+
+
+@pytest.mark.parametrize(
+    ("argument", "expected"),
+    [
+        ('"Plan1"&"[Actual]"', None),
+        ('"Plan1["&"Actual]"', None),
+        ('A1&"["&B1&"]"', None),
+        ('CONCATENATE("Plan1","[Actual]")', None),
+        ('"Pl"&"an1[Actual]"', None),
+        ('IF(A1,"Plan1[Actual]","Plan1[Item]")', 'IF(A1,"Plan1[Budget]","Plan1[Item]")'),
+        ('"Other["&A1&"]"', '"Other["&A1&"]"'),
+        ('"[Book.xlsx]Plan!"&A1', '"[Book.xlsx]Plan!"&A1'),
+    ],
+)
+def test_an_address_of_a_column_is_followed_only_where_it_is_whole(
+    argument: str, expected: str | None
+) -> None:
+    from coscribe.tools.office.xlsx.table_headings import _renamed
+
+    tables = {"plan1": {"actual": "Budget", "budget": "Actual"}}
+    if expected is None:
+        with pytest.raises(ValueError, match="from parts"):
+            _renamed(f"=SUM(INDIRECT({argument}))", tables)
+    else:
+        assert _renamed(f"=SUM(INDIRECT({argument}))", tables) == f"=SUM(INDIRECT({expected}))"
 
 
 @pytest.mark.parametrize("text", ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]"])
