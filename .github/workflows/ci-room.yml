@@ -3,6 +3,11 @@ name: CI room
 # Start again what the limits of scripts/ci_gate.py turned away, once there is room (decision 0092),
 # so that no pull request waits for somebody to notice.
 "on":
+  # A finished run is when room appears. GitHub starts a schedule hours late or not at all, so the
+  # schedule only covers what no finished run follows.
+  workflow_run:
+    workflows: ["coscribe CI"]
+    types: [completed]
   schedule:
     - cron: "13,43 * * * *"
   workflow_dispatch:
