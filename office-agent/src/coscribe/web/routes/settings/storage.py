@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -39,6 +40,14 @@ def _refused(why: str, status: int = 409) -> JSONResponse:
     return JSONResponse({"error": why}, status_code=status)
 
 
+def _records(folder: Path) -> list[Path]:
+    """`glob` finds nothing in a folder it may not read; that must not look like no work."""
+    try:
+        return [Path(entry) for entry in os.scandir(folder) if entry.name.endswith(".json")]
+    except FileNotFoundError:
+        return []
+
+
 def _recycle(file: UploadToRecycle) -> None:
     now = Path(file.path).lstat()
     if (now.st_size, now.st_mtime_ns // 1_000_000) != (file.size, file.modified):
@@ -71,7 +80,9 @@ class _Pages:
         """Whether anything could be using a run's files: a conversation part way (a scheduled
         run is one too), a background agent, a script or command in the background, or a run
         another process started."""
-        agents = (self._state_dir / "subagent_tasks").glob("*.json")
+        agents = _records(self._state_dir / "subagent_tasks")
+        # Raises where `list_all` would find no task.
+        _records(self._state_dir / "scheduled_tasks")
         runs = [r for t in ScheduledTriggerStore(self._state_dir).list_all() for r in t.runs]
         return (
             any(run.status == "running" for run in runs)
@@ -82,7 +93,7 @@ class _Pages:
 
     def _script_running(self) -> bool:
         tasks = BackgroundTaskStore(self._state_dir)
-        for record in tasks.root.glob("*.json"):
+        for record in _records(tasks.root):
             try:
                 status = json.loads(read_text_with_retry(record)).get("status")
             except FileNotFoundError:

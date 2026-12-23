@@ -38,6 +38,7 @@ def app_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The desktop app's layout: the state folder and the rest inside one data folder."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("COSCRIBE_APP_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(preview_cleanup, "_SETTLE", 0)
     (tmp_path / "state").mkdir()
     (tmp_path / "workspace").mkdir()
     return tmp_path
@@ -528,3 +529,25 @@ def test_a_damaged_record_stops_a_clear_for_a_day_only(client: Any, app_folder: 
     long_ago = time.time() - 25 * 60 * 60
     os.utime(damaged, (long_ago, long_ago))
     assert _clear(client, "scratch").json()["files"] == 1
+
+
+@pytest.mark.parametrize("folder", ["background_tasks", "scheduled_tasks", "subagent_tasks"])
+def test_a_folder_of_records_that_cannot_be_read_stops_a_clear(
+    client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    state = app_folder / "state"
+    kept = _write(state / "script-scratch" / "run" / "a.txt", 3)
+    closed = state / folder
+    closed.mkdir(exist_ok=True)
+    scandir = os.scandir
+
+    def refuse(path: Any = ".") -> Any:
+        if Path(path) == closed:
+            raise PermissionError("denied")
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", refuse)
+
+    answer = _clear(client, "scratch")
+    assert (answer.status_code, answer.json()) == (409, {"error": "cannot_tell"})
+    assert kept.exists()
