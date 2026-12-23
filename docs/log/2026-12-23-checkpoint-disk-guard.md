@@ -12,8 +12,10 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
 - Low space: a chat turn doesn't start with less than 1 GB free on the database's disk; a
   running chat is stopped through Stop below 512 MB, with a message saying how much is free.
   Other runs fail their next checkpoint below 512 MB; a task's result is still recorded down to
-  128 MB, below which nothing is written. The check samples free space before each write; it is
-  not a hard quota, so one write can still pass the line.
+  128 MB, below which nothing is written. Turns write their checkpoints synchronously, so a
+  refused checkpoint ends the run before another tool acts, and the finished results stay in
+  its state. The check samples free space before each write; it is not a hard quota, so one
+  write can still pass the line.
 - Grown files: on start the app trims every stored chat in the background, so SQLite reuses
   the freed pages and the file stops growing. Shrinking it is a separate PR. The WAL is capped
   at 64 MB.
