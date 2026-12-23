@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import uuid
@@ -27,6 +26,7 @@ from ....runtime import (
     resolve_secret,
     store_secret,
 )
+from ....state_files import write_state
 from ...provider_catalog import (
     BUILTIN_CATALOG,
     BUILTIN_PROVIDERS,
@@ -392,8 +392,7 @@ def _save_custom_provider(
 
     raw["providers"][name] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    harden_file_permissions(path)
+    write_state(path, raw, indent=2, private=True)
     if state.settings.providers_config_path is None:
         state.settings.providers_config_path = path
         set_key(".env", "COSCRIBE_PROVIDERS_CONFIG_PATH", str(path))
@@ -489,8 +488,7 @@ def router(state: AppState) -> APIRouter:
         removed = raw["providers"].pop(name, None)
         if removed is not None:
             delete_secret(removed.get("api_key"))
-        settings.providers_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-        harden_file_permissions(settings.providers_config_path)
+        write_state(settings.providers_config_path, raw, indent=2, private=True)
         context_window_client.deregister_custom_provider(name)
         return {"restart_required": False}
 

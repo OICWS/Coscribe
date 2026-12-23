@@ -24,7 +24,7 @@ for HTML blocks and an optional picture resolver (`export.py`). Import them from
 the server and the conversation reach them through `coscribe.tools`.
 
 ## Depends on
-`coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`.
+`coscribe.state_files`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`.
 
 ## Invariants
 - An edit changes only the lines of the blocks it names; every other line stays byte for byte, and a

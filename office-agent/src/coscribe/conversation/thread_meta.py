@@ -17,6 +17,7 @@ from openai import OpenAIError
 
 from .. import tools
 from ..config import Settings
+from ..state_files import forget_state, read_state
 from ..thread_paths import thread_file
 
 logger = logging.getLogger(__name__)
@@ -35,11 +36,8 @@ class ThreadMetaStore:
     def _groups_path(self) -> Path:
         return self.root / "thread_groups.json"
 
-    def get(self, thread_id: str) -> dict[str, Any]:
-        try:
-            data = json.loads(self._path(thread_id).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            data = {}
+    def get(self, thread_id: str, *, changing: bool = False) -> dict[str, Any]:
+        data = read_state(self._path(thread_id), dict, changing=changing)
         return {
             "closed_outputs": data.get("closed_outputs", {}),
             "group": data.get("group") or None,
@@ -50,7 +48,7 @@ class ThreadMetaStore:
         }
 
     def update(self, thread_id: str, **fields: Any) -> dict[str, Any]:
-        meta = self.get(thread_id)
+        meta = self.get(thread_id, changing=True)
         meta.update(fields)
         if meta == {
             "group": None,
@@ -65,7 +63,7 @@ class ThreadMetaStore:
         return meta
 
     def delete(self, thread_id: str) -> None:
-        self._path(thread_id).unlink(missing_ok=True)
+        forget_state(self._path(thread_id))
         ThreadModelStore(self.root).forget(thread_id)
 
     def mark_finished(self, thread_id: str, watched: bool) -> None:
@@ -77,18 +75,15 @@ class ThreadMetaStore:
         if self.get(thread_id)["unseen"]:
             self.update(thread_id, unseen=False)
 
-    def groups(self) -> list[str]:
-        try:
-            data = json.loads(self._groups_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        return [g for g in data if isinstance(g, str)] if isinstance(data, list) else []
+    def groups(self, *, changing: bool = False) -> list[str]:
+        data = read_state(self._groups_path, list, changing=changing)
+        return [g for g in data if isinstance(g, str)]
 
     def add_group(self, name: str) -> str:
         name = name.strip()[:MAX_GROUP_NAME]
         if not name:
             raise ValueError("A group needs a name.")
-        groups = self.groups()
+        groups = self.groups(changing=True)
         existing = next((g for g in groups if g.casefold() == name.casefold()), None)
         if existing is not None:
             return existing
@@ -107,7 +102,7 @@ class ThreadMetaStore:
         new = new.strip()[:MAX_GROUP_NAME]
         if not new:
             raise ValueError("A group needs a name.")
-        groups = self.groups()
+        groups = self.groups(changing=True)
         if old not in groups:
             raise KeyError(old)
         clash = next((g for g in groups if g != old and g.casefold() == new.casefold()), None)
@@ -122,7 +117,7 @@ class ThreadMetaStore:
 
     def delete_group(self, name: str) -> None:
         """Its conversations become ungrouped."""
-        groups = self.groups()
+        groups = self.groups(changing=True)
         if name not in groups:
             raise KeyError(name)
         tools.document_files.write_state_json(

@@ -41,6 +41,7 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 from ...runtime import tool_metadata
+from ...state_files import read_text_with_retry, write_state
 
 VALID_KINDS = ("timer", "task", "subagent", "event")
 VALID_STATUSES = ("pending", "woken", "cancelled")
@@ -83,16 +84,14 @@ class _Sequence:
                 time.sleep(0.005)
         try:
             try:
-                current = int(json.loads(self.path.read_text(encoding="utf-8"))["seq"])
+                current = int(json.loads(read_text_with_retry(self.path))["seq"])
             except (OSError, ValueError, KeyError, TypeError):
                 # An unreadable counter must not restart at 0: new numbers
                 # would fall below those already on disk. The clock in ns is
                 # above any count this file could have reached.
                 current = time.time_ns()
             value = current + 1
-            tmp_path = self.path.with_suffix(".tmp")
-            tmp_path.write_text(json.dumps({"seq": value}), encoding="utf-8")
-            os.replace(tmp_path, self.path)
+            write_state(self.path, {"seq": value})
             return value
         finally:
             self._lock.unlink(missing_ok=True)
@@ -167,12 +166,7 @@ class WakeStore:
         self.root = Path(state_dir) / "wakes"
 
     def save(self, wake: WakeRequest) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._path_for(wake.wake_id)
-        tmp_path = path.with_suffix(".tmp")
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(wake.to_dict(), handle, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
+        write_state(self._path_for(wake.wake_id), wake.to_dict(), indent=2)
 
     def load(self, wake_id: str) -> WakeRequest | None:
         path = self._path_for(wake_id)
@@ -212,18 +206,13 @@ class SignalStore:
         self.root = Path(state_dir) / "signals"
 
     def signal(self, event_key: str, payload: str) -> dict[str, Any]:
-        self.root.mkdir(parents=True, exist_ok=True)
         record = {
             "event_key": event_key,
             "signaled_at": _now_iso(),
             "seq": _Sequence(self.root.parent).next(),
             "payload": payload,
         }
-        path = self._path_for(event_key)
-        tmp_path = path.with_suffix(".tmp")
-        with tmp_path.open("w", encoding="utf-8") as handle:
-            json.dump(record, handle, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
+        write_state(self._path_for(event_key), record, indent=2)
         return record
 
     def fired_since(self, event_key: str, since_iso: str, since_seq: int | None = None) -> bool:
