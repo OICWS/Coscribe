@@ -31,8 +31,8 @@ A name, chart or PivotTable that reads the sheet has to be changed before the sh
 INDIRECT, and HYPERLINK inside the workbook, read an address from a text. One rule covers renames,
 deletions and new headings (`xlsx/text_addresses.py`). One plain text is followed. One cell that
 holds the address is read, and the change is refused when that text would no longer be right. Any
-other argument (a join, a function, a defined name, a cell with a formula) is refused, and the
-message names the formula. Whether such an address is harmless is not worked out: each proof we
+other argument (a join, a function, a defined name, a cell with a formula) is refused, and so is an
+address with a file name. The message names the formula. Whether such an address is harmless is not worked out: each proof we
 tried missed another form and saved a wrong reference. The cost is that a workbook with a harmless
 built address cannot have these changes until that formula is written in one of the two forms.
 

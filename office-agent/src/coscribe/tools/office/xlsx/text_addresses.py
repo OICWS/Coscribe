@@ -38,14 +38,14 @@ _CELL = re.compile(
     r"(?:(?P<sheet>'(?:[^']|'')+'|[^\W\d][\w.]*)!)?"
     r"(?P<cell>\$?(?P<column>[A-Za-z]{1,3})\$?(?P<row>[1-9][0-9]{0,6}))"
 )
-# A link that begins with this text leads to a file or a web page.
-_OUTSIDE = re.compile(r"""(?:CONCAT(?:ENATE)?\s*\(\s*)?"[^"#\s\[']""", re.IGNORECASE)
-# `[Book.xlsx]Sales!A1` or `Book.xlsx!Plan1[Actual]`: the file can be this workbook.
-_IN_FILE = re.compile(
-    r"\s*#?\s*(?P<quote>')?"
-    r"(?:\[[^\[\]]*\.xl\w+\]|(?P<file>[^'!\[\]#]*\.xl\w+)(?='?!))(?P<rest>.*)",
-    re.IGNORECASE | re.DOTALL,
+# A link that begins with this text leads out of the workbook.
+_OUTSIDE = re.compile(
+    r"""(?:CONCAT(?:ENATE)?\s*\(\s*)?"\s*(?:https?|ftp|mailto|tel):""", re.IGNORECASE
 )
+# `C:\Reports\[Book.xlsx]Sales!A1` or `Book.xlsx!Plan1[Actual]`: the file can be this workbook.
+_IN_FILE = re.compile(r"[^!]*(?:\[[^!]*\][^!]*|\.xl\w*'?)!", re.IGNORECASE)
+# What a link opens in a file: `Book.xlsx#Sales!A1`.
+_LINK_IN_FILE = re.compile(r"[^#]+\.xl\w*#(?P<rest>.*)", re.IGNORECASE | re.DOTALL)
 _NAMES = re.compile(
     r""" "(?:[^"]|"")*" | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:[\w.]*![\w.\\?]*)?
         | (?P<of>(?:'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<name>[\w.\\?]+)(?!\s*\(|[!\w.\\?])
@@ -203,12 +203,15 @@ def _results(box: CellRange, texts: Texts) -> Iterator[tuple[int, int]]:
             yield top, left
 
 
-def _in_file(text: str) -> str:
-    """The address behind the name of a file, or an empty text."""
-    if (match := _IN_FILE.match(text)) is None:
-        return ""
-    rest = match["rest"]
-    return ("'" + rest if match["quote"] and not match["file"] else rest.lstrip("'")).lstrip("!")
+def _misses(address: Address, text: str, moved: Callable[[str], bool]) -> str:
+    """Why this text would lead to another place after the change, or an empty text."""
+    if _IN_FILE.match(text):
+        return "names a file, which can be this workbook. Write the address without the file"
+    inside = text
+    if address.link:
+        behind = _LINK_IN_FILE.match(text)
+        inside = behind["rest"] if behind else text[1:] if text.startswith("#") else ""
+    return "does not follow this change, so change it or the formula" if moved(inside) else ""
 
 
 def refuse_unknown(
@@ -220,11 +223,9 @@ def refuse_unknown(
     gives the cells an address can come from."""
     for address in addresses(formula):
         if address.text is not None:
-            if moved(_in_file(address.text)):
-                raise ValueError(
-                    f"{formula} reads an address with the name of a file, which does not follow "
-                    "this change. Write it without the file if it is this workbook"
-                )
+            followed = not address.link or address.text.startswith("#")  # See `with_text`.
+            if why := _misses(address, address.text, (lambda _: False) if followed else moved):
+                raise ValueError(f"{formula} reads {address.text!r}. That text {why} first")
             continue
         cells = held(address) if address.cell else None
         if cells is None and address.cell and address.cell.count("$") < 2:
@@ -243,11 +244,10 @@ def refuse_unknown(
                     f"{formula} reads its address from {where}, where a formula builds it, so it "
                     "cannot follow this change. Write that address as a text first"
                 )
-            inside = text.removeprefix("#") if text.startswith("#") or not address.link else ""
-            if moved(inside) or moved(_in_file(text)):
+            if why := _misses(address, text, moved):
                 raise ValueError(
                     f"{formula} reads its address from {where}, which holds {text!r}. That text "
-                    "does not follow this change, so change one of the two first"
+                    f"{why} first"
                 )
 
 

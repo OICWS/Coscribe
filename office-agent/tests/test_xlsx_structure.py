@@ -457,11 +457,14 @@ def test_a_cell_that_moves_with_a_rule_is_read_at_each_place(
     [
         ("[book.xlsx]Sales!A1", True),
         ("#'[book.xlsx]Sales'!A1", True),
-        ("[book.xlsx]Archive!A1", False),
+        ("[book.xlsx]Archive!A1", True),
         ("[book.xlsx]Plan!A1", True),
         ("book.xlsx!Plan1[Actual]", True),
         ("'book.xlsx'!Plan1", True),
-        ("book.xlsx!Other1", False),
+        ("book.xlsx!Other1", True),
+        ("'C:\\\\Reports\\\\[book.xlsx]Sales'!A1", True),
+        ("https://example.com/files/[book.xlsx]Sales!A1", True),
+        ("Archive!A1", False),
     ],
 )
 @pytest.mark.parametrize("form", ['INDIRECT("{}")', 'HYPERLINK("{}")', "INDIRECT(Summary!$A$1)"])
@@ -478,6 +481,19 @@ def test_an_address_with_the_name_of_the_file_stops_a_change(
     with pytest.raises(ValueError, match="name Far: ") if stops else nullcontext():
         _edit(path, _rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Plan"})
     assert (path.read_bytes() == original) == stops
+
+
+def test_a_link_to_a_file_stops_where_it_names_the_sheet(tmp_path: Path) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    book["Summary"]["A1"] = "C:\\Reports\\book.xlsx#Sales!A1"
+    book.save(path)
+    for link in ('"book.xlsx#Sales!A1"', "Summary!$A$1", '"C:\\Reports\\"&Summary!$A$2'):
+        _far(path, "name", f"HYPERLINK({link})")
+        with pytest.raises(ValueError, match="name Far: .*HYPERLINK"):
+            _edit(path, _rename("Sales", "Revenue"))
+    _far(path, "name", 'HYPERLINK("other.xlsx#Prices!A1")')
+    _edit(path, _rename("Sales", "Revenue"))
 
 
 @pytest.mark.parametrize(

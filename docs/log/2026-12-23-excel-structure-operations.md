@@ -35,6 +35,6 @@ the old state, and the save reported success (batch 45 R3, 13 bugs in #1609).
 
 ## Follow-ups
 - Accept more addresses that can be proved harmless: those a formula builds, and those with the name
-  of another file that has a sheet or table of the same name.
+  of another file.
 - The calculator answers `#REF!` for a sheet name in another letter case (`sales!A1`), which Excel
   accepts.
