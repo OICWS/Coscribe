@@ -155,7 +155,7 @@ def test_a_link_is_never_counted_or_followed_by_a_clear(client: Any, app_folder:
     assert _clear(client, "script_output").json()["files"] == 0
 
     assert outside.read_bytes() == b"x" * 100
-    assert not (scratch / "run").exists()
+    assert [p.name for p in (scratch / "run").iterdir()] == ["to-mine"]
 
 
 def test_a_clear_says_what_it_freed_and_keeps_the_folder(client: Any, app_folder: Path) -> None:
@@ -166,7 +166,7 @@ def test_a_clear_says_what_it_freed_and_keeps_the_folder(client: Any, app_folder
 
     assert _clear(client, "script_output").json() == {"freed": 24, "files": 2, "left": 0}
 
-    assert root.is_dir() and not list(root.iterdir())
+    assert root.is_dir() and not [p for p in root.rglob("*") if p.is_file()]
     assert kept.exists()
     last = (app_folder / "state" / "audit.jsonl").read_text(encoding="utf-8").splitlines()[-1]
     assert json.loads(last)["tool_name"] == "storage_clear_script_output"
@@ -249,17 +249,20 @@ def test_a_clear_is_refused_while_something_runs_in_the_background(
 def test_what_starts_after_the_look_is_not_removed(
     client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A conversation writes to its one folder again, and a script to a file it had."""
     scratch = app_folder / "state" / "script-scratch"
-    _write(scratch / "old" / "a.txt", 3)
+    _write(scratch / "run" / "a.txt", 3)
+    again = _write(scratch / "run" / "again.txt", 3)
 
-    def starts_now(_state: Any) -> bool:
-        _write(scratch / "new" / "b.txt", 5)
+    def starts_now(_pages: Any) -> bool:
+        _write(scratch / "run" / "b.txt", 5)
+        _write(again, 7)
         return False
 
     monkeypatch.setattr(storage_routes._Pages, "_at_work", starts_now)
 
     assert _clear(client, "scratch").json()["freed"] == 3
-    assert (scratch / "new" / "b.txt").exists()
+    assert {p.name for p in (scratch / "run").iterdir()} == {"again.txt", "b.txt"}
 
 
 def test_clearing_previews_keeps_those_a_chat_shows(
@@ -393,3 +396,51 @@ def test_previews_stay_while_a_chat_is_being_copied(
     assert unused.exists()
 
     assert _clear(client, "previews").json() == {"freed": 5, "files": 1, "left": 0}
+
+
+def test_a_script_of_another_process_counts_and_its_record_stays(
+    client: Any, app_folder: Path
+) -> None:
+    state = app_folder / "state"
+    kept = _write(state / "script-scratch" / "run" / "a.txt", 3)
+    task = {
+        "task_id": "b1", "thread_id": "t1", "language": "python", "description": "d",
+        "status": "running", "started_at": "2026-12-20T10:00:00",
+    }  # fmt: skip
+    BackgroundTaskStore(state).save(BackgroundTask.from_dict(task))
+    record = BackgroundTaskStore(state).root / "b1.json"
+    before = record.read_bytes()
+
+    assert _clear(client, "scratch").json() == {"error": "at_work"}
+    assert kept.exists() and record.read_bytes() == before
+
+    long_ago = time.time() - 25 * 60 * 60
+    os.utime(record, (long_ago, long_ago))
+    log = BackgroundTaskStore(state).log_path("b1")
+    log.write_text("still going")
+    assert _clear(client, "scratch").json() == {"error": "at_work"}
+
+    os.utime(log, (long_ago, long_ago))
+    assert _clear(client, "scratch").json() == {"freed": 3, "files": 1, "left": 0}
+
+
+@pytest.mark.parametrize("where", ["my-skills", "script-scratch/skills", "unknown/skills"])
+def test_a_folder_a_setting_puts_in_the_state_folder_counts_once_and_stays(
+    app_folder: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    state = app_folder / "state"
+    skill = _write(state / where / "report" / "SKILL.md", 223)
+    _write(state / "script-scratch" / "run" / "a.txt", 3)
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="ok")])
+    with _client_lg(app_folder, monkeypatch, model, skills_dir=state / where) as client:
+        assert _size(client, "skills")["size"] == 223
+        places = [p["id"] for p in client.get("/api/storage").json()["places"]]
+        everything = sum(_size(client, place)["size"] for place in places)
+        on_disk = sum(
+            p.stat().st_size
+            for p in app_folder.rglob("*")
+            if p.is_file() and app_folder / "workspace" not in p.parents
+        )
+        assert everything == on_disk
+        assert _clear(client, "scratch").json() == {"freed": 3, "files": 1, "left": 0}
+    assert skill.exists()

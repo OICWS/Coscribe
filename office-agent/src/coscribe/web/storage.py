@@ -7,10 +7,10 @@ are read, a link is never followed, and no file's content is shown."""
 
 from __future__ import annotations
 
+import contextlib
 import os
-import shutil
 import stat
-from collections.abc import Iterable, Iterator
+from collections.abc import Container, Iterable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
@@ -166,13 +166,15 @@ class Storage:
             return [p for p in self.upload_folders() if _exists(p)]
         if place_id == "docs":
             return self._doc_folders()
+        taken = self._taken(place_id)
         if place_id == "other":
-            return self._unclaimed()
+            return [p for p in self._unclaimed() if p not in taken]
         place = _BY_ID[place_id]
         named = [p for p in _children(self._state) if place_of(p.name) == place_id]
         if self._app is not None:
             for pattern in place.app:
                 named.extend(sorted(self._app.glob(pattern)))
+        named = [p for p in named if p not in taken]
         named.extend(p for p in self._configured().get(place_id, []) if _exists(p))
         return list(dict.fromkeys(named))
 
@@ -186,17 +188,24 @@ class Storage:
 
     def size(self, place_id: str) -> Size:
         total = Size()
-        # A place can hold a part that another one claims, such as the old logs in `logs`.
-        others = {q for p in PLACES if p.id != place_id for q in self._parts(p)}
+        taken = self._taken(place_id)
         for path in self.paths(place_id):
-            _measure(path, others, total)
+            _measure(path, taken, total)
         return total
 
-    def _parts(self, place: Place) -> Iterator[Path]:
-        if self._app is not None:
-            for pattern in place.app:
-                if "/" in pattern:
-                    yield from self._app.glob(pattern)
+    def _taken(self, place_id: str) -> set[Path]:
+        """What this place holds and another one counts, such as the old logs in `logs` or a
+        skills folder a setting puts inside the state folder; and the person's workspace."""
+        taken = {self._settings.workspace_root.resolve()}
+        for owner, paths in self._configured().items():
+            if owner != place_id:
+                taken.update(paths)
+        for place in PLACES:
+            if place.id != place_id and self._app is not None:
+                for pattern in place.app:
+                    if "/" in pattern:
+                        taken.update(self._app.glob(pattern))
+        return taken
 
     def upload_folders(self) -> list[Path]:
         """`.coscribe/uploads` of every folder a workspace uses."""
@@ -231,50 +240,47 @@ class Storage:
     def _unclaimed(self) -> list[Path]:
         loose = [p for p in _children(self._state) if place_of(p.name) == "other"]
         if self._app is not None:
-            known = {
-                self._state,
-                self._settings.workspace_root.resolve(),
-                *(p for paths in self._configured().values() for p in paths),
-            }
             patterns = [pattern.split("/")[0] for place in PLACES for pattern in place.app]
             loose.extend(
                 p
                 for p in _children(self._app)
-                if p not in known
-                and not any(p in k.parents for k in known)
+                if p != self._state
+                and p not in self._state.parents
                 and not any(fnmatch(p.name, pattern) for pattern in patterns)
             )
         return loose
 
-    def removable(self, place_id: str) -> list[Path]:
-        """What clearing a place would remove, taken before asking whether anything is at work:
-        a run that starts later makes files that are not in it."""
+    def removable(self, place_id: str) -> list[tuple[Path, os.stat_result]]:
+        """The files clearing a place would remove, taken before asking whether anything is at
+        work: what a run that starts later writes is not in it, or no longer as it was."""
         if place_id not in EMPTIED:
             raise KeyError(place_id)
-        found: list[Path] = []
+        taken = self._taken(place_id)
+        found = []
         for path in self.paths(place_id):
-            if not _exists(path) or is_link(path):
-                continue
-            # The folder itself stays: a script's isolation is granted on it.
-            found.extend(_children(path) if path.is_dir() else [path])
-        return [p for p in found if _exists(p) and not is_link(p)]
+            for file in _files(path, taken):
+                with contextlib.suppress(OSError):
+                    found.append((file, file.lstat()))
+        return found
 
 
-def remove(paths: Iterable[Path]) -> dict[str, int]:
-    """What went and what is left, in use by another program."""
-    before, after = Size(), Size()
-    for path in paths:
-        _measure(path, set(), before)
+def remove(files: Iterable[tuple[Path, os.stat_result]]) -> dict[str, int]:
+    """What went and what is left, in use by another program. The emptied folders stay: a
+    conversation or a script's isolation may be about to use one again."""
+    freed = gone = left = 0
+    for path, listed in files:
         try:
-            if path.is_dir():
-                shutil.rmtree(path, ignore_errors=True)
-            else:
-                path.unlink(missing_ok=True)
+            now = path.lstat()
+            if (now.st_mtime_ns, now.st_size) != (listed.st_mtime_ns, listed.st_size):
+                continue
+            path.unlink()
+        except FileNotFoundError:
+            continue
         except OSError:
-            pass
-        _measure(path, set(), after)
-    return {"freed": before.size - after.size, "files": before.files - after.files,
-            "left": after.files}  # fmt: skip
+            left += 1
+        else:
+            freed, gone = freed + listed.st_size, gone + 1
+    return {"freed": freed, "files": gone, "left": left}
 
 
 def uploads(storage: Storage) -> list[dict[str, Any]]:
@@ -297,14 +303,17 @@ def uploads(storage: Storage) -> list[dict[str, Any]]:
     return sorted(found, key=lambda f: (-f["modified"], f["path"]))
 
 
-def _files(folder: Path) -> Iterator[Path]:
-    for path in _children(folder):
-        if is_link(path):
-            continue
-        if path.is_dir():
-            yield from _files(path)
-        elif path.is_file():
+def _files(path: Path, skip: Container[Path] = ()) -> Iterator[Path]:
+    """The file itself, or those in the folder at any depth. No link is followed or given."""
+    try:
+        if path in skip or is_link(path):
+            return
+        if path.is_file():
             yield path
+    except OSError:
+        return
+    for inner in _children(path) if path.is_dir() else []:
+        yield from _files(inner, skip)
 
 
 def _exists(path: Path) -> bool:

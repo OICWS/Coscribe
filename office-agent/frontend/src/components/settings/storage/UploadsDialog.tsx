@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { splitAttachedFiles } from "../../../lib/attachments";
 import { getThreads } from "../../../lib/rest";
 import { formatBytes, getUploads, recycleUploads, type Cleared, type Upload } from "../../../lib/storagePlaces";
 import { refusal, st } from "../../../lib/storageCopy";
@@ -25,7 +26,7 @@ function useUploads() {
     const controller = new AbortController();
     const { signal } = controller;
     getUploads(signal).then((found) => !signal.aborted && setFiles(found), () => !signal.aborted && setUnknown(true));
-    getThreads().then((threads) => !signal.aborted && setTitles(new Map(threads.map((t) => [t.thread_id, t.preview || t.thread_id]))), () => undefined);
+    getThreads().then((threads) => !signal.aborted && setTitles(new Map(threads.map((thread) => [thread.thread_id, splitAttachedFiles(thread.preview ?? "").text.trim() || thread.thread_id]))), () => undefined);
     return () => controller.abort();
   }, [attempt]);
   return { files, titles, unknown, reload: () => setAttempt((n) => n + 1) };

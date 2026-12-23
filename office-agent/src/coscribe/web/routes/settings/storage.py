@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -14,9 +15,12 @@ from pydantic import BaseModel
 
 from ....conversation import PreviewCleanup, open_in_os, trash_file
 from ....runtime_lg import AuditLog, record_decision
+from ....state_files import read_state
 from ....tools import BackgroundTaskStore, ScheduledTriggerStore
 from ... import storage as places
 from ...state import AppState
+
+_SCRIPT_MAY_RUN = 24 * 60 * 60
 
 
 class UploadToRecycle(BaseModel):
@@ -54,12 +58,29 @@ class _Pages:
         """Whether anything could be using a run's files: a conversation part way (a scheduled
         run is one too), a script or command in the background, or a run another process
         started."""
-        tasks = BackgroundTaskStore(self._state_dir)
-        records = [tasks.load(record.stem) for record in tasks.root.glob("*.json")]
         runs = [r for t in ScheduledTriggerStore(self._state_dir).list_all() for r in t.runs]
-        return self._previews.turn_running() or any(
-            r is not None and r.status == "running" for r in [*records, *runs]
+        return (
+            any(run.status == "running" for run in runs)
+            or self._script_running()
+            or self._previews.turn_running()
         )
+
+    def _script_running(self) -> bool:
+        tasks = BackgroundTaskStore(self._state_dir)
+        for record in tasks.root.glob("*.json"):
+            if read_state(record, dict).get("status") != "running":
+                continue
+            # Loading a record that no script of this process has marks it as interrupted, and the
+            # script may still run after a restart or under another process. After a day without
+            # a line from it, the mark is right.
+            log = tasks.log_path(record.stem)
+            newest = max(p.stat().st_mtime for p in (record, log) if p.exists())
+            if time.time() - newest < _SCRIPT_MAY_RUN:
+                return True
+            task = tasks.load(record.stem)
+            if task is not None and task.status == "running":
+                return True
+        return False
 
     def _audit(self, what: str, result: dict[str, Any]) -> None:
         record_decision(

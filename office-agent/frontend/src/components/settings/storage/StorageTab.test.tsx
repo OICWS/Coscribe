@@ -106,7 +106,7 @@ it("opens the page a place is managed on", async () => {
 it("moves only the chosen uploads, with the conversations that use each named first", async () => {
   const file = (name: string, more = {}) => ({ path: `C:\\Work\\.coscribe\\uploads\\${name}`, name, workspace: "C:\\Work", size: MB, modified: 5, chats: [], tasks: [], ...more });
   let moved: unknown;
-  answers["/api/threads"] = () => Response.json([{ thread_id: "a", preview: "Budget" }]);
+  answers["/api/threads"] = () => Response.json([{ thread_id: "a", preview: "Budget (Attached files, now in the workspace: .coscribe/uploads/used.xlsx)" }]);
   answers["/api/storage-uploads"] = () => Response.json({ files: [file("used.xlsx", { chats: ["a"], tasks: ["Weekly report"] }), file("old.xlsx")] });
   answers["POST /api/storage-uploads/recycle"] = (body) => {
     moved = body;
