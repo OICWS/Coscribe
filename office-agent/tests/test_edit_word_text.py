@@ -1059,7 +1059,8 @@ def test_a_native_hyphen_stays_when_the_number_beside_it_changes(tmp_path: Path)
 def test_a_word_put_in_before_a_link_is_not_part_of_the_link(
     tmp_path: Path, track_changes: bool
 ) -> None:
-    link = '<w:hyperlink w:anchor="terms"><w:r><w:t xml:space="preserve"> the terms</w:t></w:r></w:hyperlink>'
+    text = '<w:t xml:space="preserve"> the terms</w:t>'
+    link = f'<w:hyperlink w:anchor="terms"><w:r>{text}</w:r></w:hyperlink>'
     path = _write(tmp_path, f"<w:r><w:t>See</w:t></w:r>{link}")
 
     DocxToolkit(tmp_path).replace_docx_text(
