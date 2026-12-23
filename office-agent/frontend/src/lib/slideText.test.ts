@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { LINE_HEIGHT, clamp, familyName, isBold } from "./slideText";
+import { LINE_HEIGHT, clamp, familyName, isBold, isUnderlined, setUnderline } from "./slideText";
 
 describe("the text properties' values", () => {
   it("names a font by the first family of its stack", () => {
@@ -20,5 +21,27 @@ describe("the text properties' values", () => {
     expect(clamp(0.5, LINE_HEIGHT.min, LINE_HEIGHT.max)).toBe(1);
     expect(clamp(9, LINE_HEIGHT.min, LINE_HEIGHT.max)).toBe(2.5);
     expect(clamp(1.4, LINE_HEIGHT.min, LINE_HEIGHT.max)).toBe(1.4);
+  });
+});
+
+describe("underlining a text", () => {
+  const element = (html: string) => {
+    const body = new DOMParser().parseFromString(html, "text/html").body;
+    return body.firstElementChild!;
+  };
+
+  it("counts only an underline around all of the words", () => {
+    expect(isUnderlined(element("<p><u>All of it</u></p>"))).toBe(true);
+    expect(isUnderlined(element("<p>Send the <u>signed</u> order</p>"))).toBe(false);
+    expect(isUnderlined(element("<ul><li><u>One</u></li><li>Two <u>words</u></li></ul>"))).toBe(false);
+    expect(isUnderlined(element("<ul></ul>"))).toBe(false);
+  });
+
+  it("underlines the rest of a partly underlined text and takes it all off again", () => {
+    const text = element("<p>Send the <u>signed</u> <b>order</b></p>");
+    setUnderline(text, true);
+    expect(text.innerHTML).toBe("<u>Send the signed <b>order</b></u>");
+    setUnderline(text, false);
+    expect(text.innerHTML).toBe("Send the signed <b>order</b>");
   });
 });

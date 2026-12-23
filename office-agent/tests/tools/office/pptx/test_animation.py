@@ -623,3 +623,219 @@ def test_add_pptx_animation_all_four_categories_survive_libreoffice_conversion(
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
+
+
+# --- Animations next to what a slide already holds ---
+
+_EVENTS = (
+    f'<p:extLst xmlns:p="{_P_NS}" xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">'
+    '<p:ext uri="{E180D4A7-C9FB-4DFB-919C-405C955672EB}"><p14:showEvtLst>'
+    '<p14:playEvt time="10" objId="99"/></p14:showEvtLst></p:ext></p:extLst>'
+)
+
+
+def _timing(path: Path) -> Any:
+    from pptx import Presentation
+
+    return Presentation(path).slides[0].element.find(f"{{{_P_NS}}}timing")
+
+
+@pytest.mark.parametrize("tool", ["AddAnimation", "AddAudio", "AddVideo"])
+def test_the_first_timing_goes_before_a_slides_extensions(tmp_path: Path, tool: str) -> None:
+    from lxml import etree
+    from pptx import Presentation
+
+    from .helpers import _write_wav
+
+    tools: Any = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    prs = Presentation(tmp_path / "deck.pptx")
+    prs.slides[0].element.append(etree.fromstring(_EVENTS))
+    prs.save(tmp_path / "deck.pptx")
+    _write_wav(tmp_path / "a.wav")
+    (tmp_path / "a.mp4").write_bytes(b"video")
+    arguments: dict[str, Any] = {
+        "AddAnimation": dict(shape_index=0, animation="fade", by_paragraph=True),
+        "AddAudio": dict(audio_path="a.wav"),
+        "AddVideo": dict(
+            video_path="a.mp4", left_in=1, top_in=1, width_in=2, height_in=1, start="on-click"
+        ),
+    }
+
+    receipt = tools[tool](path="deck.pptx", slide=1, **arguments[tool])["receipt"]
+
+    slide = Presentation(tmp_path / "deck.pptx").slides[0].element
+    children = [c.tag.rpartition("}")[2] for c in slide]
+    assert children[-2:] == ["timing", "extLst"] and receipt["collateral"] == []
+
+
+@pytest.mark.parametrize("trigger", ["with-previous", "after-previous"])
+@pytest.mark.parametrize("audio_first", [True, False])
+def test_an_automatic_animation_waits_for_the_main_sequence(
+    tmp_path: Path, trigger: str, audio_first: bool
+) -> None:
+    from .helpers import _write_wav
+
+    tools: Any = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    _write_wav(tmp_path / "a.wav")
+    if audio_first:
+        tools["AddAudio"](path="deck.pptx", slide=1, audio_path="a.wav")
+    tools["AddAnimation"](
+        path="deck.pptx", slide=1, shape_index=0, animation="fade", trigger=trigger
+    )
+
+    timing = _timing(tmp_path / "deck.pptx")
+    [main] = timing.iterfind(f".//{{{_P_NS}}}cTn[@nodeType='mainSeq']")
+    [begin] = timing.iterfind(f".//{{{_P_NS}}}cond[@evt='onBegin']/{{{_P_NS}}}tn")
+    assert begin.get("val") == main.get("id")
+    ids = [timer.get("id") for timer in timing.iter(f"{{{_P_NS}}}cTn")]
+    assert len(ids) == len(set(ids))
+
+
+# --- DeleteShape and what refers to the shape ---
+
+
+def _flow(tmp_path: Path, *, grouped: bool = False) -> Path:
+    """Intake -> Review -> Done, with two connectors. `grouped` puts Review into a group."""
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    boxes = []
+    for number, name in enumerate(("Intake", "Review", "Done")):
+        box = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, number * 2_000_000, 1_000_000, 1_000_000, 500_000
+        )
+        box.name = box.text = name
+        boxes.append(box)
+    for left, right in ((0, 1), (1, 2)):
+        line = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 0, 0, 1, 1)
+        line.begin_connect(boxes[left], 3)
+        line.end_connect(boxes[right], 1)
+        line.name = f"Line {left}"
+    if grouped:
+        slide.shapes.add_group_shape([boxes[1]]).name = "Review group"
+    prs.save(tmp_path / "deck.pptx")
+    return tmp_path / "deck.pptx"
+
+
+def _named(path: Path) -> dict[str, Any]:
+    from pptx import Presentation
+
+    return {shape.name: shape for shape in Presentation(path).slides[0].shapes}
+
+
+def _places(path: Path) -> dict[str, tuple[int, ...]]:
+    return {n: (s.left, s.top, s.width, s.height) for n, s in _named(path).items()}
+
+
+def _dangling(path: Path) -> set[str]:
+    from pptx import Presentation
+
+    slide = Presentation(path).slides[0].element
+    ids = set(slide.xpath(".//p:cNvPr/@id"))
+    return set(slide.xpath(".//a:stCxn/@id | .//a:endCxn/@id | .//p:timing//@spid")) - ids
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_deleting_a_shape_frees_its_connectors_and_drops_its_animations(
+    tmp_path: Path, grouped: bool
+) -> None:
+    path = _flow(tmp_path, grouped=grouped)
+    tools: Any = _tools_by_name(tmp_path)
+    target = "Review group" if grouped else "Review"
+    for name in ("Intake", target, "Done"):
+        tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=name, animation="fade")
+    places = _places(path)
+
+    result = tools["DeleteShape"](path="deck.pptx", slide=1, shape_index=target)
+
+    shapes = _named(path)
+    assert result["released_connectors"] == ["Line 0", "Line 1"]
+    assert result["removed_animations"] == 1
+    assert result["receipt"]["collateral"] == []
+    assert _dangling(path) == set()
+    del places[target]
+    assert _places(path) == places
+    # The ends at the shapes that stay are still glued.
+    assert len(shapes["Line 0"]._element.xpath(".//a:stCxn")) == 1
+    assert len(shapes["Line 1"]._element.xpath(".//a:endCxn")) == 1
+    left = {t.get("spid") for t in _timing(path).iter(f"{{{_P_NS}}}spTgt")}
+    assert left == {str(shapes["Intake"].shape_id), str(shapes["Done"].shape_id)}
+
+
+@pytest.mark.parametrize("by_paragraph", [False, True])
+def test_deleting_the_only_animated_shape_leaves_no_empty_timing(
+    tmp_path: Path, by_paragraph: bool
+) -> None:
+    path = _flow(tmp_path)
+    tools: Any = _tools_by_name(tmp_path)
+    tools["AddAnimation"](
+        path="deck.pptx", slide=1, shape_index="Done", animation="fade", by_paragraph=by_paragraph
+    )
+    tools["DeleteShape"](path="deck.pptx", slide=1, shape_index="Done")
+    assert _timing(path) is None
+
+
+@pytest.mark.parametrize("tool", ["AddAudio", "AddVideo"])
+def test_deleting_media_drops_what_plays_it(tmp_path: Path, tool: str) -> None:
+    from .helpers import _write_wav
+
+    path = _flow(tmp_path)
+    tools: Any = _tools_by_name(tmp_path)
+    _write_wav(tmp_path / "a.wav")
+    (tmp_path / "a.mp4").write_bytes(b"video")
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index="Done", animation="fade")
+    box = dict(left_in=1, top_in=1, width_in=2, height_in=1, start="on-click")
+    media = dict(audio_path="a.wav") if tool == "AddAudio" else dict(video_path="a.mp4", **box)
+    name = tools[tool](path="deck.pptx", slide=1, **media)["shape_index"]
+
+    receipt = tools["DeleteShape"](path="deck.pptx", slide=1, shape_index=str(name))["receipt"]
+
+    assert receipt["collateral"] == [] and _dangling(path) == set()
+    assert {t.get("spid") for t in _timing(path).iter(f"{{{_P_NS}}}spTgt")} == {
+        str(_named(path)["Done"].shape_id)
+    }
+
+
+def test_a_shape_that_starts_another_ones_animation_is_not_deleted(tmp_path: Path) -> None:
+    from lxml import etree
+    from pptx import Presentation
+
+    path = _flow(tmp_path)
+    tools: Any = _tools_by_name(tmp_path)
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index="Done", animation="fade")
+    prs = Presentation(path)
+    review = next(s for s in prs.slides[0].shapes if s.name == "Review")
+    main = prs.slides[0].element.find(f".//{{{_P_NS}}}cTn[@nodeType='mainSeq']")
+    main.set("nodeType", "interactiveSeq")
+    start = etree.Element(f"{{{_P_NS}}}stCondLst")
+    click = etree.SubElement(start, f"{{{_P_NS}}}cond", evt="onClick", delay="0")
+    target = etree.SubElement(click, f"{{{_P_NS}}}tgtEl")
+    etree.SubElement(target, f"{{{_P_NS}}}spTgt", spid=str(review.shape_id))
+    main.insert(0, start)
+    prs.save(path)
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError, match="starts the animation of another"):
+        tools["DeleteShape"](path="deck.pptx", slide=1, shape_index="Review")
+    assert path.read_bytes() == before
+    # The shape it animates can go, and the sequence with it.
+    tools["DeleteShape"](path="deck.pptx", slide=1, shape_index="Done")
+    assert _timing(path) is None
+
+
+def test_a_shape_named_by_a_recorded_event_is_not_deleted(tmp_path: Path) -> None:
+    from lxml import etree
+    from pptx import Presentation
+
+    path = _flow(tmp_path)
+    prs = Presentation(path)
+    review = next(s for s in prs.slides[0].shapes if s.name == "Review")
+    prs.slides[0].element.append(etree.fromstring(_EVENTS.replace("99", str(review.shape_id))))
+    prs.save(path)
+    tools: Any = _tools_by_name(tmp_path)
+    with pytest.raises(ValueError, match="still refers to this shape"):
+        tools["DeleteShape"](path="deck.pptx", slide=1, shape_index="Review")

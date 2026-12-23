@@ -443,10 +443,10 @@ def test_save_plan_cannot_authorize_a_sibling_change(
 
 _MEDIA_AND_XML = [
     ("AddSlideImage", dict(image_path="new.png"), ["slide 1 shape 5"]),
-    ("ReplaceImage", dict(shape_index=2, image_path="new.png"), ["slide 1 shape 4"]),
-    ("CropImage", dict(shape_index=2, crop_left=0.1), ["slide 1 shape 4"]),
+    ("ReplaceImage", dict(shape_index=2, image_path="new.png"), ["image slide 1 shape 4"]),
+    ("CropImage", dict(shape_index=2, crop_left=0.1), ["crop slide 1 shape 4"]),
     ("AddIcon", dict(icon_name="check"), ["slide 1 shape 5"]),
-    ("RecolorIcon", dict(shape_index=2, color="112233"), ["slide 1 shape 4"]),
+    ("RecolorIcon", dict(shape_index=2, color="112233"), ["image slide 1 shape 4"]),
     ("SetSlideBackground", dict(image_path="new.png"), ["slide 1 shape 5"]),
     ("AddTextBackdrop", {}, ["slide 1 shape 5"]),
     ("AddShapeEffect", dict(shape_index=0, effect="shadow"), ["effect slide 1 shape 2"]),
