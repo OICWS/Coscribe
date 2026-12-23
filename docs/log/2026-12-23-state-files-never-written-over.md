@@ -26,3 +26,9 @@ Sixteen modules also replaced files directly, which Windows refuses while a scan
 ## Follow-ups
 - The page manifest of the standalone PowerPoint engine (`coscribe_pptx/manifest.py`) still reads
   as empty when it can't be read; the app builds in private copies, so no loss was found.
+
+Group changes keep a private recovery record before moving the first conversation. If the
+state folder stays unwritable through rollback, the next read or change, including after
+restart, completes recovery before exposing the sidebar. The group-name list is published
+last. Recovery changes only group membership, not the conversation's other fields.
+After the new index is flushed, a delayed cleanup no longer reports the change as failed.

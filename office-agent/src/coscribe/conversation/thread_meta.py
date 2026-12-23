@@ -7,23 +7,27 @@ desktop app starts a new one each launch."""
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
+from threading import RLock
 from typing import Any, Protocol
 
 from openai import OpenAIError
 
 from .. import tools
 from ..config import Settings
-from ..state_files import forget_state, read_state
+from ..state_files import StateUnreadable, forget_state, read_state, read_text_with_retry
 from ..thread_paths import thread_file
+from ._group_recovery import GroupChange, sync_records
 
 logger = logging.getLogger(__name__)
 
 MAX_GROUP_NAME = 60
+# Sessions and the web routes create separate stores for the same sidebar.
+_META_LOCK = RLock()
 
 
 class ThreadMetaStore:
@@ -37,7 +41,21 @@ class ThreadMetaStore:
     def _groups_path(self) -> Path:
         return self.root / "thread_groups.json"
 
+    @contextmanager
+    def _ready(self, *, changing: bool = True) -> Iterator[None]:
+        with _META_LOCK:
+            self._recover(changing=changing)
+            yield
+
+    @property
+    def _intent(self) -> Path:
+        return self.root / ".thread-group-change.json"
+
     def get(self, thread_id: str, *, changing: bool = False) -> dict[str, Any]:
+        with self._ready(changing=changing):
+            return self._read(thread_id, changing=changing)
+
+    def _read(self, thread_id: str, *, changing: bool = False) -> dict[str, Any]:
         data = read_state(self._path(thread_id), dict, changing=changing)
         return {
             "closed_outputs": data.get("closed_outputs", {}),
@@ -49,7 +67,8 @@ class ThreadMetaStore:
         }
 
     def update(self, thread_id: str, **fields: Any) -> dict[str, Any]:
-        return self._store(thread_id, {**self.get(thread_id, changing=True), **fields})
+        with self._ready():
+            return self._store(thread_id, {**self._read(thread_id, changing=True), **fields})
 
     def _store(self, thread_id: str, meta: dict[str, Any]) -> dict[str, Any]:
         if meta == {
@@ -65,7 +84,8 @@ class ThreadMetaStore:
         return meta
 
     def delete(self, thread_id: str) -> None:
-        forget_state(self._path(thread_id))
+        with self._ready():
+            forget_state(self._path(thread_id))
         ThreadModelStore(self.root).forget(thread_id)
 
     def mark_finished(self, thread_id: str, watched: bool) -> None:
@@ -78,61 +98,120 @@ class ThreadMetaStore:
             self.update(thread_id, unseen=False)
 
     def groups(self, *, changing: bool = False) -> list[str]:
+        with self._ready(changing=changing):
+            return self._group_names(changing=changing)
+
+    def _group_names(self, *, changing: bool) -> list[str]:
         data = read_state(self._groups_path, list, changing=changing)
         return [g for g in data if isinstance(g, str)]
 
     def add_group(self, name: str) -> str:
-        name = name.strip()[:MAX_GROUP_NAME]
-        if not name:
-            raise ValueError("A group needs a name.")
-        groups = self.groups(changing=True)
-        existing = next((g for g in groups if g.casefold() == name.casefold()), None)
-        if existing is not None:
-            return existing
-        tools.document_files.write_state_json(self._groups_path, [*groups, name], root=self.root)
-        return name
+        with self._ready():
+            name = name.strip()[:MAX_GROUP_NAME]
+            if not name:
+                raise ValueError("A group needs a name.")
+            groups = self._group_names(changing=True)
+            existing = next((g for g in groups if g.casefold() == name.casefold()), None)
+            if existing is not None:
+                return existing
+            tools.document_files.write_state_json(
+                self._groups_path, [*groups, name], root=self.root
+            )
+            return name
 
     def _regroup(self, old: str, new: str | None, groups: list[str]) -> None:
-        """Moves every conversation of `old` to `new` and replaces the list of groups, or changes
-        nothing: a conversation whose record can't be read or written would be left in a group
-        that is gone."""
+        if old == new:
+            return
         members = {}
         for path in self.root.glob("*.meta.json"):
             thread_id = path.name.removesuffix(".meta.json")
-            meta = self.get(thread_id, changing=True)
-            if meta["group"] == old:
+            meta = read_state(self._path(thread_id), dict, changing=True)
+            if meta.get("group") == old:
                 members[thread_id] = meta
-        moved = []
+        change = GroupChange(old, new, list(members))
+        change.keep(self._intent)
         try:
             for thread_id, meta in members.items():
                 self._store(thread_id, {**meta, "group": new})
-                moved.append(thread_id)
+            sync_records(self.root, [self._path(t) for t in members])
+            # The group index is the commit point: it cannot lead the member writes.
             tools.document_files.write_state_json(self._groups_path, groups, root=self.root)
         except OSError:
-            for thread_id in moved:
-                with contextlib.suppress(OSError):
-                    self._store(thread_id, members[thread_id])
+            self._recover()
             raise
+        sync_records(self.root, [self._groups_path])
+        # Once the new index is durable, cleanup cannot turn success into a failed rename.
+        with suppress(OSError):
+            self._forget_intent()
+
+    def _forget_intent(self) -> None:
+        self._intent.unlink()
+        sync_records(self.root, [])
+
+    def _recover(self, *, changing: bool = True) -> None:
+        pending = GroupChange.read(self._intent)
+        if pending is None:
+            return
+        try:
+            # Do not interpret an unreadable/malformed index as a committed deletion.
+            groups = json.loads(read_text_with_retry(self._groups_path))
+            if not isinstance(groups, list) or not all(isinstance(g, str) for g in groups):
+                raise ValueError
+            if pending.old in groups:
+                for t in pending.members:
+                    self._restore_group(t, pending)
+                sync_records(self.root, [self._path(t) for t in pending.members])
+            elif pending.new is not None and pending.new not in groups:
+                raise ValueError
+            elif not changing:
+                # A leftover intent cannot hide the committed sidebar. Leave it for the
+                # next writer if the volume still won't allow cleanup.
+                with suppress(OSError):
+                    sync_records(self.root, [self._groups_path])
+                    self._forget_intent()
+                return
+            sync_records(self.root, [self._groups_path])
+            self._forget_intent()
+        except (OSError, ValueError, RecursionError) as exc:
+            raise StateUnreadable(
+                "Could not finish recovering the group change. Try again."
+            ) from exc
+
+    def _restore_group(self, thread_id: str, pending: GroupChange) -> None:
+        path = self._path(thread_id)
+        try:
+            meta = json.loads(read_text_with_retry(path))
+        except FileNotFoundError:
+            if pending.new is not None:
+                raise
+            # Clearing the last field removes an otherwise empty record.
+            meta = self._read(thread_id, changing=True)
+        if not isinstance(meta, dict):
+            raise ValueError
+        if meta.get("group") == pending.new:
+            self._store(thread_id, {**meta, "group": pending.old})
 
     def rename_group(self, old: str, new: str) -> str:
-        new = new.strip()[:MAX_GROUP_NAME]
-        if not new:
-            raise ValueError("A group needs a name.")
-        groups = self.groups(changing=True)
-        if old not in groups:
-            raise KeyError(old)
-        clash = next((g for g in groups if g != old and g.casefold() == new.casefold()), None)
-        if clash is not None:
-            raise ValueError(f"There's already a group called {clash!r}.")
-        self._regroup(old, new, [new if g == old else g for g in groups])
-        return new
+        with self._ready():
+            new = new.strip()[:MAX_GROUP_NAME]
+            if not new:
+                raise ValueError("A group needs a name.")
+            groups = self._group_names(changing=True)
+            if old not in groups:
+                raise KeyError(old)
+            clash = next((g for g in groups if g != old and g.casefold() == new.casefold()), None)
+            if clash is not None:
+                raise ValueError(f"There's already a group called {clash!r}.")
+            self._regroup(old, new, [new if g == old else g for g in groups])
+            return new
 
     def delete_group(self, name: str) -> None:
         """Its conversations become ungrouped."""
-        groups = self.groups(changing=True)
-        if name not in groups:
-            raise KeyError(name)
-        self._regroup(name, None, [g for g in groups if g != name])
+        with self._ready():
+            groups = self._group_names(changing=True)
+            if name not in groups:
+                raise KeyError(name)
+            self._regroup(name, None, [g for g in groups if g != name])
 
 
 class ThreadModelStore:
