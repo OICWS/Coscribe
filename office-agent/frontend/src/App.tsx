@@ -720,7 +720,7 @@ function App() {
   const viewerKey = `${refreshKey}:${opened.opening}`;
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
-  const delivery = deliveryEvidence([...state.olderItems, ...state.items]);
+  const delivery = deliveryEvidence([...state.olderItems, ...state.items], state.workspaceRoot);
   const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal, delivery };
   const focusTaskId = subAgentFocus?.threadId === threadId ? subAgentFocus.taskId : null;
   const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId };

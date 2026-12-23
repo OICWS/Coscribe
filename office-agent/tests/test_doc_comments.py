@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -127,7 +126,7 @@ def test_an_unknown_comment_and_a_file_that_is_not_a_doc(tmp_path: Path) -> None
         read_doc_comments(_doc(tmp_path, "# Just notes\n"))
 
 
-def test_a_damaged_store_counts_as_no_comments_and_is_replaced_by_the_next_one(
+def test_a_damaged_store_is_readable_as_empty_but_cannot_be_replaced(
     tmp_path: Path,
 ) -> None:
     path = _doc(tmp_path)
@@ -136,12 +135,9 @@ def test_a_damaged_store_counts_as_no_comments_and_is_replaced_by_the_next_one(
     (folder / "comments.json").write_text("not json", encoding="utf-8")
     assert read_doc_comments(path) == []
 
-    add_doc_comment(path, block=0, text="Fresh", author="Ana", sent=False)
-
-    assert (
-        json.loads((folder / "comments.json").read_text(encoding="utf-8"))["comments"][0]["text"]
-        == "Fresh"
-    )
+    with pytest.raises(ValueError):
+        add_doc_comment(path, block=0, text="Fresh", author="Ana", sent=False)
+    assert (folder / "comments.json").read_bytes() == b"not json"
 
 
 def test_a_comment_is_edited_and_marked_sent_without_losing_its_replies(tmp_path: Path) -> None:

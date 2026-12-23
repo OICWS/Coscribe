@@ -128,24 +128,32 @@ def _store(path: Path) -> Path:
     return side_folder(path) / COMMENTS
 
 
-def _load(store: Path) -> list[dict[str, Any]]:
-    """A store that is missing or not in the shape this module writes counts as no comments, so a
-    damaged file never stops the Doc from opening."""
+def _load(store: Path, *, for_update: bool = False) -> list[dict[str, Any]]:
+    """The read view is tolerant. A writer must retain every stored comment or refuse."""
     try:
-        data: Any = json.loads(store.read_text(encoding="utf-8"))
+        data: Any = json.loads(store.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError):
+        if for_update:
+            raise
         return []
     comments = data.get("comments") if isinstance(data, dict) else None
     if not isinstance(comments, list):
+        if for_update:
+            raise ValueError("Invalid Doc comments store")
         return []
-    return [c for c in comments if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    records = [c for c in comments if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    if for_update and len(records) != len(comments):
+        raise ValueError("Invalid Doc comment record")
+    return records
 
 
 def _change(path: Path, change: Any) -> None:
     store = _store(path)
     store.parent.mkdir(parents=True, exist_ok=True)
     with file_lock(store):
-        comments = _load(store)
+        comments = _load(store, for_update=True)
         change(comments)
         tmp = store.with_name(f".{store.name}.{os.getpid()}.tmp")
         tmp.write_text(

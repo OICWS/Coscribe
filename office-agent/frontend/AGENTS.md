@@ -96,14 +96,10 @@ Use the shared control; a screen that draws its own looks like another product.
   it draws, so a fast load shows nothing. A spinner is for work under way, not for content on its way.
 
 ## Tests
-Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
-`src/state/workflowTest.test.ts` covers streamed test records, parallel activity, loop passes and new-test reset; `src/state/reducer.test.ts`, `src/state/compaction.test.ts` (history and compaction lifecycle), `src/state/saveOffer.test.ts` (the save offer's state), `src/state/steerItems.test.ts` (notes sent mid-turn, attachments included),
-`src/lib/launchToken.test.ts`, `src/lib/attachments.test.ts` (which sent files show as cards), `src/lib/dockLayout.test.ts`, `src/lib/workspaceFiles.test.ts` (the Files panel's tabs, file kinds and CSV), `src/lib/dockArrangement.test.ts`,
-`src/lib/workflowLabels.test.ts` (the autonomy a task's steps need), `src/components/workflow/plainSteps.test.ts` (a step in plain words), `src/components/workflow/plainOutline.test.ts` (a task's steps as the task page's Overview lists them), `src/components/workflow/runResult.test.ts` (what a run got, as its simple view says it), `src/lib/madeOutputs.test.ts` (the made files the notices above the message box offer), `src/lib/sessionList.test.ts` (the Sessions page's tabs, search and "8 minutes ago"), `src/lib/workspaceSites.test.ts` (a workspace's sites and which secrets reach them), `src/lib/folderRules.test.ts` (a folder's permission rules in words), `src/lib/docModel.test.ts`, `docEditing.test.ts` and `docCommentMarks.test.ts` (jsdom, the Doc editor's blocks, edits and comment marks), `src/lib/slides.test.ts`, `src/lib/transcriptGrouping.test.ts`,
-`src/components/chatlog/helpers.test.ts`, `src/lib/messageActions.test.ts` (which sent messages a rewind would leave changes after), `src/lib/reactions.test.ts` (the model's emoji on a message, out of the tool rows),
-`src/components/onboarding/steps.test.ts` (which Getting started steps the server's answers tick), `src/components/settings/searchIndex.test.ts` (every Settings row can be searched), `src/components/slides/sectionDom.test.ts` (jsdom, for that
-file only), `src/lib/scheduleRoundTrip.test.ts` (every schedule kind through the task form and back), `src/components/failedReads.test.tsx` (a read that failed can be tried again). `tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`)
-runs against a live `coscribe-web` and `npm run dev` (nightly, by hand, and before a matching UI or backend PR merges, in `.github/workflows/e2e.yml` with
+Unit tests (vitest, `npm test`) sit next to the file they test as `x.test.ts`, so list a
+directory to find them. A test that needs a DOM asks for jsdom in that file only.
+
+`tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`) runs against a live `coscribe-web` and `npm run dev` (nightly, by hand, and before a matching UI or backend PR merges, in `.github/workflows/e2e.yml` with
 a stub model; `slides.spec.ts` builds a deck into the server's workspace
 (`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `e2e.yml` keeps one `SPECS` and one
 `EXCLUDED` list, and a spec file in neither fails the run, so add a new spec to one of them. The

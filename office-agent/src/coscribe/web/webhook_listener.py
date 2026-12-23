@@ -22,6 +22,7 @@ from starlette.routing import Route
 
 from ..config import Settings
 from ..runtime_lg import AuditLog, record_decision
+from ..state_files import StateUnreadable
 from ..tools import SCHEDULED_THREAD_PREFIX, ScheduledRun, ScheduledTriggerStore
 from ..workflows import parse_workflow
 
@@ -172,7 +173,10 @@ class WebhookListener:
         # Loaded again: another event may have started a run while this one was read.
         trigger = store.load(trigger_id) or trigger
         specs = list(parse_workflow(trigger.workflow or {}).inputs)
-        delivery = store.webhooks.take(trigger_id, trigger.schedule, specs, trigger.runs, event)
+        try:
+            delivery = store.webhooks.take(trigger_id, trigger.schedule, specs, trigger.runs, event)
+        except StateUnreadable:
+            return self._audit(trigger_id, len(body), _answer(503, "Send the event again"))
         if delivery.inputs is None:
             return self._audit(trigger_id, len(body), _answer(delivery.status, delivery.message))
         _, run, pruned = store.start_run(trigger_id, "webhook", delivery.inputs, {"item": event})

@@ -461,13 +461,13 @@ def test_a_finished_turn_prunes_superseded_checkpoints_and_paging_still_works(
             _receive_until(ws, "tasks_changed")
             # The prune runs in the background once the turn lets go of the lock.
             deadline = time.monotonic() + 10
-            while count() > 3 and time.monotonic() < deadline:
+            while count() > 4 and time.monotonic() < deadline:
                 time.sleep(0.05)
             remaining = count()
             ws.send_json({"type": "load_older_messages"})
             older = ws.receive_json()
 
-    assert remaining <= 3
+    assert remaining <= 4
     assert [e["text"] for e in older["entries"] if e["kind"] == "user"] == [
         f"turn {i}" for i in range(4)
     ]

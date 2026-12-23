@@ -43,6 +43,7 @@ from coscribe_pptx.section_format import SectionError, TemplateEdit, UnsafeRebui
 from coscribe_pptx.sections import compile_sections
 from coscribe_pptx.theme import set_deck_fonts
 
+from .....state_files import StateUnreadable
 from ...._file_locks import file_lock, replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
 from ...._presentation_record import (
@@ -331,7 +332,10 @@ def _build_and_publish(
     replace_with_retry(candidate, out)
     write_manifest(pages_dir, manifest)
     if recorded_as is not None:
-        record_state(pages_dir, files, recorded_as)
+        try:
+            record_state(pages_dir, files, recorded_as)
+        except StateUnreadable as error:
+            report.warnings.append(f"The deck is saved, but this build can't be undone: {error}")
     return report
 
 

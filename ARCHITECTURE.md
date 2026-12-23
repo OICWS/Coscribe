@@ -51,7 +51,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   model metadata and a conservative estimate when needed, so it can render offline.
 - **Persistence.** Plain files under `state_dir` (JSON records, previews,
   tasks, memory) and a SQLite checkpointer for conversation state. No
-  database server.
+  database server. The records go through `coscribe/state_files.py`: one that can't be read is
+  never written over, and a damaged one is kept beside the new one.
 - **Two modes in the nav rail.** Chat, and Scheduled (tasks and workflows); the sidebar also
   opens the Artifacts page and, from "View all", the Sessions page of every conversation.
 - **Workspaces.** A workspace is a folder the person picks (decision 0048): its conversations and

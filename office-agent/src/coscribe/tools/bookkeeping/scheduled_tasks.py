@@ -8,7 +8,6 @@ the app is single-user and local-first."""
 from __future__ import annotations
 
 import json
-import os
 import uuid
 from collections.abc import Callable
 from datetime import datetime
@@ -18,6 +17,7 @@ from typing import Any, Literal, Optional
 from pydantic import ValidationError
 
 from ...runtime import DEFAULT_ENVIRONMENT, Environments, tool_metadata
+from ...state_files import write_state_text
 from ...workflow_spec import parse_workflow, workflow_error
 from .._file_locks import file_lock, read_text_with_retry, write_atomically
 from .._revisions import report_undo
@@ -316,11 +316,7 @@ class ScheduledTriggerStore:
                 f"Notes are {len(notes)} characters, over the {MAX_NOTES_CHARS} limit -- "
                 "condense them to what future runs actually need."
             )
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = trigger_file(self.root, trigger_id, ".notes.md")
-        tmp_path = path.with_suffix(".tmp")
-        tmp_path.write_text(notes, encoding="utf-8")
-        os.replace(tmp_path, path)
+        write_state_text(trigger_file(self.root, trigger_id, ".notes.md"), notes)
 
 
 def _validate_and_build_schedule(

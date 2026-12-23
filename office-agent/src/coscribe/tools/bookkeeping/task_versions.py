@@ -9,11 +9,11 @@ the sentence the simple view opens the task with."""
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ...state_files import forget_state, read_state, write_state
 from ._trigger_files import trigger_file
 
 MAX_VERSIONS = 50
@@ -27,11 +27,8 @@ class TaskVersions:
     def __init__(self, state_dir: str | Path) -> None:
         self.root = Path(state_dir) / "task_versions"
 
-    def all(self, trigger_id: str) -> list[dict[str, Any]]:
-        try:
-            data = json.loads(self._path(trigger_id).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
+    def all(self, trigger_id: str, *, changing: bool = False) -> list[dict[str, Any]]:
+        data = read_state(self._path(trigger_id), list, changing=changing)
         return [v for v in data if isinstance(v, dict) and isinstance(v.get("number"), int)]
 
     def current(self, trigger_id: str) -> int | None:
@@ -52,7 +49,7 @@ class TaskVersions:
         one. None for a task without a workflow."""
         if workflow is None:
             return None
-        versions = self.all(trigger_id)
+        versions = self.all(trigger_id, changing=True)
         if versions and _same(versions[-1]["workflow"], workflow):
             return int(versions[-1]["number"])
         number = versions[-1]["number"] + 1 if versions else 1
@@ -73,7 +70,7 @@ class TaskVersions:
         restored_from: int | None = None,
     ) -> None:
         """Record a save; what a task held before versions were kept becomes its version 1."""
-        if before is not None and not self.all(trigger_id):
+        if before is not None and not self.all(trigger_id, changing=True):
             self.keep(trigger_id, before, "found")
         self.keep(trigger_id, after, how, restored_from)
 
@@ -87,26 +84,18 @@ class TaskVersions:
         return data if isinstance(data, dict) and isinstance(data.get("text"), str) else None
 
     def set_overview(self, trigger_id: str, text: str, version: int, by: str) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._overview_path(trigger_id)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"text": text, "version": version, "by": by}, ensure_ascii=False),
-                       encoding="utf-8")  # fmt: skip
-        os.replace(tmp, path)
+        record = {"text": text, "version": version, "by": by}
+        write_state(self._overview_path(trigger_id), record)
 
     def clear_overview(self, trigger_id: str) -> None:
         self._overview_path(trigger_id).unlink(missing_ok=True)
 
     def delete(self, trigger_id: str) -> None:
-        self._path(trigger_id).unlink(missing_ok=True)
+        forget_state(self._path(trigger_id))
         self.clear_overview(trigger_id)
 
     def _write(self, trigger_id: str, versions: list[dict[str, Any]]) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._path(trigger_id)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(versions, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
+        write_state(self._path(trigger_id), versions, indent=1)
 
     def _path(self, trigger_id: str) -> Path:
         return trigger_file(self.root, trigger_id, ".json")

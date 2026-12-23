@@ -324,6 +324,9 @@ class ChatPass:
             data,
             config={"run_id": self.attempt, **self.config},
             stream_mode=["messages", "updates"],
+            # A checkpoint refused on low disk space must stop the run before the next step's
+            # tools act; written in the background, the step runs and its results are lost.
+            durability="sync",
         )
         pending: AIMessageChunk | None = None
         try:
