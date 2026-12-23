@@ -24,7 +24,7 @@ def _headings(table: Any, sheet: Any, written: set[str]) -> dict[str, str]:
     """The new name of each column by its old one, where a written heading differs."""
     from openpyxl.utils import get_column_letter, range_boundaries
 
-    left, top, _, _ = range_boundaries(table.ref)
+    left, top, _, _ = (int(edge or 0) for edge in range_boundaries(table.ref))
     names = [column.name for column in table.tableColumns]
     for i, name in enumerate(names):
         address = f"{get_column_letter(left + i)}{top}"

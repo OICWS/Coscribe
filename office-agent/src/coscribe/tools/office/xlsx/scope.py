@@ -10,7 +10,6 @@ from coscribe_xlsx import Scope as ComparisonScope
 
 from .blocks import Block
 from .calc import NO_PREDICTIONS
-from .engine_objects import _text_number
 from .helpers import split_sheet_ref
 
 
@@ -156,24 +155,12 @@ class Scope(ComparisonScope):
                 self.requested.add((name, "column", column))
 
     def _chart(self, op: dict[str, Any]) -> None:
-        from openpyxl.worksheet.cell_range import CellRange
-
         name = op["sheet"]
         at = str(op.get("at", "")).replace("$", "").upper()
         if at:
             self.charts.add((name, at))
         else:
             self.charts.update((s, a) for s, k, a in self.before if s == name and k == "chart")
-        # Chart creation converts numeric text in plotted data, including percentages.
-        for ref in ("source", "x"):
-            if not op.get(ref):
-                continue
-            source, cells = split_sheet_ref(op[ref], name)
-            area = CellRange(cells)
-            for key, value in self.before.items():
-                if key[0] == source and key[1] == "cell" and _text_number(value[1]):
-                    if key[2] in area:
-                        self.allowed.update({key, (source, "style", key[2])})
 
     def operations(self, ops: list[dict[str, Any]]) -> None:
         for op in ops:

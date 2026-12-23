@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from html import escape, unescape
 from typing import Any
 from urllib.parse import quote, unquote
 
@@ -97,8 +98,8 @@ def _range(ref: str, names: Mapping[str, str]) -> str:
     return ref if new == sheet else f"{_spelled(new)}!{cells}"
 
 
-def _checked(name: Any, taken: list[str]) -> str:
-    name = str(name)
+def _checked(given: Any, taken: list[str]) -> str:
+    name = str(given)
     if (
         not name.strip()
         or len(name) > 31
@@ -217,7 +218,9 @@ def _visit(
         text = data.decode("utf-8", "replace") if part.endswith((".xml", ".vml", ".rels")) else ""
         if not part.startswith("xl/") or part.startswith(_WITHOUT):
             continue
-        if not any(hint.casefold() in text.casefold() for hint in hints):
+        # openpyxl writes a letter outside ASCII as its number.
+        plain = (unescape(text) if "&#" in text else text).casefold()
+        if not any(hint.casefold() in plain for hint in hints):
             continue
         if part.endswith(".vml"):
             changed, new = _vml(text, names)
@@ -291,8 +294,6 @@ def _references(root: Any, part: str) -> Iterator[tuple[Any, str, _Put]]:
 
 
 def _vml(text: str, names: Mapping[str, str]) -> tuple[list[str], str]:
-    from html import escape, unescape
-
     changed = []
 
     def change(match: re.Match[str]) -> str:

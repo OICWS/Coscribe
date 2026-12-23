@@ -227,3 +227,19 @@ def test_a_check_box_that_shows_the_written_cell_needs_the_rebuild(
     tools = {tool.__name__: tool for tool in build_spreadsheet_tools(book.parent)}
     with pytest.raises(pytest.fail.Exception, match="rebuilt"):
         tools["WriteCells"](path=book.name, **_write(True, sheet="Tasks", at="E1"))
+
+
+@pytest.mark.parametrize("cells", ["B1", "B2", "B5"], ids=["first", "second", "another cell"])
+def test_check_boxes_keep_their_names_and_a_new_one_gets_a_free_name(
+    book: Path, cells: str
+) -> None:
+    part = _part_with(book, "xl/worksheets/sheet", "<control ")
+    _change(book, (part, 'name="Check Box 2"', 'name="Check Box 3"'))
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(book.parent)}
+    op = {"op": "checkboxes", "sheet": "Tasks", "range": cells, "link": "Tasks!G1"}
+    for _ in range(2):
+        tools["EditSpreadsheet"](path=book.name, ops=[{**op, "empty_cells": True}])
+    sheet = _parts(book)[_part_with(book, "xl/worksheets/sheet", "<control ")]
+    names = re.findall(r'<control [^>]*name="([^"]*)"', sheet)
+    expected = {"ReviewApproval", "Check Box 3"} | ({"Check Box 1"} if cells == "B5" else set())
+    assert sorted(names) == sorted(expected)

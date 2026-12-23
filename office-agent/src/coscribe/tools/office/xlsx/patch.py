@@ -30,6 +30,9 @@ _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _EXCEL_ERRORS = {"#DIV/0!", "#N/A", "#NULL!", "#NUM!", "#REF!", "#VALUE!"}
 _VML_FORMULA = re.compile(r"<\w+:Fmla(?!Macro)\w+>([^<]*)<")
 _CHAIN = "xl/calcChain.xml"
+# A total skips the cells that hold another total. The other two read the formula itself.
+_TOTALS = re.compile(r"\b(?:SUBTOTAL|AGGREGATE)\s*\(", re.IGNORECASE)
+_READS_FORMULAS = re.compile(r"\b(?:ISFORMULA|FORMULATEXT)\s*\(", re.IGNORECASE)
 _CONTROL_FORMULAS = ("fmlaLink", "fmlaRange", "fmlaTxbx", "fmlaGroup")
 
 
@@ -260,6 +263,16 @@ class CellPatch:
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
 
+    def _refuse_read_formulas(self) -> None:
+        """The other cells are only values while the affected ones are worked out."""
+        affected = [self.texts[cell] for cell in self.affected]
+        if any(map(_READS_FORMULAS.search, affected)):
+            raise Unsupported("a formula that reads another formula")
+        if any(map(_TOTALS.search, affected)) and any(
+            _TOTALS.search(text) for cell, text in self.texts.items() if cell not in self.affected
+        ):
+            raise Unsupported("a total that can hold another total")
+
     def _calculate(self, target: Path) -> dict[str, dict[str, Any]]:
         """The affected formulas, worked out from the values the other cells keep.
 
@@ -267,6 +280,7 @@ class CellPatch:
         """
         from lxml import etree
 
+        self._refuse_read_formulas()
         changed = {}
         for sheet in {cell[0] for cell in self.texts}:
             root = etree.fromstring(self.entries[self.parts[sheet]])

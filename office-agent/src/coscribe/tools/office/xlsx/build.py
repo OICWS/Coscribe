@@ -574,7 +574,7 @@ def _refuse_used(candidate: Path, deleted: dict[str, str]) -> None:
         names = ", ".join(repr(name) for name in deleted.values())
         raise ValueError(
             f"The workbook still uses the sheet to delete ({names}): {shown}. "
-            "Change these first, or keep the sheet"
+            "Change these first (the `name` operation points a name elsewhere), or keep the sheet"
         )
 
 
@@ -590,6 +590,9 @@ def _modify(path: Path, source: Path, sheets: Sheets, edit: WorkbookEdit | None)
         sheet_controls = controls.setdefault(op["sheet"], SheetControls())
         sheet_controls.planned = True
         again = {(b.col, b.row) for b in planned.boxes}
+        names = {(b.col, b.row): b.name for b in sheet_controls.boxes}
+        for box in planned.boxes:
+            box.name = names.get((box.col, box.row), "")
         sheet_controls.boxes = [
             b for b in sheet_controls.boxes if (b.col, b.row) not in again
         ] + planned.boxes

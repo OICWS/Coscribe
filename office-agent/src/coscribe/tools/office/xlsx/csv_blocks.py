@@ -7,8 +7,6 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from openpyxl.cell.cell import ERROR_CODES
-
 from ..._workspace import WorkspaceScope
 from .helpers import _coerce_cell
 
@@ -18,6 +16,8 @@ _CSV_ROWS = 100_000
 def _csv_value(value: str) -> Any:
     """Numbers as numbers; text stays text, including text that starts with `=`: a downloaded
     file's cell is data, never a formula to run."""
+    from openpyxl.cell.cell import ERROR_CODES
+
     if not value.strip():
         return None
     if value.startswith("=") or value.strip().upper() in ERROR_CODES:

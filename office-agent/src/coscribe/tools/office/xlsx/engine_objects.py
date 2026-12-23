@@ -496,23 +496,17 @@ def _axes(chart: Any, op: dict[str, Any]) -> None:
 _TEXT_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
 
 
-def _text_number(value: Any) -> tuple[float, str | None] | None:
-    """A number written as text ("82", "1,240", "28.67%") and the format that keeps its look."""
-    if not isinstance(value, str) or not _TEXT_NUMBER.fullmatch(text := value.strip()):
-        return None
-    digits = text.rstrip("%").replace(",", "")
-    number = float(digits) if "." in digits else int(digits)
-    if not text.endswith("%"):
-        return number, None
-    decimals = len(digits.partition(".")[2])
-    return number / 100, "0." + "0" * decimals + "%" if decimals else "0%"
+def _is_text_number(value: Any) -> bool:
+    """A number written as text: "82", "1,240", "28.67%"."""
+    return isinstance(value, str) and bool(_TEXT_NUMBER.fullmatch(value.strip()))
 
 
-def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
-    """Excel plots a value cell holding a number as text as 0, so a chart over a pasted table
-    (a survey export writes its counts as text) shows nothing; a person converts them first."""
+def _refuse_text_numbers(workbook: Workbook, chart: Any) -> None:
+    """Excel plots a number written as text as 0. A chart must not retype the cells it shows:
+    a code can lose its zeros, and another formula may compare the text."""
     from openpyxl.utils.cell import range_to_tuple
 
+    found: list[str] = []
     for series in chart.series:
         for source in (series.val, series.yVal, series.xVal):
             ref = getattr(source, "numRef", None)
@@ -523,12 +517,13 @@ def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
             if name not in workbook.sheetnames:
                 continue
             for row in workbook[name].iter_rows(min_row, max_row, min_col, max_col):
-                for cell in row:
-                    if (found := _text_number(cell.value)) is None:
-                        continue
-                    cell.value, number_format = found
-                    if number_format:
-                        cell.number_format = number_format
+                found += [f"{name}!{c.coordinate}" for c in row if _is_text_number(c.value)]
+    if found:
+        shown = ", ".join(found[:8]) + (f" and {len(found) - 8} more" if len(found) > 8 else "")
+        raise ValueError(
+            f"{shown}: numbers written as text, which Excel plots as 0. Write them as numbers "
+            'first (28.67% is 0.2867 with "num": "0.00%"), or name only number columns in `columns`'
+        )
 
 
 def _chart_source(source: str, default_sheet: str) -> tuple[str, str]:
@@ -575,7 +570,7 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         op.get("columns"),
         bool(op.get("by_rows")),
     )
-    _numbers_from_text(workbook, chart)
+    _refuse_text_numbers(workbook, chart)
     if op.get("legend") is False:
         chart.legend = None
     font = op.get("font")
@@ -708,7 +703,7 @@ def _print(workbook: Workbook, op: dict[str, Any]) -> None:
 
         if sheet.sheet_properties.pageSetUpPr is None:
             sheet.sheet_properties.pageSetUpPr = PageSetupProperties()
-        sheet.sheet_properties.pageSetUpPr.fitToPage = True
+        _set(sheet.sheet_properties.pageSetUpPr, fitToPage=True)
         sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = int(op["fit_width"]), 0
     if op.get("repeat_rows"):
         sheet.print_title_rows = str(op["repeat_rows"])
