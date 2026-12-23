@@ -87,8 +87,13 @@ class _Reader:
             elif node.type == "link":
                 runs += self._inline(node.children, replace(look, link=str(node.attrs["href"])))
             else:
-                key = {"strong": "bold", "em": "italic", "s": "strike"}[node.type]
-                runs += self._inline(node.children, replace(look, **{key: True}))  # type: ignore[arg-type]
+                marked = replace(
+                    look,
+                    bold=look.bold or node.type == "strong",
+                    italic=look.italic or node.type == "em",
+                    strike=look.strike or node.type == "s",
+                )
+                runs += self._inline(node.children, marked)
         return runs
 
     def _image(self, node: Node, look: Run) -> Run:

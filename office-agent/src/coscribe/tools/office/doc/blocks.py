@@ -98,6 +98,21 @@ def _blank_run_after(lines: list[str], end: int) -> int:
     return end
 
 
+def _deleted_lines(doc: Doc, lines: list[str], index: int, deleted: set[int]) -> tuple[int, int]:
+    """A block goes with the blank lines after it. The first of the blocks deleted at the end takes
+    those before it instead, so the file does not end in them; the others of that run keep to their
+    own lines, or two deletions would claim the same ones."""
+    block, count = doc.blocks[index], len(doc.blocks)
+    start = block.start
+    if all(later in deleted for later in range(index, count)) and index - 1 not in deleted:
+        while start > doc.body_start and is_blank(lines[start - 1]):
+            start -= 1
+        # Nothing is left before it: the blank lines under the front matter stay.
+        if start == doc.body_start:
+            start = block.start
+    return start, block.end if index == count - 1 else _blank_run_after(lines, block.end)
+
+
 def _ranges(doc: Doc, edits: list[Edit]) -> list[tuple[int, int, list[str]]]:
     """Each edit as the lines it replaces (start, end) and the lines that take their place."""
     lines = doc_lines(doc.source)
@@ -105,11 +120,6 @@ def _ranges(doc: Doc, edits: list[Edit]) -> list[tuple[int, int, list[str]]]:
     blocks = doc.blocks
     changed: set[int] = set()
     deleted = {edit.index for edit in edits if isinstance(edit, Delete)}
-    # The first of the blocks deleted at the end takes the blank lines before it, so the file does
-    # not end in them. The others keep to their own lines, or two deletions would claim the same.
-    tail = len(blocks)
-    while tail - 1 in deleted:
-        tail -= 1
     ranges: list[tuple[int, int, list[str]]] = []
     for edit in edits:
         index = edit.after if isinstance(edit, Insert) else edit.index
@@ -128,15 +138,7 @@ def _ranges(doc: Doc, edits: list[Edit]) -> list[tuple[int, int, list[str]]]:
             new[-1] = new[-1].rstrip("\r\n") + ending
             ranges.append((block.start, block.end, new))
         else:
-            start = block.start
-            if index == tail:
-                while start > doc.body_start and is_blank(lines[start - 1]):
-                    start -= 1
-                # Nothing is left before it: the blank lines under the front matter stay.
-                if start == doc.body_start:
-                    start = block.start
-            last = index == len(blocks) - 1
-            ranges.append((start, block.end if last else _blank_run_after(lines, block.end), []))
+            ranges.append((*_deleted_lines(doc, lines, index, deleted), []))
     for edit in edits:
         if not isinstance(edit, Insert):
             continue

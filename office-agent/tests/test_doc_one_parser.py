@@ -23,6 +23,7 @@ from coscribe.tools.office.doc import (
     add_doc_comment,
     apply_edits,
     read_doc,
+    read_doc_asset,
     read_doc_comments,
     read_doc_file,
 )
@@ -223,3 +224,20 @@ def test_a_picture_cut_short_is_refused_at_every_length(tmp_path: Path, kind: st
             add_doc_asset(path, "a", whole[: int(len(whole) * part)])
         assert refused.value.code == "not_a_picture"
     assert len(list((tmp_path / "plan.doc" / "assets").iterdir())) == 1
+
+
+@pytest.mark.parametrize("name", ["plan", "a b", "Terms) final", "Harbor%20Desk", "R&D", "预算"])
+def test_a_picture_of_a_doc_with_any_name_is_in_the_word_file(tmp_path: Path, name: str) -> None:
+    path = tmp_path / f"{name}.md"
+    path.write_text(HEAD)
+    data = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(data, "PNG")
+    src = add_doc_asset(path, "a.png", data.getvalue())["src"]
+    path.write_text(f"{HEAD}![Mark](<{src}>)\n", encoding="utf-8")
+
+    def picture(found: str) -> bytes | None:
+        asset = read_doc_asset(path, found)
+        return asset[0] if asset else None
+
+    document = Document(io.BytesIO(docx_from_doc(doc_body(path, picture=picture))))
+    assert len(document.inline_shapes) == 1
