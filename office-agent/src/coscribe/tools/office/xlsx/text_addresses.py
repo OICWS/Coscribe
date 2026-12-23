@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 _NAME = r"""[^\s'"!(),;:+\-*/^&=<>{}\[\]%@\#]+"""
@@ -20,6 +20,7 @@ PARTS = re.compile(
 _BY_TEXT = {"INDIRECT", "HYPERLINK"}
 # Excel keeps a space before the bracket.
 INDIRECT = re.compile(r"\bINDIRECT\s*\(", re.IGNORECASE)
+HYPERLINK = re.compile(r"\bHYPERLINK\s*\(", re.IGNORECASE)
 READERS = re.compile(rf"\b(?:{'|'.join(sorted(_BY_TEXT))})\s*\(", re.IGNORECASE)
 _JOINED = {"", "IFERROR", "IFNA", "CONCAT", "CONCATENATE", "T"}
 # These return no part of their texts: a number, or what stands beside the text they look up.
@@ -222,3 +223,68 @@ def spells(parts: list[str], name: str) -> bool:
             if re.search(rf"(?<!\w){re.escape(name[:at])}$", part)
         }
     return False
+
+
+_TOKENS = re.compile(
+    r""" \s*(?: (?P<text>"(?:[^"]|"")*") | (?P<number>\d+)(?![\w.!:])
+        | (?:(?P<sheet>'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<cell>\$?[A-Z]{1,3}\$?\d+)(?![\w.:!(\#])
+        | (?:_XLFN\.)?(?P<call>CHAR|UNICHAR|CONCAT|CONCATENATE|T)\s*\( | (?P<mark>[&,()]) )\s* """,
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+def resolved(formula: str, read: Callable[[str, str], str | None]) -> list[str] | None:
+    """The address each INDIRECT in the formula has now. `read` gives the text of a cell, whose
+    sheet is "" where the formula names none. None where one is not only texts, cells and `&`."""
+    found = []
+    for arguments in _calls_of(formula, "INDIRECT"):
+        tokens = []
+        at, argument = 0, arguments[0]
+        while at < len(argument):
+            if not (token := _TOKENS.match(argument, at)):
+                return None
+            tokens.append(token)
+            at = token.end()
+        text = _joined(tokens, read)
+        if text is None or tokens:
+            return None
+        found.append(text)
+    return found
+
+
+def _joined(tokens: list[re.Match[str]], read: Callable[[str, str], str | None]) -> str | None:
+    """The text of `one & two & ...`, taken from the front of `tokens`."""
+    parts = []
+    while tokens:
+        if (part := _term(tokens, read)) is None:
+            return None
+        parts.append(part)
+        if not tokens or tokens[0]["mark"] != "&":
+            return "".join(parts)
+        tokens.pop(0)
+    return None
+
+
+def _term(tokens: list[re.Match[str]], read: Callable[[str, str], str | None]) -> str | None:
+    token = tokens.pop(0)
+    if token["text"]:
+        return token["text"][1:-1].replace('""', '"')
+    if token["number"]:
+        return str(int(token["number"]))
+    if token["cell"]:
+        sheet = token["sheet"] or ""
+        return read(sheet[1:-1].replace("''", "'") if sheet[:1] == "'" else sheet, token["cell"])
+    if not token["call"] and token["mark"] != "(":
+        return None
+    parts, end = [], ","
+    while end == ",":
+        if (part := _joined(tokens, read)) is None or not tokens:
+            return None
+        parts.append(part)
+        end = tokens.pop(0)["mark"]
+    if end != ")":
+        return None
+    if "CHAR" in (token["call"] or "").upper():
+        code = parts[0]
+        return chr(int(code)) if code.isdecimal() and 0 < int(code) < 128 else None
+    return "".join(parts)

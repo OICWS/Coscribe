@@ -326,6 +326,10 @@ def test_a_list_with_a_split_name_stops_the_change_of_its_sheet(tmp_path: Path) 
         ("Summary!A1&Summary!B1", "Well done!", False),
         ("Summary!A1", "Sales!B2", True),
         ("Summary!A1", "'sales'!B2", True),
+        ("Summary!A1", "Sales!A:A", True),
+        ("Summary!A1", "Sales!$2:$3", True),
+        ("Summary!A1", "Sales!A1:'Sales'!B2", True),
+        ("Summary!A1", "Sales! They went up", False),
         ("Summary!A1", "Archive!B2", False),
         ("Summary!A1", "Regions", False),
     ],
@@ -745,7 +749,7 @@ def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> No
     path = _plan(tmp_path)
     swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
     _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1[Item] [note]"], [text]]})
-    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT (A9))"]]})
+    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT (TRIM(A9)))"]]})
     original = path.read_bytes()
     with pytest.raises(ValueError, match=r"Plan!A9 holds .*INDIRECT in cell Plan!G1"):
         _cells(path, swap)
@@ -770,6 +774,39 @@ def test_a_formula_that_adds_brackets_to_cells_stops_the_heading(
     far.attr_text = 'INDIRECT(CHAR(65+Plan!B2)&"5")'
     book.save(path)
     _cells(path, swap)
+
+
+@pytest.mark.parametrize(
+    ("argument", "cells", "stops"),
+    [
+        ("Plan!$A$8", ["Other1[Actual]", "["], False),
+        ("Plan!$A$8&Plan!$B$8", ["Other1", "[Actual]"], False),
+        ('"Oth"&Plan!$A$8&CHAR(91)&"Actual"&CHAR(93)', ["er1", "Plan1[Actual]"], False),
+        ("CONCATENATE(Plan!$A$8,(Plan!$B$8))", ["Other1[", "Actual]"], False),
+        ("Plan!$A$8&Plan!$B$8", ["Pl", "an1[Actual]"], True),
+        ('Plan!$A$8&CHAR(91)&"Actual"&CHAR(93)', ["Plan1", ""], True),
+        ("Plan!$A$8", ['="Plan1[Act"&"ual]"', "["], True),  # The result is not known here.
+        ("LEFT(Plan!$A$8,14)", ["Other1[Actual]", "["], True),
+        ("Plan!A8", ["Other1[Actual]", "["], True),  # Another cell at each place of use.
+    ],
+)
+def test_an_address_that_can_be_worked_out_stops_only_its_own_heading(
+    tmp_path: Path, argument: str, cells: list[str], stops: bool
+) -> None:
+    path = _plan(tmp_path)
+    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [cells]})
+    book = load_workbook(path)
+    formula = f"SUM(INDIRECT({argument}),Plan1[Actual])"
+    book.defined_names["Far"] = DefinedName("Far", attr_text=formula)
+    book.save(path)
+    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    if stops:
+        with pytest.raises(ValueError, match="Far"):
+            _cells(path, swap)
+        return
+    _cells(path, swap)
+    now = load_workbook(path).defined_names["Far"].attr_text
+    assert now == f"SUM(INDIRECT({argument}),Plan1[Budget])"
 
 
 def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:

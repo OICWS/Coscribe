@@ -31,7 +31,7 @@ a deletion (`xlsx/text_addresses.py`). One that takes the name from a cell stops
 result in a cell would change. A defined name, a rule or a list has no result to compare, so there
 it stops them whenever the formula does not show the sheet. A new heading is refused when INDIRECT
 may read the old one from a cell or puts it together, also with a function such as CHAR, but not
-when another formula makes that text.
-A HYPERLINK that builds its target from cells is not followed, as in Excel.
+when another formula makes that text. Where the address can be worked out from texts and cells, only
+its own table counts. A HYPERLINK that builds its target from cells is not followed, as in Excel.
 
 Row and column inserts are still not offered. They have to move references in the same way.

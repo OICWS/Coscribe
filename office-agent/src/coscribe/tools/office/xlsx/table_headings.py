@@ -12,7 +12,16 @@ from typing import Any
 
 from coscribe_xlsx import describe
 
-from .text_addresses import INDIRECT, Address, makes_brackets, plain, spells, text_addresses
+from .text_addresses import (
+    HYPERLINK,
+    INDIRECT,
+    Address,
+    makes_brackets,
+    plain,
+    resolved,
+    spells,
+    text_addresses,
+)
 
 # A table name can begin with a backslash.
 _TABLE = r"(?:[^\W\d]|\\)[\w.?\\]*"
@@ -77,8 +86,11 @@ def _hides(place: Address, tables: Mapping[str, Mapping[str, str]]) -> bool:
     )
 
 
-def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str = "") -> str:
-    """`owner` is the table the formula is in, which `[@Actual]` there does not name."""
+def _renamed(
+    formula: str, tables: Mapping[str, Mapping[str, str]], owner: str = "", elsewhere: bool = False
+) -> str:
+    """`owner` is the table the formula is in, which `[@Actual]` there does not name. `elsewhere`
+    says that no INDIRECT in it reads a renamed column."""
 
     def column(text: str, names: Mapping[str, str]) -> str:
         at = "@" if text.startswith("@") else ""
@@ -86,9 +98,9 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
         new = None if text.startswith("#") else names.get(name.casefold())
         return text if new is None else at + re.sub(r"([\[\]#'@])", r"'\1", new)
 
-    if makes_brackets(formula):
+    if makes_brackets(formula) and not elsewhere:
         raise ValueError(_FROM_PARTS.format(formula))
-    places = text_addresses(formula) if '"' in formula else {}
+    places = text_addresses(formula) if '"' in formula and not elsewhere else {}
 
     def change(match: re.Match[str]) -> str:
         if match["body"] is None:
@@ -134,6 +146,35 @@ class _Rule:
     @text.setter
     def text(self, new: str) -> None:
         self.formulas[self.at] = new
+
+
+def _reads_elsewhere(
+    workbook: Any, key: Key, formula: str, tables: Mapping[str, Mapping[str, str]]
+) -> bool:
+    """Whether each INDIRECT has an address that can be worked out, and none is a renamed column."""
+    if not INDIRECT.search(formula) or HYPERLINK.search(formula):
+        return False
+
+    def read(title: str, address: str) -> str | None:
+        # Outside a cell, A1 without $ is another cell at each place that uses the formula.
+        if key[1] != "cell" and address.count("$") < 2:
+            return None
+        sheet = next(
+            (s for s in workbook.worksheets if s.title.casefold() == (title or key[0]).casefold()),
+            None,
+        )
+        cell = sheet and sheet._cells.get(coordinate_to_tuple(address.replace("$", "").upper()))
+        if sheet is None:
+            return None
+        if cell is None or cell.value is None:
+            return ""
+        known = cell.data_type == "s" or (cell.data_type == "n" and isinstance(cell.value, int))
+        return str(cell.value) if known else None
+
+    from openpyxl.utils.cell import coordinate_to_tuple
+
+    addresses = resolved(formula, read)
+    return addresses is not None and all(_renamed(a, tables) == a for a in addresses)
 
 
 def _refuse_addresses_in_cells(
@@ -243,10 +284,11 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
         if not isinstance(text, str) or (key[1] == "cell" and (key[0], key[2]) in new):
             continue
         try:
-            now = _renamed(text, tables, owner(key) if "[" in text else "")
+            elsewhere = _reads_elsewhere(workbook, key, text, tables)
+            now = _renamed(text, tables, owner(key) if "[" in text else "", elsewhere)
         except ValueError as exc:
             raise ValueError(f"{describe(key)}: {exc}") from None
-        if INDIRECT.search(text) and not reader:
+        if INDIRECT.search(text) and not elsewhere and not reader:
             reader = describe(key)
         if now != text:
             setattr(holder, attribute, now)

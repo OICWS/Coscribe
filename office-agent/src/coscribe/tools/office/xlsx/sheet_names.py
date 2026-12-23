@@ -22,9 +22,8 @@ from .text_addresses import PARTS, READERS, Address, plain, sheet_from_cells, sp
 # No sheet of a user has this in its name. It never reaches a saved file.
 _PRIVATE = "\ue000"
 _CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
-_ADDRESS = re.compile(
-    r"\s*(?P<sheet>[^!]*)!(?P<cells>\$?[a-z]{1,3}\$?\d+(?::[^\s!]*)?|[^\W\d][\w.]*(?:\[.*\])?)?\s*"
-)
+# One without a space, except in quotes or brackets: `sales!a:a`, `sales!plan[my column]`.
+_ADDRESS = re.compile(r"""\s*(?P<sheet>[^!]*)!(?P<cells>(?:'[^']*'|\[[^\]]*\]|[^\s'\[])*)\s*""")
 _VML_FORMULA = re.compile(r"(<\w+:Fmla(?!Macro)\w+>)([^<]*)(?=<)")
 _FORMULAS = {
     *("f", "formula", "formula1", "formula2", "definedName", "sqref"),
