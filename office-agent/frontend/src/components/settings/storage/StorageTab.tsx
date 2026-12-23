@@ -130,7 +130,8 @@ function PlaceRow({ place, size, onMeasure, ...open }: { place: StoragePlace; si
           {id === "uploads" && (
             <button type="button" className={secondaryButtonClass} disabled={size === undefined || empty} onClick={() => setChoosing(true)}>{st("choose")}</button>
           )}
-          {choosing && <UploadsDialog onClose={() => setChoosing(false)} onMoved={() => void onMeasure(id)} />}
+          {/* An uploaded Doc takes its versions along, which are counted under Doc history. */}
+          {choosing && <UploadsDialog onClose={() => setChoosing(false)} onMoved={() => void Promise.all([onMeasure(id), onMeasure("docs")])} />}
         </div>
       }
     />

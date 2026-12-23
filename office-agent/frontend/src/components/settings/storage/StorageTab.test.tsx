@@ -24,12 +24,13 @@ beforeEach(() => {
   asked = [];
   answers = {
     "/api/storage": () => Response.json({
-      places: [place("script_output", "clear"), place("previews", "clear", false), place("skills", "elsewhere"), place("keys", "shown"), place("uploads", "yours"), place("libreoffice", "reinstall", false)],
+      places: [place("script_output", "clear"), place("previews", "clear", false), place("skills", "elsewhere"), place("keys", "shown"), place("uploads", "yours"), place("docs", "yours"), place("libreoffice", "reinstall", false)],
     }),
     "/api/storage/script_output/size": () => size(2 * MB),
     "/api/storage/skills/size": () => size(1.5 * MB, { unreadable: true }),
     "/api/storage/keys/size": () => size(100, { linked: true }),
     "/api/storage/uploads/size": () => size(MB),
+    "/api/storage/docs/size": () => size(2 * MB),
   };
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const key = init?.method ? `${init.method} ${path}` : path;
@@ -59,8 +60,8 @@ it("adds the places up one after another and says what it could not count", asyn
   expect(container.textContent).toContain("Adding up…");
 
   await act(async () => first(size(2 * MB)));
-  expect(asked.slice(2)).toEqual(["/api/storage/skills/size", "/api/storage/keys/size", "/api/storage/uploads/size"]);
-  expect(container.querySelector('[data-testid="storage-total"]')?.textContent).toBe("4.5 MB");
+  expect(asked.slice(2)).toEqual(["/api/storage/skills/size", "/api/storage/keys/size", "/api/storage/uploads/size", "/api/storage/docs/size"]);
+  expect(container.querySelector('[data-testid="storage-total"]')?.textContent).toBe("6.5 MB");
   expect(container.textContent).not.toContain("Adding up…");
   expect(row("Script output").textContent).toContain("2 MB");
   expect(row("Plugins").textContent).toContain("Part of this could not be read");
@@ -85,7 +86,7 @@ it("clears only after a yes, says what was freed and measures the place again", 
   await click(button("Clear", document.querySelector('[role="alertdialog"], [role="dialog"]')!));
   expect(row("Script output").querySelector('[role="status"]')?.textContent).toBe("2 MB freed. 2 files are in use and stayed.");
   expect(row("Script output").textContent).toContain("Empty");
-  expect(container.querySelector('[data-testid="storage-total"]')?.textContent).toBe("2.5 MB");
+  expect(container.querySelector('[data-testid="storage-total"]')?.textContent).toBe("4.5 MB");
 });
 
 it("says why nothing was cleared", async () => {
@@ -110,6 +111,8 @@ it("moves only the chosen uploads, with the conversations that use each named fi
   answers["/api/storage-uploads"] = () => Response.json({ files: [file("used.xlsx", { chats: ["a"], tasks: ["Weekly report"] }), file("old.xlsx")] });
   answers["POST /api/storage-uploads/recycle"] = (body) => {
     moved = body;
+    answers["/api/storage/uploads/size"] = () => size(0);
+    answers["/api/storage/docs/size"] = () => size(0);
     return Response.json({ freed: MB, files: 1, left: 0 });
   };
   await show();
@@ -122,6 +125,8 @@ it("moves only the chosen uploads, with the conversations that use each named fi
   await click(button("Move 1 file to the Recycle Bin", dialog));
   expect(moved).toEqual({ files: [{ path: file("old.xlsx").path, size: MB, modified: 5 }] });
   expect(dialog.textContent).toContain("1 file moved, 1 MB.");
+  // A Doc's versions went with it.
+  expect(container.querySelector('[data-testid="storage-total"]')?.textContent).toBe("3.5 MB");
 });
 
 it("takes a place that is gone out of the total", async () => {
