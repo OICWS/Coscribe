@@ -291,7 +291,10 @@ def test_a_formula_in_a_table_follows_a_column_it_names_without_the_table() -> N
     from coscribe.tools.office.xlsx.table_headings import follow_headings
 
     sheet = (book := Workbook()).active
-    for row in (["Actual", "Budget", "Total"], [1, 2, "=[@Actual]*2+[1]Actual!A1"]):
+    for row in (
+        ["Actual", "Budget", "Total"],
+        [1, 2, "=IF([@Actual]>0,'Ann''s'!A1,\"[Actual]\")+[1]Actual!A1"],
+    ):
         sheet.append(row)
     sheet["E2"] = "=[1]Actual!A1+[Actual]"
     table = Table(displayName="Plan", ref="A1:C2")
@@ -302,7 +305,7 @@ def test_a_formula_in_a_table_follows_a_column_it_names_without_the_table() -> N
     table.tableColumns[2].calculatedColumnFormula = TableFormula(attr_text="[@[Actual]]*2")
     sheet["A1"], sheet["B1"] = "Budget", "Actual"
     follow_headings(book, {sheet.title: ["A1", "B1"]})
-    assert sheet["C2"].value == "=[@Budget]*2+[1]Actual!A1"
+    assert sheet["C2"].value == "=IF([@Budget]>0,'Ann''s'!A1,\"[Actual]\")+[1]Actual!A1"
     assert table.tableColumns[2].calculatedColumnFormula.attr_text == "[@[Budget]]*2"
     assert sheet["E2"].value == "=[1]Actual!A1+[Actual]"
 
@@ -475,6 +478,35 @@ def test_a_heading_takes_its_column_and_formulas_along(tmp_path: Path) -> None:
     values = load_workbook(path, data_only=True)["Plan"]
     # The old formulas still read their columns, and the new one the column it names now.
     assert [values[cell].value for cell in ("E1", "E2", "F1")] == [30, 180, 150]
+
+
+def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path) -> None:
+    path = _plan(tmp_path)
+    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    formulas = [['=SUM(INDIRECT("Plan1[Actual]"))'], ['=SUM(INDIRECT("Plan1["&A9&"]"))']]
+    _cells(path, {"sheet": "Plan", "at": "A9", "rows": [["Actual"]]})
+    _cells(path, {"sheet": "Plan", "at": "G1", "rows": formulas})
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match=r"Plan!G2: .*Plan1.*from parts"):
+        _cells(path, swap)
+    assert path.read_bytes() == original
+    _cells(path, {"sheet": "Plan", "at": "G2", "rows": [["none"]]})
+    _cells(path, swap)
+    assert load_workbook(path)["Plan"]["G1"].value == '=SUM(INDIRECT("Plan1[Budget]"))'
+
+
+def test_a_link_into_another_file_keeps_its_sheet(tmp_path: Path) -> None:
+    from openpyxl.worksheet.hyperlink import Hyperlink
+
+    path = _book(tmp_path, "link")
+    book = load_workbook(path)
+    book["Summary"]["F4"] = "other"
+    book["Summary"]["F4"].hyperlink = Hyperlink(ref="F4", target="other.xlsx", location="Sales!A1")
+    book.save(path)
+    _edit(path, _rename("Sales", "Revenue"))
+    sheet = load_workbook(path)["Summary"]
+    assert sheet["F3"].hyperlink.location == "Revenue!A1"
+    assert sheet["F4"].hyperlink.location == "Sales!A1"
 
 
 def test_a_number_as_a_heading_becomes_text(tmp_path: Path) -> None:
