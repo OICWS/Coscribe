@@ -125,6 +125,7 @@ class HistoryHost(Protocol):
     active_run_prompt: str | None
     _turn_lock: TurnLock
     _current_turn_task: asyncio.Task[None] | None
+    _checkpoint_upkeep: CheckpointUpkeep
 
     def history_scope(self) -> WorkspaceScope | None: ...
 
@@ -403,6 +404,8 @@ class ConversationHistory:
         # Same _turn_lock serialization as handle_user_message -- an edit
         # is a new turn like any other, just one that first rewrites
         # history before running it.
+        if await self._host._checkpoint_upkeep.refuses_turn(websocket):
+            return
         async with self._host._turn_lock:
             self._host._current_turn_task = asyncio.current_task()
             await self._handle_edit_message_locked(index, text, websocket, images=images)

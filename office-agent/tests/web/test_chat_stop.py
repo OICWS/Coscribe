@@ -321,18 +321,30 @@ def test_a_turn_does_not_start_on_a_nearly_full_disk(
 ) -> None:
     from coscribe.runtime_lg import checkpoint_store
 
-    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="never")])
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="first"), AIMessage(content="never")]
+    )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        monkeypatch.setattr(checkpoint_store, "free_space", lambda path: 300 * 1024 * 1024)
         with client.websocket_connect("/ws/t_full_disk") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
             ws.send_json({"type": "user_message", "text": "hello"})
+            _receive_until(ws, "tasks_changed")
+            monkeypatch.setattr(checkpoint_store, "free_space", lambda path: 300 * 1024 * 1024)
+            ws.send_json({"type": "user_message", "text": "again"})
             error = ws.receive_json()
+            # Editing an earlier message starts a turn too.
+            ws.send_json({"type": "edit_message", "index": 0, "text": "hello, edited"})
+            edit_error = ws.receive_json()
+        with client.websocket_connect("/ws/t_full_disk") as ws:
+            ws.receive_json()  # state
+            history = ws.receive_json()
 
     assert error["type"] == "error"
     assert error["message"].startswith("Only 300 MB is free")
     assert "Free up at least 1 GB" in error["message"]
+    assert edit_error == error
+    assert [e["text"] for e in history["entries"]] == ["hello", "first"]
 
 
 def test_a_running_turn_stops_before_the_disk_fills(
