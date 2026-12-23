@@ -274,6 +274,16 @@ def test_check_boxes_stay_on_their_sheet_in_the_order_given(tmp_path: Path, exis
             'HYPERLINK(IF(B1="Sales!A1","#Sales!"&"A1",MID("Sales!A1",1,2)),A1)',
             'HYPERLINK(IF(B1="Sales!A1","#\'New one\'!"&"A1",MID("Sales!A1",1,2)),A1)',
         ),
+        (
+            'HYPERLINK(SWITCH(A1,"Sales!A1","#Sales!B1","Sales!B1","x","#Sales!C1"),"go")',
+            'HYPERLINK(SWITCH(A1,"Sales!A1","#\'New one\'!B1","Sales!B1","x",'
+            '"#\'New one\'!C1"),"go")',
+        ),
+        (
+            'INDIRECT(_xlfn.IFS(EXACT(A1,"Sales!A1"),"Sales!B1","Sales!A1","Sales!C1"))',
+            'INDIRECT(_xlfn.IFS(EXACT(A1,"Sales!A1"),"\'New one\'!B1","Sales!A1",'
+            "\"'New one'!C1\"))",
+        ),
         ('IF("Sales!A1"=B1,INDIRECT("Sales!A1"))', 'IF("Sales!A1"=B1,INDIRECT("\'New one\'!A1"))'),
         ("SUM('Jan:Sales'!A1)", "SUM('Jan:New one'!A1)"),
         ("SUM(Jan:Sales!A1)", "SUM('Jan:New one'!A1)"),
@@ -487,12 +497,45 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
     _cells(path, {"sheet": "Plan", "at": "A9", "rows": [["Actual"]]})
     _cells(path, {"sheet": "Plan", "at": "G1", "rows": formulas})
     original = path.read_bytes()
-    with pytest.raises(ValueError, match=r"Plan!G2: .*Plan1.*from parts"):
+    with pytest.raises(ValueError, match=r"Plan!G2: .*from parts"):
         _cells(path, swap)
     assert path.read_bytes() == original
     _cells(path, {"sheet": "Plan", "at": "G2", "rows": [["none"]]})
     _cells(path, swap)
     assert load_workbook(path)["Plan"]["G1"].value == '=SUM(INDIRECT("Plan1[Budget]"))'
+
+
+@pytest.mark.parametrize("text", ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]"])
+def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> None:
+    path = _plan(tmp_path)
+    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1[Item]"], [text]]})
+    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT(A9))"]]})
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match=r"Plan!A9 holds .*INDIRECT in cell Plan!G1"):
+        _cells(path, swap)
+    assert path.read_bytes() == original
+    _cells(path, swap, {"sheet": "Plan", "at": "A9", "rows": [["Plan1[Budget]"]]})
+    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["none"]]})
+    _cells(path, {"sheet": "Plan", "at": "B1", "rows": [["Budget", "Actual"]]})
+
+
+def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:
+    from openpyxl.formatting.rule import ColorScaleRule, FormulaRule
+
+    path = _plan(tmp_path)
+    book = load_workbook(path)
+    rules = book["Plan"].conditional_formatting
+    rules.add("E1:E3", FormulaRule(formula=['SUM(INDIRECT("Plan1[Actual]"))>100']))
+    ends = {"start_type": "min", "start_color": "FFFFFF", "end_color": "FF0000"}
+    value = 'SUM(INDIRECT("Plan1[Actual]"))'
+    rules.add("B2:B3", ColorScaleRule(**ends, end_type="formula", end_value=value))
+    book.save(path)
+    result = _cells(path, {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]})
+    assert result["receipt"]["collateral"] == []
+    saved = {str(a.sqref): a.rules[0] for a in load_workbook(path)["Plan"].conditional_formatting}
+    assert saved["E1:E3"].formula == ['SUM(INDIRECT("Plan1[Budget]"))>100']
+    assert saved["B2:B3"].colorScale.cfvo[1].val == 'SUM(INDIRECT("Plan1[Budget]"))'
 
 
 def test_a_link_into_another_file_keeps_its_sheet(tmp_path: Path) -> None:

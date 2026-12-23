@@ -32,9 +32,7 @@ _PARTS = re.compile(
 )
 # These find a sheet by their first argument, such as INDIRECT("Sales!B2").
 _BY_TEXT = {"INDIRECT", "HYPERLINK"}
-# The arguments of these, from the given one on, can be the text that they return.
-_RETURNED = {"": 0, "IF": 1, "IFS": 1, "CHOOSE": 1, "SWITCH": 1}
-_RETURNED |= dict.fromkeys(("IFERROR", "IFNA", "CONCAT", "CONCATENATE", "T"), 0)
+_JOINED = {"", "IFERROR", "IFNA", "CONCAT", "CONCATENATE", "T"}
 _CALLS = re.compile(
     r""" (?P<text>"(?:[^"]|"")*") | '(?:[^']|'')*' | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]
         | (?P<open>(?P<call>[\w.]*)\s*[({]) | (?P<close>[)}]) | (?P<next>,) """,
@@ -66,27 +64,43 @@ def _spelled(name: str, quoted: bool = False) -> str:
     return name if plain and not quoted else "'" + name.replace("'", "''") + "'"
 
 
+def _returns(call: str, at: int, last: int) -> bool:
+    """Whether a function can return the text of its argument `at`, counted from 0."""
+    if call in ("IF", "CHOOSE"):
+        return at > 0
+    if call == "IFS":
+        return at % 2 == 1
+    if call == "SWITCH":  # The value, then pairs of a case and its result, then the default.
+        return at > 0 and (at % 2 == 0 or at == last)
+    return call in _JOINED
+
+
 def text_addresses(formula: str) -> set[int]:
     """Where a text starts that tells INDIRECT or HYPERLINK the place. A label or a text that is
     compared only looks like one."""
     found: set[int] = set()
-    calls: list[tuple[str, int]] = []
+    # Each open call with its present argument, and the texts that its arguments can be.
+    calls: list[tuple[str, int, list[tuple[int, int]]]] = []
     for token in _CALLS.finditer(formula):
         if token["open"]:
-            calls.append((token["call"].upper().rpartition(".")[2], 0))
-        elif token["close"]:
-            calls = calls[:-1]
-        elif token["next"] and calls:
-            calls[-1] = calls[-1][0], calls[-1][1] + 1
+            calls.append((token["call"].upper().rpartition(".")[2], 0, []))
+        elif not calls:
+            continue
+        elif token["next"]:
+            call, at, texts = calls.pop()
+            calls.append((call, at + 1, texts))
         elif token["text"]:
             around = formula[: token.start()].rstrip()[-1:] + formula[token.end() :].lstrip()[:1]
-            if set(around) & set("=<>"):
-                continue
-            for call, at in reversed(calls):
-                if call in _BY_TEXT and at == 0:
-                    found.add(token.start())
-                if at < _RETURNED.get(call, at + 1):
-                    break
+            if not set(around) & set("=<>"):
+                calls[-1][2].append((calls[-1][1], token.start()))
+        elif token["close"]:
+            call, last, texts = calls.pop()
+            if call in _BY_TEXT:
+                found |= {start for at, start in texts if at == 0}
+            elif calls:
+                calls[-1][2].extend(
+                    (calls[-1][1], start) for at, start in texts if _returns(call, at, last)
+                )
     return found
 
 

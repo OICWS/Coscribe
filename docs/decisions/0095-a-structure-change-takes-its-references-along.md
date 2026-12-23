@@ -26,6 +26,8 @@ and 317 in #1609). New table headings left the old column names in place (Bug 32
 
 A name, chart or PivotTable that reads the sheet has to be changed before the sheet can go. A
 formula with INDIRECT can take a sheet name from any cell. If its result would change, the rename
-is refused. A HYPERLINK that builds its target from cells is not followed, as in Excel.
+is refused. A new heading is refused when INDIRECT may read the old one from a cell or puts it
+together, but not when another formula makes that text. A HYPERLINK that
+builds its target from cells is not followed, as in Excel.
 
 Row and column inserts are still not offered. They have to move references in the same way.

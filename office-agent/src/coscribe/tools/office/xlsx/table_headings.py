@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from coscribe_xlsx import describe
@@ -77,10 +78,10 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
             text = match[0][1:-1].replace('""', '"')
             part = _BEGUN.search(text)
             whole = text.count("[") <= text.count("]")
-            if part and not whole and part[1].casefold() in tables:
+            if not whole and (part is None or part[1].casefold() in tables):
                 raise ValueError(
-                    f"{formula} puts a column name of the table {part[1]} together from parts, "
-                    "so it cannot follow a new heading. Change that formula first"
+                    f"{formula} puts a column name together from parts, so it cannot follow a new "
+                    "heading. Change that formula first"
                 )
             text = _renamed(text, tables)
             return '"' + text.replace('"', '""') + '"'
@@ -97,6 +98,56 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
     return _REFERENCES.sub(change, formula)
 
 
+@dataclass
+class _Rule:
+    """One formula of a conditional format, which openpyxl keeps in a list."""
+
+    formulas: list[str]
+    at: int
+
+    @property
+    def text(self) -> str:
+        return self.formulas[self.at]
+
+    @text.setter
+    def text(self, new: str) -> None:
+        self.formulas[self.at] = new
+
+
+def _refuse_addresses_in_cells(
+    workbook: Any, tables: Mapping[str, Any], new: set[tuple[str, str]], reader: str
+) -> None:
+    """A text such as `Sales[Actual]` in a cell, which `INDIRECT(A9)` reads as an address."""
+    for sheet in workbook.worksheets:
+        for cell in sheet._cells.values():
+            if cell.data_type != "s" or (sheet.title, cell.coordinate) in new:
+                continue
+            part = _BEGUN.match(text := str(cell.value))
+            if not part or part[1].casefold() not in tables:
+                continue
+            if text.count("[") > text.count("]") or _renamed(text, tables) != text:
+                raise ValueError(
+                    f"{sheet.title}!{cell.coordinate} holds {cell.value!r}, which the INDIRECT in "
+                    f"{reader} may read as an address. It cannot follow a new heading, so write "
+                    "both in one call, or change one of them first"
+                )
+
+
+def _rules(sheet: Any) -> Iterator[tuple[Key, Any, str]]:
+    for rule in sheet.data_validations.dataValidation:
+        for attribute in ("formula1", "formula2"):
+            yield (sheet.title, "validation", str(rule.sqref)), rule, attribute
+    for area in sheet.conditional_formatting:
+        for number, rule in enumerate(area.rules, 1):
+            key = (sheet.title, "rule", f"{area.sqref} #{number}")
+            for at in range(len(rule.formula or [])):
+                yield key, _Rule(rule.formula, at), "text"
+            for scale in (rule.colorScale, rule.dataBar, rule.iconSet):
+                for point in scale.cfvo if scale else ():
+                    if point.type == "formula":
+                        yield key, point, "val"
+
+
 def _formulas(workbook: Any) -> Iterator[tuple[Key, Any, str]]:
     """Each object that holds a formula, with its field in the comparison and its attribute."""
     for name, defined in workbook.defined_names.items():
@@ -111,9 +162,7 @@ def _formulas(workbook: Any) -> Iterator[tuple[Key, Any, str]]:
                 holder = cell if whole else cell.value
                 if whole or hasattr(holder, "text"):
                     yield (title, "cell", cell.coordinate), holder, "value" if whole else "text"
-        for rule in sheet.data_validations.dataValidation:
-            for attribute in ("formula1", "formula2"):
-                yield (title, "validation", str(rule.sqref)), rule, attribute
+        yield from _rules(sheet)
         for table in sheet.tables.values():
             for column in table.tableColumns:
                 for part in (column.calculatedColumnFormula, column.totalsRowFormula):
@@ -121,11 +170,10 @@ def _formulas(workbook: Any) -> Iterator[tuple[Key, Any, str]]:
                         yield (title, "table format", table.displayName), part, "attr_text"
 
 
-def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[Key]:
-    """Rename the columns of the tables whose headings are in `written`, and the columns in every
-    formula that was there before. Returns the fields this changes beside the written cells."""
-    from openpyxl.worksheet.cell_range import CellRange
-
+def _rename_columns(
+    workbook: Any, written: Mapping[str, Iterable[str]]
+) -> tuple[dict[str, dict[str, str]], set[Key]]:
+    """The new column names of each table whose headings are in `written`, now in the tables."""
     tables: dict[str, dict[str, str]] = {}
     changed: set[Key] = set()
     for title, addresses in written.items():
@@ -138,6 +186,15 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
             changed |= {(title, kind, table.displayName) for kind in ("table", "table format")}
             for column in table.tableColumns:
                 column.name = names.get(column.name, column.name)
+    return tables, changed
+
+
+def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[Key]:
+    """Rename the columns of the tables whose headings are in `written`, and the columns in every
+    formula that was there before. Returns the fields this changes beside the written cells."""
+    from openpyxl.worksheet.cell_range import CellRange
+
+    tables, changed = _rename_columns(workbook, written)
     if not tables:
         return changed
 
@@ -150,6 +207,7 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
         return ""
 
     new = {(title, address) for title, addresses in written.items() for address in addresses}
+    reader = ""
     for key, holder, attribute in _formulas(workbook):
         text = getattr(holder, attribute)
         # A formula of this call already uses the headings as they will be.
@@ -159,7 +217,11 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
             now = _renamed(text, tables, owner(key) if "[" in text else "")
         except ValueError as exc:
             raise ValueError(f"{describe(key)}: {exc}") from None
+        if "INDIRECT(" in text.upper() and not reader:
+            reader = describe(key)
         if now != text:
             setattr(holder, attribute, now)
             changed.add(key)
+    if reader:
+        _refuse_addresses_in_cells(workbook, tables, new, reader)
     return changed
