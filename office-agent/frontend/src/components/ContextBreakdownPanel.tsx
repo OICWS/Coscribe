@@ -76,6 +76,7 @@ function BreakdownRows({ data, onFile }: {
 }) {
   const id = useId();
   const groups = (data.groups ?? []).filter(group => group.items.length);
+  const hasMemoryFiles = groups.some(group => group.key === "memory_files");
   const windowSize = Math.max(1, data.context_window);
   const jump = (key: string) => {
     const group = document.getElementById(id + key) as HTMLDetailsElement;
@@ -84,7 +85,7 @@ function BreakdownRows({ data, onFile }: {
     group.scrollIntoView({ block: "nearest" });
   };
   const row = ({ key, tokens, label: fallback }: ContextBreakdownCategory, deferred = false) => (
-    <div key={key} className={`col-span-4 grid min-h-6 grid-cols-subgrid items-center ${key === "free_space" ? "mt-6" : ""}`}>
+    <div key={key} className={`col-span-4 grid min-h-6 grid-cols-subgrid items-center ${key === "free_space" && hasMemoryFiles ? "mt-2" : ""}`}>
       <span className={`size-2.5 rounded-xs ${color(key)}`} />
       {groups.some(group => group.key === key)
         ? <button type="button" className="justify-self-start text-left underline decoration-dotted underline-offset-3 hover:text-[var(--fg)]" onClick={() => jump(key)}>{label(key, fallback)}</button>

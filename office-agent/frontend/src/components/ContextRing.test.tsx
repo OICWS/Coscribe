@@ -76,6 +76,22 @@ it("opens an empty conversation on demand and keeps deferred costs outside used 
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it.each([false, true])("separates free space only when memory files are loaded (%s)", async loaded => {
+  const items = loaded ? [{ name: "MEMORY.md", tokens: 100 }] : [];
+  const memory = { key: "memory_files", label: "Memory files", tokens: loaded ? 100 : 0 };
+  request.mockResolvedValueOnce(Response.json({
+    ...snapshot,
+    categories: [...snapshot.categories.slice(0, -1), memory, snapshot.categories.at(-1)],
+    groups: [...snapshot.groups, { key: "memory_files", deferred: false, items }],
+  }));
+  await render();
+  await click(ring);
+  const free = [...dialog()!.querySelectorAll("span")].find(el => el.textContent === "Free space")!.parentElement!;
+  expect(free.previousElementSibling?.textContent).toContain("Memory files");
+  if (loaded) expect(free.classList.contains("mt-2")).toBe(true);
+  else expect(free.className).toBe(free.previousElementSibling?.className);
+});
+
 it("changes the real per-chat trigger via the portaled dropdown and keeps the last confirmed limit when busy", async () => {
   request.mockResolvedValueOnce(Response.json(snapshot))
     .mockResolvedValueOnce(Response.json({ ...snapshot, compact_percent: 60, compact_at: 240_000 }))
