@@ -58,6 +58,11 @@ def read_text_with_retry(path: Path, *, attempts: int = 5, delay: float = 0.02) 
     return _with_retry(lambda: path.read_text(encoding="utf-8"), attempts, delay)
 
 
+def read_bytes_with_retry(path: Path, *, attempts: int = 5, delay: float = 0.02) -> bytes:
+    """`read_text_with_retry` for a file that may not be text."""
+    return _with_retry(path.read_bytes, attempts, delay)
+
+
 @overload
 def read_state(
     path: Path, kind: type[dict[Any, Any]], *, changing: bool = False
