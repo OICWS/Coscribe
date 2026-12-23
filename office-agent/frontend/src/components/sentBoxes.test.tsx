@@ -168,6 +168,7 @@ it("a refused side question does not go out again with the next one", async () =
   await typeIn(box("Side question")!, "too long");
   await enter("Side question");
   await answers[0](false);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Storage is busy");
   await typeIn(box("Side question")!, "short");
   await enter("Side question");
   expect(JSON.parse(sent[1]).messages).toEqual([{ role: "user", text: "short" }]);

@@ -105,7 +105,7 @@ function SideLog({
 }) {
   return (
     <div ref={logRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-      {messages.length === 0 ? (
+      {messages.length === 0 && !error ? (
         <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
           <MessagesIcon className="h-6 w-6 text-[var(--muted)]" />
           <p className="text-[15px]">{chat("askHere")}</p>
