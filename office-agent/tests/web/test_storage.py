@@ -444,3 +444,23 @@ def test_a_folder_a_setting_puts_in_the_state_folder_counts_once_and_stays(
         assert everything == on_disk
         assert _clear(client, "scratch").json() == {"freed": 3, "files": 1, "left": 0}
     assert skill.exists()
+
+
+def test_an_upload_that_changes_while_others_are_recycled_stays(
+    client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = app_folder / "workspace" / ".coscribe" / "uploads" / "data"
+    first, second = _write(folder / "a.csv", 5), _write(folder / "b.csv", 5)
+
+    def send(path: str) -> None:
+        os.unlink(path)
+        second.write_bytes(b"new contents")
+
+    monkeypatch.setattr("send2trash.send2trash", send)
+    listed = {f["name"]: f for f in client.get("/api/storage-uploads").json()["files"]}
+    pick = [{k: listed[n][k] for k in ("path", "size", "modified")} for n in ("a.csv", "b.csv")]
+
+    answer = client.post("/api/storage-uploads/recycle", json={"files": pick})
+
+    assert answer.json() == {"freed": 5, "files": 1, "left": 1}
+    assert not first.exists() and second.read_bytes() == b"new contents"

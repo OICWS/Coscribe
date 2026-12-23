@@ -39,6 +39,13 @@ def _refused(why: str, status: int = 409) -> JSONResponse:
     return JSONResponse({"error": why}, status_code=status)
 
 
+def _recycle(file: UploadToRecycle) -> None:
+    now = Path(file.path).lstat()
+    if (now.st_size, now.st_mtime_ns // 1_000_000) != (file.size, file.modified):
+        raise OSError("Changed since it was listed")
+    trash_file(Path(file.path))
+
+
 def _spellings(name: str) -> set[bytes]:
     # A tool's arguments and results can hold a name as JSON escapes it.
     return {name.encode(), json.dumps(name)[1:-1].encode()}
@@ -171,18 +178,15 @@ class _Pages:
 
     async def recycle_uploads(self, payload: UploadsToRecycle) -> Any:
         async with self._clearing:
-            listed = {
-                (f["path"], f["size"], f["modified"])
-                for f in await asyncio.to_thread(places.uploads, self._storage)
-            }
+            known = {f["path"] for f in await asyncio.to_thread(places.uploads, self._storage)}
             if await asyncio.to_thread(self._at_work):
                 return _refused("at_work")
             freed = moved = left = 0
             for file in payload.files:
                 try:
-                    if (file.path, file.size, file.modified) not in listed:
-                        raise OSError("Changed since it was listed")
-                    await asyncio.to_thread(trash_file, Path(file.path))
+                    if file.path not in known:
+                        raise OSError("Not an upload")
+                    await asyncio.to_thread(_recycle, file)
                 except OSError:
                     left += 1
                 else:
