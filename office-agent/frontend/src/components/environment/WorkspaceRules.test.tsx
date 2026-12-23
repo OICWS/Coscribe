@@ -1,0 +1,209 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLocale } from "../../lib/i18n";
+import { previewRule, readRule, type RuleDraft, type WorkspaceRule } from "../../lib/workspaceRules";
+import { WorkspaceSettingsDialog } from "./WorkspaceRules";
+
+const path = "/api/threads/a%2Fb/rules";
+const first: WorkspaceRule = { id: "1", rule: "Edit(drafts/**)", verdict: "ask", description: "Drafts", editable: true };
+const initial = { workspace: "folder", revision: "r1", editable: true, windows: false, rules: [first] };
+const onClose = vi.fn();
+const api = vi.fn<typeof fetch>();
+let root: ReturnType<typeof createRoot>;
+const scroll = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.mockReset();
+  vi.stubGlobal("fetch", (input: string, init?: RequestInit) => input.endsWith("/memory")
+    ? Promise.resolve(Response.json({ workspace: "folder", revision: "m", writable: true, goal: "", auto: false, files: [] }))
+    : api(input, init));
+  onClose.mockClear();
+  Element.prototype.scrollIntoView = vi.fn();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  if (scroll) Object.defineProperty(Element.prototype, "scrollIntoView", scroll);
+  else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  vi.unstubAllGlobals();
+  setLocale("en");
+});
+
+const mount = (...responses: (typeof initial | number)[]) => act(async () => {
+  for (const value of responses) api.mockResolvedValueOnce(typeof value === "number"
+    ? new Response(null, { status: value }) : Response.json(value));
+  root.render(<WorkspaceSettingsDialog threadId="a/b" initialTab="rules" workspaceName="Team" onDraft={vi.fn()} onClose={onClose} />);
+});
+const getDialog = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+const button = (name: string) => [...getDialog().querySelectorAll("button")].find(el =>
+  el.getAttribute("aria-label") === name || el.textContent?.trim().startsWith(name));
+const click = (name: string) => act(async () => { button(name)!.click(); });
+const select = async (name: string, choice: string) => {
+  await click(name);
+  await act(async () => {
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+    items.find(item => item.textContent === choice)!.click();
+  });
+};
+const fill = (value: string, selector = "input:not([type=radio])") => act(async () => {
+  const input = getDialog().querySelector<HTMLInputElement>(selector)!;
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const escape = () => act(async () => {
+  getDialog().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+});
+const lastBody = () => JSON.parse(String(api.mock.calls.at(-1)![1]?.body));
+
+it("requires an explicit action and scope, previews a folder and updates the rule count from the response", async () => {
+  await mount({ ...initial, rules: [] }, { ...initial, revision: "r2" });
+  expect(api.mock.calls[0][0]).toBe(path);
+  await click("Add a rule");
+  expect(getDialog().querySelector<HTMLInputElement>("input:checked")?.value).toBe("ask");
+  await fill("Drafts", "textarea");
+  expect(button("Save")?.disabled).toBe(true);
+  await select("Choose an action", "Edit or write files");
+  expect(getDialog().textContent).toContain("Write and MultiEdit");
+  expect(button("Save")?.disabled).toBe(true);
+  await select("Choose a scope", "A folder and its subfolders");
+  expect(button("Save")?.disabled).toBe(true);
+  await fill("drafts");
+  expect(getDialog().querySelector("code")?.textContent).toBe("Edit(drafts/**)");
+  await click("Save");
+  expect(lastBody()).toEqual({ workspace: "folder", expected_revision: "r1", id: null, description: "Drafts",
+    rule: "Edit(drafts/**)", verdict: "ask" });
+  expect(api.mock.calls.at(-1)?.[1]?.method).toBe("PUT");
+  expect(button("Rules")?.textContent).toBe("Rules1");
+  expect(button("Drafts")).toBeDefined();
+});
+
+it("never widens a malformed scope and blocks Windows uppercase paths, duplicates and unsupported actions", async () => {
+  await mount({ ...initial, windows: true });
+  await click("Add a rule");
+  await select("Choose an action", "Edit or write files");
+  await select("Choose a scope", "A folder and its subfolders");
+  for (const value of ["Drafts", "drafts", "../drafts", "docs/**", "docs/*", ".coscribe", "a/CON.txt", "a//b"]) {
+    await fill(value);
+    expect(button("Save")?.disabled).toBe(true);
+  }
+  await fill("资料/报告");
+  expect(button("Save")?.disabled).toBe(false);
+  expect(getDialog().querySelector("code")?.textContent).toBe("Edit(资料/报告/**)");
+  expect(api).toHaveBeenCalledOnce();
+  for (const rule of ["Read", "RunPython", "Edit(docs/*)", "Write()", "Edit(**)", "*"]) {
+    expect(readRule({ ...first, rule })).toBeNull();
+  }
+  const draft: RuleDraft = { action: "Write", path: "docs/Test.md", scope: "file", description: "", verdict: "allow" };
+  expect(previewRule(draft)).toBe("Write(docs/Test.md)");
+  expect(previewRule(draft, true)).toBeNull();
+  const long = Array.from({ length: 5 }, () => "a".repeat(99)).join("/");
+  expect(previewRule({ ...draft, scope: "folder", path: long })).toBeNull();
+  expect(previewRule({ ...draft, scope: "file", path: long })).toBe(`Write(${long})`);
+});
+
+it("requires explicit all-files selection, shows external access limits and keeps the exact draft on a stale revision", async () => {
+  await mount(initial, 409);
+  await click("Add a rule");
+  await select("Choose an action", "Write a file");
+  await select("Choose a scope", "All accessible files");
+  await act(async () => { getDialog().querySelector<HTMLInputElement>('input[value="allow"]')!.click(); });
+  expect(getDialog().textContent).toContain("outside this workspace");
+  expect(getDialog().textContent).toContain("external actions");
+  await fill("Some prose about just one file", "textarea");
+  expect(getDialog().querySelector("code")?.textContent).toBe("Write");
+  await click("Save");
+  expect(lastBody()).toMatchObject({ expected_revision: "r1", rule: "Write", verdict: "allow" });
+  expect(getDialog().querySelector("textarea")?.value).toBe("Some prose about just one file");
+  expect(getDialog().querySelector('[role="alert"]')?.textContent).toContain("changed elsewhere");
+  await escape();
+  expect(getDialog().textContent).toContain("Discard unsaved");
+  await escape();
+  expect(getDialog().querySelector("textarea")?.value).toBe("Some prose about just one file");
+  await click("Cancel");
+  await click("Discard changes");
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("opens the editor before committing a verdict and confirms removal using the latest revision and stable ID", async () => {
+  await mount(initial, { ...initial, revision: "r2", rules: [{ ...first, verdict: "deny" }] },
+    { ...initial, revision: "r3", rules: [] });
+  await click("Drafts");
+  await select("Asks you first", "Won’t do this");
+  expect(api).toHaveBeenCalledOnce();
+  expect(getDialog().querySelector<HTMLInputElement>("input:checked")?.value).toBe("deny");
+  await click("Save");
+  expect(lastBody()).toEqual({ workspace: "folder", expected_revision: "r1", id: "1", description: "Drafts",
+    rule: "Edit(drafts/**)", verdict: "deny" });
+  await click("Remove rule");
+  expect(getDialog().textContent).toContain("Edit(drafts/**)");
+  await escape();
+  expect(api).toHaveBeenCalledTimes(2);
+  await click("Remove rule");
+  await click("Remove");
+  expect(lastBody()).toEqual({ workspace: "folder", expected_revision: "r2", id: "1" });
+  expect(api.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
+  expect(button("Rules")?.textContent).toBe("Rules0");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("never offers edits for unapproved settings or unfamiliar syntax even with an editable flag", async () => {
+  await mount({ ...initial, editable: false });
+  expect(button("Add a rule")).toBeUndefined();
+  await click("Drafts");
+  expect(button("Edit rule")).toBeUndefined();
+  expect(button("Remove rule")).toBeUndefined();
+  expect(getDialog().textContent).toContain("read-only");
+  expect(api).toHaveBeenCalledOnce();
+});
+
+it("leaves the source expression visible on an unsupported rule and doesn't offer a misleading editor", async () => {
+  setLocale("zh-CN");
+  await mount({ ...initial, rules: [{ ...first, rule: "github_*" }] });
+  await click("Drafts");
+  expect(getDialog().textContent).toContain("github_*");
+  expect(getDialog().textContent).toContain("只能查看");
+  expect(button("编辑规则")).toBeUndefined();
+});
+
+it("does not promise to enforce existing Read entries on ungated calls", async () => {
+  await mount({ ...initial, rules: [{ ...first, rule: "Read", verdict: "deny", editable: false }] });
+  await click("Drafts");
+  expect(getDialog().textContent).toContain("Reading and searching skip this approval step");
+  expect(getDialog().textContent).not.toContain("Won’t do this");
+  expect(button("Edit rule")).toBeUndefined();
+});
+
+it("explains invalid rules and access revocation without dropping a draft or changing other rows", async () => {
+  await mount(initial, 422, 403);
+  await click("Drafts");
+  await click("Edit rule");
+  await select("A folder and its subfolders", "One file");
+  await fill("drafts/new.md");
+  await click("Save");
+  expect(getDialog().textContent).toContain("Check the path");
+  expect(lastBody().rule).toBe("Edit(drafts/new.md)");
+  await click("Save");
+  expect(getDialog().textContent).toContain("Check your access");
+  expect(getDialog().querySelector<HTMLInputElement>("input:not([type=radio])")?.value).toBe("drafts/new.md");
+});
+
+it("retries loading, preserves unsaved Memory text across tabs and returns focus on Escape", async () => {
+  await mount(503, initial);
+  await click("Try again");
+  await click("Memory");
+  await fill("Not saved yet", "textarea");
+  await click("Rules");
+  await click("Add a rule");
+  expect(document.activeElement).toBe(getDialog().querySelector("textarea"));
+  await escape();
+  await click("Memory");
+  expect(getDialog().querySelector("textarea")?.value).toBe("Not saved yet");
+  expect(onClose).not.toHaveBeenCalled();
+  expect(api).toHaveBeenCalledTimes(2);
+});

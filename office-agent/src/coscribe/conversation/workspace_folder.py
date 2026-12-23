@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
+from .. import tools
 from ..state_files import read_state, write_state
 from ..tools import SkillInfo, load_skills
 from .memory_turn import MemoryTurn as MemoryTurn
@@ -129,32 +132,108 @@ def read_connector_names(folder: Path) -> list[str]:
     return sorted(read_connectors(folder))
 
 
-def fingerprint(folder: Path) -> str:
-    """Of the notes, the settings, the connectors and every file under `skills/` (a skill's
-    scripts run too); "" when the folder has none of them. Uploads are not instructions and stay
-    out of it."""
-    files = [
-        path
-        for path in (notes_path(folder), *(folder / COSCRIBE_DIR / f for f in SETTINGS_FILES))
-        if path.is_file()
-    ]
-    skills = _skills_dir(folder)
-    if skills.is_dir():
-        files += sorted(p for p in skills.rglob("*") if p.is_file())[:_MAX_FILES]
-    if not files:
-        return ""
-    digest = hashlib.sha256()
-    for path in files:
-        digest.update(path.relative_to(folder).as_posix().encode() + b"\0")
+class RuleSnapshot(NamedTuple):
+    settings: bytes | None
+    current: str
+    proposed: str
+
+
+def _strict_file(path: Path) -> bytes:
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+        raise PermissionError("Workspace rules cannot approve linked files.")
+    with path.open("rb") as stream:
+        if not os.path.samestat(before, os.fstat(stream.fileno())):
+            raise PermissionError("A workspace file changed while opening it.")
+        raw = stream.read(_HASHED_BYTES + 1)
+    if len(raw) > _HASHED_BYTES:
+        raise PermissionError("This workspace contains a file too large to verify.")
+    return raw
+
+
+def _strict_skills(path: Path) -> list[Path]:
+    files: list[Path] = []
+
+    def fail(error: OSError) -> None:
+        raise error
+
+    for base, dirs, names in os.walk(path, onerror=fail):
+        for name in dirs:
+            child = Path(base) / name
+            if child.is_symlink() or child.resolve() != child:
+                raise PermissionError("Workspace rules cannot approve linked folders.")
+        files.extend(Path(base) / name for name in names)
+        if len(files) > _MAX_FILES:
+            raise PermissionError("Too many skill files to verify a change to workspace rules.")
+    return sorted(files)
+
+
+def _snapshot_content(path: Path, base: Path, *, strict: bool) -> bytes | None:
+    if strict:
         try:
-            stat = path.stat()
-            if stat.st_size <= _HASHED_BYTES:
-                digest.update(path.read_bytes())
-            else:
-                digest.update(f"{stat.st_size}:{stat.st_mtime_ns}".encode())
-        except OSError:
-            digest.update(b"?")
-    return digest.hexdigest()[:24]
+            return _strict_file(path)
+        except FileNotFoundError:
+            if path.parent != base:
+                raise
+            return None
+    # Preserve the fingerprint used by existing instruction approvals.
+    if not path.is_file():
+        return None
+    try:
+        info = path.stat()
+        if info.st_size > _HASHED_BYTES:
+            return f"{info.st_size}:{info.st_mtime_ns}".encode()
+        return path.read_bytes()
+    except OSError:
+        return b"?"
+
+
+def rule_snapshot(
+    folder: Path, *, settings_override: bytes | None = None, strict: bool = True
+) -> RuleSnapshot:
+    """Hash the accepted and proposed folder using the very same bytes for every other file.
+    Changing permissions requires a complete hash, never just a size, date or partial list.
+    """
+    if settings_override is not None and len(settings_override) > _HASHED_BYTES:
+        raise ValueError("The proposed settings are too large to verify.")
+    base = folder / COSCRIBE_DIR
+    if strict and (base.is_symlink() or base.resolve() != base):
+        raise PermissionError("Workspace rules cannot use a linked .coscribe folder.")
+    settings = base / "settings.json"
+    files = [notes_path(folder), *(base / f for f in SETTINGS_FILES)]
+    skills = _skills_dir(folder)
+    if strict and (skills.is_symlink() or skills.resolve() != skills):
+        raise PermissionError("Workspace rules cannot approve linked folders.")
+    current, proposed = hashlib.sha256(), hashlib.sha256()
+    original = None
+    found = False
+    if strict and skills.exists():
+        files += _strict_skills(skills)
+    elif skills.is_dir():
+        files += sorted(p for p in skills.rglob("*") if p.is_file())[:_MAX_FILES]
+    for path in files:
+        raw = _snapshot_content(path, base, strict=strict)
+        key = path.relative_to(folder).as_posix().encode() + b"\0"
+        if raw is not None:
+            found = True
+            current.update(key)
+            current.update(raw)
+        if path == settings:
+            original = raw
+            if settings_override is not None:
+                raw = settings_override
+        if settings_override is not None and raw is not None:
+            proposed.update(key)
+            proposed.update(raw)
+    actual = current.hexdigest()[:24] if found else ""
+    return RuleSnapshot(
+        original, actual, proposed.hexdigest()[:24] if settings_override is not None else actual
+    )
+
+
+def fingerprint(folder: Path) -> str:
+    """Of the notes, the settings, the connectors and every file under skills/."""
+    return rule_snapshot(folder, strict=False).current
 
 
 class WorkspaceTrust:
@@ -169,10 +248,13 @@ class WorkspaceTrust:
     def trusted(self, folder: Path, current: str) -> bool:
         return bool(current) and self._all().get(str(folder)) == current
 
-    def accept(self, folder: Path) -> None:
-        data = self._all(changing=True)
-        data[str(folder)] = fingerprint(folder)
-        write_state(self._path, data, indent=1)
+    def accept(self, folder: Path, *, expected: str | None = None) -> None:
+        with tools.document_files.reserve_files(self._path):
+            data = self._all(changing=True)
+            if expected is not None and rule_snapshot(folder).current != expected:
+                raise ValueError("Workspace settings changed during the edit.")
+            data[str(folder)] = fingerprint(folder) if expected is None else expected
+            write_state(self._path, data, indent=1)
 
 
 class WorkspaceFolders:

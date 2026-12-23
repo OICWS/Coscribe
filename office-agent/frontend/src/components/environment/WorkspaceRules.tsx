@@ -1,0 +1,280 @@
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { createPortal } from "react-dom";
+import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
+import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
+import {
+  ACTIONS, SCOPES, VERDICTS, previewRule, readRule, ruleText as copy, useWorkspaceRules,
+  type RuleDraft, type WorkspaceRule,
+} from "../../lib/workspaceRules";
+import { ConfirmDialog } from "../ConfirmDialog";
+import { ArrowLeftIcon, BanIcon, ChevronRightIcon, CloseIcon, HelpIcon, PlusIcon, SparkIcon } from "../icons";
+import { SelectMenu } from "../SelectMenu";
+import { ListSkeleton } from "../Skeleton";
+import { WorkspaceNotesDialog } from "./WorkspaceNotesDialog";
+
+type Controller = ReturnType<typeof useWorkspaceRules>;
+type SettingsProps = Omit<ComponentProps<typeof WorkspaceNotesDialog>, "rules" | "rulesCount">;
+
+const blank: RuleDraft = { action: "", scope: "", path: "", verdict: "ask", description: "" };
+const icon = { deny: BanIcon, ask: HelpIcon, allow: SparkIcon };
+const actionHint = { Write: "writeHint", Edit: "editHint", MultiEdit: "multiEditHint" } as const;
+const hint = "text-[13px] leading-snug text-[var(--muted)]";
+
+function behavior(row: WorkspaceRule) {
+  return /^(Read|Grep|Glob)(\(|$)/.test(row.rule) ? copy("notGated", { verdict: row.verdict }) : copy(row.verdict);
+}
+
+export function WorkspaceSettingsDialog(props: SettingsProps) {
+  const rules = useWorkspaceRules(props.threadId);
+  return <WorkspaceNotesDialog {...props} rulesCount={rules.state?.rules.length} rules={<WorkspaceRules model={rules} />} />;
+}
+
+// The editor and confirmation are separate portals above the workspace. Keep
+// their keyboard focus inside the top layer, including when one closes.
+function useRuleLayer<T extends HTMLElement>(visible: boolean) {
+  const ref = useRef<T>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current?.closest<HTMLElement>('[role="dialog"]');
+    if (!dialog || !visible) return;
+    const previous = document.activeElement;
+    const background = Array.from(document.body.children).filter((node): node is HTMLElement =>
+      node instanceof HTMLElement && !node.inert && !node.contains(dialog));
+    (dialog.querySelector("textarea") ?? dialog.querySelector("button"))?.focus({ preventScroll: true });
+    for (const node of background) node.inert = true;
+    return () => {
+      for (const node of background) node.inert = false;
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    };
+  }, [visible]);
+  return ref;
+}
+
+function RuleList({ model, open, add }: { model: Controller; open: (id: string) => void; add: () => void }) {
+  const state = model.state!;
+  return (
+    <>
+      <p className="border-b border-[var(--border)] pb-3.5 text-[var(--muted)]">{copy("intro")}</p>
+      {state.rules.map(row => {
+        const Icon = icon[row.verdict];
+        return (
+          <button key={row.id} type="button" onClick={() => open(row.id)}
+            className="flex w-full items-center gap-3 border-b border-[var(--border)] px-0.5 py-3.5 text-left hover:bg-[var(--card-bg)]">
+            <Icon className="size-4 shrink-0 text-[var(--muted)]" />
+            <span className="min-w-0 flex-1">
+              <span className="mb-0.5 block font-medium">{row.description || row.rule}</span>
+              <span className={hint}>{behavior(row)}{row.description && <> · <code>{row.rule}</code></>}</span>
+            </span>
+            <ChevronRightIcon className="size-3.5 shrink-0 text-[var(--muted)]" />
+          </button>
+        );
+      })}
+      {state.editable ? (
+        <button type="button" className="mt-2 mb-4 flex items-center gap-2.5 rounded-md px-0.5 py-1.5 hover:bg-[var(--card-bg)]" onClick={add}>
+          <PlusIcon className="size-4" />{copy("add")}
+        </button>
+      ) : <p className="my-4">{copy("readOnly")}</p>}
+      <p className={hint}>{copy("shared")}</p>
+      <p className={`${hint} mt-1`}>{copy("safety")}</p>
+    </>
+  );
+}
+
+function RuleDetails({ row, model, onBack, edit, remove }: {
+  row: WorkspaceRule;
+  model: Controller;
+  onBack: () => void;
+  edit: (draft: RuleDraft) => void;
+  remove: () => void;
+}) {
+  const draft = readRule(row, model.state?.windows);
+  const editable = model.state?.editable && row.editable && draft;
+  const selectId = useId();
+  return (
+    <>
+      <button type="button" className="flex items-center gap-1 rounded-md py-1 text-[var(--muted)] hover:text-[var(--fg)]" onClick={onBack}>
+        <ArrowLeftIcon className="size-4" />{copy("title")}
+      </button>
+      <h3 className="mt-6 mb-2 text-[15px] font-semibold">{row.description || row.rule}</h3>
+      {row.description && <code className="block">{row.rule}</code>}
+      {draft?.action && <p className={`${hint} mt-1.5`}>{copy(actionHint[draft.action])}</p>}
+      {draft?.scope === "all" && <p className={`${hint} mt-1.5`}>{copy("allHint")}</p>}
+      <div className="mt-5 mb-2 flex flex-wrap items-center gap-2">
+        {editable ? (
+          <>
+            <label htmlFor={selectId}>{copy("behavior")}</label>
+            <SelectMenu id={selectId} variant="field" triggerClassName="bg-[var(--card-bg)]!" value={row.verdict}
+              options={VERDICTS.map(value => ({ value, label: copy(value) }))} disabled={model.busy}
+              onChange={verdict => edit({ ...editable, verdict })} />
+          </>
+        ) : <span>{copy("behavior")} · {behavior(row)}</span>}
+      </div>
+      <p className={hint}>{row.verdict === "allow" && copy("external") + " "}{copy("safety")}</p>
+      <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-5">
+        {editable ? (
+          <>
+            <button type="button" className={secondaryButton} disabled={model.busy} onClick={() => edit(editable)}>{copy("edit")}</button>
+            <button type="button" className={secondaryButton} disabled={model.busy} onClick={remove}>{copy("remove")}</button>
+          </>
+        ) : <p className={hint}>{copy(model.state?.editable ? "legacy" : "readOnly")}</p>}
+      </div>
+    </>
+  );
+}
+
+function RuleConditions({ draft, setDraft, windows }: {
+  draft: RuleDraft;
+  setDraft: (draft: RuleDraft) => void;
+  windows: boolean;
+}) {
+  const actionId = useId();
+  const scopeId = useId();
+  const pathId = useId();
+  const pathError = draft.path && !previewRule({ ...draft, action: "Edit" }, windows);
+  return (
+    <>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="min-w-0">
+          <label htmlFor={actionId}>{copy("action")}</label>
+          <SelectMenu variant="field" id={actionId} className="mt-1" value={draft.action} placeholder={copy("chooseAction")}
+            options={ACTIONS.map(value => ({ value, label: copy(value) }))} onChange={action => setDraft({ ...draft, action })} />
+        </div>
+        <div className="min-w-0">
+          <label htmlFor={scopeId}>{copy("scope")}</label>
+          <SelectMenu variant="field" id={scopeId} className="mt-1" value={draft.scope} placeholder={copy("chooseScope")}
+            options={SCOPES.map(value => ({ value, label: copy(value) }))} onChange={scope => setDraft({ ...draft, scope, path: "" })} />
+        </div>
+      </div>
+      {draft.action && <p className={`${hint} mt-1.5`}>{copy(actionHint[draft.action])}</p>}
+      {draft.scope === "all" ? <p className="mt-2">{copy("allHint")}</p> : draft.scope && <>
+        <label className="mt-3 block" htmlFor={pathId}>{copy(draft.scope === "file" ? "filePath" : "folderPath")}</label>
+        <input id={pathId} value={draft.path} className={`${inputClass} mt-1`} aria-invalid={!!pathError}
+          onChange={event => setDraft({ ...draft, path: event.target.value })} />
+        <p className={`${hint} mt-1`}>{copy(pathError ? "pathError" : "pathHint")}{windows && " " + copy("lowercase")}</p>
+      </>}
+    </>
+  );
+}
+
+function RuleEditor({ model, row, seed, close }: {
+  model: Controller;
+  row?: WorkspaceRule;
+  seed: RuleDraft;
+  close: () => void;
+}) {
+  const [draft, setDraft] = useState(seed);
+  const [discard, setDiscard] = useState(false);
+  const titleId = useId();
+  const editor = useRuleLayer<HTMLDivElement>(true);
+  const question = useRuleLayer<HTMLSpanElement>(discard);
+  const state = model.state!;
+  const syntax = previewRule(draft, state.windows);
+  const changed = (Object.keys(blank) as (keyof RuleDraft)[]).some(key => draft[key] !== seed[key])
+    || (!!row && row.verdict !== draft.verdict);
+  const duplicate = state.rules.some(rule => rule.id !== row?.id && rule.rule === syntax && rule.verdict === draft.verdict);
+  function cancel() {
+    if (model.busy) return;
+    if (changed) setDiscard(true);
+    else close();
+  }
+  async function save() {
+    if (await model.change(row?.id ?? null, draft)) close();
+  }
+  return createPortal(
+    <div className={DIALOG_BACKDROP_CLASS} onClick={event => { if (event.target === event.currentTarget) cancel(); }}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          if (discard) setDiscard(false);
+          else cancel();
+        }
+      }}>
+      <div ref={editor} role="dialog" aria-modal="true" aria-labelledby={titleId}
+        className="max-h-full w-full max-w-[520px] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-[14.25px] leading-[21px] tracking-[0.01em] [--muted:#686665] dark:[--muted:#bfbdbc] wrap-anywhere shadow-[var(--shadow)] sm:p-6 sm:pt-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 id={titleId} className="text-lg font-semibold">{copy(row ? "edit" : "add")}</h2>
+          <button type="button" aria-label={copy("close")} className="flex size-7 items-center justify-center rounded-md hover:bg-[var(--card-bg)]"
+            disabled={model.busy} onClick={cancel}><CloseIcon className="size-4" /></button>
+        </div>
+        <fieldset disabled={model.busy} className="min-w-0">
+          <label>{copy("description")}
+            <textarea rows={2} maxLength={500} className={`${inputClass} mt-1 block resize-y bg-[var(--card-bg)]!`} value={draft.description}
+              onChange={event => setDraft({ ...draft, description: event.target.value })} />
+          </label>
+          <p className={`${hint} mt-1`}>{copy("descriptionHint")}</p>
+          <RuleConditions draft={draft} setDraft={setDraft} windows={!!state.windows} />
+          <div className="mt-3 rounded-lg bg-[var(--card-bg)] px-3 py-2" aria-live="polite">
+            {syntax ? <>{copy("preview")} · <code>{syntax}</code></> : <span className={hint}>{copy("missing")}</span>}
+          </div>
+          <fieldset className="mt-3">
+            <legend className="mb-1">{copy("behavior")}</legend>
+            {VERDICTS.map(value => (
+              <label key={value} className="flex min-h-7 items-center gap-2">
+                <input type="radio" name="verdict" value={value} className="size-[18px] accent-[var(--accent)]"
+                  checked={draft.verdict === value} onChange={() => setDraft({ ...draft, verdict: value })} />
+                {copy(value)}
+              </label>
+            ))}
+          </fieldset>
+          <p className={`${hint} mt-2`}>{draft.verdict === "allow" && copy("external") + " "}{copy("safety")}</p>
+          {(duplicate || model.error) && <p className="mt-2 text-[var(--danger)]" role="alert">{copy(duplicate ? "duplicate" : model.error!)}</p>}
+          <div className="mt-5 flex items-center justify-end gap-2">
+            <button type="button" className={secondaryButton} onClick={cancel}>{copy("cancel")}</button>
+            <button type="button" className={primaryButton} disabled={!syntax || !changed || duplicate || model.busy} onClick={save}>{copy("save")}</button>
+          </div>
+        </fieldset>
+      </div>
+      {discard && <ConfirmDialog title={copy("confirmDiscard")} description={<span ref={question}>{copy("discardHint")}</span>}
+        confirmLabel={copy("discard")} cancelLabel={copy("cancel")} onCancel={() => setDiscard(false)} onConfirm={close} />}
+    </div>,
+    document.body,
+  );
+}
+
+function WorkspaceRules({ model }: { model: Controller }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [draft, setDraft] = useState<RuleDraft | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const question = useRuleLayer<HTMLSpanElement>(removing);
+  const pane = useRef<HTMLDivElement>(null);
+  const row = model.state?.rules.find(rule => rule.id === selected);
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body && !draft && !removing)
+      pane.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [selected, draft, removing]);
+  function open(id: string | null) {
+    model.clearError();
+    setSelected(id);
+  }
+  function edit(value: RuleDraft | null) {
+    model.clearError();
+    setDraft(value);
+  }
+  async function remove() {
+    setRemoving(false);
+    if (row && await model.change(row.id)) open(null);
+  }
+  if (!model.state) return model.error ? (
+    <div role="alert" className="space-y-3 p-4">
+      <p>{copy(model.error)}</p>
+      <button type="button" className={secondaryButton} onClick={model.reload}>{copy("retry")}</button>
+    </div>
+  ) : <ListSkeleton label={copy("loading")} className="p-4" />;
+  return (
+    <div ref={pane} key={selected} className="min-h-0 flex-1 overflow-y-auto px-3.5 pt-4 pb-5 wrap-anywhere sm:pr-5"
+      onKeyDown={event => {
+        if (event.key !== "Escape" || !row || event.nativeEvent.isComposing) return;
+        event.stopPropagation();
+        if (removing) setRemoving(false);
+        else if (!model.busy) open(null);
+      }}>
+      {!draft && model.error && <p role="alert" className="mb-3 text-[var(--danger)]">{copy(model.error)}</p>}
+      {row ? <RuleDetails row={row} model={model} onBack={() => open(null)} edit={edit} remove={() => setRemoving(true)} />
+        : <RuleList model={model} open={open} add={() => edit(blank)} />}
+      {draft && <RuleEditor model={model} row={row} seed={draft} close={() => edit(null)} />}
+      {removing && row && <ConfirmDialog title={copy("confirmRemove")} description={
+        <span ref={question} className="block wrap-anywhere">{copy(row.verdict)} · <code>{row.rule}</code>
+          <span className="mt-2 block">{copy("removeHint")}</span>
+        </span>} confirmLabel={copy("remove")} cancelLabel={copy("cancel")} onCancel={() => setRemoving(false)} onConfirm={remove} />}
+    </div>
+  );
+}
