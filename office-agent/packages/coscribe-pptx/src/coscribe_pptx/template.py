@@ -55,6 +55,7 @@ class Example:
     shapes: list[Any]
     parts: dict[str, bytes | tuple[str, str]]
     dropped: list[str]
+    show_master_shapes: str | None
 
 
 def open_template(path: Path) -> tuple[Any, list[Example]]:
@@ -89,6 +90,10 @@ def _load(path: Path) -> Any:
 def start_from(slide: Any, example: Example) -> list[Any]:
     """Put the example's background and decoration under what the page will draw; the copied
     shapes are returned so `renumber` can give them ids of their own once the page is drawn."""
+    # Validate XML boolean whitespace, but preserve the source spelling for Office renderers.
+    visibility = example.show_master_shapes
+    if visibility is not None and visibility.strip(" \t\r\n") in ("0", "false", "1", "true"):
+        slide.element.set("showMasterSp", visibility)
     if example.background is not None:
         background = copy.deepcopy(example.background)
         _relink(slide, background, example.parts)
@@ -172,7 +177,9 @@ def _example(slide: Any) -> Example:
             shapes.append(shape.element)
         else:
             dropped.append(f'"{shape.name}"')
-    return Example(slide.slide_layout, background, shapes, parts, dropped)
+    return Example(
+        slide.slide_layout, background, shapes, parts, dropped, slide.element.get("showMasterSp")
+    )
 
 
 def canvas(prs: Any) -> tuple[int, int]:
