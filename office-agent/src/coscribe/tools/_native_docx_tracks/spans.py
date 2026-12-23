@@ -40,8 +40,12 @@ def line_breaks(text: str) -> str:
 # ── What a request changes ────────────────────────────────────────────────────
 
 
+def _letters(word: str) -> str:
+    return "".join(filter(str.isalpha, word))
+
+
 def changed_words(
-    paragraph: ParagraphText, start: int, end: int, old: str, new: str, *, ignore_case: bool = False
+    paragraph: ParagraphText, start: int, end: int, old: str, new: str
 ) -> list[Change]:
     """The words that turning `old`, matched at characters `start` to `end`, into `new` changes.
     The document may space, quote or dash differently from `old`, and keeps doing so where the
@@ -56,10 +60,9 @@ def changed_words(
     has, asked, wanted = words(found), words(old), words(new)
     if len(asked) != len(has):
         asked = has
-    elif ignore_case:
-        asked = [
-            a if a.casefold() == h or a.isspace() else h for h, a in zip(has, asked, strict=True)
-        ]
+    else:
+        # A search that ignores case still writes the new text as it was given.
+        asked = [a if _letters(a) == _letters(h) else h for h, a in zip(has, asked, strict=True)]
     starts = [start]
     for word in has:
         starts.append(starts[-1] + len(word))

@@ -1021,6 +1021,117 @@ def test_quotes_the_request_does_not_change_stay_as_they_are(tmp_path: Path) -> 
     assert _text(_content(path)) == "It’s paid “today”"
 
 
+@pytest.mark.parametrize("track_changes", [True, False])
+@pytest.mark.parametrize(
+    ("text", "find", "replace", "expected"),
+    [
+        ("Due: “Monday” 9", 'DUE: "Monday" 9', 'DUE: "Monday" 8', "DUE: “Monday” 8"),
+        ("due date", "DUE DATE", "DUE DATE 4", "DUE DATE 4"),
+        ("“Due” date", '"due" date', '"due" day', '"due" day'),
+        ("Road, Porto", "Road, Porto", "Road,\rPorto", "Road,\nPorto"),
+    ],
+)
+def test_a_search_that_ignores_case_writes_the_new_text_as_given(
+    tmp_path: Path, text: str, find: str, replace: str, expected: str, track_changes: bool
+) -> None:
+    path = _write(tmp_path, f"<w:r><w:t>{text}</w:t></w:r>")
+    toolkit = DocxToolkit(tmp_path)
+
+    toolkit.replace_docx_text(
+        "a.docx", find, replace, ignore_case=True, track_changes=track_changes
+    )
+    toolkit.accept_docx_tracked_changes("a.docx")
+
+    assert _text(_content(path)) == expected
+
+
+def test_a_native_hyphen_stays_when_the_number_beside_it_changes(tmp_path: Path) -> None:
+    path = _write(tmp_path, "<w:r><w:t>INV</w:t><w:noBreakHyphen/><w:t>15 is due</w:t></w:r>")
+
+    DocxToolkit(tmp_path).replace_docx_text("a.docx", "INV-15", "INV-16", track_changes=False)
+
+    paragraph = Document(str(path)).element.body[0]
+    assert [t.text for t in paragraph.iter(qn("w:t"))] == ["INV", "16 is due"]
+    assert len(list(paragraph.iter(qn("w:noBreakHyphen")))) == 1
+
+
+@pytest.mark.parametrize("track_changes", [True, False])
+def test_a_word_put_in_before_a_link_is_not_part_of_the_link(
+    tmp_path: Path, track_changes: bool
+) -> None:
+    link = '<w:hyperlink w:anchor="terms"><w:r><w:t xml:space="preserve"> the terms</w:t></w:r></w:hyperlink>'
+    path = _write(tmp_path, f"<w:r><w:t>See</w:t></w:r>{link}")
+
+    DocxToolkit(tmp_path).replace_docx_text(
+        "a.docx", "See the terms", "See all the terms", track_changes=track_changes
+    )
+
+    paragraph = Document(str(path)).element.body[0]
+    assert "".join(t.text for t in paragraph.iter(qn("w:t"))) == "See all the terms"
+    (inside,) = paragraph.iter(qn("w:hyperlink"))
+    assert "".join(t.text for t in inside.iter(qn("w:t"))) == " the terms"
+
+
+@pytest.mark.parametrize(
+    ("content", "deleted", "inserted"),
+    [
+        ("<w:r><w:t>Due in 40 days</w:t></w:r>", ["Due in 40 days"], ["Pay in 40 weeks"]),
+        (
+            f"<w:r><w:t>Due </w:t></w:r><w:r>{_BOLD}<w:t>in 40</w:t></w:r>"
+            "<w:r><w:t> days</w:t></w:r>",
+            ["Due", "days"],
+            ["Pay", "weeks"],
+        ),
+        (
+            "<w:r><w:t>Due in</w:t><w:pict/><w:t> 40 days</w:t></w:r>",
+            ["Due", "days"],
+            ["Pay", "weeks"],
+        ),
+    ],
+)
+def test_changed_words_are_one_revision_when_nothing_else_stands_between(
+    tmp_path: Path, content: str, deleted: list[str], inserted: list[str]
+) -> None:
+    path = _write(tmp_path, content)
+    toolkit = DocxToolkit(tmp_path)
+
+    toolkit.replace_docx_text("a.docx", "Due in 40 days", "Pay in 40 weeks")
+
+    paragraph = Document(str(path)).element.body[0]
+    for name, kind, texts in (("w:del", "w:delText", deleted), ("w:ins", "w:t", inserted)):
+        found = ["".join(t.text for t in e.iter(qn(kind))) for e in paragraph.iter(qn(name))]
+        assert found == texts
+
+
+def test_text_put_in_before_a_word_of_a_pending_insertion_stands_before_it(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        _PENDING.format("<w:r><w:t>Cap 15; </w:t></w:r><w:r><w:t>reserve 20</w:t></w:r>"),
+    )
+
+    DocxToolkit(tmp_path).replace_docx_text("a.docx", "reserve 20", "new reserve 20")
+
+    assert _text(_content(path)) == "Cap 15; new reserve 20"
+
+
+def test_new_text_does_not_take_over_a_pending_formatting_change(tmp_path: Path) -> None:
+    pending = '<w:rPrChange w:id="5" w:author="Finance"><w:rPr/></w:rPrChange>'
+    path = _write(tmp_path, f"<w:r><w:rPr><w:b/>{pending}</w:rPr><w:t>Due 40, paid 15.</w:t></w:r>")
+
+    DocxToolkit(tmp_path).replace_docx_text("a.docx", "40", "50")
+
+    (added,) = Document(str(path)).element.body[0].iter(qn("w:ins"))
+    assert list(added.iter(qn("w:b")))
+    assert not list(added.iter(qn("w:rPrChange")))
+
+
+def test_a_refusal_quotes_only_the_text_of_the_first_fixed_part(tmp_path: Path) -> None:
+    _write(tmp_path, _CONTROL + _SIMPLE.replace("4857", "99"))
+
+    with pytest.raises(ValueError, match="'4857' is in a content control"):
+        DocxToolkit(tmp_path).delete_docx_text("a.docx", "485799")
+
+
 def _drop(name: str) -> Callable[[Any], None]:
     def damage(paragraph: Any) -> None:
         element = next(paragraph.iter(qn(name)))

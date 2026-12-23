@@ -372,7 +372,7 @@ class TracksMixin:
             ignore_case=ignore_case,
             into=self._into(para),
         )
-        changes = changed_words(paragraph, start, end, find, replace, ignore_case=ignore_case)
+        changes = changed_words(paragraph, start, end, find, replace)
         if tracked:
             changes = joined(paragraph, changes)
         deleted, inserted = self._write(para, paragraph, changes, author if tracked else "")
