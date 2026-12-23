@@ -210,7 +210,9 @@ def test_an_opening_that_runs_more_than_the_removed_page_is_refused(tmp_path: Pa
 
 def _layers(root: Path, base: str, states: str) -> None:
     """A page with a layer for each of `states`, "1" shown and "0" hidden, drawn as a black
-    square from left to right, one of them inside a form."""
+    square from left to right, one of them inside a form. Their names are also words of the PDF
+    format."""
+    names = ("A", "P", "Annots")
     writer = _book(root / "layers.pdf", ["Site plan"])
     page = writer.pages[0]
     groups = [
@@ -218,24 +220,24 @@ def _layers(root: Path, base: str, states: str) -> None:
         for i in range(len(states))
     ]
     form = page.get_contents().clone(writer, force_duplicate=True)
-    form.set_data(b"/OC /P0 BDC 100 200 50 50 re f EMC")
+    form.set_data(f"/OC /{names[0]} BDC 100 200 50 50 re f EMC".encode())
     form.update(
         _dict(
             Type=NameObject("/XObject"),
             Subtype=NameObject("/Form"),
             BBox=ArrayObject(map(NumberObject, (0, 0, 595, 842))),
-            Resources=_dict(Properties=_dict(P0=groups[0])),
+            Resources=_dict(Properties=_dict(**{names[0]: groups[0]})),
         )
     )
     content = page.get_contents()
     squares = "".join(
-        f"/OC /P{i} BDC {100 * i + 100} 200 50 50 re f EMC\n" for i in range(1, len(states))
+        f"/OC /{names[i]} BDC {100 * i + 100} 200 50 50 re f EMC\n" for i in range(1, len(states))
     )
     content.set_data(content.get_data() + b"\n/Shape Do\n" + squares.encode())
     page[NameObject("/Contents")] = writer._add_object(content)
     resources = page["/Resources"]
     resources[NameObject("/Properties")] = _dict(
-        **{f"P{i}": group for i, group in enumerate(groups) if i}
+        **{names[i]: group for i, group in enumerate(groups) if i}
     )
     resources[NameObject("/XObject")] = _dict(Shape=writer._add_object(form))
     listed = [g for g, state in zip(groups, states, strict=True) if state == "01"[base == "OFF"]]

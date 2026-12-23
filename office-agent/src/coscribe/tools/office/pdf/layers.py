@@ -13,8 +13,9 @@ _REFUSED = (
     "PDF save refused: an inserted page has layers whose visibility this document can't keep. "
     "Insert a copy with its layers flattened instead."
 )
-# These lead from a page to other pages, never to what the page draws.
-_ELSEWHERE = {"/Parent", "/P", "/Dest", "/A", "/AA", "/StructParent", "/StructParents"}
+# These lead from a page or an annotation to other pages, never to what is drawn. Anywhere else
+# the same words can be names a PDF maker chose, such as a layer called /A.
+_ELSEWHERE = {"/Parent", "/Annots", "/P", "/Popup", "/IRT", "/Dest", "/A", "/AA", "/B"}
 
 
 def _key(ref: Any) -> tuple[int, int]:
@@ -26,7 +27,10 @@ def _named(page: Any) -> set[tuple[int, int]]:
     from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
 
     found: set[tuple[int, int]] = set()
-    pending: list[Any] = [page]
+    drawn = [page, *(ref.get_object() for ref in list.__iter__(value(page, "/Annots", [])))]
+    pending: list[Any] = [
+        holder.raw_get(k) for holder in drawn for k in holder if k not in _ELSEWHERE
+    ]
     while pending:
         item = pending.pop()
         if isinstance(item, IndirectObject):
@@ -35,7 +39,7 @@ def _named(page: Any) -> set[tuple[int, int]]:
             found.add(_key(item))
             item = item.get_object()
         if isinstance(item, DictionaryObject):
-            pending.extend(item.raw_get(k) for k in item if k not in _ELSEWHERE)
+            pending.extend(item.raw_get(k) for k in item)
         elif isinstance(item, ArrayObject):
             pending.extend(list.__iter__(item))
     return found
