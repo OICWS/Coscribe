@@ -126,6 +126,7 @@
   "edit": "Edit",
   "limitTitle": "Shorten to {limit} characters to save",
   "limitMessage": "Too long to save. Shorten it to {limit} characters.",
+  "retryInstructions": "Retry",
   "loadInstructions": "Couldn't load Global instructions.",
   "exampleInstructions": "e.g. Always write dates as YYYY-MM-DD. I prefer decks with no more than 6 bullets per slide.",
   "systemProxy": "System proxy",
