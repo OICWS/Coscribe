@@ -64,7 +64,7 @@ def changes_outside_the_body(path: Path) -> dict[str, int]:
     package = Package(path.read_bytes(), body=False)
     found: dict[str, int] = {}
     for revision in revisions(package):
-        if not revision.copy:
+        if revision.original is None:
             found[revision.part] = found.get(revision.part, 0) + 1
     for (part, _), count in other_changes(package).items():
         found[part] = found.get(part, 0) + count

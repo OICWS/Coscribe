@@ -501,7 +501,7 @@ def test_a_text_box_is_listed_once_and_settled_in_both_its_drawings(tmp_path: Pa
     )
     package = Package(_file(tmp_path / "r.docx", _p(box) + _p(_r("Last"))).read_bytes())
     found = revisions(package)
-    assert [r.copy for r in found] == [False, True]
+    assert [r.original for r in found] == [None, found[0].element]
     assert settle(package, found, accept=False) == (1, [])
     assert "".join(package.document.itertext()) == "Box Box Last"
 

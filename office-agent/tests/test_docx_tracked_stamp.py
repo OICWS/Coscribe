@@ -12,8 +12,10 @@ from PIL import Image
 
 from coscribe.tools.office.document_tools import build_document_tools
 from coscribe.tools.office.docx._package import Package
-from coscribe.tools.office.docx._tracked import revisions, settle
+from coscribe.tools.office.docx._tracked import other_changes, revisions, settle
 from coscribe.tools.office.docx._xml import _TrackedDocxHost
+
+from .test_docx_review_tool import _change, _file, _mark, _p, _r, _row, _table
 
 
 def _stamp():
@@ -162,3 +164,89 @@ def test_registered_stamp_edit_reopens_after_rejection(tmp_path: Path):
     assert _native(path.read_bytes()) == (old.replace("9|0|0|", "9|0|"), objects, media, neighbor)
     tools["RejectTrackedChanges"](path=path.name)
     assert _native(path.read_bytes()) == _native(original)
+
+
+def _drawn_twice(first: str, second: str) -> str:
+    mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    wps = 'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"'
+    return _p(
+        f'<w:r><mc:AlternateContent {mc} {wps}><mc:Choice Requires="wps"><w:drawing>'
+        f"<wps:txbx><w:txbxContent>{first}</w:txbxContent></wps:txbx></w:drawing></mc:Choice>"
+        f"<mc:Fallback><w:pict><w:txbxContent>{second}</w:txbxContent></w:pict></mc:Fallback>"
+        "</mc:AlternateContent></w:r>"
+    )
+
+
+def _format_change(name: str, author: str) -> str:
+    inner = name.removesuffix("Change")
+    return f'<w:{name} w:id="8" w:author="{author}"><w:{inner}/></w:{name}>'
+
+
+def test_a_change_only_in_the_older_drawing_is_named(tmp_path: Path) -> None:
+    look = f"<w:rPr>{_format_change('rPrChange', 'Ana')}</w:rPr>"
+    plain = "<w:r><w:t>Box</w:t></w:r>"
+    second = _p(plain.replace("<w:r>", f"<w:r>{look}") + _change("insert", "new", 6))
+    package = Package(_file(tmp_path / "r.docx", _drawn_twice(_p(plain), second)).read_bytes())
+    assert other_changes(package) == {("", "formatting"): 1}
+    found = revisions(package)
+    assert [(r.id, r.original) for r in found] == [("6", None)]
+    assert settle(package, found, accept=False) == (1, [])
+
+
+def test_a_change_settled_in_one_of_two_drawings_is_not_done(tmp_path: Path) -> None:
+    ended = _p(_r("A"), f"<w:rPr>{_mark('insert')}</w:rPr>")
+    first = ended + _p(_r("B"))
+    second = ended.replace('w:id="5"', 'w:id="7"') + _p(_r("B"), '<w:jc w:val="center"/>')
+    path = _file(tmp_path / "r.docx", _drawn_twice(first, second))
+    package = Package(path.read_bytes())
+    found = revisions(package)
+    assert [r.id for r in found] == ["5", "5"]
+    count, left = settle(package, found, accept=False)
+    assert count == 0 and [why for _, why in left] == ["the next paragraph has another format"]
+
+
+_FORMATTED_RUN = f"<w:r><w:rPr>{_format_change('rPrChange', 'Ben')}</w:rPr><w:t>Pier</w:t></w:r>"
+_MOVED_RUN = f'<w:moveFrom w:id="8" w:author="Ben">{_r("Pier")}</w:moveFrom>'
+_BEN = {
+    "tcPrChange": _p(_r("Pier")),
+    "pPrChange": _p(_r("Pier"), _format_change("pPrChange", "Ben")),
+    "rPrChange": _p(_FORMATTED_RUN),
+    "moveFrom": _p(_MOVED_RUN),
+}
+
+
+@pytest.mark.parametrize("author", ["Ana", ""])
+@pytest.mark.parametrize(
+    ("of", "inside"),
+    [
+        *(("row", kind) for kind in _BEN),
+        ("text", "rPrChange"),
+        ("text", "moveFrom"),
+        ("end", "pPrChange"),
+    ],
+)
+def test_removing_a_change_keeps_what_someone_else_marked_in_it(
+    tmp_path: Path, of: str, author: str, inside: str
+) -> None:
+    cell = _format_change("tcPrChange", "Ben") if inside == "tcPrChange" else ""
+    if of == "row":
+        row = (
+            f"<w:tr><w:trPr>{_mark('delete')}</w:trPr><w:tc><w:tcPr>{cell}</w:tcPr>"
+            f"{_BEN[inside]}</w:tc></w:tr>"
+        )
+        body = _table(row, _row("Dock"))
+    elif of == "text":
+        held = _FORMATTED_RUN if inside == "rPrChange" else _MOVED_RUN
+        held = held.replace("<w:t", "<w:delText").replace("</w:t>", "</w:delText>")
+        body = _p(f'<w:del w:id="5" w:author="Ana">{held}</w:del>')
+    else:
+        body = _p("", f"<w:rPr>{_mark('delete')}</w:rPr>{_format_change('pPrChange', 'Ben')}")
+    path = _file(tmp_path / "r.docx", body + _p(_r("Last")))
+    tools = {t.__name__: t for t in build_document_tools(tmp_path)}
+    result = tools["AcceptTrackedChanges"](path="r.docx", author=author)
+    saved = Package(path.read_bytes())
+    # Everyone's changes were accepted, so formatting goes with what it stands on.
+    gone = not author and inside != "moveFrom"
+    assert result["accepted"] == gone
+    assert sum(other_changes(saved).values()) == (not gone)
+    assert ("not_settled" in result) == (not gone)

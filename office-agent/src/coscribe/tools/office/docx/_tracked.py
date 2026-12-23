@@ -7,7 +7,7 @@ counted as done."""
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from pathlib import PurePosixPath
 from typing import Any, NamedTuple
@@ -25,6 +25,8 @@ OTHER_CHANGES = {
     **dict.fromkeys(("tblGridChange", "cellIns", "cellDel", "cellMerge"), "table columns"),
 }
 _CHANGES = (f"{W}ins", f"{W}del")
+_ALL_CHANGES = (*_CHANGES, *(f"{W}{tag}" for tag in OTHER_CHANGES))
+_MOVES = (f"{W}moveFrom", f"{W}moveTo")
 _RANGES = ("bookmark", "commentRange", "perm", "moveFromRange", "moveToRange")
 _RANGE_MARKS = {f"{W}{kind}{end}" for kind in _RANGES for end in ("Start", "End")}
 _REFERENCE = f"{W}commentReference"
@@ -37,12 +39,13 @@ class Revision(NamedTuple):
     """The header, footer or note part it is in, such as `header1`; empty for the body."""
     element: Any
     of: str
-    copy: bool
-    """In the older drawing Word writes beside a text box, where each change stands again."""
+    original: Any = None
+    """The same change in the text box itself, for one in the older drawing beside it."""
 
     @property
     def id(self) -> str:
-        own = self.element.get(f"{W}id", "")
+        named = self.element if self.original is None else self.original
+        own = named.get(f"{W}id", "")
         return f"{self.part}:{own}" if self.part else own
 
     @property
@@ -76,8 +79,27 @@ def _what(element: Any) -> str:
     return "" if parent.tag.endswith(("}rPr", "}numPr", "}ctrlPr")) else TEXT
 
 
-def _is_copy(element: Any) -> bool:
-    return any(a.tag == f"{{{MC_NS}}}Fallback" for a in element.iterancestors())
+def _originals(root: Any) -> dict[Any, Any]:
+    """Word writes a text box twice, the second time as an older drawing. Each change that stands
+    in both, by its second copy: one that is only in the older drawing is a change of its own."""
+
+    def sign(element: Any) -> tuple[str, ...]:
+        around = next(element.iterancestors(f"{W}p", f"{W}tr"), element)
+        author = element.get(f"{W}author", "")
+        return element.tag, _what(element), author, own_text(element), own_text(around)
+
+    found: dict[Any, Any] = {}
+    # From the innermost: a drawing can hold another one.
+    for both in reversed(list(root.iter(f"{{{MC_NS}}}AlternateContent"))):
+        first: dict[tuple[str, ...], list[Any]] = defaultdict(list)
+        for element in both.iterfind(f"{{{MC_NS}}}Choice//*"):
+            if element.tag in _ALL_CHANGES and element not in found:
+                first[sign(element)].append(element)
+        for element in both.iterfind(f"{{{MC_NS}}}Fallback//*"):
+            if element.tag in _ALL_CHANGES and element not in found:
+                if same := first[sign(element)]:
+                    found[element] = same.pop(0)
+    return found
 
 
 def _label(package: Package, name: str) -> str:
@@ -87,8 +109,9 @@ def _label(package: Package, name: str) -> str:
 def revisions(package: Package) -> list[Revision]:
     """The insertions and deletions in document order, the body first."""
     return [
-        Revision(_label(package, name), element, what, _is_copy(element))
+        Revision(_label(package, name), element, what, originals.get(element))
         for name, root in package.stories()
+        for originals in [_originals(root)]
         for element in root.iter(*_CHANGES)
         if (what := _what(element))
     ]
@@ -98,8 +121,9 @@ def other_changes(package: Package, author: str = "") -> Counter[tuple[str, str]
     """The tracked changes only Word can settle, counted by part and what they are."""
     found: Counter[tuple[str, str]] = Counter()
     for name, root in package.stories():
-        for element in root.iter(*_CHANGES, *(f"{W}{tag}" for tag in OTHER_CHANGES)):
-            if _is_copy(element) or author not in ("", element.get(f"{W}author")):
+        originals = _originals(root)
+        for element in root.iter(*_ALL_CHANGES):
+            if element in originals or author not in ("", element.get(f"{W}author")):
                 continue
             what = OTHER_CHANGES.get(element.tag[len(W) :])
             if what is None and not _what(element):
@@ -195,8 +219,9 @@ def _properties(paragraph: Any) -> list[bytes]:
 class _Settling:
     """One accept or reject of some of a file's changes."""
 
-    def __init__(self, chosen: Iterable[Revision], accept: bool) -> None:
+    def __init__(self, chosen: Iterable[Revision], accept: bool, everyone: bool) -> None:
         self.accept = accept
+        self.everyone = everyone
         self.chosen = list(chosen)
         self.todo = {revision.element for revision in self.chosen}
         self.left: list[tuple[Revision, str]] = []
@@ -252,7 +277,17 @@ class _Settling:
             self.todo.discard(revision.element)
 
     def _holds_others(self, element: Any, own: Any) -> bool:
-        return any(e is not own and e not in self.todo for e in element.iter(*_CHANGES))
+        """Whether removing it would also remove a change nobody decided on. With everyone's
+        changes settled, new formatting goes with its text, but text that moved also stands
+        somewhere else."""
+        author = own.get(f"{W}author")
+        return any(
+            e.tag in _CHANGES
+            or e.tag in _MOVES
+            or not (self.everyone or e.get(f"{W}author") == author)
+            for e in element.iter(*_ALL_CHANGES)
+            if e is not own and e not in self.todo
+        )
 
     def _text(self, revision: Revision) -> str | None:
         element = revision.element
@@ -327,15 +362,20 @@ class _Settling:
 
 
 def settle(
-    package: Package, chosen: list[Revision], accept: bool
+    package: Package, chosen: list[Revision], accept: bool, *, everyone: bool = False
 ) -> tuple[int, list[tuple[Revision, str]]]:
-    """Accept or reject these changes. Returns how many were, and each that could not be with
-    the reason: it stays in the file as it was."""
-    settling = _Settling(chosen, accept)
+    """Accept or reject these changes; `everyone` says they are all the file has. Returns how
+    many were, and each that could not be with the reason: it stays in the file as it was."""
+    settling = _Settling(chosen, accept, everyone)
     for _, root in package.stories():
         settling.run(root)
-    left = [(revision, why) for revision, why in settling.left if not revision.copy]
-    return sum(not r.copy for r in chosen) - len(left), left
+    # A change is done only when both of its copies are.
+    left = {}
+    for revision, why in settling.left:
+        key = revision.element if revision.original is None else revision.original
+        if revision.original is None or key not in left:
+            left[key] = revision, why
+    return sum(r.original is None for r in chosen) - len(left), list(left.values())
 
 
 def place(part: str) -> str:

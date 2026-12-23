@@ -91,7 +91,9 @@ def read_review(data: bytes) -> dict[str, Any]:
     pkg = Package(data)
     changes: list[dict[str, object]] = []
     anchors: dict[str, list[str]] = {}
-    listed = {revision.element: revision for revision in revisions(pkg) if not revision.copy}
+    listed = {
+        revision.element: revision for revision in revisions(pkg) if revision.original is None
+    }
     for _, root in pkg.stories():
         open_ranges: set[str] = set()
         heading = ""
@@ -352,7 +354,9 @@ class _Review:
                 raise ValueError(f"change {change_id} can't be {kind}ed here: {left[0][1]}")
             return f"{kind}ed change {change_id}"
         if kind in ("accept_all", "reject_all"):
-            count, self.left = settle(self.pkg, revisions(self.pkg), kind == "accept_all")
+            count, self.left = settle(
+                self.pkg, revisions(self.pkg), kind == "accept_all", everyone=True
+            )
             return f"{kind.replace('_all', 'ed')} {count} changes"
         if kind in ("resolve", "reopen"):
             for comment in self._thread(str(op.get("comment", ""))):
