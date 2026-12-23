@@ -12,12 +12,15 @@ import shutil
 import tempfile
 import zipfile
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from coscribe_xlsx import full_calc_on_load, snapshot
 from coscribe_xlsx.columns import explicit_width_starts
+from coscribe_xlsx.parts import sheet_parts
 
 from ..._document_commit import CommitFiles, publish_copy, reserve_files
 from ..._file_locks import write_atomically
@@ -47,12 +50,18 @@ from .guard import (
 from .original import Original
 from .overview import sheet_layout
 from .patch import CellPatch
+from .sheet_names import Sheets, rename, settle, users_of
+from .table_headings import follow_headings
 
 _RESULTS_LISTED = 40
+_SHEET_LIST = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
 logger = logging.getLogger(__name__)
 
 
-def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Written, str | None]:
+def _open(
+    path: Path, edit: WorkbookEdit | None, source: Path | None = None
+) -> tuple[Any, list[str], Written, str | None]:
+    """`source` is the file to read when sheets were renamed in a copy of `path`."""
     from openpyxl import Workbook
 
     written = Written()
@@ -66,6 +75,7 @@ def _open(path: Path, edit: WorkbookEdit | None) -> tuple[Any, list[str], Writte
     base = edit.evidence["base"] if edit else CommitFiles({}, path).snapshot()
     if base["target"] is None:
         raise ValueError("Document revision conflict. The workbook disappeared.")
+    path = source or path
     workbook, dropped = load_watching(path)
     for sheet in workbook.worksheets:
         restore_inherited_widths(path, sheet)
@@ -310,7 +320,7 @@ def _finish(
     workbook: Any,
     dropped: list[str],
     written: Written,
-    deleted: bool,
+    deleted: dict[str, str],
     removed: Counter[str] | None = None,
     controls: tuple[dict[str, SheetControls], list[str]] | None = None,
     *,
@@ -333,10 +343,12 @@ def _finish(
         # The openpyxl warning still goes to the guard, so the original is never replaced.
         source = path if cell_edit and dropped == [SPARKLINES] else None
         restored = _put_features(temporary, workbook, carried, source, edit)
+        if deleted:
+            _refuse_used(temporary, deleted)
         lost = (
             []
             if before is None
-            else losses(before, inventory(temporary), dropped, deleted, removed)
+            else losses(before, inventory(temporary), dropped, bool(deleted), removed)
         )
         # Checkboxes added to another sheet would hide, in the part count, the controls this
         # file could not carry; those are named here so the original is still kept.
@@ -495,12 +507,17 @@ def write_cells(
     for block in parsed:
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
-    if patch and edit:
+    followed = follow_headings(
+        workbook, {name: [c for c, _ in cells] for name, cells in written.cells.items()}
+    )
+    if edit:
+        edit.scope.allowed |= followed
+    if patch and edit and not followed:
         if report := _finish_patch(path, workbook, written, patch, edit, like_left):
             return report
     _fit(workbook, path, written, like_left)
     return _finish(
-        path, workbook, dropped, written, deleted=False, base=base, cell_edit=True, edit=edit
+        path, workbook, dropped, written, deleted={}, base=base, cell_edit=True, edit=edit
     )
 
 
@@ -510,37 +527,87 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
     if not path.exists() and not any(op["op"] == "add_sheet" for op in parsed):
         raise ValueError(f"{path.name} does not exist; write cells to it first")
     edit = _edit(path, "EditSpreadsheet")
-    workbook, dropped, written, base = _open(path, edit)
+    sheets = settle(_titles(path), parsed)
+    try:
+        with _with_new_names(path, sheets) as source:
+            report = _modify(path, source, sheets, edit)
+    except ValueError as exc:
+        raise ValueError(sheets.readable(str(exc))) from None
+    if edit and sheets.deleted:
+        report["receipt"] = {
+            group: [sheets.readable(item) for item in items]
+            for group, items in report["receipt"].items()
+        }
+    return report
+
+
+def _titles(path: Path) -> list[str]:
+    if not path.exists():
+        return []
+    with zipfile.ZipFile(path) as archive:
+        return list(sheet_parts({name: archive.read(name) for name in _SHEET_LIST}))
+
+
+@contextmanager
+def _with_new_names(path: Path, sheets: Sheets) -> Iterator[Path]:
+    """The workbook with its sheets renamed, in a file of our own while there are any."""
+    if not sheets.moved:
+        yield path
+        return
+    with zipfile.ZipFile(path) as archive:
+        infos = archive.infolist()
+        entries = {info.filename: archive.read(info) for info in infos}
+    rename(entries, sheets.moved)
+    with tempfile.TemporaryDirectory(prefix="coscribe_xlsx_") as folder:
+        copy = Path(folder) / f"renamed{path.suffix}"
+        with zipfile.ZipFile(copy, "w") as archive:
+            for info in infos:
+                archive.writestr(info, entries[info.filename])
+        yield copy
+
+
+def _refuse_used(candidate: Path, deleted: dict[str, str]) -> None:
+    with zipfile.ZipFile(candidate) as archive:
+        users = users_of({name: archive.read(name) for name in archive.namelist()}, deleted)
+    if users:
+        shown = "; ".join(users[:12]) + (f" and {len(users) - 12} more" if len(users) > 12 else "")
+        names = ", ".join(repr(name) for name in deleted.values())
+        raise ValueError(
+            f"The workbook still uses the sheet to delete ({names}): {shown}. "
+            "Change these first, or keep the sheet"
+        )
+
+
+def _modify(path: Path, source: Path, sheets: Sheets, edit: WorkbookEdit | None) -> dict[str, Any]:
+    workbook, dropped, written, base = _open(path, edit, source)
     drawn = _drawn(workbook)
-    apply_ops(workbook, [op for op in parsed if op["op"] != "checkboxes"])
+    controls, refused = _controls(source)
+
+    def checkboxes(workbook: Any, op: dict[str, Any]) -> None:
+        planned = plan(workbook, op)
+        if edit:
+            edit.scope.checkboxes(op, planned.boxes)
+        sheet_controls = controls.setdefault(op["sheet"], SheetControls())
+        sheet_controls.planned = True
+        again = {(b.col, b.row) for b in planned.boxes}
+        sheet_controls.boxes = [
+            b for b in sheet_controls.boxes if (b.col, b.row) not in again
+        ] + planned.boxes
+
+    apply_ops(workbook, sheets.ops, checkboxes)
     if edit:
-        edit.scope.operations(parsed)
-    controls, refused = _controls(path)
-    for index, op in enumerate(parsed):
-        if op["op"] == "checkboxes":
-            try:
-                planned = plan(workbook, op)
-            except (ValueError, KeyError) as exc:
-                raise ValueError(f"ops[{index}] (checkboxes): {exc}") from None
-            if edit:
-                edit.scope.checkboxes(op, planned.boxes)
-            sheet_controls = controls.setdefault(op["sheet"], SheetControls())
-            sheet_controls.planned = True
-            again = {(b.col, b.row) for b in planned.boxes}
-            sheet_controls.boxes = [
-                b for b in sheet_controls.boxes if (b.col, b.row) not in again
-            ] + planned.boxes
-    for op in parsed:
+        edit.scope.renamed(sheets.moved, sheets.deleted)
+        edit.scope.operations(sheets.ops)
+    for op in sheets.ops:
         if op.get("sheet") in workbook.sheetnames:
             written.cells.setdefault(op["sheet"], [])
-    deleted = any(op["op"] == "delete_sheet" for op in parsed)
     removed = _undrawn(drawn, workbook)
     return _finish(
         path,
         workbook,
         dropped,
         written,
-        deleted,
+        sheets.deleted,
         removed,
         (controls, refused),
         base=base,

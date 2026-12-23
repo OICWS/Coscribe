@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .column_layout import split_groups
 from .helpers import split_sheet_ref
 
 if TYPE_CHECKING:
@@ -36,15 +37,9 @@ def _bounds(ref: str) -> tuple[int, int, int, int]:
 
 
 def _add_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
-    if op["name"] in workbook.sheetnames:
-        raise ValueError(f"A sheet {op['name']!r} already exists")
     sheet = workbook.create_sheet(op["name"], op.get("index"))
     if op.get("tab_color"):
         sheet.sheet_properties.tabColor = op["tab_color"]
-
-
-def _rename_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).title = op["name"]
 
 
 def _delete_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
@@ -61,6 +56,7 @@ def _cols(workbook: Workbook, op: dict[str, Any]) -> None:
     sheet = _sheet(workbook, op["sheet"])
     first, _, last = str(op["cols"]).partition(":")
     start, end = column_index_from_string(first), column_index_from_string(last or first)
+    split_groups(sheet, start, end)
     for index in range(start, end + 1):
         letter = get_column_letter(index)
         inherited = letter not in sheet.column_dimensions
@@ -86,15 +82,33 @@ def _rows(workbook: Workbook, op: dict[str, Any]) -> None:
 
 
 def _freeze(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).freeze_panes = op.get("at") or None
+    from openpyxl.worksheet.views import Selection
+
+    sheet = _sheet(workbook, op["sheet"])
+    view = sheet.sheet_view
+    # openpyxl adds a selection for each pane to those of the panes before, and Excel cannot
+    # open a sheet with more than four.
+    active = next(
+        (s for s in view.selection if s.pane == (view.pane and view.pane.activePane)), None
+    )
+    kept = active or (view.selection[0] if view.selection else Selection())
+    view.selection = [Selection(activeCell=kept.activeCell, sqref=kept.sqref)]
+    view.pane = None
+    sheet.freeze_panes = op.get("at") or None
 
 
 def _merge(workbook: Workbook, op: dict[str, Any]) -> None:
+    from openpyxl.worksheet.cell_range import CellRange
+
     sheet = _sheet(workbook, op["sheet"])
     if op.get("undo"):
         sheet.unmerge_cells(op["range"])
-    else:
-        sheet.merge_cells(op["range"])
+        return
+    wanted = CellRange(op["range"])
+    for merged in sheet.merged_cells.ranges:
+        if merged.coord != wanted.coord and not merged.isdisjoint(wanted):
+            raise ValueError(f"{wanted.coord} overlaps the merged cells {merged.coord}; undo those")
+    sheet.merge_cells(op["range"])
 
 
 def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any:
@@ -664,7 +678,13 @@ def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
     from openpyxl.worksheet.datavalidation import DataValidation
 
     if "list" in op:
-        formula = '"' + ",".join(str(v) for v in op["list"]) + '"'
+        items = [str(v) for v in op["list"]]
+        if divided := [item for item in items if "," in item]:
+            raise ValueError(
+                f"Excel would split {divided[0]!r} at its comma into several choices; write the "
+                "choices to cells and give their range as `source`"
+            )
+        formula = '"' + ",".join(items).replace('"', '""') + '"'
     else:
         formula = str(op["source"]) if str(op["source"]).startswith("=") else "=" + op["source"]
     message = str(op["message"]) if op.get("message") else None
@@ -686,7 +706,9 @@ def _print(workbook: Workbook, op: dict[str, Any]) -> None:
     if op.get("fit_width"):
         from openpyxl.worksheet.properties import PageSetupProperties
 
-        sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        if sheet.sheet_properties.pageSetUpPr is None:
+            sheet.sheet_properties.pageSetUpPr = PageSetupProperties()
+        sheet.sheet_properties.pageSetUpPr.fitToPage = True
         sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = int(op["fit_width"]), 0
     if op.get("repeat_rows"):
         sheet.print_title_rows = str(op["repeat_rows"])
@@ -698,12 +720,15 @@ def _name(workbook: Workbook, op: dict[str, Any]) -> None:
     from openpyxl.workbook.defined_name import DefinedName
 
     ref = str(op["ref"]).lstrip("=")
+    # Excel takes Budget and BUDGET for one name.
+    for known in list(workbook.defined_names):
+        if known.casefold() == str(op["name"]).casefold():
+            del workbook.defined_names[known]
     workbook.defined_names[str(op["name"])] = DefinedName(str(op["name"]), attr_text=ref)
 
 
 APPLY: dict[str, Callable[[Workbook, dict[str, Any]], None]] = {
     "add_sheet": _add_sheet,
-    "rename_sheet": _rename_sheet,
     "delete_sheet": _delete_sheet,
     "tab_color": _tab_color,
     "cols": _cols,
@@ -719,11 +744,18 @@ APPLY: dict[str, Callable[[Workbook, dict[str, Any]], None]] = {
 }
 
 
-def apply_ops(workbook: Workbook, ops: list[dict[str, Any]]) -> None:
+def apply_ops(
+    workbook: Workbook,
+    ops: list[dict[str, Any]],
+    checkboxes: Callable[[Workbook, dict[str, Any]], None] = lambda *_: None,
+) -> None:
+    """In the order given, because an operation may need what an earlier one made. The sheets
+    are renamed already (`sheet_names.py`)."""
     from openpyxl.utils.exceptions import CellCoordinatesException
 
+    known = {**APPLY, "checkboxes": checkboxes, "rename_sheet": lambda *_: None}
     for index, op in enumerate(ops):
         try:
-            APPLY[op["op"]](workbook, op)
+            known[op["op"]](workbook, op)
         except (ValueError, KeyError, TypeError, CellCoordinatesException) as exc:
             raise ValueError(f"ops[{index}] ({op['op']}): {exc}") from None

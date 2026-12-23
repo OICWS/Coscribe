@@ -7,6 +7,8 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
+from openpyxl.cell.cell import ERROR_CODES
+
 from ..._workspace import WorkspaceScope
 from .helpers import _coerce_cell
 
@@ -18,7 +20,7 @@ def _csv_value(value: str) -> Any:
     file's cell is data, never a formula to run."""
     if not value.strip():
         return None
-    if value.startswith("="):
+    if value.startswith("=") or value.strip().upper() in ERROR_CODES:
         return {"v": value, "text": True}
     return _coerce_cell(value)
 
