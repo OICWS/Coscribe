@@ -253,6 +253,39 @@ def test_a_name_built_from_a_cell_stops_a_rename(tmp_path: Path) -> None:
     assert path.read_bytes() == original
 
 
+@pytest.mark.parametrize(
+    ("argument", "stops"),
+    [
+        ('LOWER("Sales!B2")', True),
+        ('"Sales"&"!B2"', True),
+        ('"\'"&"Sales\'!B2"', True),
+        ('ADDRESS(2,2,1,1,"Sales")', True),
+        ('SUBSTITUTE("X!B2","X","Sales")', True),
+        ('"Summary!B"&MATCH("Sales",Summary!A1:A9,0)', False),
+        ('VLOOKUP("Sales",Summary!A1:B9,2,0)&"!B2"', False),
+        ('LOWER("Archive!B2")', False),
+        ('"Old"&"Sales!B2"', False),
+    ],
+)
+def test_an_address_from_parts_stops_a_change_of_its_sheet(
+    tmp_path: Path, argument: str, stops: bool
+) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    book.defined_names["Far"] = DefinedName("Far", attr_text=f"SUM(INDIRECT({argument}))")
+    book.save(path)
+    original = path.read_bytes()
+    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
+        if stops:
+            with pytest.raises(ValueError, match="name Far: .*from parts"):
+                _edit(path, op)
+            assert path.read_bytes() == original
+        else:
+            _edit(path, op)
+            assert load_workbook(path).defined_names["Far"].attr_text.count(argument) == 1
+            path.write_bytes(original)
+
+
 @pytest.mark.parametrize("name", ["archive", "", "a/b", "x" * 32, "'a"])
 def test_a_rename_refuses_a_name_that_excel_does_not_take(tmp_path: Path, name: str) -> None:
     path = _book(tmp_path)
@@ -584,6 +617,9 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
         ('"Pl"&"an1[Actual]"', None),
         ('CONCATENATE("Other","Plan1[Actual]")', None),
         ('"Other"&IF(A1,"Plan1[Actual]","Plan1[Item]")', None),
+        ('LOWER("Plan1[Actual]")', None),
+        ('SUBSTITUTE("Plan1(Actual]","(","[")', None),
+        ('CONCATENATE("Other","Plan1[Actual!]")', None),
         ('CONCATENATE("Plan1[Actual]")', 'CONCATENATE("Plan1[Budget]")'),
         ('IF(A1,"Plan1[Actual]","Plan1[Item]")', 'IF(A1,"Plan1[Budget]","Plan1[Item]")'),
         ('"Other["&A1&"]"', '"Other["&A1&"]"'),

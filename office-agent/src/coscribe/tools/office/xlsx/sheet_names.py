@@ -33,6 +33,13 @@ _PARTS = re.compile(
 # These find a sheet by their first argument, such as INDIRECT("Sales!B2").
 _BY_TEXT = {"INDIRECT", "HYPERLINK"}
 _JOINED = {"", "IFERROR", "IFNA", "CONCAT", "CONCATENATE", "T"}
+# These return no part of their texts: a number, or what stands beside the text they look up.
+_NO_TEXT = {
+    *("MATCH", "XMATCH", "SEARCH", "SEARCHB", "FIND", "FINDB", "LEN", "LENB", "ROW", "ROWS"),
+    *("COLUMN", "COLUMNS", "COUNT", "COUNTA", "COUNTIF", "COUNTIFS", "SUM", "SUMIF", "SUMIFS"),
+    *("SUMPRODUCT", "MIN", "MAX", "EXACT", "ISNUMBER", "ISTEXT", "ISERROR", "ISBLANK", "INDIRECT"),
+}
+_LOOKUPS = {"VLOOKUP", "HLOOKUP", "LOOKUP", "XLOOKUP"}
 _CALLS = re.compile(
     r""" (?P<text>"(?:[^"]|"")*") | '(?:[^']|'')*' | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]
         | (?P<open>(?P<call>[\w.]*)\s*[({]) | (?P<close>[)}]) | (?P<next>,) """,
@@ -64,15 +71,18 @@ def _spelled(name: str, quoted: bool = False) -> str:
     return name if plain and not quoted else "'" + name.replace("'", "''") + "'"
 
 
-def _returns(call: str, at: int, last: int) -> bool:
-    """Whether a function can return the text of its argument `at`, counted from 0."""
+def _returns(call: str, at: int, last: int) -> bool | None:
+    """Whether a function can return the text of its argument `at`, counted from 0. None means
+    that it can return a changed text."""
     if call in ("IF", "CHOOSE"):
         return at > 0
     if call == "IFS":
         return at % 2 == 1
     if call == "SWITCH":  # The value, then pairs of a case and its result, then the default.
         return at > 0 and (at % 2 == 0 or at == last)
-    return call in _JOINED
+    if call in _NO_TEXT or (call in _LOOKUPS and at == 0):
+        return False
+    return True if call in _JOINED else None
 
 
 @dataclass
@@ -85,6 +95,8 @@ class Address:
     joined: bool = False
     # `"#"` stands before it.
     marked: bool = False
+    # A function such as LOWER or SUBSTITUTE makes another text of it.
+    changed: bool = False
 
     def join(self, formula: str, start: int, end: int, call: str = "", at: int = 0) -> None:
         """What `&` beside `formula[start:end]`, or its place `at` in a CONCAT, adds to it."""
@@ -125,7 +137,9 @@ def text_addresses(formula: str) -> dict[int, Address]:
             elif calls:
                 outer, _, place, others = calls[-1]
                 for at, text in texts:
-                    if _returns(call, at, last):
+                    returned = _returns(call, at, last)
+                    if returned is not False:
+                        text.changed |= returned is None
                         text.joined |= call.startswith("CONCAT") and last > 0
                         text.join(formula, start, token.end(), outer, place)
                         others.append((place, text))
@@ -140,9 +154,26 @@ def _places(formula: str, call: str, texts: list[Address]) -> dict[int, Address]
         texts = [
             text
             for text in texts
-            if text.marked or formula.startswith('"#', text.start) or (marks and text.led)
+            if text.marked
+            or formula.startswith('"#', text.start)
+            or (marks and (text.led or text.changed))
         ]
     return {text.start: text for text in texts}
+
+
+def _names_a_sheet(text: str, place: Address, names: Mapping[str, str]) -> bool:
+    """Whether a part of an address has the name of a sheet that gets another one."""
+    for old, new in names.items():
+        if old == new.casefold():
+            continue
+        name = re.escape(old)
+        if place.changed:
+            pattern = rf"(?<!\w){name}(?!\w)"
+        else:  # `"Sales"&"!A1"`, or `"'"&"Sales'!A1"`
+            pattern = rf"^[#']*{name}'?$|^{name}'!"
+        if re.search(pattern, text.casefold()):
+            return True
+    return False
 
 
 def renamed(formula: str, names: Mapping[str, str]) -> str:
@@ -157,12 +188,17 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
             inner = text[1:-1].replace('""', '"')
             if (
                 (place := places.get(match.start()))
-                and not place.led
+                and not (place.led or place.changed)
                 and _PARTS.match(inner.removeprefix("#"))
             ):
                 mark = "#" if inner.startswith("#") else ""
                 inner = mark + renamed(inner.removeprefix("#"), names)
                 return '"' + inner.replace('"', '""') + '"'
+            if place and _names_a_sheet(inner, place, names):
+                raise ValueError(
+                    f"{formula} puts the name of a sheet together from parts, so it cannot follow "
+                    "the change of that sheet. Change that formula first"
+                )
             return text
         quoted, plain = match["quoted"], match["plain"]
         if not (quoted or plain):
@@ -345,7 +381,11 @@ def _visit(
         root = etree.fromstring(data)
         before = len(found)
         for node, said, put in _references(root, part):
-            if (new := put.of(said, names)) != said:
+            try:
+                new = put.of(said, names)
+            except ValueError as exc:
+                raise ValueError(f"{where.of(part, node)}: {exc}") from None
+            if new != said:
                 put.to(new)
                 shown = unquote(said) if part.endswith(".rels") else said
                 found.append(f"{where.of(part, node)} ({shown})")

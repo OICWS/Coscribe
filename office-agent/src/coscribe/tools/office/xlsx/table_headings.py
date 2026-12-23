@@ -82,7 +82,9 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
             whole = part and text.endswith("]") and text.count("[") == text.count("]")
             other = part and not place.led and part[1].casefold() not in tables
             # With `!` the bracket is around the name of another file.
-            if "[" in text and "!" not in text and not other and (place.joined or not whole):
+            outside = "!" in re.sub(r"\[[^\[\]]*\]?", "", text)
+            split = place.joined or place.changed or not whole
+            if "[" in text and not outside and not other and split:
                 raise ValueError(
                     f"{formula} puts a column name together from parts, so it cannot follow a new "
                     "heading. Change that formula first"
