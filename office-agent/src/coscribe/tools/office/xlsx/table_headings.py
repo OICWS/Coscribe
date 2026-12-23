@@ -27,6 +27,10 @@ _REFERENCES = re.compile(
 _INNER = re.compile(r"\[((?:[^\[\]']|'.)*)\]")
 # A text such as `Sales[`, which a formula completes.
 _BEGUN = re.compile(rf"({_TABLE})\[")
+_FROM_PARTS = (
+    "{} puts a column name together from parts, so it cannot follow a new heading. Change that "
+    "formula first"
+)
 # (sheet, field, address), as in the comparison of the saved file.
 Key = tuple[str, str, str]
 
@@ -82,6 +86,8 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
         new = None if text.startswith("#") else names.get(name.casefold())
         return text if new is None else at + re.sub(r"([\[\]#'@])", r"'\1", new)
 
+    if makes_brackets(formula):
+        raise ValueError(_FROM_PARTS.format(formula))
     places = text_addresses(formula) if '"' in formula else {}
 
     def change(match: re.Match[str]) -> str:
@@ -96,10 +102,7 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
             outside = "!" in re.sub(r"\[[^\[\]]*\]?", "", text)
             split = place.joined or place.changed or not whole
             if ("[" in text and not outside and not other and split) or _hides(place, tables):
-                raise ValueError(
-                    f"{formula} puts a column name together from parts, so it cannot follow a new "
-                    "heading. Change that formula first"
-                )
+                raise ValueError(_FROM_PARTS.format(formula))
             text = _renamed(text, tables)
             return '"' + text.replace('"', '""') + '"'
         if formula[: match.start()].endswith("!"):
@@ -134,11 +137,10 @@ class _Rule:
 
 
 def _refuse_addresses_in_cells(
-    workbook: Any, tables: Mapping[str, Any], new: set[tuple[str, str]], reader: str, brackets: bool
+    workbook: Any, tables: Mapping[str, Any], new: set[tuple[str, str]], reader: str
 ) -> None:
     """A text such as `Sales[Actual]` in a cell, which `INDIRECT(A9)` reads as an address, or the
-    end of one, such as `[Actual]` for `INDIRECT(A9&B9)`. With `brackets` the formula adds them,
-    and a cell has only the name of the table."""
+    end of one, such as `[Actual]` for `INDIRECT(A9&B9)`."""
     for sheet in workbook.worksheets:
         for cell in sheet._cells.values():
             if cell.data_type != "s" or (sheet.title, cell.coordinate) in new:
@@ -149,7 +151,7 @@ def _refuse_addresses_in_cells(
                 for table in tables
                 if bracket and table.endswith(begin.strip().casefold())
             ]
-            if (brackets and begin.strip().casefold() in tables) or any(
+            if (not bracket and "]" in begin) or any(
                 text.count("[") > text.count("]") or _renamed(text, tables) != text
                 for text in whole
             ):
@@ -234,7 +236,7 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
         return ""
 
     new = {(title, address) for title, addresses in written.items() for address in addresses}
-    reader, brackets = "", False
+    reader = ""
     for key, holder, attribute in _formulas(workbook):
         text = getattr(holder, attribute)
         # A formula of this call already uses the headings as they will be.
@@ -244,12 +246,11 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
             now = _renamed(text, tables, owner(key) if "[" in text else "")
         except ValueError as exc:
             raise ValueError(f"{describe(key)}: {exc}") from None
-        if INDIRECT.search(text) and not brackets:
-            brackets = makes_brackets(text)
-            reader = describe(key) if brackets or not reader else reader
+        if INDIRECT.search(text) and not reader:
+            reader = describe(key)
         if now != text:
             setattr(holder, attribute, now)
             changed.add(key)
     if reader:
-        _refuse_addresses_in_cells(workbook, tables, new, reader, brackets)
+        _refuse_addresses_in_cells(workbook, tables, new, reader)
     return changed

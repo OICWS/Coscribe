@@ -739,7 +739,7 @@ def test_a_link_from_parts_stops_a_heading_only_inside_the_workbook() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]", "[Actual]", "an1[Actual]", "["],
+    ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]", "[Actual]", "an1[Actual]", "[", "ual]"],
 )
 def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> None:
     path = _plan(tmp_path)
@@ -755,17 +755,17 @@ def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> No
     _cells(path, {"sheet": "Plan", "at": "B1", "rows": [["Budget", "Actual"]]})
 
 
-def test_a_table_name_in_a_cell_stops_the_heading_where_a_formula_adds_brackets(
+def test_a_formula_that_adds_brackets_to_cells_stops_the_heading(
     tmp_path: Path,
 ) -> None:
     path = _plan(tmp_path)
     swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
-    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1"], ["Actual"]]})
+    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Pl", "an1"], ["Actual"]]})
     book = load_workbook(path)
-    far = DefinedName("Far", attr_text="SUM(INDIRECT(Plan!A8&CHAR(91)&Plan!A9&CHAR(93)))")
+    far = DefinedName("Far", attr_text="SUM(INDIRECT(Plan!A8&Plan!B8&CHAR(91)&Plan!A9&CHAR(93)))")
     book.defined_names["Far"] = far
     book.save(path)
-    with pytest.raises(ValueError, match=r"Plan!A8 holds .*INDIRECT in .*Far"):
+    with pytest.raises(ValueError, match="Far: .*from parts"):
         _cells(path, swap)
     far.attr_text = 'INDIRECT(CHAR(65+Plan!B2)&"5")'
     book.save(path)

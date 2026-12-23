@@ -172,11 +172,17 @@ def _foreign(argument: str) -> bool:
 
 
 def makes_brackets(formula: str) -> bool:
-    """Whether an INDIRECT can get both brackets from a function: `A1&CHAR(91)&B1&CHAR(93)`."""
+    """Whether an INDIRECT can put brackets from a function around what cells hold, as in
+    `A1&CHAR(91)&B1&CHAR(93)`. With one CHAR, as in `CHAR(65+A1)&"5"`, it cannot."""
     return any(
-        len(re.findall(r"\b(?:UNI)?CHAR\s*\(", arguments[0], re.IGNORECASE)) > 1
+        len(re.findall(r"\b(?:UNI)?CHAR\s*\(", bare := _bare(arguments[0]), re.IGNORECASE)) > 1
+        and _READS.search(bare)
         for arguments in _calls_of(formula, "INDIRECT")
     )
+
+
+def _bare(formula: str) -> str:
+    return re.sub(r'"(?:[^"]|"")*"', '""', formula)
 
 
 def sheet_from_cells(formula: str) -> str:
@@ -188,7 +194,7 @@ def sheet_from_cells(formula: str) -> str:
         begins = argument.lstrip().startswith('"') and texts and texts[0].text
         if begins and "!" in begins and PARTS.match(begins):
             continue  # Whatever follows is on this sheet.
-        reads = bool(_READS.search(re.sub(r'"(?:[^"]|"")*"', '""', argument)))
+        reads = bool(_READS.search(_bare(argument)))
         changed = any(text.changed for text in texts)
         split = any(
             "!" in t.text and (t.led or t.changed or not PARTS.match(t.text)) for t in texts
