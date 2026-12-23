@@ -1,7 +1,7 @@
 """Bug 51: a conversation's checkpoints must not grow with the square of its length."""
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -397,6 +397,48 @@ def test_compaction_leaves_the_file_alone_without_room_or_while_open(
             ("t1",),
             ("t2",),
         ]
+
+
+def test_no_connection_can_turn_wal_back_on_before_the_vacuum(tmp_path: Path) -> None:
+    import sqlite3
+
+    from coscribe.runtime_lg import checkpoint_store
+
+    path = tmp_path / "cp.db"
+    _wasteful_db(path)
+    with sqlite3.connect(path) as wal:
+        wal.execute("PRAGMA journal_mode=WAL")
+    refused: list[str] = []
+
+    class Racing:
+        """Another process opens the file after the switch out of WAL, before VACUUM."""
+
+        def __init__(self, conn: sqlite3.Connection) -> None:
+            self.conn = conn
+
+        def execute(self, sql: str) -> sqlite3.Cursor:
+            if sql == "VACUUM":
+                other = sqlite3.connect(path, timeout=0.1)
+                try:
+                    other.execute("PRAGMA journal_mode=WAL")
+                    other.execute("BEGIN")
+                    other.execute("SELECT COUNT(*) FROM checkpoints").fetchall()
+                except sqlite3.OperationalError as exc:
+                    refused.append(str(exc))
+                finally:
+                    other.close()
+            return self.conn.execute(sql)
+
+    conn = sqlite3.connect(path, timeout=1)
+    try:
+        assert checkpoint_store._vacuum_alone(cast(Any, Racing(conn)), path) is True
+    finally:
+        conn.close()
+
+    assert refused == ["database is locked"]
+    assert checkpoint_store._on_disk(path) < 1024 * 1024
+    with sqlite3.connect(path) as check:
+        assert check.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
 
 
 async def test_a_run_refused_on_low_space_keeps_its_finished_results(

@@ -251,6 +251,9 @@ def _vacuum_alone(conn: sqlite3.Connection, path: Path) -> bool:
     # In WAL mode an open reader, even with an empty WAL, would keep the vacuumed pages in
     # the WAL and the file would grow. Leaving WAL mode succeeds only when no other
     # connection has the file open, and in rollback mode VACUUM locks every reader out.
+    # Exclusive locking mode keeps the lock the switch takes until this connection closes,
+    # so no connection can turn WAL back on before the vacuum.
+    conn.execute("PRAGMA locking_mode=EXCLUSIVE")
     wal = conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     try:
         if wal and conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
