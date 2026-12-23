@@ -6,6 +6,7 @@ import os
 import sqlite3
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -471,24 +472,40 @@ async def test_a_picture_named_between_the_look_and_the_removal_stays(
     assert left(tmp_path) == {asked}
 
 
+@pytest.mark.parametrize("other", [False, True], ids=["this app", "another connection"])
 async def test_no_chat_is_saved_between_the_last_check_and_the_removal(
-    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch, other: bool
 ) -> None:
     unused = picture(tmp_path)
     clean = cleanup(tmp_path, saver)
-    agent, loop, remove = chat(saver), asyncio.get_running_loop(), clean._remove
+    loop, remove = asyncio.get_running_loop(), clean._remove
     saves: list[Any] = []
 
-    def removing() -> preview_cleanup.Removed:
-        saves.append(asyncio.run_coroutine_threadsafe(turn(agent, "chat", unused), loop))
-        time.sleep(0.2)
-        with sqlite3.connect(saver.path) as db:
-            assert db.execute("SELECT count(*) FROM checkpoints").fetchone() == (0,)
-        return remove()
+    async with CheckpointConversations.open(saver.path) as second:
+        agent = chat(second if other else saver)
 
-    monkeypatch.setattr(clean, "_remove", removing)
-    assert (await clean.run()).files == 1
-    await asyncio.wrap_future(saves[0])
+        def removing() -> preview_cleanup.Removed:
+            saves.append(asyncio.run_coroutine_threadsafe(turn(agent, "chat", unused), loop))
+            time.sleep(0.2)
+            with closing(sqlite3.connect(saver.path)) as db:
+                assert db.execute("SELECT count(*) FROM checkpoints").fetchone() == (0,)
+            return remove()
+
+        monkeypatch.setattr(clean, "_remove", removing)
+        assert (await clean.run()).files == 1
+        await asyncio.wrap_future(saves[0])
+        assert (await chat(saver).aget_state(config("chat"))).values["messages"]
+
+
+async def test_nothing_goes_while_another_program_is_saving(tmp_path: Path, saver: Any) -> None:
+    unused = picture(tmp_path)
+    await saver.conn.execute("PRAGMA busy_timeout = 10")
+    with closing(sqlite3.connect(saver.path)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        done = await cleanup(tmp_path, saver).run()
+        assert done.files == 0 and done.changed and left(tmp_path) == {unused}
+        db.rollback()
+    assert (await cleanup(tmp_path, saver).run()).files == 1
 
 
 async def test_pictures_a_stopped_app_left_half_way_come_back(tmp_path: Path, saver: Any) -> None:
