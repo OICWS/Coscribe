@@ -375,6 +375,10 @@ def test_a_list_with_a_split_name_stops_the_change_of_its_sheet(tmp_path: Path) 
         ("SUBSTITUTE(Summary!A1,Summary!B1,Summary!C1)", "Archive!B2", True),
         ("MID(Summary!A1,2,99)", "xSales!B2", True),
         ("TRIM(Summary!A1)", "Archive!B2", False),
+        ('Summary!$A$1&"!B2"', "Archive", False),
+        ('Summary!$A$1&"!B2"', "Sales", True),
+        ("Summary!$A$1&Summary!$A$9", "Sales!B2", True),
+        ("Summary!$H$9", "Sales!B2", False),
         ("Summary!A1&Summary!B1", "Well done!", False),
         ("Summary!A1", "Sales!B2", True),
         ("Summary!A1", "'sales'!B2", True),
@@ -451,6 +455,43 @@ def test_an_address_in_a_defined_name_stops_a_change_of_its_sheet(
         else:
             _edit(path, op)
             path.write_bytes(original)
+
+
+@pytest.mark.parametrize("link", ["HYPERLINK(Stored)", 'HYPERLINK("#"&Stored,"go")'])
+@pytest.mark.parametrize("place", ["name", "cell"])
+def test_a_link_that_a_defined_name_leads_stops_a_change_of_its_sheet(
+    tmp_path: Path, place: str, link: str
+) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    mark = "" if "#" in link else "#"
+    book.defined_names["Stored"] = DefinedName("Stored", attr_text=f'"{mark}Sales!A1"')
+    if place == "name":
+        book.defined_names["Far"] = DefinedName("Far", attr_text=link)
+    else:
+        book["Summary"]["G7"] = "=" + link
+    book.save(path)
+    original = path.read_bytes()
+    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
+        with pytest.raises(ValueError, match="(name Far|Summary!G7): .*from a name"):
+            _edit(path, op)
+    assert path.read_bytes() == original
+    if place == "name":  # The calculator does not know this link in a cell.
+        _edit(path, _rename("Archive", "Old"))
+
+
+@pytest.mark.parametrize("kind", ["location", "target"])
+def test_a_link_to_a_table_keeps_the_sheet_of_the_table(tmp_path: Path, kind: str) -> None:
+    from openpyxl.worksheet.hyperlink import Hyperlink
+
+    path = _plan(tmp_path)
+    book = load_workbook(path)
+    del book.defined_names["Spent"]
+    place = {"location": "Plan1"} if kind == "location" else {"target": "#Plan1"}
+    book["Summary"]["F5"].hyperlink = Hyperlink(ref="F5", **place)
+    book.save(path)
+    with pytest.raises(ValueError, match="still uses .*'Plan'.*Plan1"):
+        _edit(path, {"op": "delete_sheet", "sheet": "Plan"})
 
 
 def test_a_name_of_one_sheet_counts_beside_the_name_of_the_workbook(tmp_path: Path) -> None:
@@ -759,8 +800,14 @@ def _plan(folder: Path) -> Path:
         ('SUM(INDIRECT("Plan1[Actual]"))', "", True),
         ('SUM(INDIRECT("Pl"&"an1[Actual]"))', "", True),
         ("SUM(INDIRECT(Summary!$A$1))", "Plan1[Actual]", True),
-        ("SUM(INDIRECT(Summary!$A$1&Summary!$B$1))", "an1[Actual]", True),
+        ('SUM(INDIRECT("Pl"&Summary!$A$1))', "an1[Actual]", True),
+        ("SUM(INDIRECT(Summary!$A$1&Summary!$B$1))", "an1[Actual]", False),
         ("SUM(INDIRECT(Summary!$A$1))", "Other1[Actual]", False),
+        ("SUM(INDIRECT(Summary!$B$1))", "Plan1[Actual]", False),
+        ("SUM(INDIRECT(TRIM(Summary!$B$1)))", "Plan1[Actual]", True),
+        ('HYPERLINK("#Plan1","go")', "", True),
+        ('HYPERLINK("#"&"Plan1[Actual]","go")', "", True),
+        ('HYPERLINK("Plan1.xlsx","Plan1")', "", False),
         ("SUM(Other1[Plan1])", "", False),
         ("SUM([1]!Plan1[Actual])", "", False),
         ('"Plan1[Actual]"', "", False),

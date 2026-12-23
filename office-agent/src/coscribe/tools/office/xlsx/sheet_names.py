@@ -18,11 +18,13 @@ from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
 
 from .helpers import split_sheet_ref
 from .text_addresses import (
+    HYPERLINK,
     PARTS,
     READERS,
     Address,
     by_name,
     plain,
+    resolved,
     sheet_from_cells,
     spells,
     tables_in,
@@ -44,7 +46,7 @@ _ATTRIBUTES = {
     *("textlink", "location", "fmlaLink", "fmlaRange", "fmlaTxbx", "fmlaGroup"),
     *("linkedCell", "listFillRange"),
 }
-_INDIRECT = re.compile(rb"INDIRECT", re.IGNORECASE)
+_BY_TEXT = re.compile(rb"INDIRECT|HYPERLINK", re.IGNORECASE)
 # Formulas that stand for those in the cells of a table.
 _WITH_RESULTS = {"calculatedColumnFormula", "totalsRowFormula"}
 _RELATED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
@@ -245,17 +247,29 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
     if not old:
         return  # Excel reads a name in any case.
     where = _Places(entries)
-    names = _defined(entries)
+    names, cells = _defined(entries), _Cells(entries)
     others = {title.casefold() for title in sheet_parts(entries)} - set(old)
     whole = []
     for part, data in entries.items():
-        if not part.endswith(".xml") or part.startswith(_WITHOUT) or not _INDIRECT.search(data):
+        if not part.endswith(".xml") or part.startswith(_WITHOUT) or not _BY_TEXT.search(data):
             continue
         for node, said, put in _references(etree.fromstring(data), part):
-            if put.of is not renamed or not _shows_no_result(node):
+            # The result of a HYPERLINK is its label, which does not show where it leads.
+            seen = not _shows_no_result(node) and not HYPERLINK.search(said)
+            if put.of is not renamed or seen:
                 continue
             full = with_names(said, names)
-            if (how := sheet_from_cells(full)) == "part":
+            how = sheet_from_cells(full) if _shows_no_result(node) else ""
+            if how and (known := resolved(full, cells.of(part))) is not None:
+                gone = {sheet: _PRIVATE for sheet in old}
+                found = next((text for text in known if renamed(text, gone) != text), None)
+                if found and how == "whole":
+                    raise ValueError(
+                        f"{where.of(part, node)}: {said} takes the address {found!r} from a cell. "
+                        "Change that text first"
+                    )
+                how = how if found else ""
+            if how == "part":
                 raise ValueError(
                     f"{where.of(part, node)}: {said} puts the name of a sheet together from parts "
                     "or takes it from a cell, and has no result that shows whether it still finds "
@@ -281,6 +295,59 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
         )
 
 
+class _Cells:
+    """The texts of single cells, for an address that a formula takes from them."""
+
+    def __init__(self, entries: Mapping[str, bytes]) -> None:
+        self._entries = entries
+        self._parts = {name.casefold(): part for name, part in sheet_parts(dict(entries)).items()}
+        self._texts: dict[str, dict[str, str | None]] = {}
+        self._shared: list[str] | None = None
+
+    def of(self, part: str) -> Callable[[str, str], str | None]:
+        """A reader for the formulas in `part`, where A1 without a sheet is on its own."""
+
+        def read(sheet: str, address: str) -> str | None:
+            # Without $ it is another cell at each place that uses the formula.
+            source = self._parts.get(sheet.casefold(), "") if sheet else part
+            if address.count("$") < 2 or source not in self._parts.values():
+                return None
+            if source not in self._texts:
+                self._texts[source] = self._read(source)
+            return self._texts[source].get(address.replace("$", "").upper(), "")
+
+        return read
+
+    def _read(self, part: str) -> dict[str, str | None]:
+        from lxml import etree
+
+        if self._shared is None:
+            table = self._entries.get("xl/sharedStrings.xml")
+            items = etree.fromstring(table).iter("{*}si") if table else ()
+            self._shared = [_shown(item) for item in items]
+        texts: dict[str, str | None] = {}
+        for cell in etree.fromstring(self._entries[part]).iter("{*}c"):
+            kind, value = cell.get("t", "n"), cell.findtext("{*}v") or ""
+            text: str | None = None
+            if cell.find("{*}f") is not None:
+                pass  # Its result can change.
+            elif kind == "s":
+                text = self._shared[int(value)]
+            elif kind == "inlineStr":
+                text = _shown(cell.find("{*}is"))
+            elif kind == "str" or (kind == "n" and re.fullmatch(r"-?\d{0,15}", value)):
+                text = value
+            texts[cell.get("r", "")] = text
+        return texts
+
+
+def _shown(item: Any) -> str:
+    """The text of a cell without the reading aids that can stand beside it."""
+    return "".join(
+        node.text or "" for node in item.iter("{*}t") if not node.getparent().tag.endswith("}rPh")
+    )
+
+
 def _defined(entries: Mapping[str, bytes]) -> dict[str, list[str]]:
     from lxml import etree
 
@@ -294,7 +361,7 @@ def _shows_no_result(node: Any) -> bool:
 
 def _may_name(text: str, sheets: list[str], others: set[str]) -> bool:
     """Whether the text can be the address, or the end of one, on one of the sheets."""
-    if not (found := _ADDRESS.fullmatch(plain(text))):
+    if not (found := _ADDRESS.fullmatch(plain(text).removeprefix("#"))):
         return False
     sheet = found["sheet"].strip("'")
     return any(old.endswith(sheet) for old in sheets) or bool(
@@ -355,26 +422,31 @@ def _users_of_tables(entries: Mapping[str, bytes], gone: set[str]) -> list[str]:
 
     if not gone:
         return []
-    where, names, found = _Places(entries), _defined(entries), []
+    where, names, cells = _Places(entries), _defined(entries), _Cells(entries)
+    found = []
     held = None
     for part, data in entries.items():
-        if not part.startswith("xl/") or not part.endswith(".xml") or part.startswith(_WITHOUT):
+        kinds = (".xml", ".rels")
+        if not part.startswith("xl/") or not part.endswith(kinds) or part.startswith(_WITHOUT):
             continue
         root = etree.fromstring(data)
         for node in root.iter("{*}worksheetSource"):
             if node.get("name", "").casefold() in gone and not node.get(_RELATED):
                 found.append(f"{where.of(part, node)} ({node.get('name')})")
         for node, said, put in _references(root, part):
-            if put.of is not renamed:
+            if put.of not in (renamed, _target):
                 continue
-            uses = tables_in(said) & gone
-            if not uses and _INDIRECT.search(said.encode()):
+            uses = tables_in(unquote(said) if put.of is _target else said) & gone
+            if not uses and READERS.search(said):
                 full = with_names(said, names)
                 for text in text_addresses(full).values():
                     parts = [plain(one) for one in text.parts]
                     uses |= tables_in(text.text) & gone
                     uses |= {table for table in gone if spells(parts, table)}
-                if not uses and _shows_no_result(node) and sheet_from_cells(full):
+                known = resolved(full, cells.of(part))
+                if known is not None:
+                    uses |= {table for text in known for table in tables_in(text)} & gone
+                elif not uses and _shows_no_result(node) and sheet_from_cells(full):
                     held = _tables_in_cells(entries, gone) if held is None else held
                     uses = held
             if uses:

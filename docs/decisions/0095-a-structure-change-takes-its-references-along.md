@@ -33,6 +33,6 @@ result in a cell would change. A defined name, a rule or a list has no result to
 it stops them whenever the formula does not show the sheet. A new heading is refused when INDIRECT
 may read the old one from a cell or puts it together, also with a function such as CHAR, but not
 when another formula makes that text. Where the address can be worked out from texts and cells, only
-its own table counts. An address kept in a defined name is read there. A HYPERLINK that builds its target from cells is not followed, as in Excel.
+its own sheet or table counts. An address kept in a defined name is read there, for HYPERLINK too. A HYPERLINK that builds its target from cells is not followed, as in Excel.
 
 Row and column inserts are still not offered. They have to move references in the same way.
