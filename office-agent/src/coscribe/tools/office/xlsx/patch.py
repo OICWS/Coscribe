@@ -265,6 +265,11 @@ class CellPatch:
 
     def _refuse_read_formulas(self) -> None:
         """The other cells are only values while the affected ones are worked out."""
+        names = [self.workbook.defined_names, *(s.defined_names for s in self.workbook.worksheets)]
+        for name in (defined for scope in names for defined in scope.values()):
+            text = name.attr_text or ""
+            if _TOTALS.search(text) or _READS_FORMULAS.search(text):
+                raise Unsupported("a name that stands for a total or reads a formula")
         affected = [self.texts[cell] for cell in self.affected]
         if any(map(_READS_FORMULAS.search, affected)):
             raise Unsupported("a formula that reads another formula")

@@ -541,8 +541,7 @@ def test_a_total_leaves_out_the_totals_inside_it(
     assert load_workbook(path, data_only=True)["Sales"]["F1"].value == shown
 
 
-@pytest.mark.parametrize("formula", ["=ISFORMULA(D1)", "=FORMULATEXT(D1)"])
-def test_a_formula_about_a_formula_is_not_worked_out_from_values(path: Path, formula: str) -> None:
+def _saved_patch(path: Path, formula: str) -> None:
     from coscribe.tools.office.xlsx.blocks import parse_blocks
     from coscribe.tools.office.xlsx.engine_openpyxl import write_block
     from coscribe.tools.office.xlsx.patch import CellPatch
@@ -552,5 +551,22 @@ def test_a_formula_about_a_formula_is_not_worked_out_from_values(path: Path, for
     patch = CellPatch(path, workbook, blocks, {})
     write_block(workbook, blocks[0])
     patch.bind()
+    patch.save(path.with_name("out.xlsx"))
+
+
+@pytest.mark.parametrize("formula", ["=ISFORMULA(D1)", "=FORMULATEXT(D1)"])
+def test_a_formula_about_a_formula_is_not_worked_out_from_values(path: Path, formula: str) -> None:
     with pytest.raises(affected.Unsupported, match="reads another formula"):
-        patch.save(path.with_name("out.xlsx"))
+        _saved_patch(path, formula)
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_a_name_that_stands_for_a_total_goes_to_the_rebuild(path: Path, local: bool) -> None:
+    from openpyxl.workbook.defined_name import DefinedName
+
+    book = load_workbook(path)
+    names = book["Sales"].defined_names if local else book.defined_names
+    names["Total"] = DefinedName("Total", attr_text="SUBTOTAL(9,Sales!$B$1:$C$1)")
+    book.save(path)
+    with pytest.raises(affected.Unsupported, match="stands for a total"):
+        _saved_patch(path, "=Total")
