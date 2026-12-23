@@ -265,14 +265,46 @@ def test_check_boxes_stay_on_their_sheet_in_the_order_given(tmp_path: Path, exis
         ("Sales!#REF!+#REF!A1", "'New one'!#REF!+#REF!A1"),
         ("XSales!A1-Sales2!A1", "XSales!A1-Sales2!A1"),
         ("SUM(Sales!A1:Sales!B2)", "SUM('New one'!A1:'New one'!B2)"),
+        ("SUM(Sales!A2:Sales!B2)", "SUM('New one'!A2:'New one'!B2)"),
+        ("SUM(Sales!$A$2:Sales!B2)", "SUM('New one'!$A$2:'New one'!B2)"),
+        ("SUM(Sales!Jan:Sales!Feb)", "SUM('New one'!Jan:'New one'!Feb)"),
+        ("SUM('A2:Sales'!A1)", "SUM('A2:New one'!A1)"),
+        ('HYPERLINK("#Sales!A1","Sales!A1")', 'HYPERLINK("#\'New one\'!A1","Sales!A1")'),
+        (
+            'HYPERLINK(IF(B1="Sales!A1","#Sales!"&"A1",MID("Sales!A1",1,2)),A1)',
+            'HYPERLINK(IF(B1="Sales!A1","#\'New one\'!"&"A1",MID("Sales!A1",1,2)),A1)',
+        ),
+        ('IF("Sales!A1"=B1,INDIRECT("Sales!A1"))', 'IF("Sales!A1"=B1,INDIRECT("\'New one\'!A1"))'),
         ("SUM('Jan:Sales'!A1)", "SUM('Jan:New one'!A1)"),
         ("SUM(Jan:Sales!A1)", "SUM('Jan:New one'!A1)"),
         ("T[[#This Row],[a]]*sales!Total", "T[[#This Row],[a]]*'New one'!Total"),
     ],
 )
 def test_only_a_reference_to_the_sheet_gets_the_new_name(formula: str, expected: str) -> None:
-    names = {"sales": "New one", "jan": "Jan", "sales2": "Sales2", "xsales": "XSales"}
+    names = {"sales": "New one", "jan": "Jan", "sales2": "Sales2", "xsales": "XSales", "a2": "A2"}
     assert renamed(formula, names) == expected
+
+
+def test_a_formula_in_a_table_follows_a_column_it_names_without_the_table() -> None:
+    from openpyxl.worksheet.table import TableFormula
+
+    from coscribe.tools.office.xlsx.table_headings import follow_headings
+
+    sheet = (book := Workbook()).active
+    for row in (["Actual", "Budget", "Total"], [1, 2, "=[@Actual]*2+[1]Actual!A1"]):
+        sheet.append(row)
+    sheet["E2"] = "=[1]Actual!A1+[Actual]"
+    table = Table(displayName="Plan", ref="A1:C2")
+    sheet.add_table(table)
+    table._initialise_columns()
+    for column, cell in zip(table.tableColumns, sheet[1], strict=False):
+        column.name = cell.value
+    table.tableColumns[2].calculatedColumnFormula = TableFormula(attr_text="[@[Actual]]*2")
+    sheet["A1"], sheet["B1"] = "Budget", "Actual"
+    follow_headings(book, {sheet.title: ["A1", "B1"]})
+    assert sheet["C2"].value == "=[@Budget]*2+[1]Actual!A1"
+    assert table.tableColumns[2].calculatedColumnFormula.attr_text == "[@[Budget]]*2"
+    assert sheet["E2"].value == "=[1]Actual!A1+[Actual]"
 
 
 def test_an_error_code_in_a_csv_file_stays_text(tmp_path: Path) -> None:

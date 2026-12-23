@@ -18,7 +18,7 @@ the old state, and the save reported success (batch 45 R3, 13 bugs in #1609).
   #1907 still turned ordinary counts into numbers. Now it leaves them to the caller as well.
 
 ## Checked
-- 62 of the 69 new test cases fail without the change.
+- 62 of the first 69 new test cases fail without the change.
 - 39 sample workbooks: a rename was saved wherever a column width was, 34 of 39. In 25 of them the
   first sheet was deleted: 17 went through and 8 were refused, 6 of these because of names, charts
   or a PivotTable that used the sheet.

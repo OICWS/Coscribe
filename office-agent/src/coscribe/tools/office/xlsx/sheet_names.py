@@ -30,8 +30,17 @@ _PARTS = re.compile(
         | (?P<plain>{_NAME}(?::{_NAME})?)! """,
     re.VERBOSE,
 )
-# These find a sheet by a text, such as INDIRECT("Sales!B2").
-_BY_TEXT = re.compile(r"\b(?:INDIRECT|HYPERLINK)\s*\(", re.IGNORECASE)
+# These find a sheet by their first argument, such as INDIRECT("Sales!B2").
+_BY_TEXT = {"INDIRECT", "HYPERLINK"}
+# The arguments of these, from the given one on, can be the text that they return.
+_RETURNED = {"": 0, "IF": 1, "IFS": 1, "CHOOSE": 1, "SWITCH": 1}
+_RETURNED |= dict.fromkeys(("IFERROR", "IFNA", "CONCAT", "CONCATENATE", "T"), 0)
+_CALLS = re.compile(
+    r""" (?P<text>"(?:[^"]|"")*") | '(?:[^']|'')*' | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]
+        | (?P<open>(?P<call>[\w.]*)\s*[({]) | (?P<close>[)}]) | (?P<next>,) """,
+    re.VERBOSE,
+)
+_CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
 _VML_FORMULA = re.compile(r"(<\w+:Fmla(?!Macro)\w+>)([^<]*)(?=<)")
 _FORMULAS = {
     *("f", "formula", "formula1", "formula2", "definedName", "sqref"),
@@ -56,16 +65,40 @@ def _spelled(name: str, quoted: bool = False) -> str:
     return name if plain and not quoted else "'" + name.replace("'", "''") + "'"
 
 
+def _addresses(formula: str) -> set[int]:
+    """Where a text starts that tells INDIRECT or HYPERLINK the place. A label or a text that is
+    compared only looks like one."""
+    found: set[int] = set()
+    calls: list[tuple[str, int]] = []
+    for token in _CALLS.finditer(formula):
+        if token["open"]:
+            calls.append((token["call"].upper().rpartition(".")[2], 0))
+        elif token["close"]:
+            calls = calls[:-1]
+        elif token["next"] and calls:
+            calls[-1] = calls[-1][0], calls[-1][1] + 1
+        elif token["text"]:
+            around = formula[: token.start()].rstrip()[-1:] + formula[token.end() :].lstrip()[:1]
+            if set(around) & set("=<>"):
+                continue
+            for call, at in reversed(calls):
+                if call in _BY_TEXT and at == 0:
+                    found.add(token.start())
+                if at < _RETURNED.get(call, at + 1):
+                    break
+    return found
+
+
 def renamed(formula: str, names: Mapping[str, str]) -> str:
     """`formula` with the sheets in it under their present names.
 
     `names` has the present name of each sheet by its old one in lower case."""
-    by_text = bool(_BY_TEXT.search(formula))
+    addresses = _addresses(formula) if '"' in formula else set()
 
     def change(match: re.Match[str]) -> str:
         if text := match["text"]:
             inner = text[1:-1].replace('""', '"')
-            if by_text and _PARTS.match(inner.removeprefix("#")):
+            if match.start() in addresses and _PARTS.match(inner.removeprefix("#")):
                 mark = "#" if inner.startswith("#") else ""
                 inner = mark + renamed(inner.removeprefix("#"), names)
                 return '"' + inner.replace('"', '""') + '"'
@@ -76,8 +109,12 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
         said = quoted[1:-1].replace("''", "'") if quoted else plain
         first, colon, last = said.partition(":")
         before = ""
-        if colon and first.casefold() not in names:
-            # `Sales!A1:Sales!B2`, where `A1` belongs to the reference before.
+        if colon and (
+            (not quoted and (_CELL.fullmatch(first) or formula[: match.start()].endswith("!")))
+            or first.casefold() not in names
+        ):
+            # `Sales!A1:Sales!B2`, where `A1` belongs to the reference before. Excel quotes a
+            # range of sheets whose first one has the name of a cell.
             before, first, colon, last = first + ":", last, "", ""
         new = [names.get(part.casefold(), part) for part in (first, last)]
         if new == [first, last]:
