@@ -11,6 +11,8 @@ from lxml import etree
 from PIL import Image
 
 from coscribe.tools.office.document_tools import build_document_tools
+from coscribe.tools.office.docx._package import Package
+from coscribe.tools.office.docx._tracked import revisions, settle
 from coscribe.tools.office.docx._xml import _TrackedDocxHost
 
 
@@ -91,13 +93,9 @@ def test_edit_leaves_stamp_outside_the_revision(layout, replace, tracked):
     assert _native(edited) == (expected, objects, media, neighbor)
     if tracked:
         for accept in (True, False):
-            review = Document(BytesIO(edited))
-            reviewer = _TrackedDocxHost(review)
-            if accept:
-                reviewer.accept_changes()
-            else:
-                reviewer.reject_changes()
-            assert _native(_saved(review)) == (
+            review = Package(edited)
+            assert settle(review, revisions(review), accept)[1] == []
+            assert _native(review.to_bytes()) == (
                 expected if accept else original,
                 objects,
                 media,

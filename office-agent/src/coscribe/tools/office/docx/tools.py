@@ -382,7 +382,9 @@ def _docx_tools_5(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         Insertions become permanent text; deletions are permanently
         removed. Leave `author` empty to accept every tracked change in the
         document, or name one author to accept only that author's changes
-        and leave everyone else's still pending review.
+        and leave everyone else's still pending review. Headers, footers
+        and notes are included. `not_settled` names each change left in the
+        file and why; tell the user, never call those accepted.
 
         Args:
             path: existing .docx file to edit, relative to the workspace root
@@ -396,7 +398,8 @@ def _docx_tools_5(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         Insertions are discarded; deletions are restored. Leave `author`
         empty to reject every tracked change in the document, or name one
         author to reject only that author's changes and leave everyone
-        else's still pending review.
+        else's still pending review. Headers, footers and notes are
+        included. `not_settled` names each change left in the file and why.
 
         Args:
             path: existing .docx file to edit, relative to the workspace root
@@ -504,9 +507,10 @@ def _docx_review_tools(toolkit: DocxToolkit) -> list[Callable[..., Any]]:
         the id that `EditDocumentReview` takes.
 
         `changes` are the insertions and deletions in document order, with
-        their author, date, text and the heading they fall under;
-        `other_changes` counts the rest (moves, formatting changes), which
-        only Word can act on one by one. `comments` are the comment threads,
+        their author, date, text and the heading they fall under, `of` when
+        it is a table row or a paragraph's end that changed, and `part` when
+        it is in a header, footer or note; `other_changes` counts the rest
+        (moves, formatting changes), which only Word can act on. `comments` are the comment threads,
         each with the words it is anchored to, whether it is resolved
         (`done`), and its replies.
 
