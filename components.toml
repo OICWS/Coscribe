@@ -242,6 +242,13 @@ core = true
 owner = ["@OICWS"]
 
 [[component]]
+name = "state_files"
+path = "office-agent/src/coscribe/state_files.py"
+layer = "runtime | config"
+core = true
+owner = ["@OICWS"]
+
+[[component]]
 name = "tool_titles"
 path = "office-agent/src/coscribe/tool_titles.py"
 layer = "runtime | config"

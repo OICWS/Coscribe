@@ -12,6 +12,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ..state_files import write_state
 from ..tools import WorkspaceScope
 
 _Move = dict[str, str]
@@ -51,14 +52,7 @@ class FileMoves:
         return any(path_key(move["from"]) == path_key(path) for move in self.rows())
 
     def replace(self, rows: list[_Move]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        try:
-            tmp.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self._path)
-        except OSError:
-            tmp.unlink(missing_ok=True)
-            raise
+        write_state(self._path, rows)
 
 
 def move_row(artifact: str, source: Path, target: Path) -> _Move:

@@ -28,6 +28,7 @@ from langchain_core.messages import BaseMessage
 
 from .. import tools
 from ..runtime import ToolMetadata
+from ..state_files import keep_damaged, read_state, write_state
 from ..tools import NotADoc, WorkspaceScope, read_doc_file
 from .activity import summarize_activity
 from .artifact_files import recover_trash
@@ -149,7 +150,13 @@ class ArtifactRegistry:
             lambda source, target: self.moved(source, target, artifact=artifact),
         )
 
-    def entries(self, *, strict: bool = False) -> list[dict[str, Any]]:
+    def entries(self, *, strict: bool = False, changing: bool = False) -> list[dict[str, Any]]:
+        if changing:
+            data = read_state(self._path, list, changing=True)
+            rows = [e for e in data if isinstance(e, dict) and "id" in e]
+            if rows != data:
+                keep_damaged(self._path)
+            return rows
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -169,21 +176,14 @@ class ArtifactRegistry:
         return _unique_entry(self.entries(), artifact)
 
     def _save(self, entries: list[dict[str, Any]]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        try:
-            tmp.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self._path)
-        except OSError:
-            tmp.unlink(missing_ok=True)
-            raise
+        write_state(self._path, entries)
 
     def adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
         with self._lock:
             self._adopt(locations, folders, thread_id)
 
     def _adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
-        known = self.entries()
+        known = self.entries(changing=True)
         have = {os.path.normcase(e["location"]) for e in known}
         # A deleted artifact's renames stay on record under its ID, so a new file never gets it.
         used = {e["id"] for e in known} | {m["id"] for m in self.moves.rows()}
@@ -212,7 +212,7 @@ class ArtifactRegistry:
     def update(self, artifact: str, **fields: Any) -> None:
         """Changes an entry's fields, the id being the one thing that stays."""
         with self._lock:
-            entries = self.entries()
+            entries = self.entries(changing=True)
             entry = _unique_entry(entries, artifact)
             if entry is not None:
                 entry.update(fields)
@@ -243,7 +243,7 @@ class ArtifactRegistry:
 
     def remove(self, artifact: str) -> None:
         with self._lock:
-            entries = self.entries()
+            entries = self.entries(changing=True)
             entry = _unique_entry(entries, artifact)
             if entry is not None:
                 entries.remove(entry)

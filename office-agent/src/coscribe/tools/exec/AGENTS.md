@@ -21,7 +21,7 @@ Command sandbox: `start_command`, `sandboxed_command`, `sandbox_status`, `bundle
 Import them from `coscribe.tools.exec`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._files_written`, `coscribe.tools._output_truncation`, `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools.document_files`.
+`coscribe.runtime`, `coscribe.state_files`, `coscribe.thread_paths`, `coscribe.tools._files_written`, `coscribe.tools._output_truncation`, `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools.document_files`.
 
 ## Invariants
 - A script or command started here starts from `child_env` (`env_allowlist.py`): the names Windows and the usual tools need, the proxy addresses without a user name or password,
