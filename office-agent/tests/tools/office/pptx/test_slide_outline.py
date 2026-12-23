@@ -7,7 +7,7 @@ from pptx import Presentation
 
 from .helpers import _tools_by_name
 
-LINE_ENDINGS = ["\n", "\r\n"]
+LINE_ENDINGS = ["\n", "\r\n", "\r"]
 
 
 def _slides(path: Path) -> list[str]:

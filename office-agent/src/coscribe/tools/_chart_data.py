@@ -56,6 +56,9 @@ def parse_chart_table(content: str, tool_name: str) -> tuple[list[str], dict[str
             f"{tool_name} data needs a category column plus at least one data column"
         )
 
+    if any(any(row[len(header) :]) for row in data_rows):
+        raise ValueError(f"{tool_name} data has a row with more cells than its header row")
+
     series_names = header[1:]
     categories = [row[0] for row in data_rows]
     series: dict[str, list[float]] = {}

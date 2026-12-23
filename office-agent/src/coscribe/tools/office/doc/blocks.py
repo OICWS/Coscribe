@@ -79,7 +79,7 @@ def read_doc(source: str, *, require_marker: bool = True) -> Doc:
 
 
 def _eol(source: str) -> str:
-    return "\r\n" if "\r\n" in source else "\n"
+    return next((eol for eol in ("\r\n", "\n", "\r") if eol in source), "\n")
 
 
 def _as_lines(text: str, eol: str) -> list[str]:
@@ -147,7 +147,7 @@ def _ranges(doc: Doc, edits: list[Edit]) -> list[tuple[int, int, list[str]]]:
         position = blocks[edit.after].end if edit.after >= 0 else doc.body_start
         new = _as_lines(edit.text, eol)
         if edit.after >= 0:
-            before = [] if lines[position - 1].endswith("\n") else [eol]
+            before = [] if lines[position - 1].endswith(("\n", "\r")) else [eol]
             new = [*before, eol, *new]
         if position < len(lines) and not is_blank(lines[position]):
             new = [*new, eol]

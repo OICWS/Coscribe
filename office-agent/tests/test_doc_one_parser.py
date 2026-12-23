@@ -160,6 +160,8 @@ def test_an_unclear_chart_number_is_refused_and_the_word_file_shows_it_as_writte
         ("| q | n |\n| --- | --- |\n| A | 1 | extra |\n| B |", "q n A 1 extra B"),
         ("| q | n |\n| --- | --- |\n| A | 1 |\n| -- | -- |", "q n A 1 -- --"),
         ("q | n\nto be agreed", "q n to be agreed"),
+        ("| q | n |\n| --- | --- |\n| A | 1 | note |", "q n A 1 note"),
+        ("| q | n | n |\n| --- | --- | --- |\n| A | 1 | 2 |", "q n n A 1 2"),
     ],
 )
 def test_a_chart_that_cannot_be_drawn_loses_no_word(data: str, words: str) -> None:
@@ -192,7 +194,22 @@ def test_a_line_separator_in_the_text_moves_no_block(separator: str) -> None:
     assert words.split() == "Title Suite 12 Budget is approved. Last clause.".split()
 
 
-@pytest.mark.parametrize("eol", ["\n", "\r\n"])
+@pytest.mark.parametrize("eol", ["\r\n", "\r"])
+def test_a_doc_reads_and_saves_the_same_with_any_line_ending(eol: str) -> None:
+    body = (
+        "# T\n\nOne\ntwo\n\n```chart\nbar S\n| q | n |\n| -- | -- |\n| A | 3 |\n```\n\n- a\n- b\n"
+    )
+    source = HEAD + body
+
+    def save(text: str) -> str:
+        blocks = read_doc(text).blocks
+        return apply_edits(text, [Insert(1, "New\nline"), Delete(3, blocks[3].text)])
+
+    assert save(source.replace("\n", eol)) == save(source).replace("\n", eol)
+    assert doc_body(source.replace("\n", eol)) == doc_body(source)
+
+
+@pytest.mark.parametrize("eol", ["\n", "\r\n", "\r"])
 @pytest.mark.parametrize("tail", ["", "{eol}", "{eol}{eol}"])
 @pytest.mark.parametrize("mask", range(1, 16))
 def test_any_blocks_can_be_deleted_together(mask: int, tail: str, eol: str) -> None:
@@ -218,9 +235,10 @@ def test_a_block_can_be_added_where_the_last_two_go() -> None:
     assert apply_edits(source, edits) == HEAD + "One\n\nNew\n"
 
 
-def test_a_comment_can_be_made_on_a_wrapped_block_of_a_windows_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("eol", ["\r\n", "\r"])
+def test_a_comment_can_be_made_on_a_wrapped_block(tmp_path: Path, eol: str) -> None:
     path = tmp_path / "plan.md"
-    path.write_bytes((HEAD + "One\ntwo\n").replace("\n", "\r\n").encode())
+    path.write_bytes((HEAD + "One\ntwo\n").replace("\n", eol).encode())
     seen = read_doc_file(path)["blocks"][0]["text"]
     add_doc_comment(path, block=0, text="Why?", author="Reader", sent=False, seen=seen)
     assert read_doc_comments(path)[0]["block"] == 0
