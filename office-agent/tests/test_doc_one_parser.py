@@ -151,6 +151,23 @@ def test_an_unclear_chart_number_is_refused_and_the_word_file_shows_it_as_writte
 
 
 @pytest.mark.parametrize(
+    ("data", "words"),
+    [
+        ("", ""),
+        ("| q | n |", "q n"),
+        ("| q | n |\n| --- | --- |", "q n"),
+        ("| only |", "only"),
+        ("| q | n |\n| --- | --- |\n| A | 1 | extra |\n| B |", "q n A 1 extra B"),
+        ("| q | n |\n| --- | --- |\n| A | 1 |\n| -- | -- |", "q n A 1 -- --"),
+        ("q | n\nto be agreed", "q n to be agreed"),
+    ],
+)
+def test_a_chart_that_cannot_be_drawn_loses_no_word(data: str, words: str) -> None:
+    seen = _seen(_word(f"```chart\nbar Forecast\n{data}\n```\n\nAfter."))
+    assert " ".join(seen).split() == f"Forecast {words} After.".split()
+
+
+@pytest.mark.parametrize(
     ("number", "value"),
     [("1,250", 1250), ("12,345,678.5", 12345678.5), ("-3", -3), (".5", 0.5), ("1e3", 1000)],
 )

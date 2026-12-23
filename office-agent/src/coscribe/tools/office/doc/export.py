@@ -187,7 +187,7 @@ def _chart_as_table(text: str) -> list[BodyBlock]:
     rows = [_split_table_row(piped(line)) or [] for line in lines]
     if len(rows) > 1 and _is_separator_row(rows[1]):
         del rows[1]
-    if len(rows) < 2:
+    if not rows:
         return [name]
     return [name, Table([[(Run(cell),) for cell in row] for row in rows])]
 
