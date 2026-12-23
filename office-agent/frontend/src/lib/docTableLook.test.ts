@@ -3,7 +3,7 @@ import { getSchema } from "@tiptap/core";
 import { Node as PMNode } from "@tiptap/pm/model";
 import type { Decoration } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
-import { docContent, docExtensions } from "./docModel";
+import { docContent, docExtensions } from "../components/doc/docModel";
 import { tableLook } from "./docTableLook";
 
 const schema = getSchema(docExtensions);

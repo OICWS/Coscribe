@@ -1,0 +1,146 @@
+"""A Doc keeps its own pictures, comments and versions when it is renamed, copied or replaced."""
+
+from __future__ import annotations
+
+import io
+import re
+from pathlib import Path
+
+import pytest
+from docx import Document
+from PIL import Image
+
+from coscribe.conversation.artifact_files import copy_file as duplicate
+from coscribe.conversation.artifact_files import rename_file
+from coscribe.tools import doc_body, docx_from_doc
+from coscribe.tools.document_files import move_document
+from coscribe.tools.files import build_file_tools
+from coscribe.tools.office.doc import (
+    add_doc_asset,
+    add_doc_comment,
+    read_doc_asset,
+    read_doc_file,
+    save_doc_edits,
+)
+
+HEAD = "---\ncoscribe: doc\n---\n\n"
+
+
+def _png() -> bytes:
+    data = io.BytesIO()
+    Image.new("RGB", (40, 30), "red").save(data, "PNG")
+    return data.getvalue()
+
+
+NAMES = [
+    "plan",
+    "Budget Final",
+    "Terms) final",
+    "Terms (final)",
+    "Harbor%20Desk",
+    "100% R&D",
+    "预算 图",
+]
+SPELLED = {
+    "in brackets": lambda src: "<" + re.sub(r"([<>\\])", r"\\\1", src) + ">",
+    "encoded": lambda src: re.sub("[ ()%]", lambda m: f"%{ord(m[0]):02X}", src),
+    "as it is": lambda src: src,
+}
+
+
+def _doc(folder: Path, name: str, spelling: str, text: str = "Doc") -> Path:
+    path = folder / f"{name}.md"
+    path.write_text(HEAD + text + "\n", encoding="utf-8")
+    src = SPELLED[spelling](add_doc_asset(path, "a.png", _png())["src"])
+    path.write_text(f"{HEAD}{text}\n\n![Mark]({src})\n\nSaid `{src}`.\n", encoding="utf-8")
+    return path
+
+
+def _pictures(path: Path) -> int:
+    def picture(src: str) -> bytes | None:
+        asset = read_doc_asset(path, src)
+        return asset[0] if asset else None
+
+    return len(Document(io.BytesIO(docx_from_doc(doc_body(path, picture=picture)))).inline_shapes)
+
+
+@pytest.mark.parametrize("spelling", SPELLED)
+@pytest.mark.parametrize("name", NAMES)
+def test_a_picture_shows_whatever_the_doc_is_called_and_follows_it(
+    tmp_path: Path, name: str, spelling: str
+) -> None:
+    path = _doc(tmp_path, name, spelling)
+    said = path.read_text(encoding="utf-8").rpartition("Said ")[2]
+    assert _pictures(path) == 1
+    copy = duplicate(path)
+    assert _pictures(copy) == 1
+    for new in NAMES:
+        path = rename_file(path, f"new {new}")
+        assert _pictures(path) == 1, new
+        assert path.read_text(encoding="utf-8").rpartition("Said ")[2] == said
+    # The copy's picture is its own.
+    (path.with_suffix(".doc") / "assets" / "a.png").unlink()
+    assert (_pictures(path), _pictures(copy)) == (0, 1)
+
+
+def _tools(root: Path) -> dict[str, object]:
+    return {tool.__name__: tool for tool in build_file_tools(root)}
+
+
+def _with_history(folder: Path, name: str, text: str) -> Path:
+    path = _doc(folder, name, "in brackets", text)
+    add_doc_comment(path, block=0, text="Approved", author="Reader", sent=False)
+    edit = {"op": "replace", "index": 0, "expected": text, "text": text + "!"}
+    save_doc_edits(path, read_doc_file(path)["version"], [edit])
+    return path
+
+
+@pytest.mark.parametrize("source", ["never opened", "with a picture", "not a Doc"])
+@pytest.mark.parametrize("how", ["move", "copy"])
+def test_a_document_that_replaces_a_doc_has_only_its_own_records(
+    tmp_path: Path, how: str, source: str
+) -> None:
+    old = _with_history(tmp_path, "plan", "Printer repair")
+    if source == "with a picture":
+        new = _doc(tmp_path, "orders", "in brackets", "Forklifts")
+    else:
+        new = tmp_path / "orders.md"
+        new.write_text(("" if source == "not a Doc" else HEAD) + "Forklifts\n")
+    if how == "move":
+        move_document(new, old, overwrite=True)
+    else:
+        name = next(n for n in _tools(tmp_path) if n.lower().replace("_", "") == "copyfile")
+        _tools(tmp_path)[name](source="orders.md", destination="plan.md", overwrite=True)
+        assert new.is_file()
+    assert "Forklifts" in old.read_text()
+    side = old.with_suffix(".doc")
+    assert not (side / "comments.json").exists() and not (side / "versions").exists()
+    if source != "not a Doc":
+        assert _pictures(old) == (source == "with a picture")
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".coscribe")] == []
+
+
+def test_a_failed_replace_leaves_both_documents_as_they_were(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = _with_history(tmp_path, "plan", "Printer repair")
+    new = tmp_path / "orders.md"
+    new.write_text(HEAD + "Forklifts\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    def refuse(source: Path, target: Path) -> None:
+        raise OSError("no")
+
+    with pytest.raises(OSError, match="no"):
+        move_document(new, old, overwrite=True, on_move=refuse)
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+def test_a_doc_does_not_take_over_a_folder_another_doc_left(tmp_path: Path) -> None:
+    old = _with_history(tmp_path, "plan", "Printer repair")
+    old.unlink()
+    new = tmp_path / "orders.md"
+    new.write_text(HEAD + "Forklifts\n")
+    with pytest.raises(FileExistsError):
+        move_document(new, old)
+    assert new.is_file()

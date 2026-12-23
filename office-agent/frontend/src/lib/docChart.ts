@@ -13,11 +13,15 @@ export interface Chart {
 const cells = (line: string) =>
   line
     .trim()
-    .replace(/^\||\|$/g, "")
-    .split("|")
-    .map((cell) => cell.trim());
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((cell) => cell.replace(/\\\|/g, "|").trim());
 
-const isSeparator = (row: string[]) => row.every((cell) => /^:?-{3,}:?$/.test(cell));
+const isSeparator = (row: string[]) => row.every((cell) => /^:?-{2,}:?$/.test(cell));
+
+/** A comma counts only where it groups thousands: "12,5" is refused, not read as 125 (as the server does). */
+const NUMBER = /^[+-]?(\d{1,3}(,\d{3})+(\.\d*)?|\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
+const toNumber = (cell: string) => (NUMBER.test(cell) ? Number(cell.replace(/,/g, "")) : NaN);
 
 /** The chart a block holds, or a short sentence that says why it is not one. */
 export function parseChart(block: string): Chart | string {
@@ -26,10 +30,11 @@ export function parseChart(block: string): Chart | string {
   const [first = "", ...data] = body.filter((line) => line.trim());
   const kind = first.trim().split(/\s+/)[0]?.toLowerCase();
   if (kind !== "bar" && kind !== "line" && kind !== "pie") return "The first line of a chart is bar, line or pie, then a title.";
-  const rows = data.map(cells).filter((row) => !isSeparator(row));
+  const rows = data.map(cells);
+  if (rows.length > 1 && isSeparator(rows[1])) rows.splice(1, 1);
   if (rows.length < 2 || rows[0].length < 2) return "A chart needs a header row and a data row, with a category column and a data column.";
   const [header, ...rest] = rows;
-  const series = header.slice(1).map((name, i) => ({ name, values: rest.map((row) => Number((row[i + 1] ?? "").replace(/,/g, ""))) }));
+  const series = header.slice(1).map((name, i) => ({ name, values: rest.map((row) => toNumber(row[i + 1] ?? "")) }));
   if (series.some((s) => s.values.some((v) => Number.isNaN(v)))) return "A chart's data cells must be numbers.";
   if (kind === "pie" && series.length > 1) return "A pie chart has one data column besides the category column.";
   return { kind, title: first.trim().slice(kind.length).trim(), categories: rest.map((row) => row[0]), series };

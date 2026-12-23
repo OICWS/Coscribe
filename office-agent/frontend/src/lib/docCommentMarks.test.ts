@@ -3,7 +3,7 @@ import { getSchema } from "@tiptap/core";
 import { Node as PMNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
 import { quoteRange } from "./docCommentMarks";
-import { docContent, docExtensions } from "./docModel";
+import { docContent, docExtensions } from "../components/doc/docModel";
 
 const doc = (text: string) => PMNode.fromJSON(getSchema(docExtensions), docContent([{ index: 0, kind: "paragraph", text }]));
 

@@ -2,7 +2,7 @@
 import { getSchema } from "@tiptap/core";
 import { Node as PMNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import { docContent, docExtensions, nodeMarkdown } from "./docModel";
+import { docContent, docExtensions, nodeMarkdown } from "../components/doc/docModel";
 import { pictureProblem, pictureUrl } from "./docPictures";
 
 const file = (type: string, size = 10) => ({ type, size }) as File;

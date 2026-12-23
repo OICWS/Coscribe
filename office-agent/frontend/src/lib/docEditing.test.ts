@@ -2,7 +2,7 @@
 import { Editor } from "@tiptap/core";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { DocBlock } from "./docFile";
-import { docContent, docEdits, docExtensions, loadedOf } from "./docModel";
+import { docContent, docEdits, docExtensions, loadedOf } from "../components/doc/docModel";
 
 const blocks: DocBlock[] = [
   { index: 0, kind: "heading", text: "# Plan" },

@@ -2,7 +2,7 @@
 import { getSchema } from "@tiptap/core";
 import { Node as PMNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import type { DocBlock } from "./docFile";
+import type { DocBlock } from "../../lib/docFile";
 import { docContent, docEdits, docExtensions, loadedOf, nodeMarkdown, type Loaded } from "./docModel";
 
 const schema = getSchema(docExtensions);
@@ -123,5 +123,66 @@ describe("docEdits", () => {
     } as unknown as Json;
     const { edits } = edit(doc, (json) => (json.content[0] = typed), loaded);
     expect(edits).toEqual([{ op: "replace", index: 0, expected: "Plain", text: "Plain **bold** [site](https://a.b)" }]);
+  });
+});
+
+/** The markdown of block `index` once a word is added to the end of its first text. */
+function touched(texts: string[], kinds: string[] = [], index = 0): string {
+  const { doc, loaded } = open(texts, kinds);
+  expect(docEdits(doc, loaded).edits).toEqual([]);
+  const add = (node: Json): boolean => {
+    if (typeof node.text === "string") {
+      node.text += "Z";
+      return true;
+    }
+    return (node.content ?? []).some(add);
+  };
+  const { edits } = edit(doc, (json) => add(json.content[index]), loaded);
+  expect(edits).toHaveLength(1);
+  return (edits[0] as { text: string }).text;
+}
+
+describe("an edited block", () => {
+  it.each([1, 2, 3, 4, 5, 6])("keeps its heading level (%i)", (level) => {
+    const marks = "#".repeat(level);
+    expect(touched([`${marks} Scope`], ["heading"])).toBe(`${marks} ScopeZ`);
+  });
+
+  it("keeps the address of a link the Doc defines in another block", () => {
+    const text = touched(["Read [the policy][p] and [p].", '[p]: https://e.test/a_(b) "Policy"'], ["paragraph", "other"]);
+    expect(text).toBe('ReadZ [the policy](https://e.test/a_(b) "Policy") and [p](https://e.test/a_(b) "Policy").'.replace("ReadZ ", "Read Z"));
+  });
+
+  it.each(["A) b", "(a", "a b.doc/assets/x.png", "a_(b_(c))", "100% R&D", "a%20b"])("keeps a link and a picture to %s", (url) => {
+    const text = `See [it](<${url}>) and ![pic](<${url}>).`;
+    const { doc } = open([touched([text])]);
+    const found: string[] = [];
+    doc.descendants((node) => {
+      if (node.type.name === "image") found.push(node.attrs.src as string);
+      node.marks.forEach((mark) => mark.type.name === "link" && found.push(mark.attrs.href as string));
+    });
+    expect(found).toEqual([url, url]);
+  });
+
+  it("shows character references as what they stand for, and code as it is written", () => {
+    const { doc } = open(["&copy; R&#38;D &mdash; `&amp;`"]);
+    expect(doc.child(0).textContent).toBe("\u00a9 R&D \u2014 &amp;");
+  });
+
+  it.each([
+    ["a picture that is a link", "[![logo](a.png)](https://e.test)", "paragraph"],
+    ["a fence inside a longer fence", "````md\n```\nx\n```\n````", "code"],
+    ["a tag the editor does not know", "Press <kbd>Ctrl</kbd> now", "paragraph"],
+  ])("is edited as its source where the editor would lose %s", (_name, text, kind) => {
+    const { doc } = open([text], [kind]);
+    expect(doc.child(0).type.name).toBe("rawBlock");
+    expect(touched([text], [kind])).toBe(`${text}Z`);
+  });
+
+  it.each(["1. not a list", "# not a heading", "- not a list", "---", "+ plus"])("keeps typed words as words: %s", (typed) => {
+    const { doc, loaded } = open(["First"]);
+    const { edits } = edit(doc, (json) => (json.content[0] = para(typed, 0)), loaded);
+    const again = open([(edits[0] as { text: string }).text]).doc.child(0);
+    expect([again.type.name, again.textContent]).toEqual(["paragraph", typed]);
   });
 });
