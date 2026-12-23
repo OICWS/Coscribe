@@ -396,6 +396,59 @@ def test_a_sheet_that_comes_from_a_cell_stops_what_shows_no_result(
     _edit(path, _rename("Sales", "SALES"))
 
 
+@pytest.mark.parametrize(
+    ("stored", "argument", "stops"),
+    [
+        ('"Sales!A1"', "Stored", True),
+        ('"Sa"&"les!A1"', "Stored", True),
+        ('CHAR(83)&"ales!A1"', "stored", True),
+        ('"Sales!"', 'Stored&"A1"', True),
+        ('"Sales"', 'Stored&"!A1"', True),
+        ("Again", "IF(TRUE,Stored)", True),
+        ("Stored", "Stored", False),
+        ('"Archive!A1"', "Stored", False),
+        ('"Archive!A1"', 'IF(Stored="Sales!A1",Stored)', False),
+        ("Summary!$B$3", "Stored", False),
+    ],
+)
+@pytest.mark.parametrize("place", ["name", "list"])
+def test_an_address_in_a_defined_name_stops_a_change_of_its_sheet(
+    tmp_path: Path, place: str, stored: str, argument: str, stops: bool
+) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    for name, text in {"Stored": stored, "Again": '"Sales!A1"'}.items():
+        book.defined_names[name] = DefinedName(name, attr_text=text)
+    if place == "name":
+        book.defined_names["Far"] = DefinedName("Far", attr_text=f"INDIRECT({argument})")
+    else:
+        rule = DataValidation(type="list", formula1=f"INDIRECT({argument})")
+        rule.add("C5")
+        book["Summary"].add_data_validation(rule)
+    book.save(path)
+    original = path.read_bytes()
+    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
+        if stops:
+            with pytest.raises(ValueError, match="(name Far|on Summary): "):
+                _edit(path, op)
+            assert path.read_bytes() == original
+        else:
+            _edit(path, op)
+            path.write_bytes(original)
+
+
+def test_a_name_of_one_sheet_counts_beside_the_name_of_the_workbook(tmp_path: Path) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    book.defined_names["Stored"] = DefinedName("Stored", attr_text='"Archive!A1"')
+    local = DefinedName("Stored", attr_text='"Sales!A1"')
+    book["Summary"].defined_names["Stored"] = local
+    book.defined_names["Far"] = DefinedName("Far", attr_text="INDIRECT(Summary!Stored)")
+    book.save(path)
+    with pytest.raises(ValueError, match="name Far: .*'Sales!A1' from a name"):
+        _edit(path, _rename("Sales", "Revenue"))
+
+
 @pytest.mark.parametrize("name", ["archive", "", "a/b", "x" * 32, "'a"])
 def test_a_rename_refuses_a_name_that_excel_does_not_take(tmp_path: Path, name: str) -> None:
     path = _book(tmp_path)
@@ -843,6 +896,39 @@ def test_an_address_that_can_be_worked_out_stops_only_its_own_heading(
     _cells(path, swap)
     now = load_workbook(path).defined_names["Far"].attr_text
     assert now == f"SUM(INDIRECT({argument}),Plan1[Budget])"
+
+
+@pytest.mark.parametrize(
+    ("stored", "stops"),
+    [
+        ('"Plan1[Actual]"', True),
+        ('"Plan1[Act"&"ual]"', True),
+        ('"Plan1"&CHAR(91)&"Actual]"', True),
+        ('"Other1[Actual]"', False),
+        ('"Plan1[Item]"', False),
+        ("Plan!$A$1:$A$3", False),
+    ],
+)
+@pytest.mark.parametrize("place", ["name", "cell"])
+def test_an_address_in_a_defined_name_stops_only_its_own_heading(
+    tmp_path: Path, place: str, stored: str, stops: bool
+) -> None:
+    path = _plan(tmp_path)
+    book = load_workbook(path)
+    book.defined_names["Stored"] = DefinedName("Stored", attr_text=stored)
+    if place == "name":
+        book.defined_names["Far"] = DefinedName("Far", attr_text="COUNTA(INDIRECT(Stored))")
+    else:
+        book["Plan"]["G1"] = "=COUNTA(INDIRECT(Stored))"
+    book.save(path)
+    original = path.read_bytes()
+    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    if stops:
+        with pytest.raises(ValueError, match="(name Far|cell Plan!G1): "):
+            _cells(path, swap)
+        assert path.read_bytes() == original
+    else:
+        _cells(path, swap)
 
 
 def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:

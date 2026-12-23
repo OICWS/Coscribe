@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 
 _NAME = r"""[^\s'"!(),;:+\-*/^&=<>{}\[\]%@\#]+"""
@@ -43,6 +43,42 @@ _CALLS = re.compile(
 )
 # A cell, a name or a table column, which has a text that the formula does not show.
 _READS = re.compile(r"[\[$]|\b(?!(?:TRUE|FALSE)\b)[^\W\d][\w.]*(?![\w.]|\s*\()", re.IGNORECASE)
+
+
+_NAMED = re.compile(
+    r""" "(?:[^"]|"")*" | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\]
+        | (?:(?:'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<name>[\w.\\?]+)(?!\s*\(|[!\w.\\?])
+        | '(?:[^']|'')*' """,
+    re.VERBOSE,
+)
+# Excel takes no longer formula, and names that use each other can grow without end.
+_LONGEST = 8192
+_TOP: frozenset[str] = frozenset()
+
+
+def by_name(defined: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
+    """What each name stands for. Two sheets can each have their own name of one spelling."""
+    names: dict[str, list[str]] = {}
+    for name, formula in defined:
+        names.setdefault(name.casefold(), []).append(formula.removeprefix("="))
+    return names
+
+
+def with_names(formula: str, names: Mapping[str, list[str]], inside: frozenset[str] = _TOP) -> str:
+    """The formula with what each name stands for in its place, so that an address kept in a
+    name is a text like any other."""
+
+    def put(match: re.Match[str]) -> str:
+        name = (match["name"] or "").casefold()
+        if name not in names or name in inside:
+            return match[0]
+        all_of = [with_names(one, names, inside | {name}) for one in names[name]]
+        return f"({all_of[0]})" if len(all_of) == 1 else f"IF(1,{','.join(all_of)})"
+
+    whole = _NAMED.sub(put, formula)
+    if len(whole) > _LONGEST and whole != formula:
+        raise ValueError(f"the names in {formula} stand for too long a formula to check")
+    return whole
 
 
 def _returns(call: str, at: int, last: int) -> bool | None:

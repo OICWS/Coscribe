@@ -17,7 +17,17 @@ from coscribe_xlsx import chart_places
 from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
 
 from .helpers import split_sheet_ref
-from .text_addresses import PARTS, READERS, Address, plain, sheet_from_cells, spells, text_addresses
+from .text_addresses import (
+    PARTS,
+    READERS,
+    Address,
+    by_name,
+    plain,
+    sheet_from_cells,
+    spells,
+    text_addresses,
+    with_names,
+)
 
 # No sheet of a user has this in its name. It never reaches a saved file.
 _PRIVATE = "\ue000"
@@ -232,6 +242,9 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
     if not old:
         return  # Excel reads a name in any case.
     where = _Places(entries)
+    book = etree.fromstring(entries["xl/workbook.xml"]).iter("{*}definedName")
+    names = by_name((node.get("name", ""), node.text or "") for node in book)
+    others = {title.casefold() for title in sheet_parts(entries)} - set(old)
     whole = []
     for part, data in entries.items():
         if not part.endswith(".xml") or part.startswith(_WITHOUT) or not _INDIRECT.search(data):
@@ -240,36 +253,55 @@ def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None
             tag, parent = node.tag.rpartition("}")[2], node.getparent()
             if put.of is not renamed or tag in _WITH_RESULTS or parent.tag.endswith("}c"):
                 continue
-            if (how := sheet_from_cells(said)) == "part":
+            full = with_names(said, names)
+            if (how := sheet_from_cells(full)) == "part":
                 raise ValueError(
                     f"{where.of(part, node)}: {said} puts the name of a sheet together from parts "
                     "or takes it from a cell, and has no result that shows whether it still finds "
                     "the same cells. Change that formula first"
                 )
+            if full != said:
+                try:
+                    renamed(full, {sheet: _PRIVATE for sheet in old})  # Only to find the parts.
+                except ValueError as exc:
+                    raise ValueError(f"{where.of(part, node)}: {exc}") from None
+            shown = {text.text for text in text_addresses(said).values()}
+            for text in text_addresses(full).values() if full != said else ():
+                if text.text not in shown and _may_name(text.text, old, others):
+                    raise ValueError(
+                        f"{where.of(part, node)}: {said} takes the address {text.text!r} from a "
+                        "name, where it cannot follow the sheet. Change that name first"
+                    )
             whole += [f"{where.of(part, node)}: {said}"] if how else []
-    if whole and (text := next(_addresses_in_cells(entries, old), None)):
+    if whole and (held := next(_addresses_in_cells(entries, old, others), None)):
         raise ValueError(
-            f"{whole[0]} takes an address from a cell, and a cell has the address {text!r}. "
+            f"{whole[0]} takes an address from a cell, and a cell has the address {held!r}. "
             "Change that text first"
         )
 
 
-def _addresses_in_cells(entries: dict[str, bytes], sheets: list[str]) -> Iterator[str]:
+def _may_name(text: str, sheets: list[str], others: set[str]) -> bool:
+    """Whether the text can be the address, or the end of one, on one of the sheets."""
+    if not (found := _ADDRESS.fullmatch(plain(text))):
+        return False
+    sheet = found["sheet"].strip("'")
+    return any(old.endswith(sheet) for old in sheets) or bool(
+        found["cells"] and sheet not in others
+    )
+
+
+def _addresses_in_cells(
+    entries: dict[str, bytes], sheets: list[str], others: set[str]
+) -> Iterator[str]:
     """The texts in cells that can be the address, or the end of one, on one of the sheets."""
     from lxml import etree
 
-    others = {title.casefold() for title in sheet_parts(entries)} - set(sheets)
     for part, data in entries.items():
         if part != "xl/sharedStrings.xml" and not part.startswith("xl/worksheets/sheet"):
             continue
         for node in etree.fromstring(data).iter("{*}si", "{*}is", "{*}v"):
             text = "".join(node.itertext())
-            if not (found := _ADDRESS.fullmatch(plain(text))):
-                continue
-            sheet = found["sheet"].strip("'")
-            if any(old.endswith(sheet) for old in sheets) or (
-                found["cells"] and sheet not in others
-            ):
+            if _may_name(text, sheets, others):
                 yield text
 
 

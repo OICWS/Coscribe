@@ -16,11 +16,13 @@ from .text_addresses import (
     HYPERLINK,
     INDIRECT,
     Address,
+    by_name,
     makes_brackets,
     plain,
     resolved,
     spells,
     text_addresses,
+    with_names,
 )
 
 # A table name can begin with a backslash.
@@ -177,6 +179,20 @@ def _reads_elsewhere(
     return addresses is not None and all(_renamed(a, tables) == a for a in addresses)
 
 
+def _refuse_addresses_in_names(
+    formula: str, full: str, tables: Mapping[str, Mapping[str, str]]
+) -> None:
+    """`full` is the formula with what its names stand for in their place."""
+    _renamed(full, tables)
+    shown = {place.text for place in text_addresses(formula).values()}
+    for place in text_addresses(full).values():
+        if place.text not in shown and _renamed(place.text, tables) != place.text:
+            raise ValueError(
+                f"{formula} takes the address {place.text!r} from a name, where it cannot follow "
+                "a new heading. Change that name first"
+            )
+
+
 def _refuse_addresses_in_cells(
     workbook: Any, tables: Mapping[str, Any], new: set[tuple[str, str]], reader: str
 ) -> None:
@@ -276,6 +292,9 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
                 return str(table.displayName)
         return ""
 
+    names = by_name(
+        (key[2], holder.attr_text) for key, holder, _ in _formulas(workbook) if key[1] == "name"
+    )
     new = {(title, address) for title, addresses in written.items() for address in addresses}
     reader = ""
     for key, holder, attribute in _formulas(workbook):
@@ -284,7 +303,12 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
         if not isinstance(text, str) or (key[1] == "cell" and (key[0], key[2]) in new):
             continue
         try:
-            elsewhere = _reads_elsewhere(workbook, key, text, tables)
+            full = with_names(text, names) if INDIRECT.search(text) else text
+            # A name reads A1 without $ from another place than the cell that uses it.
+            at = key if full == text else (key[0], "name", key[2])
+            elsewhere = _reads_elsewhere(workbook, at, full, tables)
+            if full != text and not elsewhere:
+                _refuse_addresses_in_names(text, full, tables)
             now = _renamed(text, tables, owner(key) if "[" in text else "", elsewhere)
         except ValueError as exc:
             raise ValueError(f"{describe(key)}: {exc}") from None
