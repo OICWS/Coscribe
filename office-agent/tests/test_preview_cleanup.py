@@ -484,17 +484,50 @@ async def test_no_chat_is_saved_between_the_last_check_and_the_removal(
     async with CheckpointConversations.open(saver.path) as second:
         agent = chat(second if other else saver)
 
-        def removing() -> preview_cleanup.Removed:
+        def removing(names: set[str]) -> preview_cleanup.Removed:
             saves.append(asyncio.run_coroutine_threadsafe(turn(agent, "chat", unused), loop))
             time.sleep(0.2)
             with closing(sqlite3.connect(saver.path)) as db:
                 assert db.execute("SELECT count(*) FROM checkpoints").fetchone() == (0,)
-            return remove()
+            return remove(names)
 
         monkeypatch.setattr(clean, "_remove", removing)
         assert (await clean.run()).files == 1
         await asyncio.wrap_future(saves[0])
         assert (await chat(saver).aget_state(config("chat"))).values["messages"]
+
+
+async def test_two_clean_ups_at_once_keep_what_either_found_a_name_of(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first one moved the picture away on an old look; the second one knows its name."""
+    asked = picture(tmp_path)
+    first, second = cleanup(tmp_path, saver), cleanup(tmp_path, saver)
+    agent, loop, move = chat(saver), asyncio.get_running_loop(), first._move_away
+
+    async def meanwhile() -> None:
+        await turn(agent, "chat", asked)
+        real = second._versions
+        looks = 0
+
+        async def versions(store: Any) -> Any:
+            nonlocal looks
+            looks += 1
+            if looks == 2:
+                move({asked})
+            return await real(store)
+
+        monkeypatch.setattr(second, "_versions", versions)
+        picture(tmp_path)
+        assert (await second.run()).files == 1
+
+    def move_away(names: set[str]) -> None:
+        asyncio.run_coroutine_threadsafe(meanwhile(), loop).result()
+        move(names)
+
+    monkeypatch.setattr(first, "_move_away", move_away)
+    assert (await first.run()).changed
+    assert left(tmp_path) == {asked}
 
 
 async def test_nothing_goes_while_another_program_is_saving(tmp_path: Path, saver: Any) -> None:
