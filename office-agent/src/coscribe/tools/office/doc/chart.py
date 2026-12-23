@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
+from ..._doc_marker import doc_lines
 
 
 @dataclass(frozen=True)
@@ -28,7 +29,7 @@ def piped(line: str) -> str:
 
 def chart_lines(block_text: str) -> list[str]:
     """The lines inside the fence that hold something: the kind and title, then the data."""
-    lines = block_text.strip().split("\n")
+    lines = doc_lines(block_text.strip())
     closed = lines[-1].strip().startswith(("```", "~~~"))
     return [line.strip() for line in lines[1 : -1 if closed else None] if line.strip()]
 

@@ -69,7 +69,7 @@ CONTENT_BOTTOM_FRACTION = 0.9
 def slide_chunks(content: str) -> list[str]:
     """The slides, each up to a line of exactly `---`, whichever line endings the text came with."""
     chunks: list[list[str]] = [[]]
-    for line in content.replace("\r\n", "\n").split("\n"):
+    for line in content.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if line == "---":
             chunks.append([])
         else:
