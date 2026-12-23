@@ -2,6 +2,7 @@
 writes and names what stands in the way (batch 45 R3)."""
 
 import re
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -16,6 +17,7 @@ from openpyxl.worksheet.table import Table
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
 from coscribe.tools.office.xlsx.sheet_names import rename, renamed, vml_formulas
+from coscribe.tools.office.xlsx.text_addresses import addresses
 
 
 def _formula(cell: str, text: str) -> Any:
@@ -76,7 +78,7 @@ def _column_formula(book: Any) -> None:
 USERS: dict[str, tuple[Any, str]] = {
     "formula": (_formula("B1", "=Sales!B2*2"), "Summary!B1"),
     "quoted": (_formula("B3", "=SUM('Sales'!B2:B3)"), "Summary!B3"),
-    "text": (_formula("B5", '=INDIRECT("Sales!B"&2)'), "Summary!B5"),
+    "text": (_formula("B5", '=INDIRECT("Sales!B2")'), "Summary!B5"),
     "text link": (_formula("B6", '=HYPERLINK("#Sales!A1","go")'), "Summary!B6"),
     "name": (_name, "name Budget"),
     "local name": (_local_name, "name Local"),
@@ -305,180 +307,160 @@ def test_a_name_built_from_a_cell_stops_a_rename(tmp_path: Path, space: str) -> 
     assert path.read_bytes() == original
 
 
-@pytest.mark.parametrize(
-    ("argument", "stops"),
-    [
-        ('LOWER("Sales!B2")', True),
-        ('"Sales"&"!B2"', True),
-        ('"\'"&"Sales\'!B2"', True),
-        ('"Sa"&"les!B2"', True),
-        ('CONCATENATE("Sa","les","!B2")', True),
-        ('"\'S"&"ale"&"s\'!B2"', True),
-        ('"Sa"&IF(TRUE,"les","x")&"!B2"', True),
-        ('"Sa"&"lesman!B2"', False),
-        ('MID("XSales!B2",2,9)', True),
-        ('ADDRESS(2,2,1,1,"Sales")', True),
-        ('SUBSTITUTE("X!B2","X","Sales")', True),
-        ('"Summary!B"&MATCH("Sales",Summary!A1:A9,0)', False),
-        ("\"'Archive'!B\"&Summary!A1", False),
-        ('SUBSTITUTE(Summary!A1," ","_")', False),
-        ('SUBSTITUTE("Xles!B2","X","Sa")', True),
-        ('CHAR(83)&"ales!B2"', True),
-        ('LOWER("Archive!B2")', False),
-        ('"Archive"&"!B2"', False),
-        ("ADDRESS(ROW()+1,2)", False),
-        ('"Old"&"Sales!B2"', False),
-        ('IF(TRUE,"","Old")&"Sales!B2"', True),
-    ],
-)
-def test_an_address_from_parts_stops_a_change_of_its_sheet(
-    tmp_path: Path, argument: str, stops: bool
+# None of these is one text or one cell. Whether each can lead to the sheet or table is not asked.
+BUILT = [
+    '"Sales"&"!B2"',
+    'LOWER("Sales!B2")',
+    '("Sales!B2")',
+    'IF(TRUE,SUBSTITUTE(Summary!$A$1,"x","y"),"Archive!A1")',
+    "ADDRESS(ROW()+1,2)",
+    '"B"&Summary!$A$1',
+    "Summary!$A$1&Summary!$B$1",
+    "Summary!$A$1:$A$2",
+    "+Summary!$A$1",
+    'INDIRECT("Summary!$A$1")',
+    "Stored",
+    "Summary!Stored",
+    "Keys[Value]",
+    "'[Other.xlsx]Summary'!$A$1",
+    '{"Sales!B2"}',
+    '"Archive!A1"&""',
+    "TRUE",
+]
+
+
+def _far(path: Path, place: str, formula: str, stored: str = '"Archive!A1"') -> bytes:
+    book = load_workbook(path)
+    book.defined_names["Stored"] = DefinedName("Stored", attr_text=stored)
+    if place == "name":
+        book.defined_names["Far"] = DefinedName("Far", attr_text=formula)
+    elif place == "cell":
+        book["Summary"]["G7"] = "=" + formula
+    else:
+        rule = DataValidation(type="list", formula1=formula)
+        rule.add("C5")
+        book["Summary"].add_data_validation(rule)
+    book.save(path)
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize("argument", BUILT)
+@pytest.mark.parametrize("place", ["name", "list", "cell"])
+def test_an_address_that_a_formula_builds_stops_a_change_of_a_sheet(
+    tmp_path: Path, place: str, argument: str
 ) -> None:
     path = _book(tmp_path)
-    book = load_workbook(path)
-    book.defined_names["Far"] = DefinedName("Far", attr_text=f"SUM(INDIRECT({argument}))")
-    book.save(path)
-    original = path.read_bytes()
+    original = _far(path, place, f"SUM(INDIRECT ({argument},TRUE))")
     for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
-        if stops:
-            with pytest.raises(ValueError, match="name Far: .*from parts"):
-                _edit(path, op)
-            assert path.read_bytes() == original
-        else:
+        with pytest.raises(ValueError, match="(name Far|on Summary|Summary!G7): .*INDIRECT"):
             _edit(path, op)
-            assert load_workbook(path).defined_names["Far"].attr_text.count(argument) == 1
-            path.write_bytes(original)
+        assert path.read_bytes() == original
+    if place != "cell":  # Excel reads a name in any case.
+        _edit(path, _rename("Sales", "SALES"))
 
 
-def test_a_list_with_a_split_name_stops_the_change_of_its_sheet(tmp_path: Path) -> None:
-    """The part of the package with the list has the name of the sheet nowhere."""
+@pytest.mark.parametrize("link", ["HYPERLINK(Stored)", 'HYPERLINK("#"&Stored,"go")'])
+@pytest.mark.parametrize("place", ["name", "cell"])
+def test_a_link_that_a_formula_builds_stops_a_change_of_a_sheet(
+    tmp_path: Path, place: str, link: str
+) -> None:
     path = _book(tmp_path)
-    book = load_workbook(path)
-    rule = DataValidation(type="list", formula1='INDIRECT ("Sa"&"les!A1")')
-    rule.add("C5")
-    book["Summary"].add_data_validation(rule)
-    book.save(path)
+    original = _far(path, place, link)
     for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
-        with pytest.raises(ValueError, match="on Summary: .*from parts"):
+        with pytest.raises(ValueError, match="(name Far|Summary!G7): .*HYPERLINK"):
             _edit(path, op)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        '"https://example.com/"&Summary!A1',
+        'CONCATENATE("mailto:",Summary!A1,"#Sales!A1")',
+        '"Sales!report.xlsx"',
+        "Summary!$A$1",
+    ],
+)
+def test_a_link_out_of_the_workbook_does_not_stop_a_rename(tmp_path: Path, link: str) -> None:
+    path = _book(tmp_path)  # Summary!A1 is `Sales!A1 is only a text`, without `#`.
+    _far(path, "name", f'HYPERLINK({link},"go")')
+    _edit(path, _rename("Sales", "Revenue"))
+    assert load_workbook(path).defined_names["Far"].attr_text == f'HYPERLINK({link},"go")'
 
 
 @pytest.mark.parametrize(
     ("argument", "text", "stops"),
     [
-        ('Summary!A1&"!B2"', "Archive", True),
-        ('VLOOKUP("Sales",Summary!A1:B9,2,0)&"!B2"', "Archive", True),
-        ("ADDRESS(2,2,1,1,Summary!A1)", "Archive", True),
-        ('INDIRECT("Summary!A1")', "Sales!B2", True),
-        ('IF(Summary!B9,"Archive!B2",Summary!A1)', "Sales!B2", True),
-        ("Summary!A1&Summary!B1", "Sales!", True),
-        ('"Sa"&Summary!A1', "les!B2", True),
-        ("SUBSTITUTE(Summary!A1,Summary!B1,Summary!C1)", "Archive!B2", True),
-        ("MID(Summary!A1,2,99)", "xSales!B2", True),
-        ("TRIM(Summary!A1)", "Archive!B2", False),
-        ('Summary!$A$1&"!B2"', "Archive", False),
-        ('Summary!$A$1&"!B2"', "Sales", True),
-        ("Summary!$A$1&Summary!$A$9", "Sales!B2", True),
+        ("Summary!$A$1", "Sales!B2", True),
+        ("Summary!$A$1", "'sales'!B2", True),
+        ("Summary!$A$1", "Sales!A:A", True),
+        ("Summary!$A$1", "Sales!A1:'Sales'!B2", True),
+        ("Summary!$A$1", "Sales!R2C2", True),
+        ("Summary!$A$1", '="Archive!B"&2', True),  # A formula builds it in the cell.
+        ("Summary!$A$1", "Archive!B2", False),
+        ("Summary!$A$1", "Regions", False),
         ("Summary!$H$9", "Sales!B2", False),
-        ("Summary!A1&Summary!B1", "Well done!", False),
-        ("Summary!A1", "Sales!B2", True),
-        ("Summary!A1", "'sales'!B2", True),
-        ("Summary!A1", "Sales!A:A", True),
-        ("Summary!A1", "Sales!$2:$3", True),
-        ("Summary!A1", "Sales!A1:'Sales'!B2", True),
-        ("Summary!A1", "Sales! They went up", False),
-        ("Summary!A1", "Archive!B2", False),
-        ("Summary!A1", "Regions", False),
+        ("Sales!$H$9", "Sales!B2", False),
+        ("Gone!$A$1", "Archive!B2", True),
     ],
 )
 @pytest.mark.parametrize("place", ["name", "list"])
-def test_a_sheet_that_comes_from_a_cell_stops_what_shows_no_result(
+def test_an_address_in_one_cell_is_read(
     tmp_path: Path, place: str, argument: str, text: str, stops: bool
 ) -> None:
     path = _book(tmp_path)
     book = load_workbook(path)
     book["Summary"]["A1"] = text
-    if place == "name":
-        book.defined_names["Far"] = DefinedName("Far", attr_text=f"INDIRECT({argument})")
-    else:
-        rule = DataValidation(type="list", formula1=f"INDIRECT({argument})")
-        rule.add("C5")
-        book["Summary"].add_data_validation(rule)
     book.save(path)
-    original = path.read_bytes()
-    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
-        if stops:
-            with pytest.raises(ValueError, match="(name Far|on Summary): .*from a cell"):
-                _edit(path, op)
-            assert path.read_bytes() == original
-        else:
-            _edit(path, op)
-            path.write_bytes(original)
-    _edit(path, _rename("Sales", "SALES"))
+    original = _far(path, place, f"INDIRECT({argument})")
+    with pytest.raises(ValueError) if stops else nullcontext():
+        _edit(path, _rename("Sales", "Revenue"))
+    assert (path.read_bytes() == original) == stops
 
 
 @pytest.mark.parametrize(
-    ("stored", "argument", "stops"),
+    ("area", "argument", "stops"),
     [
-        ('"Sales!A1"', "Stored", True),
-        ('"Sa"&"les!A1"', "Stored", True),
-        ('CHAR(83)&"ales!A1"', "stored", True),
-        ('"Sales!"', 'Stored&"A1"', True),
-        ('"Sales"', 'Stored&"!A1"', True),
-        ("Again", "IF(TRUE,Stored)", True),
-        ("Stored", "Stored", False),
-        ('"Archive!A1"', "Stored", False),
-        ('"Archive!A1"', 'IF(Stored="Sales!A1",Stored)', False),
-        ("Summary!$B$3", "Stored", False),
+        ("C5:C7", "A1", True),  # C7 reads A3.
+        ("C5:C6", "A1", False),
+        ("C5 C7", "A1", True),
+        ("C5:C7", "A$1", False),
+        ("C5:D5", "A3", True),
     ],
 )
-@pytest.mark.parametrize("place", ["name", "list"])
-def test_an_address_in_a_defined_name_stops_a_change_of_its_sheet(
-    tmp_path: Path, place: str, stored: str, argument: str, stops: bool
+def test_a_cell_that_moves_with_a_rule_is_read_at_each_place(
+    tmp_path: Path, area: str, argument: str, stops: bool
 ) -> None:
     path = _book(tmp_path)
     book = load_workbook(path)
-    for name, text in {"Stored": stored, "Again": '"Sales!A1"'}.items():
-        book.defined_names[name] = DefinedName(name, attr_text=text)
-    if place == "name":
-        book.defined_names["Far"] = DefinedName("Far", attr_text=f"INDIRECT({argument})")
-    else:
-        rule = DataValidation(type="list", formula1=f"INDIRECT({argument})")
-        rule.add("C5")
-        book["Summary"].add_data_validation(rule)
+    book["Summary"]["A1"], book["Summary"]["A3"] = "Archive!B2", "Sales!B2"
+    rule = DataValidation(type="list", formula1=f"INDIRECT({argument})", sqref=area)
+    book["Summary"].add_data_validation(rule)
+    book.defined_names["Far"] = DefinedName("Far", attr_text="INDIRECT(Archive!$A$1)")
     book.save(path)
-    original = path.read_bytes()
-    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
-        if stops:
-            with pytest.raises(ValueError, match="(name Far|on Summary): "):
-                _edit(path, op)
-            assert path.read_bytes() == original
-        else:
-            _edit(path, op)
-            path.write_bytes(original)
+    if stops:
+        with pytest.raises(ValueError, match="on Summary: .*Summary!A3, which holds 'Sales!B2'"):
+            _edit(path, _rename("Sales", "Revenue"))
+        _cells(path, {"sheet": "Summary", "at": "A3", "rows": [["Archive!B3"]]})
+    _edit(path, _rename("Sales", "Revenue"))
+    book = load_workbook(path)
+    book.defined_names["Far"].attr_text = "INDIRECT(Archive!A1)"
+    book.save(path)
+    with pytest.raises(ValueError, match="name Far: .*Put [$] before"):
+        _edit(path, _rename("Revenue", "Sales"))
 
 
-@pytest.mark.parametrize("link", ["HYPERLINK(Stored)", 'HYPERLINK("#"&Stored,"go")'])
-@pytest.mark.parametrize("place", ["name", "cell"])
-def test_a_link_that_a_defined_name_leads_stops_a_change_of_its_sheet(
-    tmp_path: Path, place: str, link: str
-) -> None:
+def test_a_result_of_an_array_formula_is_not_read_as_a_text(tmp_path: Path) -> None:
+    from openpyxl.worksheet.formula import ArrayFormula
+
     path = _book(tmp_path)
     book = load_workbook(path)
-    mark = "" if "#" in link else "#"
-    book.defined_names["Stored"] = DefinedName("Stored", attr_text=f'"{mark}Sales!A1"')
-    if place == "name":
-        book.defined_names["Far"] = DefinedName("Far", attr_text=link)
-    else:
-        book["Summary"]["G7"] = "=" + link
+    book["Summary"]["H1"] = ArrayFormula("H1:H2", '="Archive!B"&ROW(A1:A2)')
+    book["Summary"]["H2"] = "Archive!B2"
     book.save(path)
-    original = path.read_bytes()
-    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
-        with pytest.raises(ValueError, match="(name Far|Summary!G7): .*from a name"):
-            _edit(path, op)
-    assert path.read_bytes() == original
-    if place == "name":  # The calculator does not know this link in a cell.
-        _edit(path, _rename("Archive", "Old"))
+    _far(path, "name", "INDIRECT(Summary!$H$2)")
+    with pytest.raises(ValueError, match="Summary!H2, where a formula builds it"):
+        _edit(path, _rename("Sales", "Revenue"))
 
 
 @pytest.mark.parametrize("kind", ["location", "target"])
@@ -493,18 +475,6 @@ def test_a_link_to_a_table_keeps_the_sheet_of_the_table(tmp_path: Path, kind: st
     book.save(path)
     with pytest.raises(ValueError, match="still uses .*'Plan'.*Plan1"):
         _edit(path, {"op": "delete_sheet", "sheet": "Plan"})
-
-
-def test_a_name_of_one_sheet_counts_beside_the_name_of_the_workbook(tmp_path: Path) -> None:
-    path = _book(tmp_path)
-    book = load_workbook(path)
-    book.defined_names["Stored"] = DefinedName("Stored", attr_text='"Archive!A1"')
-    local = DefinedName("Stored", attr_text='"Sales!A1"')
-    book["Summary"].defined_names["Stored"] = local
-    book.defined_names["Far"] = DefinedName("Far", attr_text="INDIRECT(Summary!Stored)")
-    book.save(path)
-    with pytest.raises(ValueError, match="name Far: .*'Sales!A1' from a name"):
-        _edit(path, _rename("Sales", "Revenue"))
 
 
 @pytest.mark.parametrize("name", ["archive", "", "a/b", "x" * 32, "'a"])
@@ -552,35 +522,12 @@ def test_check_boxes_stay_on_their_sheet_in_the_order_given(tmp_path: Path, exis
         ("SUM(Sales!Jan:Sales!Feb)", "SUM('New one'!Jan:'New one'!Feb)"),
         ("SUM('A2:Sales'!A1)", "SUM('A2:New one'!A1)"),
         ('HYPERLINK("#Sales!A1","Sales!A1")', 'HYPERLINK("#\'New one\'!A1","Sales!A1")'),
-        (
-            'HYPERLINK(IF(B1="Sales!A1","#Sales!"&"A1",MID("Sales!A1",1,2)),A1)',
-            'HYPERLINK(IF(B1="Sales!A1","#\'New one\'!"&"A1",MID("Sales!A1",1,2)),A1)',
-        ),
         ('HYPERLINK("Sales!report.xlsx","go")', 'HYPERLINK("Sales!report.xlsx","go")'),
         (
             'HYPERLINK(IF(A1,"#","Sales!report.xlsx"),"go")',
             'HYPERLINK(IF(A1,"#","Sales!report.xlsx"),"go")',
         ),
-        (
-            'HYPERLINK(IF(A1,"#"&"Sales!A1","Sales!report.xlsx"),"go")',
-            'HYPERLINK(IF(A1,"#"&"\'New one\'!A1","Sales!report.xlsx"),"go")',
-        ),
         ('HYPERLINK("#Old"&"Sales!A1","go")', 'HYPERLINK("#Old"&"Sales!A1","go")'),
-        (
-            'HYPERLINK(CONCATENATE("#",IF(A1,"Sales!A1","Old!A1")),"go")',
-            'HYPERLINK(CONCATENATE("#",IF(A1,"\'New one\'!A1","Old!A1")),"go")',
-        ),
-        ('HYPERLINK("#"&"Sales!A1","go")', 'HYPERLINK("#"&"\'New one\'!A1","go")'),
-        (
-            'HYPERLINK(SWITCH(A1,"Sales!A1","#Sales!B1","Sales!B1","x","#Sales!C1"),"go")',
-            'HYPERLINK(SWITCH(A1,"Sales!A1","#\'New one\'!B1","Sales!B1","x",'
-            '"#\'New one\'!C1"),"go")',
-        ),
-        (
-            'INDIRECT(_xlfn.IFS(EXACT(A1,"Sales!A1"),"Sales!B1","Sales!A1","Sales!C1"))',
-            'INDIRECT(_xlfn.IFS(EXACT(A1,"Sales!A1"),"\'New one\'!B1","Sales!A1",'
-            "\"'New one'!C1\"))",
-        ),
         ('IF("Sales!A1"=B1,INDIRECT("Sales!A1"))', 'IF("Sales!A1"=B1,INDIRECT("\'New one\'!A1"))'),
         ("SUM('Jan:Sales'!A1)", "SUM('Jan:New one'!A1)"),
         ("SUM(Jan:Sales!A1)", "SUM('Jan:New one'!A1)"),
@@ -799,24 +746,14 @@ def _plan(folder: Path) -> Path:
         ("SUM(Plan1[Actual])", "", True),
         ("ROWS(plan1)", "", True),
         ('SUM(INDIRECT("Plan1[Actual]"))', "", True),
-        ('SUM(INDIRECT("Pl"&"an1[Actual]"))', "", True),
         ("SUM(INDIRECT(Summary!$A$1))", "Plan1[Actual]", True),
-        ('SUM(INDIRECT("Pl"&Summary!$A$1))', "an1[Actual]", True),
-        ("SUM(INDIRECT(Summary!$A$1&Summary!$B$1))", "an1[Actual]", False),
+        ("ROWS(INDIRECT(Summary!$A$1))", " Plan1 ", True),
+        ('SUM(INDIRECT("Pl"&"an1[Actual]"))', "", True),
+        ('SUM(INDIRECT("Other1["&Summary!$A$1&"]"))', "Actual", True),
         ("SUM(INDIRECT(Summary!$A$1))", "Other1[Actual]", False),
         ("SUM(INDIRECT(Summary!$B$1))", "Plan1[Actual]", False),
-        ("SUM(INDIRECT(TRIM(Summary!$A$1)))", " Plan1[Actual]", True),
-        ("SUM(INDIRECT(TRIM(Summary!$B$1)))", "Plan1[Actual]", False),
-        ("SUM(INDIRECT(IFERROR(Summary!$B$1,0)))", "Plan1[Actual]", True),
-        ('SUM(INDIRECT(LOWER(Summary!$A$1&"an1")&"[Actual]"))', "Pl", True),
-        ('SUM(INDIRECT(LOWER(Summary!$A$1&"an1")&"[Actual]"))', "Cl", False),
-        ('SUM(INDIRECT(Summary!A1&Summary!B1&"[Actual]"))', "Pl", True),
-        ("ROWS(INDIRECT(CONCAT(Summary!A1,Summary!B1)))", "Pl", True),
-        ('SUM(INDIRECT("Pl"&Summary!A1))', "an1", True),
-        ('SUM(INDIRECT("Other1["&Summary!A1&"]"))', "Actual", False),
-        ('SUM(INDIRECT("B"&Summary!A1))', "5", False),
-        ("SUM(INDIRECT(TRIM(Summary!A1)))", " Plan1 ", True),
         ('HYPERLINK("#Plan1","go")', "", True),
+        ("HYPERLINK(Summary!$A$1)", "#Plan1", True),
         ('HYPERLINK("#"&"Plan1[Actual]","go")', "", True),
         ('HYPERLINK("Plan1.xlsx","Plan1")', "", False),
         ("SUM(Other1[Plan1])", "", False),
@@ -835,7 +772,7 @@ def test_a_table_that_is_in_use_keeps_its_sheet(
     original = path.read_bytes()
     drop = {"op": "delete_sheet", "sheet": "Plan"}
     if stops:
-        with pytest.raises(ValueError, match="still uses .*'Plan'.*name Spent"):
+        with pytest.raises(ValueError, match="still uses .*'Plan'.*name Spent|name Spent: "):
             _edit(path, drop)
         assert path.read_bytes() == original
     else:
@@ -871,7 +808,7 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
     _cells(path, {"sheet": "Plan", "at": "A9", "rows": [["Actual"]]})
     _cells(path, {"sheet": "Plan", "at": "G1", "rows": formulas})
     original = path.read_bytes()
-    with pytest.raises(ValueError, match=r"Plan!G2: .*(from|or) parts"):
+    with pytest.raises(ValueError, match=r"Plan!G2: .*INDIRECT.*builds"):
         _cells(path, swap)
     assert path.read_bytes() == original
     _cells(path, {"sheet": "Plan", "at": "G2", "rows": [["none"]]})
@@ -879,42 +816,18 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
     assert load_workbook(path)["Plan"]["G1"].value == '=SUM(INDIRECT("Plan1[Budget]"))'
 
 
-@pytest.mark.parametrize(
-    ("argument", "expected"),
-    [
-        ('"Plan1"&"[Actual]"', None),
-        ('"Plan1["&"Actual]"', None),
-        ('A1&"["&B1&"]"', None),
-        ('CONCATENATE("Plan1","[Actual]")', None),
-        ('"Pl"&"an1[Actual]"', None),
-        ('CONCATENATE("Other","Plan1[Actual]")', None),
-        ('"Other"&IF(A1,"Plan1[Actual]","Plan1[Item]")', None),
-        ('LOWER("Plan1[Actual]")', None),
-        ('"Plan1"&CHAR(91)&"Actual"&CHAR(93)', None),
-        ('"Pl"&"an1"&CHAR(91)&A1&CHAR(93)', None),
-        ('CHAR(65+A1)&"5"', 'CHAR(65+A1)&"5"'),
-        ('"Other"&CHAR(91)&"Sum"&CHAR(93)', '"Other"&CHAR(91)&"Sum"&CHAR(93)'),
-        ('SUBSTITUTE("Plan1(Actual]","(","[")', None),
-        ('CONCATENATE("Other","Plan1[Actual!]")', None),
-        ('CONCATENATE("Plan1[Actual]")', 'CONCATENATE("Plan1[Budget]")'),
-        ('IF(A1,"Plan1[Actual]","Plan1[Item]")', 'IF(A1,"Plan1[Budget]","Plan1[Item]")'),
-        ('"Other["&A1&"]"', '"Other["&A1&"]"'),
-        ("'[Other.xlsx]Sheet1'!Plan1[Actual]", "'[Other.xlsx]Sheet1'!Plan1[Actual]"),
-        ("[1]!Plan1[Actual]+Plan1[Actual]", "[1]!Plan1[Actual]+Plan1[Budget]"),
-        ('"[Book.xlsx]Plan!"&A1', '"[Book.xlsx]Plan!"&A1'),
-    ],
-)
-def test_an_address_of_a_column_is_followed_only_where_it_is_whole(
-    argument: str, expected: str | None
-) -> None:
+def test_an_address_of_a_column_is_followed() -> None:
     from coscribe.tools.office.xlsx.table_headings import _renamed
 
     tables = {"plan1": {"actual": "Budget", "budget": "Actual"}}
-    if expected is None:
-        with pytest.raises(ValueError, match="from parts"):
-            _renamed(f"=SUM(INDIRECT({argument}))", tables)
-    else:
-        assert _renamed(f"=SUM(INDIRECT({argument}))", tables) == f"=SUM(INDIRECT({expected}))"
+    for formula in (
+        '=SUM(INDIRECT("{}"))',
+        "=SUM({})",
+        "=SUM('[Other.xlsx]Sheet1'!Plan1[Actual],[1]!Plan1[Actual],{})",
+        '=HYPERLINK("#{}","Plan1[Actual]")',
+    ):
+        new = _renamed(formula.format("Plan1[Actual]"), tables)
+        assert new == formula.format("Plan1[Budget]")
 
 
 def test_a_table_name_that_begins_with_a_backslash_is_read_whole() -> None:
@@ -929,145 +842,55 @@ def test_a_table_name_that_begins_with_a_backslash_is_read_whole() -> None:
     )
 
 
-def test_a_link_from_parts_stops_a_heading_only_inside_the_workbook() -> None:
-    from coscribe.tools.office.xlsx.table_headings import _renamed
-
-    tables = {"plan1": {"actual": "Budget"}}
-    with pytest.raises(ValueError, match="from parts"):
-        _renamed('=HYPERLINK("#"&A1&"Plan1[Actual]")', tables)
-    with pytest.raises(ValueError, match="from parts"):  # A1 can name another file.
-        _renamed('=HYPERLINK(A1&"#"&"Plan1[Actual]")', tables)
-    assert _renamed('=HYPERLINK("#"&"Plan1[Actual]")', tables) == (
-        '=HYPERLINK("#"&"Plan1[Budget]")'
-    )
-    file = '=HYPERLINK(IF(A1,"#","Plan1[Actual]"))'
-    assert _renamed(file, tables) == file
+SWAP = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
 
 
 @pytest.mark.parametrize(
-    "text",
-    ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]", "[Actual]", "an1[Actual]", "[", "ual]"],
-)
-def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> None:
-    path = _plan(tmp_path)
-    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
-    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1[Item] [note]"], [text]]})
-    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT (IFERROR(A9,0)))"]]})
-    original = path.read_bytes()
-    with pytest.raises(ValueError, match=r"Plan!A9 holds .*INDIRECT in cell Plan!G1"):
-        _cells(path, swap)
-    assert path.read_bytes() == original
-    _cells(path, swap, {"sheet": "Plan", "at": "A9", "rows": [["Plan1[Budget]"]]})
-    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["none"]]})
-    _cells(path, {"sheet": "Plan", "at": "B1", "rows": [["Budget", "Actual"]]})
-
-
-def test_a_formula_that_adds_brackets_to_cells_stops_the_heading(
-    tmp_path: Path,
-) -> None:
-    path = _plan(tmp_path)
-    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
-    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Pl", "an1"], ["Actual"]]})
-    book = load_workbook(path)
-    far = DefinedName("Far", attr_text="SUM(INDIRECT(Plan!A8&Plan!B8&CHAR(91)&Plan!A9&CHAR(93)))")
-    book.defined_names["Far"] = far
-    book.save(path)
-    with pytest.raises(ValueError, match="Far: .*from parts"):
-        _cells(path, swap)
-    far.attr_text = 'INDIRECT(CHAR(65+Plan!B2)&"5")'
-    book.save(path)
-    _cells(path, swap)
-
-
-@pytest.mark.parametrize(
-    ("argument", "cells", "stops"),
+    ("argument", "text", "stops"),
     [
-        ("Plan!$A$8", ["Other1[Actual]", "["], False),
-        ("Plan!$A$8&Plan!$B$8", ["Other1", "[Actual]"], False),
-        ('"Oth"&Plan!$A$8&CHAR(91)&"Actual"&CHAR(93)', ["er1", "Plan1[Actual]"], False),
-        ("CONCATENATE(Plan!$A$8,(Plan!$B$8))", ["Other1[", "Actual]"], False),
-        ("Plan!$A$8&Plan!$B$8", ["Pl", "an1[Actual]"], True),
-        ('Plan!$A$8&CHAR(91)&"Actual"&CHAR(93)', ["Plan1", ""], True),
-        ('Plan!$A$8&CHAR(91)&Plan!$B$8&"]"', ["Plan1", "Actual"], True),
-        ('Plan!$A$8&"["&Plan!$B$8&CHAR(93)', ["Plan1", "Actual"], True),
-        ('Plan!$A$8&CHAR(91)&Plan!$B$8&"]"', ["Plan1", "Item"], False),
-        ('Plan!A8&CHAR(91)&Plan!B8&"]"', ["Plan1", "Actual"], True),
-        ("Plan!$A$8", ['="Plan1[Act"&"ual]"', "["], True),  # The result is not known here.
-        ("LEFT(Plan!$A$8,14)", ["Other1[Actual]", "["], True),
-        ("SUBSTITUTE(Plan!$A$8,Plan!$B$8,Plan!$C$8)", ["Other1[Actual]", "Other1", "Plan1"], True),
-        ('TEXTBEFORE(Plan!$A$8,"|")', ["Plan1[Actual]|", ""], True),
-        ("TEXT(1,Plan!$A$8)", ['"Plan1[Actual]"', ""], True),
-        ('SUBSTITUTE(Plan!$A$8," ","")', ["B 5", ""], False),
-        ("Plan!A8", ["Other1[Actual]", "["], True),  # Another cell at each place of use.
-    ],
-)
-def test_an_address_that_can_be_worked_out_stops_only_its_own_heading(
-    tmp_path: Path, argument: str, cells: list[str], stops: bool
-) -> None:
-    path = _plan(tmp_path)
-    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [cells]})
-    book = load_workbook(path)
-    formula = f"SUM(INDIRECT({argument}),Plan1[Actual])"
-    book.defined_names["Far"] = DefinedName("Far", attr_text=formula)
-    book.save(path)
-    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
-    if stops:
-        with pytest.raises(ValueError, match="Far"):
-            _cells(path, swap)
-        return
-    _cells(path, swap)
-    now = load_workbook(path).defined_names["Far"].attr_text
-    assert now == f"SUM(INDIRECT({argument}),Plan1[Budget])"
-
-
-@pytest.mark.parametrize(
-    ("stored", "stops"),
-    [
-        ('"Plan1[Actual]"', True),
-        ('"Plan1[Act"&"ual]"', True),
-        ('"Plan1"&CHAR(91)&"Actual]"', True),
-        ('"Other1[Actual]"', False),
-        ('"Plan1[Item]"', False),
-        ("Plan!$A$1:$A$3", False),
+        ("Plan!$A$9", "Plan1[Actual]", True),
+        ("Plan!$A$9", "plan1[[#Data],[Actual]]", True),
+        ("Plan!$A$9", '="Plan1[Act"&"ual]"', True),
+        ("Plan!$A$9", "Other1[Actual]", False),
+        ("Plan!$A$9", "Plan1[Item]", False),
+        ("Plan!$A$8", "Plan1[Actual]", False),
     ],
 )
 @pytest.mark.parametrize("place", ["name", "cell"])
-def test_an_address_in_a_defined_name_stops_only_its_own_heading(
-    tmp_path: Path, place: str, stored: str, stops: bool
+def test_an_address_in_a_cell_stops_the_heading(
+    tmp_path: Path, place: str, argument: str, text: str, stops: bool
 ) -> None:
     path = _plan(tmp_path)
-    book = load_workbook(path)
-    book.defined_names["Stored"] = DefinedName("Stored", attr_text=stored)
-    if place == "name":
-        book.defined_names["Far"] = DefinedName("Far", attr_text="COUNTA(INDIRECT(Stored))")
-    else:
-        book["Plan"]["G1"] = "=COUNTA(INDIRECT(Stored))"
-    book.save(path)
-    original = path.read_bytes()
-    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Other1[Item]"], [text]]})
+    original = _far(path, place, f"SUM(INDIRECT ({argument}))")
     if stops:
-        with pytest.raises(ValueError, match="(name Far|cell Plan!G1): "):
-            _cells(path, swap)
+        with pytest.raises(ValueError, match="(name Far|cell Summary!G7): .*from Plan!A9"):
+            _cells(path, SWAP)
         assert path.read_bytes() == original
-    else:
-        _cells(path, swap)
+    # A text of this call names the column as it will be.
+    _cells(path, SWAP, {"sheet": "Plan", "at": "A9", "rows": [["Plan1[Budget]"]]})
+
+
+@pytest.mark.parametrize("argument", BUILT)
+@pytest.mark.parametrize("place", ["name", "list", "cell"])
+def test_an_address_that_a_formula_builds_stops_a_heading(
+    tmp_path: Path, place: str, argument: str
+) -> None:
+    path = _plan(tmp_path)
+    original = _far(path, place, f"SUM(INDIRECT({argument}))")
+    with pytest.raises(ValueError, match="(name Far|Summary!C5|Summary!G7).*: .*INDIRECT"):
+        _cells(path, SWAP)
+    assert path.read_bytes() == original
 
 
 @pytest.mark.parametrize("link", ["HYPERLINK(Stored)", 'HYPERLINK("#"&Stored,"go")'])
-def test_a_link_that_a_defined_name_leads_stops_the_heading(tmp_path: Path, link: str) -> None:
+def test_a_link_that_a_formula_builds_stops_a_heading(tmp_path: Path, link: str) -> None:
     path = _plan(tmp_path)
-    book = load_workbook(path)
-    mark = "" if "#" in link else "#"
-    stored = DefinedName("Stored", attr_text=f'"{mark}Plan1[Actual]"')
-    book.defined_names["Stored"] = stored
-    book.defined_names["Far"] = DefinedName("Far", attr_text=link)
-    book.save(path)
-    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
-    with pytest.raises(ValueError, match="name Far: "):
-        _cells(path, swap)
-    stored.attr_text = f'"{mark}Plan1[Item]"'
-    book.save(path)
-    _cells(path, swap)
+    _far(path, "name", link)
+    with pytest.raises(ValueError, match="name Far: .*HYPERLINK"):
+        _cells(path, SWAP)
+    _far(path, "name", 'HYPERLINK("https://example.com/"&Stored)')
+    _cells(path, SWAP)
 
 
 def test_a_link_of_a_cell_follows_a_heading(tmp_path: Path) -> None:
@@ -1086,32 +909,6 @@ def test_a_link_of_a_cell_follows_a_heading(tmp_path: Path) -> None:
     assert sheet["F4"].hyperlink.location == "Plan1[Budget]"
     assert sheet["F5"].hyperlink.target == "#Plan1%5BBudget%5D"
     assert sheet["F6"].hyperlink.location == "Plan1[Actual]"
-
-
-@pytest.mark.parametrize(
-    ("argument", "stops"),
-    [
-        ("SUBSTITUTE(A8,B8,C8)", True),
-        ("MID(D8,2,99)", True),
-        ('MID(D8,2,99)&"!A1"', False),
-        ('"B"&LEN(A8)', False),
-    ],
-)
-def test_a_cell_whose_address_a_function_makes_stops_the_heading(
-    tmp_path: Path, argument: str, stops: bool
-) -> None:
-    path = _plan(tmp_path)
-    row = ["Other1[Actual]", "Other1", "Plan1", "xSummary"]
-    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [row]})
-    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [[f"=SUM(INDIRECT({argument}))"]]})
-    original = path.read_bytes()
-    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
-    if stops:
-        with pytest.raises(ValueError, match="cell Plan!G1: .*from parts"):
-            _cells(path, swap)
-        assert path.read_bytes() == original
-    else:
-        _cells(path, swap)
 
 
 def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:
@@ -1175,3 +972,20 @@ def test_a_heading_that_a_table_cannot_have_is_refused(tmp_path: Path, heading: 
     with pytest.raises(ValueError, match="heading"):
         _cells(path, {"sheet": "Plan", "at": "B1", "rows": [[heading]]})
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("formula", "found"),
+    [
+        ("MAP(A1:A2,INDIRECT)", [("", None)]),
+        ('LET(x,_xleta.INDIRECT,x("Sales!A1"))', [("", None)]),
+        ("SUM(INDIRECT(IF(1,INDIRECT(B2),3)))", [("B2", None), ("", None)]),
+        ("INDIRECT('a,(b'!$A$1,FALSE)", [("$A$1", None)]),
+        ("INDIRECT(T[a,(b])", [("", None)]),
+        ("INDIRECT(XFE1)", [("", None)]),  # A name: Excel's last column is XFD.
+        ('INDIRECT("a""b!A1")', [("", 'a"b!A1')]),
+        ('"INDIRECT(1&2)"&Indirect!A1&Indirect[a]', []),
+    ],
+)
+def test_each_reader_of_an_address_is_found(formula: str, found: list[Any]) -> None:
+    assert [(a.cell, a.text) for a in addresses(formula)] == found

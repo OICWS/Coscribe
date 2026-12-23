@@ -50,7 +50,7 @@ from .guard import (
 from .original import Original, put_numbers, rounded_numbers
 from .overview import sheet_layout
 from .patch import CellPatch
-from .sheet_names import Sheets, rename, settle, tables_on, users_of
+from .sheet_names import Sheets, refuse_built_addresses, rename, settle, tables_on, users_of
 from .table_headings import follow_headings
 
 _RESULTS_LISTED = 40
@@ -345,7 +345,7 @@ def _finish(
         # The openpyxl warning still goes to the guard, so the original is never replaced.
         source = path if cell_edit and dropped == [SPARKLINES] else None
         restored = _put_features(temporary, workbook, carried, source, edit)
-        if sheets.deleted:
+        if sheets.moved:
             _refuse_used(temporary, sheets)
         lost = (
             []
@@ -572,7 +572,8 @@ def _with_new_names(path: Path, sheets: Sheets) -> Iterator[Path]:
 
 def _refuse_used(candidate: Path, sheets: Sheets) -> None:
     with zipfile.ZipFile(candidate) as archive:
-        users = users_of({name: archive.read(name) for name in archive.namelist()}, sheets)
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    users = users_of(entries, sheets) if sheets.deleted else []
     if users:
         shown = "; ".join(users[:12]) + (f" and {len(users) - 12} more" if len(users) > 12 else "")
         names = ", ".join(repr(name) for name in sheets.deleted.values())
@@ -580,6 +581,7 @@ def _refuse_used(candidate: Path, sheets: Sheets) -> None:
             f"The workbook still uses the sheet to delete ({names}): {shown}. "
             "Change these first (the `name` operation points a name elsewhere), or keep the sheet"
         )
+    refuse_built_addresses(entries, sheets)
 
 
 def _modify(path: Path, source: Path, sheets: Sheets, edit: WorkbookEdit | None) -> dict[str, Any]:

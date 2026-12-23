@@ -6,7 +6,7 @@ such as `SUM(Sales[Actual])` goes by the second one."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, unquote
@@ -14,19 +14,13 @@ from urllib.parse import quote, unquote
 from coscribe_xlsx import describe
 
 from .text_addresses import (
-    HYPERLINK,
-    INDIRECT,
-    READERS,
     Address,
-    by_name,
-    folded,
-    makes_a_table,
-    makes_brackets,
-    plain,
-    resolved,
-    spells,
-    text_addresses,
-    with_names,
+    Held,
+    Texts,
+    cells_read,
+    refuse_unknown,
+    with_text,
+    without_results,
 )
 
 # A table name can begin with a backslash.
@@ -40,12 +34,6 @@ _REFERENCES = re.compile(
     re.VERBOSE,
 )
 _INNER = re.compile(r"\[((?:[^\[\]']|'.)*)\]")
-# A text such as `Sales[`, which a formula completes.
-_BEGUN = re.compile(rf"({_TABLE})\[")
-_FROM_PARTS = (
-    "{} puts a column name together from parts, so it cannot follow a new heading. Change that "
-    "formula first"
-)
 # (sheet, field, address), as in the comparison of the saved file.
 Key = tuple[str, str, str]
 
@@ -81,22 +69,8 @@ def _headings(table: Any, sheet: Any, written: set[str]) -> dict[str, str]:
     return {was: now for was, now in zip(old, names, strict=True) if was != now}
 
 
-def _hides(place: Address, tables: Mapping[str, Mapping[str, str]]) -> bool:
-    """Whether the brackets can come from a function, as in `"Sales"&CHAR(91)&"Actual"`."""
-    if not place.foreign:
-        return False
-    parts = [plain(part) for part in place.parts]
-    names = {*tables, *(old for columns in tables.values() for old in columns)}
-    return any(
-        spells(parts, name) or any(part.strip("#[]") == name for part in parts) for name in names
-    )
-
-
-def _renamed(
-    formula: str, tables: Mapping[str, Mapping[str, str]], owner: str = "", elsewhere: bool = False
-) -> str:
-    """`owner` is the table the formula is in, which `[@Actual]` there does not name. `elsewhere`
-    says that no INDIRECT in it reads a renamed column."""
+def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str = "") -> str:
+    """`owner` is the table the formula is in, which `[@Actual]` there does not name."""
 
     def column(text: str, names: Mapping[str, str]) -> str:
         at = "@" if text.startswith("@") else ""
@@ -104,25 +78,9 @@ def _renamed(
         new = None if text.startswith("#") else names.get(name.casefold())
         return text if new is None else at + re.sub(r"([\[\]#'@])", r"'\1", new)
 
-    if makes_brackets(formula) and not elsewhere:
-        raise ValueError(_FROM_PARTS.format(formula))
-    places = text_addresses(formula) if '"' in formula and not elsewhere else {}
-
     def change(match: re.Match[str]) -> str:
         if match["body"] is None:
-            if not (place := places.get(match.start())):
-                return match[0]
-            text = match[0][1:-1].replace('""', '"')
-            part = _BEGUN.match(text.removeprefix("#"))
-            whole = part and text.endswith("]") and text.count("[") == text.count("]")
-            other = part and not place.led and part[1].casefold() not in tables
-            # With `!` the bracket is around the name of another file.
-            outside = "!" in re.sub(r"\[[^\[\]]*\]?", "", text)
-            split = place.joined or place.changed or not whole
-            if ("[" in text and not outside and not other and split) or _hides(place, tables):
-                raise ValueError(_FROM_PARTS.format(formula))
-            text = _renamed(text, tables)
-            return '"' + text.replace('"', '""') + '"'
+            return match[0]
         if formula[: match.start()].endswith("!"):
             return match[0]  # A table is qualified only when it is in another file.
         names = tables.get((match["table"] or owner).casefold())
@@ -135,7 +93,8 @@ def _renamed(
             body = column(body, names)
         return f"{match['table'] or ''}[{body}]"
 
-    return _REFERENCES.sub(change, formula)
+    new = _REFERENCES.sub(change, formula)
+    return with_text(new, lambda text: _renamed(text, tables)) if '"' in new else new
 
 
 @dataclass
@@ -169,82 +128,40 @@ class _Link:
         self.link.target = quote(new, safe="#!'(),:$")
 
 
-def _reads_elsewhere(
-    workbook: Any, key: Key, formula: str, tables: Mapping[str, Mapping[str, str]]
-) -> bool:
-    """Whether each INDIRECT has an address that can be worked out, and none is a renamed column."""
-    if not INDIRECT.search(formula) or HYPERLINK.search(formula):
-        return False
+class _Cells:
+    """The cells that a formula can take an address from. One that this call writes is left out: it
+    has the headings as they will be."""
 
-    def read(title: str, address: str) -> str | None:
-        # Outside a cell, A1 without $ is another cell at each place that uses the formula.
-        if key[1] != "cell" and address.count("$") < 2:
-            return None
-        sheet = next(
-            (s for s in workbook.worksheets if s.title.casefold() == (title or key[0]).casefold()),
-            None,
-        )
-        cell = sheet and sheet._cells.get(coordinate_to_tuple(address.replace("$", "").upper()))
-        if sheet is None:
-            return None
-        if cell is None or cell.value is None:
-            return ""
-        known = cell.data_type == "s" or (cell.data_type == "n" and isinstance(cell.value, int))
-        return str(cell.value) if known else None
+    def __init__(self, workbook: Any, new: set[tuple[str, str]]) -> None:
+        self._sheets = {sheet.title.casefold(): sheet for sheet in workbook.worksheets}
+        self._new = new
+        self._texts: dict[str, Texts] = {}
 
-    from openpyxl.utils.cell import coordinate_to_tuple
+    def of(self, key: Key) -> Callable[[Address], Held]:
+        """A reader for the formula at `key`."""
 
-    addresses = resolved(formula, read)
-    if addresses is None:
-        return False
-    shown = {place.text for place in text_addresses(formula).values()}
-    moved = [address for address in addresses if _renamed(address, tables) != address]
-    if hidden := [address for address in moved if address not in shown]:
-        raise ValueError(
-            f"{formula} has the address {hidden[0]!r} from cells or parts, so it cannot follow a "
-            "new heading. Change that formula first"
-        )
-    return not moved
+        def held(address: Address) -> Held:
+            if key[1] == "table format":
+                return []  # The cells of the table have this formula too.
+            sheet = self._sheets.get((address.sheet or key[0]).casefold())
+            if sheet is None:
+                return None
+            if sheet.title not in self._texts:
+                self._texts[sheet.title] = self._read(sheet)
+            areas = "" if key[1] == "name" else key[2].partition(" #")[0]
+            return cells_read(address, areas, sheet.title, self._texts[sheet.title])
 
+        return held
 
-def _refuse_addresses_in_names(
-    formula: str, full: str, tables: Mapping[str, Mapping[str, str]]
-) -> None:
-    """`full` is the formula with what its names stand for in their place."""
-    _renamed(full, tables)
-    shown = {place.text for place in text_addresses(formula).values()}
-    for place in text_addresses(full).values():
-        if place.text not in shown and _renamed(place.text, tables) != place.text:
-            raise ValueError(
-                f"{formula} takes the address {place.text!r} from a name, where it cannot follow "
-                "a new heading. Change that name first"
-            )
-
-
-def _refuse_addresses_in_cells(
-    workbook: Any, tables: Mapping[str, Any], new: set[tuple[str, str]], reader: str
-) -> None:
-    """A text such as `Sales[Actual]` in a cell, which `INDIRECT(A9)` reads as an address, or the
-    end of one, such as `[Actual]` for `INDIRECT(A9&B9)`."""
-    for sheet in workbook.worksheets:
-        for cell in sheet._cells.values():
-            if cell.data_type != "s" or (sheet.title, cell.coordinate) in new:
-                continue
-            begin, bracket, rest = str(cell.value).partition("[")
-            whole = [
-                table + bracket + rest
-                for table in tables
-                if bracket and folded(table).endswith(folded(begin))
-            ]
-            if (not bracket and "]" in begin) or any(
-                text.count("[") > text.count("]") or _renamed(text, tables) != text
-                for text in whole
-            ):
-                raise ValueError(
-                    f"{sheet.title}!{cell.coordinate} holds {cell.value!r}, which the INDIRECT in "
-                    f"{reader} may read as an address. It cannot follow a new heading, so write "
-                    "both in one call, or change one of them first"
-                )
+    def _read(self, sheet: Any) -> Texts:
+        cells = {at: cell for at, cell in sheet._cells.items() if cell.value is not None}
+        made = [cell.value for cell in cells.values() if cell.data_type == "f"]
+        texts: Texts = {
+            at: None if cell.data_type == "f" else str(cell.value)
+            for at, cell in cells.items()
+            if (sheet.title, cell.coordinate) not in self._new
+        }
+        return without_results(texts, [value.ref for value in made if hasattr(value, "ref")])
 
 
 def _rules(sheet: Any) -> Iterator[tuple[Key, Any, str]]:
@@ -326,34 +243,23 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
                 return str(table.displayName)
         return ""
 
-    names = by_name(
-        (key[2], holder.attr_text) for key, holder, _ in _formulas(workbook) if key[1] == "name"
-    )
     new = {(title, address) for title, addresses in written.items() for address in addresses}
-    reader = ""
+
+    def moved(text: str) -> bool:
+        return _renamed(text, tables) != text
+
+    cells = _Cells(workbook, new)
     for key, holder, attribute in _formulas(workbook):
         text = getattr(holder, attribute)
         # A formula of this call already uses the headings as they will be.
         if not isinstance(text, str) or (key[1] == "cell" and (key[0], key[2]) in new):
             continue
         try:
-            full = with_names(text, names) if READERS.search(text) else text
-            # A name reads A1 without $ from another place than the cell that uses it.
-            at = key if full == text else (key[0], "name", key[2])
-            elsewhere = _reads_elsewhere(workbook, at, full, tables)
-            # The calculator finds no table for an INDIRECT, so a result in a cell shows nothing.
-            if not elsewhere and makes_a_table(full):
-                raise ValueError(_FROM_PARTS.format(text))
-            if full != text and not elsewhere:
-                _refuse_addresses_in_names(text, full, tables)
-            now = _renamed(text, tables, owner(key) if "[" in text else "", elsewhere)
+            refuse_unknown(text, cells.of(key), moved)
+            now = _renamed(text, tables, owner(key) if "[" in text else "")
         except ValueError as exc:
             raise ValueError(f"{describe(key)}: {exc}") from None
-        if INDIRECT.search(text) and not elsewhere and not reader:
-            reader = describe(key)
         if now != text:
             setattr(holder, attribute, now)
             changed.add(key)
-    if reader:
-        _refuse_addresses_in_cells(workbook, tables, new, reader)
     return changed

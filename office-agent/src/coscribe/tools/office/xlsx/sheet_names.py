@@ -18,28 +18,21 @@ from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
 
 from .helpers import split_sheet_ref
 from .text_addresses import (
-    HYPERLINK,
     PARTS,
-    READERS,
     Address,
-    by_name,
-    folded,
-    joins_a_table,
-    makes_a_table,
-    plain,
-    resolved,
-    sheet_from_cells,
-    spells,
+    Held,
+    Texts,
+    cells_read,
+    refuse_unknown,
     tables_in,
-    text_addresses,
-    with_names,
+    texts_at,
+    with_text,
+    without_results,
 )
 
 # No sheet of a user has this in its name. It never reaches a saved file.
 _PRIVATE = "\ue000"
 _CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
-# One without a space, except in quotes or brackets: `sales!a:a`, `sales!plan[my column]`.
-_ADDRESS = re.compile(r"""\s*(?P<sheet>[^!]*)!(?P<cells>(?:'[^']*'|\[[^\]]*\]|[^\s'\[])*)\s*""")
 _VML_FORMULA = re.compile(r"(<(?:[^\s<>/:!?]+:)?Fmla(?!Macro)\w+(?:\s[^>]*)?>)([^<]*)(?=<)")
 _FORMULAS = {
     *("f", "formula", "formula1", "formula2", "definedName", "sqref"),
@@ -50,8 +43,8 @@ _ATTRIBUTES = {
     *("linkedCell", "listFillRange"),
 }
 _BY_TEXT = re.compile(rb"INDIRECT|HYPERLINK", re.IGNORECASE)
-# Formulas that stand for those in the cells of a table.
-_WITH_RESULTS = {"calculatedColumnFormula", "totalsRowFormula"}
+# Formulas that the cells of a table have too.
+_OF_COLUMNS = {"calculatedColumnFormula", "totalsRowFormula"}
 _RELATED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 # Elements whose `sheet` is a plain name.
 _SOURCES = {"worksheetSource", "rangeSet", "dataRef"}
@@ -68,50 +61,13 @@ def _spelled(name: str, quoted: bool = False) -> str:
     return name if plain and not quoted else "'" + name.replace("'", "''") + "'"
 
 
-def _names_a_sheet(place: Address, names: Mapping[str, str]) -> bool:
-    """Whether a text in an address, or a few together, have the name of a sheet that gets another
-    one."""
-    parts = [plain(part) for part in place.parts]
-    for old, new in names.items():
-        if old == new.casefold():
-            continue
-        name = re.escape(old)
-        if place.changed:
-            # A short name such as `A` stands in many addresses.
-            pattern = name if len(old) > 2 else rf"(?<!\w){name}(?!\w)"
-        else:  # `"Sales"&"!A1"`, or `"'"&"Sales'!A1"`
-            pattern = rf"^[#']*{name}'?$|^{name}'!"
-            if "" in parts:  # Perhaps nothing stands before it, as in `""&"Sales!A1"`.
-                pattern += rf"|^{name}!"
-        if re.search(pattern, plain(place.text)) or spells(parts, old):
-            return True
-    return False
-
-
 def renamed(formula: str, names: Mapping[str, str]) -> str:
     """`formula` with the sheets in it under their present names.
 
     `names` has the present name of each sheet by its old one in lower case. It can have a range
     of sheets too, such as `jan:mar`."""
-    places = text_addresses(formula) if '"' in formula else {}
 
     def change(match: re.Match[str]) -> str:
-        if text := match["text"]:
-            inner = text[1:-1].replace('""', '"')
-            if (
-                (place := places.get(match.start()))
-                and not (place.led or place.changed)
-                and PARTS.match(inner.removeprefix("#"))
-            ):
-                mark = "#" if inner.startswith("#") else ""
-                inner = mark + renamed(inner.removeprefix("#"), names)
-                return '"' + inner.replace('"', '""') + '"'
-            if place and _names_a_sheet(place, names):
-                raise ValueError(
-                    f"{formula} puts the name of a sheet together from parts, so it cannot follow "
-                    "the change of that sheet. Change that formula first"
-                )
-            return text
         quoted, plain = match["quoted"], match["plain"]
         if not (quoted or plain):
             return match[0]
@@ -134,7 +90,8 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
             return f"{':'.join(new)}!" if simple else _spelled(":".join(new), True) + "!"
         return before + _spelled(new[0], bool(quoted)) + "!"
 
-    return PARTS.sub(change, formula)
+    new = PARTS.sub(change, formula)
+    return with_text(new, lambda text: renamed(text, names)) if '"' in new else new
 
 
 def _range(ref: str, names: Mapping[str, str]) -> str:
@@ -239,111 +196,88 @@ def settle(titles: list[str], ops: list[dict[str, Any]]) -> Sheets:
 def rename(entries: dict[str, bytes], moved: Mapping[str, str]) -> None:
     """Give the sheets in the package their new names, wherever a part names them."""
     names = {old.casefold(): new for old, new in moved.items()}
-    _refuse_sheets_from_cells(entries, [old for old, new in names.items() if old != new.casefold()])
     known = {title.casefold(): title for title in sheet_parts(entries)}
     _visit(entries, {**known, **names}, moved)
 
 
-def _refuse_sheets_from_cells(entries: dict[str, bytes], old: list[str]) -> None:
-    """Refuse where a name, a rule or a list can take one of the sheets from a cell. The result of
-    a formula in a cell is compared after the change, but nothing shows what these find."""
+def refuse_built_addresses(entries: Mapping[str, bytes], sheets: Sheets) -> None:
+    """Refuse where INDIRECT or HYPERLINK can miss a sheet that has another name now, or a table
+    that went with its sheet. `rename` followed the plain texts."""
     from lxml import etree
 
-    if not old:
+    gone = {old.casefold(): _PRIVATE for old, new in sheets.moved.items() if _differ(old, new)}
+    if not gone:
         return  # Excel reads a name in any case.
-    where = _Places(entries)
-    names, cells = _defined(entries), _Cells(entries)
-    others = {title.casefold() for title in sheet_parts(entries)} - set(old)
-    whole = []
+    where, cells = _Places(entries), _Cells(entries)
+
+    def moved(text: str) -> bool:
+        return bool(tables_in(text) & sheets.tables) or renamed(text, gone) != text
+
     for part, data in entries.items():
         if not part.endswith(".xml") or part.startswith(_WITHOUT) or not _BY_TEXT.search(data):
             continue
         for node, said, put in _references(etree.fromstring(data), part):
-            # The result of a HYPERLINK is its label, which does not show where it leads.
-            seen = not _shows_no_result(node) and not HYPERLINK.search(said)
-            if put.of is not renamed or seen:
-                continue
-            full = with_names(said, names)
-            how = sheet_from_cells(full) if _shows_no_result(node) else ""
-            if how and (known := resolved(full, cells.of(part))) is not None:
-                gone = {sheet: _PRIVATE for sheet in old}
-                found = next((text for text in known if renamed(text, gone) != text), None)
-                if found and how == "whole":
-                    raise ValueError(
-                        f"{where.of(part, node)}: {said} takes the address {found!r} from a cell. "
-                        "Change that text first"
-                    )
-                how = how if found else ""
-            if how == "part":
-                raise ValueError(
-                    f"{where.of(part, node)}: {said} puts the name of a sheet together from parts "
-                    "or takes it from a cell, and has no result that shows whether it still finds "
-                    "the same cells. Change that formula first"
-                )
-            if full != said:
+            if put.of is renamed:
                 try:
-                    renamed(full, {sheet: _PRIVATE for sheet in old})  # Only to find the parts.
+                    refuse_unknown(said, cells.of(part, node), moved)
                 except ValueError as exc:
                     raise ValueError(f"{where.of(part, node)}: {exc}") from None
-            shown = {text.text for text in text_addresses(said).values()}
-            for text in text_addresses(full).values() if full != said else ():
-                if text.text not in shown and _may_name(text.text, old, others):
-                    raise ValueError(
-                        f"{where.of(part, node)}: {said} takes the address {text.text!r} from a "
-                        "name, where it cannot follow the sheet. Change that name first"
-                    )
-            whole += [f"{where.of(part, node)}: {said}"] if how else []
-    if whole and (held := next(_addresses_in_cells(entries, old, others), None)):
-        raise ValueError(
-            f"{whole[0]} takes an address from a cell, and a cell has the address {held!r}. "
-            "Change that text first"
-        )
+
+
+def _differ(old: str, new: str) -> bool:
+    return old.casefold() != new.casefold()
 
 
 class _Cells:
-    """The texts of single cells, for an address that a formula takes from them."""
+    """The cells that a formula can take an address from, with their texts."""
 
     def __init__(self, entries: Mapping[str, bytes]) -> None:
         self._entries = entries
-        self._parts = {name.casefold(): part for name, part in sheet_parts(dict(entries)).items()}
-        self._texts: dict[str, dict[str, str | None]] = {}
+        self._sheets = {
+            name.casefold(): (name, p) for name, p in sheet_parts(dict(entries)).items()
+        }
+        self._texts: dict[str, Texts] = {}
         self._shared: list[str] | None = None
 
-    def of(self, part: str) -> Callable[[str, str], str | None]:
-        """A reader for the formulas in `part`, where A1 without a sheet is on its own."""
+    def of(self, part: str, node: Any) -> Callable[[Address], Held]:
+        """A reader for the formula in `node`, where A1 without a sheet is on its own."""
+        own = next((name for name, p in self._sheets.values() if p == part), "")
 
-        def read(sheet: str, address: str) -> str | None:
-            # Without $ it is another cell at each place that uses the formula.
-            source = self._parts.get(sheet.casefold(), "") if sheet else part
-            if address.count("$") < 2 or source not in self._parts.values():
+        def held(address: Address) -> Held:
+            if _local(node) in _OF_COLUMNS:
+                return []
+            name, source = self._sheets.get((address.sheet or own).casefold(), ("", ""))
+            if not source:
                 return None
             if source not in self._texts:
                 self._texts[source] = self._read(source)
-            return self._texts[source].get(address.replace("$", "").upper(), "")
+            return cells_read(address, _areas(node), name, self._texts[source])
 
-        return read
+        return held
 
-    def _read(self, part: str) -> dict[str, str | None]:
+    def _read(self, part: str) -> Texts:
         from lxml import etree
+        from openpyxl.utils.cell import coordinate_to_tuple
 
         if self._shared is None:
             table = self._entries.get("xl/sharedStrings.xml")
             items = etree.fromstring(table).iter("{*}si") if table else ()
             self._shared = [_shown(item) for item in items]
-        texts: dict[str, str | None] = {}
+        texts: Texts = {}
+        areas = []
         for cell in etree.fromstring(self._entries[part]).iter("{*}c"):
-            kind, value = cell.get("t", "n"), cell.findtext("{*}v") or ""
-            text: str | None = None
-            if cell.find("{*}f") is not None:
-                pass  # Its result can change.
-            elif kind == "s":
-                text = self._shared[int(value)]
-            elif kind == "inlineStr":
-                text = _shown(cell.find("{*}is"))
-            elif kind == "str" or (kind == "n" and re.fullmatch(r"-?\d{0,15}", value)):
-                text = value
-            texts[cell.get("r", "")] = text
-        return texts
+            at, value = coordinate_to_tuple(cell.get("r")), cell.findtext("{*}v") or ""
+            if (made := cell.find("{*}f")) is not None:
+                texts[at] = None
+                if made.get("ref") and made.get("t") != "shared":
+                    areas.append(made.get("ref"))
+            elif cell.get("t") == "s":
+                texts[at] = self._shared[int(value)]
+            elif cell.get("t") == "inlineStr":
+                texts[at] = _shown(cell.find("{*}is"))
+            elif value:
+                texts[at] = value
+        return without_results(texts, areas)
 
 
 def _shown(item: Any) -> str:
@@ -353,40 +287,14 @@ def _shown(item: Any) -> str:
     )
 
 
-def _defined(entries: Mapping[str, bytes]) -> dict[str, list[str]]:
-    from lxml import etree
-
-    book = etree.fromstring(entries["xl/workbook.xml"]).iter("{*}definedName")
-    return by_name((node.get("name", ""), node.text or "") for node in book)
-
-
-def _shows_no_result(node: Any) -> bool:
-    return _local(node) not in _WITH_RESULTS and not node.getparent().tag.endswith("}c")
-
-
-def _may_name(text: str, sheets: list[str], others: set[str]) -> bool:
-    """Whether the text can be the address, or the end of one, on one of the sheets."""
-    if not (found := _ADDRESS.fullmatch(plain(text).removeprefix("#"))):
-        return False
-    sheet = found["sheet"].strip("'")
-    return any(folded(old).endswith(folded(sheet)) for old in sheets) or bool(
-        found["cells"] and sheet not in others
-    )
-
-
-def _addresses_in_cells(
-    entries: Mapping[str, bytes], sheets: list[str], others: set[str]
-) -> Iterator[str]:
-    return (text for text in _texts_in_cells(entries) if _may_name(text, sheets, others))
-
-
-def _texts_in_cells(entries: Mapping[str, bytes]) -> Iterator[str]:
-    from lxml import etree
-
-    for part, data in entries.items():
-        if part == "xl/sharedStrings.xml" or part.startswith("xl/worksheets/sheet"):
-            for node in etree.fromstring(data).iter("{*}si", "{*}is", "{*}v"):
-                yield "".join(node.itertext())
+def _areas(node: Any) -> str:
+    """The cells that use the formula, or "" where they are not known."""
+    for around in node.iterancestors():
+        if _local(around) == "c":
+            return str(node.get("ref") or around.get("r"))
+        if areas := around.get("sqref") or around.findtext("{*}sqref"):
+            return str(areas)
+    return ""
 
 
 def users_of(entries: dict[str, bytes], sheets: Sheets) -> list[str]:
@@ -427,9 +335,7 @@ def _users_of_tables(entries: Mapping[str, bytes], gone: set[str]) -> list[str]:
 
     if not gone:
         return []
-    where, names, cells = _Places(entries), _defined(entries), _Cells(entries)
-    found = []
-    held = None
+    where, found = _Places(entries), []
     for part, data in entries.items():
         kinds = (".xml", ".rels")
         if not part.startswith("xl/") or not part.endswith(kinds) or part.startswith(_WITHOUT):
@@ -439,33 +345,12 @@ def _users_of_tables(entries: Mapping[str, bytes], gone: set[str]) -> list[str]:
             if node.get("name", "").casefold() in gone and not node.get(_RELATED):
                 found.append(f"{where.of(part, node)} ({node.get('name')})")
         for node, said, put in _references(root, part):
-            if put.of not in (renamed, _target):
-                continue
-            uses = tables_in(unquote(said) if put.of is _target else said) & gone
-            if not uses and READERS.search(said):
-                full = with_names(said, names)
-                for text in text_addresses(full).values():
-                    parts = [plain(one).strip() for one in text.parts]
-                    uses |= tables_in(text.text) & gone
-                    uses |= {table for table in gone if spells(parts, table)}
-                known = resolved(full, cells.of(part))
-                if known is not None:
-                    uses |= {table for text in known for table in tables_in(text)} & gone
-                elif not uses and (makes_a_table(full) or joins_a_table(full, gone)):
-                    uses = gone
-                elif not uses and sheet_from_cells(full):
-                    held = _tables_in_cells(entries, gone) if held is None else held
-                    uses = held
-            if uses:
-                found.append(f"{where.of(part, node)} ({said})")
+            if put.of in (renamed, _target):
+                said = unquote(said) if put.of is _target else said
+                texts = texts_at(said).values() if '"' in said else ()
+                if any(tables_in(text) & gone for text in (said, *texts)):
+                    found.append(f"{where.of(part, node)} ({said})")
     return found
-
-
-def _tables_in_cells(entries: Mapping[str, bytes], gone: set[str]) -> set[str]:
-    """The tables that a text in a cell can name, whole or by the end of an address."""
-    texts = {folded(text) for text in _texts_in_cells(entries)}
-    begins = tuple({text.partition("[")[0] for text in texts if "[" in text})
-    return {table for table in gone if folded(table) in texts or folded(table).endswith(begins)}
 
 
 def _around(order: list[str], deleted: Mapping[str, str]) -> set[tuple[str, str]]:
@@ -505,8 +390,7 @@ def _visit(
         plain = unescape(text) if "&#" in text else text
         # A link has its place as in a web address.
         plain = (unquote(plain) if part.endswith(".rels") else plain).casefold()
-        # INDIRECT and HYPERLINK can put a name together from parts.
-        if not (any(hint.casefold() in plain for hint in hints) or READERS.search(plain)):
+        if not any(hint.casefold() in plain for hint in hints):
             continue
         root = etree.fromstring(data)
         before = len(found)

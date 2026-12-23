@@ -1,7 +1,8 @@
-"""Random formulas whose INDIRECT always reads the sheet or table that changes. Each is followed or
-refused, however it comes to the address: single cases kept missing one way after another."""
+"""Random formulas whose INDIRECT always reads the sheet or table that changes. Only one plain text
+is followed. Every other form is refused, however it comes to the address."""
 
 import random
+import re
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -11,7 +12,13 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.table import Table
 
-from coscribe.tools.office.xlsx.sheet_names import Sheets, rename, tables_on, users_of
+from coscribe.tools.office.xlsx.sheet_names import (
+    Sheets,
+    refuse_built_addresses,
+    rename,
+    tables_on,
+    users_of,
+)
 from coscribe.tools.office.xlsx.table_headings import follow_headings
 
 
@@ -95,27 +102,36 @@ def _entries(book: Any, path: Path) -> dict[str, bytes]:
 def test_no_way_to_an_address_is_missed(tmp_path: Path, change: str) -> None:
     targets = {"sheet": ["Archive!B2"], "table": ["Plan1[Actual]", "Plan1"]}
     path = tmp_path / "book.xlsx"
+    followed = 0
     for seed in range(150):
         search = _Search(seed)
         text = random.Random(seed).choice(targets.get(change, ["Plan1[Actual]"]))
-        formula = f"SUM(INDIRECT({search.make(text, 1 + seed % 4)}))"
+        argument = search.make(text, seed % 5)
+        formula = f"SUM(INDIRECT({argument}))"
         book = _workbook(search, formula, path)
+        noticed = False
         try:
             if change == "heading":
                 book["Plan"]["B1"], book["Plan"]["C1"] = "Actual", "Budget"
                 follow_headings(book, {"Plan": ["B1", "C1"]})
-                now = [name.attr_text for name in book.defined_names.values()]
-                noticed = any("Plan1[Budget]" in text for text in now)
+                noticed = "Plan1[Budget]" in book.defined_names["Far"].attr_text
+            elif change == "sheet":
+                entries, sheets = _entries(book, path), Sheets(names={"Archive": "Old"})
+                rename(entries, sheets.moved)
+                noticed = b"Old!" in entries["xl/workbook.xml"]
+                refuse_built_addresses(entries, sheets)
             else:
+                sheets = Sheets(names={name: name for name in book.sheetnames})
+                sheets.tables = tables_on(_entries(book, path), ["Plan"])
+                sheets.names["Plan"] = "\ue0001"
+                del book["Plan"]
                 entries = _entries(book, path)
-                if change == "sheet":
-                    rename(entries, {"Archive": "Old"})
-                    noticed = b"Old!" in entries["xl/workbook.xml"]
-                else:
-                    sheets = Sheets(names={name: name for name in book.sheetnames})
-                    sheets.tables = tables_on(entries, ["Plan"])
-                    del book["Plan"]
-                    noticed = bool(users_of(_entries(book, path), sheets))
+                noticed = bool(users_of(entries, sheets))
+                refuse_built_addresses(entries, sheets)
         except ValueError:
+            assert not re.fullmatch(r'"[^"]*"', argument), (seed, formula)
             continue
         assert noticed, (seed, formula, search.cells, search.names)
+        assert re.fullmatch(r'"[^"]*"', argument), (seed, formula)
+        followed += 1
+    assert followed

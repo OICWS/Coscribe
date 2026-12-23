@@ -26,13 +26,14 @@ and 317 in #1609). New table headings left the old column names in place (Bug 32
 
 ## Consequences
 
-A name, chart or PivotTable that reads the sheet has to be changed before the sheet can go. An
-INDIRECT that builds the sheet's name from parts, or changes it with a function, stops a rename and
-a deletion (`xlsx/text_addresses.py`). One that takes the name from a cell stops them when its
-result in a cell would change. A defined name, a rule or a list has no result to compare, so there
-it stops them whenever the formula does not show the sheet. A new heading is refused when INDIRECT
-may read the old one from a cell or puts it together, also with a function such as CHAR, but not
-when another formula makes that text. Where the address can be worked out from texts and cells, only
-its own sheet or table counts. An address kept in a defined name is read there, for HYPERLINK too. A HYPERLINK that builds its target from cells is not followed, as in Excel.
+A name, chart or PivotTable that reads the sheet has to be changed before the sheet can go.
+
+INDIRECT, and HYPERLINK inside the workbook, read an address from a text. One rule covers renames,
+deletions and new headings (`xlsx/text_addresses.py`). One plain text is followed. One cell that
+holds the address is read, and the change is refused when that text would no longer be right. Any
+other argument (a join, a function, a defined name, a cell with a formula) is refused, and the
+message names the formula. Whether such an address is harmless is not worked out: each proof we
+tried missed another form and saved a wrong reference. The cost is that a workbook with a harmless
+built address cannot have these changes until that formula is written in one of the two forms.
 
 Row and column inserts are still not offered. They have to move references in the same way.
