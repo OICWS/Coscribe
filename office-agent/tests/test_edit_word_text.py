@@ -946,6 +946,26 @@ def test_the_same_text_in_another_paragraphs_field_does_not_count(
     assert "4857" in "".join(t.text for t in body[1].iter(qn("w:t")))
 
 
+@pytest.mark.parametrize("operation", _ELSEWHERE)
+@pytest.mark.parametrize("instruction", ['QUOTE "4857"', "TOC"])
+def test_the_same_text_in_a_field_over_paragraphs_does_not_count(
+    tmp_path: Path, instruction: str, operation: str
+) -> None:
+    path = _with_a_field_over_paragraphs(tmp_path)
+    document = Document(str(path))
+    body = document.element.body
+    next(body.iter(qn("w:instrText"))).text = instruction
+    body[1].r_lst[0].text = "4857"
+    body.insert(3, parse_xml(f"<w:p {nsdecls('w')}><w:r><w:t>Ref 4857 is open</w:t></w:r></w:p>"))
+    document.save(str(path))
+    after = {"insert": "Ref 48570 is open", "delete": "Ref  is open"}
+
+    _ELSEWHERE[operation](DocxToolkit(tmp_path))
+
+    texts = [p.text for p in Document(str(path)).paragraphs[:4]]
+    assert texts == ["4857", "4857", "Depot 9 Gate 29", after.get(operation, "Ref 12 is open")]
+
+
 @pytest.mark.parametrize("track_changes", [True, False])
 def test_a_context_that_names_the_field_is_not_taken_for_other_text(
     tmp_path: Path, track_changes: bool
