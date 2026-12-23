@@ -28,7 +28,7 @@ from .precedents import Fields
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 # An error of the calculator's own says nothing about the value Excel would show.
 _EXCEL_ERRORS = {"#DIV/0!", "#N/A", "#NULL!", "#NUM!", "#REF!", "#VALUE!"}
-_VML_FORMULA = re.compile(r"<\w+:Fmla(?!Macro)\w+>([^<]*)<")
+_VML_FORMULA = re.compile(r"<(?:\w+:)?Fmla(?!Macro)\w+(?:\s[^>]*)?>([^<]*)<")
 _CHAIN = "xl/calcChain.xml"
 # A total skips the cells that hold another total. The other two read the formula itself.
 _TOTALS = re.compile(r"\b(?:SUBTOTAL|AGGREGATE)\s*\(", re.IGNORECASE)

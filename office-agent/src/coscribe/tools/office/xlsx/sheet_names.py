@@ -24,7 +24,7 @@ _PRIVATE = "\ue000"
 _CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
 # One without a space, except in quotes or brackets: `sales!a:a`, `sales!plan[my column]`.
 _ADDRESS = re.compile(r"""\s*(?P<sheet>[^!]*)!(?P<cells>(?:'[^']*'|\[[^\]]*\]|[^\s'\[])*)\s*""")
-_VML_FORMULA = re.compile(r"(<\w+:Fmla(?!Macro)\w+>)([^<]*)(?=<)")
+_VML_FORMULA = re.compile(r"(<(?:\w+:)?Fmla(?!Macro)\w+(?:\s[^>]*)?>)([^<]*)(?=<)")
 _FORMULAS = {
     *("f", "formula", "formula1", "formula2", "definedName", "sqref"),
     *("calculatedColumnFormula", "totalsRowFormula"),
@@ -307,9 +307,11 @@ def _visit(
     ]
     found = []
     for part, data in list(entries.items()):
-        text = data.decode("utf-8", "replace") if part.endswith((".xml", ".vml", ".rels")) else ""
         if not part.startswith("xl/") or part.startswith(_WITHOUT):
             continue
+        if not part.endswith((".xml", ".vml", ".rels")):
+            continue
+        text = data.decode("utf-8", "replace")
         # openpyxl writes a letter outside ASCII as its number.
         plain = unescape(text) if "&#" in text else text
         # A link has its place as in a web address.

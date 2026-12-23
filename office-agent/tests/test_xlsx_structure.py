@@ -15,7 +15,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.table import Table
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
-from coscribe.tools.office.xlsx.sheet_names import renamed
+from coscribe.tools.office.xlsx.sheet_names import rename, renamed
 
 
 def _formula(cell: str, text: str) -> Any:
@@ -164,6 +164,42 @@ def test_a_rename_reaches_every_reference(tmp_path: Path, name: str) -> None:
     # A later change of the cell still reaches the formula.
     _cells(path, {"sheet": name, "at": "B2", "rows": [[100]]})
     assert _values(path)["B1"] == 200
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "<x:FmlaLink>{}!A1</x:FmlaLink>",
+        "<FmlaLink>{}!A1</FmlaLink>",
+        '<e:FmlaLink xmlns:e="urn:schemas-microsoft-com:office:excel">{}!A1</e:FmlaLink>',
+    ],
+)
+def test_a_control_link_follows_in_each_spelling_of_its_element(tmp_path: Path, link: str) -> None:
+    with ZipFile(_book(tmp_path)) as package:
+        entries = {name: package.read(name) for name in package.namelist()}
+    part = "xl/drawings/vmlDrawing1.vml"
+    entries[part] = f"<xml>{link.format('Sales')}</xml>".encode()
+    rename(entries, {"Sales": "Revenue"})
+    assert entries[part].decode() == f"<xml>{link.format('Revenue')}</xml>"
+
+
+@pytest.mark.parametrize("name", ["---", "\U0001f4b0"])
+def test_a_sheet_named_with_signs_only_changes_beside_a_picture(tmp_path: Path, name: str) -> None:
+    from openpyxl.drawing.image import Image
+    from PIL import Image as Picture
+
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    Picture.new("RGB", (4, 4), "red").save(tmp_path / "red.png")
+    book["Summary"].add_image(Image(tmp_path / "red.png"), "F2")
+    book["Archive"].title = name
+    book.save(path)
+    original = path.read_bytes()
+    _edit(path, _rename(name, "Old"))
+    assert load_workbook(path).sheetnames == ["Sales", "Old", "Summary"]
+    path.write_bytes(original)
+    _edit(path, {"op": "delete_sheet", "sheet": name})
+    assert load_workbook(path).sheetnames == ["Sales", "Summary"]
 
 
 def test_sheets_that_trade_names_take_their_references_along(tmp_path: Path) -> None:
