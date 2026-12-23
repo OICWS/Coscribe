@@ -140,8 +140,11 @@ def _keep(path: Path, data: bytes, source: str) -> str:
         previous = {entry["version"] for entry in entries}
         added = _append(entries, version, source)
         folder.mkdir(parents=True, exist_ok=True)
+        snapshot = folder / f"{version}.md"
+        # An interrupted block save leaves snapshots no index names; they are not ours to remove.
+        created = not snapshot.exists()
         if _kept(folder, version) is None:
-            _write_atomically(folder / f"{version}.md", data)
+            _write_atomically(snapshot, data)
         if not added:
             return version
         entries = entries[-_KEEP:]
@@ -150,8 +153,8 @@ def _keep(path: Path, data: bytes, source: str) -> str:
         try:
             _write_atomically(folder / "index.json", json.dumps(entries).encode("utf-8"))
         except OSError:
-            if version not in previous:
-                (folder / f"{version}.md").unlink(missing_ok=True)
+            if created:
+                snapshot.unlink(missing_ok=True)
             raise
         prune(folder, previous - {e["version"] for e in entries})
     return version

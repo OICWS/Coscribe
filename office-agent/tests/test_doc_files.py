@@ -23,6 +23,7 @@ from coscribe.tools.office.doc import (
     restore_doc_version,
     save_doc_edits,
 )
+from coscribe.tools.office.doc.files import version_of
 
 SOURCE = "---\ncoscribe: doc\ntitle: Plan\n---\n\n# Plan\n\nFirst paragraph.\n\n- one\n- two\n"
 
@@ -211,6 +212,26 @@ def test_a_version_that_cannot_be_kept_leaves_the_history_as_it_was(
     assert {p.name: p.read_bytes() for p in versions.iterdir()} == held
     remember_doc_version(path, "seen")
     assert len(list(versions.glob("*.md"))) == min(kept + 1, 20)
+
+
+def test_a_failed_index_keeps_a_copy_that_was_already_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupted block save leaves a copy that the list does not name."""
+    path = _doc(tmp_path)
+    remember_doc_version(path, "seen")
+    path.write_text(SOURCE + "\nStaged.\n", encoding="utf-8")
+    versions = tmp_path / "plan.doc" / "versions"
+    staged = versions / f"{version_of(path.read_bytes())}.md"
+    staged.write_bytes(path.read_bytes())
+
+    def full(src: Path, dst: Path, **kwargs: Any) -> None:
+        raise OSError("no space left")
+
+    monkeypatch.setattr(_file_locks, "replace_with_retry", full)
+    with pytest.raises(OSError):
+        remember_doc_version(path, "seen")
+    assert staged.read_bytes() == path.read_bytes()
 
 
 def test_the_persons_saves_are_one_step_and_only_twenty_versions_are_kept(tmp_path: Path) -> None:
