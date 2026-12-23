@@ -283,6 +283,7 @@ def _make_lifespan(
         async with CheckpointConversations.open(checkpoint_path) as checkpointer:
             mcp_connect_task: asyncio.Task[Any] | None = None
             sweep: asyncio.Task[Any] | None = None
+            trim: asyncio.Task[int] | None = None
             try:
                 checkpointer_holder["checkpointer"] = checkpointer
                 await migrate_to_environments(settings, checkpointer)
@@ -303,8 +304,11 @@ def _make_lifespan(
                 await scheduler.start()
                 # This cleanup is independent of whether the app can start.
                 sweep = asyncio.create_task(asyncio.to_thread(sweep_unused_folder_grants, settings))
+                trim = asyncio.create_task(CheckpointConversations(checkpointer).prune_stored())
                 yield
             finally:
+                if trim is not None:
+                    trim.cancel()
                 await scheduler.stop()
                 if mcp_connect_task is not None and not mcp_connect_task.done():
                     mcp_connect_task.cancel()
