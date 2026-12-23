@@ -45,6 +45,9 @@ class _Page:
     drawings: list[tuple[Any, ...]] = field(default_factory=list)
     # A picture or gradient in the body, which can differ from another of the same place and size.
     body_image: bool = False
+    # A visible shape in the body that is no rule or page frame. On every page it is still what
+    # the page shows.
+    body_shape: bool = False
     off: bool = False
     height: float = 0.0
 
@@ -118,7 +121,11 @@ def _found(pdf_path: Path) -> tuple[int, dict[str, Any]]:
             letters = [sum(lines.values()) for lines in body]
             empty, unverified = [], []
             for index, page in enumerate(pages):
-                if letters[index] or any(key not in repeated for key in page.drawings):
+                if (
+                    letters[index]
+                    or page.body_shape
+                    or any(key not in repeated for key in page.drawings)
+                ):
                     continue
                 candidate = document[index]
                 try:
@@ -227,11 +234,28 @@ def _page_facts(page: Any) -> _Page:
         bounds = obj.get_bounds()
         look = _path_look(obj) if obj.type == pdfium_c.FPDF_PAGEOBJ_PATH else ()
         facts.drawings.append((obj.type, tuple(round(v) for v in bounds), look))
+        if look and _is_body_shape(bounds, look, bottom_edge + band, top_edge - band):
+            facts.body_shape = True
         if obj.type in (pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_SHADING):
             _, bottom, _, top = bounds
             if top > bottom_edge + band and bottom < top_edge - band:
                 facts.body_image = True
     return facts
+
+
+def _is_body_shape(
+    bounds: tuple[float, ...], look: tuple[Any, ...], low: float, high: float
+) -> bool:
+    """Whether a path can be a page's content wherever it repeats: not a header's or footer's, a
+    straight rule, a frame or stripe down the page, or something white or see-through."""
+    left, bottom, right, top = bounds
+    fill_mode, stroked, stroke_width, fill, stroke = look[1]
+    if min(right - left, top - bottom) <= stroke_width + 2:
+        return False
+    if (bottom < low and top > high) or not low < (bottom + top) / 2 < high:
+        return False
+    painted = [colour for colour, on in ((fill, fill_mode), (stroke, stroked)) if on]
+    return any(colour[3] and min(colour[:3]) < 255 for colour in painted)
 
 
 def _path_look(path: Any) -> tuple[Any, ...]:

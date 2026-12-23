@@ -681,5 +681,6 @@ def test_a_header_that_would_lie_outside_a_smaller_page_is_not_copied(tmp_path: 
     for case in [(400, 820, (350, 842)), (320, 820, (350, 842)), (40, 820, (595, 792))]:
         report = copied(*case)
         assert not report["copied_to"] and outside in report["not_changed"][2]
-    for case in [(40, 820, (350, 842)), (500, 820, (900, 900)), (530, 820, (595, 842))]:
+    # 530 plus the 52 points Helvetica takes ends at 582.
+    for case in [(40, 820, (350, 842)), (500, 820, (900, 900)), (530, 820, (585, 842))]:
         assert copied(*case)["copied_to"] == [2]

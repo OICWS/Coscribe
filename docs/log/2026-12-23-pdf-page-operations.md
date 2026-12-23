@@ -19,8 +19,9 @@ did not name. Bugs 92, 108, 122, 133, 213, 216, 227, 234, 242, 258 and 276 of #1
   typeface also draws the ideograph, or when the file writes the ideograph out beside a shared
   glyph (`/ActualText`), as Cairo and today's Chrome do.
 - `WritePdf` continues a table row taller than a page on the next one.
-- The page check compares what drawings look like, not only their size, and measures the words
-  after an emoji where they are.
+- The page check compares what drawings look like, not only their size. A visible shape in the body
+  is content even when every page repeats it; rules, frames, stripes and banners are not. It measures
+  the words after an emoji where they are.
 
 ## Not verified
 - Opening the results in Acrobat or another reader on Windows.
