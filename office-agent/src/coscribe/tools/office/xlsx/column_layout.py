@@ -179,9 +179,15 @@ def widen_for_values(
         apply_spans(sheet, spans)
 
 
-def widen_in_file(path: Path, sheet: Worksheet, cells: list[Any], width_starts: set[int]) -> None:
+def widen_in_file(
+    path: Path,
+    sheet: Worksheet,
+    cells: list[Any],
+    width_starts: set[int],
+    like_left: set[int] | None = None,
+) -> None:
     """The same for a file that was not written from `sheet`, which has the new values."""
-    needed = _needed(sheet, sheet_spans(sheet, width_starts), None, cells, None)
+    needed = _needed(sheet, sheet_spans(sheet, width_starts), None, cells, like_left)
     _patch_cols(path, sheet.title, needed, sheet_default_width(sheet))
 
 

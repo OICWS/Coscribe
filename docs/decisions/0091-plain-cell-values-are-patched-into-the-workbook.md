@@ -1,7 +1,7 @@
 # 0091. Plain cell values are patched into the workbook
 
 Status: accepted for this one kind of edit (batch 43 B1 in #1341). Narrows 0011 and builds on 0090.
-Whether more kinds follow is the maintainer's decision (B2).
+Extended by 0094 to formulas, looks and new cells.
 
 ## Context
 
@@ -29,6 +29,5 @@ that show them. Every other member of the package keeps its bytes.
 
 ## Consequences
 
-There are two ways to save a workbook. Formats, new cells, formulas, rows and columns still use the
-rebuild. A saved value of a formula that the edit does not reach stays as it was, also when it was
+There are two ways to save a workbook, and 0094 says which edits use which. A saved value of a formula that the edit does not reach stays as it was, also when it was
 out of date before.

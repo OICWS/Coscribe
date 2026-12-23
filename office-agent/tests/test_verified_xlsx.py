@@ -204,6 +204,7 @@ def test_batch_targets_follow_a_sheet_rename(tmp_path: Path) -> None:
     assert load_workbook(path)["Data"].column_dimensions["B"].width == 24
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_border_on_existing_merge_only_allows_the_written_edge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

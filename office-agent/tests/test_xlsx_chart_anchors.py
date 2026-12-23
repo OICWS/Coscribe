@@ -17,6 +17,7 @@ from openpyxl.drawing.spreadsheet_drawing import (
 from openpyxl.drawing.xdr import XDRPoint2D, XDRPositiveSize2D
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
+from coscribe.tools.office.xlsx.original import Original
 
 _SAMPLES = ("absolute-two.xlsx", "one-cell-offset-two.xlsx")
 
@@ -164,6 +165,8 @@ def test_chart_parts_may_be_renumbered_but_not_rebound(
     original = path.read_bytes()
     with monkeypatch.context() as patch:
         _patch_stage(patch, "swap")
+        # It would find each chart by its place and undo the swap.
+        patch.setattr(Original, "charts", lambda *_: None)
         with pytest.raises(ValueError, match="collateral.*series Inputs!"):
             _write(path)
     assert path.read_bytes() == original
