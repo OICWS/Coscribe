@@ -220,12 +220,15 @@ def _foreign(argument: str) -> bool:
 
 def makes_brackets(formula: str) -> bool:
     """Whether an INDIRECT can put brackets from a function around what cells hold, as in
-    `A1&CHAR(91)&B1&CHAR(93)`. With one CHAR, as in `CHAR(65+A1)&"5"`, it cannot."""
-    return any(
-        len(re.findall(r"\b(?:UNI)?CHAR\s*\(", bare := _bare(arguments[0]), re.IGNORECASE)) > 1
-        and _READS.search(bare)
-        for arguments in _calls_of(formula, "INDIRECT")
-    )
+    `A1&CHAR(91)&B1&CHAR(93)`. With one CHAR, as in `CHAR(65+A1)&"5"`, it cannot, unless a text
+    has the other bracket."""
+    for argument in (arguments[0] for arguments in _calls_of(formula, "INDIRECT")):
+        bare = _bare(argument)
+        made = len(re.findall(r"\b(?:UNI)?CHAR\s*\(", bare, re.IGNORECASE))
+        other = any(set(text) & set("[]") for text in re.findall(r'"[^"]*"', argument))
+        if _READS.search(bare) and (made > 1 or (made and other)):
+            return True
+    return False
 
 
 def _bare(formula: str) -> str:

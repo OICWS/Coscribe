@@ -860,7 +860,7 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
     _cells(path, {"sheet": "Plan", "at": "A9", "rows": [["Actual"]]})
     _cells(path, {"sheet": "Plan", "at": "G1", "rows": formulas})
     original = path.read_bytes()
-    with pytest.raises(ValueError, match=r"Plan!G2: .*from parts"):
+    with pytest.raises(ValueError, match=r"Plan!G2: .*(from|or) parts"):
         _cells(path, swap)
     assert path.read_bytes() == original
     _cells(path, {"sheet": "Plan", "at": "G2", "rows": [["none"]]})
@@ -977,6 +977,10 @@ def test_a_formula_that_adds_brackets_to_cells_stops_the_heading(
         ("CONCATENATE(Plan!$A$8,(Plan!$B$8))", ["Other1[", "Actual]"], False),
         ("Plan!$A$8&Plan!$B$8", ["Pl", "an1[Actual]"], True),
         ('Plan!$A$8&CHAR(91)&"Actual"&CHAR(93)', ["Plan1", ""], True),
+        ('Plan!$A$8&CHAR(91)&Plan!$B$8&"]"', ["Plan1", "Actual"], True),
+        ('Plan!$A$8&"["&Plan!$B$8&CHAR(93)', ["Plan1", "Actual"], True),
+        ('Plan!$A$8&CHAR(91)&Plan!$B$8&"]"', ["Plan1", "Item"], False),
+        ('Plan!A8&CHAR(91)&Plan!B8&"]"', ["Plan1", "Actual"], True),
         ("Plan!$A$8", ['="Plan1[Act"&"ual]"', "["], True),  # The result is not known here.
         ("LEFT(Plan!$A$8,14)", ["Other1[Actual]", "["], True),
         ("Plan!A8", ["Other1[Actual]", "["], True),  # Another cell at each place of use.

@@ -193,7 +193,16 @@ def _reads_elsewhere(
     from openpyxl.utils.cell import coordinate_to_tuple
 
     addresses = resolved(formula, read)
-    return addresses is not None and all(_renamed(a, tables) == a for a in addresses)
+    if addresses is None:
+        return False
+    shown = {place.text for place in text_addresses(formula).values()}
+    moved = [address for address in addresses if _renamed(address, tables) != address]
+    if hidden := [address for address in moved if address not in shown]:
+        raise ValueError(
+            f"{formula} has the address {hidden[0]!r} from cells or parts, so it cannot follow a "
+            "new heading. Change that formula first"
+        )
+    return not moved
 
 
 def _refuse_addresses_in_names(
