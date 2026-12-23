@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
 from functools import cached_property
 from io import BytesIO
 from pathlib import Path
@@ -335,10 +336,15 @@ class ParagraphEdit(WordEdit):
             if old.get(W14 + "paraId") is None:
                 # Every paragraph gets an id before an edit, also those of a text box in this one.
                 new.attrib.pop(W14 + "paraId", None)
-        for i, element in enumerate(self.document.element.iter(W + "p")):
+        # From the last to the first, so a text box comes before the paragraph it is anchored in.
+        for i, element in reversed([*enumerate(self.document.element.iter(W + "p"))]):
             plan = self.plans.get(element)
-            if plan and (wrong := plan.check(original[i], saved[i])):
+            if not plan:
+                continue
+            if wrong := plan.check(original[i], saved[i]):
                 raise ValueError(f"Word save refused in paragraph {i + 1}: {wrong}")
+            # This change is right, so for the paragraph around it the text box is as it was.
+            saved[i][:] = [deepcopy(child) for child in original[i]]
         return result
 
     def scope(self, before: Fields, after: Fields) -> tuple[set[str], set[str]]:

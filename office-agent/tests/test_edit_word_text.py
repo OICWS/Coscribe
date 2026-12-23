@@ -889,17 +889,61 @@ def test_text_after_a_field_over_paragraphs_is_edited(tmp_path: Path, track_chan
     assert "".join(parts[2:]) == ", Gate 31"
 
 
+def _with_a_text_box(root: Path, text: str) -> Path:
+    return _write(
+        root,
+        "<w:r><w:t>Due 40, paid 15.</w:t></w:r><w:r><w:pict><v:shape "
+        'xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>'
+        f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p><w:p><w:r><w:t>Second</w:t></w:r></w:p>"
+        "</w:txbxContent></v:textbox></v:shape></w:pict></w:r>",
+    )
+
+
+_BOTH: list[dict[str, Any]] = [{"old_text": "Due 40", "new_text": "Due 50", "replace_all": True}]
+_EACH = [
+    {"old_text": "Due 40, paid", "new_text": "Due 50, paid"},
+    {"old_text": "Due 40 in", "new_text": "Due 50 in"},
+]
+
+
+@pytest.mark.parametrize("edits", [_BOTH, _EACH])
+def test_a_paragraph_and_the_text_box_in_it_are_edited_together(
+    tmp_path: Path, edits: list[dict[str, Any]]
+) -> None:
+    path = _with_a_text_box(tmp_path, "Due 40 in the box")
+
+    DocxToolkit(tmp_path).edit_docx_text("a.docx", edits)
+
+    paragraph = Document(str(path)).element.body[0]
+    texts = [t.text for t in paragraph.iter(qn("w:t"))]
+    assert texts == ["Due 50, paid 15.", "Due 50 in the box", "Second"]
+
+
+@pytest.mark.parametrize("damaged", [0, 1, 2])
+def test_damage_beside_two_edited_paragraphs_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: int
+) -> None:
+    path = _with_a_text_box(tmp_path, "Due 40 in the box")
+    original = path.read_bytes()
+    save = DocxToolkit._save_edit
+
+    def spoiled(self: DocxToolkit, edit: Any) -> dict[str, object]:
+        list(edit.document.element.body[0].iter(qn("w:t")))[damaged].text += "!"
+        return save(self, edit)
+
+    monkeypatch.setattr(DocxToolkit, "_save_edit", spoiled)
+
+    with pytest.raises(ValueError, match="Word save refused"):
+        DocxToolkit(tmp_path).edit_docx_text("a.docx", _BOTH)
+
+    assert path.read_bytes() == original
+
+
 @pytest.mark.parametrize("operation", OPERATIONS)
 def test_a_text_box_without_paragraph_ids_does_not_stop_an_edit(
     tmp_path: Path, operation: str
 ) -> None:
-    box = "<w:p><w:r><w:t>In the box</w:t></w:r></w:p>"
-    path = _write(
-        tmp_path,
-        "<w:r><w:t>Due 40, paid 15.</w:t></w:r><w:r><w:pict><v:shape "
-        'xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>'
-        f"{box}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>",
-    )
+    path = _with_a_text_box(tmp_path, "In the box")
     new, edit = OPERATIONS[operation]
 
     edit(DocxToolkit(tmp_path))
