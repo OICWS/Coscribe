@@ -52,6 +52,11 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - Add matching English and Simplified Chinese entries for every new UI string in the area's
   JSON files (decision 0086). Store keys in constants and translate at render time so switching
   languages updates the UI. Never call a translation function at module scope.
+- What a person typed is never replaced or dropped by an answer that comes late or fails. A text the
+  server keeps goes through `lib/serverDraft.ts`; a text sent once through `lib/useSentText.ts`; a
+  request that ends by opening a page asks `markPage()` in `lib/nav.ts` before it sends. Add a new
+  box or opener to the list in the matching class test (`lib/serverDraft.test.tsx`,
+  `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
 - Unused files and exports fail `knip` (`knip.json`).
 - In the generated Slides source editor, free pictures and shapes show four corner grips.
   Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
@@ -97,7 +102,7 @@ Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
 `src/lib/workflowLabels.test.ts` (the autonomy a task's steps need), `src/components/workflow/plainSteps.test.ts` (a step in plain words), `src/components/workflow/plainOutline.test.ts` (a task's steps as the task page's Overview lists them), `src/components/workflow/runResult.test.ts` (what a run got, as its simple view says it), `src/lib/madeOutputs.test.ts` (the made files the notices above the message box offer), `src/lib/sessionList.test.ts` (the Sessions page's tabs, search and "8 minutes ago"), `src/lib/workspaceSites.test.ts` (a workspace's sites and which secrets reach them), `src/lib/folderRules.test.ts` (a folder's permission rules in words), `src/lib/docModel.test.ts`, `docEditing.test.ts` and `docCommentMarks.test.ts` (jsdom, the Doc editor's blocks, edits and comment marks), `src/lib/slides.test.ts`, `src/lib/transcriptGrouping.test.ts`,
 `src/components/chatlog/helpers.test.ts`, `src/lib/messageActions.test.ts` (which sent messages a rewind would leave changes after), `src/lib/reactions.test.ts` (the model's emoji on a message, out of the tool rows),
 `src/components/onboarding/steps.test.ts` (which Getting started steps the server's answers tick), `src/components/settings/searchIndex.test.ts` (every Settings row can be searched), `src/components/slides/sectionDom.test.ts` (jsdom, for that
-file only). `tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`)
+file only), `src/lib/scheduleRoundTrip.test.ts` (every schedule kind through the task form and back), `src/components/failedReads.test.tsx` (a read that failed can be tried again). `tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`)
 runs against a live `coscribe-web` and `npm run dev` (nightly, by hand, and before a matching UI or backend PR merges, in `.github/workflows/e2e.yml` with
 a stub model; `slides.spec.ts` builds a deck into the server's workspace
 (`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `e2e.yml` keeps one `SPECS` and one
@@ -165,3 +170,5 @@ under `src/`, and the per-area catalogs, wire contract and launch-token rule hol
 and the per-area catalogs, launch-token rule and size of `App.tsx` hold.
 2026-12-22: read against the code with the workflow language pull requests (#1755, #1756, #1757, #1760, #1762); every
 file and test it names exists, each area has both catalogs, and no translation runs at module scope.
+2026-12-23: read against the code with the drafts and schedule form (Batch 45 R4 in #1341); every file and test it
+names exists, and the shared draft rule, wire contract, launch-token rule and both catalogs hold.
