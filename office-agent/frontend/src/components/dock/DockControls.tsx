@@ -1,3 +1,4 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import { useEffect, useRef, useState, type ComponentType, type SVGProps } from "react";
 import { createPortal } from "react-dom";
 import { STAYS_IN_MAIN_WINDOW, type Direction, type Edge, type PanelId } from "../../lib/dockLayout";
@@ -28,11 +29,11 @@ export interface DockActions {
   popOut?: (id: PanelId) => void;
 }
 
-const MOVES: { edge: Edge; label: string; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
-  { edge: "left", label: "Move to the left", icon: LayoutLeftIcon },
-  { edge: "right", label: "Move to the right", icon: LayoutRightIcon },
-  { edge: "top", label: "Move to the top", icon: LayoutTopIcon },
-  { edge: "bottom", label: "Move to the bottom", icon: LayoutBottomIcon },
+const MOVES: { edge: Edge; icon: ComponentType<SVGProps<SVGSVGElement>> }[] = [
+  { edge: "left", icon: LayoutLeftIcon },
+  { edge: "right", icon: LayoutRightIcon },
+  { edge: "top", icon: LayoutTopIcon },
+  { edge: "bottom", icon: LayoutBottomIcon },
 ];
 
 const headerButton =
@@ -92,7 +93,7 @@ export function DockControls({ id, title, actions }: { id: PanelId; title: strin
       <button
         ref={buttonRef}
         type="button"
-        aria-label={filled ? `Restore ${title}` : `Expand ${title}`}
+        aria-label={filled ? panelsCopy("restorePanel", { title }) : panelsCopy("expandPanel", { title })}
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
         className={headerButton}
@@ -110,14 +111,14 @@ export function DockControls({ id, title, actions }: { id: PanelId; title: strin
       >
         {filled ? <ShrinkIcon className="h-4 w-4" /> : <ExpandIcon className="h-4 w-4" />}
       </button>
-      <button type="button" title="Close" aria-label={`Close ${title}`} className={headerButton} onClick={() => actions.close(id)}>
+      <button type="button" title={panelsCopy("close")} aria-label={panelsCopy("closePanel", { title })} className={headerButton} onClick={() => actions.close(id)}>
         <CloseIcon className="h-4 w-4" />
       </button>
       {anchor &&
         createPortal(
           <div
             role="menu"
-            aria-label={`Arrange ${title}`}
+            aria-label={panelsCopy("arrange", { title })}
             className="fixed z-50 w-[232px] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.12)]"
             style={{
               top: anchor.bottom + 6,
@@ -126,15 +127,15 @@ export function DockControls({ id, title, actions }: { id: PanelId; title: strin
             onPointerEnter={() => clearTimeout(closeTimer.current)}
             onPointerLeave={closeSoon}
           >
-            <div className="px-1 pb-1.5 text-[13px] text-[var(--muted)]">Move</div>
+            <div className="px-1 pb-1.5 text-[13px] text-[var(--muted)]">{panelsCopy("move")}</div>
             <div className="mb-2.5 flex gap-1.5">
-              {MOVES.map(({ edge, label, icon: Icon }) => (
+              {MOVES.map(({ edge, icon: Icon }) => (
                 <button
                   key={edge}
                   type="button"
                   role="menuitem"
-                  title={label}
-                  aria-label={label}
+                  title={panelsCopy(edge)}
+                  aria-label={panelsCopy(edge)}
                   className={actions.edgeOf(id) === edge ? menuButtonOn : menuButton}
                   disabled={actions.panelCount < 2}
                   onClick={() => run(() => actions.move(id, edge))}
@@ -143,13 +144,13 @@ export function DockControls({ id, title, actions }: { id: PanelId; title: strin
                 </button>
               ))}
             </div>
-            <div className="px-1 pb-1.5 text-[13px] text-[var(--muted)]">Fill and arrange</div>
+            <div className="px-1 pb-1.5 text-[13px] text-[var(--muted)]">{panelsCopy("layout")}</div>
             <div className="flex gap-1.5">
               <button
                 type="button"
                 role="menuitem"
-                title={filled ? "Restore" : "Fill the window"}
-                aria-label={filled ? "Restore" : "Fill the window"}
+                title={filled ? panelsCopy("restore") : panelsCopy("fill")}
+                aria-label={filled ? panelsCopy("restore") : panelsCopy("fill")}
                 className={filled ? menuButtonOn : menuButton}
                 onClick={() => run(() => actions.fill(filled ? null : id))}
               >
@@ -158,8 +159,8 @@ export function DockControls({ id, title, actions }: { id: PanelId; title: strin
               <button
                 type="button"
                 role="menuitem"
-                title="Side by side"
-                aria-label="Side by side"
+                title={panelsCopy("beside")}
+                aria-label={panelsCopy("beside")}
                 className={menuButton}
                 disabled={actions.panelCount < 2}
                 onClick={() => run(() => actions.arrange("row"))}
@@ -169,8 +170,8 @@ export function DockControls({ id, title, actions }: { id: PanelId; title: strin
               <button
                 type="button"
                 role="menuitem"
-                title="Stacked"
-                aria-label="Stacked"
+                title={panelsCopy("stacked")}
+                aria-label={panelsCopy("stacked")}
                 className={menuButton}
                 disabled={actions.panelCount < 2}
                 onClick={() => run(() => actions.arrange("col"))}
@@ -197,7 +198,7 @@ function OpenInNewWindow({ onClick }: { onClick: () => void }) {
         onClick={onClick}
       >
         <NewWindowIcon className="h-[18px] w-[18px]" />
-        Open in new window
+        {panelsCopy("detach")}
       </button>
     </>
   );

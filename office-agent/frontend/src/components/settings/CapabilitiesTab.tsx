@@ -1,3 +1,4 @@
+import { cap } from "../../lib/capabilitiesCopy";
 import { t } from "../../lib/i18n";
 import { useEffect, useState } from "react";
 import { getCapabilities, getScriptIsolation, retestScriptIsolation, setCapability } from "../../lib/rest";
@@ -18,11 +19,11 @@ function useCapabilities(active: boolean) {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (active) getCapabilities().then(setCapabilities, () => setError("Could not read the capabilities."));
+    if (active) getCapabilities().then(setCapabilities, () => setError(cap("readFailed")));
   }, [active]);
   const set = (name: keyof Capabilities, on: boolean) => {
     setError(null);
-    setCapability(name, on).then(setCapabilities, (err: unknown) => setError(err instanceof Error ? err.message : "Could not save."));
+    setCapability(name, on).then(setCapabilities, (err: unknown) => setError(err instanceof Error ? err.message : cap("saveFailed")));
   };
   return { capabilities, error, set };
 }
@@ -53,11 +54,11 @@ function useScriptIsolation(active: boolean) {
 }
 
 function isolationProblem(status: ScriptIsolation | null): string | null {
-  if (status?.state === "setup_failed") return `Scripts have no Python to run with yet. ${status.detail}`;
+  if (status?.state === "setup_failed") return cap("missing", { name: status.detail });
   if (status?.state === "failed")
-    return `Scripts are off here because they can't be kept to their folders on this computer (${(
+    return cap("disabled", { name: (
       CHECK_WORDS[status.failed] ?? status.failed
-    ).toLowerCase()}). Security software or a company policy can cause this. A conversation can still allow them from its environment.`;
+    ).toLowerCase() });
   return null;
 }
 
@@ -69,13 +70,13 @@ function ScriptsRow({ active, on, toggle }: { active: boolean; on: boolean; togg
       label={t("scripts")}
       description={
         <>
-          For work too big for the built-in tools, Coscribe writes a Python or Node.js script and runs it after you approve it, kept to the folders of its workspace.
+          {cap("scripts")}
           {on && problem && (
             <span className="mt-1 block text-[var(--danger)]">
-              {isolation.checking ? "Checking again…" : problem}{" "}
+              {isolation.checking ? cap("recheck") : problem}{" "}
               {!isolation.checking && (
                 <button type="button" className="underline" onClick={isolation.retry}>
-                  Retry
+                  {cap("retry")}
                 </button>
               )}
             </span>
@@ -104,8 +105,8 @@ function CodeRows({ values, onChange, code }: CodeRowsProps) {
         label={t("codeTasks")}
         description={
           <>
-            A chat passes work that needs real code, such as processing data across many files, to a coding agent and gets its report back.
-            {code.status && !code.status.installed && " Needs Codex, under Advanced below."}
+            {cap("code")}
+            {code.status && !code.status.installed && cap("needsCodex")}
             {on && problem && <span className="mt-1 block text-[var(--danger)]">{problem}</span>}
           </>
         }
@@ -115,13 +116,13 @@ function CodeRows({ values, onChange, code }: CodeRowsProps) {
         <SubRows>
           <SettingRow
             label={t("codeModel")}
-            description="What the coding agent runs on. Left as the chat's model, it works with an OpenAI model or a provider that serves the Responses API; with Claude or Gemini in the chat, pick one here."
+            description={cap("model")}
             control={<ConfiguredModelSelect ariaLabel={t("codeModel")} value={values[CODE_MODEL_KEY] ?? ""} onChange={(v) => onChange(CODE_MODEL_KEY, v)} />}
           />
           {approvals.permissions && (
             <SettingRow
               label={t("withoutAsking")}
-              description="Off, it asks before each file change."
+              description={cap("ask")}
               control={
                 <ToggleSwitch
                   label={t("withoutAsking")}
@@ -158,12 +159,12 @@ export function CapabilitiesTab({ active, values, onChange, onOpenEnvironments, 
   }
   return (
     <div className="flex flex-col gap-10">
-      <SettingsSection title="Capabilities">
+      <SettingsSection title={cap("title")}>
         {error && <p className="text-sm text-[var(--danger)]">{error}</p>}
         <SettingRows>
           <SettingRow
             label={t("editFiles")}
-            description="Coscribe writes and changes files in the folders of its workspace: Word, Excel, PowerPoint, PDF and text. Off, it only reads them and answers in the conversation; a script or command you approve can still write."
+            description={cap("files")}
             control={<ToggleSwitch label={t("editFiles")} on={capabilities.files} onClick={() => set("files", !capabilities.files)} />}
           />
           {capabilities.files && (

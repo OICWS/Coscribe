@@ -10,9 +10,10 @@ from typing import Any
 
 from coscribe_pdf import readable
 
-from .navigation import keep_navigation
+from .navigation import keep_navigation, pin_inserted_links
 from .running_text import apply_running_text, page_label, running_header
 from .tags import prune_tags, verify_tags
+from .xmp_properties import check_xmp_properties
 
 _PROPERTIES = {
     "title": "/Title",
@@ -323,6 +324,12 @@ def _stale_contents(writer: Any, order: list[Any], before: set[int]) -> str:
     return ""
 
 
+def _page_order_note(writer: Any, order: list[Any], before: list[int], notes: list[str]) -> str:
+    if list(map(id, order)) == before[: len(order)]:
+        return ""
+    return " ".join(filter(None, [_stale_contents(writer, order, set(before)), *notes]))
+
+
 def apply_edits(
     source: Path | BytesIO, target: Path, ops: list[dict[str, Any]], resolve: Any
 ) -> dict[str, Any]:
@@ -340,7 +347,8 @@ def apply_edits(
     renumbered = any(
         "{n}" in str(op.get("text", "")) for op in ops if op.get("op") == "running_text"
     )
-    label = page_label(writer) if moves and not renumbered else None
+    numbering_notes: list[str] = []
+    label = page_label(writer, notes=numbering_notes) if moves and not renumbered else None
     wants_header = any(op.get("op") == "copy_header" for op in ops)
     header = running_header(writer) if wants_header else None
     # Running text is found on the pages as they end up, so it waits for the page changes.
@@ -370,6 +378,8 @@ def apply_edits(
             raise ValueError(f"ops[{index}] ({kind}): missing {exc}") from None
         except ValueError as exc:
             raise ValueError(f"ops[{index}] ({kind}): {exc}") from None
+    check_xmp_properties(writer, ops)
+    pin_inserted_links(writer, order)
     extract = any(op["op"] == "keep" for op in page_ops)
     if extract or any(op["op"] == "delete" for op in page_ops):
         _prune_deleted_widgets(writer, order)
@@ -382,7 +392,7 @@ def apply_edits(
     for page in order:
         writer.add_page(page)
     # Read before a label is copied onto a page that went in, which would read as an entry.
-    note = _stale_contents(writer, order, set(before)) if page_ops else ""
+    note = _page_order_note(writer, order, before, numbering_notes) if page_ops else ""
     texts = _running_edits(writer, running, order, before, label, header)
     repaired = repair_text(writer)
     if extract:

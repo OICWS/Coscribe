@@ -401,6 +401,17 @@
             "title": "Block",
             "type": "integer"
           },
+          "block_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Text"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -1044,6 +1055,11 @@
       },
       "OpenFileRequest": {
         "properties": {
+          "current": {
+            "default": false,
+            "title": "Current",
+            "type": "boolean"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -9525,6 +9541,16 @@
               "title": "Path",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "current",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Current",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -9568,6 +9594,16 @@
             "schema": {
               "title": "Path",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "current",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Current",
+              "type": "boolean"
             }
           }
         ],

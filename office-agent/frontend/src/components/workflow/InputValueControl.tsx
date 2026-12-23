@@ -1,3 +1,5 @@
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
+import { valuesText } from "../../lib/valuesCopy";
 import { controlClass } from "../../lib/formStyles";
 import { isRelativeDate, RELATIVE_DATES, resolveDate } from "./inputKinds";
 import type { WorkflowInput } from "../../types/workflow";
@@ -31,15 +33,15 @@ function DateValue({
         value={choice}
         options={[
           { value: "", label: blank },
-          ...RELATIVE_DATES.map(([id, text]) => ({ value: id, label: text, group: "Worked out each run" })),
-          { value: FIXED, label: "A fixed date" },
+          ...RELATIVE_DATES.map((id) => ({ value: id, label: taskFieldsText(id), group: valuesText("workedOutEachRun") })),
+          { value: FIXED, label: valuesText("aFixedDate") },
         ]}
         onChange={(picked) => onChange(picked === FIXED ? resolveDate("today") : picked || null)}
       />
       {choice === FIXED && (
         <input
           type="date"
-          aria-label={`${label}, fixed date`}
+          aria-label={valuesText("fixedDate", { v1: label })}
           className={`${controlClass} min-w-0`}
           value={typeof value === "string" ? value : ""}
           onChange={(e) => onChange(e.target.value)}
@@ -50,9 +52,9 @@ function DateValue({
 }
 
 function placeholderFor(input: WorkflowInput, forRun: boolean, blank: string): string | undefined {
-  if (forRun && input.required === false) return "Can be left blank";
-  if (input.type === "file") return "A path in the workspace, e.g. reports/march.pdf";
-  if (input.type === "folder") return "A folder in the workspace, e.g. reports/2026";
+  if (forRun && input.required === false) return valuesText("canBeLeftBlank");
+  if (input.type === "file") return valuesText("aPathInTheWorkspaceE");
+  if (input.type === "folder") return valuesText("aFolderInTheWorkspaceE");
   return forRun ? undefined : blank;
 }
 
@@ -63,7 +65,7 @@ export function InputValueControl({
   onChange,
   label,
   forRun = false,
-  blank = "Asked each run",
+  blank = valuesText("askedEachRun"),
 }: {
   input: WorkflowInput;
   value: Value;
@@ -107,7 +109,7 @@ export function InputValueControl({
         variant="field"
         className="w-full"
         value={String(value ?? "")}
-        options={[{ value: "", label: forRun ? "Choose…" : blank }, ...(input.options ?? []).map((option) => ({ value: option, label: option }))]}
+        options={[{ value: "", label: forRun ? valuesText("choose") : blank }, ...(input.options ?? []).map((option) => ({ value: option, label: option }))]}
         onChange={(picked) => onChange(picked || null)}
       />
     );
@@ -120,7 +122,7 @@ export function InputValueControl({
         variant="field"
         className="w-full"
         value={current}
-        options={[...(forRun ? [] : [{ value: "", label: blank }]), { value: "yes", label: "Yes" }, { value: "no", label: "No" }]}
+        options={[...(forRun ? [] : [{ value: "", label: blank }]), { value: "yes", label: valuesText("yes") }, { value: "no", label: valuesText("no") }]}
         onChange={(picked) => onChange(picked === "" ? null : picked === "yes")}
       />
     );

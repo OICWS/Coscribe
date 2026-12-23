@@ -39,7 +39,8 @@ def page_texts(file_path: Path, start_page: int = 1, end_page: int = 0) -> list[
                 finally:
                     textpage.close()
                     page.close()
-                pages.append((index, text.replace("\r\n", "\n")))
+                # PDFium joins a hyphenated line break using U+FFFE instead of the printed dash.
+                pages.append((index, text.replace("\ufffe", "-").replace("\r\n", "\n")))
         finally:
             document.close()
     return pages

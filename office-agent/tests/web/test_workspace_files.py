@@ -1,12 +1,14 @@
 # ruff: noqa: E402
 """Web tests: the Files panel's routes list, search and serve a conversation's folders."""
 
+import os
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
+from coscribe.web.routes import workspace as routes
 from coscribe.web.routes.workspace import find_files, list_folder
 
 from .helpers import FakeToolCallingChatModel, _client_lg
@@ -72,3 +74,28 @@ def test_the_routes_serve_the_conversations_folder_and_nothing_outside_it(
     assert "attachment" not in page.headers.get("content-disposition", "")
     assert outside.status_code == 404 and escaped.status_code == 404
     assert no_root.status_code == 404
+
+
+@pytest.mark.parametrize(("closed", "status"), [("", 403), ("docs", 200)])
+def test_a_search_says_when_the_whole_folder_could_not_be_read(
+    closed: str, status: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bug 109: a folder that can't be read was searched as an empty one."""
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        workspace = (tmp_path / "workspace").resolve()
+        _tree(workspace)
+        scan = os.scandir
+
+        def refuse(folder: Path) -> object:
+            if Path(folder) == workspace / closed:
+                raise PermissionError(13, "Permission denied")
+            return scan(folder)
+
+        monkeypatch.setattr(routes.os, "scandir", refuse)
+        answer = client.get("/api/threads/t_files/workspace/0/search", params={"q": "read"})
+
+    assert answer.status_code == status
+    if status == 200:
+        assert [e["path"] for e in answer.json()["entries"]] == ["Readme.md"]
+    else:
+        assert "Permission denied" in answer.json()["error"]

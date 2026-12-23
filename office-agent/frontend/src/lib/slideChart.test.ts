@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // jsdom for this file only: these functions change DOM nodes.
 import { describe, expect, it } from "vitest";
-import { chartTitle, chartType, isStacked, readSpec, seriesOf, setChartTitle, setChartType, setLabels, setLegend, setSeriesColour, setAxisTitle, setStacked, setValueAxisSetting, showsLabels, showsLegend, valueAxisSetting } from "./slideChart";
+import { axisTitle, chartTitle, chartType, isStacked, readSpec, seriesOf, setChartTitle, setChartType, setLabels, setLegend, setSeriesColour, setAxisTitle, setStacked, setValueAxisSetting, showsLabels, showsLegend, valueAxisSetting } from "./slideChart";
 import { elementsOf, parseSection } from "./slideSource";
 
 const SPEC = { type: "column", categories: ["A", "B"], series: [{ name: "Q2", values: [1, 2] }, { name: "Q3", values: [3, 4] }], font_size: 27 };
@@ -75,6 +75,49 @@ describe("axes", () => {
     setAxisTitle(el, "category", " ");
     setAxisTitle(el, "value", "");
     expect(readSpec(el)).not.toHaveProperty("axis_titles");
+  });
+
+  it("edits and clears the exported title without exposing a lower-priority alias", () => {
+    const source = {
+      ...SPEC,
+      category_axis_title: "Month",
+      value_axis_title: "Sales",
+      axis_titles: { category: "Ignored title" },
+    };
+    const el = elementsOf(parseSection(`<section><x-chart id="c">${JSON.stringify(source)}</x-chart></section>`))[0];
+    const before = el.textContent;
+    expect(axisTitle(el, "category")).toBe("Month");
+    expect(axisTitle(el, "value")).toBe("Sales");
+    expect(el.textContent).toBe(before);
+    setAxisTitle(el, "category", "Quarter");
+    expect(readSpec(el)).toEqual({ ...source, category_axis_title: "Quarter" });
+    setAxisTitle(el, "category", " ");
+    expect(axisTitle(el, "category")).toBe("");
+    expect(readSpec(el)).toEqual({ ...source, category_axis_title: "" });
+  });
+
+  it("preserves styled fallback titles and the other axis in the existing camel-case map", () => {
+    const x = { value: "Old month", font_color: "#112233", font_size: 20 };
+    const source = { ...SPEC, style: { axisTitles: { x, value: "Sales" }, colors: ["#123456"] } };
+    const el = elementsOf(parseSection(`<section><x-chart id="c">${JSON.stringify(source)}</x-chart></section>`))[0];
+    expect(axisTitle(el, "category")).toBe("Old month");
+    setAxisTitle(el, "category", "New month");
+    expect(readSpec(el)).toEqual({ ...source, style: { ...source.style, axisTitles: { ...source.style.axisTitles, x: { ...x, text: "New month" } } } });
+    setAxisTitle(el, "category", "");
+    expect(axisTitle(el, "category")).toBe("");
+    expect(axisTitle(el, "value")).toBe("Sales");
+    expect(readSpec(el)?.style).toEqual({ ...source.style, axisTitles: { ...source.style.axisTitles, x: { ...x, text: "" } } });
+  });
+
+  it("adds a missing title without shadowing a camel-case map that holds the other axis", () => {
+    const source = { ...SPEC, axisTitles: { value: "Sales" } };
+    const el = elementsOf(parseSection(`<section><x-chart id="c">${JSON.stringify(source)}</x-chart></section>`))[0];
+    setAxisTitle(el, "category", "Month");
+    expect(readSpec(el)).toEqual({ ...source, axisTitles: { value: "Sales", category: "Month" } });
+    expect(axisTitle(el, "value")).toBe("Sales");
+    setAxisTitle(el, "category", "");
+    expect(axisTitle(el, "category")).toBe("");
+    expect(axisTitle(el, "value")).toBe("Sales");
   });
 
   it("sets the value axis range and format, and clears them back to automatic", () => {

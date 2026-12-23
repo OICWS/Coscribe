@@ -1,3 +1,4 @@
+import { resultsText } from "../../lib/resultsCopy";
 import { type ReactNode, useState } from "react";
 import { capitalize, formatRunTime, latestRun } from "../../lib/runLabels";
 import { plainDefault } from "./inputKinds";
@@ -38,12 +39,12 @@ const linkButton =
  * change there. */
 function filledBy(task: ScheduledTask): Record<string, string> {
   const rule = task.schedule;
-  if (rule.kind === "folder" && rule.input) return { [rule.input]: "the new file that arrived in the folder" };
+  if (rule.kind === "folder" && rule.input) return { [rule.input]: resultsText("theNewFileThatArrivedIn") };
   if (rule.kind !== "connector" && rule.kind !== "webhook") return {};
-  const what = rule.kind === "webhook" ? "event" : "new item";
+  const what = rule.kind === "webhook" ? "event" : resultsText("newItem");
   const filled: Record<string, string> = {};
   for (const [name, path] of Object.entries(rule.inputs_from ?? {})) {
-    if (path) filled[name] = path === "*" ? `the whole ${what}` : `the ${what}'s ${path}`;
+    if (path) filled[name] = path === "*" ? resultsText("theWhole", { v1: what }) : resultsText("theS", { v1: what, v2: path });
   }
   return filled;
 }
@@ -62,7 +63,7 @@ function Inputs({
   return (
     <div>
       <div className="mb-1.5 text-[13px] font-medium text-[var(--muted)]">
-        {onlyTheFile ? "Works on" : "You fill in, each time it runs"}
+        {onlyTheFile ? resultsText("worksOn") : resultsText("youFillInEachTimeIt")}
       </div>
       <ul className="flex flex-col gap-1 text-sm">
         {workflow.inputs.map((input) => {
@@ -80,16 +81,16 @@ function Inputs({
             <li key={input.name} className="flex min-h-8 items-center justify-between gap-3">
               <span className="min-w-0">
                 {input.label || input.name}
-                {input.required === false && <span className="text-[var(--muted)]"> (optional)</span>}
+                {input.required === false && <span className="text-[var(--muted)]"> {resultsText("optional")}</span>}
                 {usual !== null && (
                   <span className="text-[var(--muted)]">
                     {" "}
-                    · usually <span className="break-all">{usual}</span>
+                    {resultsText("usually397")} <span className="break-all">{usual}</span>
                   </span>
                 )}
               </span>
               <button type="button" className={`${linkButton} shrink-0`} onClick={() => onChange(input.name)}>
-                Change
+                {resultsText("change")}
               </button>
             </li>
           );
@@ -105,11 +106,11 @@ function Waits({ workflow }: { workflow: Workflow }) {
   if (waits.length === 0) return null;
   return (
     <div>
-      <div className="mb-1.5 text-[13px] font-medium text-[var(--muted)]">It stops and waits for you</div>
+      <div className="mb-1.5 text-[13px] font-medium text-[var(--muted)]">{resultsText("itStopsAndWaitsForYou")}</div>
       <ul className="flex flex-col gap-1 text-sm">
         {waits.map((step) => (
           <li key={step.id}>
-            {step.kind === "approval" ? "Your OK" : "Your answer"} at <span className="font-medium">{step.title}</span>
+            {step.kind === "approval" ? resultsText("yourOk") : resultsText("yourAnswer")} {resultsText("at")} <span className="font-medium">{step.title}</span>
             {step.kind === "ask" && (
               <span className="text-[var(--muted)]">
                 {" "}
@@ -141,17 +142,17 @@ function WhatItDoes({
   return (
     <>
       <Section
-        title="What it does"
+        title={resultsText("whatItDoes")}
         action={
           <button type="button" className={linkButton} onClick={onShowDetails}>
             <PencilIcon className="h-3 w-3" />
-            Edit the steps
+            {resultsText("editTheSteps")}
           </button>
         }
       >
         <PlainStepList workflow={workflow} onOpenStep={setEditing} openStepId={editing} />
         <button type="button" className={`${linkButton} mt-3`} onClick={() => setChart(!chart)}>
-          {chart ? "Hide the flowchart" : "Show the flowchart"}
+          {chart ? resultsText("hideTheFlowchart") : resultsText("showTheFlowchart")}
         </button>
         {chart && (
           <div className="mt-3">
@@ -190,12 +191,12 @@ function NeedsFromYou({
   const input = workflow.inputs.find((i) => i.name === editingInput);
 
   return (
-    <Section title="What it needs from you">
+    <Section title={resultsText("whatItNeedsFromYou")}>
       <div className="flex flex-col divide-y divide-[var(--border)] [&>*:not(:first-child)]:pt-3 [&>*:not(:last-child)]:pb-3">
         <Inputs workflow={workflow} filled={filledBy(task)} onChange={setEditingInput} />
         <Waits workflow={workflow} />
         <div>
-          <div className="mb-1.5 text-[13px] font-medium text-[var(--muted)]">It may touch</div>
+          <div className="mb-1.5 text-[13px] font-medium text-[var(--muted)]">{resultsText("itMayTouch")}</div>
           <WorkflowPermissions
             workflow={workflow}
             triggerId={task.trigger_id}
@@ -236,31 +237,31 @@ function Glance({
   const last = latestRun(task);
   const tiles: { label: string; value: ReactNode; open: () => void; title: string }[] = [
     {
-      label: "When it runs",
-      value: task.schedule.kind === "manual" ? "When you start it" : describeSchedule(task.schedule),
+      label: resultsText("whenItRuns"),
+      value: task.schedule.kind === "manual" ? resultsText("whenYouStartIt") : describeSchedule(task.schedule),
       open: onShowSettings,
-      title: "Change when it runs",
+      title: resultsText("changeWhenItRuns"),
     },
     {
-      label: "Last run",
+      label: resultsText("lastRun"),
       value: last ? (
         <span className="flex min-w-0 items-center gap-1.5">
           <RunStatusIcon status={last.status} />
           <span className="truncate">{capitalize(formatRunTime(last.started_at))}</span>
         </span>
       ) : (
-        "Not run yet"
+        resultsText("notRunYet")
       ),
       open: onShowRuns,
-      title: "See its runs",
+      title: resultsText("seeItsRuns"),
     },
     {
-      label: "If a step stops working",
+      label: resultsText("ifAStepStopsWorking"),
       value: PLAIN_LABEL[workflow.autonomy ?? neededAutonomy(workflow)],
       open: onShowSettings,
-      title: "Change what happens when a step stops working",
+      title: resultsText("changeWhatHappensWhenAStep"),
     },
-    { label: "Workspace", value: environment, open: onShowSettings, title: "See what it may touch" },
+    { label: resultsText("workspace"), value: environment, open: onShowSettings, title: resultsText("seeWhatItMayTouch") },
   ];
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="task-glance">
@@ -311,7 +312,7 @@ export function ScheduledTaskSimple({
   return (
     <div className="flex flex-col gap-4" data-testid="task-simple-view">
       <div className="flex flex-col gap-4">
-        <TaskOverviewLine triggerId={task.trigger_id} version={task.version ?? 1} />
+        <TaskOverviewLine key={task.trigger_id} triggerId={task.trigger_id} version={task.version ?? 1} />
         <Glance
           task={task}
           workflow={workflow}

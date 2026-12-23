@@ -100,7 +100,7 @@ export function DocEditor({
       <CommentsToggle shown={comments.show} dot={comments.open.length > 0} onToggle={() => comments.setShow((now) => !now)} />
       {editor && <div inert={previewing || state.kind === "conflict"}><DocToolbar editor={editor} look={look} onLook={changeLook} onPicture={() => choosePicture((file) => addPicture.current(file))} /></div>}
       {editor && !previewing && state.kind !== "conflict" && (
-        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={(text, send) => void comments.add(text, send)} />
+        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={comments.add} />
       )}
       <DocNotices
         problem={comments.problem ?? store.failed}
@@ -117,8 +117,8 @@ export function DocEditor({
             hintFor={comments.hintFor}
             onSendUnsent={onAsk && comments.sendUnsent}
             onResolve={(id, resolved) => void store.act(resolveDocComment(threadId, path, id, resolved))}
-            onReply={(id, text) => void store.act(replyToDocComment(threadId, path, id, text))}
-            onEdit={(id, text) => void store.act(editDocComment(threadId, path, id, text))}
+            onReply={(id, text) => store.act(replyToDocComment(threadId, path, id, text))}
+            onEdit={(id, text) => store.act(editDocComment(threadId, path, id, text))}
             onDelete={(id) => void store.act(deleteDocComment(threadId, path, id))}
             onClose={() => comments.setShow(false)}
           />, frame)}

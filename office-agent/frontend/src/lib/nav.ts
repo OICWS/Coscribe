@@ -36,6 +36,13 @@ function navigate(change: (params: URLSearchParams) => void, { replace = false }
   window.dispatchEvent(new Event(THREAD_CHANGE_EVENT));
 }
 
+/** Taken before a request that ends by opening a page: whether the person is still where they asked
+ * for it. Gone elsewhere, they stay there. */
+export function markPage(): () => boolean {
+  const asked = window.location.search;
+  return () => window.location.search === asked;
+}
+
 export function goToThread(threadId: string): void {
   navigate((params) => {
     params.set("thread", threadId);

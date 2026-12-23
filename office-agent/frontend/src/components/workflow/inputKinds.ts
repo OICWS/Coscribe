@@ -1,36 +1,28 @@
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
 import type { WorkflowInput } from "../../types/workflow";
 
 // Mirrors workflow_spec/inputs.py: the kinds of value a workflow asks for at each run, and the
 // dates a date input can default to, worked out on the day each run starts.
 
 export const INPUT_TYPE_LABEL: Record<WorkflowInput["type"], string> = {
-  text: "Text",
-  number: "Number",
-  date: "Date",
-  choice: "Choice",
-  yes_no: "Yes or no",
-  file: "File",
-  folder: "Folder",
+  get text() { return taskFieldsText("text"); },
+  get number() { return taskFieldsText("number"); },
+  get date() { return taskFieldsText("date"); },
+  get choice() { return taskFieldsText("choice"); },
+  get yes_no() { return taskFieldsText("yesOrNo"); },
+  get file() { return taskFieldsText("file"); },
+  get folder() { return taskFieldsText("folder"); },
 };
 
 export const RELATIVE_DATES = [
-  ["today", "Today"],
-  ["yesterday", "Yesterday"],
-  ["week_start", "Monday this week"],
-  ["last_week_start", "Monday last week"],
-  ["last_week_end", "Sunday last week"],
-  ["month_start", "First day of this month"],
-  ["last_month_start", "First day of last month"],
-  ["last_month_end", "Last day of last month"],
-  ["year_start", "First day of this year"],
+  "today", "yesterday", "week_start", "last_week_start", "last_week_end",
+  "month_start", "last_month_start", "last_month_end", "year_start",
 ] as const;
 
-export type RelativeDate = (typeof RELATIVE_DATES)[number][0];
-
-const RELATIVE_LABEL = Object.fromEntries(RELATIVE_DATES) as Record<RelativeDate, string>;
+export type RelativeDate = (typeof RELATIVE_DATES)[number];
 
 export function isRelativeDate(value: unknown): value is RelativeDate {
-  return typeof value === "string" && value in RELATIVE_LABEL;
+  return RELATIVE_DATES.some((id) => id === value);
 }
 
 function iso(date: Date): string {
@@ -70,8 +62,8 @@ export function resolveDate(value: RelativeDate, today: Date = new Date()): stri
 export function plainDefault(input: WorkflowInput): string | null {
   const value = input.default;
   if (value === null || value === "") return null;
-  if (input.type === "date" && isRelativeDate(value)) return RELATIVE_LABEL[value];
-  if (input.type === "yes_no") return value === true || value === "yes" ? "Yes" : "No";
+  if (input.type === "date" && isRelativeDate(value)) return taskFieldsText(value);
+  if (input.type === "yes_no") return value === true || value === "yes" ? taskFieldsText("yes") : taskFieldsText("no");
   return String(value);
 }
 

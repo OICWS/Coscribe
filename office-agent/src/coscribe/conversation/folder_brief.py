@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import json
 import logging
 import os
 from collections import Counter
@@ -23,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..runtime_lg import chat_turn
+from ..state_files import read_state, write_state
 
 logger = logging.getLogger(__name__)
 
@@ -109,27 +109,20 @@ class FolderBriefs:
     def __init__(self, state_dir: Path) -> None:
         self._path = Path(state_dir) / "folder-briefs.json"
 
-    def _all(self) -> dict[str, dict[str, str]]:
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def _all(self, *, changing: bool = False) -> dict[str, dict[str, str]]:
+        return read_state(self._path, dict, changing=changing)
 
     def get(self, folder: Path) -> dict[str, str] | None:
         return self._all().get(str(folder))
 
     def save(self, folder: Path, brief: str, signature: str) -> None:
-        data = self._all()
+        data = self._all(changing=True)
         data[str(folder)] = {
             "brief": brief,
             "signature": signature,
             "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        partial = self._path.with_suffix(".json.part")
-        partial.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        partial.replace(self._path)
+        write_state(self._path, data, indent=1)
 
 
 async def write_brief(model: Any, folder: Path, briefs: FolderBriefs) -> str:

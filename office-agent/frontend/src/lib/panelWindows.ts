@@ -41,6 +41,7 @@ export type PanelWindowState =
       threadId: string;
       tasks: ProgressItem[];
       plan: string | null;
+      planId: string | null;
       busy: boolean;
       comments: PlanComment[];
       review: { planId: string; steps: DraftStep[] } | null;

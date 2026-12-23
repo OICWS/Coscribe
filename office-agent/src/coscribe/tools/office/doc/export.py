@@ -99,7 +99,7 @@ def _nested_table(tokens: Iterator[tuple[int, Token]]) -> str:
         if token.type == "table_close":
             break
         if token.type == "inline":
-            cells.append(token.content)
+            cells.append(token.content.replace("|", r"\|"))
         elif token.type == "tr_close":
             rows.append("| " + " | ".join(cells) + " |")
             if len(rows) == 1:

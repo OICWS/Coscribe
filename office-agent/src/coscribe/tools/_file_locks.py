@@ -28,13 +28,15 @@ from __future__ import annotations
 
 import inspect
 import os
-import sys
 import threading
-import time
 from collections.abc import Callable
 from functools import wraps
 from pathlib import Path
 from typing import Any, TypeVar
+from uuid import uuid4
+
+from ..state_files import read_text_with_retry as read_text_with_retry
+from ..state_files import replace_with_retry as replace_with_retry
 
 _locks: dict[Path, threading.RLock] = {}
 _locks_guard = threading.Lock()
@@ -58,20 +60,6 @@ def file_lock(path: Path) -> threading.RLock:
         return lock
 
 
-def replace_with_retry(src: Path, dst: Path, *, attempts: int = 5, delay: float = 0.02) -> None:
-    """``os.replace`` that waits out a Windows virus scanner or indexer holding the
-    target for a few milliseconds; it raises ``PermissionError`` there even though the
-    caller holds the file lock. Other platforms get the plain call."""
-    for attempt in range(attempts):
-        try:
-            os.replace(src, dst)
-            return
-        except PermissionError:
-            if sys.platform != "win32" or attempt == attempts - 1:
-                raise
-            time.sleep(delay * (attempt + 1))
-
-
 def publish_exclusive(staged: Path, target: Path) -> None:
     """Install a staged file only if the destination is absent. The caller cleans up the stage."""
     if os.name == "nt":
@@ -86,7 +74,8 @@ def write_atomically(
     """`write` fills a hidden file beside `path`, which then replaces it whole: a write that
     fails half way leaves the old file as it was and no temporary file behind. A target open
     in another program fails in the replace, with `path` as the error's second filename."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    # Never from the name itself, which may already be as long as the filesystem allows.
+    tmp = path.with_name(f".coscribe-{uuid4().hex}.tmp")
     try:
         write(tmp)
         if not create_only:
@@ -101,19 +90,6 @@ def write_atomically(
             ) from exc
     finally:
         tmp.unlink(missing_ok=True)
-
-
-def read_text_with_retry(path: Path, *, attempts: int = 5, delay: float = 0.02) -> str:
-    """``read_text`` that waits out a writer's ``os.replace`` of the same file: Windows refuses
-    to open a file while it is being replaced. Other platforms get the plain call."""
-    for attempt in range(attempts):
-        try:
-            return path.read_text(encoding="utf-8")
-        except PermissionError:
-            if sys.platform != "win32" or attempt == attempts - 1:
-                raise
-            time.sleep(delay * (attempt + 1))
-    raise AssertionError("unreachable")
 
 
 def locked_by_path(method: _F) -> _F:

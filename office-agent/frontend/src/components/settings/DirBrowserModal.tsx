@@ -1,3 +1,4 @@
+import { ws } from "../../lib/workspacesCopy";
 import { useEffect, useState } from "react";
 import { browseDirs } from "../../lib/rest";
 import type { BrowseDirsEntry } from "../../types/settings";
@@ -81,7 +82,7 @@ export function DirBrowserModal({ onSelect, onClose }: DirBrowserModalProps) {
     <div className={`fixed inset-0 z-[60] flex items-center justify-center bg-black/40 ${DIALOG_INSET_CLASS}`} onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="flex h-[min(480px,100%)] w-[min(480px,90vw)] flex-col rounded-xl bg-[var(--panel-bg)] p-4 shadow-[var(--shadow)]">
         <div className="mb-2 flex items-center justify-between">
-          <span className="text-sm font-medium">Browse directories</span>
+          <span className="text-sm font-medium">{ws("browse")}</span>
           <button type="button" className="text-[var(--muted)]" onClick={onClose}>
             ✕
           </button>
@@ -93,7 +94,7 @@ export function DirBrowserModal({ onSelect, onClose }: DirBrowserModalProps) {
               className="cursor-pointer px-3 py-2 text-sm hover:bg-[var(--card-bg)]"
               onClick={() => navigate(parent)}
             >
-              .. (up)
+              {ws("up")}
             </div>
           )}
           {directories.map((dir) => (
@@ -109,7 +110,7 @@ export function DirBrowserModal({ onSelect, onClose }: DirBrowserModalProps) {
         {error && <div className="mt-2 text-xs text-red-500">{error}</div>}
         <div className="mt-3 flex justify-end gap-2">
           <button type="button" className="rounded-md border border-[var(--border)] px-3 py-1 text-sm" onClick={onClose}>
-            Cancel
+            {ws("cancel")}
           </button>
           <button
             type="button"
@@ -117,7 +118,7 @@ export function DirBrowserModal({ onSelect, onClose }: DirBrowserModalProps) {
             disabled={!path}
             onClick={() => path && onSelect(path)}
           >
-            Select this folder
+            {ws("select")}
           </button>
         </div>
       </div>

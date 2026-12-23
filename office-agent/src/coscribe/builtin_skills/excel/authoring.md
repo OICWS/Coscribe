@@ -55,6 +55,8 @@ refuses.
     are beside their table. Never copy the data into a new workbook to chart it there, and
     never split, rename or retype their columns for the chart. The `chart` op itself turns
     counts written as text ("82") under the chart into numbers, which Excel would plot as 0.
+    If converting integer text (including grouped counts) would drop leading zeros or lose
+    precision, use it as a category or select just the quantity series with `columns`.
   - A chart on another sheet, or of columns that are not side by side, still charts their
     cells: `source` is their table (`'Data'!A3:L12`) and `columns` names the series (`["D"]`).
     Don't copy or rescale values into a helper range for it. A table laid out across (ages

@@ -55,11 +55,11 @@ from weakref import WeakValueDictionary
 
 from dotenv import dotenv_values, load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, WebSocketException
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
-from starlette.requests import HTTPConnection
+from starlette.requests import HTTPConnection, Request
 
 from .. import __version__
 from ..code_runtime import (
@@ -90,6 +90,7 @@ from ..runtime_lg import (
     poll_due_wakes,
     reconcile_interrupted_runs,
 )
+from ..state_files import StateUnreadable
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import (
     SkillInfo,
@@ -283,6 +284,7 @@ def _make_lifespan(
         async with CheckpointConversations.open(checkpoint_path) as checkpointer:
             mcp_connect_task: asyncio.Task[Any] | None = None
             sweep: asyncio.Task[Any] | None = None
+            trim: asyncio.Task[int] | None = None
             try:
                 checkpointer_holder["checkpointer"] = checkpointer
                 await migrate_to_environments(settings, checkpointer)
@@ -303,8 +305,11 @@ def _make_lifespan(
                 await scheduler.start()
                 # This cleanup is independent of whether the app can start.
                 sweep = asyncio.create_task(asyncio.to_thread(sweep_unused_folder_grants, settings))
+                trim = asyncio.create_task(CheckpointConversations(checkpointer).prune_stored())
                 yield
             finally:
+                if trim is not None:
+                    trim.cancel()
                 await scheduler.stop()
                 if mcp_connect_task is not None and not mcp_connect_task.done():
                     mcp_connect_task.cancel()
@@ -410,13 +415,16 @@ def _startup_configuration(
     return hooks_config, custom_providers
 
 
+async def _state_unreadable(_request: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"error": str(error)}, status_code=503)
+
+
 def create_app_lg(settings: Settings | None = None) -> FastAPI:
-    # Same reasoning as create_app: each provider SDK's own os.getenv() call
-    # needs unprefixed keys in the real process environment, which Settings'
-    # own env_file parsing doesn't provide. Same dotenv_path() the CLI's
-    # settings loading uses -- main() below always passes
-    # settings explicitly (via _load_settings), so this branch only runs for
-    # a caller that constructs the app directly with settings=None.
+    # Each provider SDK's own os.getenv() call needs unprefixed keys in the real process
+    # environment, which Settings' own env_file parsing doesn't provide. Same dotenv_path() the
+    # CLI's settings loading uses -- main() below always passes settings explicitly (via
+    # _load_settings), so this branch only runs for a caller that constructs the app directly
+    # with settings=None.
     dotenv_path = _dotenv_path()
     # override=True: see cli.py's _load_settings docstring -- a stale
     # ambient HTTP_PROXY/HTTPS_PROXY (or any other var) already set at
@@ -581,6 +589,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         dependencies=[Depends(_valid_thread_path)],
+        exception_handlers={StateUnreadable: _state_unreadable},
         lifespan=_make_lifespan(
             settings,
             checkpoint_path,

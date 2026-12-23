@@ -4,10 +4,10 @@ Prints `scope=docs` when every changed file is documentation that only the docum
 read, `scope=selected` when every changed file can be placed in the import graph, and `scope=full`
 otherwise. With `--tests` it reads the same paths and prints the test files to run instead: the
 documentation tests for `docs`, the tests that can reach a change for `selected` (decision 0059),
-nothing for `full` (pytest then collects every test). The Linux `test` job and the Windows
-`pytest` job are required checks, so they always run and report; a `paths:` filter would leave
-them unreported and block the merge. Markdown that the product reads (a skill's SKILL.md, a
-template) is not documentation here.
+nothing for `full` (pytest then collects every test). The Linux `test` job on each push and the
+merge candidate, Windows included, select the same way. Both are required, so they always run and
+report; a `paths:` filter would leave them unreported and block the merge. Markdown that the
+product reads (a skill's SKILL.md, a template) is not documentation here.
 
 A test is selected when the modules it imports, followed through every module they import,
 reach a changed module; when its text names a changed file that is not Python; or when it is

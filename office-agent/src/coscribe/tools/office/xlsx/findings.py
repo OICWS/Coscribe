@@ -67,11 +67,16 @@ def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[Found]:
     merged = {(r, c) for rng in sheet.merged_cells.ranges for r, c in rng.cells}
     found = []
     for row in sheet.iter_rows():
+        dimension = sheet.row_dimensions.get(row[0].row)
+        if dimension is not None and dimension.hidden:
+            continue
         for cell in row:
             value = shown.cell(cell.row, cell.column).value
             if value in (None, "") or (cell.row, cell.column) in merged:
                 continue
             width = column_width(spans, cell.column, default)
+            if width == 0:  # Hidden spans and deliberately closed columns do not print.
+                continue
             need = needed_width(value, cell.number_format)
             if need <= width or cell.alignment.wrap_text:
                 continue

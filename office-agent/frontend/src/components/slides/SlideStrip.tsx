@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SlideInfo } from "../../lib/slides";
 import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon } from "../icons";
@@ -19,7 +20,7 @@ export function SlideThumb({ src }: { src: string }) {
   if (failed === src) {
     return (
       <span className="flex h-full w-full items-center justify-center bg-[var(--card-bg)] px-2 text-center text-xs text-[var(--muted)]">
-        This slide can't be shown here
+        {copy("thisSlideCantBeShownHere")}
       </span>
     );
   }
@@ -51,15 +52,15 @@ export function SlideFooter({
     <div className="shrink-0 border-t border-[var(--border)] bg-[var(--bg)]">
       <div className="flex h-11 shrink-0 items-center gap-1 px-3">
         {onNewSlide !== undefined && (
-          <button type="button" title={paused ? "AI is working" : onNewSlide ? "New slide" : "New slide unavailable for imported slides"}
-            aria-label="New slide" className={`${barButton} disabled:opacity-40`} disabled={!onNewSlide} onClick={onNewSlide ?? undefined}>
+          <button type="button" title={paused ? copy("aiWorking") : onNewSlide ? copy("newSlide") : copy("newSlideUnavailableForImportedSlides")}
+            aria-label={copy("newSlide")} className={`${barButton} disabled:opacity-40`} disabled={!onNewSlide} onClick={onNewSlide ?? undefined}>
             <PlusIcon className="h-[18px] w-[18px]" />
           </button>
         )}
         <button
           type="button"
-          title={notesShown ? "Hide speaker notes" : "Speaker notes"}
-          aria-label="Speaker notes"
+          title={notesShown ? copy("hideSpeakerNotes") : copy("speakerNotes")}
+          aria-label={copy("speakerNotes")}
           aria-pressed={notesShown}
           className={notesShown ? barButtonOn : barButton}
           onClick={onToggleNotes}
@@ -67,13 +68,13 @@ export function SlideFooter({
           <BookOpenIcon className="h-[17px] w-[17px]" />
         </button>
         <div className="flex-1" />
-        <div role="radiogroup" aria-label="View" className="flex rounded-lg bg-[var(--card-bg)] p-0.5">
+        <div role="radiogroup" aria-label={copy("view")} className="flex rounded-lg bg-[var(--card-bg)] p-0.5">
           <button
             type="button"
             role="radio"
             aria-checked={view === "slide"}
-            title="Slide"
-            aria-label="Slide"
+            title={copy("slide")}
+            aria-label={copy("slide")}
             className={segment(view === "slide")}
             onClick={() => onView("slide")}
           >
@@ -83,8 +84,8 @@ export function SlideFooter({
             type="button"
             role="radio"
             aria-checked={view === "canvas"}
-            title="Canvas"
-            aria-label="Canvas"
+            title={copy("canvas")}
+            aria-label={copy("canvas")}
             className={segment(view === "canvas")}
             onClick={() => onView("canvas")}
           >
@@ -95,8 +96,8 @@ export function SlideFooter({
           type="button"
           className={barButton}
           disabled={view === "canvas"}
-          title={view === "canvas" ? "Canvas view is showing, so there is no thumbnail strip to hide" : "Hide slide thumbnails"}
-          aria-label="Hide slide thumbnails"
+          title={view === "canvas" ? copy("canvasViewIsShowingSoThereIs") : copy("hideSlideThumbnails")}
+          aria-label={copy("hideSlideThumbnails")}
           onClick={onHideStrip}
         >
           <ChevronDownIcon className="h-4 w-4" />
@@ -139,7 +140,7 @@ export function SlideThumbnails({
         <button
           key={slide.name}
           type="button"
-          aria-label={`Slide ${i + 1}`}
+          aria-label={copy("slideNumber", { number: i + 1 })}
           aria-current={i === current}
           className={`relative aspect-video w-[156px] shrink-0 overflow-hidden rounded-lg border-2 bg-white ${i === current ? "border-[var(--accent)]" : "border-transparent hover:border-[var(--border-hover)]"}`}
           onClick={() => onSelect(i)}
@@ -195,8 +196,8 @@ export function SlideMiniBar({
       <button
         type="button"
         className={small}
-        title="Previous slide"
-        aria-label="Previous slide"
+        title={copy("previousSlide")}
+        aria-label={copy("previousSlide")}
         disabled={current === 0}
         onClick={() => onGo(-1)}
       >
@@ -208,8 +209,8 @@ export function SlideMiniBar({
       <button
         type="button"
         className={small}
-        title="Next slide"
-        aria-label="Next slide"
+        title={copy("nextSlide")}
+        aria-label={copy("nextSlide")}
         disabled={current >= count - 1}
         onClick={() => onGo(1)}
       >
@@ -219,14 +220,14 @@ export function SlideMiniBar({
       <button
         type="button"
         className={`${small} ${notesShown ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]" : ""}`}
-        title="Speaker notes"
-        aria-label="Speaker notes"
+        title={copy("speakerNotes")}
+        aria-label={copy("speakerNotes")}
         aria-pressed={notesShown}
         onClick={onToggleNotes}
       >
         <BookOpenIcon className="h-4 w-4" />
       </button>
-      <button type="button" className={small} title="Show slide thumbnails" aria-label="Show slide thumbnails" onClick={onShowStrip}>
+      <button type="button" className={small} title={copy("showSlideThumbnails")} aria-label={copy("showSlideThumbnails")} onClick={onShowStrip}>
         <ThumbnailsIcon className="h-4 w-4" />
       </button>
     </div>

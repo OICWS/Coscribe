@@ -25,6 +25,8 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at
   const [loaded, setLoaded] = useState<WorkbookPreview | null>(null);
   useViewerContent(threadId, path, loaded, loaded?.fileRevision);
   const [loading, setLoading] = useState(true);
+  // Asking again for a sheet whose read failed is a new read, though the sheet is the same.
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | true>("");
   useEffect(() => {
     const abort = new AbortController();
@@ -50,7 +52,7 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at
     }
     void load();
     return () => abort.abort();
-  }, [path, threadId, refreshKey, requested]);
+  }, [path, threadId, refreshKey, requested, attempt]);
 
   return <section className="spreadsheet-preview" aria-label={filesCopy("excel")} aria-busy={loading}>
     {loading && !loaded && <div className="spreadsheet-status" role="status">{filesCopy("excelLoading")}</div>}
@@ -63,7 +65,7 @@ export default function SpreadsheetPreview({ threadId, path, refreshKey = "", at
           {loaded.sheets.map((name) => <button
             type="button" key={name} aria-pressed={loaded.sheet?.name === name}
             aria-busy={loading && requested === name}
-            onClick={() => { if (loaded.sheet?.name !== name || error) setRequested(name); }}
+            onClick={() => { if (error) setAttempt((n) => n + 1); if ((requested ?? loaded.sheet?.name) !== name || error) setRequested(name); }}
           >{name}</button>)}
         </div>
         {loading && <span className="spreadsheet-note" role="status">{filesCopy("loadingShort")}</span>}

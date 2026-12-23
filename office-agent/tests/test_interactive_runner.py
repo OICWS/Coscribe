@@ -26,8 +26,9 @@ async def test_interactive_pass_keeps_the_attempt_and_answers_each_pause(tmp_pat
         async def aget_state(self, config):
             return pauses if self.started else SimpleNamespace(values={})
 
-        async def astream(self, data, *, config, stream_mode):
+        async def astream(self, data, *, config, stream_mode, durability):
             assert config["configurable"]["thread_id"] == "one"
+            assert durability == "sync"
             if not self.started:
                 self.started = True
                 assert config["run_id"] == first

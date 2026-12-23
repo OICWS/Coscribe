@@ -1,3 +1,4 @@
+import { setLocale } from "../../lib/i18n";
 import { describe, expect, it } from "vitest";
 import type { Workflow, WorkflowInput, WorkflowStep } from "../../types/workflow";
 import { applyQuick, quickFields, replaceStep } from "./quickEdit";
@@ -84,4 +85,23 @@ describe("the simple view's quick edit", () => {
     const step = next.steps[0];
     expect(step.kind === "choice" && step.cases[0].steps[0].title).toBe("Read it");
   });
+});
+
+it("keeps loop stop conditions distinct from ordinary conditions after a language switch", () => {
+  const check = { left: { ref: "dept" }, op: "eq" as const, right: { value: "A" } };
+  const loop: WorkflowStep = {
+    id: "loop", title: "Repeat", kind: "loop", over: "rows", item: "row", steps: [],
+    max_items: 10, collect: null, save_as: null, until: [check, check],
+  };
+  const labels = () => quickFields(loop, inputs).filter((f) => f.key.startsWith("cond:")).map((f) => f.label);
+  expect(labels()[0]).toMatch(/^Stop early if/);
+  try {
+    setLocale("zh-CN");
+    expect(labels()[0]).toMatch(/^提前停止条件：/);
+    expect(labels()[1]).toMatch(/^提前停止条件（并且）：/);
+    loop.match = "any";
+    expect(labels()[1]).toMatch(/^提前停止条件（或者）：/);
+  } finally {
+    setLocale("en");
+  }
 });

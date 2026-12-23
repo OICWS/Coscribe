@@ -18,7 +18,9 @@ Both commands print JSON. Exit 0 means the checks passed, 1 means the report
 has errors to fix and 2 means the command failed. A build may write a preview
 with errors. Checking an existing deck inspects its slides without reading
 page sources or writing files. The checker resolves layout placeholders and grouped
-shapes in slide coordinates in memory. In Python, call `build_deck(pages_dir, out)` or
+shapes in slide coordinates in memory. It warns when a text's lines
+run out of its box or the card behind it. A built deck's theme takes the pages' own title
+and text fonts, recorded as `fonts` in `build.json` so a later edit of one slide keeps them. In Python, call `build_deck(pages_dir, out)` or
 `check_file(path)` with pathlib paths and call `as_dict()` on the report.
 
 ## Edit a new copy
@@ -92,7 +94,9 @@ the saved values to their independent pre-save plan.
 ## Edit an imported presentation in memory
 
 ```python
-from coscribe_pptx import EditOperation, edit_deck
+from pathlib import Path
+
+from coscribe_pptx import EditOperation, edit_deck, inspect_deck
 
 data = Path("customer.pptx").read_bytes()
 base = inspect_deck(data)

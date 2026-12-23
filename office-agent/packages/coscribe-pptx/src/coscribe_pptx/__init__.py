@@ -18,6 +18,7 @@ from .section_format import SectionError
 from .sections import check_sections, compile_sections
 from .selection import SelectionNode
 from .svg_to_section import convert_page
+from .text_fit import labels_above_titles
 from .verification import VerificationError
 
 __all__ = [
@@ -52,4 +53,5 @@ __all__ = [
     "compile_pages",
     "compile_sections",
     "inspect_deck",
+    "labels_above_titles",
 ]

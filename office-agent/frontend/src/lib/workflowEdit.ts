@@ -1,3 +1,6 @@
+import { valuesText } from "./valuesCopy";
+import { quickText } from "./quickCopy";
+import { editText } from "./editorCopy";
 import type { ToolInfo } from "../types/settings";
 import type { AgentStep, Condition, Operand, StepKind, Workflow, WorkflowStep } from "../types/workflow";
 import { originalToolId, toolLabel } from "./toolLabels";
@@ -50,20 +53,20 @@ export function uniqueValueName(workflow: Workflow, base: string): string {
 }
 
 const NEW_TITLE: Record<StepKind, string> = {
-  tool: "New tool step",
-  script: "New script",
-  llm: "Ask the model",
-  agent: "Let an agent do it",
-  check: "Check the values",
-  approval: "Review before continuing",
-  ask: "Ask you",
-  wait: "Wait",
-  remember: "Remember for the next run",
-  run_task: "Run another task",
-  branch: "Decide which way to go",
-  choice: "Pick a path by a value",
-  parallel: "Do these at the same time",
-  loop: "Repeat for each item",
+  get tool() { return quickText("newToolStep"); },
+  get script() { return quickText("newScript"); },
+  get llm() { return quickText("askTheModel"); },
+  get agent() { return quickText("letAnAgentDoIt"); },
+  get check() { return quickText("checkTheValues"); },
+  get approval() { return quickText("reviewBeforeContinuing"); },
+  get ask() { return editText("askYou"); },
+  get wait() { return valuesText("wait"); },
+  get remember() { return quickText("rememberForTheNextRun"); },
+  get run_task() { return quickText("runAnotherTask"); },
+  get branch() { return quickText("decideWhichWayToGo"); },
+  get choice() { return quickText("pickAPathByAValue"); },
+  get parallel() { return quickText("doTheseAtTheSameTime"); },
+  get loop() { return quickText("repeatForEachItem"); },
 };
 
 const SCRIPT_TEMPLATE = `import json
@@ -134,14 +137,14 @@ export function newStep(kind: StepKind, workflow: Workflow, available: string[],
         conditions: [{ left: firstValue ? { ref: firstValue } : { value: "" }, op: "not_empty", right: null }],
       };
     case "approval":
-      return { kind, id, title, message: "Check the results so far before the run continues.", when: [] };
+      return { kind, id, title, message: quickText("checkTheResultsSoFarBefore"), when: [] };
     case "ask":
       return {
         kind,
         id,
         title,
         message: "",
-        fields: [{ name: "answer", label: "Answer", type: "text" }],
+        fields: [{ name: "answer", label: quickText("answer"), type: "text" }],
         save_as: uniqueValueName(workflow, "answers"),
         timeout_hours: null,
       };
@@ -164,7 +167,7 @@ export function newStep(kind: StepKind, workflow: Workflow, available: string[],
     case "choice":
       return { kind, id, title, value: firstValue ?? "", cases: [{ is: "", steps: [] }], otherwise: [] };
     case "parallel":
-      return { kind, id, title, lanes: [1, 2].map((n) => ({ label: `Lane ${n}`, steps: [] })) };
+      return { kind, id, title, lanes: [1, 2].map((n) => ({ label: valuesText("lane231", { v1: n }), steps: [] })) };
     case "loop":
       return {
         kind,
