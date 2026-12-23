@@ -12,7 +12,8 @@ from coscribe_docx import read_paragraph
 from ..._native_docx_tracks._constants import W
 from ..._native_docx_tracks.spans import Change, Plan, changed_words, write
 from ..._native_docx_tracks.tracks import _is_fixed, _norm, _span
-from ._xml import _left_out, _toc_result_paragraphs
+from ._locate import _left_out
+from ._xml import _toc_result_paragraphs
 
 # Read shows a Word file as markdown, so an old_text copied from it can carry marks the
 # document's own text does not have.

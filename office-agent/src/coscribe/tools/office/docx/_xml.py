@@ -11,18 +11,9 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
-from coscribe_docx import read_paragraph
-
 from ..._native_docx_tracks import _constants as _tracks_constants
 from ..._native_docx_tracks.spans import Plan
-from ..._native_docx_tracks.tracks import (
-    TracksMixin,
-    _find_in_norm,
-    _is_fixed,
-    _norm,
-    _resolve,
-    _span,
-)
+from ..._native_docx_tracks.tracks import TracksMixin
 from ..markdown_blocks import Block, parse_inline_spans
 from ..table_layout import _numeric_columns, _table_layout
 from ._style import TABLE_STYLE_ID, is_total_row, set_table_look
@@ -647,143 +638,6 @@ def _ensure_para_ids(document_element: Any) -> None:
 def _text_column_emu(document: Any) -> int:
     section = document.sections[-1]
     return int((section.page_width or 0) - (section.left_margin or 0) - (section.right_margin or 0))
-
-
-def _left_out(document_element: Any, needle: str) -> str:
-    """What to say when the text is only there with something between its words left out."""
-    for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
-        letters = [
-            c.text
-            for c in read_paragraph(paragraph).characters
-            if not (c.fixed or c.field is not None or c.text in "\t\n")
-        ]
-        if needle in _norm("".join(letters))[0]:
-            return (
-                " A field, a content control, a tab or a line break stands between its words: "
-                "give the text on one side of it."
-            )
-    return ""
-
-
-def _editable(matches: list[tuple[Any, bool]]) -> list[Any]:
-    """The matches in text an edit can change, or all of them when there is none: each comes
-    with whether it is in a field's value or a content control."""
-    return [m for m, fixed in matches if not fixed] or [m for m, _ in matches]
-
-
-def _locate_replacement(
-    document_element: Any,
-    find: str,
-    context_before: str,
-    context_after: str,
-    *,
-    ignore_case: bool,
-) -> str:
-    """Choose a replacement across the document before resolving its run offsets."""
-    needle = _norm(find, ignore_case=ignore_case)[0]
-    if not needle:
-        raise ValueError("find text is empty")
-    before = _norm(context_before, ignore_case=ignore_case)[0]
-    after = _norm(context_after, ignore_case=ignore_case)[0]
-    toc_entries = _toc_result_paragraphs(document_element)
-    plain: list[tuple[Any, bool]] = []
-    contextual: list[tuple[Any, bool]] = []
-    for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
-        if paragraph in toc_entries:
-            continue
-        read = read_paragraph(paragraph)
-        text, places = _norm(read.text, ignore_case=ignore_case)
-
-        # Count occurrences, including ties inside a single paragraph. The track
-        # resolver's paragraph-local fallback would hide those ties elsewhere.
-        in_context = _find_in_norm(text, needle, before, after) if before or after else []
-        for matches, spans in (
-            (plain, _find_in_norm(text, needle, "", "")),
-            (contextual, in_context),
-        ):
-            for start, end in spans:
-                fixed = _is_fixed(read, *_span(read.text, places, start, end))
-                matches.append((paragraph, fixed))
-
-    if not plain:
-        raise ValueError(
-            f"Text {find!r} not found in the document." + _left_out(document_element, needle)
-        )
-    editable = _editable(contextual or plain)
-    if len(editable) != 1:
-        raise ValueError(
-            f"Text {find!r} is ambiguous; provide more specific context_before or context_after"
-        )
-    target = editable[0]
-    para_id: str = target.get(f"{_tracks_constants.W14}paraId")
-    if _tracks_constants._find_para(document_element, para_id) is not target:
-        raise ValueError("Replacement paragraph ID is ambiguous")
-    return para_id
-
-
-def _locate_paragraph(
-    document_element: Any,
-    find: str,
-    context_before: str,
-    context_after: str,
-    *,
-    ignore_case: bool,
-) -> str:
-    """Return the ``w14:paraId`` of the single paragraph where
-    ``tracks.py``'s own per-paragraph ``_resolve`` would unambiguously
-    locate ``find`` (respecting ``context_before``/``context_after``) --
-    tried against every paragraph in the document, since coscribe's own
-    tools address text by its content, not by a paragraph id the caller has
-    no way to already know. Raises ``ValueError`` if no paragraph matches,
-    or if more than one does."""
-    if not find:
-        raise ValueError("find text is empty")
-    needle, before, after = (
-        _norm(text, ignore_case=ignore_case)[0] for text in (find, context_before, context_after)
-    )
-    located: list[tuple[str, bool]] = []
-    in_context: set[bool] = set()
-    ambiguous_within: list[str] = []
-    toc_entries = _toc_result_paragraphs(document_element)
-    for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
-        if paragraph in toc_entries:
-            continue
-        para_id = paragraph.get(f"{_tracks_constants.W14}paraId", "")
-        try:
-            start, end, read = _resolve(
-                paragraph,
-                find,
-                context_before,
-                context_after,
-                ignore_case=ignore_case,
-            )
-        except ValueError as exc:
-            if "Ambiguous" in str(exc):
-                ambiguous_within.append(f"paragraph {para_id}: {exc}")
-            continue
-        fixed = _is_fixed(read, start, end)
-        located.append((para_id, fixed))
-        if _find_in_norm(_norm(read.text, ignore_case=ignore_case)[0], needle, before, after):
-            in_context.add(fixed)
-
-    # A context that fits only the text in a field does not mean the same words elsewhere.
-    named_fixed = in_context == {True} and bool(before or after)
-    matches = [m for m, _ in located] if named_fixed else _editable(located)
-    if not matches:
-        if ambiguous_within:
-            raise ValueError(
-                f"Text {find!r} is ambiguous within a paragraph; provide "
-                f"context_before/context_after. " + "; ".join(ambiguous_within)
-            )
-        raise ValueError(
-            f"Text {find!r} not found in the document." + _left_out(document_element, needle)
-        )
-    if len(matches) > 1:
-        raise ValueError(
-            f"Text {find!r} found in {len(matches)} different paragraphs; "
-            "provide context_before or context_after to disambiguate"
-        )
-    return matches[0]
 
 
 class _TrackedDocxHost(TracksMixin):

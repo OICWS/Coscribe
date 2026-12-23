@@ -17,8 +17,9 @@ from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W
 from ..._native_docx_tracks.spans import Plan
+from ._locate import _locate_paragraph, _locate_replacement
 from ._review import _changes
-from ._xml import _locate_paragraph, _locate_replacement, _TrackedDocxHost
+from ._xml import _TrackedDocxHost
 
 _ASSETS = ("word/media/", "word/embeddings/", "word/charts/")
 _RELATIONS = {
