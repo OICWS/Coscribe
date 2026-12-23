@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from ....conversation import PreviewCleanup, open_in_os, trash_file
 from ....runtime_lg import AuditLog, record_decision
-from ....state_files import read_state
+from ....state_files import read_text_with_retry
 from ....tools import BackgroundTaskStore, ScheduledTriggerStore, running_subagent
 from ... import storage as places
 from ...state import AppState
@@ -61,6 +61,12 @@ class _Pages:
         # One clearing at a time: a second press would count what the first one is removing.
         self._clearing = asyncio.Lock()
 
+    async def _refusal(self) -> JSONResponse | None:
+        try:
+            return _refused("at_work") if await asyncio.to_thread(self._at_work) else None
+        except Exception:  # noqa: BLE001 -- a record that can't be read may be of a running one
+            return _refused("cannot_tell")
+
     def _at_work(self) -> bool:
         """Whether anything could be using a run's files: a conversation part way (a scheduled
         run is one too), a background agent, a script or command in the background, or a run
@@ -77,7 +83,13 @@ class _Pages:
     def _script_running(self) -> bool:
         tasks = BackgroundTaskStore(self._state_dir)
         for record in tasks.root.glob("*.json"):
-            if read_state(record, dict).get("status") != "running":
+            try:
+                status = json.loads(read_text_with_retry(record)).get("status")
+            except FileNotFoundError:
+                continue
+            except (ValueError, AttributeError):
+                status = None  # Damaged: it may be running, for as long as the others may.
+            if status not in ("running", None):
                 continue
             # Loading a record that no script of this process has marks it as interrupted, and the
             # script may still run after a restart or under another process. After a day without
@@ -86,7 +98,7 @@ class _Pages:
             newest = max(p.stat().st_mtime for p in (record, log) if p.exists())
             if time.time() - newest < _SCRIPT_MAY_RUN:
                 return True
-            task = tasks.load(record.stem)
+            task = tasks.load(record.stem) if status else None
             if task is not None and task.status == "running":
                 return True
         return False
@@ -143,8 +155,8 @@ class _Pages:
                 result = {"freed": done.size, "files": done.files, "left": 0}
             else:
                 going = await asyncio.to_thread(self._storage.removable, place_id)
-                if await asyncio.to_thread(self._at_work):
-                    return _refused("at_work")
+                if refused := await self._refusal():
+                    return refused
                 result = await asyncio.to_thread(places.remove, going)
             self._audit(f"clear_{place_id}", result)
             return result
@@ -181,8 +193,8 @@ class _Pages:
     async def recycle_uploads(self, payload: UploadsToRecycle) -> Any:
         async with self._clearing:
             known = {f["path"] for f in await asyncio.to_thread(places.uploads, self._storage)}
-            if await asyncio.to_thread(self._at_work):
-                return _refused("at_work")
+            if refused := await self._refusal():
+                return refused
             freed = moved = left = 0
             for file in payload.files:
                 try:

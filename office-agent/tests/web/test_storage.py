@@ -496,3 +496,35 @@ def _gone(path: str) -> None:
         shutil.rmtree(path)
     else:
         os.unlink(path)
+
+
+@pytest.mark.parametrize("record", ["background_tasks/b1.json", "scheduled_tasks/t1.json"])
+def test_a_record_that_cannot_be_read_stops_a_clear(
+    client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch, record: str
+) -> None:
+    state = app_folder / "state"
+    kept = _write(state / "script-scratch" / "run" / "a.txt", 3)
+    closed = _write(state / record, 9)
+    real = Path.read_text
+
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == closed:
+            raise PermissionError("denied")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+
+    answer = _clear(client, "scratch")
+    assert (answer.status_code, answer.json()) == (409, {"error": "cannot_tell"})
+    assert kept.exists() and closed.read_bytes() == b"x" * 9
+
+
+def test_a_damaged_record_stops_a_clear_for_a_day_only(client: Any, app_folder: Path) -> None:
+    state = app_folder / "state"
+    _write(state / "script-scratch" / "run" / "a.txt", 3)
+    damaged = _write(state / "background_tasks" / "b1.json", 9)
+    assert _clear(client, "scratch").json() == {"error": "at_work"}
+
+    long_ago = time.time() - 25 * 60 * 60
+    os.utime(damaged, (long_ago, long_ago))
+    assert _clear(client, "scratch").json()["files"] == 1
