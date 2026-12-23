@@ -480,17 +480,37 @@ def test_an_address_with_the_name_of_the_file_stops_a_change(
     assert (path.read_bytes() == original) == stops
 
 
-def test_a_result_of_an_array_formula_is_not_read_as_a_text(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("ref", "cell", "text", "stops"),
+    [
+        ("H1:H2", "$H$2", "Archive!B2", True),
+        ("H1:H2", "$H$2", None, True),  # The file need not hold the results.
+        ("H1", "$H$2", None, True),  # A result that spills can grow.
+        ("H1", "$H$2", "Archive!B2", False),  # This text is in its way.
+        ("H2:H3", "$H$1", None, False),
+        ("H1:H2", "$G$2", None, False),
+    ],
+)
+@pytest.mark.parametrize("change", ["sheet", "heading"])
+def test_a_result_of_an_array_formula_is_not_known(
+    tmp_path: Path, change: str, ref: str, cell: str, text: str | None, stops: bool
+) -> None:
     from openpyxl.worksheet.formula import ArrayFormula
 
-    path = _book(tmp_path)
+    path = _plan(tmp_path)
     book = load_workbook(path)
-    book["Summary"]["H1"] = ArrayFormula("H1:H2", '="Archive!B"&ROW(A1:A2)')
-    book["Summary"]["H2"] = "Archive!B2"
+    first = ref.partition(":")[0]
+    book["Summary"][first] = ArrayFormula(ref, '="Archive!B"&ROW(A1:A2)')
+    if text:
+        book["Summary"][cell.replace("$", "")] = text
     book.save(path)
-    _far(path, "name", "INDIRECT(Summary!$H$2)")
-    with pytest.raises(ValueError, match="Summary!H2, where a formula builds it"):
-        _edit(path, _rename("Sales", "Revenue"))
+    original = _far(path, "name", f"INDIRECT(Summary!{cell})")
+    with pytest.raises(ValueError, match="name Far: .*formula") if stops else nullcontext():
+        if change == "sheet":
+            _edit(path, _rename("Sales", "Revenue"))
+        else:
+            _cells(path, SWAP)
+    assert (path.read_bytes() == original) == stops
 
 
 @pytest.mark.parametrize("kind", ["location", "target"])

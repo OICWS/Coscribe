@@ -7,8 +7,12 @@ in the file (decision 0095)."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from openpyxl.worksheet.cell_range import CellRange
 
 _NAME = r"""[^\s'"!(),;:+\-*/^&=<>{}\[\]%@\#]+"""
 PARTS = re.compile(
@@ -62,8 +66,15 @@ class Address:
     cell: str = ""
 
 
-# The text of each cell of a sheet by its row and column. None where a formula makes it.
-Texts = dict[tuple[int, int], str | None]
+@dataclass
+class Texts:
+    """The text of each cell of a sheet by its row and column, None where the cell has a formula."""
+
+    by_cell: dict[tuple[int, int], str | None]
+    # The range each array formula or data table fills, as far as the file knows it.
+    filled: list[str]
+
+
 # The cells an address can come from, each with its text. None where they are not known.
 Held = list[tuple[str, str | None]] | None
 
@@ -132,9 +143,8 @@ def with_text(formula: str, new: Callable[[str], str]) -> str:
 def cells_read(address: Address, areas: str, sheet: str, texts: Texts) -> Held:
     """The cells that hold the address for a formula used in all of `areas`, each with its text.
     None where the areas are not known and the address moves with them."""
-    from openpyxl.utils import get_column_letter
     from openpyxl.utils.cell import coordinate_to_tuple
-    from openpyxl.worksheet.cell_range import MultiCellRange
+    from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
 
     row, column = coordinate_to_tuple(address.cell.replace("$", ""))
     high = wide = 0
@@ -146,22 +156,51 @@ def cells_read(address: Address, areas: str, sheet: str, texts: Texts) -> Held:
         return None
     high = 0 if re.search(r"\$\d", address.cell) else high
     wide = 0 if address.cell.startswith("$") else wide
-    if high or wide:
-        found = [at for at in texts if abs(at[0] - row) <= high and abs(at[1] - column) <= wide]
-    else:
-        found = [(row, column)] if (row, column) in texts else []
-    return [(f"{sheet}!{get_column_letter(at[1])}{at[0]}", texts[at]) for at in found]
+    box = CellRange(
+        min_row=max(row - high, 1),
+        max_row=min(row + high, 1048576),
+        min_col=max(column - wide, 1),
+        max_col=min(column + wide, 16384),
+    )
+    held = [(f"{sheet}!{_name(at)}", texts.by_cell[at]) for at in _within(box, texts)]
+    return held + [(f"{sheet}!{_name(at)}", None) for at in _results(box, texts)]
 
 
-def without_results(texts: Texts, areas: Iterable[str]) -> Texts:
-    """The texts with None for each cell that a formula in another cell fills."""
+def _name(at: tuple[int, int]) -> str:
+    from openpyxl.utils import get_column_letter
+
+    return f"{get_column_letter(at[1])}{at[0]}"
+
+
+def _count(box: CellRange) -> int:
+    return int((box.max_row - box.min_row + 1) * (box.max_col - box.min_col + 1))
+
+
+def _within(box: CellRange, texts: Texts) -> list[tuple[int, int]]:
+    if _count(box) == 1:
+        at = (box.min_row, box.min_col)
+        return [at] if at in texts.by_cell else []
+    return [
+        at
+        for at in texts.by_cell
+        if box.min_row <= at[0] <= box.max_row and box.min_col <= at[1] <= box.max_col
+    ]
+
+
+def _results(box: CellRange, texts: Texts) -> Iterator[tuple[int, int]]:
+    """The first cell of the box that each array formula can reach. Its result can grow down and to
+    the right into cells that are empty in the file."""
     from openpyxl.worksheet.cell_range import CellRange
 
-    for area in map(CellRange, areas):
-        for at in texts:
-            if area.min_row <= at[0] <= area.max_row and area.min_col <= at[1] <= area.max_col:
-                texts[at] = None
-    return texts
+    for area in map(CellRange, texts.filled):
+        top, left = max(box.min_row, area.min_row), max(box.min_col, area.min_col)
+        if top > box.max_row or left > box.max_col:
+            continue
+        part = CellRange(min_row=top, min_col=left, max_row=box.max_row, max_col=box.max_col)
+        found = _within(part, texts)
+        own = [at for at in found if at[0] > area.max_row or at[1] > area.max_col]
+        if len(own) < _count(part):
+            yield top, left
 
 
 def _in_file(text: str) -> str:

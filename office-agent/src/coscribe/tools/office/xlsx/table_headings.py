@@ -20,7 +20,6 @@ from .text_addresses import (
     cells_read,
     refuse_unknown,
     with_text,
-    without_results,
 )
 
 # A table name can begin with a backslash.
@@ -129,8 +128,8 @@ class _Link:
 
 
 class _Cells:
-    """The cells that a formula can take an address from. One that this call writes is left out: it
-    has the headings as they will be."""
+    """The cells that a formula can take an address from. One that this call writes counts as an
+    empty text: it has the headings as they will be."""
 
     def __init__(self, workbook: Any, new: set[tuple[str, str]]) -> None:
         self._sheets = {sheet.title.casefold(): sheet for sheet in workbook.worksheets}
@@ -156,12 +155,13 @@ class _Cells:
     def _read(self, sheet: Any) -> Texts:
         cells = {at: cell for at, cell in sheet._cells.items() if cell.value is not None}
         made = [cell.value for cell in cells.values() if cell.data_type == "f"]
-        texts: Texts = {
-            at: None if cell.data_type == "f" else str(cell.value)
-            for at, cell in cells.items()
-            if (sheet.title, cell.coordinate) not in self._new
+        texts = {
+            at: None if cell.data_type == "f" else str(cell.value) for at, cell in cells.items()
         }
-        return without_results(texts, [value.ref for value in made if hasattr(value, "ref")])
+        for at, cell in cells.items():
+            if (sheet.title, cell.coordinate) in self._new:
+                texts[at] = ""
+        return Texts(texts, [value.ref for value in made if hasattr(value, "ref")])
 
 
 def _rules(sheet: Any) -> Iterator[tuple[Key, Any, str]]:

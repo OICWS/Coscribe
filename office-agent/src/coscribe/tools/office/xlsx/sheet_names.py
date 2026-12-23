@@ -27,7 +27,6 @@ from .text_addresses import (
     tables_in,
     texts_at,
     with_text,
-    without_results,
 )
 
 # No sheet of a user has this in its name. It never reaches a saved file.
@@ -263,7 +262,7 @@ class _Cells:
             table = self._entries.get("xl/sharedStrings.xml")
             items = etree.fromstring(table).iter("{*}si") if table else ()
             self._shared = [_shown(item) for item in items]
-        texts: Texts = {}
+        texts: dict[tuple[int, int], str | None] = {}
         areas = []
         for cell in etree.fromstring(self._entries[part]).iter("{*}c"):
             at, value = coordinate_to_tuple(cell.get("r")), cell.findtext("{*}v") or ""
@@ -277,7 +276,7 @@ class _Cells:
                 texts[at] = _shown(cell.find("{*}is"))
             elif value:
                 texts[at] = value
-        return without_results(texts, areas)
+        return Texts(texts, areas)
 
 
 def _shown(item: Any) -> str:
