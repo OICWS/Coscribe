@@ -737,11 +737,14 @@ def test_a_link_from_parts_stops_a_heading_only_inside_the_workbook() -> None:
     assert _renamed(file, tables) == file
 
 
-@pytest.mark.parametrize("text", ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]"])
+@pytest.mark.parametrize(
+    "text",
+    ["Plan1[Actual]", "Plan1[", "plan1[[#Data],[Actual]]", "[Actual]", "an1[Actual]", "["],
+)
 def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> None:
     path = _plan(tmp_path)
     swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
-    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1[Item]"], [text]]})
+    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1[Item] [note]"], [text]]})
     _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT (A9))"]]})
     original = path.read_bytes()
     with pytest.raises(ValueError, match=r"Plan!A9 holds .*INDIRECT in cell Plan!G1"):
@@ -750,6 +753,23 @@ def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> No
     _cells(path, swap, {"sheet": "Plan", "at": "A9", "rows": [["Plan1[Budget]"]]})
     _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["none"]]})
     _cells(path, {"sheet": "Plan", "at": "B1", "rows": [["Budget", "Actual"]]})
+
+
+def test_a_table_name_in_a_cell_stops_the_heading_where_a_formula_adds_brackets(
+    tmp_path: Path,
+) -> None:
+    path = _plan(tmp_path)
+    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1"], ["Actual"]]})
+    book = load_workbook(path)
+    far = DefinedName("Far", attr_text="SUM(INDIRECT(Plan!A8&CHAR(91)&Plan!A9&CHAR(93)))")
+    book.defined_names["Far"] = far
+    book.save(path)
+    with pytest.raises(ValueError, match=r"Plan!A8 holds .*INDIRECT in .*Far"):
+        _cells(path, swap)
+    far.attr_text = 'INDIRECT(CHAR(65+Plan!B2)&"5")'
+    book.save(path)
+    _cells(path, swap)
 
 
 def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:

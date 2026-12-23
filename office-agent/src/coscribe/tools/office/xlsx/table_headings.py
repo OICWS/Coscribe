@@ -12,7 +12,7 @@ from typing import Any
 
 from coscribe_xlsx import describe
 
-from .text_addresses import INDIRECT, Address, plain, spells, text_addresses
+from .text_addresses import INDIRECT, Address, makes_brackets, plain, spells, text_addresses
 
 # A table name can begin with a backslash.
 _TABLE = r"(?:[^\W\d]|\\)[\w.?\\]*"
@@ -134,17 +134,25 @@ class _Rule:
 
 
 def _refuse_addresses_in_cells(
-    workbook: Any, tables: Mapping[str, Any], new: set[tuple[str, str]], reader: str
+    workbook: Any, tables: Mapping[str, Any], new: set[tuple[str, str]], reader: str, brackets: bool
 ) -> None:
-    """A text such as `Sales[Actual]` in a cell, which `INDIRECT(A9)` reads as an address."""
+    """A text such as `Sales[Actual]` in a cell, which `INDIRECT(A9)` reads as an address, or the
+    end of one, such as `[Actual]` for `INDIRECT(A9&B9)`. With `brackets` the formula adds them,
+    and a cell has only the name of the table."""
     for sheet in workbook.worksheets:
         for cell in sheet._cells.values():
             if cell.data_type != "s" or (sheet.title, cell.coordinate) in new:
                 continue
-            part = _BEGUN.match(text := str(cell.value))
-            if not part or part[1].casefold() not in tables:
-                continue
-            if text.count("[") > text.count("]") or _renamed(text, tables) != text:
+            begin, bracket, rest = str(cell.value).partition("[")
+            whole = [
+                table + bracket + rest
+                for table in tables
+                if bracket and table.endswith(begin.strip().casefold())
+            ]
+            if (brackets and begin.strip().casefold() in tables) or any(
+                text.count("[") > text.count("]") or _renamed(text, tables) != text
+                for text in whole
+            ):
                 raise ValueError(
                     f"{sheet.title}!{cell.coordinate} holds {cell.value!r}, which the INDIRECT in "
                     f"{reader} may read as an address. It cannot follow a new heading, so write "
@@ -226,7 +234,7 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
         return ""
 
     new = {(title, address) for title, addresses in written.items() for address in addresses}
-    reader = ""
+    reader, brackets = "", False
     for key, holder, attribute in _formulas(workbook):
         text = getattr(holder, attribute)
         # A formula of this call already uses the headings as they will be.
@@ -236,11 +244,12 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
             now = _renamed(text, tables, owner(key) if "[" in text else "")
         except ValueError as exc:
             raise ValueError(f"{describe(key)}: {exc}") from None
-        if INDIRECT.search(text) and not reader:
-            reader = describe(key)
+        if INDIRECT.search(text) and not brackets:
+            brackets = makes_brackets(text)
+            reader = describe(key) if brackets or not reader else reader
         if now != text:
             setattr(holder, attribute, now)
             changed.add(key)
     if reader:
-        _refuse_addresses_in_cells(workbook, tables, new, reader)
+        _refuse_addresses_in_cells(workbook, tables, new, reader, brackets)
     return changed

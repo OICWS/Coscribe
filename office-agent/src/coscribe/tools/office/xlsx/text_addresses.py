@@ -171,6 +171,14 @@ def _foreign(argument: str) -> bool:
     return any(len(arguments) > 4 for arguments in _calls_of(argument, "ADDRESS"))
 
 
+def makes_brackets(formula: str) -> bool:
+    """Whether an INDIRECT can get both brackets from a function: `A1&CHAR(91)&B1&CHAR(93)`."""
+    return any(
+        len(re.findall(r"\b(?:UNI)?CHAR\s*\(", arguments[0], re.IGNORECASE)) > 1
+        for arguments in _calls_of(formula, "INDIRECT")
+    )
+
+
 def sheet_from_cells(formula: str) -> str:
     """How an INDIRECT in the formula hides its sheet: "part" where it is put together, as in
     `A1&"!B2"`, "whole" where a cell can hold the address, and "" where the formula names it."""
