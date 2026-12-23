@@ -104,7 +104,7 @@ const definitionsOf = (blocks: DocBlock[]) => blocks.filter((block) => block.kin
 
 /** A callout block as a node, or null when its body is more than paragraphs. */
 function calloutNode(text: string, index: number, parse: (text: string) => JSONContent[]): JSONContent | null {
-  const [head, ...rest] = text.split("\n");
+  const [head, ...rest] = text.split(/\r\n?|\n/);
   const type = CALLOUT_HEAD.exec(head.trim())?.[1]?.toUpperCase();
   if (!type) return null;
   const body = rest.map((line) => line.replace(/^\s{0,3}>\s?/, "")).join("\n");

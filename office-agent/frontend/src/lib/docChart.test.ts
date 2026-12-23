@@ -35,6 +35,11 @@ describe("a chart's data", () => {
     expect(one(cell)).toMatchObject({ series: [{ values: [value] }] });
   });
 
+  it("refuses a row with more cells than the header, and reads any line ending", () => {
+    expect(parseChart(block("bar", "| q | n |\n| --- | --- |\n| A | 1 | note |"))).toMatch(/more cells/);
+    expect(parseChart(block("bar").replace(/\n/g, "\r"))).toMatchObject({ categories: ["Q1", "Q2"] });
+  });
+
   it("splits a row where a pipe is not escaped", () => {
     expect(parseChart(block("bar", "| q | n |\n| -- | -- |\n| A\\|B | 3 |"))).toMatchObject({ categories: ["A|B"] });
   });
