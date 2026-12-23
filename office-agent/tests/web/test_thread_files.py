@@ -315,11 +315,11 @@ async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offe
     tmp_path: Path,
 ) -> None:
     from langchain_core.messages import HumanMessage
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
     from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
 
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "c.db")) as saver:
+    async with CheckpointConversations.open(tmp_path / "c.db") as saver:
         await saver.setup()
         config = {"configurable": {"thread_id": "other", "checkpoint_ns": "", "checkpoint_id": "1"}}
         await saver.aput_writes(
@@ -631,3 +631,32 @@ def test_cleanup_never_offers_new_members_of_someone_elses_artifact(
         assert client.delete(url, params=params).status_code == 200
         assert snapshot.read_text(encoding="utf-8") == CARDS
         assert (project / "plan.doc/assets/logo.svg").is_file()
+
+
+async def test_only_committed_lines_protect_files_even_after_a_clear(tmp_path):
+    from langchain_core.messages import HumanMessage, ToolMessage
+    from langgraph.checkpoint.base import empty_checkpoint
+
+    from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
+
+    cfg = {"configurable": {"thread_id": "other", "checkpoint_ns": "nested"}}
+    async with CheckpointConversations.open(tmp_path / "old.db") as saver:
+        for chat in (
+            [
+                HumanMessage("file 中文.docx"),
+                ToolMessage("keep Other.txt", tool_call_id="c", artifact=b"\x00"),
+            ],
+            [],
+        ):
+            cp = empty_checkpoint()
+            cp["channel_values"]["messages"] = chat
+            await saver.aput(cfg, cp, {}, {})
+        path = next((tmp_path / "chats").iterdir())
+        with path.open("ab") as stream:
+            stream.write(b'{"n":3,"message":"absent.txt"}\n')
+        names = {"中文.docx", "other.txt", "absent.txt"}
+        assert await named_elsewhere(saver, "mine", names) == {"中文.docx", "other.txt"}
+        assert await named_elsewhere(saver, "other", names) == set()
+        path.unlink()
+        assert await named_elsewhere(saver, "mine", names) == names

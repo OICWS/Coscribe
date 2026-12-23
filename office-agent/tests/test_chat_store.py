@@ -322,3 +322,20 @@ async def test_windows_lock(tmp_path):
             finished(proc)
     async with open_chat_store(src):
         assert not path.exists()
+
+
+async def test_compaction_metadata_keeps_tuples_on_disk(tmp_path):
+    src = tmp_path / "original.sqlite"
+    summary = HumanMessage(
+        "summary",
+        additional_kwargs={"lc_source": "summarization"},
+        response_metadata={
+            "coscribe_summary_inputs": [("workspace", "big.txt", None), None],
+            "nested": [(1, (2, 3))],
+        },
+    )
+    async with open_chat_store(src) as saver:
+        await put(saver, [summary])
+    async with open_chat_store(src) as saver:
+        assert await messages(saver) == [summary]
+        assert "packed" in lines(tmp_path)[1]

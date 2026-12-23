@@ -11,7 +11,8 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from copy import deepcopy
 from pathlib import Path
@@ -72,10 +73,28 @@ def _header(thread: str) -> bytes:
     return json.dumps({"version": 1, "thread": thread}).encode() + b"\n"
 
 
+def _tuples(value: Any, path: list[Any]) -> Iterator[list[Any]]:
+    # Msgpack treats tuples in compaction provenance as lists. Restore children first.
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from _tuples(item, [*path, key])
+    elif isinstance(value, (tuple, list)):
+        for i, item in enumerate(value):
+            yield from _tuples(item, [*path, i])
+        if isinstance(value, tuple):
+            yield path
+
+
 def _decode(serde: Any, record: Any) -> Any:
     if "message" in record:
         return messages_from_dict([record["message"]])[0]
-    return serde.loads_typed((record["type"], base64.b64decode(record["packed"])))
+    msg = serde.loads_typed((record["type"], base64.b64decode(record["packed"])))
+    for path in record.get("tuples", []):
+        parent = vars(msg)
+        for key in path[:-1]:
+            parent = parent[key]
+        parent[path[-1]] = tuple(parent[path[-1]])
+    return msg
 
 
 def _encode(serde: Any, msg: Any) -> bytes:
@@ -87,9 +106,13 @@ def _encode(serde: Any, msg: Any) -> bytes:
     except (AttributeError, TypeError, ValueError):
         pass
     kind, raw = serde.dumps_typed(msg)
+    record: dict[str, Any] = {"type": kind, "packed": base64.b64encode(raw).decode()}
     if serde.loads_typed((kind, raw)) != msg:
+        record["tuples"] = list(_tuples(vars(msg), []))
+    encoded = json.dumps(record).encode()
+    if _decode(serde, json.loads(encoded)) != msg:
         raise ValueError("Cannot store a chat message losslessly")
-    return json.dumps({"type": kind, "packed": base64.b64encode(raw).decode()}).encode()
+    return encoded
 
 
 def _read(stream: BinaryIO, serde: Any, index: tuple[Any, ...]) -> Any:
@@ -248,6 +271,8 @@ def cleanup(db: sqlite3.Connection, folder: Path) -> None:
 class ChatSaver(BoundedSqliteSaver):
     database: Path
     log: MessageLog
+    reader: sqlite3.Connection
+    reads: ThreadPoolExecutor
 
     def _write(self, config: Any, cp: Any, metadata: Any) -> Any:
         c = config["configurable"]
@@ -281,16 +306,51 @@ class ChatSaver(BoundedSqliteSaver):
     def _load(self, result: Any) -> Any:
         if result:
             thread = result.config["configurable"]["thread_id"]
-            with closing(sqlite3.connect(self.database)) as db:
-                restore(db, self.log.folder, self.serde, thread, result.checkpoint)
+            restore(self.reader, self.log.folder, self.serde, thread, result.checkpoint)
         return result
 
     async def aget_tuple(self, config: Any) -> Any:
-        return await asyncio.to_thread(self._load, await super().aget_tuple(config))
+        row = await super().aget_tuple(config)
+        return await asyncio.get_running_loop().run_in_executor(self.reads, self._load, row)
 
     async def alist(self, config: Any, **kwargs: Any) -> AsyncIterator[Any]:
         async for result in super().alist(config, **kwargs):
-            yield await asyncio.to_thread(self._load, result)
+            yield await asyncio.get_running_loop().run_in_executor(self.reads, self._load, result)
+
+    def mentioned_files(self, thread: str, names: set[str]) -> set[str]:
+        """Look beyond the current history, including lines superseded by edits and clears."""
+        wanted = {name: name.lower().encode() for name in names}
+        found: set[str] = set()
+
+        def check(data: bytes) -> bool:
+            lowered = data.lower()
+            found.update(name for name, raw in wanted.items() if raw in lowered)
+            return found == names
+
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("BEGIN")
+            # A completed tool may still have only a pending write.
+            for (value,) in db.execute(
+                "SELECT value FROM writes WHERE thread_id != ? AND channel='messages'", (thread,)
+            ):
+                if check(value):
+                    return found
+            for other, name in db.execute(
+                "SELECT thread,name FROM files WHERE thread!=?", (thread,)
+            ):
+                with _open(_file(self.log.folder, name), "rb") as stream:
+                    if stream.readline() != _header(other):
+                        raise ValueError("Wrong chat file")
+                    indexes = db.execute(
+                        "SELECT n,pos,size,digest FROM lines WHERE thread=? ORDER BY n", (other,)
+                    )
+                    for number, row in enumerate(indexes, 1):
+                        if row[0] != number:
+                            raise ValueError("Missing chat line")
+                        message = _read(stream, self.serde, row)
+                        if check(self.serde.dumps_typed(message)[1]):
+                            return found
+        return found
 
     def _delete(self, thread: str) -> None:
         with closing(sqlite3.connect(self.database)) as db:

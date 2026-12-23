@@ -438,7 +438,7 @@ def test_a_finished_turn_prunes_superseded_checkpoints_and_paging_still_works(
     import time
 
     def count() -> int:
-        (db,) = tmp_path.rglob("runtime_lg_checkpoints.sqlite")
+        (db,) = tmp_path.rglob("chat_state.sqlite")
         with sqlite3.connect(db) as conn:
             return conn.execute(
                 "SELECT COUNT(*) FROM checkpoints WHERE thread_id = 't_prune'"

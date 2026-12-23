@@ -1637,3 +1637,27 @@ def test_scheduled_python_read_step(
         assert bool(list((tmp_path / "state/workflow_agents").glob("*.python.json"))) == (
             executor == "python"
         )
+
+
+def test_scheduled_retry_and_approval_across_two_restarts(tmp_path, monkeypatch):
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / "workspace" / "notes.txt").write_text("one two", encoding="utf-8")
+    model = FakeToolCallingChatModel(
+        responses=[_structured({"words": 0}), _structured({"words": 2})]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        tid = _create_workflow_task(client)["trigger_id"]
+        task_url = f"/api/scheduled-tasks/{tid}"
+        rid = client.post(f"{task_url}/run", json={}).json()["run"]["run_id"]
+        assert _wait_for_run_status(client, tid, rid)["status"] == "failed"
+    assert (tmp_path / "state" / "chat_state.sqlite").is_file()
+    assert not (tmp_path / "state" / "runtime_lg_checkpoints.sqlite").exists()
+    url = f"{task_url}/runs/{rid}"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.post(f"{url}/retry", json={"step_id": "count"}).status_code == 200
+        assert _wait_for_run_status(client, tid, rid)["status"] == "needs_approval"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        assert client.post(f"{url}/answer", json={"approved": True}).status_code == 200
+        assert _wait_for_run_status(client, tid, rid)["status"] == "completed"
+        assert client.post(f"{url}/answer", json={"approved": True}).status_code == 409
+    assert (tmp_path / "workspace" / "out.md").read_text(encoding="utf-8") == "2 words"

@@ -271,7 +271,7 @@ async def _start_mcp_connect(
 
 def _make_lifespan(
     settings: Settings,
-    checkpoint_path: Path,
+    original_checkpoints: Path,
     checkpointer_holder: dict[str, Any],
     connectors: ConnectorManager,
     mcp_oauth: Any,
@@ -281,7 +281,7 @@ def _make_lifespan(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         remove_stale_code_sidecars(settings.state_dir)
-        async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+        async with CheckpointConversations.open(original_checkpoints) as checkpointer:
             mcp_connect_task: asyncio.Task[Any] | None = None
             sweep: asyncio.Task[Any] | None = None
             trim: asyncio.Task[int] | None = None
@@ -448,8 +448,8 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     # resolved fresh from disk instead -- see _get_session below.
     context_window_client = LLMClient(custom_providers=custom_providers, live_context=False)
 
-    checkpoint_path = settings.state_dir / "runtime_lg_checkpoints.sqlite"
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    original_checkpoints = settings.state_dir / "runtime_lg_checkpoints.sqlite"
+    original_checkpoints.parent.mkdir(parents=True, exist_ok=True)
 
     sessions: dict[str, ChatSessionLG] = {}
     session_starts = SessionStartHooks(hooks_config["SessionStart"])
@@ -592,7 +592,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         exception_handlers={StateUnreadable: _state_unreadable},
         lifespan=_make_lifespan(
             settings,
-            checkpoint_path,
+            original_checkpoints,
             checkpointer_holder,
             connectors,
             mcp_oauth,

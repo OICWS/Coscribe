@@ -7,6 +7,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import cast
@@ -163,4 +164,11 @@ async def open_chat_store(original: Path) -> AsyncIterator[ChatSaver]:
         await saver.setup()
         await saver.conn.execute(f"PRAGMA journal_size_limit = {store.WAL_LIMIT}")
         await asyncio.to_thread(_prepare, saver, original)
-        yield saver
+        # Reuse one reader across the sidebar's short lookups. On cancellation finish
+        # outstanding reads before closing their connection.
+        with (
+            closing(sqlite3.connect(path, check_same_thread=False)) as reader,
+            ThreadPoolExecutor(max_workers=1) as reads,
+        ):
+            saver.reader, saver.reads = reader, reads
+            yield saver

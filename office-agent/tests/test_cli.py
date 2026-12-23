@@ -279,6 +279,9 @@ def test_reconnecting_with_the_same_thread_replays_history(
     assert second.exit_code == 0, second.output
     assert "you: hello" in second.output
     assert "agent: hi there!" in second.output
+    assert (tmp_path / "state" / "chat_state.sqlite").is_file()
+    assert not (tmp_path / "state" / "runtime_lg_checkpoints.sqlite").exists()
+    assert len(list((tmp_path / "state" / "chats").glob("t11-*.jsonl"))) == 1
 
 
 def test_mcp_tools_are_wired_into_the_session(
@@ -490,3 +493,53 @@ def test_run_python_from_outside_the_repo_with_default_state(
     assert output.is_file(), result.output
     assert output.read_text(encoding="utf-8") == "ok"
     assert not list((tmp_path / ".coscribe/state/script-scratch").iterdir())
+
+
+@pytest.mark.parametrize("host", ["web", "cli"])
+def test_first_start_imports_then_reopens_the_conversation(tmp_path, monkeypatch, host):
+    import asyncio
+    import sqlite3
+    from contextlib import closing
+
+    from langchain_core.messages import HumanMessage
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+    from langgraph.graph import START, MessagesState, StateGraph
+
+    from .web.helpers import _client_lg
+
+    root = tmp_path / "state"
+    root.mkdir()
+    original = root / "runtime_lg_checkpoints.sqlite"
+
+    async def seed():
+        graph = StateGraph(MessagesState)
+        graph.add_node("reply", lambda state: {"messages": [AIMessage("old answer")]})
+        graph.add_edge(START, "reply")
+        async with AsyncSqliteSaver.from_conn_string(str(original)) as saver:
+            await graph.compile(checkpointer=saver).ainvoke(
+                {"messages": [HumanMessage("old question")]}, {"configurable": {"thread_id": "t1"}}
+            )
+
+    def rows():
+        with closing(sqlite3.connect(original)) as db:
+            return list(db.iterdump())
+
+    asyncio.run(seed())
+    before = rows()
+    fake = FakeToolCallingChatModel(responses=[])
+    _patch_model(monkeypatch, fake)
+    for _ in range(2):
+        if host == "cli":
+            result = CliRunner().invoke(app, ["--thread", "t1"], input="exit\n", env=_env(tmp_path))
+            assert result.exit_code == 0, result.output
+            assert "you: old question" in result.output
+            assert "agent: old answer" in result.output
+        else:
+            with _client_lg(tmp_path, monkeypatch, fake) as client:
+                with client.websocket_connect("/ws/t1") as ws:
+                    ws.receive_json()
+                    history = ws.receive_json()["entries"]
+                    assert [e["text"] for e in history] == ["old question", "old answer"]
+        assert (root / "chat_state.sqlite").is_file()
+        assert len(list((root / "chats").glob("t1-*.jsonl"))) == 1
+        assert rows() == before
