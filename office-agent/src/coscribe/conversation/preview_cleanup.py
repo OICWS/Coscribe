@@ -147,7 +147,7 @@ class PreviewCleanup:
             await asyncio.sleep(HOUR)
 
     def _due(self) -> bool:
-        last = read_state(self._state_dir / _LAST_RUN, dict).get("at")
+        last = read_state(self._state_dir / _LAST_RUN, dict, changing=True).get("at")
         # A time in the future is from before the computer's clock was set back.
         return not isinstance(last, int | float) or not 0 <= time.time() - last < RUN_EVERY
 
