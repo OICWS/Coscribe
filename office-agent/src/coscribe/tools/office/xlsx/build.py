@@ -47,7 +47,7 @@ from .guard import (
     load_watching,
     losses,
 )
-from .original import Original
+from .original import Original, put_numbers, rounded_numbers
 from .overview import sheet_layout
 from .patch import CellPatch
 from .sheet_names import Sheets, rename, settle, users_of
@@ -190,15 +190,17 @@ def _put_features(
 ) -> bool:
     """Put features openpyxl did not write back in one pass. Report retained sparklines."""
     kept = {name: c for name, c in controls.items() if name in workbook.sheetnames and c.boxes}
-    if not kept and sparkline_source is None and edit is None:
+    numbers = rounded_numbers(workbook)
+    if not (kept or any(numbers.values())) and sparkline_source is None and edit is None:
         return False
     with zipfile.ZipFile(temporary) as archive:
         infos = archive.infolist()
         entries = {info.filename: archive.read(info.filename) for info in infos}
     if edit:
-        edit.original.numbers(
-            workbook, entries, {(s, at) for s, kind, at in edit.scope.requested if kind == "cell"}
-        )
+        written = {(s, at) for s, kind, at in edit.scope.requested if kind == "cell"}
+        for name, exact in edit.original.numbers(workbook, written).items():
+            numbers.setdefault(name, {}).update(exact)
+    put_numbers(entries, numbers)
     for name, sheet_controls in kept.items():
         if edit and not sheet_controls.planned:
             edit.original.controls(name, entries, name)
