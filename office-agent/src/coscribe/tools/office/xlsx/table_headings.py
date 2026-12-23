@@ -9,12 +9,14 @@ import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote, unquote
 
 from coscribe_xlsx import describe
 
 from .text_addresses import (
     HYPERLINK,
     INDIRECT,
+    READERS,
     Address,
     by_name,
     makes_brackets,
@@ -150,6 +152,21 @@ class _Rule:
         self.formulas[self.at] = new
 
 
+@dataclass
+class _Link:
+    """A place in this workbook that a cell leads to, written as in a web address."""
+
+    link: Any
+
+    @property
+    def text(self) -> str:
+        return unquote(self.link.target)
+
+    @text.setter
+    def text(self, new: str) -> None:
+        self.link.target = quote(new, safe="#!'(),:$")
+
+
 def _reads_elsewhere(
     workbook: Any, key: Key, formula: str, tables: Mapping[str, Mapping[str, str]]
 ) -> bool:
@@ -243,6 +260,12 @@ def _formulas(workbook: Any) -> Iterator[tuple[Key, Any, str]]:
         for name, defined in sheet.defined_names.items():
             yield (title, "name", name), defined, "attr_text"
         for cell in sheet._cells.values():
+            if link := cell.hyperlink:
+                key = (title, "link", cell.coordinate)
+                if link.location and not link.target:  # With a target it is in another file.
+                    yield key, link, "location"
+                elif (link.target or "").startswith("#"):
+                    yield key, _Link(link), "text"
             if cell.data_type == "f":
                 whole = isinstance(cell.value, str)
                 holder = cell if whole else cell.value
@@ -303,7 +326,7 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
         if not isinstance(text, str) or (key[1] == "cell" and (key[0], key[2]) in new):
             continue
         try:
-            full = with_names(text, names) if INDIRECT.search(text) else text
+            full = with_names(text, names) if READERS.search(text) else text
             # A name reads A1 without $ from another place than the cell that uses it.
             at = key if full == text else (key[0], "name", key[2])
             elsewhere = _reads_elsewhere(workbook, at, full, tables)

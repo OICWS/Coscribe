@@ -924,6 +924,11 @@ def test_a_link_from_parts_stops_a_heading_only_inside_the_workbook() -> None:
     tables = {"plan1": {"actual": "Budget"}}
     with pytest.raises(ValueError, match="from parts"):
         _renamed('=HYPERLINK("#"&A1&"Plan1[Actual]")', tables)
+    with pytest.raises(ValueError, match="from parts"):  # A1 can name another file.
+        _renamed('=HYPERLINK(A1&"#"&"Plan1[Actual]")', tables)
+    assert _renamed('=HYPERLINK("#"&"Plan1[Actual]")', tables) == (
+        '=HYPERLINK("#"&"Plan1[Budget]")'
+    )
     file = '=HYPERLINK(IF(A1,"#","Plan1[Actual]"))'
     assert _renamed(file, tables) == file
 
@@ -1027,6 +1032,41 @@ def test_an_address_in_a_defined_name_stops_only_its_own_heading(
         assert path.read_bytes() == original
     else:
         _cells(path, swap)
+
+
+@pytest.mark.parametrize("link", ["HYPERLINK(Stored)", 'HYPERLINK("#"&Stored,"go")'])
+def test_a_link_that_a_defined_name_leads_stops_the_heading(tmp_path: Path, link: str) -> None:
+    path = _plan(tmp_path)
+    book = load_workbook(path)
+    mark = "" if "#" in link else "#"
+    stored = DefinedName("Stored", attr_text=f'"{mark}Plan1[Actual]"')
+    book.defined_names["Stored"] = stored
+    book.defined_names["Far"] = DefinedName("Far", attr_text=link)
+    book.save(path)
+    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    with pytest.raises(ValueError, match="name Far: "):
+        _cells(path, swap)
+    stored.attr_text = f'"{mark}Plan1[Item]"'
+    book.save(path)
+    _cells(path, swap)
+
+
+def test_a_link_of_a_cell_follows_a_heading(tmp_path: Path) -> None:
+    from openpyxl.worksheet.hyperlink import Hyperlink
+
+    path = _plan(tmp_path)
+    book = load_workbook(path)
+    sheet = book["Summary"]
+    sheet["F4"].hyperlink = Hyperlink(ref="F4", location="Plan1[Actual]")
+    sheet["F5"].hyperlink = Hyperlink(ref="F5", target="#Plan1%5BActual%5D")
+    sheet["F6"].hyperlink = Hyperlink(ref="F6", target="other.xlsx", location="Plan1[Actual]")
+    book.save(path)
+    result = _cells(path, {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]})
+    assert result["receipt"]["collateral"] == []
+    sheet = load_workbook(path)["Summary"]
+    assert sheet["F4"].hyperlink.location == "Plan1[Budget]"
+    assert sheet["F5"].hyperlink.target == "#Plan1%5BBudget%5D"
+    assert sheet["F6"].hyperlink.location == "Plan1[Actual]"
 
 
 def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:

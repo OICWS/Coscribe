@@ -127,11 +127,12 @@ class Address:
         left = formula[:start].rstrip()
         before = left.endswith("&") or (call.startswith("CONCAT") and at > 0)
         after = formula[end:].lstrip().startswith("&")
-        # The mark of a place in this workbook is no part of a name.
-        marked = before and bool(re.search(r'"#"\s*[&,]$', left))
+        # The mark of a place in this workbook is no part of a name. After `A1&` it can be a place
+        # in another file.
+        marked = before and bool(re.search(r'(?:^|[^&\s])\s*"#"\s*[&,]$', left))
         self.marked |= marked
         self.led |= before and not marked
-        self.joined |= before or after
+        self.joined |= (before and not marked) or after
 
 
 def text_addresses(formula: str) -> dict[int, Address]:
