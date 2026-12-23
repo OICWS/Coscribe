@@ -51,6 +51,7 @@ def config(thread: str) -> dict[str, Any]:
 @pytest.fixture(autouse=True)
 def _no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(preview_cleanup, "_PAUSE", 0)
+    monkeypatch.setattr(preview_cleanup, "_SETTLE", 0)
 
 
 @pytest.fixture
@@ -528,6 +529,28 @@ async def test_two_clean_ups_at_once_keep_what_either_found_a_name_of(
     monkeypatch.setattr(first, "_move_away", move_away)
     assert (await first.run()).changed
     assert left(tmp_path) == {asked}
+
+
+async def test_a_message_another_app_had_on_its_way_keeps_its_picture(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview_cleanup, "_SETTLE", 0.5)
+    asked, unused = picture(tmp_path), picture(tmp_path)
+    clean = cleanup(tmp_path, saver)
+    async with CheckpointConversations.open(saver.path) as second, second.lock:
+        # It began while the picture was in its folder, and is stored after the move.
+        sent = asyncio.create_task(turn(chat(second), "chat", asked))
+        await asyncio.sleep(0)
+        running = asyncio.create_task(clean.run())
+        while asked in left(tmp_path):
+            await asyncio.sleep(0.01)
+        second.lock.release()
+        await sent
+        done = await running
+        await second.lock.acquire()
+
+    assert done.files == 0 and done.changed
+    assert left(tmp_path) == {asked, unused}
 
 
 async def test_nothing_goes_while_another_program_is_saving(tmp_path: Path, saver: Any) -> None:

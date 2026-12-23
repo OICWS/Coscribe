@@ -37,7 +37,13 @@ def _picture(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def clean_all_the_time(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name, seconds in {"START_DELAY": 0, "HOUR": 0.05, "RUN_EVERY": 0, "_PAUSE": 0}.items():
+    for name, seconds in {
+        "START_DELAY": 0,
+        "HOUR": 0.05,
+        "RUN_EVERY": 0,
+        "_PAUSE": 0,
+        "_SETTLE": 0,
+    }.items():
         monkeypatch.setattr(preview_cleanup, name, seconds)
 
 

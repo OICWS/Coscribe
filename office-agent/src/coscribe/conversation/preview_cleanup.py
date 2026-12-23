@@ -36,6 +36,9 @@ RUN_EVERY = 24 * HOUR
 YOUNG = 24 * HOUR
 # Between two checkpoints, so a turn waits for one read at most.
 _PAUSE = 0.01
+# Another app on this state folder can have a message naming a picture on its way when the picture
+# is moved. A turn saves the person's message before anything else, so by then it is stored.
+_SETTLE = 10
 # Inside the previews folder: pictures on their way out, until the last check.
 _GOING = "removing"
 
@@ -170,7 +173,10 @@ class PreviewCleanup:
         await saver.setup()
         before = await self._versions(saver)
         names -= await self._named(saver)
+        if not names:
+            return Removed()
         await asyncio.to_thread(self._move_away, names)
+        await asyncio.sleep(_SETTLE)
         async with self._no_saves(saver):
             if await self._versions(saver) != before or self._saving_soon():
                 raise _Changed("something was saved meanwhile")
