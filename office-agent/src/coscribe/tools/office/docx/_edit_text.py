@@ -7,7 +7,7 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from coscribe_docx import read_paragraph
+from coscribe_docx import fields_into, read_paragraph
 
 from ..._native_docx_tracks._constants import W
 from ..._native_docx_tracks.spans import Change, Plan, changed_words, write
@@ -31,21 +31,26 @@ def without_markdown(text: str) -> str:
     return _ESCAPED.sub(r"\1", text)
 
 
-def _paragraphs(document_element: Any) -> list[Any]:
+# Each paragraph an edit can name, with the fields that reach into it (`fields_into`).
+_Paragraphs = Mapping[Any, Sequence[tuple[Any, str]]]
+
+
+def _paragraphs(document_element: Any) -> _Paragraphs:
     toc = _toc_result_paragraphs(document_element)
-    return [p for p in document_element.iter(f"{W}p") if p not in toc]
+    into = fields_into(document_element)
+    return {p: into.get(p, ()) for p in document_element.iter(f"{W}p") if p not in toc}
 
 
 def _starts(normalized: str, find: str) -> list[int]:
     return [match.start() for match in re.finditer(re.escape(find), normalized)]
 
 
-def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
+def _count(paragraphs: _Paragraphs, find: str) -> list[tuple[Any, list[int]]]:
     """Each paragraph holding `find`, with where it starts in the paragraph's normalized text.
     Text an edit cannot change counts only when `find` is nowhere else in the document."""
     counted: dict[bool, list[tuple[Any, list[int]]]] = {False: [], True: []}
-    for paragraph in paragraphs:
-        read = read_paragraph(paragraph)
+    for paragraph, into in paragraphs.items():
+        read = read_paragraph(paragraph, into)
         text, places = _norm(read.text)
         starts: dict[bool, list[int]] = {False: [], True: []}
         for at in _starts(text, find):
@@ -59,6 +64,7 @@ def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
 
 def _apply(
     document_element: Any,
+    paragraphs: _Paragraphs,
     counted: list[tuple[Any, list[int]]],
     old: str,
     new: str,
@@ -66,7 +72,7 @@ def _apply(
 ) -> None:
     length = len(_norm(old)[0])
     for element, starts in counted:
-        paragraph = read_paragraph(element)
+        paragraph = read_paragraph(element, paragraphs[element])
         places = _norm(paragraph.text)[1]
         changes: list[Change] = []
         for at in starts:
@@ -85,7 +91,7 @@ def _searchable(old: str, label: str) -> str:
 
 def _one_edit(
     document_element: Any,
-    paragraphs: list[Any],
+    paragraphs: _Paragraphs,
     label: str,
     edit: Mapping[str, Any],
     plans: dict[Any, Plan],
@@ -123,7 +129,7 @@ def _one_edit(
             f"{label} appears {total} times in the document: add surrounding text "
             "from the same paragraph to make it unique, or set replace_all."
         )
-    _apply(document_element, counted, old, new, plans)
+    _apply(document_element, paragraphs, counted, old, new, plans)
     return total, plain
 
 

@@ -25,7 +25,4 @@ And the save check let a named paragraph change in any way, so the receipt was c
 - Opening the results in the real Word on Windows.
 
 ## Follow-ups
-- A field that spans several paragraphs (a long quote, a bibliography) is only seen in the
-  paragraph where it begins, so its text in the ones after that can still be edited. A table of
-  contents is left out as before.
 - `InsertWordDesign`'s `near_text` still joins `w:t` texts to find its paragraph.

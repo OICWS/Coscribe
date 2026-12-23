@@ -92,7 +92,7 @@ def joined(paragraph: ParagraphText, changes: list[Change]) -> list[Change]:
             span = paragraph.characters[last.start : change.end]
             looks = {(c.run.getparent(), _look(c.run), c.offset is None) for c in span}
             objects = any(last.start < o.at < change.end for o in paragraph.objects)
-            if len(looks) == 1 and not span[0].offset is None and not objects:
+            if len(looks) == 1 and span[0].offset is not None and not objects:
                 between = paragraph.text[last.end : change.start]
                 text = last.text + between + change.text
                 out[-1] = Change(last.start, change.end, text, last.after)
@@ -272,8 +272,11 @@ def _outside(paragraph: ParagraphText, at: int, *, after: bool) -> Any:
     if c.field is None:
         return None
     # Word writes a field's value again, so the new text goes outside the field's own marks.
-    mark = paragraph.field_ends.get(c.field) if after else c.field
+    begins_here = any(o.element is c.field for o in paragraph.objects)
+    mark = paragraph.field_ends.get(c.field) if after else c.field if begins_here else None
     if mark is None:
+        if c.fixed:
+            raise ValueError(f"Cannot insert text inside {c.fixed}; choose a place beside it")
         return None
     before, rest = _cut(mark.getparent(), mark.getnext() if after else mark)
     return before if after else rest

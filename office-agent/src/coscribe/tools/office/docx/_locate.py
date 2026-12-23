@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from coscribe_docx import read_paragraph
+from coscribe_docx import fields_into, read_paragraph
 
 from ..._native_docx_tracks._constants import W14, W, _find_para
 from ..._native_docx_tracks.tracks import _find_in_norm, _is_fixed, _norm, _resolve, _span
@@ -48,12 +48,13 @@ def _locate_replacement(
     before = _norm(context_before, ignore_case=ignore_case)[0]
     after = _norm(context_after, ignore_case=ignore_case)[0]
     toc_entries = _toc_result_paragraphs(document_element)
+    into = fields_into(document_element)
     plain: list[tuple[Any, bool]] = []
     contextual: list[tuple[Any, bool]] = []
     for paragraph in document_element.iter(f"{W}p"):
         if paragraph in toc_entries:
             continue
-        read = read_paragraph(paragraph)
+        read = read_paragraph(paragraph, into.get(paragraph, ()))
         text, places = _norm(read.text, ignore_case=ignore_case)
 
         # Count occurrences, including ties inside a single paragraph. The track
@@ -107,6 +108,7 @@ def _locate_paragraph(
     in_context: set[bool] = set()
     ambiguous_within: list[str] = []
     toc_entries = _toc_result_paragraphs(document_element)
+    into = fields_into(document_element)
     for paragraph in document_element.iter(f"{W}p"):
         if paragraph in toc_entries:
             continue
@@ -118,6 +120,7 @@ def _locate_paragraph(
                 context_before,
                 context_after,
                 ignore_case=ignore_case,
+                into=into.get(paragraph, ()),
             )
         except ValueError as exc:
             if "Ambiguous" in str(exc):

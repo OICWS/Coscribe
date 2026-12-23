@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from coscribe_docx import read_paragraph, shown_text
+from coscribe_docx import fields_into, read_paragraph, shown_text
 from lxml import etree
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -120,3 +120,31 @@ def test_a_cells_text_is_its_own() -> None:
         "</w:tr></w:tbl>"
     )
     assert shown_text(next(outer.iter(f"{{{_W}}}tc"))) == "a\nb"
+
+
+def test_a_field_reaches_the_paragraphs_up_to_its_end() -> None:
+    body = _parse(
+        "<w:sdt>"
+        + "".join(
+            f"<w:p>{content}</w:p>"
+            for content in (
+                _mark("begin") + _run("<w:instrText> QUOTE x </w:instrText>") + _mark("separate"),
+                _run("<w:t>a</w:t>"),
+                _run("<w:t>b</w:t>") + _mark("end") + _run("<w:t>c</w:t>"),
+                _mark("begin") + _mark("separate"),
+                _run("<w:t>d</w:t>"),
+            )
+        )
+        + "</w:sdt>"
+    )
+    into = fields_into(body)
+
+    read = [read_paragraph(p, into.get(p, ())) for p in body]
+
+    assert [[(c.text, bool(c.fixed)) for c in p.characters] for p in read] == [
+        [],
+        [("a", True)],
+        [("b", True), ("c", False)],
+        [],
+        [("d", False)],  # the last field never ends
+    ]

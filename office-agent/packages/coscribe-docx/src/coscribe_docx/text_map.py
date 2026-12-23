@@ -8,7 +8,7 @@ is not on the page, and an edit placed by such a search lands on other words.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -105,13 +105,36 @@ class ParagraphText:
         return (o for o in self.objects if start < o.at < end)
 
 
-def read_paragraph(paragraph: Any) -> ParagraphText:
+def fields_into(document: Any) -> dict[Any, list[tuple[Any, str]]]:
+    """The paragraphs that a field from an earlier paragraph reaches, each with those fields, the
+    outermost first: the `w:fldChar` that begins one, and its instruction. A field without an
+    end is damage, not a reason to call the rest of the document its value."""
+    into: dict[Any, list[tuple[Any, str]]] = {}
+    open_fields: list[tuple[Any, list[str], list[Any]]] = []
+    for element in document.iter(W + "p", W + "fldChar", W + "instrText"):
+        kind = element.get(W + "fldCharType")
+        if element.tag == W + "p":
+            for _, _, reached in open_fields:
+                reached.append(element)
+        elif kind == "begin":
+            open_fields.append((element, [], []))
+        elif kind == "end" and open_fields:
+            begin, instruction, reached = open_fields.pop()
+            for paragraph in reached:
+                into.setdefault(paragraph, []).insert(0, (begin, "".join(instruction)))
+        elif element.tag == W + "instrText" and open_fields:
+            open_fields[-1][1].append(element.text or "")
+    return into
+
+
+def read_paragraph(paragraph: Any, into: Sequence[tuple[Any, str]] = ()) -> ParagraphText:
     """The paragraph as a reader sees it with every tracked change accepted. A text box's
-    paragraphs are not part of the one it is anchored in."""
+    paragraphs are not part of the one it is anchored in. `into` is what `fields_into` says of
+    this paragraph; without it, the text of a field that began earlier counts as plain."""
     found = ParagraphText()
     # Fields nest. Each with whether its result has begun (what comes before that is not shown)
     # and its instruction.
-    open_fields: list[list[Any]] = []
+    open_fields: list[list[Any]] = [[begin, True, said] for begin, said in into]
 
     def in_run(run: Any, holder: Any, revision: Any) -> None:
         for child in run:

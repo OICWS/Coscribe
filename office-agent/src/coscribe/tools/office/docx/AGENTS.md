@@ -29,7 +29,7 @@ reaches them through `coscribe.tools.office.document_tools`.
   generated paragraph IDs separately. Preserve section properties, explicit and inherited
   header and footer bindings outside gallery targets, shared styles and numbering definitions.
 - Every edit of text inside a paragraph (insert, delete, replace, Edit, MultiEdit, a comment on
-  words) finds its place with `coscribe_docx.read_paragraph` and changes it through
+  words) finds its place with `coscribe_docx.read_paragraph` (given `fields_into`) and changes it through
   `_native_docx_tracks/spans.py`. Never join `w:t` texts to search a paragraph: that hides tabs,
   breaks and fields. `ParagraphEdit` compares the saved paragraph with the text the request asks
   for and with everything beside it, and for a tracked edit rejects it on a copy to see the

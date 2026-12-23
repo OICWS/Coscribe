@@ -26,6 +26,8 @@ in the document points to. A bookmark that lost one of its ends is a `split book
 
 `read_paragraph` maps a paragraph: every character a reader sees, the element and offset that
 hold it, and what stands between the characters. The app places and checks its text edits with it.
+`fields_into` finds the paragraphs that a field from an earlier paragraph reaches (a long quote,
+a bibliography).
 
 The app and preservation scorer use `compare_fields` for the two field maps.
 Shared definitions are expanded only when the corresponding part differs.

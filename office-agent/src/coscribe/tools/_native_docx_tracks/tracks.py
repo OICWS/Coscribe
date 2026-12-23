@@ -17,7 +17,10 @@ the change are Coscribe's own: `coscribe_docx.read_paragraph` and `spans.py`.
 
 from __future__ import annotations
 
-from coscribe_docx import ParagraphText, read_paragraph
+from collections.abc import Sequence
+from typing import Any
+
+from coscribe_docx import ParagraphText, fields_into, read_paragraph
 from lxml import etree
 
 from ._constants import W, _now_iso
@@ -177,6 +180,7 @@ def _resolve(
     context_after: str,
     *,
     ignore_case: bool = False,
+    into: Sequence[tuple[Any, str]] = (),
 ) -> tuple[int, int, ParagraphText]:
     """Locate *find* in *para* using cascading context anchoring.
 
@@ -190,7 +194,7 @@ def _resolve(
 
     Raises :class:`ValueError` if the text is not found or is ambiguous.
     """
-    paragraph = read_paragraph(para)
+    paragraph = read_paragraph(para, into)
     norm_text, orig_idx = _norm(paragraph.text, ignore_case=ignore_case)
 
     norm_find, _ = _norm(find, ignore_case=ignore_case)
@@ -277,6 +281,9 @@ class TracksMixin:
             raise ValueError(f"Paragraph '{para_id}' not found")
         return para
 
+    def _into(self, para: etree._Element) -> Sequence[tuple[Any, str]]:
+        return fields_into(self._require("word/document.xml")).get(para, ())
+
     # ── insert_text ─────────────────────────────────────────────────────────
 
     def insert_text(
@@ -295,7 +302,7 @@ class TracksMixin:
         character it follows."""
         para = self._paragraph(para_id)
         _, end, paragraph = _resolve(
-            para, context_before, "", context_after, ignore_case=ignore_case
+            para, context_before, "", context_after, ignore_case=ignore_case, into=self._into(para)
         )
         changes = [Change(end, end, line_breaks(text))] if text else []
         _, inserted = self._write(para, paragraph, changes, author if tracked else "")
@@ -322,7 +329,12 @@ class TracksMixin:
         """Mark *text* as deleted with ``<w:del>`` markup, or remove directly when tracked=False."""
         para = self._paragraph(para_id)
         start, end, paragraph = _resolve(
-            para, text, context_before, context_after, ignore_case=ignore_case
+            para,
+            text,
+            context_before,
+            context_after,
+            ignore_case=ignore_case,
+            into=self._into(para),
         )
         deleted, _ = self._write(
             para, paragraph, [Change(start, end, "")], author if tracked else ""
@@ -353,7 +365,12 @@ class TracksMixin:
         tracked changes (del + ins) or directly."""
         para = self._paragraph(para_id)
         start, end, paragraph = _resolve(
-            para, find, context_before, context_after, ignore_case=ignore_case
+            para,
+            find,
+            context_before,
+            context_after,
+            ignore_case=ignore_case,
+            into=self._into(para),
         )
         changes = changed_words(paragraph, start, end, find, replace, ignore_case=ignore_case)
         if tracked:

@@ -15,7 +15,7 @@ from lxml import etree
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
-from ..._native_docx_tracks._constants import W
+from ..._native_docx_tracks._constants import W14, W
 from ..._native_docx_tracks.spans import Plan
 from ._locate import _locate_paragraph, _locate_replacement
 from ._review import _changes
@@ -331,6 +331,10 @@ class ParagraphEdit(WordEdit):
             list(etree.fromstring(ZipFile(source).read(main), parser=parser).iter(W + "p"))
             for source in (BytesIO(self.original), stage)
         )
+        for old, new in zip(original, saved, strict=True):
+            if old.get(W14 + "paraId") is None:
+                # Every paragraph gets an id before an edit, also those of a text box in this one.
+                new.attrib.pop(W14 + "paraId", None)
         for i, element in enumerate(self.document.element.iter(W + "p")):
             plan = self.plans.get(element)
             if plan and (wrong := plan.check(original[i], saved[i])):

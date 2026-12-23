@@ -3,6 +3,7 @@ the formatting and everything beside that place, and is refused when the saved f
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -830,6 +831,83 @@ def test_a_match_in_a_fields_value_does_not_make_the_text_ambiguous(tmp_path: Pa
     DocxToolkit(tmp_path).replace_docx_text("a.docx", "4857", "12", track_changes=False)
 
     assert _text(_content(path)) == "Ref 12 is 4857"
+
+
+def _with_a_field_over_paragraphs(root: Path) -> Path:
+    """A quote whose value starts in the first paragraph and ends in the third."""
+    begun = _VALUE.replace("DOCPROPERTY Title", 'QUOTE "a"').removesuffix(_FIELD.format("end"))
+    path = _write(root, begun)
+    document = Document(str(path))
+    for at, content in enumerate(
+        (
+            "<w:r><w:t>River Clerk</w:t></w:r>",
+            f"<w:r><w:t>Depot 9</w:t></w:r>{_FIELD.format('end')}<w:r><w:t> Gate 29</w:t></w:r>",
+        ),
+        1,
+    ):
+        document.element.body.insert(at, parse_xml(f"<w:p {nsdecls('w')}>{content}</w:p>"))
+    document.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize("track_changes", [True, False])
+@pytest.mark.parametrize("words", ["4857", "River Clerk", "Depot 9"])
+def test_the_value_of_a_field_is_fixed_in_every_paragraph_it_spans(
+    tmp_path: Path, words: str, track_changes: bool
+) -> None:
+    path = _with_a_field_over_paragraphs(tmp_path)
+    original = path.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+    changes = [
+        lambda: toolkit.replace_docx_text("a.docx", words, "x", track_changes=track_changes),
+        lambda: toolkit.delete_docx_text("a.docx", words, track_changes=track_changes),
+        lambda: toolkit.edit_docx_text("a.docx", [{"old_text": words, "new_text": "x"}]),
+    ]
+    if words != "Depot 9":  # The field ends right after that one.
+        changes.append(
+            lambda: toolkit.insert_docx_text("a.docx", "x", words, track_changes=track_changes)
+        )
+
+    for change in changes:
+        with pytest.raises(ValueError, match="value of a field"):
+            change()
+
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("track_changes", [True, False])
+def test_text_after_a_field_over_paragraphs_is_edited(tmp_path: Path, track_changes: bool) -> None:
+    path = _with_a_field_over_paragraphs(tmp_path)
+    toolkit = DocxToolkit(tmp_path)
+
+    toolkit.replace_docx_text("a.docx", "Gate 29", "Gate 31", track_changes=track_changes)
+    toolkit.insert_docx_text("a.docx", ",", "Depot 9", track_changes=track_changes)
+
+    last = Document(str(path)).element.body[2]
+    parts = [e.text or "end" for e in last.iter(qn("w:t"), qn("w:fldChar"))]
+    assert parts[:2] == ["Depot 9", "end"]
+    assert "".join(parts[2:]) == ", Gate 31"
+
+
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_a_text_box_without_paragraph_ids_does_not_stop_an_edit(
+    tmp_path: Path, operation: str
+) -> None:
+    box = "<w:p><w:r><w:t>In the box</w:t></w:r></w:p>"
+    path = _write(
+        tmp_path,
+        "<w:r><w:t>Due 40, paid 15.</w:t></w:r><w:r><w:pict><v:shape "
+        'xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>'
+        f"{box}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>",
+    )
+    new, edit = OPERATIONS[operation]
+
+    edit(DocxToolkit(tmp_path))
+
+    paragraph = Document(str(path)).element.body[0]
+    texts = [t.text for t in paragraph.iter(qn("w:t"))]
+    assert "In the box" in texts
+    assert re.sub(r"[\n\t]", "", new) in "".join(texts)
 
 
 _ELSEWHERE: dict[str, Edit] = {
