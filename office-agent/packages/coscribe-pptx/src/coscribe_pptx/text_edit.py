@@ -187,10 +187,17 @@ def _written(pieces: list[_Piece], start: int, end: int, runs: Runs, where: str)
 
 
 def _emphasised(pieces: list[_Piece], at: int, runs: Runs) -> list[_Piece]:
-    """Kept text takes the emphasis asked for, where it does not have it already."""
+    """Kept text takes the emphasis asked for, where it does not have it already. A field or an
+    object stays whole, also where the emphasis starts or ends inside its text."""
     marked: list[_Piece] = []
+    whole: set[int] = set()
     for text, bold, italic in runs:
         for piece in _cut(pieces, at, at + len(text)):
+            if not _is_run(piece):
+                if id(piece.source) not in whole:
+                    whole.add(id(piece.source))
+                    marked.append(piece)
+                continue
             look = piece.source.find(_A + "rPr") if _is_run(piece) else None
             has = {n for n in ("b", "i") if look is not None and look.get(n) in ("1", "true")}
             marked.append(
@@ -389,6 +396,10 @@ def rewrite_text(body: Any, lines: Sequence[Line], where: str = "This text") -> 
     same += zip(old[len(old) - tail :], lines[len(lines) - tail :], strict=True)
     for paragraph, line in same:
         _write_line(paragraph, line, where)
+        # Read shows every line of a body as a bullet, so writing one back as a bullet says
+        # nothing about it. A line without one asks to take it off.
+        if line.bulleted is False:
+            _bullet(paragraph, False)
     middle, new = old[head : len(old) - tail], lines[head : len(lines) - tail]
     last = old[head - 1] if head else None
     dropped = False
