@@ -91,12 +91,9 @@ export function SlideEditor({
 
   // Keys go to the editor, not to the button that started an insert.
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
-  const keys = useHeldKeys();
-  const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping, keys);
   // After the table's own effect, which puts the caret in the cell.
-  useEffect(() => {
-    if (text.typing !== null || table.editing !== null) keys.release();
-  }, [text.typing, table.editing, keys]);
+  const keys = useHeldKeys(text.typing !== null || table.editing !== null);
+  const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping, keys);
   const { addPicture, command, finish } = usePictureInsert(
     slide.upload, insert, onInserted, slide.doc !== null,
     text.typing !== null || table.editing !== null, () => { text.stop(); table.stop(); },

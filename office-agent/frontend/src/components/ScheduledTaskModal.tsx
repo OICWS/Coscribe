@@ -187,14 +187,8 @@ export function ScheduledTaskModal({
   const save = async () => {
     const trimmedName = name.trim();
     const trimmedInstructions = instructions.trim();
-    if (!trimmedName) {
-      setError(taskText("nameIsRequired"));
-      return;
-    }
-    if (!trimmedInstructions && !workflow) {
-      setError(taskText("instructionsAreRequired"));
-      return;
-    }
+    if (!trimmedName) return setError(taskText("nameIsRequired"));
+    if (!trimmedInstructions && !workflow) return setError(taskText("instructionsAreRequired"));
     const missing = scheduleProblem(schedule);
     if (missing) return setError(missing);
     const payload = {
@@ -214,9 +208,10 @@ export function ScheduledTaskModal({
     // An edit leaves the steps and notes to their own editors, which may
     // have saved since this form loaded.
     const { workflow: _steps, notes_enabled: _notes, ...formFields } = payload;
+    const inputs = fileInputs(workflow);
     const result = isEdit
-      ? await patchScheduledTask(task.trigger_id, { ...formFields, ...scheduleChanges(schedule, task, fileInputs(workflow)) })
-      : await createScheduledTask({ ...payload, ...schedulePayload(schedule, fileInputs(workflow)) });
+      ? await patchScheduledTask(task.trigger_id, { ...formFields, ...scheduleChanges(schedule, task, inputs) })
+      : await createScheduledTask({ ...payload, ...schedulePayload(schedule, inputs) });
     setSaving(false);
     if ("error" in result) {
       setError(result.error);

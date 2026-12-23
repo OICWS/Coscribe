@@ -149,7 +149,7 @@ def usage_event(usage: chat_turn.UsageMetadata) -> dict[str, Any]:
     never cacheable and would understate the real hit rate)."""
     event: dict[str, Any] = {"type": "usage", "total_tokens": usage["total_tokens"]}
     if usage_is_estimated(usage):
-        event["estimated"] = True
+        event["total_is_estimated"] = True
     cache_read = usage.get("input_token_details", {}).get("cache_read")
     input_tokens = usage.get("input_tokens")
     if cache_read is not None and input_tokens:

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 type Status = "loading" | "unread" | "idle" | "saving" | "saved" | "error";
 
-export interface DraftView {
+interface DraftView {
   /** What the box shows: the person's text while they have changed it, else the stored one. */
   text: string;
   /** Null until the stored text was read once. */
@@ -24,7 +24,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** One text the server keeps and a person edits. Three rules hold whatever order the answers come
  * in: a late answer never replaces what was typed, nothing is written before the stored text was
  * read, and a failed save keeps the text. */
-export class ServerDraft {
+class ServerDraft {
   private view: DraftView = { text: "", saved: null, reading: false, status: "loading", error: null };
   private readonly listeners = new Set<() => void>();
   private reads = 0;

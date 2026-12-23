@@ -79,8 +79,7 @@ import { useInvestigationHandoff } from "./lib/useInvestigationHandoff";
 import { useThreadList } from "./lib/useThreadList";
 import { shortLabel } from "./lib/threadStatus";
 import {
-  goToThread,
-  markPage,
+  goToThread, markPage,
   readPage,
   SCHEDULED_THREAD_PREFIX,
   showChat,

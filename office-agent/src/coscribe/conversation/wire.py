@@ -471,8 +471,7 @@ class TaskDraftRequiredEvent(TypedDict):
 class UsageEvent(TypedDict):
     type: Literal["usage"]
     total_tokens: int
-    # Worked out after a compaction, not reported by the provider; the next call's replaces it.
-    estimated: NotRequired[bool]
+    total_is_estimated: NotRequired[bool]
     # The three cache fields are present only when the provider reported prompt-cache
     # stats for this call; absent, not zero, when nothing was reported.
     cache_read_tokens: NotRequired[int]

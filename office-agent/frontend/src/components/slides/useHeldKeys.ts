@@ -6,17 +6,18 @@ const editable = (target: EventTarget | undefined) =>
 /** Keys typed after a double-click, before the text or table they are meant for can take them (the
  * slide is still being read). They are held and typed once the caret is there; let through, the
  * first letters would move the page and only the rest would reach the slide. */
-export function useHeldKeys() {
+export function useHeldKeys(typing: boolean) {
   const held = useRef<string | null>(null);
 
   const drop = useCallback(() => void (held.current = null), []);
   const hold = useCallback(() => void (held.current ??= ""), []);
-  /** The caret is in place: types what was held there, over the selected text as a key would. */
-  const release = useCallback(() => {
+  // The caret is in place: what was held is typed there, over the selected text as a key would.
+  useEffect(() => {
+    if (!typing) return;
     const text = held.current;
     held.current = null;
     if (text) document.execCommand("insertText", false, text);
-  }, []);
+  }, [typing]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -36,5 +37,5 @@ export function useHeldKeys() {
     };
   }, [drop]);
 
-  return useMemo(() => ({ hold, release, drop }), [hold, release, drop]);
+  return useMemo(() => ({ hold, drop }), [hold, drop]);
 }

@@ -98,6 +98,12 @@ export interface CommentStart {
   box: [number, number, number, number];
 }
 
+/** Where the pointer is, in fractions of the slide. */
+function point(e: PointerEvent<HTMLDivElement>) {
+  const box = e.currentTarget.getBoundingClientRect();
+  return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
+}
+
 /** Over the slide: the element under the pointer in comment mode, a marker per comment, the box
  * for a new one and an opened thread. */
 export function SlideComments({
@@ -131,10 +137,6 @@ export function SlideComments({
   const here = store.comments.filter((c) => c.slide === slideId(slide) && (showResolved || !c.resolved));
   useEffect(() => setOpened(null), [slide.name]);
 
-  const point = (e: PointerEvent<HTMLDivElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
-  };
   const thread = opened?.kind === "thread" ? store.comments.find((c) => c.id === opened.id) : undefined;
 
   return (
@@ -169,13 +171,13 @@ export function SlideComments({
             onPost={(text, send) => {
               const element = opened.element?.label ?? "";
               const made = addComment(threadId, { path, slide: slideId(slide), x: opened.x, y: opened.y, element, text, sent: send });
-              const stored = store.act(
-                made.then((comment) => {
-                  if (send) onSend?.(commentMessage(deckName, slideNumber, slide.name, element, text), { path, commentId: comment.id });
-                }),
-              );
-              void stored.then((done) => done && setOpened((now) => (now === opened ? null : now)));
-              return stored;
+              const sent = made.then((comment) => {
+                if (send) onSend?.(commentMessage(deckName, slideNumber, slide.name, element, text), { path, commentId: comment.id });
+              });
+              return store.act(sent).then((stored) => {
+                if (stored) setOpened((now) => (now === opened ? null : now));
+                return stored;
+              });
             }}
           />
         </Popover>

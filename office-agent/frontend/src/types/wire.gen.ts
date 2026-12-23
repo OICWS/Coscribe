@@ -475,11 +475,7 @@ export interface TaskDraftRequiredEvent {
 export interface UsageEvent {
   type: "usage";
   total_tokens: number;
-  /**
-   * Worked out after a compaction, not reported by the provider; the next call's
-   * replaces it.
-   */
-  estimated?: boolean;
+  total_is_estimated?: boolean;
   /**
    * The three cache fields are present only when the provider reported prompt-cache
    * stats for this call; absent, not zero, when nothing was reported.

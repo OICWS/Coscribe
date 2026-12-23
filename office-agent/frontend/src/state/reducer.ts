@@ -1,3 +1,4 @@
+import { planStatusOf, savedDraftOf } from "./replayedAnswers";
 import { formatNumber } from "../lib/i18n";
 import { receiveState } from "./receiveState";
 import { type LiveDocs, updateDocDraft } from "../lib/docDrafts";
@@ -12,10 +13,7 @@ import { closeStreamingBubble } from "./streamingBubble";
 import { isFolderAccessEvent, reduceFolderAccess, type FolderAccessAction, type FolderAccessItem } from "./folderAccess";
 import { isPackageInstallEvent, reducePackageInstall, type PackageInstallAction, type PackageInstallItem } from "./packageInstall";
 
-/** The answer the frontend sends for a saved draft starts with this --
- * also how a replayed create_scheduled_task call tells "saved" apart
- * from "dismissed". */
-export const TASK_DRAFT_SAVED_PREFIX = "The user reviewed the draft and saved it";
+export { TASK_DRAFT_SAVED_PREFIX } from "./replayedAnswers";
 
 export type LogItem =
   | FolderAccessItem
@@ -284,14 +282,6 @@ function lastPlanOf(items: LogItem[]): string {
   return last ? last.plan : "";
 }
 
-/** How the user answered a plan, read back from the sentences of ExitPlanMode's result (conversation/approvals.py). */
-function planStatusOf(result: string): "auto" | "manual" | "revise" | "reject" {
-  if (result.includes("rejected the plan")) return "reject";
-  if (result.includes("switched to auto mode") || result.includes("kept auto mode on")) return "auto";
-  if (result.includes("approved the plan")) return "manual";
-  return "revise";
-}
-
 /** A checkpointed transcript as chat items -- the main conversation's
  * history, and a sub-agent's in the Background tasks panel. */
 export function historyToItems(entries: HistoryEntry[]): LogItem[] {
@@ -316,16 +306,11 @@ export function historyToItems(entries: HistoryEntry[]): LogItem[] {
       return { id: genId(), kind: "plan", plan, previous, status: planStatusOf(result), ...planTasksField(result) };
     }
     if (entry.tool_name === "CreateScheduledTask" || entry.tool_name === "EditScheduledTask") {
-      const answer = typeof entry.result === "string" ? entry.result : "";
-      const saved = answer.startsWith(TASK_DRAFT_SAVED_PREFIX);
-      // The arguments hold the name as drafted; the person may have saved it under another.
-      const savedName = saved ? /^ as scheduled task "(.*)" \(/s.exec(answer.slice(TASK_DRAFT_SAVED_PREFIX.length))?.[1] : undefined;
       return {
         id: genId(),
         kind: "task_draft",
         draft: entry.arguments as TaskDraft,
-        status: saved ? "saved" : "dismissed",
-        ...(savedName ? { savedName } : {}),
+        ...savedDraftOf(entry.result),
       };
     }
     return {
@@ -657,9 +642,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...state,
         totalTokens: action.total_tokens,
-        usageEstimated: action.estimated ?? false,
+        usageEstimated: action.total_is_estimated ?? false,
         // An estimate has none: the prefix they were about was compacted away.
-        cacheStats: action.estimated
+        cacheStats: action.total_is_estimated
           ? null
           : action.cache_read_tokens !== undefined &&
           action.input_tokens !== undefined &&

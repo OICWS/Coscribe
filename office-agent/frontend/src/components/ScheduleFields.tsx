@@ -115,6 +115,31 @@ function FolderFields({
   );
 }
 
+/** A one-time task's moment and an hourly task's minute. */
+function ClockDetail({ form, set }: { form: ScheduleForm; set: (changes: Partial<ScheduleForm>) => void }) {
+  return (
+    <>
+      {form.kind === "once" && (
+        <input type="datetime-local" aria-label={taskText("runsOn")} className={control} value={form.once} onChange={(e) => set({ once: e.target.value })} />
+      )}
+      {form.kind === "hourly" && (
+        <>
+          <label htmlFor="task-minute" className="text-sm text-[var(--muted)]">{taskText("atMinute")}</label>
+          <input
+            id="task-minute"
+            type="number"
+            min={0}
+            max={59}
+            className={`${control} w-20`}
+            value={form.minute}
+            onChange={(e) => set({ minute: String(Math.min(59, Math.max(0, Math.round(Number(e.target.value) || 0)))) })}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
 /** Frequency and the controls that kind of schedule needs. */
 export function FrequencyRow({
   form,
@@ -151,23 +176,7 @@ export function FrequencyRow({
         })}
         onChange={(kind) => set({ kind })}
       />
-      {form.kind === "once" && (
-        <input type="datetime-local" aria-label={taskText("runsOn")} className={control} value={form.once} onChange={(e) => set({ once: e.target.value })} />
-      )}
-      {form.kind === "hourly" && (
-        <>
-          <label htmlFor="task-minute" className="text-sm text-[var(--muted)]">{taskText("atMinute")}</label>
-          <input
-            id="task-minute"
-            type="number"
-            min={0}
-            max={59}
-            className={`${control} w-20`}
-            value={form.minute}
-            onChange={(e) => set({ minute: String(Math.min(59, Math.max(0, Math.round(Number(e.target.value) || 0)))) })}
-          />
-        </>
-      )}
+      <ClockDetail form={form} set={set} />
       {(form.kind === "daily" || form.kind === "weekdays" || form.kind === "weekly") && timeInput}
       {form.kind === "weekly" && (
         <SelectMenu
