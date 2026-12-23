@@ -53,7 +53,7 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
   const comment = useSentText();
   const [send, setSend] = useState(false);
   const submit = () => {
-    void comment.send((text) => onComment(text, send && canSend)).then((stored) => stored && onClose());
+    void comment.send((text) => onComment(text, send && canSend)).then((done) => done && onClose());
   };
   return (
     <div className="w-[min(340px,90vw)] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[0_8px_28px_rgba(0,0,0,0.12)]" onMouseDown={(e) => e.stopPropagation()}>

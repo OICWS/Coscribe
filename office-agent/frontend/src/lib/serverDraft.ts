@@ -30,6 +30,8 @@ class ServerDraft {
   private reads = 0;
   private writing = false;
   private wanted: string | null = null;
+  /** How many pages show it now. */
+  owners = 0;
 
   private source: Source;
 
@@ -125,13 +127,18 @@ export function useServerDraft(key: string, source: Source, refresh?: unknown) {
   const view = useSyncExternalStore(draft.subscribe, draft.get);
   useEffect(() => {
     kept.set(key, draft);
+    draft.owners += 1;
     return () => {
-      const forget = () => {
-        if (!draft.busy && kept.get(key) === draft) kept.delete(key);
-        return !draft.busy;
+      draft.owners -= 1;
+      // A page that shows it again takes over: that one lets go of it when it closes.
+      const settled = () => {
+        if (draft.owners > 0) return true;
+        if (draft.busy) return false;
+        if (kept.get(key) === draft) kept.delete(key);
+        return true;
       };
-      if (forget()) return;
-      const stop = draft.subscribe(() => forget() && stop());
+      if (settled()) return;
+      const stop = draft.subscribe(() => settled() && stop());
     };
   }, [key, draft]);
   useEffect(() => void draft.read(), [draft, refresh]);

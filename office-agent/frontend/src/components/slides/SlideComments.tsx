@@ -174,11 +174,9 @@ export function SlideComments({
               const sent = made.then((comment) => {
                 if (send) onSend?.(commentMessage(deckName, slideNumber, slide.name, element, text), { path, commentId: comment.id });
               });
-              return store.act(sent).then((stored) => {
-                if (stored) setOpened((now) => (now === opened ? null : now));
-                return stored;
-              });
+              return store.act(sent);
             }}
+            onDone={() => setOpened((now) => (now === opened ? null : now))}
           />
         </Popover>
       )}
@@ -275,15 +273,17 @@ function NewComment({
   canSend,
   onCancel,
   onPost,
+  onDone,
 }: {
   place: string;
   canSend: boolean;
   onCancel: () => void;
   onPost: (text: string, send: boolean) => Promise<boolean>;
+  onDone: () => void;
 }) {
   const comment = useSentText();
   const [send, setSend] = useState(canSend);
-  const post = () => void comment.send((text) => onPost(text, send));
+  const post = () => void comment.send((text) => onPost(text, send)).then((done) => done && onDone());
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
     if (e.key === "Escape") onCancel();

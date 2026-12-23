@@ -127,6 +127,25 @@ it.each(BOXES)("$name keeps what was typed while a send that failed was on its w
   expect(box(label)!.value).toContain("Second");
 });
 
+it.each(BOXES)("$name keeps what was typed while a send that worked was on its way", async ({ label, open, send }) => {
+  await open(write);
+  await typeIn(box(label)!, "First");
+  await send();
+  await typeIn(box(label)!, "Second");
+  await answers[0](true);
+  expect(box(label)?.value).toBe("Second");
+});
+
+it("a stored Doc comment closes only its own box", async () => {
+  const closed = vi.fn();
+  await show(<DocCommentBox key="1" canSend={false} onClose={closed} onComment={() => write().then(() => true)} />);
+  await typeIn(box("Comment")!, "First");
+  await enter("Comment");
+  await show(<DocCommentBox key="2" canSend={false} onClose={closed} onComment={() => write().then(() => true)} />);
+  await answers[0](true);
+  expect(closed).not.toHaveBeenCalled();
+});
+
 it("a changed Doc comment stays open with its text when the save fails", async () => {
   await show(<DocCards write={write} />);
   await press("Comment options");

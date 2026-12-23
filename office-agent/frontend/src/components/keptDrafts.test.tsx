@@ -146,6 +146,27 @@ describe.each(EDITORS)("$name", (editor) => {
     expect(writes()[1].body[editor.field]).toBe("typed");
   });
 
+  it("keeps a second unsaved text after a reopened page saved the first", async () => {
+    const reopen = async () => {
+      await act(async () => root.render(null));
+      await show();
+      await reads().at(-1)!.answer("stored");
+    };
+    await show();
+    await reads()[0].answer("stored");
+    await editor.open();
+    await typeIn(editor.box()!, "first");
+    await reopen();
+    if (!editor.box()) await editor.open();
+    await editor.save();
+    await writes()[0].answer("first");
+    if (!editor.box()) await press(/Change/);
+    await typeIn(editor.box()!, "second");
+    await reopen();
+    if (!editor.box()) await editor.open();
+    expect(editor.box()!.value).toBe("second");
+  });
+
   it("ignores a read that started before a save", async () => {
     await show();
     await reads()[0].answer("stored");
