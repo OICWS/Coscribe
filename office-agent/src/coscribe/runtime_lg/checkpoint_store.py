@@ -30,8 +30,10 @@ logger = logging.getLogger(__name__)
 MiB = 1024 * 1024
 # A turn needs room for its own checkpoints; below this none starts.
 START_RESERVE = 1024 * MiB
-# Below this a running chat is stopped; other runs fail their next write.
+# Below this a running chat is stopped; other runs fail their next checkpoint.
 STOP_RESERVE = 512 * MiB
+# Below this nothing more is written. A sampled check before each write, not a quota.
+FLOOR = 128 * MiB
 # SQLite keeps a WAL at its largest size until told otherwise.
 WAL_LIMIT = 64 * MiB
 # Compact on open only when this much of the file is free pages.
@@ -100,7 +102,7 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
             return
         ref = self._bounded.get(thread_id)
         stop = ref() if ref is not None else None
-        if stop is None or free < STOP_RESERVE // 4:
+        if stop is None or free < FLOOR:
             raise LowDiskSpace(free)
         stop(free)
 
@@ -121,7 +123,10 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
     async def aput_writes(
         self, config: Any, writes: Sequence[tuple[str, Any]], task_id: str, task_path: str = ""
     ) -> None:
-        self._check_space(str(config["configurable"]["thread_id"]))
+        # A task's writes record work already done (a tool's result), so they go through
+        # until the floor; the next checkpoint is where a run stops.
+        if self.path is not None and (free := free_space(self.path)) < FLOOR:
+            raise LowDiskSpace(free)
         await super().aput_writes(config, writes, task_id, task_path)
 
     async def adelete_thread(self, thread_id: str) -> None:

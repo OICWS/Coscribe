@@ -276,7 +276,22 @@ async def test_low_space_stops_a_chat_and_fails_other_runs(
                 {"messages": [HumanMessage(content="go")]},
                 {"configurable": {"thread_id": "scheduled-x-1"}},
             )
+        # A finished task's result is still recorded; only the next checkpoint is refused.
+        written = {
+            "configurable": {
+                "thread_id": "scheduled-x-1",
+                "checkpoint_ns": "",
+                "checkpoint_id": "1",
+            }
+        }
+        await saver.aput_writes(written, [("messages", "done")], "task-1")
+        cursor = await saver.conn.execute(
+            "SELECT COUNT(*) FROM writes WHERE thread_id = 'scheduled-x-1' AND task_id = 'task-1'"
+        )
+        assert (await cursor.fetchone())[0] == 1
         monkeypatch.setattr(checkpoint_store, "free_space", lambda path: 1)
+        with pytest.raises(LowDiskSpace):
+            await saver.aput_writes(written, [("messages", "late")], "task-2")
         with pytest.raises(LowDiskSpace):
             await agent.ainvoke(
                 {"messages": [HumanMessage(content="again")]},

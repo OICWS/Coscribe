@@ -1,4 +1,4 @@
-# The checkpoint database stays bounded during a turn and never fills the disk (shipped)
+# The checkpoint database stays bounded during a turn and stops writing on a nearly full disk (shipped)
 
 Why: Bug 51 (#1609). One long task grew `runtime_lg_checkpoints.sqlite` to about 41 GB, with
 about 1,800 checkpoints from that one turn, and filled the disk. #1785 trimmed only after a
@@ -11,7 +11,9 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
   checkpoint rows, against about 120 before. Scheduled and workflow runs are never pruned.
 - Low space: a chat turn doesn't start with less than 1 GB free on the database's disk; a
   running chat is stopped through Stop below 512 MB, with a message saying how much is free.
-  Other runs fail their next checkpoint write below 512 MB, and every write fails below 128 MB.
+  Other runs fail their next checkpoint below 512 MB; a task's result is still recorded down to
+  128 MB, below which nothing is written. The check samples free space before each write; it is
+  not a hard quota, so one write can still pass the line.
 - Shrinking grown files: on start the app trims every stored chat in the background. When the
   file is opened and at least 256 MB and more than half of it is free pages, an in-place
   `VACUUM` shrinks it. It is one SQLite transaction, so other connections are locked out and an
