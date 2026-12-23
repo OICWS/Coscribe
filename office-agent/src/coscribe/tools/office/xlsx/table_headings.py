@@ -89,6 +89,8 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str =
                 )
             text = _renamed(text, tables)
             return '"' + text.replace('"', '""') + '"'
+        if formula[: match.start()].endswith("!"):
+            return match[0]  # A table is qualified only when it is in another file.
         names = tables.get((match["table"] or owner).casefold())
         if not names:
             return match[0]

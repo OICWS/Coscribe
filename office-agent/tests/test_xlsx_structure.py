@@ -343,6 +343,32 @@ def test_a_number_excel_cannot_hold_is_refused(tmp_path: Path, number: int) -> N
     assert load_workbook(path)["Archive"]["D1"].value == 10**16
 
 
+@pytest.mark.parametrize("number", [12345678901234568, -12345678901234568, 0.1 + 0.2])
+@pytest.mark.parametrize("new_file", [False, True])
+def test_a_written_number_keeps_its_digits_in_a_rebuild(
+    tmp_path: Path, number: float, new_file: bool
+) -> None:
+    """Bug 179: a note rebuilds the workbook, which wrote 16 digits."""
+    path = tmp_path / "new.xlsx" if new_file else _book(tmp_path)
+    cells = [[{"v": number, "note": "office number"}], [number], [f"=D1={number!r}"]]
+    _cells(path, {"sheet": "Archive", "at": "D1", "rows": cells})
+    _edit(path, {"op": "add_sheet", "name": "Later"})
+    sheet = load_workbook(path)["Archive"]
+    assert [sheet["D1"].value, sheet["D2"].value] == [number, number]
+    assert sheet["D1"].comment.text == "office number"
+    assert load_workbook(path, data_only=True)["Archive"]["D3"].value is True
+
+
+@pytest.mark.parametrize("number", [12345678901234568, -12345678901234568])
+def test_a_number_nobody_named_keeps_its_digits(tmp_path: Path, number: int) -> None:
+    """Bug 179: the note of another cell, or an operation, rounded it too."""
+    path = _book(tmp_path)
+    _cells(path, {"sheet": "Archive", "at": "D1", "rows": [[number]]})
+    _cells(path, {"sheet": "Archive", "at": "A9", "rows": [[{"v": "x", "note": "why"}]]})
+    _edit(path, {"op": "cols", "sheet": "Archive", "cols": "A", "width": 30})
+    assert load_workbook(path)["Archive"]["D1"].value == number
+
+
 def test_a_choice_with_a_comma_is_refused_and_a_quote_is_kept(tmp_path: Path) -> None:
     """Bug 245."""
     path = _book(tmp_path)
@@ -517,6 +543,8 @@ def test_a_text_that_names_a_column_follows_or_stops_the_heading(tmp_path: Path)
         ('"Pl"&"an1[Actual]"', None),
         ('IF(A1,"Plan1[Actual]","Plan1[Item]")', 'IF(A1,"Plan1[Budget]","Plan1[Item]")'),
         ('"Other["&A1&"]"', '"Other["&A1&"]"'),
+        ("'[Other.xlsx]Sheet1'!Plan1[Actual]", "'[Other.xlsx]Sheet1'!Plan1[Actual]"),
+        ("[1]!Plan1[Actual]+Plan1[Actual]", "[1]!Plan1[Actual]+Plan1[Budget]"),
         ('"[Book.xlsx]Plan!"&A1', '"[Book.xlsx]Plan!"&A1'),
     ],
 )
