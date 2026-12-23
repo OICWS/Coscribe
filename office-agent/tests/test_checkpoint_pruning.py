@@ -369,25 +369,33 @@ def test_compaction_leaves_the_file_alone_without_room_or_while_open(
         assert conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM writes").fetchone()[0] == 2
 
-    # A reader holding a WAL snapshot would leave the vacuumed pages in the WAL.
+    # Any other connection, even a reader with nothing in the WAL, stops it before VACUUM.
     with sqlite3.connect(path) as wal:
         wal.execute("PRAGMA journal_mode=WAL")
-    reader = sqlite3.connect(path)
-    reader.execute("BEGIN")
-    reader.execute("SELECT COUNT(*) FROM checkpoints").fetchall()
-    try:
-        # The vacuum may commit, but it reports nothing freed while the reader holds the WAL.
-        assert checkpoint_store.compact_if_wasteful(path) is False
-    finally:
-        reader.close()
+    for query in ("SELECT COUNT(*) FROM checkpoints", None):
+        other = sqlite3.connect(path)
+        if query:
+            other.execute("BEGIN")
+            other.execute(query).fetchall()
+        else:
+            other.execute("INSERT INTO writes VALUES ('t2', x'02')")
+            other.commit()
+        size = path.stat().st_size
+        try:
+            assert checkpoint_store.compact_if_wasteful(path) is False
+            assert path.stat().st_size == size
+        finally:
+            other.close()
 
-    # The next start finishes it, and keeps what the other process committed.
-    checkpoint_store.compact_if_wasteful(path)
+    # Alone again, it shrinks, stays in WAL mode and keeps what the others committed.
+    assert checkpoint_store.compact_if_wasteful(path) is True
     assert path.stat().st_size < 1024 * 1024
     with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
         assert conn.execute("SELECT thread_id FROM writes ORDER BY thread_id").fetchall() == [
             ("t0",),
             ("t1",),
+            ("t2",),
         ]
 
 

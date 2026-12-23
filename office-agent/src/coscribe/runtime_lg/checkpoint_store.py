@@ -222,17 +222,12 @@ def compact_if_wasteful(path: Path) -> bool:
     An in-place `VACUUM` is one SQLite transaction: other connections, in this process or
     another, are locked out until it commits, and an interruption leaves the old file whole.
     It needs room for about two copies of the live data, so it is skipped without that plus
-    the start reserve, and when another connection is using the file."""
+    the start reserve, and when any other connection has the file open."""
     if not path.exists():
         return False
     before = _on_disk(path)
     conn = sqlite3.connect(path, timeout=1)
     try:
-        # Also finishes an earlier compaction whose pages a reader kept in the WAL. A reader
-        # holding the WAL now would keep the vacuumed pages there and the file would grow.
-        if conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
-            logger.warning("Not compacting %s: another connection is reading it", path)
-            return False
         page_size, pages, free_pages = (
             conn.execute(f"PRAGMA {name}").fetchone()[0]
             for name in ("page_size", "page_count", "freelist_count")
@@ -244,19 +239,29 @@ def compact_if_wasteful(path: Path) -> bool:
         if free_space(path) < 2 * live + START_RESERVE:
             logger.warning("Not compacting %s: no room for %s twice", path, format_size(live))
             return False
-        try:
-            conn.execute("VACUUM")
-            busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
-        except sqlite3.OperationalError:
-            logger.warning("Not compacting %s: it is in use", path, exc_info=True)
-            return False
+        return _vacuum_alone(conn, path)
     finally:
         conn.close()
-    after = _on_disk(path)
-    if busy or after >= before:
-        logger.warning("Compacted %s, but no space is free yet (%d bytes on disk)", path, after)
+        after = _on_disk(path)
+        if after < before:
+            logger.info("Compacted %s, %s freed", path, format_size(before - after))
+
+
+def _vacuum_alone(conn: sqlite3.Connection, path: Path) -> bool:
+    # In WAL mode an open reader, even with an empty WAL, would keep the vacuumed pages in
+    # the WAL and the file would grow. Leaving WAL mode succeeds only when no other
+    # connection has the file open, and in rollback mode VACUUM locks every reader out.
+    wal = conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    try:
+        if wal and conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
+            raise sqlite3.OperationalError("database is locked")
+        conn.execute("VACUUM")
+    except sqlite3.OperationalError:
+        logger.warning("Not compacting %s: another connection has it open", path, exc_info=True)
         return False
-    logger.info("Compacted %s, %s freed", path, format_size(before - after))
+    finally:
+        if wal:
+            conn.execute("PRAGMA journal_mode=WAL")
     return True
 
 

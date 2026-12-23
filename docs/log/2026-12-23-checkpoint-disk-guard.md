@@ -20,8 +20,9 @@ turn ended and never shrank the file. Collins made it the top priority on 2026-1
   file is opened and at least 256 MB and more than half of it is free pages, an in-place
   `VACUUM` shrinks it. It is one SQLite transaction, so other connections are locked out and an
   interruption leaves the old file whole. Skipped without room for twice the live data plus
-  1 GB, or while another connection is using or reading the file; a vacuum that a reader
-  kept in the WAL counts as not done and finishes at the next start. The WAL is capped at 64 MB.
+  1 GB, or while any other connection has the file open: the vacuum runs out of WAL mode,
+  which SQLite allows only to a lone connection, so no reader can make the file grow. The WAL
+  is capped at 64 MB.
 - The full trim now keeps the latest checkpoint's parent too, and reads one checkpoint at a
   time.
 
