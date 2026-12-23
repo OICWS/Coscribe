@@ -26,8 +26,7 @@ Reading its actual import graph, it depends on exactly three names from
 lifecycle machinery -- so those three are extracted into `_constants.py`
 (copied, not summarized) instead of vendoring `base.py` in full.
 
-The four methods `TracksMixin` calls on `self` (`_require`, `_find_para`, `_plan`,
-`_mark`) are coscribe's own small adapter (`office/docx/_xml.py`'s
+What `TracksMixin` uses on `self` (`_require`, `_find_para`, `_mark`, `plans`) is coscribe's own small adapter (`office/docx/_xml.py`'s
 `_TrackedDocxHost`), wrapping an already-open `python-docx` `Document` instead
 of docx-mcp's unzip/repack lifecycle. `_find_para` and `_next_markup_id` (which
 checks six different markup-id namespaces, not just ins/del, to stay safe if

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
-from coscribe_docx import ParagraphText, read_paragraph
+from coscribe_docx import read_paragraph
 
 from ..._native_docx_tracks import _constants as _tracks_constants
 from ..._native_docx_tracks.spans import Plan
@@ -779,9 +779,6 @@ class _TrackedDocxHost(TracksMixin):
         if rel_path != "word/document.xml":
             raise RuntimeError(f"{rel_path} not supported by tracked-change edits")
         return self._document_element
-
-    def _plan(self, para: Any, paragraph: ParagraphText, *, tracked: bool) -> Plan:
-        return self.plans.setdefault(para, Plan(paragraph, tracked=tracked))
 
     def _mark(self, rel_path: str) -> None:
         pass  # python-docx re-serializes the whole tree on save() regardless

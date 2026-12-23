@@ -5,7 +5,7 @@ Adapted from `SecurityRonin/docx-mcp`'s
 pinned commit, local changes and MIT license. The `from .base import ...` line was
 changed, to `._constants` (a small extract of the names this file imports from
 docx-mcp's own `base.py`) -- coscribe supplies its own `TracksMixin` host
-(`_require`/`_find_para`/`_plan`/`_mark`) wrapping an already-open
+(`_require`/`_find_para`/`plans`/`_mark`) wrapping an already-open
 `python-docx` document instead of docx-mcp's own unzip/parse/repack lifecycle,
 see `office/docx/`'s `_TrackedDocxHost`.
 
@@ -21,7 +21,7 @@ from coscribe_docx import ParagraphText, read_paragraph
 from lxml import etree
 
 from ._constants import W, _now_iso
-from .spans import Change, changed_words, joined, line_breaks, refuse_uncuttable, write
+from .spans import Change, Plan, changed_words, joined, line_breaks, refuse_uncuttable, write
 
 # ── Normalisation ─────────────────────────────────────────────────────────────
 
@@ -267,7 +267,7 @@ class TracksMixin:
         for change in changes:
             for c in paragraph.characters[change.start : change.end]:
                 refuse_uncuttable(c.run)
-        plan = self._plan(para, paragraph, tracked=bool(author))
+        plan = self.plans.setdefault(para, Plan(paragraph, tracked=bool(author)))
         written = write(
             self._require("word/document.xml"), paragraph, changes, plan, author=author or None
         )
