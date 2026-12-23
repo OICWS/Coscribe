@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import zipfile
+from collections.abc import Iterator, Mapping
 from copy import copy
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from .columns import explicit_width_starts, sheet_spans
-from .parts import NAMESPACE, REL_ID, rels_path, resolve_part, sheet_parts
+from .parts import NAMESPACE, REL_ID, Members, rels_path, resolve_part, sheet_parts
 from .remainder import remainder
 
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
@@ -30,9 +31,24 @@ def _xml(obj: Any) -> bytes:
     return bytes(tostring(obj.to_tree()))
 
 
+def _look(cell: Any) -> tuple[Any, ...]:
+    """What a style says. Its number changes whenever another style is added before it."""
+    return (
+        cell.number_format,
+        _xml(cell.font),
+        _xml(cell.fill),
+        _xml(cell.border),
+        _xml(cell.alignment),
+        _xml(cell.protection),
+        cell.quotePrefix,
+    )
+
+
 def _cells(sheet: Any, fields: Fields) -> None:
     styles: dict[int, Any] = {}
     name = sheet.title
+    # A cell that names no style has the first one, so that one says nothing about a cell.
+    plain = _span_look(sheet, sheet.parent._cell_styles[0])
     for cell in sheet._cells.values():
         if cell.value is None and not (cell.has_style or cell.comment or cell.hyperlink):
             continue
@@ -45,16 +61,8 @@ def _cells(sheet: Any, fields: Fields) -> None:
         # Resolve the shared style once. Comparing only s= would miss a changed font.
         style = cell.style_id
         if style not in styles:
-            styles[style] = (
-                cell.number_format,
-                _xml(cell.font),
-                _xml(cell.fill),
-                _xml(cell.border),
-                _xml(cell.alignment),
-                _xml(cell.protection),
-                cell.quotePrefix,
-            )
-        if cell.has_style:
+            styles[style] = _look(cell)
+        if cell.has_style and styles[style] != plain:
             fields[name, "style", address] = styles[style]
         if cell.comment:
             fields[name, "note", address] = (cell.comment.text, cell.comment.author)
@@ -85,9 +93,12 @@ def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
             if span.width is not None:
                 fields[name, "width", col] = span.width
             if any(span.look.values()) or span.style:
-                fields[name, "column", col] = (span.look, span.style)
+                fields[name, "column", col] = (span.look, _span_look(sheet, span.style))
     for row, dimension in sheet.row_dimensions.items():
-        fields[name, "row", str(row)] = dict(dimension)
+        setting: dict[str, Any] = dict(dimension)
+        if "s" in setting:
+            setting["s"] = _look(dimension)
+        fields[name, "row", str(row)] = setting
     for area in sheet.merged_cells.ranges:
         fields[name, "merge", str(area)] = True
     # A save may omit the default column outline. Keep the workbook itself untouched.
@@ -126,15 +137,21 @@ def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
         fields[name, "validation", str(rule.sqref)] = _xml(rule)
 
 
-def _links(archive: zipfile.ZipFile, part: str, kind: str | None = None) -> dict[str, str]:
+def _span_look(sheet: Any, style: Any) -> tuple[Any, ...] | None:
+    from openpyxl.styles.styleable import StyleableObject
+
+    return None if style is None else _look(StyleableObject(sheet, style))
+
+
+def _links(entries: Mapping[str, bytes], part: str, kind: str | None = None) -> dict[str, str]:
     from lxml import etree
 
     rels = rels_path(part)
-    if rels not in archive.namelist():
+    if rels not in entries:
         return {}
     return {
         rel.get("Id"): resolve_part(part, rel.get("Target"))
-        for rel in etree.fromstring(archive.read(rels))
+        for rel in etree.fromstring(entries[rels])
         if rel.get("TargetMode") != "External"
         and (kind is None or rel.get("Type", "").endswith("/" + kind))
     }
@@ -161,38 +178,48 @@ def _geometry(anchor: Any) -> tuple[Any, ...]:
     return kind, marker("from"), extent
 
 
-def _charts(
-    archive: zipfile.ZipFile, part: str, sheet: str, fields: Fields, gaps: _Gaps | None
-) -> None:
-    """Follow worksheet → drawing → chart. File numbers can change when sheets move."""
+def chart_places(
+    entries: Mapping[str, bytes], part: str
+) -> Iterator[tuple[str, tuple[Any, ...], str]]:
+    """The first cell, the exact place and the part of each chart on a sheet.
+
+    Follow worksheet → drawing → chart. File numbers can change when sheets move."""
     from lxml import etree
     from openpyxl.utils import get_column_letter
 
-    positions: dict[str, dict[tuple[Any, ...], str]] = {}
-    for drawing in _links(archive, part, "drawing").values():
-        links = _links(archive, drawing, "chart")
-        for anchor in etree.fromstring(archive.read(drawing)):
+    for drawing in _links(entries, part, "drawing").values():
+        links = _links(entries, drawing, "chart")
+        for anchor in etree.fromstring(entries[drawing]):
             chart = anchor.find(".//{*}chart")
             if chart is None:
                 continue
             col = int(anchor.findtext("{*}from/{*}col", "0")) + 1
             row = int(anchor.findtext("{*}from/{*}row", "0")) + 1
             at = f"{get_column_letter(col)}{row}"
-            group = positions.setdefault(at, {})
-            geometry = _geometry(anchor)
-            if geometry in group:
-                if gaps is not None:
-                    gaps[sheet, "chart", at] = "ambiguous_chart"
-                    continue
-                raise ValueError(f"Several charts at {sheet}!{at}. Choose one chart first.")
-            group[geometry] = links[chart.get(REL_ID)]
+            yield at, _geometry(anchor), links[chart.get(REL_ID)]
+
+
+def _charts(
+    entries: Mapping[str, bytes], part: str, sheet: str, fields: Fields, gaps: _Gaps | None
+) -> None:
+    from lxml import etree
+
+    positions: dict[str, dict[tuple[Any, ...], str]] = {}
+    for at, geometry, chart in chart_places(entries, part):
+        group = positions.setdefault(at, {})
+        if geometry in group:
+            if gaps is not None:
+                gaps[sheet, "chart", at] = "ambiguous_chart"
+                continue
+            raise ValueError(f"Several charts at {sheet}!{at}. Choose one chart first.")
+        group[geometry] = chart
 
     for at, group in positions.items():
         # Keep single-chart receipts stable. Within a shared label, rank by position,
         # never by XML order, file number or relationship ID.
         for index, geometry in enumerate(sorted(group), 1):
             address = at if len(group) == 1 else f"{at}@{index}"
-            tree = etree.fromstring(archive.read(group[geometry]))
+            tree = etree.fromstring(entries[group[geometry]])
             # txPr holds formatting, not label or title content. An empty placeholder
             # run round-trips as the string "None" in openpyxl.
             for node in tree.findall(".//{*}txPr//{*}t"):
@@ -212,11 +239,19 @@ def _series(tree: Any, sheet: str, at: str, fields: Fields) -> None:
     for i, series in enumerate(tree.findall(".//{*}ser"), 1):
         key = f"{at} #{i}"
         caches = []
+        formats = []
         for node in series.findall(".//{*}numCache") + series.findall(".//{*}strCache"):
+            for code in node.findall("{*}formatCode"):
+                # An axis or a label can show its numbers in the format kept here.
+                if code.text and code.text != "General":
+                    formats.append((node.getparent().findtext("{*}f"), code.text))
+                node.remove(code)
             caches.append(_xml_fields(node))
             node.getparent().remove(node)
         if caches:
             fields[sheet, "chart cache", key] = caches
+        if formats:
+            fields[sheet, "chart number format", key] = formats
         # set_categories writes numRef even for labels. _text_categories corrects
         # the cache type on save. Compare the category binding, including its formula.
         for category in series.findall("{*}cat/{*}numRef"):
@@ -293,7 +328,7 @@ def full_calc_on_load(root: Any) -> bool | None:
 
 
 def _pivots(
-    archive: zipfile.ZipFile,
+    entries: Mapping[str, bytes],
     workbook: Any,
     parts: dict[str, str],
     fields: Fields,
@@ -303,8 +338,8 @@ def _pivots(
 
     # openpyxl loads cache objects separately for each sheet. Object identity
     # would split shared caches and equality would merge identical clones.
-    root = etree.fromstring(archive.read("xl/workbook.xml"))
-    links = _links(archive, "xl/workbook.xml", "pivotCacheDefinition")
+    root = etree.fromstring(entries["xl/workbook.xml"])
+    links = _links(entries, "xl/workbook.xml", "pivotCacheDefinition")
     bindings = {
         int(node.get("cacheId")): links[node.get(REL_ID)]
         for node in root.findall("{*}pivotCaches/{*}pivotCache")
@@ -314,16 +349,16 @@ def _pivots(
     for sheet in workbook.worksheets:
         if not sheet._pivots:
             continue
-        reports = _links(archive, parts[sheet.title], "pivotTable")
+        reports = _links(entries, parts[sheet.title], "pivotTable")
         definitions = {
-            etree.fromstring(archive.read(part)).get("name"): part for part in reports.values()
+            etree.fromstring(entries[part]).get("name"): part for part in reports.values()
         }
         for report in sheet._pivots:
             name = report.name
             part = bindings[report.cacheId]
             # A report also links to the cache directly. A conflicting link
             # leaves the shared state ambiguous even if cacheId looks right.
-            direct = _links(archive, definitions[name], "pivotCacheDefinition")
+            direct = _links(entries, definitions[name], "pivotCacheDefinition")
             if set(direct.values()) != {part}:
                 if gaps is None:
                     raise ValueError(f"Unverified pivot cache at {sheet.title}!{name}")
@@ -430,19 +465,38 @@ def _extended_rules(sheet: Any, name: str, fields: Fields, gaps: _Gaps | None) -
             uncertain((name, "rule", f"{area} #x14-{index}"))
 
 
+def _exact_moments(sheet: Any, name: str, fields: Fields) -> None:
+    """openpyxl reads a date to the millisecond, and one Excel cannot show as an error."""
+    read = {
+        address
+        for (owner, kind, address), value in fields.items()
+        if owner == name and kind == "cell" and value[0] in ("d", "e")
+    }
+    if not read:
+        return
+    for node in sheet.iterfind(f"{NAMESPACE}sheetData/{NAMESPACE}row/{NAMESPACE}c"):
+        if node.get("r") in read and node.get("t", "n") == "n":
+            # Programs differ in the last digits of one moment. This keeps a tenth of a
+            # millisecond apart.
+            serial = round(float(node.findtext(NAMESPACE + "v", "0")), 9)
+            fields[name, "cell", node.get("r")] += (serial,)
+
+
 def _package_fields(
     path: Path | BytesIO, workbook: Any, fields: Fields, gaps: _Gaps | None
 ) -> None:
     from lxml import etree
 
     with zipfile.ZipFile(path) as archive:
+        entries = Members(archive)
         names = ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")
-        parts = sheet_parts({n: archive.read(n) for n in names})
+        parts = sheet_parts({n: entries[n] for n in names})
         if any(sheet._pivots for sheet in workbook.worksheets):
-            _pivots(archive, workbook, parts, fields, gaps)
+            _pivots(entries, workbook, parts, fields, gaps)
         for name, part in parts.items():
-            _charts(archive, part, name, fields, gaps)
-            sheet = etree.fromstring(archive.read(part))
+            _charts(entries, part, name, fields, gaps)
+            sheet = etree.fromstring(entries[part])
+            _exact_moments(sheet, name, fields)
             _extended_rules(sheet, name, fields, gaps)
             # openpyxl has no round-trip representation for these worksheet settings.
             for tag, label in (
@@ -471,6 +525,8 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
         from openpyxl import load_workbook
 
         workbook = load_workbook(source)
+    from openpyxl.styles.styleable import StyleableObject
+
     # Style zero applies even to cells with no explicit style reference.
     fields: Fields = {
         ("", "style", "default"): (
@@ -479,6 +535,9 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
             _xml(workbook._borders[0]),
             _xml(workbook._alignments[0]),
             _xml(workbook._protections[0]),
+            _look(StyleableObject(workbook.worksheets[0], workbook._cell_styles[0]))
+            if workbook.worksheets
+            else None,
         )
     }
     for style in workbook._named_styles:
@@ -515,7 +574,7 @@ def compare_fields(original: bytes, candidate: bytes) -> tuple[Fields, Fields, _
         for fields in (before, after):
             for key in list(fields):
                 sheet, kind, address = key
-                if kind in ("chart", "chart cache", "series"):
+                if kind in ("chart", "chart cache", "chart number format", "series"):
                     # A shared cell can have ranked placements on the unambiguous side.
                     owner = (sheet, "chart", address.split()[0].partition("@")[0])
                 else:

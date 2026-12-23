@@ -12,6 +12,9 @@ from coscribe.tools.office.xlsx import build, build_spreadsheet_tools
 
 from .test_xlsx_blocks import _table, _with_sparklines
 
+# Only a rebuild sends the edit of a cell to a copy.
+pytestmark = pytest.mark.usefixtures("workbook_rebuild")
+
 
 def _save(path: Path, tool: str) -> dict[str, Any]:
     tools = {item.__name__: item for item in build_spreadsheet_tools(path.parent)}

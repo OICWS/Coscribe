@@ -22,6 +22,7 @@ from coscribe_xlsx import snapshot
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from .calc import NO_PREDICTIONS
+from .original import Original
 from .scope import Scope
 
 # A file's parts by what they hold; a kind that has fewer parts after the save was lost.
@@ -172,6 +173,7 @@ class WorkbookEdit(SingleFileCommit):
     def __init__(self, path: Path, action: str) -> None:
         self.files = CommitFiles({}, path)
         self.scope = Scope({})
+        self.original: Original
         self.candidate: Path
         self.checked: bytes
         self.changes: dict[str, list[str]]
