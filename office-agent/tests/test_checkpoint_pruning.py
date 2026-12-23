@@ -301,6 +301,96 @@ async def test_low_space_stops_a_chat_and_fails_other_runs(
     assert stops and stops[0] == STOP_RESERVE - 1
 
 
+def _wasteful_db(path: Path) -> None:
+    import sqlite3
+
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE checkpoints (thread_id TEXT, checkpoint BLOB)")
+    conn.execute("CREATE TABLE writes (thread_id TEXT, value BLOB)")
+    conn.executemany(
+        "INSERT INTO checkpoints VALUES (?, ?)", [(f"t{i}", b"x" * 65536) for i in range(64)]
+    )
+    conn.execute("INSERT INTO writes VALUES ('t0', x'00')")
+    conn.commit()
+    conn.execute("DELETE FROM checkpoints WHERE thread_id != 't0'")
+    conn.commit()
+    conn.close()
+
+
+def test_a_mostly_empty_database_is_compacted_into_a_checked_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from coscribe.runtime_lg import checkpoint_store
+
+    monkeypatch.setattr(checkpoint_store, "COMPACT_WASTE", 1024 * 1024)
+    path = tmp_path / "cp.db"
+    _wasteful_db(path)
+    before = path.stat().st_size
+
+    assert checkpoint_store.compact_if_wasteful(path) is True
+
+    assert path.stat().st_size < before / 10
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT thread_id, LENGTH(checkpoint) FROM checkpoints").fetchall() == [
+            ("t0", 65536)
+        ]
+    assert checkpoint_store.compact_if_wasteful(path) is False
+
+
+def test_compaction_leaves_the_file_alone_without_room_or_while_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from coscribe.runtime_lg import checkpoint_store
+
+    monkeypatch.setattr(checkpoint_store, "COMPACT_WASTE", 1024 * 1024)
+    path = tmp_path / "cp.db"
+    _wasteful_db(path)
+    original = path.read_bytes()
+
+    monkeypatch.setattr(checkpoint_store, "free_space", lambda p: 1024)
+    assert checkpoint_store.compact_if_wasteful(path) is False
+    assert path.read_bytes() == original
+
+    monkeypatch.setattr(checkpoint_store, "free_space", lambda p: 1 << 40)
+    # Another process mid-transaction, which may commit while compaction would run.
+    holder = sqlite3.connect(path)
+    holder.execute("BEGIN IMMEDIATE")
+    holder.execute("INSERT INTO writes VALUES ('t1', x'01')")
+    try:
+        assert checkpoint_store.compact_if_wasteful(path) is False
+    finally:
+        holder.commit()
+        holder.close()
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM writes").fetchone()[0] == 2
+
+    # A reader holding a WAL snapshot would leave the vacuumed pages in the WAL.
+    with sqlite3.connect(path) as wal:
+        wal.execute("PRAGMA journal_mode=WAL")
+    reader = sqlite3.connect(path)
+    reader.execute("BEGIN")
+    reader.execute("SELECT COUNT(*) FROM checkpoints").fetchall()
+    try:
+        # The vacuum may commit, but it reports nothing freed while the reader holds the WAL.
+        assert checkpoint_store.compact_if_wasteful(path) is False
+    finally:
+        reader.close()
+
+    # The next start finishes it, and keeps what the other process committed.
+    checkpoint_store.compact_if_wasteful(path)
+    assert path.stat().st_size < 1024 * 1024
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT thread_id FROM writes ORDER BY thread_id").fetchall() == [
+            ("t0",),
+            ("t1",),
+        ]
+
+
 async def test_stored_chats_are_trimmed_but_runs_are_not(tmp_path: Path) -> None:
     async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
         agent = _agent(saver)
