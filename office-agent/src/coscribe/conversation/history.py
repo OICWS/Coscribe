@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -70,10 +70,16 @@ class CheckpointUpkeep:
         if self._chat:
             CheckpointConversations.bound(host.checkpointer, host.thread_id, self._low_space)
 
-    async def refuses_turn(self, websocket: EventSink) -> bool:
+    async def refuses_turn(
+        self,
+        websocket: EventSink,
+        restore: Callable[[EventSink], Awaitable[None]] | None = None,
+    ) -> bool:
         free = CheckpointConversations.short_of_start(self._host.checkpointer)
         if free is None:
             return False
+        if restore is not None:
+            await restore(websocket)
         await websocket.send_json({"type": "error", "message": _low_space_text(free, False)})
         return True
 
@@ -404,7 +410,8 @@ class ConversationHistory:
         # Same _turn_lock serialization as handle_user_message -- an edit
         # is a new turn like any other, just one that first rewrites
         # history before running it.
-        if await self._host._checkpoint_upkeep.refuses_turn(websocket):
+        # The page already shows the edit; the stored history puts it back.
+        if await self._host._checkpoint_upkeep.refuses_turn(websocket, self.send_history):
             return
         async with self._host._turn_lock:
             self._host._current_turn_task = asyncio.current_task()

@@ -335,6 +335,8 @@ def test_a_turn_does_not_start_on_a_nearly_full_disk(
             error = ws.receive_json()
             # Editing an earlier message starts a turn too.
             ws.send_json({"type": "edit_message", "index": 0, "text": "hello, edited"})
+            # The page already shows the edit, so the stored history comes back first.
+            restored = ws.receive_json()
             edit_error = ws.receive_json()
         with client.websocket_connect("/ws/t_full_disk") as ws:
             ws.receive_json()  # state
@@ -344,6 +346,8 @@ def test_a_turn_does_not_start_on_a_nearly_full_disk(
     assert error["message"].startswith("Only 300 MB is free")
     assert "Free up at least 1 GB" in error["message"]
     assert edit_error == error
+    assert restored["type"] == "history"
+    assert [e["text"] for e in restored["entries"]] == ["hello", "first"]
     assert [e["text"] for e in history["entries"]] == ["hello", "first"]
 
 
