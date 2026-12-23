@@ -176,8 +176,8 @@ def _per_index(raw: Any, size: int, named: dict[str, Any], where: str) -> list[d
 def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block:
     if not isinstance(raw, dict) or not isinstance(raw.get("rows"), list):
         raise ValueError(f"{where}: a block has `sheet`, `at` and `rows` (a list of rows)")
-    sheet = str(raw.get("sheet") or "").strip()
-    if not sheet or len(sheet) > 31 or any(c in sheet for c in "[]:*?/\\"):
+    sheet = str(raw.get("sheet") or "")
+    if not sheet.strip() or len(sheet) > 31 or any(c in sheet for c in "[]:*?/\\"):
         raise ValueError(f"{where}: a sheet name is 1-31 characters without []:*?/\\")
     row, col = split_cell(str(raw.get("at", "A1")))
     rows = [r if isinstance(r, list) else [r] for r in raw["rows"]]
