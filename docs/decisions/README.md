@@ -101,3 +101,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085) |
 | [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
 | [0094](0094-formulas-looks-and-new-cells-are-patched-too.md) | Formulas, looks and new cells are patched into the workbook too (accepted; extends 0091) |
+| [0095](0095-a-structure-change-takes-its-references-along.md) | A structure change takes its references along, or is refused (accepted; builds on 0084, 0090 and 0094) |

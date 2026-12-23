@@ -16,9 +16,11 @@ _CSV_ROWS = 100_000
 def _csv_value(value: str) -> Any:
     """Numbers as numbers; text stays text, including text that starts with `=`: a downloaded
     file's cell is data, never a formula to run."""
+    from openpyxl.cell.cell import ERROR_CODES
+
     if not value.strip():
         return None
-    if value.startswith("="):
+    if value.startswith("=") or value.strip().upper() in ERROR_CODES:
         return {"v": value, "text": True}
     return _coerce_cell(value)
 

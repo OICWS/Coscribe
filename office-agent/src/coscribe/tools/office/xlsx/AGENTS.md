@@ -35,11 +35,15 @@ or PowerPoint, or how the viewer draws a workbook.
   rebuild. `affected.py` may name a formula too many, never one too few, except for an add-in or
   a macro, whose kept result `recalc.unchanged` lists. A test of the rebuild with a cell edit
   uses the `workbook_rebuild` fixture.
+- A structure operation takes every reference along or is refused with the places named (0095):
+  sheets in `sheet_names.py`, table headings in `table_headings.py`, texts that INDIRECT and
+  HYPERLINK read in `text_addresses.py`, which refuses an address that a formula builds. Add a new
+  way to name a sheet there, not in one operation.
 - What openpyxl changes in content nobody named is put back in `original.py`, for every operation
   (`tests/test_xlsx_untouched_content.py`).
 
 ## Tests
-`tests/test_xlsx_patch.py`, `tests/test_xlsx_untouched_content.py`,
+`tests/test_xlsx_patch.py`, `tests/test_xlsx_untouched_content.py`, `tests/test_xlsx_structure.py`,
 `tests/test_verified_xlsx.py`,
 `tests/test_office_revision_checks.py`,
 `tests/test_spreadsheets_tool.py`, `tests/test_xlsx_blocks.py`, `tests/test_xlsx_calc.py`,
