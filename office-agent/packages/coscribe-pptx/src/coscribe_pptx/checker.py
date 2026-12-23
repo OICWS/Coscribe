@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
+from coscribe_ooxml import ooxml_errors
 from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
@@ -31,9 +32,9 @@ from ._native_svg.svg_to_pptx.drawingml.utils import (
     estimate_text_cluster_widths,
     estimate_text_width,
 )
-from ._ooxml_validate import ooxml_errors
 from ._placement import place_shapes
 from .compiler import EMU_PER_PX, CompileReport, PageReport
+from .text_fit import spills
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -162,6 +163,7 @@ def _check(
     page.errors.extend(_outside(texts, width, height))
     (page.errors if measured_lines else page.warnings).extend(_overlaps(texts, measured_lines))
     page.errors.extend(_grown_tables(slide._element, texts, height))
+    page.warnings.extend(_spilled(slide._element, prs))
     unreadable, faint = _contrast(texts)
     page.errors.extend(unreadable)
     page.warnings.extend(faint)
@@ -495,6 +497,16 @@ def _grown_tables(slide: Any, texts: list[_Text], height: float) -> Iterator[str
             f"table {name!r}: cells whose text wraps make its rows taller, so it reaches y "
             f"{bottom:.0f} instead of {stated:.0f}, {over}: widen the narrow columns, shorten "
             "the long cells, use smaller text or fewer rows"
+        )
+
+
+def _spilled(slide: Any, prs: Any) -> Iterator[str]:
+    for spill in spills(slide, prs.slide_width or 0, prs.slide_height or 0):
+        box = "its own box" if spill.own_shape else "the card or picture it is set on"
+        yield (
+            f"text {_quote(spill.text)} runs about {spill.lines:.1f} lines past the "
+            f"{' and '.join(spill.sides)} edge of {box}: make it smaller, shorten it, move it up "
+            "or make the box larger"
         )
 
 

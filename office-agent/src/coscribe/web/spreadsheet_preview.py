@@ -85,7 +85,7 @@ def _style(cell: Any) -> dict[str, Any]:
 
 
 _DATE_TOKEN = re.compile(
-    r'"[^"]*"|\\.|\[[^\]]*\]|yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|am/pm|a/p|.',
+    r'"[^"]*"|\\.|\[[^\]]*\]|yyyy|yy|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss?(?:\.0{1,3}(?!0))?|am/pm|a/p|.',
     re.IGNORECASE,
 )
 _MONTHS = (
@@ -123,6 +123,21 @@ _LONG_DATE_NAMES = {
     "[$-040c]": (_FRENCH_DAYS, _FRENCH_MONTHS),
     "[$-0804]": (_CHINESE_DAYS, _MONTHS),
 }
+
+
+def _second_text(moment: datetime, token: str) -> str:
+    whole, _, places = token.partition(".")
+    shown = str(moment.second).zfill(len(whole))
+    if not places:
+        return shown
+    scale = 10 ** len(places)
+    step = 1_000_000 // scale
+    fraction = (moment.microsecond + step // 2) // step
+    if fraction == scale:
+        # Viewers disagree about carrying into another second or day. Keep
+        # the stored precision rather than changing the event's timestamp.
+        return shown + "." + f"{moment.microsecond:06d}".rstrip("0")
+    return f"{shown}.{fraction:0{len(places)}d}"
 
 
 def _date_display(value: date | time, fmt: str) -> str:
@@ -187,7 +202,7 @@ def _date_display(value: date | time, fmt: str) -> str:
             elif low[0] == "h":
                 out.append(f"{hour:02d}" if low == "hh" else str(hour))
             else:
-                out.append(f"{moment.second:02d}" if low == "ss" else str(moment.second))
+                out.append(_second_text(moment, low))
         elif low in ("am/pm", "a/p"):
             mark = "AM" if moment.hour < 12 else "PM"
             out.append(mark if low == "am/pm" else mark[0])

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type ComponentType, type SVGProps } from "react";
+import { chat } from "../lib/chatCopy";
 import { createPortal } from "react-dom";
 import { inputCards, modelFacts, outputCards, providerCards } from "../lib/modelMarks";
 import type { ModelRow } from "../types/settings";
@@ -17,17 +18,16 @@ export interface ModelTipAnchor {
 const WIDTH = 300;
 const GAP = 8;
 
-const CARD_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
-  Vision: EyeIcon,
-  PDF: FileTextIcon,
-  Audio: MicIcon,
-  Video: VideoIcon,
-  Image: ImageIcon,
-  "Web search": GlobeIcon,
-};
-
 function Cards({ title, labels }: { title: string; labels: string[] }) {
   if (labels.length === 0) return null;
+  const CARD_ICONS: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
+    [chat("vision")]: EyeIcon,
+    PDF: FileTextIcon,
+    [chat("audio")]: MicIcon,
+    [chat("video")]: VideoIcon,
+    [chat("image")]: ImageIcon,
+    [chat("webSearch")]: GlobeIcon,
+  };
   return (
     <div className="flex flex-col gap-1.5">
       <div className="text-[11px] opacity-60">{title}</div>
@@ -93,8 +93,8 @@ export function ModelTip({ tip }: { tip: ModelTipAnchor | null }) {
       </div>
       {row.known ? (
         <>
-          <Cards title="Native input" labels={inputCards(row)} />
-          <Cards title="Native output" labels={outputCards(row)} />
+          <Cards title={chat("input")} labels={inputCards(row)} />
+          <Cards title={chat("outputKinds")} labels={outputCards(row)} />
           {modelFacts(row).length > 0 && (
             <div className="flex flex-col gap-0.5 opacity-80">
               {modelFacts(row).map((fact) => (
@@ -104,9 +104,9 @@ export function ModelTip({ tip }: { tip: ModelTipAnchor | null }) {
           )}
         </>
       ) : (
-        <div className="opacity-80">Not in the bundled catalog, so what it can do is unknown.</div>
+        <div className="opacity-80">{chat("unknownModel")}</div>
       )}
-      <Cards title="Through the provider" labels={providerCards(row)} />
+      <Cards title={chat("viaProvider")} labels={providerCards(row)} />
     </div>,
     document.body,
   );

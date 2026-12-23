@@ -1,3 +1,4 @@
+import { runText } from "../../lib/runCopy";
 import { useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { startingValue } from "./inputKinds";
@@ -48,8 +49,8 @@ export function RunInputsDialog({ taskName, inputs, onCancel, onRun }: RunInputs
         onClick={(e) => e.stopPropagation()}
         onSubmit={submit}
       >
-        <h2 className="text-base font-semibold">Run {taskName}</h2>
-        <p className="mt-0.5 text-sm text-[var(--muted)]">These values are used for this run only.</p>
+        <h2 className="text-base font-semibold">{runText("run212")} {taskName}</h2>
+        <p className="mt-0.5 text-sm text-[var(--muted)]">{runText("theseValuesAreUsedForThis")}</p>
         <div className="mt-4 flex flex-col gap-3.5">
           {inputs.map((input) => (
             <label key={input.name} className="flex flex-col gap-1.5">
@@ -59,7 +60,7 @@ export function RunInputsDialog({ taskName, inputs, onCancel, onRun }: RunInputs
                 <span className="shrink-0">
                   <VarToken name={input.name} isInput />
                 </span>
-                {input.required === false && <span className="text-xs text-[var(--muted)]">Optional</span>}
+                {input.required === false && <span className="text-xs text-[var(--muted)]">{runText("optional")}</span>}
               </span>
               <InputValueControl
                 input={input}
@@ -77,14 +78,14 @@ export function RunInputsDialog({ taskName, inputs, onCancel, onRun }: RunInputs
             className="h-8 rounded-md border border-[var(--border)] px-3 text-sm hover:bg-[var(--card-bg)]"
             onClick={onCancel}
           >
-            Cancel
+            {runText("cancel")}
           </button>
           <button
             type="submit"
             disabled={missing.length > 0}
             className="flex h-8 items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-50"
           >
-            <PlayIcon className="h-3.5 w-3.5" /> Run
+            <PlayIcon className="h-3.5 w-3.5" /> {runText("run212")}
           </button>
         </div>
       </form>

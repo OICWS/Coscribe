@@ -222,14 +222,21 @@ def _place_picture(run: Any, data: bytes, alt: str, available: int) -> None:
 
     from docx.image.exceptions import UnrecognizedImageError
     from docx.shared import Inches
-    from PIL import Image
+    from PIL import Image, ImageOps
 
     try:
         with Image.open(io.BytesIO(data)) as image:
-            width, height = image.size
-            if image.format == "WEBP":
+            # Word readers can ignore camera orientation. Normalize only the export
+            # copy before sizing it, leaving the uploaded bytes untouched.
+            oriented = image.format in ("JPEG", "WEBP") and image.getexif().get(274) in range(2, 9)
+            pixels = ImageOps.exif_transpose(image) if oriented else image
+            if oriented and pixels.mode == "CMYK":
+                pixels = pixels.convert("RGB")
+                pixels.info.pop("icc_profile", None)  # a CMYK profile is not an RGB profile
+            width, height = pixels.size
+            if oriented or image.format == "WEBP":
                 png = io.BytesIO()
-                image.save(png, "PNG")
+                pixels.save(png, "PNG")
                 data = png.getvalue()
         # The editor uses CSS pixels, independent of the image's print resolution.
         cx = min(available, Inches(width / 96))

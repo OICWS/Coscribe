@@ -294,13 +294,13 @@ C5 0 | fmt='0.0%' italic font=Calibri,11.0
     <row r="5">
       <c r="A5" t="inlineStr">
         <is>
-          <t>East</t>
+          <t xml:space="preserve">East</t>
         </is>
       </c>
-      <c r="B5" s="4" t="n">
+      <c r="B5" s="4">
         <v>300</v>
       </c>
-      <c r="C5" s="5" t="n">
+      <c r="C5" s="5">
         <v>0</v>
       </c>
     </row>

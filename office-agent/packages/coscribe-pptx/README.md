@@ -18,7 +18,9 @@ Both commands print JSON. Exit 0 means the checks passed, 1 means the report
 has errors to fix and 2 means the command failed. A build may write a preview
 with errors. Checking an existing deck inspects its slides without reading
 page sources or writing files. The checker resolves layout placeholders and grouped
-shapes in slide coordinates in memory. In Python, call `build_deck(pages_dir, out)` or
+shapes in slide coordinates in memory. It warns when a text's lines
+run out of its box or the card behind it. A built deck's theme takes the pages' own title
+and text fonts, recorded as `fonts` in `build.json` so a later edit of one slide keeps them. In Python, call `build_deck(pages_dir, out)` or
 `check_file(path)` with pathlib paths and call `as_dict()` on the report.
 
 ## Edit a new copy
@@ -92,7 +94,9 @@ the saved values to their independent pre-save plan.
 ## Edit an imported presentation in memory
 
 ```python
-from coscribe_pptx import EditOperation, edit_deck
+from pathlib import Path
+
+from coscribe_pptx import EditOperation, edit_deck, inspect_deck
 
 data = Path("customer.pptx").read_bytes()
 base = inspect_deck(data)
@@ -138,7 +142,7 @@ existing integration tests live in `tests/test_deck_engine*.py` and
 The package includes the [SVG converter](src/coscribe_pptx/_native_svg/NOTICE.md),
 [formula compiler](src/coscribe_pptx/_native_formula/NOTICE.md),
 [animation presets](src/coscribe_pptx/_native_animation_presets/NOTICE.md),
-[OOXML schemas](src/coscribe_pptx/_ooxml_schemas/NOTICE.md) and
+[OOXML schemas](src/coscribe_ooxml/_ooxml_schemas/NOTICE.md) and
 [icon data](src/coscribe_pptx/ICONS_NOTICE.md) with their notices.
 
 ## Inspect selection boundaries
@@ -169,3 +173,12 @@ handles expire, and an export opened independently has native identities.
 The engine returns source text to its host. The host checks the deck version,
 resources and page identity before publication. Templates, inherited or locked
 targets, and drawings without a unique source symbol cannot use this operation.
+
+## Python boundaries
+
+Preview code uses `coscribe_pptx.rendering` for fonts, scale and chart colours,
+and `coscribe_pptx.sections.plan_element` for the same element plan as the compiler.
+Equation tools use `coscribe_pptx.formula`. Underscored modules are engine internals.
+
+This wheel also ships `coscribe_ooxml`. Word and slide writers import that standalone
+validator directly. It owns the shared schemas and loads no presentation engine.

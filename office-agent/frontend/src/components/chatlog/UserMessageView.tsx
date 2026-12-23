@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState } from "react";
 import { type LogItem } from "../../state/reducer";
 import { CloseIcon, RewindIcon } from "../icons";
@@ -9,7 +10,7 @@ import { ThreadIdContext } from "../threadContext";
 import { HoverTip, MESSAGE_ICON_BUTTON } from "./HoverTip";
 import { EditBox, SentMessageActions } from "./SentMessageActions";
 
-// A user bubble past this length collapses behind "Show more" -- mainly
+// A user bubble past this length collapses behind chat("more") -- mainly
 // hit by a pasted-content turn (Composer.tsx's submit() now puts the real
 // pasted text in displayText instead of dropping it), where the raw text
 // can otherwise be long enough to push the rest of the conversation off
@@ -41,7 +42,7 @@ function SentAttachments({ files, images }: { files: string[]; images: string[] 
             <button
               key={i}
               type="button"
-              title="Preview image"
+              title={chat("preview")}
               className="h-16 w-16 cursor-zoom-in overflow-hidden rounded-lg border border-[var(--border)]"
               onClick={() => setLightboxSrc(src)}
             >
@@ -53,7 +54,7 @@ function SentAttachments({ files, images }: { files: string[]; images: string[] 
       {openFile && <AttachmentDialog view={openFile} threadId={threadId} onClose={() => setOpenFile(null)} />}
       {lightboxSrc && (
         <AttachmentDialog
-          view={{ kind: "image", name: "Attachment", src: lightboxSrc }}
+          view={{ kind: "image", name: chat("attachment"), src: lightboxSrc }}
           threadId={threadId}
           onClose={() => setLightboxSrc(null)}
         />
@@ -88,22 +89,22 @@ export function SteerView({ item }: { item: Extract<LogItem, { kind: "steer" }> 
       {pending && actions ? (
         <div className="flex items-center gap-0.5 text-xs text-[var(--muted)]">
           {item.text.trim() !== "" && (
-            <HoverTip label="Copy">
+            <HoverTip label={chat("copy")}>
               <CopyButton getText={() => item.text} title="" className={MESSAGE_ICON_BUTTON} />
             </HoverTip>
           )}
-          <HoverTip label="Rewind is unavailable while working" align="end">
-            <button type="button" aria-label="Rewind" disabled className={MESSAGE_ICON_BUTTON}>
+          <HoverTip label={chat("busyRewind")} align="end">
+            <button type="button" aria-label={chat("rewindShort")} disabled className={MESSAGE_ICON_BUTTON}>
               <RewindIcon className="h-3.5 w-3.5" />
             </button>
           </HoverTip>
           <HoverTip
-            label={editBlocked ? "Clear the message box first to edit this message" : "Cancel and edit message"}
+            label={editBlocked ? chat("clearFirst") : chat("withdraw")}
             align="end"
           >
             <button
               type="button"
-              aria-label="Cancel and edit message"
+              aria-label={chat("withdraw")}
               disabled={editBlocked}
               className={MESSAGE_ICON_BUTTON}
               onClick={() => actions.withdraw(item.id)}
@@ -113,22 +114,22 @@ export function SteerView({ item }: { item: Extract<LogItem, { kind: "steer" }> 
           </HoverTip>
           <button
             type="button"
-            aria-label="Interrupt the reply and send this now"
+            aria-label={chat("interrupt")}
             className="ml-0.5 rounded-md px-2 py-1 text-[var(--muted)] hover:bg-[color-mix(in_srgb,var(--fg)_10%,transparent)] hover:text-[var(--fg)]"
             onClick={actions.sendNow}
           >
-            Send now
+            {chat("sendNow")}
           </button>
         </div>
       ) : pending ? (
-        <span className="text-xs text-[var(--muted)]">Will be read at the next step</span>
+        <span className="text-xs text-[var(--muted)]">{chat("readNext")}</span>
       ) : (
         <SentMessageActions
           text={item.text}
           sentAt={item.sentAt}
-          timeDetail="Added while working"
+          timeDetail={chat("added")}
           now={now}
-          blocked="This message was added during a reply and can’t be edited or rewound separately."
+          blocked={chat("locked")}
           leavesChanges={false}
         />
       )}
@@ -141,7 +142,7 @@ function ReactionBadge({ emoji }: { emoji: string }) {
   return (
     <span
       role="img"
-      aria-label={`Reacted ${emoji}`}
+      aria-label={chat("reacted", { emoji })}
       className="absolute -bottom-3.5 left-2 flex h-6 min-w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg)] px-1 text-sm leading-none shadow-sm"
     >
       {emoji}
@@ -160,6 +161,7 @@ export function UserMessageView({
   reaction?: string | null;
 }) {
   const actions = useContext(MessageActionsContext);
+  const composerHasDraft = useContext(SteerActionsContext)?.composerHasDraft ?? false;
   const [editing, setEditing] = useState(false);
   // Read on hover, so "2 minutes ago" is current when it shows.
   const [now, setNow] = useState(() => Date.now());
@@ -170,7 +172,7 @@ export function UserMessageView({
   const shownText =
     isLongText && !textExpanded ? `${item.text.slice(0, LONG_MESSAGE_COLLAPSE_CHARS)}…` : item.text;
   const leavesChanges = actions?.leavesChanges.has(item.turnIndex) ?? false;
-  const blocked = item.turnIndex < 0 ? "This message is outside the active history." : actions?.blocked;
+  const blocked = item.turnIndex < 0 ? chat("outside") : actions?.blocked;
 
   if (editing && actions) {
     return (
@@ -203,7 +205,7 @@ export function UserMessageView({
           className="text-xs text-[var(--muted)] hover:text-[var(--fg)] hover:underline"
           onClick={() => setTextExpanded((prev) => !prev)}
         >
-          {textExpanded ? "Show less" : "Show more"}
+          {textExpanded ? chat("less") : chat("more")}
         </button>
       )}
       <SentMessageActions
@@ -214,7 +216,9 @@ export function UserMessageView({
         {...(actions && blocked === null
           ? {
               blocked: null,
-              onRewind: () => actions.rewind(item.turnIndex, item.text),
+              // Rewind puts the message in the box, where it would mix with what is typed there.
+              rewindBlocked: composerHasDraft ? chat("clearFirstRewind") : null,
+              onRewind: () => actions.rewind(item.turnIndex, { text: item.text, images: item.images, files: item.files }),
               onEdit: () => setEditing(true),
             }
           : { blocked: blocked ?? undefined })}

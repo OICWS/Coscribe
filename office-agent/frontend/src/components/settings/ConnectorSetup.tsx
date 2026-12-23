@@ -1,3 +1,4 @@
+import { cx } from "../../lib/connectionsCopy";
 import { useRef, useState } from "react";
 import { exportMcpOAuthApp, importMcpOAuthApps, removeMcpOAuthApp, saveMcpOAuthApp } from "../../lib/rest";
 import type { McpCatalogEntry, McpSetup } from "../../types/settings";
@@ -28,7 +29,7 @@ function CopyBox({ label, value }: { label: string; value: string }) {
         onClick={copy}
       >
         {copied ? <CheckIcon className="h-3.5 w-3.5" /> : <CopyIcon className="h-3.5 w-3.5" />}
-        {copied ? "Copied" : "Copy"}
+        {copied ? cx("copied") : cx("copy")}
       </button>
     </div>
   );
@@ -88,9 +89,9 @@ export function ConnectorSetup({
       link.download = `coscribe-${setup.group}-setup.json`;
       link.click();
       URL.revokeObjectURL(link.href);
-      setMessage("Saved the file. It holds the app's secret -- share it only with people who should have it.");
+      setMessage(cx("exported"));
     } catch {
-      setError("Couldn't export the setup.");
+      setError(cx("exportFailed"));
     }
   };
 
@@ -117,7 +118,7 @@ export function ConnectorSetup({
   const form = (
     <div className="mt-3 flex max-w-md flex-col gap-3">
       <label className="flex flex-col gap-1 text-sm">
-        Client ID
+        {cx("id")}
         <input
           className={fieldClass}
           value={clientId}
@@ -128,7 +129,7 @@ export function ConnectorSetup({
       </label>
       {setup.needs_secret && (
         <label className="flex flex-col gap-1 text-sm">
-          Client secret
+          {cx("secret")}
           <input
             className={fieldClass}
             type="password"
@@ -140,11 +141,11 @@ export function ConnectorSetup({
       )}
       <div className="flex items-center gap-2">
         <button type="button" disabled={busy || !clientId.trim()} className={primaryButtonClass} onClick={() => void save()}>
-          {busy ? "Saving…" : "Save"}
+          {busy ? cx("saving") : cx("save")}
         </button>
         {changing && (
           <button type="button" className={secondaryButtonClass} onClick={() => setChanging(false)}>
-            Cancel
+            {cx("cancel")}
           </button>
         )}
       </div>
@@ -158,7 +159,7 @@ export function ConnectorSetup({
         type="file"
         accept="application/json,.json"
         className="hidden"
-        aria-label="Setup file"
+        aria-label={cx("file")}
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void importFile(file);
@@ -166,30 +167,30 @@ export function ConnectorSetup({
         }}
       />
       <button type="button" className="text-sm text-[var(--accent)] hover:underline" onClick={() => fileRef.current?.click()}>
-        Import a setup file
+        {cx("import")}
       </button>
     </>
   );
 
   if (saved && !changing) {
     return (
-      <section className="rounded-xl border border-[var(--border)] px-5 py-4" aria-label={`${title} setup`}>
+      <section className="rounded-xl border border-[var(--border)] px-5 py-4" aria-label={cx("setupLabel", { name: title })}>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <span className="flex items-center gap-1.5">
-            <CheckIcon className="h-4 w-4" /> {setup.provider} app saved
+            <CheckIcon className="h-4 w-4" /> {cx("appSaved", { name: setup.provider })}
           </span>
           <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => setChanging(true)}>
-            Change credentials
+            {cx("change")}
           </button>
           <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => void exportSetup()}>
-            Export setup
+            {cx("export")}
           </button>
           <button
             type="button"
             className="text-[var(--accent)] hover:underline"
             onClick={() => void removeMcpOAuthApp(setup.group).then(onChanged)}
           >
-            Remove app
+            {cx("removeApp")}
           </button>
         </div>
         {message && <p className="mt-2 text-xs text-[var(--muted)]">{message}</p>}
@@ -203,14 +204,13 @@ export function ConnectorSetup({
   }
 
   return (
-    <section id={`setup-${entry.name}`} className="rounded-xl border border-[var(--border)] px-5 py-5" aria-label={`${title} setup`}>
+    <section id={`setup-${entry.name}`} className="rounded-xl border border-[var(--border)] px-5 py-5" aria-label={cx("setupLabel", { name: title })}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-lg font-semibold">Set up {title}</h3>
-        <span className="text-xs text-[var(--muted)]">One time only</span>
+        <h3 className="text-lg font-semibold">{cx("setup")} {title}</h3>
+        <span className="text-xs text-[var(--muted)]">{cx("once")}</span>
       </div>
       <p className="mt-1 text-sm text-[var(--muted)]">
-        {setup.provider} doesn't let programs register themselves, so you create a small app there and give Coscribe its
-        credentials. Nothing else leaves your computer.
+        {cx("reason", { name: setup.provider })}
       </p>
       <ol className="mt-4 flex flex-col gap-5">
         {setup.steps.map((step, index) => (
@@ -231,7 +231,7 @@ export function ConnectorSetup({
                   {step.link.label} ↗
                 </a>
               )}
-              {step.redirect && <CopyBox label="Redirect address" value={redirectUri} />}
+              {step.redirect && <CopyBox label={cx("redirect")} value={redirectUri} />}
               {step.copy?.map((item) => (
                 <CopyBox key={item.label} label={item.label} value={item.value} />
               ))}
@@ -243,7 +243,7 @@ export function ConnectorSetup({
             {setup.steps.length + 1}
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-medium">Paste what {setup.provider} gives you</div>
+            <div className="text-[15px] font-medium">{cx("paste", { name: setup.provider })}</div>
             {form}
           </div>
         </li>
@@ -255,10 +255,10 @@ export function ConnectorSetup({
         </p>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[var(--border)] pt-3 text-sm">
-        <span className="text-[var(--muted)]">Someone already set this up for your team?</span>
+        <span className="text-[var(--muted)]">{cx("team")}</span>
         {importButton}
         <button type="button" className="text-[var(--accent)] hover:underline" onClick={copyAdminMessage}>
-          {adminCopied ? "Copied" : "Copy a message for your admin"}
+          {adminCopied ? cx("copied") : cx("admin")}
         </button>
       </div>
     </section>

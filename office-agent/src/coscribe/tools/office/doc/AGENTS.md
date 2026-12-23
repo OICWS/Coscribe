@@ -24,7 +24,7 @@ for HTML blocks and an optional picture resolver (`export.py`). Import them from
 the server and the conversation reach them through `coscribe.tools`.
 
 ## Depends on
-`coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`.
+`coscribe.state_files`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`.
 
 ## Invariants
 - An edit changes only the lines of the blocks it names; every other line stays byte for byte, and a
@@ -37,6 +37,8 @@ the server and the conversation reach them through `coscribe.tools`.
   document and version locks, then publish the body. The route has no further history write.
   If rollback fails, the pending receipt carries the prior index. Opening or retrying
   can restore it only over the attempted index with the original body.
+- Never prune version snapshots using a missing or inconsistent index. Comment reads may tolerate
+  a damaged store, but writes must preserve all existing records or refuse.
 - A Doc's versions and comments, and later its pictures, live in `name.doc/` beside it, so they
   travel with it; a comment is anchored to its block's text (and which copy of it), so it follows
   the block when blocks are added or removed, and is `detached` when the text is gone; the record of what the person changed lives in the state folder.

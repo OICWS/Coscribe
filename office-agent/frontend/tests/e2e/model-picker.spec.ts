@@ -17,9 +17,13 @@ test("the model menu opens over the notices above the message box", async ({ pag
     await route.fulfill({ response, json: providers });
   });
   let socket: WebSocketRoute | null = null;
+  let replied = false;
   await page.routeWebSocket("**/ws/**", (ws) => {
     const server = ws.connectToServer();
-    server.onMessage((message) => ws.send(message));
+    server.onMessage((message) => {
+      ws.send(message);
+      if (JSON.parse(String(message)).type === "agent_message") replied = true;
+    });
     socket = ws;
   });
 
@@ -30,8 +34,9 @@ test("the model menu opens over the notices above the message box", async ({ pag
   await expect(page.getByTestId("model-pill")).toBeEnabled();
   await expect(page.locator("textarea")).toBeEnabled();
   // The stub model does no job worth saving, so the offer comes as the server would send it.
-  await expect.poll(() => socket !== null).toBe(true);
-  await page.waitForTimeout(1000);
+  // The page drops an offer that arrives while a turn runs.
+  await expect.poll(() => replied, { timeout: 30_000 }).toBe(true);
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible();
   socket!.send(JSON.stringify({ type: "save_offer", steps: 6, name: "Weekly report" }));
   const save = page.getByRole("button", { name: "Save as workflow" });
   await expect(save).toBeVisible();

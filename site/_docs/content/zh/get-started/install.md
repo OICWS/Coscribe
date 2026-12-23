@@ -1,36 +1,34 @@
 ---
-title: 下载和第一次启动
-description: 下载免安装版，解压后打开，选一个工作文件夹。
+title: 下载并打开 Coscribe
+description: 下载 Windows 测试版，解压后打开应用，再选一个保存文件的地方。
 ---
 
-Coscribe 是免安装的：下载一个压缩包，解压到任意位置就能用，不会改动系统设置。
+Windows 测试版（beta）是免安装版。解压下载的 ZIP 文件后，就能从文件夹里打开应用。
 
-## 下载 {#download}
+## 下载 Windows 压缩包 {#download}
 
-1. 打开 GitHub 上的 [Coscribe 发布页](https://github.com/OICWS/coscribe/releases/tag/beta)。
-2. 在 **Assets** 下面下载 `.zip` 文件。
-3. 把它解压到你方便找到的地方，比如 `D:\coscribe`。
+1. 打开 GitHub 上的 [Coscribe 测试版发布页](https://github.com/OICWS/coscribe/releases/tag/beta)。
+2. 在 **Assets** 下点 `coscribe-desktop-windows-portable.zip`。另一个 **Source code (zip)** 是源码包，里面没有可以直接打开的应用。
+3. 右键点下载好的压缩包，选择 **全部解压缩…**，选一个容易找到的位置。
 
-> [!NOTE]
-> 现在发布的是测试版（beta）。
+## 打开应用 {#first-start}
 
-## 第一次打开 {#first-start}
+进入解压后的文件夹，双击 `Coscribe.exe`。
 
-在解压出来的文件夹里双击 `Coscribe.exe`。
+> [!IMPORTANT]
+> 测试版尚未签名。如果 Windows SmartScreen 提示“Windows 已保护你的电脑”，请先确认免安装包来自上方的官方发布页。确认可信并希望继续时，点 **更多信息**，再点 **仍要运行**。
 
-Coscribe 的安装包还没有数字签名，所以第一次打开时，Windows 可能会弹出蓝色的“Windows 已保护你的电脑”提示。点 **更多信息**，再点 **仍要运行** 即可。之后再打开就不会提示了。
+## 选择工作文件夹 {#choose-a-workspace}
 
-## 选择工作区 {#choose-a-workspace}
+Coscribe 把这个文件夹叫作“工作区”。它能读取和修改里面的所有文件。第一次试用，建议单独建一个文件夹，只放这次要用的材料。
 
-第一次启动时，Coscribe 会请你选一个 **工作区**：你平时放工作文件的文件夹。默认建议的是 `文档\Coscribe`，你也可以点 **Browse…** 换成别的文件夹，然后点 **Use this folder**。
+1. 在 **Choose a workspace** 窗口，保留建议的 `文档\Coscribe`，或点 **Change…** 另选文件夹。
+2. 点 **Use this folder** 确认。
 
-工作区有两个作用：
+Coscribe 默认把新文件保存在这里。对话里的附件会复制到工作区下的 `.coscribe` 文件夹。以后可以在输入框下方切换工作区，也可以到 **Settings › Workspaces** 允许访问其他文件夹。
 
-- Coscribe 做出来的文件默认保存在这里。
-- 你在对话里附上的文件，会复制一份到工作区里的 `.coscribe` 文件夹。
+## 选择 AI 服务 {#next-step}
 
-Coscribe 可以读写工作区里的所有文件。以后需要换工作区，或者让它也能访问别的文件夹，可以在输入框下方切换，或者到 **Settings › Workspaces** 里设置。
+如果还没选模型，简短的导览会带你到 **Settings › Providers**。可以跳过导览，稍后从侧栏底部的 **Getting started › … › Take the tour** 重看。
 
-## 下一步 {#next-step}
-
-如果还没配置模型，选好文件夹后，Coscribe 会打开简短的界面导览。导览最后会打开 **Settings › Providers**，你可以在那里[添加一个模型服务商](providers.md)。导览可以跳过，也可以从侧栏底部的 **Getting started › … › Take the tour** 重看。
+[接入 AI 服务](providers.md)

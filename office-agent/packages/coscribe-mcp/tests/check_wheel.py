@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import re
 import shutil
 from importlib.metadata import metadata, version
 from pathlib import Path
@@ -54,7 +55,8 @@ async def check() -> None:
     (package,) = manifest["packages"]
     installed = metadata(package["identifier"])
     assert installed["Version"] == package["version"] == manifest["version"]
-    assert f"mcp-name: {manifest['name']}" in str(installed.get_payload())
+    marker = rf"mcp-name: {re.escape(manifest['name'])}(?![\w.-])"
+    assert re.search(marker, str(installed.get_payload()))
     for engine in (
         "coscribe-dashboard",
         "coscribe-pdf",

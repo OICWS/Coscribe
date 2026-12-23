@@ -104,7 +104,7 @@ from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
 from .edit_preview import build_document_edit_preview
 from .events import EventSink, QueuedSteer, TurnSocket, deliver_steers, keeps_running
-from .history import ConversationHistory
+from .history import CheckpointUpkeep, ConversationHistory
 from .prompts import INIT_PROMPT
 from .reconfigure import SessionReconfigurer
 from .skill_save import SkillSave
@@ -118,6 +118,7 @@ from .turn_text import (
     TITLE_INSTRUCTIONS,
     PermissionModes,
     design_system_for_start,
+    failed_turn_event,
     open_question_note,
     reject_stale_file,
     title_for_goal,
@@ -252,21 +253,18 @@ class ChatSessionLG(PermissionModes):
         self._turn_lock = TurnLock(self._turn_lock_changed)
         # Notes stay queued until the next model step can take them.
         self._steers: list[QueuedSteer] = []
-        # The task currently holding _turn_lock (handle_user_message or
-        # resume_after_reconnect), if any -- see abandon_orphaned_turn's
-        # docstring for why this exists: a turn lock alone would let an
-        # orphaned task (one whose websocket died mid-approval-wait, so
-        # nothing can ever resolve its pending Future) block every future
-        # turn on this thread_id forever, including a genuine reconnect's
-        # own attempt to redeliver that same pending approval.
+        # The task holding _turn_lock (handle_user_message or resume_after_reconnect), if any:
+        # a lock alone would let an orphaned task (its websocket died mid-approval-wait, so
+        # nothing can resolve its Future) block every later turn on this thread_id, a
+        # reconnect's redelivery of that same approval included (abandon_orphaned_turn).
         self._current_turn_task: asyncio.Task[None] | None = None
-        # None = no /create-skill curation in progress; otherwise awaiting the
-        # user's answer to a clarifying question or confirmation of a
-        # proposed save -- see _handle_pending_skill_save_proposal.
+        # None = no /create-skill curation in progress; otherwise awaiting the user's answer
+        # to a question or a proposed save -- see _handle_pending_skill_save_proposal.
         self.pending_save_skill_proposal: dict[str, Any] | None = None
 
         self.enabled_skill_names: set[str] = set(enabled_skill_names or ())
         self._checkpointer = checkpointer
+        self._checkpoint_upkeep = CheckpointUpkeep(self)
         agent = self._build_agent()
         # Unrestricted by enabled_skill_names deliberately -- a /<slug>
         # slash command is an explicit, one-off user request to follow
@@ -516,6 +514,8 @@ class ChatSessionLG(PermissionModes):
 
     def _turn_lock_changed(self, active: bool) -> None:
         BROWSER_HOST.set_active(self.thread_id, active)
+        if not active:
+            self._checkpoint_upkeep.after_turn()
         # The turn ended before its next model step could read them.
         if not active and self._steers:
             asyncio.get_running_loop().create_task(self._send_unread_steers())
@@ -1037,6 +1037,8 @@ class ChatSessionLG(PermissionModes):
                 {"type": "error", "message": "Add a model in Settings > Providers first."}
             )
             return
+        if await self._checkpoint_upkeep.refuses_turn(websocket):
+            return
         meta = ThreadMetaStore(self.settings.state_dir)
         if meta.get(self.thread_id)["archived"]:
             # Talking to an archived conversation brings it back.
@@ -1242,13 +1244,11 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                try:
-                    await websocket.send_json({"type": "error", "message": str(exc)})
-                except Exception:  # noqa: BLE001 -- the client is already gone
-                    # A tab that dropped mid-turn closed the socket, so this send fails too; left
-                    # to propagate it only logs "Task exception was never retrieved" (the turn
-                    # lock releases either way) and there is no one to tell.
-                    pass
+                # A tab that dropped mid-turn closed the socket, so this send fails too; left to
+                # propagate it only logs "Task exception was never retrieved" (the turn lock
+                # releases either way) and there is no one to tell.
+                with contextlib.suppress(Exception):
+                    await websocket.send_json(failed_turn_event(exc))
                 return
 
         if self._stop_requested:

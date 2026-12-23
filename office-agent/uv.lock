@@ -564,7 +564,7 @@ requires-dist = [
     { name = "langchain-anthropic", specifier = ">=1.0.0" },
     { name = "langchain-google-genai", specifier = ">=4.3.0,<4.4" },
     { name = "langchain-mcp-adapters", specifier = ">=0.3.0" },
-    { name = "langchain-openai", specifier = ">=0.2.0" },
+    { name = "langchain-openai", specifier = ">=1.2.0" },
     { name = "langgraph", specifier = ">=1.2.0" },
     { name = "langgraph-checkpoint-sqlite", specifier = ">=2.0.0" },
     { name = "mammoth", specifier = ">=1.7.0" },
@@ -612,12 +612,12 @@ sidecar = [{ name = "pyinstaller", specifier = ">=6.0" }]
 
 [[package]]
 name = "coscribe-dashboard"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "packages/coscribe-dashboard" }
 
 [[package]]
 name = "coscribe-docx"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "packages/coscribe-docx" }
 dependencies = [
     { name = "lxml" },
@@ -628,7 +628,7 @@ requires-dist = [{ name = "lxml" }]
 
 [[package]]
 name = "coscribe-mcp"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "packages/coscribe-mcp" }
 dependencies = [
     { name = "anyio" },
@@ -661,7 +661,7 @@ requires-dist = [
 
 [[package]]
 name = "coscribe-pdf"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "packages/coscribe-pdf" }
 dependencies = [
     { name = "pypdf" },
@@ -676,7 +676,7 @@ requires-dist = [
 
 [[package]]
 name = "coscribe-pptx"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "packages/coscribe-pptx" }
 dependencies = [
     { name = "lxml" },
@@ -699,7 +699,7 @@ requires-dist = [
 
 [[package]]
 name = "coscribe-xlsx"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "packages/coscribe-xlsx" }
 dependencies = [
     { name = "lxml" },

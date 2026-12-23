@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { threadFileDownloadUrl } from "../../src/lib/rest";
+import { currentFileDownloadUrl, threadFileDownloadUrl } from "../../src/lib/rest";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
@@ -165,7 +165,7 @@ for (const ext of ["pptx", "xlsx"]) {
     replace(a);
     const click = await openOriginal(page, name);
     const thread = new URL(page.url()).searchParams.get("thread")!;
-    const current = new URL(threadFileDownloadUrl(thread, name), page.url()).href;
+    const current = new URL(currentFileDownloadUrl(thread, name), page.url()).href;
     const requests: string[] = [];
     page.on("request", request => {
       if (request.method() === "GET" && request.url().includes("/files/download?")) requests.push(request.url());
@@ -184,8 +184,21 @@ for (const ext of ["pptx", "xlsx"]) {
     unlinkSync(path);
     const downloads: string[] = [];
     page.on("download", file => downloads.push(file.suggestedFilename()));
-    await click();
-    await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    if (ext === "xlsx") {
+      const originalUrl = page.url();
+      const missing = page.waitForResponse(response => response.url() === current && response.status() === 404);
+      await click();
+      expect((await missing).request().isNavigationRequest()).toBe(false);
+      const files = page.getByRole("region", { name: "Files", exact: true });
+      await expect(files.getByRole("alert")).toContainText("moved or deleted");
+      expect(page.url()).toBe(originalUrl);
+      await expect(files.getByRole("tab", { name })).toBeVisible();
+      await files.getByTitle("More").click();
+      await expect(files.getByRole("menuitem", { name: "Download" })).toBeVisible();
+    } else {
+      await click();
+      await expect.soft(page.getByText(/No file|download failed/i).first()).toBeVisible({ timeout: 3000 });
+    }
     expect(downloads).toEqual([]);
     expect(requests).toEqual([current, current, current, current]);
   });
@@ -330,3 +343,53 @@ for (const replace of [true, false]) {
     }
   });
 }
+
+test("keyboard switches pinned previews without reopening the file tree", async ({ page }) => {
+  const id = randomUUID().slice(0, 8);
+  const names = [`notes-${id}.md`, `summary-${id}.md`];
+  const headings = ["Notes for review", "Summary for review"];
+  for (const [i, name] of names.entries()) writeFileSync(join(workspace, name), `# ${headings[i]}\n`);
+  try {
+    await page.goto(freshThreadPath("keyboard-files"));
+    await waitForConnected(page);
+    await page.locator("textarea").fill("Reply with just the word ok.");
+    await page.keyboard.press("Enter");
+    await page.getByTitle("Files", { exact: true }).click();
+    const panel = page.getByRole("region", { name: "Files", exact: true });
+    const filter = panel.getByLabel("Filter files");
+    for (const name of names) {
+      await filter.fill(name);
+      await panel.getByRole("button", { name, exact: true }).dblclick();
+    }
+    const tabs = panel.getByRole("tab");
+    const notes = tabs.nth(0), summary = tabs.nth(1);
+    await expect(tabs).toHaveCount(2);
+    await panel.getByTitle("Hide file tree").click();
+    await expect(filter).toBeHidden();
+
+    // Enter the strip by keyboard from the selected tab's pin action.
+    const pin = summary.getByTitle("Let the next file replace this tab");
+    await pin.focus();
+    await page.keyboard.press("Shift+Tab");
+    await expect(summary).toBeFocused();
+    for (const [key, index] of [["ArrowRight", 0], ["ArrowLeft", 1], ["Home", 0], ["End", 1]] as const) {
+      await page.keyboard.press(key);
+      await expect(tabs.nth(index)).toBeFocused();
+      await expect(tabs.nth(index)).toHaveAttribute("aria-selected", "true");
+      await expect(panel.getByRole("heading", { name: headings[index] })).toBeVisible();
+      await expect(filter).toBeHidden();
+    }
+    await page.keyboard.press("Tab");
+    await expect(pin).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(pin).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(summary.getByTitle("Close")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(tabs).toHaveCount(1);
+    await expect(notes).toHaveAttribute("aria-selected", "true");
+    await expect(panel.getByRole("heading", { name: headings[0] })).toBeVisible();
+  } finally {
+    for (const name of names) unlinkSync(join(workspace, name));
+  }
+});

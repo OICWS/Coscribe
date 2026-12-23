@@ -1,3 +1,5 @@
+import { formatDate } from "../lib/i18n";
+import { triggersText } from "../lib/triggersCopy";
 import { useState } from "react";
 import { ChevronRightIcon, ClockIcon, SparkIcon } from "./icons";
 
@@ -33,9 +35,9 @@ export function parseRunPrompt(text: string): ParsedRunPrompt {
   }
   const match = HEADER_RE.exec(header);
   return {
-    source: match ? (match[1] === "started manually" ? "Manual" : "Scheduled") : null,
+    source: match ? (match[1] === "started manually" ? triggersText("manual") : triggersText("scheduled")) : null,
     startedAt: match
-      ? new Date(match[2].replace(" ", "T")).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+      ? formatDate(new Date(match[2].replace(" ", "T")), { hour: "numeric", minute: "2-digit" })
       : null,
     instructions: body.trim(),
     notes: notes?.trim() || null,
@@ -57,7 +59,7 @@ export function ScheduledRunCard({ text }: { text: string }) {
         onClick={() => setOpen((v) => !v)}
       >
         <ClockIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
-        <span className="flex-1">Ran scheduled task</span>
+        <span className="flex-1">{triggersText("ranScheduledTask")}</span>
         {parsed.source && (
           <span className="text-xs text-[var(--muted)]">
             {parsed.source}
@@ -71,13 +73,13 @@ export function ScheduledRunCard({ text }: { text: string }) {
       {open && (
         <div className="flex flex-col gap-3 border-t border-[var(--border)] px-4 py-3 text-sm">
           <div>
-            <div className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">Instructions</div>
+            <div className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{triggersText("instructions")}</div>
             <div className="whitespace-pre-wrap">{parsed.instructions || text}</div>
           </div>
           {parsed.notes && (
             <div>
               <div className="mb-1 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
-                Notes carried over
+                {triggersText("notesCarriedOver")}
               </div>
               <div className="whitespace-pre-wrap text-[var(--muted)]">{parsed.notes}</div>
             </div>
@@ -92,7 +94,7 @@ export function ScheduledRunCard({ text }: { text: string }) {
  * failed workflow run, or revising the steps a run healed -- the app wrote it, not the user. */
 export function InvestigationCard({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
-  const name = INVESTIGATION_HEADER_RE.exec(text)?.[1] ?? "a task";
+  const name = INVESTIGATION_HEADER_RE.exec(text)?.[1] ?? triggersText("aTask");
   const headerEnd = text.indexOf("]\n\n");
   const body = headerEnd === -1 ? text : text.slice(headerEnd + 3);
   return (
@@ -105,7 +107,7 @@ export function InvestigationCard({ text }: { text: string }) {
       >
         <SparkIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
         <span className="min-w-0 flex-1 truncate">
-          {text.startsWith(REVISION_PREFIX) ? "Revise the healed steps of" : "Look into the failed run of"} “{name}”
+          {text.startsWith(REVISION_PREFIX) ? triggersText("reviseTheHealedStepsOf") : triggersText("lookIntoTheFailedRunOf")} “{name}”
         </span>
         <ChevronRightIcon
           className={`h-4 w-4 shrink-0 text-[var(--muted)] transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`}

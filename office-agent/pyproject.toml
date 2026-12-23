@@ -98,7 +98,7 @@ dependencies = [
     # (runtime_lg/effort.py). Below 4.4: 4.4 requires google-genai>=2.20, past the
     # thought_signature range pinned above.
     "langchain-google-genai>=4.3.0,<4.4",
-    "langchain-openai>=0.2.0",
+    "langchain-openai>=1.2.0",
     # coscribe's persistent checkpointer (cli.py) -- lets --thread
     # survive a process restart. Also used by web/session.py's async
     # twin, AsyncSqliteSaver, from the same package.
@@ -290,7 +290,7 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_packages = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+root_packages = ["coscribe", "coscribe_ooxml", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
 include_external_packages = true
 
 # Decision 0069: an office engine stands on its own, so the app and every adapter share it.
@@ -383,6 +383,24 @@ ignore_imports = [
     "coscribe.tools._thumbnail -> coscribe.tools.office.pptx.engine.build",
 ]
 broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
+
+[[tool.importlinter.contracts]]
+name = "Only the PowerPoint engine imports its implementation modules"
+type = "protected"
+protected_modules = [
+    "coscribe_pptx._native_formula",
+    "coscribe_pptx._native_svg",
+    "coscribe_pptx._output",
+    "coscribe_pptx._page_scale",
+    "coscribe_pptx._placement",
+]
+allowed_importers = ["coscribe_pptx"]
+
+[[tool.importlinter.contracts]]
+name = "OOXML validation stands alone"
+type = "forbidden"
+source_modules = ["coscribe_ooxml"]
+forbidden_modules = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
 
 # BEGIN generated from components.toml (python office-agent/scripts/gen_components.py)
 

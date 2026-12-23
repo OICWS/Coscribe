@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { readFileSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { HistoryEntry, WsServerEvent } from "../../src/types/wire";
 import { freshThreadPath, waitForConnected } from "./helpers";
@@ -214,3 +218,71 @@ for (const { name, attempts, headline } of [
     }
   });
 }
+
+test("opening a Word search hit prefers its complete text over another page's shared prefix", async ({ page }) => {
+  const workspace = process.env.COSCRIBE_E2E_WORKSPACE ?? "";
+  test.skip(!workspace, "COSCRIBE_E2E_WORKSPACE names the server's workspace folder");
+  const name = `similar-clauses-${randomUUID().slice(0, 8)}.docx`;
+  const path = join(workspace, name);
+  const pdf = path.replace(/\.docx$/, ".pdf");
+  execFileSync("python", ["-c", `
+from docx import Document
+from reportlab.pdfgen.canvas import Canvas
+import sys
+doc = Document()
+rendered = Canvas(sys.argv[2])
+for i, disposition in enumerate(("Pending", "Approved")):
+    p = doc.add_paragraph()
+    if i: p.paragraph_format.page_break_before = True
+    lead = "Approval checkpoint for the financial planning committee specifies disposition: "
+    p.add_run(lead + disposition)
+    doc.add_paragraph("Approval checkpoint receipt.")
+    if i: doc.add_paragraph("Approval checkpoint unique note.")
+    rendered.drawString(40, 750, lead)
+    rendered.drawString(40, 730, disposition)
+    rendered.drawString(40, 700, "Approval checkpoint receipt.")
+    if i: rendered.drawString(40, 675, "Approval checkpoint unique note.")
+    rendered.showPage()
+doc.save(sys.argv[1])
+rendered.save()
+`, path, pdf]);
+  try {
+    await page.goto(freshThreadPath("word-hits"));
+    await waitForConnected(page);
+    if (!process.env.COSCRIBE_E2E_NATIVE) {
+      // The portable runner has no Office converter. Serve the fixed rendering and its
+      // matching version together, just as a successful server conversion would.
+      await page.route(/\/api\/attachment\/docx\/versions\?/, route => route.fulfill({
+        contentType: "text/event-stream", body: 'data: "fixture-v1"\n\n',
+      }));
+      await page.route(/\/api\/attachment\/docx\?/, route => route.fulfill({
+        contentType: "application/pdf", headers: { ETag: "fixture-v1" }, body: readFileSync(pdf),
+      }));
+    }
+    await page.locator("textarea").fill(`search [[stub-tool Grep {"query":"Approval checkpoint","pattern":"${name}"}]] [[stub-say Ready.]]`);
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: /Searched/ }).click();
+    const second = page.getByRole("button", { name: "Paragraph 3", exact: true });
+    const first = page.getByRole("button", { name: "Paragraph 1", exact: true });
+    await expect(second.locator("..")).toContainText("Approved");
+    await expect(first.locator("..")).toContainText("Pending");
+    await second.click();
+    const secondPage = page.locator('[data-word-page="2"]');
+    await expect(secondPage).toBeInViewport({ ratio: 0.45 });
+    await first.click();
+    await expect(page.locator('[data-word-page="1"]')).toBeInViewport({ ratio: 0.45 });
+    const duplicate = page.getByRole("button", { name: "Paragraph 4", exact: true });
+    const unique = page.getByRole("button", { name: "Paragraph 5", exact: true });
+    await expect(duplicate.locator("..")).toContainText("Approval checkpoint receipt.");
+    await unique.click();
+    await expect(secondPage).toBeInViewport({ ratio: 0.45 });
+    // Identical snippets do not identify their occurrence: retain the first-match behavior.
+    await duplicate.click();
+    await expect(page.locator('[data-word-page="1"]')).toBeInViewport({ ratio: 0.45 });
+    await second.click();
+    await expect(secondPage).toBeInViewport({ ratio: 0.45 });
+  } finally {
+    unlinkSync(path);
+    unlinkSync(pdf);
+  }
+});

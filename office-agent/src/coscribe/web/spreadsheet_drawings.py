@@ -31,6 +31,14 @@ def _anchor(drawing: Any) -> dict[str, Any] | None:
     return {"origin": origin, "size": [min(extent.cx / 9525, 6000), min(extent.cy / 9525, 6000)]}
 
 
+def _chart_range(
+    reference: str,
+) -> tuple[str, tuple[int | None, int | None, int | None, int | None]]:
+    sheet, bounds = range_to_tuple(reference)
+    # openpyxl removes the enclosing quotes but leaves Excel's doubled apostrophes.
+    return sheet.replace("''", "'"), bounds
+
+
 def _series_values(source: Any, cached: Any) -> list[Any]:
     for name in ("numRef", "strRef", "numLit", "strLit"):
         data = getattr(source, name, None)
@@ -39,7 +47,7 @@ def _series_values(source: Any, cached: Any) -> list[Any]:
         if name.endswith("Lit"):
             return _points(data)
         with suppress(KeyError, ValueError, TypeError):
-            sheet, (left, top, right, bottom) = range_to_tuple(data.f)
+            sheet, (left, top, right, bottom) = _chart_range(data.f)
             if left is None or top is None or right is None or bottom is None:
                 return []
             width = right - left + 1
@@ -71,7 +79,7 @@ def chart_references(sheet: Any) -> set[str]:
                     formula = getattr(getattr(source, name, None), "f", None)
                     if formula:
                         with suppress(ValueError):
-                            names.add(range_to_tuple(formula)[0])
+                            names.add(_chart_range(formula)[0])
     return names
 
 

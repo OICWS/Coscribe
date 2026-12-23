@@ -1,4 +1,6 @@
-export const decimal = (value: number, digits = 2) => value.toLocaleString(undefined, { maximumFractionDigits: digits });
+import { formatNumber } from "../../lib/i18n";
+
+export const decimal = (value: number, digits = 2) => formatNumber(value, { maximumFractionDigits: digits });
 
 export function Presets<T extends string | number>({ values, selected, onSelect, segmented = false }: {
   values: { value: T; label: string }[]; selected?: T; onSelect: (value: T) => void; segmented?: boolean;

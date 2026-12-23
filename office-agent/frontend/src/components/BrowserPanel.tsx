@@ -1,3 +1,4 @@
+import { panelsCopy } from "../lib/panelsCopy";
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon } from "./icons";
 import { isElectron } from "../lib/electron";
@@ -471,7 +472,7 @@ function ScreencastBrowserPanel({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] pl-3.5 pr-2" {...dock.headerProps}>
-        <span className="text-sm font-medium">Browser</span>
+        <span className="text-sm font-medium">{panelsCopy("browser")}</span>
         <div className="ml-auto flex items-center gap-0.5">{dock.controls}</div>
       </div>
 
@@ -479,7 +480,7 @@ function ScreencastBrowserPanel({
           <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2.5 py-2">
             <button
               type="button"
-              title="Back"
+              title={panelsCopy("back")}
               className="rounded-md border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--card-bg)]"
               onClick={() => send({ type: "back" })}
             >
@@ -487,7 +488,7 @@ function ScreencastBrowserPanel({
             </button>
             <button
               type="button"
-              title="Forward"
+              title={panelsCopy("forward")}
               className="rounded-md border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--card-bg)]"
               onClick={() => send({ type: "forward" })}
             >
@@ -495,13 +496,13 @@ function ScreencastBrowserPanel({
             </button>
             <input
               className="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-xs outline-none focus:border-[var(--accent)]"
-              placeholder="Enter a URL..."
+              placeholder={panelsCopy("enterUrl")}
               value={addressValue}
               onChange={(e) => setAddressValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && navigate()}
             />
             <button type="button" className="rounded-md border border-[var(--border)] px-2 py-1 text-xs hover:bg-[var(--card-bg)]" onClick={navigate}>
-              Go
+              {panelsCopy("go")}
             </button>
             <button
               type="button"
@@ -512,11 +513,11 @@ function ScreencastBrowserPanel({
             </button>
             <button
               type="button"
-              title="Select an element to send to the chat"
+              title={panelsCopy("selectHint")}
               className={`rounded-md border px-2 py-1 text-xs ${pickMode ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]" : "border-[var(--border)] hover:bg-[var(--card-bg)]"}`}
               onClick={() => setPickMode((v) => !v)}
             >
-              Select
+              {panelsCopy("select")}
             </button>
           </div>
 
@@ -531,11 +532,11 @@ function ScreencastBrowserPanel({
 
           <div ref={containerRef} className="relative min-h-0 flex-1 overflow-hidden bg-black/5">
             {status === "connecting" && (
-              <div className="absolute inset-0 flex items-center justify-center text-sm text-[var(--muted)]">Starting browser&hellip;</div>
+              <div className="absolute inset-0 flex items-center justify-center text-sm text-[var(--muted)]">{panelsCopy("starting")}</div>
             )}
             {status === "error" && (
               <div className="absolute inset-0 flex items-center justify-center px-4 text-center text-sm text-red-500">
-                {errorText ?? "Browser connection lost."}
+                {errorText ?? panelsCopy("lost")}
               </div>
             )}
             <canvas

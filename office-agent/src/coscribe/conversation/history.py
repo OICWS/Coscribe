@@ -7,8 +7,9 @@ of the checkpoint; the session keeps the agent, the turn lock and the turn itsel
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -21,13 +22,13 @@ from ..runtime_lg import (
 )
 from ..runtime_lg import render_transcript_lg as _render_transcript_lg
 from ..thread_paths import thread_file
-from ..tools import TaskToolkit, WorkspaceScope
+from ..tools import SCHEDULED_THREAD_PREFIX, TaskToolkit, WorkspaceScope
 from .activity import FORKED_ACTIVITY
 from .events import EventSink
 from .export_text import conversation_markdown
 from .side_chat import answer_side_question
 from .turn_lock import TurnLock
-from .turn_text import reject_stale_file
+from .turn_text import reject_stale_file, usage_after_compaction, usage_event
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -54,6 +55,71 @@ def _is_compaction_summary(message: Any) -> bool:
 close_orphaned_tool_calls = chat_turn.close_orphaned_tool_calls
 
 
+logger = logging.getLogger(__name__)
+
+
+class CheckpointUpkeep:
+    """Keeps a chat's checkpoints bounded and stops its turns before the disk fills (Bug 51).
+    Scheduled and workflow runs retry from older checkpoints, so they are never pruned."""
+
+    def __init__(self, host: Any) -> None:
+        self._host = host
+        self._task: asyncio.Task[None] | None = None
+        self._stopped = False
+        self._chat = not host.thread_id.startswith(SCHEDULED_THREAD_PREFIX)
+        if self._chat:
+            CheckpointConversations.bound(host.checkpointer, host.thread_id, self._low_space)
+
+    async def refuses_turn(
+        self,
+        websocket: EventSink,
+        restore: Callable[[EventSink], Awaitable[None]] | None = None,
+    ) -> bool:
+        free = CheckpointConversations.short_of_start(self._host.checkpointer)
+        if free is None:
+            return False
+        if restore is not None:
+            await restore(websocket)
+        await websocket.send_json({"type": "error", "message": _low_space_text(free, False)})
+        return True
+
+    def _low_space(self, free: int) -> None:
+        if self._stopped:
+            return
+        self._stopped = True
+        self._host.request_stop()
+        socket = self._host._live_websocket
+        if socket is not None:
+            message = {"type": "error", "message": _low_space_text(free, True)}
+            asyncio.get_running_loop().create_task(socket.send_json(message))
+
+    def after_turn(self) -> None:
+        self._stopped = False
+        if not self._chat or (self._task is not None and not self._task.done()):
+            return
+        self._task = asyncio.get_running_loop().create_task(self._prune())
+
+    async def _prune(self) -> None:
+        thread_id = self._host.thread_id
+        try:
+            await CheckpointConversations.prune(self._host.checkpointer, thread_id)
+        except Exception:  # noqa: BLE001 -- storage upkeep never fails the conversation
+            logger.warning("Could not prune old checkpoints of %s", thread_id, exc_info=True)
+
+
+def _low_space_text(free: int, stopped: bool) -> str:
+    size = f"{free / 1024**3:.1f} GB" if free >= 1024**3 else f"{free // 1024**2} MB"
+    if stopped:
+        return (
+            f"Only {size} is free on the disk that holds Coscribe's data, so this task "
+            "stopped before the disk filled up. Free up space, then send a message to go on."
+        )
+    return (
+        f"Only {size} is free on the disk that holds Coscribe's data. "
+        "Free up at least 1 GB, then send your message again."
+    )
+
+
 class HistoryHost(Protocol):
     """What the history reads and calls on the session it belongs to."""
 
@@ -63,8 +129,10 @@ class HistoryHost(Protocol):
     lg_agent: Any
     model: Any
     active_run_prompt: str | None
+    _last_usage_metadata: chat_turn.UsageMetadata | None
     _turn_lock: TurnLock
     _current_turn_task: asyncio.Task[None] | None
+    _checkpoint_upkeep: CheckpointUpkeep
 
     def history_scope(self) -> WorkspaceScope | None: ...
 
@@ -288,6 +356,10 @@ class ConversationHistory:
                 "tokens_saved": tokens_saved,
             }
         )
+        host = self._host
+        host._last_usage_metadata = usage_after_compaction(host._last_usage_metadata, tokens_saved)
+        if host._last_usage_metadata is not None:
+            await websocket.send_json(usage_event(host._last_usage_metadata))
 
     async def _handle_clear(self, websocket: EventSink) -> None:
         """Wipe this thread's conversation history and start fresh -- unlike
@@ -317,6 +389,7 @@ class ConversationHistory:
             )
             return
         await chat_turn.remove_history(self._host.lg_agent, self._host.config)
+        self._host._last_usage_metadata = None
         await websocket.send_json({"type": "cleared"})
 
     async def export_markdown(self) -> str:
@@ -343,6 +416,9 @@ class ConversationHistory:
         # Same _turn_lock serialization as handle_user_message -- an edit
         # is a new turn like any other, just one that first rewrites
         # history before running it.
+        # The page already shows the edit; the stored history puts it back.
+        if await self._host._checkpoint_upkeep.refuses_turn(websocket, self.send_history):
+            return
         async with self._host._turn_lock:
             self._host._current_turn_task = asyncio.current_task()
             await self._handle_edit_message_locked(index, text, websocket, images=images)
@@ -407,6 +483,9 @@ class ConversationHistory:
             except asyncio.CancelledError:
                 await self.send_history(websocket)
                 raise
+        # An edit that names no pictures changes the words only.
+        if images is None:
+            images = chat_turn.extract_images(to_remove[0].content) or None
         await chat_turn.remove_history(self._host.lg_agent, self._host.config, to_remove)
 
         await self._host._handle_user_message_locked(

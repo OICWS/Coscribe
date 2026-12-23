@@ -26,8 +26,8 @@ class DocCommentNotFound(KeyError):
 
 
 class DocCommentRefused(ValueError):
-    """A comment this module will not make. `code` says why (`no_block`, `empty` or `too_long`);
-    the caller shows its own text for it, never this exception's."""
+    """A comment this module will not make. `code` says why (`no_block`, `moved`, `empty` or
+    `too_long`); the caller shows its own text for it, never this exception's."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -56,12 +56,26 @@ def _where(anchor: Any, blocks: list[str]) -> dict[str, Any]:
 
 
 def add_doc_comment(
-    path: Path, *, block: int, text: str, author: str, sent: bool, quote: str = ""
+    path: Path,
+    *,
+    block: int,
+    text: str,
+    author: str,
+    sent: bool,
+    quote: str = "",
+    seen: str | None = None,
 ) -> dict[str, Any]:
     """A new comment on block `block` of the Doc. `sent` says it went to coscribe as a message;
     `quote` is the words of the block it was made on, when it was made on some. `DocCommentRefused`
-    (a code, not a text) for a block that does not exist or an empty or too long text."""
+    (a code, not a text) for a block that does not exist or an empty or too long text. `seen` is the
+    block as the person's page showed it: when the file changed since and that text is not at
+    `block` any more, the comment goes to the one block that still has it, or is refused."""
     blocks = read_doc(path.read_text(encoding="utf-8")).blocks
+    if seen is not None and not (block < len(blocks) and blocks[block].text == seen):
+        same = [i for i, other in enumerate(blocks) if other.text == seen]
+        if len(same) != 1:
+            raise DocCommentRefused("moved")
+        block = same[0]
     if not 0 <= block < len(blocks):
         raise DocCommentRefused("no_block")
     comment = {
@@ -114,24 +128,32 @@ def _store(path: Path) -> Path:
     return side_folder(path) / COMMENTS
 
 
-def _load(store: Path) -> list[dict[str, Any]]:
-    """A store that is missing or not in the shape this module writes counts as no comments, so a
-    damaged file never stops the Doc from opening."""
+def _load(store: Path, *, for_update: bool = False) -> list[dict[str, Any]]:
+    """The read view is tolerant. A writer must retain every stored comment or refuse."""
     try:
-        data: Any = json.loads(store.read_text(encoding="utf-8"))
+        data: Any = json.loads(store.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return []
     except (OSError, ValueError):
+        if for_update:
+            raise
         return []
     comments = data.get("comments") if isinstance(data, dict) else None
     if not isinstance(comments, list):
+        if for_update:
+            raise ValueError("Invalid Doc comments store")
         return []
-    return [c for c in comments if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    records = [c for c in comments if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    if for_update and len(records) != len(comments):
+        raise ValueError("Invalid Doc comment record")
+    return records
 
 
 def _change(path: Path, change: Any) -> None:
     store = _store(path)
     store.parent.mkdir(parents=True, exist_ok=True)
     with file_lock(store):
-        comments = _load(store)
+        comments = _load(store, for_update=True)
         change(comments)
         tmp = store.with_name(f".{store.name}.{os.getpid()}.tmp")
         tmp.write_text(

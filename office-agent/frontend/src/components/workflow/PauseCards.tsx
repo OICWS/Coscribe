@@ -1,3 +1,4 @@
+import { valuesText } from "../../lib/valuesCopy";
 import { useState } from "react";
 import { primaryButton, secondaryButton } from "../../lib/formStyles";
 import { untilWords } from "./pauseWords";
@@ -52,7 +53,7 @@ function PickList({
             <span className="min-w-0 truncate">{item.label}</span>
           </label>
         ))}
-        {items.length === 0 && <p className="px-2.5 py-2 text-sm text-[var(--muted)]">The list is empty.</p>}
+        {items.length === 0 && <p className="px-2.5 py-2 text-sm text-[var(--muted)]">{valuesText("theListIsEmpty")}</p>}
       </div>
       {items.length > 1 && (
         <button
@@ -60,7 +61,7 @@ function PickList({
           className="self-start text-xs text-[var(--muted)] hover:text-[var(--fg)]"
           onClick={() => onChange(all ? [] : items.map((i) => i.index))}
         >
-          {all ? "Clear" : `Pick all ${items.length}`} · {value.length} picked
+          {all ? valuesText("clear") : valuesText("pickAll", { v1: items.length })} · {value.length} {valuesText("picked")}
         </button>
       )}
     </div>
@@ -94,7 +95,7 @@ export function AskCard({
           <label key={field.name} className="flex flex-col gap-1.5">
             <span className="text-[13px] font-medium">
               {field.label || field.name}
-              {!field.required && <span className="font-normal text-[var(--muted)]"> · optional</span>}
+              {!field.required && <span className="font-normal text-[var(--muted)]"> {valuesText("optional")}</span>}
             </span>
             {field.type === "pick" ? (
               <PickList
@@ -116,18 +117,17 @@ export function AskCard({
       </div>
       {pause.until && (
         <p className="text-[13px] text-[var(--muted)]">
-          If no one answers by {untilWords(pause.until)}, the run{" "}
-          {pause.on_timeout === "defaults" ? "goes on with the defaults" : "stops"}.
+          {valuesText(pause.on_timeout === "defaults" ? "timeoutDefaults" : "timeoutStop", { when: untilWords(pause.until) })}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={busy || gaps.length > 0} className={`${primaryButton} whitespace-nowrap`} onClick={() => send(true)}>
-          Continue
+          {valuesText("continue")}
         </button>
         <button type="button" disabled={busy} className={`${secondaryButton} whitespace-nowrap`} onClick={() => send(false)}>
-          Stop the run
+          {valuesText("stopTheRun")}
         </button>
-        {gaps.length > 0 && <span className="text-xs text-[var(--muted)]">Still needed: {gaps.join(", ")}</span>}
+        {gaps.length > 0 && <span className="text-xs text-[var(--muted)]">{valuesText("stillNeeded")} {gaps.join(", ")}</span>}
       </div>
       {error && (
         <p role="alert" className="text-[13px] text-[var(--danger)]">
@@ -156,18 +156,18 @@ export function WaitCard({
     <div className="flex flex-col gap-3" data-testid="wait-card">
       {pause.path ? (
         <p className="text-sm">
-          Waiting for <span className="break-all font-mono text-[12.5px]">{pause.path}</span> to appear
-          {pause.until ? `, until ${untilWords(pause.until)}` : ""}.
+          {valuesText("waitingFor")} <span className="break-all font-mono text-[12.5px]">{pause.path}</span> {valuesText("toAppear")}
+          {pause.until ? valuesText("until", { v1: untilWords(pause.until) }) : ""}.
         </p>
       ) : (
-        <p className="text-sm">Waiting until {pause.until ? untilWords(pause.until) : "it’s time"}.</p>
+        <p className="text-sm">{valuesText("waitingUntil")} {pause.until ? untilWords(pause.until) : valuesText("itSTime")}.</p>
       )}
       <p className="text-[13px] text-[var(--muted)]">
-        The run holds nothing while it waits. If Coscribe is closed, it goes on when it next starts.
+        {valuesText("theRunHoldsNothingWhileIt")}
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={`${secondaryButton} whitespace-nowrap`} onClick={goOn}>
-          {pause.path ? "Check now" : "Go on now"}
+          {pause.path ? valuesText("checkNow") : valuesText("goOnNow")}
         </button>
       </div>
       {error && (

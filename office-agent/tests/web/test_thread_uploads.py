@@ -294,6 +294,8 @@ def test_an_attached_pdf_can_be_previewed_page_by_page_and_nothing_else_can(
 
     assert info.json() == {"pages": 2}
     assert page.headers["content-type"] == "image/png" and page.content.startswith(b"\x89PNG")
+    # The file may be edited before it is looked at again, at the same address.
+    assert page.headers["cache-control"] == "no-store"
     assert past_end.status_code == 404
     assert not_pdf.status_code == 404
     assert outside.status_code in (400, 404)
