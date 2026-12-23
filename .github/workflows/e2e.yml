@@ -132,9 +132,11 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
         run: |
           export PLAYWRIGHT_CHROMIUM_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')"
-          # The merged tree says which specs run, so a pull request that adds one runs it. This file
-          # comes from main in a merge candidate.
-          python ../scripts/e2e_specs.py > "$RUNNER_TEMP/specs"
+          # The merged tree lists the specs, so a pull request that adds one runs it. What reads the
+          # list comes from main in a merge candidate, like this file: a pull request can't make it
+          # skip a listed spec.
+          git show "$GITHUB_SHA:office-agent/scripts/e2e_specs.py" > "$RUNNER_TEMP/e2e_specs.py"
+          python -I "$RUNNER_TEMP/e2e_specs.py" tests/e2e > "$RUNNER_TEMP/specs"
           mapfile -t files < "$RUNNER_TEMP/specs"
           test "${#files[@]}" -gt 0
           npx playwright test "${files[@]}" --shard="$SHARD/$SHARD_COUNT" --reporter=list,json,html --trace=retain-on-failure

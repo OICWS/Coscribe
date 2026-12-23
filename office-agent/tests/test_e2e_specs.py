@@ -35,11 +35,13 @@ def _folder(root: Path, files: str, run: list[str], left_out: dict[str, str]) ->
 
 
 def test_every_spec_file_is_listed_and_exists() -> None:
-    result = subprocess.run([sys.executable, SCRIPT], capture_output=True, text=True, check=False)
+    folder = ROOT / "office-agent" / "frontend" / "tests" / "e2e"
+    command = [sys.executable, "-I", str(SCRIPT), str(folder)]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
 
     assert result.returncode == 0, result.stderr
-    assert "tests/e2e/slides.spec.ts" in result.stdout.splitlines()
-    assert "tests/e2e/chat.spec.ts" not in result.stdout.splitlines()
+    run = json.loads((folder / "specs.json").read_text(encoding="utf-8"))["run"]
+    assert result.stdout.splitlines() == [f"tests/e2e/{name}.spec.ts" for name in run]
 
 
 @pytest.mark.parametrize(
@@ -79,4 +81,7 @@ def test_the_browser_tests_read_the_list_after_the_merged_tree_is_checked_out() 
     runs = next(i for i, s in enumerate(steps) if "npx playwright test" in s.get("run", ""))
     script = steps[runs]["run"]
     assert merged < runs
+    # Its reader comes from main, so a pull request can't change it to skip a listed spec.
+    assert 'git show "$GITHUB_SHA:office-agent/scripts/e2e_specs.py"' in script
+    assert "../scripts/e2e_specs.py" not in script
     assert script.index("e2e_specs.py") < script.index('npx playwright test "${files[@]}"')

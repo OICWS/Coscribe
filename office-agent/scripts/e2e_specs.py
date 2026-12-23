@@ -1,8 +1,8 @@
 """Print the browser specs that run before a merge, one path per line.
 
-    python scripts/e2e_specs.py
+    python scripts/e2e_specs.py frontend/tests/e2e
 
-`frontend/tests/e2e/specs.json` is the one list: `run`, and `left_out` with a reason each. Exit 1
+`specs.json` in that folder is the one list: `run`, and `left_out` with a reason each. Exit 1
 when a spec file is in neither, so a new one is never skipped unnoticed, or when the list and the
 files disagree in another way.
 """
@@ -13,7 +13,6 @@ import json
 import sys
 from pathlib import Path
 
-SPECS = Path(__file__).resolve().parents[1] / "frontend" / "tests" / "e2e"
 SUFFIX = ".spec.ts"
 
 
@@ -38,9 +37,9 @@ def selected(folder: Path) -> list[str]:
     return list(run)
 
 
-def main() -> int:
+def main(folder: str) -> int:
     try:
-        names = selected(SPECS)
+        names = selected(Path(folder))
     except ValueError as exc:
         for line in str(exc).splitlines():
             print(f"::error::tests/e2e/specs.json: {line}", file=sys.stderr)
@@ -51,4 +50,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1]))
