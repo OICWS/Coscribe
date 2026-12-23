@@ -11,8 +11,10 @@ from typing import Any
 
 _REFERENCES = re.compile(
     r""" "(?:[^"]|"")*" | '(?:[^']|'')*'!
-        | (?P<table>[^\W\d][\w.\\]*)
-          \[(?P<body>(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*)\] """,
+        | (?P<table>[^\W\d][\w.\\]*)?
+          \[(?P<body>(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*)\]
+          # Not another file, as in `[1]Sales!A1`.
+          (?![^\s'"(),;:+\-*/^&=<>\[\]]*!) """,
     re.VERBOSE,
 )
 _INNER = re.compile(r"\[((?:[^\[\]']|'.)*)\]")
@@ -51,7 +53,9 @@ def _headings(table: Any, sheet: Any, written: set[str]) -> dict[str, str]:
     return {was: now for was, now in zip(old, names, strict=True) if was != now}
 
 
-def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]]) -> str:
+def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]], owner: str = "") -> str:
+    """`owner` is the table the formula is in, which `[@Actual]` there does not name."""
+
     def column(text: str, names: Mapping[str, str]) -> str:
         at = "@" if text.startswith("@") else ""
         name = re.sub(r"'(.)", r"\1", text.removeprefix("@"))
@@ -59,7 +63,7 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]]) -> str:
         return text if new is None else at + re.sub(r"([\[\]#'@])", r"'\1", new)
 
     def change(match: re.Match[str]) -> str:
-        names = tables.get((match["table"] or "").casefold())
+        names = tables.get((match["table"] or owner).casefold())
         if not names:
             return match[0]
         body = match["body"]
@@ -67,7 +71,7 @@ def _renamed(formula: str, tables: Mapping[str, Mapping[str, str]]) -> str:
             body = _INNER.sub(lambda m: f"[{column(m[1], names)}]", body)
         else:
             body = column(body, names)
-        return f"{match['table']}[{body}]"
+        return f"{match['table'] or ''}[{body}]"
 
     return _REFERENCES.sub(change, formula)
 
@@ -99,6 +103,8 @@ def _formulas(workbook: Any) -> Iterator[tuple[Key, Any, str]]:
 def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[Key]:
     """Rename the columns of the tables whose headings are in `written`, and the columns in every
     formula that was there before. Returns the fields this changes beside the written cells."""
+    from openpyxl.worksheet.cell_range import CellRange
+
     tables: dict[str, dict[str, str]] = {}
     changed: set[Key] = set()
     for title, addresses in written.items():
@@ -113,13 +119,22 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
                 column.name = names.get(column.name, column.name)
     if not tables:
         return changed
+
+    def owner(key: Key) -> str:
+        if key[1] != "cell":
+            return key[2] if key[1] == "table format" else ""
+        for table in workbook[key[0]].tables.values():
+            if table.displayName.casefold() in tables and key[2] in CellRange(table.ref):
+                return str(table.displayName)
+        return ""
+
     new = {(title, address) for title, addresses in written.items() for address in addresses}
     for key, holder, attribute in _formulas(workbook):
         text = getattr(holder, attribute)
         # A formula of this call already uses the headings as they will be.
         if not isinstance(text, str) or (key[1] == "cell" and (key[0], key[2]) in new):
             continue
-        if (now := _renamed(text, tables)) != text:
+        if (now := _renamed(text, tables, owner(key) if "[" in text else "")) != text:
             setattr(holder, attribute, now)
             changed.add(key)
     return changed
