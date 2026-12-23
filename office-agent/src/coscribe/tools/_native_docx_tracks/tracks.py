@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import difflib
 import re
+from copy import deepcopy
 
 from lxml import etree
 
@@ -381,6 +382,48 @@ def _widen_insertion(
 # ── Deletion helper ───────────────────────────────────────────────────────────
 
 
+def _editable_slots(para: etree._Element, slots: list[_Slot], start: int, end: int) -> list[_Slot]:
+    """Leave native run siblings in their original order outside a text-only edit."""
+    runs = {s.run_el for s in slots[start:end]}
+    if not any(child.tag not in {f"{W}rPr", f"{W}t"} for run in runs for child in run):
+        return slots
+    # The text projection does not give objects character offsets. Never move one
+    # across an edit by guessing where a cross-run or interrupted match belongs.
+    if len(runs) != 1:
+        raise ValueError("Cannot edit across runs containing non-text content")
+    run = runs.pop()
+    offset = next(s.idx for s in slots if s.run_el is run)
+    children = [c for c in run if c.tag != f"{W}rPr"]
+    if any(c.tag not in {f"{W}t", f"{W}drawing", f"{W}tab", f"{W}br", f"{W}cr"} for c in children):
+        raise ValueError("Cannot safely split a run with unsupported non-text content")
+    touched = []
+    for i, child in enumerate(children):
+        if child.tag == f"{W}t":
+            stop = offset + len(child.text or "")
+            if offset < end and start < stop and offset < stop:
+                touched.append(i)
+            offset = stop
+    first, last = touched[0], touched[-1]
+    if any(c.tag != f"{W}t" for c in children[first : last + 1]):
+        raise ValueError("Cannot edit text separated by non-text run content")
+    rpr = run.find(f"{W}rPr")
+    if rpr is not None and rpr.find(f"{W}rPrChange") is not None:
+        raise ValueError("Cannot split a run with non-text content and pending formatting changes")
+    for siblings, attach in (
+        (children[:first], run.addprevious),
+        (children[last + 1 :], run.addnext),
+    ):
+        if siblings:
+            # Move each existing element, including its relationship/field attributes;
+            # copying the drawing would create two instances with the same drawing ID.
+            edge = etree.Element(run.tag, attrib=run.attrib)
+            if rpr is not None:
+                edge.append(deepcopy(rpr))
+            edge.extend(siblings)
+            attach(edge)
+    return _flatten_para(para)
+
+
 def _apply_deletion(
     para: etree._Element,
     slot_s: int,
@@ -409,6 +452,9 @@ def _apply_deletion(
             raise ValueError(
                 "Cannot delete text inside an existing w:ins; accept or reject the insertion first"
             )
+
+    slots = _editable_slots(para, slots, slot_s, slot_e)
+    del_slots = slots[slot_s:slot_e]
 
     # ── Group consecutive del_slots by run_el ─────────────────────────────
     run_groups: list[tuple[etree._Element, bytes | None, str]] = []
@@ -513,6 +559,8 @@ def _apply_untracked_deletion(
     del_slots = slots[slot_s:slot_e]
     if not del_slots:
         return para, slot_s
+    slots = _editable_slots(para, slots, slot_s, slot_e)
+    del_slots = slots[slot_s:slot_e]
 
     run_groups: list[tuple[etree._Element, bytes | None, str]] = []
     prev: etree._Element | None = None
