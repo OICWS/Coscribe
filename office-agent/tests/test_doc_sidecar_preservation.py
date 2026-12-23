@@ -92,8 +92,9 @@ def test_unreadable_existing_discussion_is_not_replaced(
 @pytest.mark.parametrize(
     ("first_save", "unexpected"), [(True, ""), (False, ""), (True, "extra"), (True, "changed")]
 )
+@pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=["lf", "crlf"])
 def test_interrupted_before_body_can_reopen_and_save_again(
-    tmp_path: Path, first_save: bool, unexpected: str
+    tmp_path: Path, first_save: bool, unexpected: str, newline: str
 ) -> None:
     """State produced when companions and intent are durable but the body is still the original."""
     import hashlib
@@ -101,22 +102,22 @@ def test_interrupted_before_body_can_reopen_and_save_again(
     from coscribe.tools.office.doc.files import version_of
 
     p = tmp_path / "dock.md"
-    a, b = (DOC + n for n in ("32", "41"))
-    p.write_text(a)
+    a, b = ((DOC + n).replace("\n", newline).encode("utf-8") for n in ("32", "41"))
+    p.write_bytes(a)
     folder = p.with_suffix(".doc") / "versions"
     folder.mkdir(parents=True)
     index = folder / "index.json"
     if not first_save:
         remember_doc_version(p, "seen")
     prev = None if first_save else index.read_text()
-    outputs, _ = plan_versions(folder, a.encode(), b.encode())
+    outputs, _ = plan_versions(folder, a, b)
     for dest, val in outputs.items():
         dest.write_bytes(val)
     (folder / ".block-save.json").write_text(
         json.dumps(
             {
                 "previous_index": prev,
-                "base": {"source": hashlib.sha256(a.encode()).hexdigest()},
+                "base": {"source": hashlib.sha256(a).hexdigest()},
                 "history": {
                     dest.name: hashlib.sha256(val).hexdigest() for dest, val in outputs.items()
                 },
@@ -124,19 +125,19 @@ def test_interrupted_before_body_can_reopen_and_save_again(
         )
     )
     if unexpected:
-        other = folder / ("foreign.md" if unexpected == "extra" else f"{version_of(b.encode())}.md")
+        other = folder / ("foreign.md" if unexpected == "extra" else f"{version_of(b)}.md")
         other.write_bytes(b"not from the staged operation")
         with pytest.raises(ValueError):
             remember_doc_version(p, "seen")
         assert other.read_bytes() == b"not from the staged operation"
-        assert p.read_text() == a
+        assert p.read_bytes() == a
         return
-    assert remember_doc_version(p, "seen") == version_of(a.encode())
-    assert p.read_text() == a
-    assert (folder / f"{version_of(b.encode())}.md").read_bytes() == b.encode()
+    assert remember_doc_version(p, "seen") == version_of(a)
+    assert p.read_bytes() == a
+    assert (folder / f"{version_of(b)}.md").read_bytes() == b
     # A subsequent ordinary edit need not erase an unindexed companion to proceed.
-    _, retired = plan_versions(folder, a.encode(), b"another")
-    assert version_of(b.encode()) not in retired
+    _, retired = plan_versions(folder, a, b"another")
+    assert version_of(b) not in retired
 
 
 def test_normal_retirement_does_not_prune_unindexed_bytes(tmp_path: Path) -> None:
