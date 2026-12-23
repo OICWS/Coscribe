@@ -149,7 +149,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
     );
   }
   if (state.panel === "plan") {
-    const plan = state.plan ?? "";
+    const planId = state.planId;
     const review = state.review;
     return (
       <PlanPanel
@@ -157,7 +157,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
         plan={state.plan}
         busy={state.busy}
         comments={state.comments}
-        onComments={(comments) => sendPanelWindowAction({ type: "planComments", plan, comments })}
+        onComments={(comments) => planId !== null && sendPanelWindowAction({ type: "planComments", planId, comments })}
         review={
           review && { steps: review.steps, onSteps: (steps) => sendPanelWindowAction({ type: "planSteps", planId: review.planId, steps }) }
         }

@@ -1,4 +1,5 @@
 {
+  "taskNotStarted": "“{name}”没有启动成功。{reason}",
   "optionsFor": "{v1}的选项",
   "runNow": "立即执行",
   "pause": "暂停",

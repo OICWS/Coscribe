@@ -52,8 +52,12 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
     const result = await askSideQuestion(threadId, asked);
     if (!alive.current) return;
     setWaiting(false);
-    if ("error" in result) setError(result.error);
-    else setMessages([...asked, { role: "assistant", text: result.text }]);
+    if ("error" in result) {
+      // Taken back into the box: left in the list, a refused message would go out with every next one.
+      setError(result.error);
+      setMessages(messages);
+      setDraft((now) => (now.trim() ? `${text}\n\n${now}` : text));
+    } else setMessages([...asked, { role: "assistant", text: result.text }]);
   };
 
   return (

@@ -176,7 +176,8 @@ interface RunPanelProps {
   onOpenTask: (task: ScheduledTask) => void;
   onEditTask: (task: ScheduledTask | null) => void;
   onBuildWorkflow: () => void;
-  onRunNow: (task: ScheduledTask, inputs?: Record<string, unknown>) => void;
+  /** Resolves to why the run did not start, or null. */
+  onRunNow: (task: ScheduledTask, inputs?: Record<string, unknown>) => Promise<string | null>;
   onCreateWithCoscribe: () => void;
   workspaceId: string | null;
   focusStepId?: string | null;
@@ -207,6 +208,7 @@ export function RunPanel({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [allWorkspaces, setAllWorkspaces] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const shownTasks = useMemo(
     () => tasks.filter((task) => matchesQuery(task, query) &&
@@ -253,6 +255,7 @@ export function RunPanel({
               {panelsText("scheduledTasks")}
             </h1>
             <p className="mt-1 text-sm text-[var(--muted)]">{panelsText("runTasksOnAScheduleOr")}</p>
+            {problem && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{problem}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {searchOpen ? (
@@ -407,7 +410,10 @@ export function RunPanel({
                   <TaskCardMenu
                     task={task}
                     onEdit={() => onEditTask(task)}
-                    onRunNow={() => onRunNow(task)}
+                    onRunNow={() => {
+                      setProblem(null);
+                      void onRunNow(task).then((failed) => failed && setProblem(panelsText("taskNotStarted", { name: task.name, reason: failed })));
+                    }}
                     onChanged={onScheduledTasksChanged}
                   />
                 </div>

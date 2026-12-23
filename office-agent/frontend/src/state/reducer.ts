@@ -140,6 +140,8 @@ export interface ChatState {
   /** The workflow test running in this turn, if any. */
   workflowTest: DraftTestProgress | null;
   totalTokens: number;
+  /** The total was worked out after a compaction; the next reply reports the real one. */
+  usageEstimated: boolean;
   /** Prompt-cache stats from the latest "usage" event (the running figure, not a sum); null until
    * the provider reports any, so "no data" stays apart from zero (see UsageEvent). */
   cacheStats: { cacheReadTokens: number; inputTokens: number; hitRate: number } | null;
@@ -212,6 +214,7 @@ export const initialChatState: ChatState = {
   environment: "default",
   items: [],
   totalTokens: 0,
+  usageEstimated: false,
   cacheStats: null,
   turnInFlight: false,
   docDrafts: {},
@@ -245,6 +248,7 @@ export type LocalAction =
   | { type: "local_task_draft_resolved"; id: string; status: "saved" | "dismissed"; savedName?: string }
   | { type: "local_connection_reset" }
   | { type: "local_switch_thread" }
+  | { type: "local_error"; message: string }
   | { type: "local_request_older_messages" }
   | FolderAccessAction
   | PackageInstallAction;
@@ -312,12 +316,16 @@ export function historyToItems(entries: HistoryEntry[]): LogItem[] {
       return { id: genId(), kind: "plan", plan, previous, status: planStatusOf(result), ...planTasksField(result) };
     }
     if (entry.tool_name === "CreateScheduledTask" || entry.tool_name === "EditScheduledTask") {
-      const saved = typeof entry.result === "string" && entry.result.startsWith(TASK_DRAFT_SAVED_PREFIX);
+      const answer = typeof entry.result === "string" ? entry.result : "";
+      const saved = answer.startsWith(TASK_DRAFT_SAVED_PREFIX);
+      // The arguments hold the name as drafted; the person may have saved it under another.
+      const savedName = saved ? /^ as scheduled task "(.*)" \(/s.exec(answer.slice(TASK_DRAFT_SAVED_PREFIX.length))?.[1] : undefined;
       return {
         id: genId(),
         kind: "task_draft",
         draft: entry.arguments as TaskDraft,
         status: saved ? "saved" : "dismissed",
+        ...(savedName ? { savedName } : {}),
       };
     }
     return {
@@ -458,7 +466,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // original file is stale, the server replays the intact history.
       const cutIndex = state.items.findIndex((item) => item.kind === "user" && item.turnIndex === action.turnIndex);
       const original = state.items[cutIndex];
-      const binding = original?.kind === "user" && original.openFile ? { openFile: original.openFile } : {};
+      // An edit changes the words only: the pictures and the open file stay (the server keeps them too).
+      const binding = original?.kind === "user" ? { ...(original.images ? { images: original.images } : {}), ...(original.openFile ? { openFile: original.openFile } : {}) } : {};
       const kept = cutIndex === -1 ? state.items : state.items.slice(0, cutIndex);
       return {
         ...state,
@@ -648,8 +657,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...state,
         totalTokens: action.total_tokens,
-        cacheStats:
-          action.cache_read_tokens !== undefined &&
+        usageEstimated: action.estimated ?? false,
+        // An estimate has none: the prefix they were about was compacted away.
+        cacheStats: action.estimated
+          ? null
+          : action.cache_read_tokens !== undefined &&
           action.input_tokens !== undefined &&
           action.cache_hit_rate !== undefined
             ? {
@@ -659,6 +671,10 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
               }
             : state.cacheStats,
       };
+
+    // Something the page itself could not do; a reply being written goes on.
+    case "local_error":
+      return { ...state, error: action.message };
 
     case "error":
       return {
@@ -686,6 +702,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         compaction: null,
         retainedUserTurns: 0,
         turnInFlight: false,
+        totalTokens: 0,
+        usageEstimated: false,
+        cacheStats: null,
         items: [
           {
             id: genId(),

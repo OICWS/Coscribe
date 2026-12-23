@@ -80,6 +80,7 @@ import { useThreadList } from "./lib/useThreadList";
 import { shortLabel } from "./lib/threadStatus";
 import {
   goToThread,
+  markPage,
   readPage,
   SCHEDULED_THREAD_PREFIX,
   showChat,
@@ -464,7 +465,7 @@ function App() {
 
   // A task made from this conversation works in the conversation's folder.
   const threadEnvironment = state.environment;
-  const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef);
+  const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef, sessionLabel, (message) => dispatch({ type: "local_error", message }));
   const doctor = useDoctor((page) => showSettings(page, null));
   useOnboarding(showSettings, settingsOpen, setPendingComposerDraft, state.historyReceived ? state.model : null);
 
@@ -534,14 +535,14 @@ function App() {
     return null;
   };
 
-  const runTaskNow = async (task: ScheduledTask, inputs?: Record<string, unknown>) => {
+  /** Resolves to why the run did not start, for the page that asked to show, or null. */
+  const runTaskNow = async (task: ScheduledTask, inputs?: Record<string, unknown>): Promise<string | null> => {
+    const stillHere = markPage();
     const result = await runScheduledTaskNow(task.trigger_id, inputs);
-    if ("error" in result) {
-      dispatch({ type: "error", message: result.error });
-      return;
-    }
+    if ("error" in result) return result.error;
     refreshScheduledTasks();
-    goToThread(result.run.thread_id);
+    if (stillHere()) goToThread(result.run.thread_id);
+    return null;
   };
 
   /** "Create with coscribe": a fresh chat, pre-seeded so the model knows
@@ -663,13 +664,13 @@ function App() {
 
   /** Undo, not regenerate: the question goes back to the composer instead of being sent again,
    * so no turn runs, unlike edit. */
-  const onRewindMessage = (turnIndex: number, text: string) => {
+  const onRewindMessage = (turnIndex: number, draft: ComposerDraft) => {
     dispatch({ type: "local_rewind_message", turnIndex });
-    setPendingComposerDraft({ text });
+    setPendingComposerDraft(draft);
     socketRef.current?.send({ type: "rewind_message", index: turnIndex });
   };
 
-  const onLocalError = (message: string) => dispatch({ type: "error", message });
+  const onLocalError = (message: string) => dispatch({ type: "local_error", message });
   const onFork = (name: string) => forkAndOpen(threadId, current?.preview || sessionLabel, name, refreshThreads, onLocalError);
 
   const onApprove = (id: string, approved: boolean, scope?: ApprovalScope) => {
@@ -814,7 +815,7 @@ function App() {
             threadId={threadId}
             totalTokens={state.totalTokens}
             contextWindow={state.contextWindow}
-            cacheStats={state.cacheStats}
+            cacheStats={state.cacheStats} estimated={state.usageEstimated}
           />
         )
       }
@@ -1073,7 +1074,7 @@ function App() {
         activeTaskId={navMode === "run" ? selectedTaskId : (threadTask?.trigger_id ?? null)}
         onOpenScheduledTask={openScheduledTask}
         onEditScheduledTask={(task) => setScheduledTaskModal({ task })}
-        onRunScheduledTaskNow={runTaskNow}
+        onRunScheduledTaskNow={(task) => void runTaskNow(task).then((failed) => failed && onLocalError(failed))}
         onNewScheduledTask={createTaskWithCoscribe}
       />
     </div>

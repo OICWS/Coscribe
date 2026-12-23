@@ -31,6 +31,7 @@ from ..workflows import AgentCall
 from .agent_stream import RunRecord
 from .connector_results import identity, visible_result
 from .conversation_source import CheckpointConversations, Transcript
+from .messages import extract_images as extract_images
 from .messages import extract_text, tool_result_value
 from .messages import viewer_note as viewer_note
 from .tool_calls import answer_every_tool_call, stopped_turn_messages

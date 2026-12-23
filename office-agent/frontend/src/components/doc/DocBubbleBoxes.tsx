@@ -1,3 +1,4 @@
+import { useSentText } from "../../lib/useSentText";
 import { copy } from "./copy";
 import { useState } from "react";
 import { ArrowUpIcon } from "../icons";
@@ -48,13 +49,11 @@ export function AskBox({ onAsk, onClose }: { onAsk: (instruction: string) => voi
 }
 
 /** A comment on the selected words: its text, and whether it goes to coscribe now or waits to be sent with others. */
-export function Composer({ canSend, onComment, onClose }: { canSend: boolean; onComment: (text: string, send: boolean) => void; onClose: () => void }) {
-  const [text, setText] = useState("");
+export function Composer({ canSend, onComment, onClose }: { canSend: boolean; onComment: (text: string, send: boolean) => Promise<boolean>; onClose: () => void }) {
+  const comment = useSentText();
   const [send, setSend] = useState(false);
   const submit = () => {
-    if (!text.trim()) return;
-    onComment(text.trim(), send && canSend);
-    onClose();
+    void comment.send((text) => onComment(text, send && canSend)).then((stored) => stored && onClose());
   };
   return (
     <div className="w-[min(340px,90vw)] rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[0_8px_28px_rgba(0,0,0,0.12)]" onMouseDown={(e) => e.stopPropagation()}>
@@ -63,9 +62,9 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
         aria-label={copy("comment")}
         placeholder={copy("addAComment")}
         rows={3}
-        value={text}
+        value={comment.text}
         className="w-full resize-none bg-transparent text-sm outline-none"
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => comment.setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
@@ -84,7 +83,7 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
         </button>
         <button
           type="button"
-          disabled={!text.trim()}
+          disabled={!comment.text.trim() || comment.sending}
           className="rounded-md bg-[var(--primary)] px-2.5 py-1 text-xs text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-40"
           onClick={submit}
         >

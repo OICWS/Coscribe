@@ -1,7 +1,7 @@
 import { taskText } from "../lib/scheduleCopy";
 import { useState } from "react";
 import { everyWords } from "../lib/scheduleLabels";
-import { fileInputs, type ScheduleForm } from "../lib/scheduleForm";
+import { fileInputs, startsLater, type ScheduleForm } from "../lib/scheduleForm";
 import type { ScheduleKind } from "../types/settings";
 import type { Workflow } from "../types/workflow";
 import { ConnectorTriggerFields } from "./ConnectorTriggerFields";
@@ -21,6 +21,9 @@ const FREQUENCY_OPTIONS: { value: ScheduleKind; label: string }[] = [
   { value: "weekly", get label() { return taskText("weekly"); } },
   { value: "monthly", get label() { return taskText("monthly"); } },
 ];
+
+// Not offered for a new task: a task saved as one keeps it.
+const ONCE_OPTION = { value: "once" as const, get label() { return taskText("once"); } };
 
 const WORKFLOW_OPTIONS: { value: ScheduleKind; label: string }[] = [
   { value: "every", get label() { return taskText("everyFewMinutes"); } },
@@ -126,7 +129,9 @@ export function FrequencyRow({
   taskId?: string;
 }) {
   const inputs = fileInputs(workflow);
-  const options = [...FREQUENCY_OPTIONS, ...(workflow ? WORKFLOW_OPTIONS : [])];
+  const [once] = useState(form.kind === "once");
+  const [later] = useState(form.startDate !== "");
+  const options = [...(once ? [ONCE_OPTION] : []), ...FREQUENCY_OPTIONS, ...(workflow ? WORKFLOW_OPTIONS : [])];
   const set = (changes: Partial<ScheduleForm>) => onChange({ ...form, ...changes });
   const timeInput = (
     <input type="time" className={control} value={form.time} onChange={(e) => set({ time: e.target.value })} />
@@ -146,6 +151,23 @@ export function FrequencyRow({
         })}
         onChange={(kind) => set({ kind })}
       />
+      {form.kind === "once" && (
+        <input type="datetime-local" aria-label={taskText("runsOn")} className={control} value={form.once} onChange={(e) => set({ once: e.target.value })} />
+      )}
+      {form.kind === "hourly" && (
+        <>
+          <label htmlFor="task-minute" className="text-sm text-[var(--muted)]">{taskText("atMinute")}</label>
+          <input
+            id="task-minute"
+            type="number"
+            min={0}
+            max={59}
+            className={`${control} w-20`}
+            value={form.minute}
+            onChange={(e) => set({ minute: String(Math.min(59, Math.max(0, Math.round(Number(e.target.value) || 0)))) })}
+          />
+        </>
+      )}
       {(form.kind === "daily" || form.kind === "weekdays" || form.kind === "weekly") && timeInput}
       {form.kind === "weekly" && (
         <SelectMenu
@@ -156,6 +178,12 @@ export function FrequencyRow({
           options={WEEKDAY_OPTIONS}
           onChange={(weekday) => set({ weekday })}
         />
+      )}
+      {later && startsLater(form.kind) && (
+        <>
+          <label htmlFor="task-start-date" className="text-sm text-[var(--muted)]">{taskText("startsOn")}</label>
+          <input id="task-start-date" type="date" className={control} value={form.startDate} onChange={(e) => set({ startDate: e.target.value })} />
+        </>
       )}
       {form.kind === "monthly" && (
         <>

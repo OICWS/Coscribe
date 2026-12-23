@@ -476,6 +476,11 @@ export interface UsageEvent {
   type: "usage";
   total_tokens: number;
   /**
+   * Worked out after a compaction, not reported by the provider; the next call's
+   * replaces it.
+   */
+  estimated?: boolean;
+  /**
    * The three cache fields are present only when the provider reported prompt-cache
    * stats for this call; absent, not zero, when nothing was reported.
    */
@@ -633,7 +638,7 @@ export interface UserMessageOut {
 /**
  * Edit an earlier user turn and regenerate from there. `index` is 0-based over the
  * history's "user" entries. The same events a fresh user_message would produce follow;
- * there is no dedicated confirmation.
+ * there is no dedicated confirmation. Without `images` the turn keeps its own.
  */
 export interface EditMessageOut {
   type: "edit_message";

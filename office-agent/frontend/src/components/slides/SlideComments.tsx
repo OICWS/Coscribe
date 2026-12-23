@@ -1,3 +1,4 @@
+import { useSentText } from "../../lib/useSentText";
 import { copy } from "./copy";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
@@ -60,11 +61,15 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
     const timer = setInterval(() => void refresh(), ANSWER_POLL_MS);
     return () => clearInterval(timer);
   }, [waiting, refresh]);
-  const act = (job: Promise<unknown>) =>
+  // Whether it was stored: what was typed for it stays in its box when it was not.
+  const act = (job: Promise<unknown>): Promise<boolean> =>
     job.then(() => {
       onSaved();
-      return refresh();
-    }, (e: unknown) => setFailed({ key: "save", reason: e instanceof Error ? e.message : String(e) }));
+      return refresh().then(() => true);
+    }, (e: unknown) => {
+      setFailed({ key: "save", reason: e instanceof Error ? e.message : String(e) });
+      return false;
+    });
   return { comments, failed: failure && copy(failure.key, { reason: failure.reason }), refresh, act };
 }
 
@@ -164,12 +169,13 @@ export function SlideComments({
             onPost={(text, send) => {
               const element = opened.element?.label ?? "";
               const made = addComment(threadId, { path, slide: slideId(slide), x: opened.x, y: opened.y, element, text, sent: send });
-              void store.act(
+              const stored = store.act(
                 made.then((comment) => {
                   if (send) onSend?.(commentMessage(deckName, slideNumber, slide.name, element, text), { path, commentId: comment.id });
                 }),
               );
-              setOpened(null);
+              void stored.then((done) => done && setOpened((now) => (now === opened ? null : now)));
+              return stored;
             }}
           />
         </Popover>
@@ -179,7 +185,7 @@ export function SlideComments({
           <Thread
             comment={thread}
             place={commentPlace(slideNumber, thread.element)}
-            onReply={(text) => void store.act(replyToComment(threadId, path, thread.id, text))}
+            onReply={(text) => store.act(replyToComment(threadId, path, thread.id, text))}
             onResolve={() => {
               void store.act(resolveComment(threadId, path, thread.id, !thread.resolved));
               setOpened(null);
@@ -271,13 +277,11 @@ function NewComment({
   place: string;
   canSend: boolean;
   onCancel: () => void;
-  onPost: (text: string, send: boolean) => void;
+  onPost: (text: string, send: boolean) => Promise<boolean>;
 }) {
-  const [text, setText] = useState("");
+  const comment = useSentText();
   const [send, setSend] = useState(canSend);
-  const post = () => {
-    if (text.trim()) onPost(text.trim(), send);
-  };
+  const post = () => void comment.send((text) => onPost(text, send));
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
     if (e.key === "Escape") onCancel();
@@ -297,11 +301,11 @@ function NewComment({
       <textarea
         autoFocus
         rows={2}
-        value={text}
+        value={comment.text}
         aria-label={copy("comment")}
         placeholder={copy("addAComment")}
         className="w-full resize-none bg-transparent text-[15px] text-[var(--fg)] outline-none placeholder:text-[var(--muted)]"
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => comment.setText(e.target.value)}
         onKeyDown={onKeyDown}
       />
       <div className="flex items-center gap-2 pt-1.5">
@@ -313,7 +317,7 @@ function NewComment({
           type="button"
           aria-label={copy("postComment")}
           title={copy("postEnter")}
-          disabled={!text.trim()}
+          disabled={!comment.text.trim() || comment.sending}
           className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-40"
           onClick={post}
         >
@@ -334,12 +338,12 @@ function Thread({
 }: {
   comment: SlideComment;
   place: string;
-  onReply: (text: string) => void;
+  onReply: (text: string) => Promise<boolean>;
   onResolve: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const [reply, setReply] = useState("");
+  const reply = useSentText();
   const waiting = comment.sent && !comment.replies.some((r) => r.author === "coscribe");
   const iconButton =
     "flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
@@ -370,18 +374,15 @@ function Thread({
         {waiting && <div className="text-[13px] text-[var(--muted)]">{copy("sentToCoscribeItsAnswerAppearsHere")}</div>}
       </div>
       <input
-        value={reply}
+        value={reply.text}
         aria-label={copy("reply")}
         placeholder={copy("reply")}
         className="mt-2.5 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2.5 text-sm text-[var(--fg)] outline-none"
-        onChange={(e) => setReply(e.target.value)}
+        onChange={(e) => reply.setText(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") onClose();
-          if (e.key === "Enter" && reply.trim()) {
-            onReply(reply.trim());
-            setReply("");
-          }
+          if (e.key === "Enter") void reply.send(onReply);
         }}
       />
     </>

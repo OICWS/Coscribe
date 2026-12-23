@@ -19,6 +19,7 @@ import type { EditorSelection } from "./SlideTextProperties";
 import { useFormatting } from "./useFormatting";
 import { useStackDrop } from "./useStackDrop";
 import { slideWriter } from "./SlideRecovery";
+import { useHeldKeys } from "./useHeldKeys";
 import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
 import { useTextFrame, type TextFrame } from "./useTextFrame";
@@ -90,7 +91,12 @@ export function SlideEditor({
 
   // Keys go to the editor, not to the button that started an insert.
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
-  const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping);
+  const keys = useHeldKeys();
+  const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping, keys);
+  // After the table's own effect, which puts the caret in the cell.
+  useEffect(() => {
+    if (text.typing !== null || table.editing !== null) keys.release();
+  }, [text.typing, table.editing, keys]);
   const { addPicture, command, finish } = usePictureInsert(
     slide.upload, insert, onInserted, slide.doc !== null,
     text.typing !== null || table.editing !== null, () => { text.stop(); table.stop(); },
@@ -191,6 +197,7 @@ function useFirstGesture(
   layerRef: { current: HTMLDivElement | null },
   zoom: number,
   startTyping: (at: number, point: { x: number; y: number }) => void,
+  keys: ReturnType<typeof useHeldKeys>,
 ) {
   const { boxes, point, startDrag } = input;
   const pressed = useRef<{ x: number; y: number; move?: MovePoint } | null>(firstPoint);
@@ -198,7 +205,7 @@ function useFirstGesture(
   const applied = useRef<object | null>(null);
   const typeAt = (hit: { x: number; y: number }) => {
     const at = elementIndexAt(boxes, hit.x, hit.y);
-    if (at === null || !(slide.parts[at]?.kind === "text" || isTable(slide.doc, at))) return;
+    if (at === null || !(slide.parts[at]?.kind === "text" || isTable(slide.doc, at))) return keys.drop();
     const rect = layerRef.current!.getBoundingClientRect();
     input.select(at);
     startTyping(at, { x: rect.left + hit.x * zoom, y: rect.top + hit.y * zoom });
@@ -267,6 +274,7 @@ function useFirstGesture(
     onDragStart(e: React.DragEvent) { e.preventDefault(); },
     onDoubleClick(e: React.MouseEvent) {
       if (input.selection.frame || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      keys.hold();
       if (slide.doc) typeAt(point(e));
       else pending.current = { ...point(e), typing: true };
     },

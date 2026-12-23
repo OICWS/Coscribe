@@ -10,6 +10,7 @@ import {
   fileInputs,
   initialSchedule,
   scheduleProblem,
+  scheduleChanges,
   schedulePayload,
   webhookTaskId,
   type ScheduleForm,
@@ -198,9 +199,8 @@ export function ScheduledTaskModal({
     if (missing) return setError(missing);
     const payload = {
       name: trimmedName,
-      ...schedulePayload(schedule, fileInputs(workflow)),
       prompt: trimmedInstructions,
-      ...(model ? { model } : {}),
+      model: model || null,
       approval_mode: approvalMode,
       ...(workflow ? {} : { max_steps: maxSteps }),
       notes_enabled: task?.notes_enabled ?? true,
@@ -214,7 +214,9 @@ export function ScheduledTaskModal({
     // An edit leaves the steps and notes to their own editors, which may
     // have saved since this form loaded.
     const { workflow: _steps, notes_enabled: _notes, ...formFields } = payload;
-    const result = isEdit ? await patchScheduledTask(task.trigger_id, formFields) : await createScheduledTask(payload);
+    const result = isEdit
+      ? await patchScheduledTask(task.trigger_id, { ...formFields, ...scheduleChanges(schedule, task, fileInputs(workflow)) })
+      : await createScheduledTask({ ...payload, ...schedulePayload(schedule, fileInputs(workflow)) });
     setSaving(false);
     if ("error" in result) {
       setError(result.error);

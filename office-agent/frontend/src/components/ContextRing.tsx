@@ -9,6 +9,8 @@ interface ContextRingProps {
   threadId: string;
   totalTokens: number;
   contextWindow: number;
+  /** The total was worked out after a compaction, not reported by the provider. */
+  estimated?: boolean;
   /** null when the provider hasn't reported prompt-cache stats yet this
    * session -- see reducer.ts's own comment on why that stays distinct
    * from "reported, zero tokens cached." */
@@ -28,7 +30,7 @@ function ringUsage(totalTokens: number, contextWindow: number) {
 }
 
 /** Viewport-bound usage details, independent of the conversation panel's clipping. */
-export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }: ContextRingProps) {
+export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, estimated = false }: ContextRingProps) {
   const [open, setOpen] = useState(false);
   // Bumped every time the popover opens -- ContextBreakdownPanel re-fetches
   // when this changes, so the breakdown reflects "as of the moment you
@@ -107,7 +109,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }
           <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
             <span className="shrink-0 text-[var(--muted)]">{chat("capacity")}</span>
             <span className="ml-auto max-w-full text-right tabular-nums [overflow-wrap:anywhere]">
-              {formatTokenCount(totalTokens)} / <span className="inline-block whitespace-nowrap">{formatTokenCount(contextWindow)} ({chat("used", { percent: used })})</span>
+              {estimated && "≈ "}{formatTokenCount(totalTokens)} / <span className="inline-block whitespace-nowrap">{formatTokenCount(contextWindow)} ({chat("used", { percent: used })})</span>
             </span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-[var(--border)]">

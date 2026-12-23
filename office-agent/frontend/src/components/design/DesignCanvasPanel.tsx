@@ -268,6 +268,8 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
   const panning = tool === "hand" || spaceHeld;
   const onStageDown = (e: ReactPointerEvent) => {
     if (!canvas) return;
+    // Leaving a text box writes it. Taken off the page by this press, it would never lose the focus.
+    if (e.currentTarget.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
     setSelected(null);
     setEditing(null);
     if (tool === "note" && e.button === 0) {
