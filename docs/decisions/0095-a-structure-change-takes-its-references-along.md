@@ -15,6 +15,7 @@ and 317 in #1609). New table headings left the old column names in place (Bug 32
   then use the name the sheet has at the end. So no operation can meet another sheet of that name.
 - A sheet to delete first gets a private name. Whatever still has that name in the finished file
   depended on it, and the call is refused with a list of these places. Excel would write `#REF!`.
+  A range of sheets such as `Jan:Mar!A1` depends on the sheets between its ends in the same way.
 - A new table heading renames the table's column and every formula that uses it, except the
   formulas of the same call, which already use the new headings (`xlsx/table_headings.py`).
 - Making a chart changes no cell. Numbers written as text are refused with their cells named,

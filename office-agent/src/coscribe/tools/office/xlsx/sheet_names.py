@@ -148,7 +148,8 @@ def _places(formula: str, call: str, texts: list[Address]) -> dict[int, Address]
 def renamed(formula: str, names: Mapping[str, str]) -> str:
     """`formula` with the sheets in it under their present names.
 
-    `names` has the present name of each sheet by its old one in lower case."""
+    `names` has the present name of each sheet by its old one in lower case. It can have a range
+    of sheets too, such as `jan:mar`."""
     places = text_addresses(formula) if '"' in formula else {}
 
     def change(match: re.Match[str]) -> str:
@@ -169,10 +170,10 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
         said = quoted[1:-1].replace("''", "'") if quoted else plain
         first, colon, last = said.partition(":")
         before = ""
-        if colon and (
-            (not quoted and (_CELL.fullmatch(first) or formula[: match.start()].endswith("!")))
-            or first.casefold() not in names
-        ):
+        cell = _CELL.fullmatch(first) or formula[: match.start()].endswith("!")
+        if colon and (quoted or not cell) and said.casefold() in names:
+            return names[said.casefold()] + "!"
+        if colon and ((not quoted and cell) or first.casefold() not in names):
             # `Sales!A1:Sales!B2`, where `A1` belongs to the reference before. Excel quotes a
             # range of sheets whose first one has the name of a cell.
             before, first, colon, last = first + ":", last, "", ""
@@ -292,11 +293,25 @@ def rename(entries: dict[str, bytes], moved: Mapping[str, str]) -> None:
     _visit(entries, {**known, **names}, moved)
 
 
-def users_of(entries: dict[str, bytes], deleted: Mapping[str, str]) -> list[str]:
-    """What in the package still names a deleted sheet, each with its text."""
-    gone = {private.casefold(): "" for private in deleted}
-    found = _visit(dict(entries), gone, deleted)
+def users_of(entries: dict[str, bytes], sheets: Sheets) -> list[str]:
+    """What in the package still uses a deleted sheet, each with its text."""
+    around = _around(list(sheets.names.values()), sheets.deleted)
+    gone = {private.casefold(): "" for private in sheets.deleted}
+    gone |= {f"{first}:{last}".casefold(): "" for first, last in around}
+    ends = {name: "" for pair in around for name in pair}
+    found = _visit(dict(entries), gone, {**sheets.deleted, **ends})
     return list(dict.fromkeys(found))
+
+
+def _around(order: list[str], deleted: Mapping[str, str]) -> set[tuple[str, str]]:
+    """The first and last sheet of each range, such as `Jan:Mar`, with a deleted one inside."""
+    pairs = set()
+    for at, name in enumerate(order):
+        if name in deleted:
+            left = [other for other in order[:at] if other not in deleted]
+            right = [other for other in order[at + 1 :] if other not in deleted]
+            pairs |= {pair for a in left for b in right for pair in ((a, b), (b, a))}
+    return pairs
 
 
 def _visit(

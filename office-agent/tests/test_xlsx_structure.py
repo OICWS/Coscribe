@@ -193,6 +193,34 @@ def test_a_sheet_that_is_used_is_not_deleted(tmp_path: Path, user: str) -> None:
         assert path.read_bytes() == original
 
 
+@pytest.mark.parametrize("place", ["name", "formula", "quoted"])
+def test_a_sheet_inside_a_range_of_sheets_is_not_deleted(tmp_path: Path, place: str) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    if place == "quoted":
+        book["Sales"].title, book["Summary"].title = "Q 1", "Q 3"
+    total = "SUM('Q 1:Q 3'!B2)" if place == "quoted" else "SUM(Sales:Summary!B2)"
+    if place == "formula":
+        book["Summary"]["D9"] = f"={total}"
+    else:
+        book.defined_names["Total"] = DefinedName("Total", attr_text=total)
+    book.save(path)
+    original = path.read_bytes()
+    user = "Summary!D9" if place == "formula" else "name Total"
+    with pytest.raises(ValueError, match=f"'Archive'.*{user}"):
+        _edit(path, {"op": "delete_sheet", "sheet": "Archive"})
+    assert path.read_bytes() == original
+
+
+def test_a_sheet_outside_a_range_of_sheets_can_be_deleted(tmp_path: Path) -> None:
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    book.defined_names["Total"] = DefinedName("Total", attr_text="SUM(Archive:Summary!B2)")
+    book.save(path)
+    _edit(path, {"op": "delete_sheet", "sheet": "Sales"})
+    assert load_workbook(path).defined_names["Total"].attr_text == "SUM(Archive:Summary!B2)"
+
+
 def test_a_check_box_that_uses_the_sheet_stops_its_deletion(tmp_path: Path) -> None:
     path = _book(tmp_path)
     _edit(path, {**BOX, "link": "Sales!E1"})

@@ -322,7 +322,7 @@ def _finish(
     workbook: Any,
     dropped: list[str],
     written: Written,
-    deleted: dict[str, str],
+    sheets: Sheets,
     removed: Counter[str] | None = None,
     controls: tuple[dict[str, SheetControls], list[str]] | None = None,
     *,
@@ -345,12 +345,12 @@ def _finish(
         # The openpyxl warning still goes to the guard, so the original is never replaced.
         source = path if cell_edit and dropped == [SPARKLINES] else None
         restored = _put_features(temporary, workbook, carried, source, edit)
-        if deleted:
-            _refuse_used(temporary, deleted)
+        if sheets.deleted:
+            _refuse_used(temporary, sheets)
         lost = (
             []
             if before is None
-            else losses(before, inventory(temporary), dropped, bool(deleted), removed)
+            else losses(before, inventory(temporary), dropped, bool(sheets.deleted), removed)
         )
         # Checkboxes added to another sheet would hide, in the part count, the controls this
         # file could not carry; those are named here so the original is still kept.
@@ -519,7 +519,7 @@ def write_cells(
             return report
     _fit(workbook, path, written, like_left)
     return _finish(
-        path, workbook, dropped, written, deleted={}, base=base, cell_edit=True, edit=edit
+        path, workbook, dropped, written, sheets=Sheets(), base=base, cell_edit=True, edit=edit
     )
 
 
@@ -568,12 +568,12 @@ def _with_new_names(path: Path, sheets: Sheets) -> Iterator[Path]:
         yield copy
 
 
-def _refuse_used(candidate: Path, deleted: dict[str, str]) -> None:
+def _refuse_used(candidate: Path, sheets: Sheets) -> None:
     with zipfile.ZipFile(candidate) as archive:
-        users = users_of({name: archive.read(name) for name in archive.namelist()}, deleted)
+        users = users_of({name: archive.read(name) for name in archive.namelist()}, sheets)
     if users:
         shown = "; ".join(users[:12]) + (f" and {len(users) - 12} more" if len(users) > 12 else "")
-        names = ", ".join(repr(name) for name in deleted.values())
+        names = ", ".join(repr(name) for name in sheets.deleted.values())
         raise ValueError(
             f"The workbook still uses the sheet to delete ({names}): {shown}. "
             "Change these first (the `name` operation points a name elsewhere), or keep the sheet"
@@ -612,7 +612,7 @@ def _modify(path: Path, source: Path, sheets: Sheets, edit: WorkbookEdit | None)
         workbook,
         dropped,
         written,
-        sheets.deleted,
+        sheets,
         removed,
         (controls, refused),
         base=base,
