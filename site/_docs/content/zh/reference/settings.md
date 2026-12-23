@@ -18,7 +18,7 @@ description: 按你想做的事，找到默认模型、文件夹权限、通知�
 | 设置 | 作用 |
 |---|---|
 | **Theme** | 浅色、深色，或跟随 Windows。 |
-| **Interface font** | 为菜单、面板和对话选择 Figtree、系统字体或 OpenDyslexic。 |
+| **Interface font** | 为菜单、面板和对话选择 Figtree、Figtree 搭配简体中文字体、Segoe UI、系统字体或 OpenDyslexic。未安装 Segoe UI 时使用系统字体。 |
 | **Motion** | **Reduced** 减少回答流式输出和其他地方的动画。 |
 | **Conversation view** | **Simple** 只显示回答，不显示背后的步骤，加一行说明 Coscribe 正在做什么。**Detailed** 显示每一步。 |
 | **What should Coscribe call you?** | 首页问候语里用的名字。 |

@@ -1500,9 +1500,10 @@ The **+** button next to the message box opens three things:
   `COSCRIBE_PROVIDERS_CONFIG_PATH` setting points at (see
   [Custom LLM providers](#custom-llm-providers) above).
 - **Appearance** (top of Settings → General) -- Theme (match the system,
-  light or dark), Interface font for the whole interface (Figtree, the
-  default; Figtree with an installed Simplified Chinese fallback; the
-  system's own UI font; or OpenDyslexic). Default Figtree also prefers the
+  light or dark). Interface font applies to the whole interface. Choose
+  Figtree (the default), Figtree with a Simplified Chinese fallback,
+  Segoe UI, the system font or OpenDyslexic. The Segoe UI option uses the
+  system font if the device lacks Segoe UI. Default Figtree prefers the
   Simplified Chinese fallback when the browser's primary language uses
   Simplified Chinese. Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a

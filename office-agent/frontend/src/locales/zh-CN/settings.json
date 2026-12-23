@@ -103,6 +103,8 @@
   "defaultFont": "默认",
   "chineseFont": "Figtree + 简体中文",
   "system": "系统",
+  "segoeUi": "Segoe UI",
+  "segoeUiInfo": "优先使用本机的 Segoe UI。未安装时使用系统字体。",
   "dyslexic": "OpenDyslexic",
   "motionSystem": "跟随系统",
   "reduced": "减弱动态效果",
