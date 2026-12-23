@@ -41,7 +41,7 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 from ...runtime import tool_metadata
-from ...state_files import read_text_with_retry, write_state
+from ...state_files import read_state, write_state
 
 VALID_KINDS = ("timer", "task", "subagent", "event")
 VALID_STATUSES = ("pending", "woken", "cancelled")
@@ -83,12 +83,11 @@ class _Sequence:
                     deadline = time.monotonic() + self._LOCK_WAIT_SECONDS
                 time.sleep(0.005)
         try:
-            try:
-                current = int(json.loads(read_text_with_retry(self.path))["seq"])
-            except (OSError, ValueError, KeyError, TypeError):
-                # An unreadable counter must not restart at 0: new numbers
-                # would fall below those already on disk. The clock in ns is
-                # above any count this file could have reached.
+            current = read_state(self.path, dict, changing=True).get("seq")
+            if not isinstance(current, int):
+                # A lost counter must not restart at 0: new numbers would fall
+                # below those already on disk. The clock in ns is above any
+                # count this file could have reached.
                 current = time.time_ns()
             value = current + 1
             write_state(self.path, {"seq": value})

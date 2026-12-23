@@ -28,6 +28,7 @@ from coscribe.runtime_lg.workflow_agent import _Answers
 from coscribe.state_files import StateUnreadable, keep_damaged, read_state, write_state
 from coscribe.tools.bookkeeping.connector_items import ConnectorItems
 from coscribe.tools.bookkeeping.conversations import MessagingStore
+from coscribe.tools.bookkeeping.selfwake import _Sequence
 from coscribe.tools.bookkeeping.task_memory import TaskMemory
 from coscribe.tools.bookkeeping.task_versions import TaskVersions
 from coscribe.tools.bookkeeping.tasks import TaskToolkit
@@ -128,6 +129,7 @@ CHANGES: dict[str, Callable[[Path, str], Any]] = {
     "skills": lambda r, n: set_skill_enabled(r, n, False),
     "seen tools": lambda r, n: SeenTools(r).remember(n, ["t"]),
     "deck history": _deck_history,
+    "wake order": lambda r, n: _Sequence(r).next(),
     "task list": lambda r, n: TaskToolkit("chat", r).create(n),
 }
 
