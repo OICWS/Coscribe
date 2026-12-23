@@ -15,7 +15,7 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.table import Table
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
-from coscribe.tools.office.xlsx.sheet_names import rename, renamed
+from coscribe.tools.office.xlsx.sheet_names import rename, renamed, vml_formulas
 
 
 def _formula(cell: str, text: str) -> Any:
@@ -172,6 +172,8 @@ def test_a_rename_reaches_every_reference(tmp_path: Path, name: str) -> None:
         "<x:FmlaLink>{}!A1</x:FmlaLink>",
         "<FmlaLink>{}!A1</FmlaLink>",
         '<e:FmlaLink xmlns:e="urn:schemas-microsoft-com:office:excel">{}!A1</e:FmlaLink>',
+        '<e-v:FmlaLink xmlns:e-v="urn:schemas-microsoft-com:office:excel">{}!A1</e-v:FmlaLink>',
+        "<e-v:FmlaLink>{}!A1</e-v:FmlaLink><br>",  # No correct XML.
     ],
 )
 def test_a_control_link_follows_in_each_spelling_of_its_element(tmp_path: Path, link: str) -> None:
@@ -181,6 +183,17 @@ def test_a_control_link_follows_in_each_spelling_of_its_element(tmp_path: Path, 
     entries[part] = f"<xml>{link.format('Sales')}</xml>".encode()
     rename(entries, {"Sales": "Revenue"})
     assert entries[part].decode() == f"<xml>{link.format('Revenue')}</xml>"
+
+
+@pytest.mark.parametrize("text", ["<![CDATA[Sales!A1]]>", "Sal<!-- -->es!A1", "&#83;ales!A1"])
+def test_a_control_link_follows_however_its_text_is_written(tmp_path: Path, text: str) -> None:
+    with ZipFile(_book(tmp_path)) as package:
+        entries = {name: package.read(name) for name in package.namelist()}
+    part = "xl/drawings/vmlDrawing1.vml"
+    head = '<?xml version="1.0" encoding="UTF-16"?>'
+    entries[part] = f"{head}<xml><FmlaLink>{text}</FmlaLink></xml>".encode("utf-16")
+    rename(entries, {"Sales": "Revenue"})
+    assert vml_formulas(entries[part]) == ["Revenue!A1"]
 
 
 @pytest.mark.parametrize("name", ["---", "\U0001f4b0"])

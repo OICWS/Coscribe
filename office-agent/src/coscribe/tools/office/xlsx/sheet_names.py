@@ -34,7 +34,7 @@ _PRIVATE = "\ue000"
 _CELL = re.compile(r"\$?[A-Za-z]{1,3}\$?\d+")
 # One without a space, except in quotes or brackets: `sales!a:a`, `sales!plan[my column]`.
 _ADDRESS = re.compile(r"""\s*(?P<sheet>[^!]*)!(?P<cells>(?:'[^']*'|\[[^\]]*\]|[^\s'\[])*)\s*""")
-_VML_FORMULA = re.compile(r"(<(?:\w+:)?Fmla(?!Macro)\w+(?:\s[^>]*)?>)([^<]*)(?=<)")
+_VML_FORMULA = re.compile(r"(<(?:[^\s<>/:!?]+:)?Fmla(?!Macro)\w+(?:\s[^>]*)?>)([^<]*)(?=<)")
 _FORMULAS = {
     *("f", "formula", "formula1", "formula2", "definedName", "sqref"),
     *("calculatedColumnFormula", "totalsRowFormula"),
@@ -343,6 +343,10 @@ def _visit(
             continue
         if not part.endswith((".xml", ".vml", ".rels")):
             continue
+        if part.endswith(".vml"):
+            changed, entries[part] = _vml(data, names)
+            found += [f"{where.of(part)} ({said})" for said in changed]
+            continue
         text = data.decode("utf-8", "replace")
         # openpyxl writes a letter outside ASCII as its number.
         plain = unescape(text) if "&#" in text else text
@@ -350,12 +354,6 @@ def _visit(
         plain = (unquote(plain) if part.endswith(".rels") else plain).casefold()
         # INDIRECT and HYPERLINK can put a name together from parts.
         if not (any(hint.casefold() in plain for hint in hints) or READERS.search(plain)):
-            continue
-        if part.endswith(".vml"):
-            changed, new = _vml(text, names)
-            found += [f"{where.of(part)} ({said})" for said in changed]
-            if changed:
-                entries[part] = new.encode()
             continue
         root = etree.fromstring(data)
         before = len(found)
@@ -429,18 +427,56 @@ def _references(root: Any, part: str) -> Iterator[tuple[Any, str, _Put]]:
             yield node, node.get(name), _Put(renamed, attribute(name))
 
 
-def _vml(text: str, names: Mapping[str, str]) -> tuple[list[str], str]:
+def _vml_nodes(data: bytes) -> tuple[Any, list[Any]] | None:
+    """The drawing and its elements that hold a reference. The prefix of their namespace can be
+    any. None where the drawing is no correct XML, which Excel reads all the same."""
+    from lxml import etree
+
+    try:
+        root = etree.fromstring(data)
+    except etree.XMLSyntaxError:
+        return None
+    nodes = [node for node in root.iter("{*}*") if re.match("Fmla(?!Macro)", _local(node))]
+    return root, nodes
+
+
+def _local(node: Any) -> str:
+    return str(node.tag).rpartition("}")[2]
+
+
+def vml_formulas(data: bytes) -> list[str]:
+    """The references that the controls in a VML drawing hold."""
+    if found := _vml_nodes(data):
+        return ["".join(node.itertext()) for node in found[1]]
+    text = data.decode("utf-8", "replace")
+    return [unescape(match[2]) for match in _VML_FORMULA.finditer(text)]
+
+
+def _vml(data: bytes, names: Mapping[str, str]) -> tuple[list[str], bytes]:
     changed = []
 
-    def change(match: re.Match[str]) -> str:
-        new = renamed(old := unescape(match[2]), names)
-        if new == old:
-            return match[0]
-        changed.append(old)
-        return match[1] + escape(new, quote=False)
+    def follow(old: str) -> str:
+        if (new := renamed(old, names)) != old:
+            changed.append(old)
+        return new
 
-    new = _VML_FORMULA.sub(change, text)
-    return changed, new
+    if not (found := _vml_nodes(data)):
+
+        def change(match: re.Match[str]) -> str:
+            new = follow(old := unescape(match[2]))
+            return match[0] if new == old else match[1] + escape(new, quote=False)
+
+        return changed, _VML_FORMULA.sub(change, data.decode("utf-8", "replace")).encode()
+
+    from lxml import etree
+
+    root, nodes = found
+    for node in nodes:
+        new = follow(old := "".join(node.itertext()))
+        if new != old:
+            del node[:]
+            node.text = new
+    return changed, etree.tostring(root, encoding="UTF-8") if changed else data
 
 
 class _Places:

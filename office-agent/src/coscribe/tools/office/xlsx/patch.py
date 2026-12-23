@@ -24,11 +24,11 @@ from .cell_styles import PART as STYLES
 from .cell_styles import CellStyles, style_of
 from .chart_caches import refresh, shows
 from .precedents import Fields
+from .sheet_names import vml_formulas
 
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 # An error of the calculator's own says nothing about the value Excel would show.
 _EXCEL_ERRORS = {"#DIV/0!", "#N/A", "#NULL!", "#NUM!", "#REF!", "#VALUE!"}
-_VML_FORMULA = re.compile(r"<(?:\w+:)?Fmla(?!Macro)\w+(?:\s[^>]*)?>([^<]*)<")
 _CHAIN = "xl/calcChain.xml"
 # A total skips the cells that hold another total. The other two read the formula itself.
 _TOTALS = re.compile(r"\b(?:SUBTOTAL|AGGREGATE)\s*\(", re.IGNORECASE)
@@ -167,7 +167,7 @@ class CellPatch:
         for name, data in self.entries.items():
             shown: set[str] = set()
             if name.endswith(".vml"):
-                shown.update(_VML_FORMULA.findall(data.decode("utf-8", "replace")))
+                shown.update(vml_formulas(data))
             elif name.startswith(("xl/drawings/", "xl/ctrlProps/")) and name.endswith(".xml"):
                 for node in etree.fromstring(data).iter():
                     shown.update(node.get(key, "") for key in ("textlink", *_CONTROL_FORMULAS))
