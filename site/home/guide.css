@@ -1,0 +1,71 @@
+/* The header, reading surface and scroll indicator share one rounded sheet. */
+html:has(#guide[open]) {overflow:hidden}
+#guide {
+  --surface:#ededea;
+  --tint:#1919130e;
+  --line:#19191324;
+  --inset:clamp(20px,5vw,52px);
+  --head:68px;
+  padding:0;border:0;border-radius:22px;overflow:hidden;
+  width:min(885px,95vw);max-width:95vw;max-height:90dvh;
+  background:var(--surface);color:var(--ink);box-shadow:0 20px 90px #0709143d;
+}
+[data-theme=dark] #guide {--surface:#292a29;--tint:#ffffff12;--line:#ffffff2b}
+#guide[open] {display:flex;flex-direction:column}
+#guide::backdrop {background:#0d0e17a1}
+#guide form {
+  flex:none;display:flex;align-items:center;justify-content:space-between;
+  height:var(--head);padding:0 16px 0 var(--inset);
+}
+#guide form svg {fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#guide-title {display:inline-flex;align-items:center;gap:7px;font-size:16px;font-weight:600;letter-spacing:-.02em}
+#guide-title svg {width:16px;height:16px;opacity:.55}
+#guide-title:hover svg {opacity:1}
+.guide-close {
+  display:grid;place-items:center;position:relative;
+  width:44px;height:44px;border-radius:50%;
+}
+.guide-close::before {content:"";position:absolute;inset:5px;border-radius:50%;background:var(--tint)}
+.guide-close svg {width:21px;height:21px}
+.guide-close:hover::before {background:currentColor;opacity:.13}
+.guide-close:active::before {opacity:.2}
+#guide form :focus-visible {outline:2px solid currentColor;outline-offset:1px}
+#guide .guide-close:focus-visible {outline-offset:-3px}
+.guide-body {
+  position:relative;overflow:auto;overscroll-behavior:contain;
+  scroll-padding:10px 0;overflow-wrap:anywhere;font-size:16px;line-height:1.78;
+}
+.guide-body:focus-visible {outline:2px solid var(--line);outline-offset:-2px}
+.guide-body article {padding:4px var(--inset) var(--inset)}
+.guide-body article > :first-child {margin-top:8px}
+.guide-body .guide-heading {font-size:clamp(28px,3vw,40px);font-weight:500;letter-spacing:-.04em;line-height:1.22}
+.guide-body h2 {margin:1.35em 0 .5em;font-size:clamp(22px,2.4vw,30px);letter-spacing:-.025em;line-height:1.32}
+.guide-body :is(p,li) {margin:.8em 0}
+.guide-body :is(ol,ul) {padding-left:1.45em}
+.guide-body a {text-decoration:underline;text-underline-offset:.2em}
+.guide-body blockquote {margin:1.25em 0;padding:.2em 1em;border-left:3px solid #e6ae12;background:#f6b90815}
+.guide-body pre {white-space:pre-wrap;margin:1em 0;padding:1em;background:#10193f;color:white;border-radius:12px}
+.guide-body code {font-size:.88em}
+.guide-body .table-wrap {overflow:auto}
+.guide-body table {width:100%;border-collapse:collapse;overflow-wrap:normal;font-size:14px;line-height:1.6}
+.guide-body :is(th,td) {text-align:left;vertical-align:top;padding:10px clamp(8px,2vw,14px);border-bottom:1px solid var(--line)}
+.guide-body th {background:var(--tint)}
+
+/* Overlay the thumb without reserving a gutter. Keep system controls in high contrast. */
+.guide-rail {display:none}
+@media (forced-colors:none) {
+  .guide-body {scrollbar-width:none}
+  .guide-body::-webkit-scrollbar {display:none}
+  .guide-rail:not([hidden]) {
+    display:block;position:absolute;inset:var(--head) 0 18px auto;
+    width:16px;touch-action:none;user-select:none;opacity:0;transition:opacity .22s;
+  }
+  .guide-rail.active,.guide-rail:hover,.guide-rail:active {opacity:1}
+  .guide-rail div {margin:auto;width:5px;background:currentColor;opacity:.35;border-radius:8px}
+  .guide-rail:hover div,.guide-rail:active div {opacity:.56}
+}
+@media (max-width:560px) {
+  #guide {--head:60px;border-radius:18px}
+  #guide form {padding-right:8px}
+  .guide-rail:not([hidden]) {width:13px}
+}
