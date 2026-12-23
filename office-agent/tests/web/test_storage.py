@@ -3,6 +3,7 @@
 
 import json
 import os
+import shutil
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -390,10 +391,7 @@ def test_uploads_are_not_offered_when_the_chats_cannot_be_read(
     assert (answer.status_code, answer.json()) == (409, {"error": "cannot_tell"})
 
 
-def test_previews_stay_while_a_chat_is_being_copied(
-    client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(preview_cleanup, "_BETWEEN_TRIES", 0)
+def test_previews_stay_while_a_chat_is_being_copied(client: Any, app_folder: Path) -> None:
     unused = _write(app_folder / "state" / "previews" / f"{'a' * 32}.png", 5)
     os.utime(unused, (0, 0))
 
@@ -471,3 +469,30 @@ def test_an_upload_that_changes_while_others_are_recycled_stays(
 
     assert answer.json() == {"freed": 5, "files": 1, "left": 1}
     assert not first.exists() and second.read_bytes() == b"new contents"
+
+
+def test_an_uploaded_doc_is_offered_whole_and_counted_once(
+    client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uploads = app_folder / "workspace" / ".coscribe" / "uploads"
+    doc = _write(uploads / "documents" / "plan.md", 5)
+    version = _write(uploads / "documents" / "plan.doc" / "versions" / "1.md", 7)
+    entry = [{"location": str(doc), "id": "d1"}]
+    (app_folder / "state" / "artifacts.json").write_text(json.dumps(entry))
+    monkeypatch.setattr("send2trash.send2trash", _gone)
+
+    assert _size(client, "uploads")["size"] == 5 and _size(client, "docs")["size"] == 7
+    listed = client.get("/api/storage-uploads").json()["files"]
+    assert [f["name"] for f in listed] == ["plan.md"]
+
+    pick = [{k: listed[0][k] for k in ("path", "size", "modified")}]
+    answer = client.post("/api/storage-uploads/recycle", json={"files": pick})
+    assert answer.json()["files"] == 1
+    assert not doc.exists() and not version.exists()
+
+
+def _gone(path: str) -> None:
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+    else:
+        os.unlink(path)

@@ -200,6 +200,8 @@ class Storage:
         for owner, paths in self._configured().items():
             if owner != place_id:
                 taken.update(paths)
+        if place_id == "uploads":
+            taken.update(self._doc_folders())
         for place in PLACES:
             if place.id != place_id and self._app is not None:
                 for pattern in place.app:
@@ -291,7 +293,10 @@ def uploads(storage: Storage) -> list[dict[str, Any]]:
         # `.coscribe` itself could be a link; what it points to is not ours to offer.
         if folder.resolve() != folder or not folder.is_dir():
             continue
-        for path in _files(folder):
+        # `/api/upload` saves to `<kind>/<name>`. What is deeper belongs to a file there, such as
+        # an edited Doc's versions, and goes to the Recycle Bin with it.
+        kinds = [k for k in _children(folder) if k.is_dir() and not is_link(k)]
+        for path in (p for k in kinds for p in _children(k) if p.is_file() and not is_link(p)):
             info = path.stat()
             found.append({
                 "path": str(path),
