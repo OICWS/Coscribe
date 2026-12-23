@@ -3,6 +3,7 @@
 from .compare import (
     Fields,
     Key,
+    chart_places,
     compare_fields,
     describe,
     full_calc_on_load,
@@ -23,6 +24,7 @@ __all__ = [
     "Scope",
     "SheetReadError",
     "SheetReading",
+    "chart_places",
     "compare_fields",
     "describe",
     "full_calc_on_load",

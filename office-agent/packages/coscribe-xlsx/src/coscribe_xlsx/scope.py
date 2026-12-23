@@ -220,7 +220,7 @@ class Scope:
             return "requested"
         if key in self.requested:
             return "requested"
-        if kind in ("chart", "series", "chart frame") and (
+        if kind in ("chart", "series", "chart frame", "chart part", "chart number format") and (
             (sheet, address.split()[0]) in self.charts
         ):
             return "requested"
@@ -353,7 +353,7 @@ class Scope:
                 continue
             group = self.classify(key, after)
             # The chart or the freeze is on the list already.
-            if kind == "chart frame" and group == "requested":
+            if kind in ("chart frame", "chart part") and group == "requested":
                 continue
             if kind == "setting" and address in ("panes", "selection"):
                 frozen = (sheet, "freeze", "")

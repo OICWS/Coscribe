@@ -1,31 +1,38 @@
-"""New values for existing cells, written into the workbook's own parts (batch 43 B1).
+"""New values, formulas and looks for cells, written into the workbook's own parts (0091).
 
 openpyxl rebuilds the whole file, so it rounds numbers and drops what it does not know. For a
-change of plain values only the sheet, the formula results it reaches and the chart caches that
-show them have to change. Every other part keeps its bytes. What this cannot do with certainty
-is `Unsupported`, and the caller rebuilds the workbook as before."""
+change of cells only the sheet, the formula results it reaches, the chart caches that show them
+and the style table have to change. Every other part keeps its bytes. What this cannot do with
+certainty is `Unsupported`, and the caller rebuilds the workbook as before."""
 
 from __future__ import annotations
 
 import re
 import tempfile
 import zipfile
-from collections.abc import Callable, Iterator
+from bisect import bisect_left
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from coscribe_xlsx.parts import NAMESPACE, sheet_parts
+from coscribe_xlsx.parts import NAMESPACE, rels_path, resolve_part, sheet_parts
 
 from .affected import Area, Cell, Reached, References, Unsupported, formulas, reached
 from .blocks import Block
 from .calc import CellError, as_cached, evaluate, put_result, report_errors
+from .cell_styles import PART as STYLES
+from .cell_styles import CellStyles, style_of
+from .chart_caches import refresh, shows
 from .precedents import Fields
 
-_C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 # An error of the calculator's own says nothing about the value Excel would show.
 _EXCEL_ERRORS = {"#DIV/0!", "#N/A", "#NULL!", "#NUM!", "#REF!", "#VALUE!"}
 _VML_FORMULA = re.compile(r"<\w+:Fmla(?!Macro)\w+>([^<]*)<")
+_CHAIN = "xl/calcChain.xml"
+# A total skips the cells that hold another total. The other two read the formula itself.
+_TOTALS = re.compile(r"\b(?:SUBTOTAL|AGGREGATE)\s*\(", re.IGNORECASE)
+_READS_FORMULAS = re.compile(r"\b(?:ISFORMULA|FORMULATEXT)\s*\(", re.IGNORECASE)
 _CONTROL_FORMULAS = ("fmlaLink", "fmlaRange", "fmlaTxbx", "fmlaGroup")
 
 
@@ -35,48 +42,25 @@ def _address(cell: Cell) -> str:
     return f"{get_column_letter(cell[2])}{cell[1]}"
 
 
-def _new_values(workbook: Any, blocks: list[Block]) -> dict[Cell, tuple[str, Any]]:
-    """The type and value of each cell that really changes."""
-    from openpyxl.cell import Cell as ExcelCell
-    from openpyxl.styles.numbers import is_date_format
-    from openpyxl.utils.datetime import to_excel
-
-    values: dict[Cell, tuple[str, Any]] = {}
+def _targets(workbook: Any, blocks: list[Block]) -> set[Cell]:
+    """Every cell the call names."""
+    cells: set[Cell] = set()
     for block in blocks:
         if block.sheet not in workbook.sheetnames:
             raise Unsupported("a new sheet")
-        if block.like or block.like_row or block.fill_down_to:
-            raise Unsupported("a copied look")
-        sheet = workbook[block.sheet]
         for i, row in enumerate(block.cells, block.row):
+            last = i == block.row + len(block.cells) - 1
+            end = max(i, block.fill_down_to or i) if last else i
             for j, cell in enumerate(row, block.col):
-                if cell.style or cell.note:
-                    raise Unsupported("a style or a note")
-                new = ExcelCell(sheet, row=i, column=j, value=cell.value)
-                if cell.text:
-                    new.data_type = "s"
-                old = sheet._cells.get((i, j))
-                where = (block.sheet, i, j)
-                values.pop(where, None)
-                same = old is not None and (old.data_type, old.value) == (new.data_type, new.value)
-                # Writing nothing clears a cell, also one that holds an empty text.
-                if same and new.value != "":
-                    continue
-                if old is None or "f" in (old.data_type, new.data_type):
-                    raise Unsupported("a formula or a cell the file does not have")
-                kind, value = new.data_type, new.value
-                if kind == "d":
-                    if not is_date_format(old.number_format):
-                        raise Unsupported("a date in a cell without a date format")
-                    serial: Callable[[Any, Any], float] = to_excel
-                    kind, value = "n", serial(value, workbook.epoch)
-                if value is None or value == "":
-                    kind, value = "n", None
-                values[where] = kind, value
-    return values
+                if cell.note:
+                    raise Unsupported("a note")
+                cells.update((block.sheet, r, j) for r in range(i, end + 1))
+    return cells
 
 
-def _refuse_bound_cells(workbook: Any, values: dict[Cell, Any]) -> None:
+def _refuse_bound_cells(
+    workbook: Any, values: dict[Cell, Any], filled: dict[Cell, Area | None]
+) -> None:
     """A cell that something else in the file repeats or fills."""
     from openpyxl.utils import range_boundaries
 
@@ -94,31 +78,70 @@ def _refuse_bound_cells(workbook: Any, values: dict[Cell, Any]) -> None:
                 for row, column in merged.cells
                 if (row, column) != (merged.min_row, merged.min_col)
             )
-    held.extend((cell[0], area) for cell, _, area in formulas(workbook) if area)
+    held.extend((cell[0], area) for cell, area in filled.items() if area)
     changed = Reached(values)
     if any(changed.touch(sheet, area) for sheet, area in held):
         raise Unsupported("a table heading, a merged cell or a filled range")
 
 
 class CellPatch:
-    """One edit, checked against the original before anything is written."""
+    """One edit, checked against the original before anything is written.
+
+    Made before the cells are written to the openpyxl workbook, and bound to it after."""
 
     def __init__(self, path: Path, workbook: Any, blocks: list[Block], before: Fields) -> None:
-        self.values = _new_values(workbook, blocks)
-        _refuse_bound_cells(workbook, self.values)
         self.before = before
-        self.references = References(workbook)
-        self.texts = {cell: text for cell, text, _ in formulas(workbook)}
-        stale = {
-            cell for cell in self.texts if (cell[0], "recalculated", _address(cell)) not in before
+        self.workbook = workbook
+        self.was = {
+            cell: (known.data_type, known.value, style_of(known)) if known else None
+            for cell in _targets(workbook, blocks)
+            for known in [workbook[cell[0]]._cells.get(cell[1:])]
         }
-        self.affected = reached(workbook, self.values, stale, self.references)
-        self.changed = Reached({*self.values, *self.affected})
+        self.old_formulas = {cell: area for cell, _, area in formulas(workbook)}
         with zipfile.ZipFile(path) as archive:
             self.infos = archive.infolist()
             self.entries = {info.filename: archive.read(info) for info in self.infos}
         self.parts = sheet_parts(self.entries)
+
+    def bind(self) -> None:
+        """Take over what the written workbook now has in those cells."""
+        self.values, self.looks = self._changes()
+        _refuse_bound_cells(self.workbook, self.values, self.old_formulas)
+        self.references = References(self.workbook)
+        self.texts = {cell: text for cell, text, _ in formulas(self.workbook)}
+        stale = {
+            cell
+            for cell in self.texts
+            if cell in self.values or (cell[0], "recalculated", _address(cell)) not in self.before
+        }
+        self.affected = reached(self.workbook, self.values, stale, self.references)
+        self.changed = Reached({*self.values, *self.affected})
         self._refuse_repeated_text()
+
+    def _changes(self) -> tuple[dict[Cell, tuple[str, Any]], dict[Cell, Any]]:
+        """The type and value, and the look, of each cell where they really change."""
+        from openpyxl.utils.datetime import to_excel
+
+        values: dict[Cell, tuple[str, Any]] = {}
+        looks = {}
+        for where, was in self.was.items():
+            cell = self.workbook[where[0]]._cells[where[1:]]
+            kind, value, style = was or ("n", None, style_of(None))
+            if style_of(cell) != style:
+                looks[where] = style, cell
+            # Writing nothing clears a cell, also one that holds an empty text.
+            if (kind, value) == (cell.data_type, cell.value) and cell.value != "":
+                continue
+            kind, value = cell.data_type, cell.value
+            if kind == "f":
+                value = str(value).removeprefix("=")
+            elif kind == "d":
+                serial: Callable[[Any, Any], float] = to_excel
+                kind, value = "n", serial(value, self.workbook.epoch)
+            elif value is None or value == "":
+                kind, value = "n", None
+            values[where] = kind, value
+        return values, looks
 
     def _refuse_repeated_text(self) -> None:
         """Text of a shape or the state of a control that shows a changed cell."""
@@ -134,8 +157,15 @@ class CellPatch:
                 or rules.get("fullPrecision") in ("0", "false")
             ):
                 raise Unsupported("iterative or rounded calculation")
-        shown: set[str] = set()
+        owners = {
+            resolve_part(part, rel.get("Target")): sheet
+            for sheet, part in self.parts.items()
+            if (rels := rels_path(part)) in self.entries
+            for rel in etree.fromstring(self.entries[rels])
+            if rel.get("TargetMode") != "External"
+        }
         for name, data in self.entries.items():
+            shown: set[str] = set()
             if name.endswith(".vml"):
                 shown.update(_VML_FORMULA.findall(data.decode("utf-8", "replace")))
             elif name.startswith(("xl/drawings/", "xl/ctrlProps/")) and name.endswith(".xml"):
@@ -143,30 +173,30 @@ class CellPatch:
                     shown.update(node.get(key, "") for key in ("textlink", *_CONTROL_FORMULAS))
             elif name == "docProps/custom.xml":
                 shown.update(n.get("linkTarget", "") for n in etree.fromstring(data))
-        for formula in shown - {""}:
-            if self._shows(formula):
-                raise Unsupported("a shape or a control that shows a changed cell")
-
-    def _shows(self, formula: str) -> bool:
-        reads = self.references.read(formula.lstrip("="))
-        return reads.unknown or any(self.changed.touch(*area) for area in reads.areas)
+            for formula in shown - {""}:
+                if shows(formula, self.references, self.changed, owners.get(name, "")):
+                    raise Unsupported("a shape or a control that shows a changed cell")
 
     def save(self, target: Path) -> dict[str, Any]:
         """Write the patched workbook to `target` and report its formulas as `recalculate` does."""
         from lxml import etree
 
-        touched = {cell[0] for cell in self.changed.cells}
+        touched = {cell[0] for cell in (*self.changed.cells, *self.looks)}
         roots = {name: etree.fromstring(self.entries[self.parts[name]]) for name in touched}
-        for name, cells in self._by_sheet(roots, self.values):
-            for node, cell in cells:
-                _put_value(node, *self.values[cell])
-            self._keep(name, roots[name])
+        sheets = {name: _Sheet(root) for name, root in roots.items()}
+        self._release_shared_formulas(sheets)
+        for cell, (kind, value) in self.values.items():
+            _put_value(sheets[cell[0]].node(cell), kind, value)
+        self._put_looks(sheets)
+        self._forget_formulas()
+        for name, root in roots.items():
+            self._keep(name, root)
         results = self._calculate(target) if self.affected else {}
-        for name, cells in self._by_sheet(roots, self.affected):
-            for node, cell in cells:
-                put_result(node, results[name][_address(cell)])
-            self._keep(name, roots[name])
-        self._charts({name: _nodes(root) for name, root in roots.items()})
+        for cell in self.affected:
+            put_result(sheets[cell[0]].node(cell), results[cell[0]][_address(cell)])
+        for name, root in roots.items():
+            self._keep(name, root)
+        self._charts({name: sheet.nodes for name, sheet in sheets.items()})
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
             for info in self.infos:
                 archive.writestr(info, self.entries[info.filename])
@@ -182,16 +212,71 @@ class CellPatch:
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
 
-    @staticmethod
-    def _by_sheet(roots: dict[str, Any], cells: Any) -> Iterator[tuple[str, list[Any]]]:
-        for name, root in roots.items():
-            wanted = [cell for cell in cells if cell[0] == name]
-            if not wanted:
-                continue
-            nodes = _nodes(root)
-            if any(_address(cell) not in nodes for cell in wanted):
-                raise Unsupported("a cell the file does not have")
-            yield name, [(nodes[_address(cell)], cell) for cell in wanted]
+    def _release_shared_formulas(self, sheets: dict[str, _Sheet]) -> None:
+        """Cells that repeat the formula of a cell get their own text before it goes."""
+        for name, sheet in sheets.items():
+            shared: dict[str, list[tuple[str, Any]]] = {}
+            for address, node in sheet.nodes.items():
+                formula = node.find(NAMESPACE + "f")
+                if formula is not None and formula.get("t") == "shared":
+                    shared.setdefault(formula.get("si", ""), []).append((address, formula))
+            for group in shared.values():
+                first = next((at for at, formula in group if formula.text), "")
+                if (name, *_position(first or "A1")) not in self.values:
+                    continue
+                for address, formula in group:
+                    if (cell := (name, *_position(address))) not in self.values:
+                        formula.attrib.clear()
+                        formula.text = self.texts[cell]
+
+    def _put_looks(self, sheets: dict[str, _Sheet]) -> None:
+        if not self.looks:
+            return
+        if STYLES not in self.entries:
+            raise Unsupported("a workbook without a style table")
+        styles = CellStyles(self.entries[STYLES])
+        for where, (old, cell) in self.looks.items():
+            node = sheets[where[0]].node(where)
+            node.set("s", str(styles.look(int(node.get("s", "0")), old, cell)))
+        self.entries[STYLES] = styles.data()
+
+    def _forget_formulas(self) -> None:
+        """Excel repairs a workbook whose list of formulas names a cell without one."""
+        from lxml import etree
+
+        gone = {cell for cell in self.values if cell in self.old_formulas} - self.texts.keys()
+        if not gone or _CHAIN not in self.entries:
+            return
+        order = etree.fromstring(self.entries["xl/workbook.xml"]).iter(NAMESPACE + "sheet")
+        numbers = {node.get("sheetId"): node.get("name") for node in order}
+        root = etree.fromstring(self.entries[_CHAIN])
+        sheet = "0"
+        for node in list(root):
+            # An entry without a sheet number is on the sheet of the one before it.
+            sheet = node.get("i", sheet)
+            node.set("i", sheet)
+            if (numbers.get(sheet, ""), *_position(node.get("r"))) in gone:
+                root.remove(node)
+        if not len(root):
+            raise Unsupported("the last formula of the workbook")
+        self.entries[_CHAIN] = etree.tostring(
+            root, xml_declaration=True, encoding="UTF-8", standalone=True
+        )
+
+    def _refuse_read_formulas(self) -> None:
+        """The other cells are only values while the affected ones are worked out."""
+        names = [self.workbook.defined_names, *(s.defined_names for s in self.workbook.worksheets)]
+        for name in (defined for scope in names for defined in scope.values()):
+            text = name.attr_text or ""
+            if _TOTALS.search(text) or _READS_FORMULAS.search(text):
+                raise Unsupported("a name that stands for a total or reads a formula")
+        affected = [self.texts[cell] for cell in self.affected]
+        if any(map(_READS_FORMULAS.search, affected)):
+            raise Unsupported("a formula that reads another formula")
+        if any(map(_TOTALS.search, affected)) and any(
+            _TOTALS.search(text) for cell, text in self.texts.items() if cell not in self.affected
+        ):
+            raise Unsupported("a total that can hold another total")
 
     def _calculate(self, target: Path) -> dict[str, dict[str, Any]]:
         """The affected formulas, worked out from the values the other cells keep.
@@ -200,6 +285,7 @@ class CellPatch:
         """
         from lxml import etree
 
+        self._refuse_read_formulas()
         changed = {}
         for sheet in {cell[0] for cell in self.texts}:
             root = etree.fromstring(self.entries[self.parts[sheet]])
@@ -242,61 +328,65 @@ class CellPatch:
             if not (name.startswith("xl/charts/") and name.endswith(".xml")):
                 continue
             root = etree.fromstring(data)
-            stale = [
-                node
-                for node in root.iter("{*}f", "{*}sqref")
-                if node.text and self._shows(node.text)
-            ]
-            for node in stale:
-                self._fill(node, sheets)
-            if stale:
+            if refresh(
+                root, self.references, self.changed, lambda cell: sheets[cell[0]][_address(cell)]
+            ):
                 self.entries[name] = etree.tostring(
                     root, xml_declaration=True, encoding="UTF-8", standalone=True
                 )
 
-    def _fill(self, formula: Any, sheets: dict[str, dict[str, Any]]) -> None:
-        """Bring the points of one chart range that changed up to date."""
+
+class _Sheet:
+    """A worksheet's cells by address, with room for a cell the file does not have yet."""
+
+    def __init__(self, root: Any) -> None:
+        self.nodes = _nodes(root)
+        self._root = root
+        self._data = root.find(NAMESPACE + "sheetData")
+        self._rows = {int(row.get("r", "0")): row for row in self._data}
+        self._order = sorted(self._rows)
+        if 0 in self._rows or "" in self.nodes:
+            raise Unsupported("rows or cells without an address")
+
+    def node(self, cell: Cell) -> Any:
         from lxml import etree
 
-        holder = formula.getparent()
-        reads = self.references.read(formula.text)
-        kind = {_C + "numRef": "numCache", _C + "strRef": "strCache"}.get(holder.tag, "")
-        cache = holder.find(_C + kind) if kind else None
-        if cache is None or reads.unknown or len(reads.areas) != 1:
-            raise Unsupported("a chart whose saved points cannot be matched to cells")
-        ((sheet, area),) = reads.areas
-        cells = list(_line(sheet, area))
-        count = cache.find(_C + "ptCount")
-        if count is None or count.get("val") != str(len(cells)):
-            raise Unsupported("a chart whose saved points cannot be matched to cells")
-        points = {point.get("idx"): point for point in cache.findall(_C + "pt")}
-        for index, cell in enumerate(cells):
-            if cell not in self.changed.cells:
-                continue
-            node = sheets[sheet][_address(cell)]
-            text = _point(node, number=kind == "numCache")
-            if text is None and holder.getparent().tag == _C + "cat" and len(node):
-                raise Unsupported("a chart label that is not the kind the chart keeps")
-            point = points.pop(str(index), None)
-            if text is None:
-                if point is not None:
-                    cache.remove(point)
-                continue
-            if point is None:
-                point = etree.Element(_C + "pt", idx=str(index))
-                etree.SubElement(point, _C + "v")
-                before = [p for p in cache.findall(_C + "pt") if int(p.get("idx")) < index]
-                (before[-1] if before else count).addnext(point)
-            point.find(_C + "v").text = text
+        address = _address(cell)
+        if address not in self.nodes:
+            row = self._row(cell[1])
+            node = etree.Element(NAMESPACE + "c", r=address)
+            before = [c for c in row if _position(c.get("r"))[1] < cell[2]]
+            row.insert(len(before), node)
+            # Only a hint for reading, and wrong once the row is wider.
+            row.attrib.pop("spans", None)
+            self.nodes[address] = node
+            self._stretch(cell)
+        return self.nodes[address]
 
+    def _row(self, number: int) -> Any:
+        from lxml import etree
 
-def _line(sheet: str, area: Area) -> Iterator[Cell]:
-    left, top, right, bottom = area
-    if (left != right and top != bottom) or (right - left + bottom - top) > 100_000:
-        raise Unsupported("a chart over a block of cells")
-    for row in range(top, bottom + 1):
-        for column in range(left, right + 1):
-            yield sheet, row, column
+        if number not in self._rows:
+            row = etree.Element(NAMESPACE + "row", r=str(number))
+            at = bisect_left(self._order, number)
+            if at:
+                self._rows[self._order[at - 1]].addnext(row)
+            else:
+                self._data.insert(0, row)
+            self._order.insert(at, number)
+            self._rows[number] = row
+        return self._rows[number]
+
+    def _stretch(self, cell: Cell) -> None:
+        from openpyxl.utils import get_column_letter, range_boundaries
+
+        used = self._root.find(NAMESPACE + "dimension")
+        if used is None:
+            return
+        left, top, right, bottom = (int(edge or 0) for edge in range_boundaries(used.get("ref")))
+        first = f"{get_column_letter(min(left, cell[2]))}{min(top, cell[1])}"
+        last = f"{get_column_letter(max(right, cell[2]))}{max(bottom, cell[1])}"
+        used.set("ref", first if first == last else f"{first}:{last}")
 
 
 def _nodes(root: Any) -> dict[str, Any]:
@@ -321,7 +411,10 @@ def _put_value(node: Any, kind: str, value: Any) -> None:
     node.attrib.pop("ph", None)
     if value is None:
         return
-    if kind == "s":
+    if kind == "f":
+        holder = etree.Element(NAMESPACE + "f")
+        holder.text = value
+    elif kind == "s":
         # In the cell itself, so that the shared table keeps its bytes.
         node.set("t", "inlineStr")
         holder = etree.Element(NAMESPACE + "is")
@@ -338,17 +431,3 @@ def _put_value(node: Any, kind: str, value: Any) -> None:
             if shape:
                 node.set("t", shape)
     node.insert(0, holder)
-
-
-def _point(node: Any, *, number: bool) -> str | None:
-    """What a chart stores for a cell: a gap where a number axis gets no number."""
-    kind = node.get("t", "n")
-    value = node.findtext(NAMESPACE + "v")
-    if number:
-        return value if kind == "n" else None
-    if kind == "inlineStr":
-        return "".join(node.itertext(NAMESPACE + "t")) or None
-    if kind == "str" or value is None:
-        return value or None
-    # A label shows a number in the format of its cell.
-    raise Unsupported("a chart label that is not text")
