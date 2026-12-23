@@ -14,9 +14,10 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import time
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -170,13 +171,26 @@ class PreviewCleanup:
         before = await self._versions(saver)
         names -= await self._named(saver)
         await asyncio.to_thread(self._move_away, names)
-        # No conversation is saved from the last check until the pictures are gone.
-        async with saver.lock:
+        async with self._no_saves(saver):
             if await self._versions(saver) != before or self._saving_soon():
                 raise _Changed("something was saved meanwhile")
             if names & self._on_screen():
                 raise _Changed("a card opened meanwhile")
             return await asyncio.to_thread(self._remove)
+
+    @asynccontextmanager
+    async def _no_saves(self, saver: Any) -> AsyncIterator[None]:
+        """No conversation is saved meanwhile, by this process or, as with the CLI beside the
+        app, through another connection: a save waits."""
+        async with saver.lock:
+            try:
+                await saver.conn.execute("BEGIN IMMEDIATE")
+            except sqlite3.OperationalError as error:
+                raise _Changed("another program is saving") from error
+            try:
+                yield
+            finally:
+                await saver.conn.rollback()
 
     def _saving_soon(self) -> bool:
         """Whether a turn at work or a copy may hold a name that only memory has yet."""
