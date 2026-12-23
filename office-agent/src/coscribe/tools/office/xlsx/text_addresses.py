@@ -19,8 +19,8 @@ PARTS = re.compile(
     rf""" (?P<text>"(?:[^"]|"")*")
         | (?P<quoted>'(?:[^']|'')*')!
         | \#[A-Z/0]+[!?]?
-        # A structured reference, or another file with the sheet it names.
-        | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:{_NAME}!)?
+        # A structured reference, or another file with the sheet or the range of sheets it names.
+        | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:{_NAME}(?::{_NAME})?!)?
         | (?P<plain>{_NAME}(?::{_NAME})?)! """,
     re.VERBOSE,
 )
@@ -47,7 +47,7 @@ _IN_FILE = re.compile(r"[^!]*(?:\[[^!]*\][^!]*|\.xl\w*'?)!", re.IGNORECASE)
 # What a link opens in a file: `Book.xlsx#Sales!A1`.
 _LINK_IN_FILE = re.compile(r"[^#]+\.xl\w*#(?P<rest>.*)", re.IGNORECASE | re.DOTALL)
 _NAMES = re.compile(
-    r""" "(?:[^"]|"")*" | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:[\w.]*![\w.\\?]*)?
+    r""" "(?:[^"]|"")*" | \[(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*\](?:[\w.]*(?::[\w.]+)?![\w.\\?]*)?
         | (?P<of>(?:'(?:[^']|'')*'|[^\W\d][\w.]*)!)?(?P<name>[\w.\\?]+)(?!\s*\(|[!\w.\\?])
         | '(?:[^']|'')*' """,
     re.VERBOSE,

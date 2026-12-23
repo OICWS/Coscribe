@@ -71,6 +71,8 @@ def renamed(formula: str, names: Mapping[str, str]) -> str:
         if not (quoted or plain):
             return match[0]
         said = quoted[1:-1].replace("''", "'") if quoted else plain
+        if "[" in said:
+            return match[0]  # Another file. No sheet can have this sign in its name.
         first, colon, last = said.partition(":")
         before = ""
         cell = _CELL.fullmatch(first) or formula[: match.start()].endswith("!")

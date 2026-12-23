@@ -28,8 +28,8 @@ _REFERENCES = re.compile(
     rf""" "(?:[^"]|"")*" | '(?:[^']|'')*'!
         | (?P<table>{_TABLE})?
           \[(?P<body>(?:[^\[\]']|'.|\[(?:[^\[\]']|'.)*\])*)\]
-          # Not another file, as in `[1]Sales!A1`.
-          (?![^\s'"(),;:+\-*/^&=<>\[\]]*!) """,
+          # Not another file, as in `[1]Sales!A1` or `[1]Jan:Mar!A1`.
+          (?!(?:[^\s'"(),;:+\-*/^&=<>\[\]]+:)?[^\s'"(),;:+\-*/^&=<>\[\]]*!) """,
     re.VERBOSE,
 )
 _INNER = re.compile(r"\[((?:[^\[\]']|'.)*)\]")

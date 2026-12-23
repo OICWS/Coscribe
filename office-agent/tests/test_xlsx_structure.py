@@ -17,7 +17,7 @@ from openpyxl.worksheet.table import Table
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
 from coscribe.tools.office.xlsx.sheet_names import rename, renamed, vml_formulas
-from coscribe.tools.office.xlsx.text_addresses import addresses
+from coscribe.tools.office.xlsx.text_addresses import addresses, tables_in
 
 
 def _formula(cell: str, text: str) -> Any:
@@ -578,6 +578,10 @@ def test_check_boxes_stay_on_their_sheet_in_the_order_given(tmp_path: Path, exis
     ("formula", "expected"),
     [
         ("[1]Sales!A1+'[1]Sales'!A1", "[1]Sales!A1+'[1]Sales'!A1"),
+        ("SUM([1]Sales:Jan!A1,Sales!A1)", "SUM([1]Sales:Jan!A1,'New one'!A1)"),
+        ("SUM([1]Jan:Sales!A1)", "SUM([1]Jan:Sales!A1)"),
+        ("SUM('[1]Jan:Sales'!A1)", "SUM('[1]Jan:Sales'!A1)"),
+        ("SUM('C:\\a\\[b.xlsx]Sales:Q 1'!A1)", "SUM('C:\\a\\[b.xlsx]Sales:Q 1'!A1)"),
         ('IF(A1="Sales!A1",Sales!A1)', "IF(A1=\"Sales!A1\",'New one'!A1)"),
         ("T[It''s]+Sales!A1", "T[It''s]+'New one'!A1"),
         ("Sales!#REF!+#REF!A1", "'New one'!#REF!+#REF!A1"),
@@ -894,6 +898,16 @@ def test_an_address_of_a_column_is_followed() -> None:
     ):
         new = _renamed(formula.format("Plan1[Actual]"), tables)
         assert new == formula.format("Plan1[Budget]")
+
+
+def test_a_range_of_sheets_in_another_file_is_no_column() -> None:
+    from coscribe.tools.office.xlsx.table_headings import _renamed
+
+    formula = "SUM([1]Jan:Mar!A1,[1]Jan!A1)+[1]+SUM([1]:Jan!A1)"
+    assert _renamed(formula, {"plan1": {"1": "New"}}, "Plan1") == (
+        "SUM([1]Jan:Mar!A1,[1]Jan!A1)+[New]+SUM([New]:Jan!A1)"
+    )
+    assert tables_in("SUM([1]Jan:Mar!A1)") == set()
 
 
 def test_a_table_name_that_begins_with_a_backslash_is_read_whole() -> None:
