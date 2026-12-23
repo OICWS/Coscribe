@@ -12,7 +12,7 @@ from typing import Any
 
 from coscribe_xlsx import describe
 
-from .text_addresses import Address, plain, spells, text_addresses
+from .text_addresses import INDIRECT, Address, plain, spells, text_addresses
 
 # A table name can begin with a backslash.
 _TABLE = r"(?:[^\W\d]|\\)[\w.?\\]*"
@@ -236,7 +236,7 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
             now = _renamed(text, tables, owner(key) if "[" in text else "")
         except ValueError as exc:
             raise ValueError(f"{describe(key)}: {exc}") from None
-        if "INDIRECT(" in text.upper() and not reader:
+        if INDIRECT.search(text) and not reader:
             reader = describe(key)
         if now != text:
             setattr(holder, attribute, now)

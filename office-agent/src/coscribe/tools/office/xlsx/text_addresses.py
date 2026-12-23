@@ -18,6 +18,9 @@ PARTS = re.compile(
 )
 # These find a sheet by their first argument, such as INDIRECT("Sales!B2").
 _BY_TEXT = {"INDIRECT", "HYPERLINK"}
+# Excel keeps a space before the bracket.
+INDIRECT = re.compile(r"\bINDIRECT\s*\(", re.IGNORECASE)
+READERS = re.compile(rf"\b(?:{'|'.join(sorted(_BY_TEXT))})\s*\(", re.IGNORECASE)
 _JOINED = {"", "IFERROR", "IFNA", "CONCAT", "CONCATENATE", "T"}
 # These return no part of their texts: a number, or what stands beside the text they look up.
 _NO_TEXT = {

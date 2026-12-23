@@ -17,7 +17,7 @@ from coscribe_xlsx import chart_places
 from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
 
 from .helpers import split_sheet_ref
-from .text_addresses import PARTS, Address, plain, sheet_from_cells, spells, text_addresses
+from .text_addresses import PARTS, READERS, Address, plain, sheet_from_cells, spells, text_addresses
 
 # No sheet of a user has this in its name. It never reaches a saved file.
 _PRIVATE = "\ue000"
@@ -34,7 +34,7 @@ _ATTRIBUTES = {
     *("textlink", "location", "fmlaLink", "fmlaRange", "fmlaTxbx", "fmlaGroup"),
     *("linkedCell", "listFillRange"),
 }
-_INDIRECT = re.compile(rb"INDIRECT\s*\(", re.IGNORECASE)
+_INDIRECT = re.compile(rb"INDIRECT", re.IGNORECASE)
 # Formulas that stand for those in the cells of a table.
 _WITH_RESULTS = {"calculatedColumnFormula", "totalsRowFormula"}
 _RELATED = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
@@ -306,7 +306,6 @@ def _visit(
         _PRIVATE if name[0] == _PRIVATE else max(re.findall(r"\w+", name) or [""], key=len)
         for name in wanted
     ]
-    hints += ["indirect(", "hyperlink("]  # They can make a name of parts.
     found = []
     for part, data in list(entries.items()):
         text = data.decode("utf-8", "replace") if part.endswith((".xml", ".vml", ".rels")) else ""
@@ -316,7 +315,8 @@ def _visit(
         plain = unescape(text) if "&#" in text else text
         # A link has its place as in a web address.
         plain = (unquote(plain) if part.endswith(".rels") else plain).casefold()
-        if not any(hint.casefold() in plain for hint in hints):
+        # INDIRECT and HYPERLINK can put a name together from parts.
+        if not (any(hint.casefold() in plain for hint in hints) or READERS.search(plain)):
             continue
         if part.endswith(".vml"):
             changed, new = _vml(text, names)

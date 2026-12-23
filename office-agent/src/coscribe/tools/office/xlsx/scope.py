@@ -11,6 +11,7 @@ from coscribe_xlsx import Scope as ComparisonScope
 from .blocks import Block
 from .calc import NO_PREDICTIONS
 from .helpers import split_sheet_ref
+from .text_addresses import INDIRECT
 
 
 class Scope(ComparisonScope):
@@ -241,7 +242,7 @@ class Scope(ComparisonScope):
             if kind != "recalculated" or self.before.get(key, value) == value:
                 continue
             formula = str(after.get((sheet, "cell", address), ("", ""))[1])
-            if "INDIRECT(" in formula.upper():
+            if INDIRECT.search(formula):
                 raise ValueError(
                     f"{sheet}!{address} finds cells by a sheet name in a text (INDIRECT), and its "
                     "result would change. Change that formula or its text first"

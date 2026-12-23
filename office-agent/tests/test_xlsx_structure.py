@@ -244,9 +244,12 @@ def test_sheets_that_use_each_other_can_go_together(tmp_path: Path) -> None:
     assert load_workbook(path).sheetnames == ["Archive"]
 
 
-def test_a_name_built_from_a_cell_stops_a_rename(tmp_path: Path) -> None:
+@pytest.mark.parametrize("space", ["", " "])
+def test_a_name_built_from_a_cell_stops_a_rename(tmp_path: Path, space: str) -> None:
     path = _book(tmp_path)
-    _cells(path, {"sheet": "Summary", "at": "B1", "rows": [["Sales", '=INDIRECT(B1&"!B2")']]})
+    _cells(
+        path, {"sheet": "Summary", "at": "B1", "rows": [["Sales", f'=INDIRECT{space}(B1&"!B2")']]}
+    )
     original = path.read_bytes()
     with pytest.raises(ValueError, match=r"Summary!C1.*INDIRECT"):
         _edit(path, _rename("Sales", "Revenue"))
@@ -295,6 +298,19 @@ def test_an_address_from_parts_stops_a_change_of_its_sheet(
             _edit(path, op)
             assert load_workbook(path).defined_names["Far"].attr_text.count(argument) == 1
             path.write_bytes(original)
+
+
+def test_a_list_with_a_split_name_stops_the_change_of_its_sheet(tmp_path: Path) -> None:
+    """The part of the package with the list has the name of the sheet nowhere."""
+    path = _book(tmp_path)
+    book = load_workbook(path)
+    rule = DataValidation(type="list", formula1='INDIRECT ("Sa"&"les!A1")')
+    rule.add("C5")
+    book["Summary"].add_data_validation(rule)
+    book.save(path)
+    for op in (_rename("Sales", "Revenue"), {"op": "delete_sheet", "sheet": "Sales"}):
+        with pytest.raises(ValueError, match="on Summary: .*from parts"):
+            _edit(path, op)
 
 
 @pytest.mark.parametrize(
@@ -726,7 +742,7 @@ def test_an_address_in_a_cell_stops_the_heading(tmp_path: Path, text: str) -> No
     path = _plan(tmp_path)
     swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
     _cells(path, {"sheet": "Plan", "at": "A8", "rows": [["Plan1[Item]"], [text]]})
-    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT(A9))"]]})
+    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [["=SUM(INDIRECT (A9))"]]})
     original = path.read_bytes()
     with pytest.raises(ValueError, match=r"Plan!A9 holds .*INDIRECT in cell Plan!G1"):
         _cells(path, swap)
