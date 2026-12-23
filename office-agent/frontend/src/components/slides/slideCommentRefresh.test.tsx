@@ -53,7 +53,7 @@ it.each(["empty", "error"])("keeps a saved pin after a late %s read", async (lat
   const server = responses(), view = panel(), path = "sales.pptx";
   try {
     await view.render(path);
-    let save!: Promise<void>;
+    let save!: Promise<boolean>;
     await act(async () => {
       save = view.api().act(addComment("demo", { path, slide: "1", x: 0.2, y: 0.4,
         element: "", text: "Approved budget", sent: false }));

@@ -401,6 +401,17 @@
             "title": "Block",
             "type": "integer"
           },
+          "block_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Text"
+          },
           "path": {
             "title": "Path",
             "type": "string"

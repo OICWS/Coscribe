@@ -262,12 +262,6 @@ _OWN_REPLACE = {
     "tools/office/xlsx/guard.py": "hands a finished workbook to the shared save",
     "tools/office/xlsx/column_layout.py": "rewrites a private candidate workbook",
 }
-# Reviewed separately: PR 1903 changes these three files.
-_DOC_RECORDS = {
-    "tools/office/doc/history.py",
-    "tools/office/doc/comments.py",
-    "tools/office/doc/files.py",
-}
 
 
 def test_no_module_replaces_a_state_file_its_own_way() -> None:
@@ -283,8 +277,9 @@ def test_no_module_replaces_a_state_file_its_own_way() -> None:
             own.add(name)
         if writes.search(text):
             plain.add(name)
-    assert own - _DOC_RECORDS == {*_OWN_REPLACE, "state_files.py"}
-    assert plain - _DOC_RECORDS == {
+    assert own == {*_OWN_REPLACE, "state_files.py"}
+    assert plain == {
+        "tools/office/doc/comments.py",  # fills the file it then replaces with the shared retry
         "conversation/artifact_files.py",  # the list inside a private rollback folder
         "tools/_move_doc.py",  # a private copy
         "tools/exec/script_guard.py",  # one run's scratch folder

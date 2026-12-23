@@ -258,7 +258,8 @@ def router(state: AppState) -> APIRouter:
             return JSONResponse({"error": str(exc)}, status_code=404)
         except Exception:  # noqa: BLE001 -- see above
             return JSONResponse({"error": "This PDF can't be opened."}, status_code=422)
-        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+        # The same address shows whatever the file holds now: it may be edited between two looks.
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/previews/{name}")
     async def get_preview(name: str) -> Response:

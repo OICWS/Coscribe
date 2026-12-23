@@ -12,7 +12,8 @@ from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
 from ..._native_docx_tracks import _constants as _tracks_constants
-from ..._native_docx_tracks.tracks import TracksMixin, _find_in_norm, _flatten_para, _norm, _resolve
+from ..._native_docx_tracks.spans import Plan
+from ..._native_docx_tracks.tracks import TracksMixin
 from ..markdown_blocks import Block, parse_inline_spans
 from ..table_layout import _numeric_columns, _table_layout
 from ._style import TABLE_STYLE_ID, is_total_row, set_table_look
@@ -639,119 +640,19 @@ def _text_column_emu(document: Any) -> int:
     return int((section.page_width or 0) - (section.left_margin or 0) - (section.right_margin or 0))
 
 
-def _locate_replacement(
-    document_element: Any,
-    find: str,
-    context_before: str,
-    context_after: str,
-    *,
-    ignore_case: bool,
-) -> str:
-    """Choose a replacement across the document before resolving its run offsets."""
-    needle = _norm(find, ignore_case=ignore_case)[0]
-    if not needle:
-        raise ValueError("find text is empty")
-    before = _norm(context_before, ignore_case=ignore_case)[0]
-    after = _norm(context_after, ignore_case=ignore_case)[0]
-    toc_entries = _toc_result_paragraphs(document_element)
-    plain: list[Any] = []
-    contextual: list[Any] = []
-    for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
-        if paragraph in toc_entries:
-            continue
-        accepted = "".join(slot.char for slot in _flatten_para(paragraph))
-        text = _norm(accepted, ignore_case=ignore_case)[0]
-        # Count occurrences, including ties inside a single paragraph. The track
-        # resolver's paragraph-local fallback would hide those ties elsewhere.
-        plain.extend(paragraph for _ in _find_in_norm(text, needle, "", ""))
-        if before or after:
-            contextual.extend(paragraph for _ in _find_in_norm(text, needle, before, after))
-
-    if not plain:
-        raise ValueError(f"Text {find!r} not found in the document")
-    matches = contextual or plain
-    if len(matches) != 1:
-        raise ValueError(
-            f"Text {find!r} is ambiguous; provide more specific context_before or context_after"
-        )
-    target = matches[0]
-    para_id: str = target.get(f"{_tracks_constants.W14}paraId")
-    if _tracks_constants._find_para(document_element, para_id) is not target:
-        raise ValueError("Replacement paragraph ID is ambiguous")
-    return para_id
-
-
-def _locate_paragraph(
-    document_element: Any,
-    find: str,
-    context_before: str,
-    context_after: str,
-    *,
-    ignore_case: bool,
-) -> str:
-    """Return the ``w14:paraId`` of the single paragraph where
-    ``tracks.py``'s own per-paragraph ``_resolve`` would unambiguously
-    locate ``find`` (respecting ``context_before``/``context_after``) --
-    tried against every paragraph in the document, since coscribe's own
-    tools address text by its content, not by a paragraph id the caller has
-    no way to already know. Raises ``ValueError`` if no paragraph matches,
-    or if more than one does."""
-    if not find:
-        raise ValueError("find text is empty")
-    matches: list[str] = []
-    ambiguous_within: list[str] = []
-    toc_entries = _toc_result_paragraphs(document_element)
-    for paragraph in document_element.iter(f"{_tracks_constants.W}p"):
-        if paragraph in toc_entries:
-            continue
-        para_id = paragraph.get(f"{_tracks_constants.W14}paraId", "")
-        try:
-            _resolve(
-                document_element,
-                paragraph,
-                find,
-                context_before,
-                context_after,
-                ignore_case=ignore_case,
-            )
-        except ValueError as exc:
-            if "Ambiguous" in str(exc):
-                ambiguous_within.append(f"paragraph {para_id}: {exc}")
-            continue
-        matches.append(para_id)
-
-    if not matches:
-        if ambiguous_within:
-            raise ValueError(
-                f"Text {find!r} is ambiguous within a paragraph; provide "
-                f"context_before/context_after. " + "; ".join(ambiguous_within)
-            )
-        raise ValueError(f"Text {find!r} not found in the document")
-    if len(matches) > 1:
-        raise ValueError(
-            f"Text {find!r} found in {len(matches)} different paragraphs; "
-            "provide context_before or context_after to disambiguate"
-        )
-    return matches[0]
-
-
 class _TrackedDocxHost(TracksMixin):
     """Adapts ``TracksMixin``'s small host contract to an already-open
     python-docx ``Document`` -- coscribe already has the tree in memory via
     ``Document(path)``/``document.save()``, so it doesn't need docx-mcp's
     own unzip/parse/repack lifecycle (see ``_native_docx_tracks/NOTICE.md``).
-    Only ``_require`` and ``_mark`` are adapter-specific; ``_find_para``/
-    ``_next_markup_id``/``_make_run`` are the same plain functions
-    ``tracks.py`` itself was extracted alongside (see ``_constants.py``),
-    bound here via ``staticmethod`` since ``tracks.py`` calls them as
-    ``self.<name>(...)``."""
+    ``plans`` collects what each edited paragraph has to say, for the check
+    of the saved file."""
 
     _find_para = staticmethod(_tracks_constants._find_para)
-    _next_markup_id = staticmethod(_tracks_constants._next_markup_id)
-    _make_run = staticmethod(_tracks_constants._make_run)
 
     def __init__(self, document: Any) -> None:
         self._document_element = document.element
+        self.plans: dict[Any, Plan] = {}
         _ensure_para_ids(self._document_element)
 
     def _require(self, rel_path: str) -> Any:

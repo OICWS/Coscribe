@@ -195,6 +195,22 @@ def test_a_comment_is_added_answered_resolved_and_deleted_lg(
     assert deleted.json() == {"deleted": made["id"]} and after == []
 
 
+def test_a_comment_on_a_paragraph_that_moved_goes_with_it_or_says_so_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _workspace(tmp_path)
+    base = "/api/threads/t_one/doc/comments"
+    new = {"path": "plan.md", "block": 0, "text": "Is this right?"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        moved = client.post(base, json={**new, "block_text": "First paragraph."})
+        gone = client.post(base, json={**new, "block_text": "A paragraph deleted since."})
+        listed = client.get(base, params={"path": "plan.md"}).json()
+
+    assert moved.json()["anchor"]["text"] == "First paragraph."
+    assert gone.status_code >= 400 and "changed" in gone.json()["error"]
+    assert len(listed) == 1
+
+
 def test_a_picture_is_added_and_read_back_and_only_pictures_of_the_doc_are_served_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

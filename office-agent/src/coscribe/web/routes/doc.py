@@ -68,6 +68,7 @@ _CHANGED = "This Doc changed since it was opened. Review the latest version befo
 _REFUSED_COMMENT = {
     "no_block": "There is no such block",
     "empty": "A comment needs some text",
+    "moved": "This part of the document changed. Reload it, then comment again",
     "too_long": "A comment holds 4000 characters at most",
 }
 
@@ -292,6 +293,7 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
                 author=_author(),
                 sent=body.sent,
                 quote=body.quote,
+                seen=body.block_text,
             )
         )
 

@@ -121,6 +121,16 @@ def recover_index(path: Path) -> dict[str, str] | None:
     return history
 
 
+def _kept(folder: Path, version: str) -> bytes | None:
+    """The snapshot's bytes, or None when it is gone or no longer holds the version it is named
+    after."""
+    try:
+        data = (folder / f"{version}.md").read_bytes()
+    except FileNotFoundError:
+        return None
+    return data if version_of(data) == version else None
+
+
 def _keep(path: Path, data: bytes, source: str) -> str:
     version = version_of(data)
     folder = _folder(path)
@@ -128,13 +138,25 @@ def _keep(path: Path, data: bytes, source: str) -> str:
         recovered = recover_index(path)
         entries = _entries(folder, recovered)
         previous = {entry["version"] for entry in entries}
-        if not _append(entries, version, source):
-            return version
+        added = _append(entries, version, source)
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / f"{version}.md").write_bytes(data)
+        snapshot = folder / f"{version}.md"
+        # An interrupted block save leaves snapshots no index names; they are not ours to remove.
+        created = not snapshot.exists()
+        if _kept(folder, version) is None:
+            _write_atomically(snapshot, data)
+        if not added:
+            return version
         entries = entries[-_KEEP:]
+        # The index first: one that names a snapshot already removed stops the whole history,
+        # and so does a first snapshot that no index names.
+        try:
+            _write_atomically(folder / "index.json", json.dumps(entries).encode("utf-8"))
+        except OSError:
+            if created:
+                snapshot.unlink(missing_ok=True)
+            raise
         prune(folder, previous - {e["version"] for e in entries})
-        (folder / "index.json").write_text(json.dumps(entries), encoding="utf-8")
     return version
 
 
@@ -147,18 +169,17 @@ def remember_version(path: Path, source: str) -> str:
 def restore_version(path: Path, expected: str, target: str) -> dict[str, Any]:
     """Puts a kept version back as the file, over the version the editor holds; the version it
     replaces is kept, so the step can be taken back. `DocFileChanged` over a newer file,
-    `VersionGone` for a version no longer kept."""
+    `VersionGone` for a version no longer kept, or whose kept bytes are not that version."""
     with file_lock(path):
         current = path.read_bytes()
         if version_of(current) != expected:
             raise DocFileChanged
-        kept = _folder(path) / f"{target}.md"
-        if not target.isalnum() or not kept.is_file():
-            raise VersionGone
-        _keep(path, current, "seen")
         # Bytes, not text: reading as text turns a CRLF file into LF, so the version put back
         # would not be the one that was kept.
-        data = kept.read_bytes()
+        data = _kept(_folder(path), target) if target.isalnum() else None
+        if data is None:
+            raise VersionGone
+        _keep(path, current, "seen")
         restored = _describe_doc(path, data, data.decode("utf-8"))
         _write_atomically(path, data)
         _keep(path, data, "restore")
