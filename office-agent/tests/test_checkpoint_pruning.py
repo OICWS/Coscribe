@@ -225,6 +225,26 @@ async def test_a_single_long_turn_stays_bounded_while_it_runs(tmp_path: Path) ->
     assert texts.count(PAYLOAD) == 60
 
 
+async def test_a_released_or_deleted_chat_is_not_kept_by_the_saver(tmp_path: Path) -> None:
+    import gc
+    import weakref
+
+    class Session:
+        def stop(self, free: int) -> None:
+            pass
+
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+        session = Session()
+        alive = weakref.ref(session)
+        CheckpointConversations.bound(saver, "kept", session.stop)
+        del session
+        gc.collect()
+        assert alive() is None
+        CheckpointConversations.bound(saver, "gone", lambda free: None)
+        await saver.adelete_thread("gone")
+        assert "gone" not in saver._bounded
+
+
 async def test_the_latest_checkpoint_and_its_parent_survive_a_prune(tmp_path: Path) -> None:
     async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
         agent = _agent(saver)

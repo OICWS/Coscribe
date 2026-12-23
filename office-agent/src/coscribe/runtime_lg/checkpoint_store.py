@@ -17,6 +17,7 @@ import asyncio
 import logging
 import shutil
 import sqlite3
+import weakref
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -80,12 +81,16 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.path: Path | None = None
-        self._bounded: dict[str, Callable[[int], None] | None] = {}
+        # Weak, so a session the server lets go of isn't kept alive by the shared saver.
+        self._bounded: dict[str, Callable[[], Callable[[int], None] | None]] = {}
         # Per bounded thread, the two newest checkpoints written by this process.
         self._recent: dict[str, list[tuple[str, Ids]]] = {}
 
-    def bound(self, thread_id: str, on_low_space: Callable[[int], None] | None = None) -> None:
-        self._bounded[thread_id] = on_low_space
+    def bound(self, thread_id: str, on_low_space: Callable[[int], None]) -> None:
+        if hasattr(on_low_space, "__func__"):
+            self._bounded[thread_id] = weakref.WeakMethod(on_low_space)
+        else:
+            self._bounded[thread_id] = lambda: on_low_space
 
     def _check_space(self, thread_id: str) -> None:
         if self.path is None:
@@ -93,7 +98,8 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
         free = free_space(self.path)
         if free >= STOP_RESERVE:
             return
-        stop = self._bounded.get(thread_id)
+        ref = self._bounded.get(thread_id)
+        stop = ref() if ref is not None else None
         if stop is None or free < STOP_RESERVE // 4:
             raise LowDiskSpace(free)
         stop(free)
@@ -120,6 +126,7 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
 
     async def adelete_thread(self, thread_id: str) -> None:
         self._recent.pop(thread_id, None)
+        self._bounded.pop(thread_id, None)
         await super().adelete_thread(thread_id)
 
 
