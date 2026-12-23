@@ -51,7 +51,7 @@ function CompactAt({ data, onChange, saving }: {
   ];
   return (
     <>
-      <div className="mt-1 flex flex-wrap items-center justify-between">
+      <div className="mt-1.5 flex flex-wrap items-center justify-between">
         <span>{chat("compactAt")}</span>
         <SelectMenu
           ariaLabel={chat("compactAt")}
@@ -59,7 +59,7 @@ function CompactAt({ data, onChange, saving }: {
           options={options}
           disabled={saving || options.length < 2}
           onChange={value => onChange(value || null)}
-          triggerClassName="h-6! px-1! text-[13px]!"
+          triggerClassName="h-6! px-1! text-[13.25px]!"
         />
       </div>
       <p className="mt-1 mb-1.5 text-[var(--muted)] leading-[17px]">
@@ -179,7 +179,7 @@ export function ContextBreakdownPanel({ threadId, cacheStats, onClose }: PanelPr
 
   return (
     <>
-      <h2 className="mb-3 text-sm font-medium">{chat("contextTitle")}</h2>
+      <h2 className="mb-3.5 text-[14.5px] font-medium">{chat("contextTitle")}</h2>
       <div className="flex items-center justify-between gap-2 text-sm">
         <span>{chat("used", { percent })}</span>
         <span className="text-[var(--muted)]">{data.total_is_estimated && "≈ "}{amount(data.total_tokens)} / {amount(data.context_window)}</span>

@@ -1069,11 +1069,15 @@ class ChatSessionLG(PermissionModes):
             turn_input = await self._prepare_turn(
                 text, prompt, websocket, images, notice, artifact, design_system, open_file
             )
+            self._assembly.memory_turn = await self._assembly.start_memory(text, turn_input)
         except asyncio.CancelledError:
             if self._stop_requested:
                 await self._turn_streamer.send_cancelled(websocket, before_stream=True)
             raise
-        await self._run_model_turn(text, websocket, turn_input)
+        try:
+            await self._run_model_turn(text, websocket, turn_input)
+        finally:
+            self._assembly.memory_turn = None
 
     async def _prompt_text(self, text: str, websocket: EventSink, notice: bool) -> str | None:
         await self._run_observational_hooks(
@@ -1236,6 +1240,9 @@ class ChatSessionLG(PermissionModes):
             shown = await self._turn_streamer.stopped(reply_text)
         else:
             shown = self._turn_streamer.reply(reply_text)
+            if reply_text.strip() and not self._pending_approvals and not self._pending_questions:
+                if memory := self._assembly.memory_turn:
+                    await asyncio.to_thread(memory.capture)
         await websocket.send_json({"type": "agent_message", "text": shown})
         # self._last_usage_metadata is set by _stream_turn (see its
         # docstring) -- None if the model never populated usage_metadata at

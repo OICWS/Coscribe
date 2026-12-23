@@ -9,6 +9,7 @@ plan file this Phase came from) for what this is and isn't proving yet.
 
 from __future__ import annotations
 
+import asyncio
 import errno
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
@@ -319,7 +320,10 @@ class _PatchModelCall(AgentMiddleware):
         self,
         request: Callable[[Any], Any] | None = None,
         response: Callable[[Any, Any], Any] | None = None,
+        *,
+        reads_files: bool = False,
     ) -> None:
+        self._reads_files = reads_files
         self._request = request or (lambda r: r)
         self._response = response or (lambda _, r: r)
         # LangChain refuses two middleware of one name.
@@ -333,7 +337,13 @@ class _PatchModelCall(AgentMiddleware):
         return self._response(request, handler(self._request(request)))
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
-        return self._response(request, await handler(self._request(request)))
+        # A user's workspace can be on a slow drive.
+        patched = (
+            await asyncio.to_thread(self._request, request)
+            if self._reads_files
+            else self._request(request)
+        )
+        return self._response(request, await handler(patched))
 
 
 def _completed_response(_request: Any, response: Any) -> Any:
@@ -570,6 +580,7 @@ def build_langgraph_agent(
     open_tasks: Callable[[], str] | None = None,
     on_write: Callable[[Path, bool], None] | None = None,
     on_move: Callable[[Path, Path], None] | None = None,
+    request_notes: Callable[[Any], Any] | None = None,
     on_context: Callable[[Any, Any], Any] | None = None,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
@@ -715,6 +726,8 @@ def build_langgraph_agent(
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
+    if request_notes is not None:
+        middleware.append(_PatchModelCall(request_notes, reads_files=True))
     if on_context is not None:
         middleware.append(_PatchModelCall(response=on_context))
     middleware.append(_PatchModelCall(without_reply_times, _completed_response))

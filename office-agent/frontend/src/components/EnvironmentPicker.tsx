@@ -1,3 +1,5 @@
+import { notes } from "../lib/workspaceNotes";
+import { WorkspaceNotesDialog } from "./environment";
 import { msg } from "../lib/workspaceCopy";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -5,7 +7,7 @@ import { useComposerAction } from "../lib/menuCommands";
 import { getEnvironments } from "../lib/rest";
 import type { Environment } from "../types/settings";
 import { DEFAULT_ENVIRONMENT, EnvironmentDialog } from "./EnvironmentDialog";
-import { CheckIcon, PlusIcon, SearchIcon, SettingsIcon } from "./icons";
+import { BookOpenIcon, CheckIcon, PlusIcon, SearchIcon, SettingsIcon } from "./icons";
 
 interface EnvironmentPickerProps {
   /** The id of the environment this conversation (or task) uses. */
@@ -18,6 +20,7 @@ interface EnvironmentPickerProps {
   /** A scheduled task's form: its runs use the environment, and the menu's Choose Environment…
    * stays with the conversation. */
   forTask?: boolean;
+  conversation?: { threadId: string; canDraft: boolean; onDraft: (text: string) => void };
 }
 
 /** The open picker: a search box, the environments with a gear each, and New environment (an
@@ -29,6 +32,7 @@ function EnvironmentMenu({
   onQuery,
   onPick,
   onEdit,
+  onNotes,
   placement,
   menuRef,
 }: {
@@ -38,6 +42,7 @@ function EnvironmentMenu({
   onQuery: (query: string) => void;
   onPick: (id: string) => void;
   onEdit: (id: string | null) => void;
+  onNotes?: () => void;
   /** Set when the menu is portaled out of a clipping dialog: fixed, below the button. */
   placement?: CSSProperties;
   menuRef: RefObject<HTMLDivElement | null>;
@@ -88,6 +93,14 @@ function EnvironmentMenu({
         ))}
         {shown.length === 0 && <li className="px-2.5 py-2 text-sm text-[var(--muted)]">{msg("noMatches")}</li>}
       </ul>
+      {onNotes && <>
+        <div className="mx-1 my-1 border-t border-[var(--border)]" />
+        <button type="button" onClick={onNotes}
+          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-[var(--card-bg)]">
+          <BookOpenIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
+          {notes("memory")}
+        </button>
+      </>}
       <div className="mx-1 my-1 border-t border-[var(--border)]" />
       <button
         type="button"
@@ -117,14 +130,43 @@ function useCloseOnOutsidePress(
   }, [open, roots, close]);
 }
 
+function useEnvironments(current: string) {
+  const [environments, setEnvironments] = useState<Environment[]>([]);
+  const reload = useCallback(() => {
+    getEnvironments()
+      .then((result) => setEnvironments(result.environments))
+      .catch(() => undefined);
+  }, []);
+  useEffect(reload, [reload, current]);
+  const chosen = environments.find((e) => e.id === current);
+  const label = chosen?.name ?? (current === DEFAULT_ENVIRONMENT ? msg("default") : msg("workspace"));
+  return { environments, reload, label };
+}
+
+function useNotesLink(threadId?: string) {
+  const [dialog, setDialog] = useState<{ file?: string; revision?: string } | null>(null);
+  useEffect(() => {
+    if (!threadId) return;
+    const show = (event: Event) => {
+      const { detail } = event as CustomEvent<{ threadId: string; file: string; revision?: string }>;
+      if (detail?.threadId === threadId) {
+        setDialog({ file: detail.file, revision: detail.revision });
+      }
+    };
+    window.addEventListener("coscribe:memory", show);
+    return () => window.removeEventListener("coscribe:memory", show);
+  }, [threadId]);
+  return { dialog, setDialog };
+}
+
 /** Which environment this conversation uses: search, pick, edit one with its gear, or make a new
  * one. Saved changes are offered to each chat. */
-export function EnvironmentPicker({ current, disabled, onPick, update, folder, forTask = false }: EnvironmentPickerProps) {
+export function EnvironmentPicker({ current, disabled, onPick, update, folder, conversation, forTask = false }: EnvironmentPickerProps) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   useEffect(() => setPreview(false), [current, update?.saved]);
+  const { dialog, setDialog } = useNotesLink(!forTask && folder ? conversation?.threadId : undefined);
   const [query, setQuery] = useState("");
-  const [environments, setEnvironments] = useState<Environment[]>([]);
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
   const [placement, setPlacement] = useState<CSSProperties | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -133,18 +175,11 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
   const roots = useMemo(() => [rootRef, menuRef], []);
   useCloseOnOutsidePress(open, roots, useCallback(() => { setOpen(false); setPreview(false); }, []));
 
-  const reload = useCallback(() => {
-    getEnvironments()
-      .then((result) => setEnvironments(result.environments))
-      .catch(() => undefined);
-  }, []);
-  useEffect(reload, [reload, current]);
+  const { environments, reload, label } = useEnvironments(current);
   useComposerAction("open-folder", () => {
     if (!disabled && !forTask) setOpen(true);
   });
 
-  const chosen = environments.find((e) => e.id === current);
-  const label = chosen?.name ?? (current === DEFAULT_ENVIRONMENT ? msg("default") : msg("workspace"));
   const pick = (id: string) => {
     setOpen(false);
     setQuery("");
@@ -197,12 +232,18 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
             query={query}
             onQuery={setQuery}
             onPick={pick}
+            onNotes={!forTask && conversation && folder ? () => { setOpen(false); setDialog({}); } : undefined}
             onEdit={(id) => {
               setOpen(false);
               setEditing(id);
             }}
           />,
         )}
+      {dialog && conversation && !forTask && folder && (
+        <WorkspaceNotesDialog {...conversation} workspaceName={label}
+          initialFile={dialog.file} initialRevision={dialog.revision}
+          onClose={() => { setDialog(null); queueMicrotask(() => trigger.current?.focus()); }} />
+      )}
       {editing !== undefined && (
         <EnvironmentDialog
           environmentId={editing}

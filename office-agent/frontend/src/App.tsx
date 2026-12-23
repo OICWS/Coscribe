@@ -803,9 +803,9 @@ function App() {
           />
         )
       }
-      environmentPicker={
-        <EnvironmentPicker current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />
-      }
+      environmentPicker={<EnvironmentPicker key={JSON.stringify([threadId, state.environment, state.workspaceRoot])}
+          conversation={{ threadId, canDraft: !composerHasDraft, onDraft: (text) => setPendingComposerDraft({ text }) }}
+          current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />}
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}
       effortPicker={<EffortPicker effort={state.effort} runsAs={state.effortRunsAs} levels={state.effortLevels} onChange={onSetEffort} />}
       usageRing={

@@ -17,6 +17,7 @@ from typing import Any
 
 from ..state_files import read_state, write_state
 from ..tools import SkillInfo, load_skills
+from .memory_turn import MemoryTurn as MemoryTurn
 from .workspace_permissions import WorkspacePermissions
 
 COSCRIBE_DIR = ".coscribe"
