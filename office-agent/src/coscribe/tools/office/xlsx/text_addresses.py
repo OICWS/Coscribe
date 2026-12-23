@@ -31,7 +31,8 @@ _NO_TEXT = {
 }
 # These make another text of what they read, from this argument on. `SUBSTITUTE(A1," ","_")` shows
 # what it puts in.
-_CHANGERS = {"SUBSTITUTE": 1, "REPLACE": 0, "LEFT": 0, "RIGHT": 0, "MID": 0, "CLEAN": 0}
+_CHANGERS = {"SUBSTITUTE": 1, "REPLACE": 0, "LEFT": 0, "RIGHT": 0, "MID": 0, "CLEAN": 0, "TEXT": 1}
+_CHAR = re.compile(r"\b(?:_xlfn\.)?(?:UNI)?CHAR\s*\(", re.IGNORECASE)
 _LOOKUPS = {"VLOOKUP", "HLOOKUP", "LOOKUP", "XLOOKUP"}
 # What these return comes from the texts and cells in the formula.
 _KNOWN = (_NO_TEXT | _LOOKUPS | _JOINED) - {"INDIRECT"} | {
@@ -218,13 +219,36 @@ def _foreign(argument: str) -> bool:
     return any(len(arguments) > 4 for arguments in _calls_of(argument, "ADDRESS"))
 
 
+def _remakes(argument: str) -> bool:
+    return any(
+        _READS.search(_bare(",".join(given[first:])))
+        for changer, first in _CHANGERS.items()
+        for given in _calls_of(argument, changer)
+    )
+
+
+def remakes_cells(formula: str) -> bool:
+    """Whether an INDIRECT reads an address that no cell and no text in the formula has, since a
+    function makes it of what cells hold. CHAR makes one sign, see `makes_brackets`. An address
+    with `!` is no table of this workbook."""
+    for argument in (arguments[0] for arguments in _calls_of(formula, "INDIRECT")):
+        texts = text_addresses(f"INDIRECT({argument})").values()
+        if any("!" in text.text and not text.changed for text in texts):
+            continue
+        if _remakes(argument) or (
+            _READS.search(_bare(argument)) and _foreign(_CHAR.sub("(", argument))
+        ):
+            return True
+    return False
+
+
 def makes_brackets(formula: str) -> bool:
     """Whether an INDIRECT can put brackets from a function around what cells hold, as in
     `A1&CHAR(91)&B1&CHAR(93)`. With one CHAR, as in `CHAR(65+A1)&"5"`, it cannot, unless a text
     has the other bracket."""
     for argument in (arguments[0] for arguments in _calls_of(formula, "INDIRECT")):
         bare = _bare(argument)
-        made = len(re.findall(r"\b(?:UNI)?CHAR\s*\(", bare, re.IGNORECASE))
+        made = len(_CHAR.findall(bare))
         other = any(set(text) & set("[]") for text in re.findall(r'"[^"]*"', argument))
         if _READS.search(bare) and (made > 1 or (made and other)):
             return True
@@ -249,12 +273,7 @@ def sheet_from_cells(formula: str) -> str:
         split = any(
             "!" in t.text and (t.led or t.changed or not PARTS.match(t.text)) for t in texts
         )
-        unseen = any(
-            _READS.search(_bare(",".join(given[first:])))
-            for changer, first in _CHANGERS.items()
-            for given in _calls_of(argument, changer)
-        )
-        if _foreign(argument) or unseen or (split and (reads or changed)):
+        if _foreign(argument) or _remakes(argument) or (split and (reads or changed)):
             return "part"
         how = "whole" if reads else how
     return how

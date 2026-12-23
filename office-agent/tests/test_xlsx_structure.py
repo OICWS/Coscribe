@@ -983,6 +983,10 @@ def test_a_formula_that_adds_brackets_to_cells_stops_the_heading(
         ('Plan!A8&CHAR(91)&Plan!B8&"]"', ["Plan1", "Actual"], True),
         ("Plan!$A$8", ['="Plan1[Act"&"ual]"', "["], True),  # The result is not known here.
         ("LEFT(Plan!$A$8,14)", ["Other1[Actual]", "["], True),
+        ("SUBSTITUTE(Plan!$A$8,Plan!$B$8,Plan!$C$8)", ["Other1[Actual]", "Other1", "Plan1"], True),
+        ('TEXTBEFORE(Plan!$A$8,"|")', ["Plan1[Actual]|", ""], True),
+        ("TEXT(1,Plan!$A$8)", ['"Plan1[Actual]"', ""], True),
+        ('SUBSTITUTE(Plan!$A$8," ","")', ["B 5", ""], False),
         ("Plan!A8", ["Other1[Actual]", "["], True),  # Another cell at each place of use.
     ],
 )
@@ -1071,6 +1075,32 @@ def test_a_link_of_a_cell_follows_a_heading(tmp_path: Path) -> None:
     assert sheet["F4"].hyperlink.location == "Plan1[Budget]"
     assert sheet["F5"].hyperlink.target == "#Plan1%5BBudget%5D"
     assert sheet["F6"].hyperlink.location == "Plan1[Actual]"
+
+
+@pytest.mark.parametrize(
+    ("argument", "stops"),
+    [
+        ("SUBSTITUTE(A8,B8,C8)", True),
+        ("MID(D8,2,99)", True),
+        ('MID(D8,2,99)&"!A1"', False),
+        ('"B"&LEN(A8)', False),
+    ],
+)
+def test_a_cell_whose_address_a_function_makes_stops_the_heading(
+    tmp_path: Path, argument: str, stops: bool
+) -> None:
+    path = _plan(tmp_path)
+    row = ["Other1[Actual]", "Other1", "Plan1", "xSummary"]
+    _cells(path, {"sheet": "Plan", "at": "A8", "rows": [row]})
+    _cells(path, {"sheet": "Plan", "at": "G1", "rows": [[f"=SUM(INDIRECT({argument}))"]]})
+    original = path.read_bytes()
+    swap = {"sheet": "Plan", "at": "B1", "rows": [["Actual", "Budget"]]}
+    if stops:
+        with pytest.raises(ValueError, match="cell Plan!G1: .*from parts"):
+            _cells(path, swap)
+        assert path.read_bytes() == original
+    else:
+        _cells(path, swap)
 
 
 def test_a_conditional_format_follows_a_heading(tmp_path: Path) -> None:

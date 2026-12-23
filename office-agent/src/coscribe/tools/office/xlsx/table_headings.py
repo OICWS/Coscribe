@@ -21,6 +21,7 @@ from .text_addresses import (
     by_name,
     makes_brackets,
     plain,
+    remakes_cells,
     resolved,
     spells,
     text_addresses,
@@ -339,6 +340,9 @@ def follow_headings(workbook: Any, written: Mapping[str, Iterable[str]]) -> set[
             # A name reads A1 without $ from another place than the cell that uses it.
             at = key if full == text else (key[0], "name", key[2])
             elsewhere = _reads_elsewhere(workbook, at, full, tables)
+            # The calculator finds no table for an INDIRECT, so a result in a cell shows nothing.
+            if not elsewhere and remakes_cells(full):
+                raise ValueError(_FROM_PARTS.format(text))
             if full != text and not elsewhere:
                 _refuse_addresses_in_names(text, full, tables)
             now = _renamed(text, tables, owner(key) if "[" in text else "", elsewhere)
