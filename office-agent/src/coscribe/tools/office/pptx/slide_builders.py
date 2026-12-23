@@ -67,7 +67,29 @@ CONTENT_BOTTOM_FRACTION = 0.9
 
 
 def slide_chunks(content: str) -> list[str]:
-    return [chunk for chunk in content.split("\n---\n") if chunk.strip()]
+    """The slides, each up to a line of exactly `---`, whichever line endings the text came with."""
+    chunks: list[list[str]] = [[]]
+    for line in content.replace("\r\n", "\n").split("\n"):
+        if line == "---":
+            chunks.append([])
+        else:
+            chunks[-1].append(line)
+    return [chunk for lines in chunks if (chunk := "\n".join(lines)).strip()]
+
+
+def title_and_body(blocks: list[Block]) -> tuple[str, list[Block]]:
+    """The first heading is the slide's title. A slide has no second level of heading, so a later
+    one is written into the body as a line of its own in bold: its words are content."""
+    title = next((block for block in blocks if block.kind == "heading"), None)
+    body = []
+    for block in blocks:
+        if block is title:
+            continue
+        if block.kind == "heading":
+            plain = not re.search(r"[*_`\\\[]", block.text)
+            block = Block(kind="paragraph", text=f"**{block.text}**" if plain else block.text)
+        body.append(block)
+    return (title.text if title else ""), body
 
 
 def clear_slides(prs: PresentationType) -> None:

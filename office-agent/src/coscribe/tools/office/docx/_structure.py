@@ -3,14 +3,11 @@
 
 from __future__ import annotations
 
-import json
-import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..markdown_blocks import Block, parse_blocks
-from ._outline import outline_block
 from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
 from ._tables import join_tables
 from ._xml import (
@@ -58,52 +55,23 @@ def _fold_page_breaks(blocks: list[Block]) -> list[Block]:
     return folded
 
 
-def _add_export_runs(paragraph: Any, text: str) -> None:
-    # A Doc export carries multiline text as one marker paragraph through the
-    # shared parser. python-docx turns the restored newlines into Word breaks.
-    if match := re.fullmatch(r'§(code|lines):(".*")§', text):
-        try:
-            body = json.loads(match[2])
-        except ValueError:
-            pass  # An ordinary paragraph that resembles a marker.
-        else:
-            if match[1] == "code":
-                paragraph.add_run(body)
-            else:
-                # LF ends a Markdown span. CR keeps the span intact and
-                # python-docx emits the same native Word break for either.
-                _add_inline_runs(paragraph, body.replace("\n", "\r"))
-            return
-    _add_inline_runs(paragraph, text)
-
-
 def add_blocks(
     document: Any,
     content: str,
     change_author: str | None,
     change_ids: _ChangeIdCounter,
-    *,
-    export: bool = False,
 ) -> Written:
     """Append `content` (the markdown subset) to the end of the body, as `WriteDocument` writes it.
     With `change_author`, every paragraph is a tracked insertion; tables never are."""
     from docx.shared import Pt
 
-    add_body_runs = _add_export_runs if export else _add_inline_runs
     body = document.element.body
     existing = set(body)
     written = Written()
     previous_kind = ""
     list_num: int | None = None
-    counters: dict[str, int] = {}
     for block in _fold_page_breaks(parse_blocks(content)):
         paragraph = None
-        if export:
-            converted = outline_block(document, block, counters)
-            if converted is None:
-                previous_kind = "paragraph"
-                continue
-            block = converted
         if block.kind == "heading":
             paragraph = document.add_heading("", level=block.level)
             _add_inline_runs(paragraph, block.text)
@@ -129,7 +97,7 @@ def add_blocks(
             _fill_docx_table(document, block)
         else:
             paragraph = document.add_paragraph()
-            add_body_runs(paragraph, block.text)
+            _add_inline_runs(paragraph, block.text)
             if previous_kind == "table":
                 # A table has no space of its own below it.
                 paragraph.paragraph_format.space_before = Pt(6)

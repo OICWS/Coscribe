@@ -1,13 +1,12 @@
 """Literal pipes in Markdown table cells must not shift later data."""
 
-from io import BytesIO
 from pathlib import Path
 
 import pytest
 from docx import Document
 from pypdf import PdfReader
 
-from coscribe.tools.office.docx.toolkit import docx_from_markdown
+from coscribe.tools.office.docx import DocxToolkit
 from coscribe.tools.office.markdown_blocks import parse_blocks
 from coscribe.tools.office.pdf import PdfToolkit
 
@@ -33,8 +32,9 @@ def _price_table() -> str:
     return "| Plan | Price |\n| --- | --- |\n" + r"| A\|B | 200 |" + "\n| Base | 100 |"
 
 
-def test_exported_word_prices_stay_in_their_column() -> None:
-    document = Document(BytesIO(docx_from_markdown(_price_table())))
+def test_written_word_prices_stay_in_their_column(tmp_path: Path) -> None:
+    DocxToolkit(tmp_path).write_docx("prices.docx", _price_table())
+    document = Document(str(tmp_path / "prices.docx"))
     assert [[cell.text for cell in row.cells] for row in document.tables[0].rows] == [
         ["Plan", "Price"],
         ["A|B", "200"],

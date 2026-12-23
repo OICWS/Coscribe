@@ -16,17 +16,32 @@ class Chart:
     series: dict[str, list[float]]
 
 
+def piped(line: str) -> str:
+    """A table row with the outer pipes, which Markdown lets it leave out."""
+    row = line.strip()
+    if not row.startswith("|"):
+        row = "| " + row
+    if not row.endswith("|") or row.endswith("\\|"):
+        row += " |"
+    return row
+
+
+def chart_lines(block_text: str) -> list[str]:
+    """The lines inside the fence that hold something: the kind and title, then the data."""
+    lines = block_text.strip().split("\n")
+    closed = lines[-1].strip().startswith(("```", "~~~"))
+    return [line.strip() for line in lines[1 : -1 if closed else None] if line.strip()]
+
+
 def parse_chart(block_text: str) -> Chart:
     """The chart a block holds; `ValueError`, with text that is safe to show, when it is not one."""
-    lines = block_text.strip().splitlines()
-    if len(lines) < 2 or not lines[0].lstrip().startswith(("```", "~~~")):
+    if not block_text.lstrip().startswith(("```", "~~~")):
         raise ValueError("A chart is a fenced block that opens with ```chart")
-    body = lines[1:-1] if lines[-1].strip().startswith(("```", "~~~")) else lines[1:]
-    first, _, data = "\n".join(body).strip().partition("\n")
-    kind, _, title = first.strip().partition(" ")
+    first, *rows = chart_lines(block_text) or [""]
+    kind, _, title = first.partition(" ")
     if kind.lower() not in CHART_TYPES:
         raise ValueError(f"A chart is {', '.join(sorted(CHART_TYPES))}: the first line names one")
-    categories, series = parse_chart_table(data, "chart")
+    categories, series = parse_chart_table("\n".join(piped(row) for row in rows), "chart")
     if kind.lower() == "pie" and len(series) > 1:
         raise ValueError("A pie chart has one data column besides the category column")
     return Chart(kind.lower(), title.strip(), categories, series)
