@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from ....conversation import PreviewCleanup, open_in_os, trash_file
 from ....runtime_lg import AuditLog, record_decision
 from ....state_files import read_state
-from ....tools import BackgroundTaskStore, ScheduledTriggerStore
+from ....tools import BackgroundTaskStore, ScheduledTriggerStore, running_subagent
 from ... import storage as places
 from ...state import AppState
 
@@ -63,11 +63,13 @@ class _Pages:
 
     def _at_work(self) -> bool:
         """Whether anything could be using a run's files: a conversation part way (a scheduled
-        run is one too), a script or command in the background, or a run another process
-        started."""
+        run is one too), a background agent, a script or command in the background, or a run
+        another process started."""
+        agents = (self._state_dir / "subagent_tasks").glob("*.json")
         runs = [r for t in ScheduledTriggerStore(self._state_dir).list_all() for r in t.runs]
         return (
             any(run.status == "running" for run in runs)
+            or any(running_subagent(record.stem) is not None for record in agents)
             or self._script_running()
             or self._previews.turn_running()
         )

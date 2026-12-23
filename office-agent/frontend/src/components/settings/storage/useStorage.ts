@@ -19,6 +19,9 @@ export function useStorage() {
       const found = await getStorage(signal);
       if (signal.aborted) return;
       setPlaces(found);
+      // A place that is gone must not stay in the total.
+      const listed = new Set<string>(found.map((place) => place.id));
+      setSizes((old) => Object.fromEntries(Object.entries(old).filter(([id]) => listed.has(id))));
       for (const { id, exists } of found) {
         const size = exists ? await getPlaceSize(id, signal).catch(() => "failed" as const) : EMPTY;
         if (signal.aborted) return;

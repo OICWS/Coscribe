@@ -123,3 +123,10 @@ it("moves only the chosen uploads, with the conversations that use each named fi
   expect(moved).toEqual({ files: [{ path: file("old.xlsx").path, size: MB, modified: 5 }] });
   expect(dialog.textContent).toContain("1 file moved, 1 MB.");
 });
+
+it("takes a place that is gone out of the total", async () => {
+  await show();
+  answers["/api/storage"] = () => Response.json({ places: [place("skills", "elsewhere")] });
+  await click(button("Refresh"));
+  expect(container.querySelector('[data-testid="storage-total"]')?.textContent).toBe("1.5 MB");
+});

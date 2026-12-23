@@ -6,7 +6,7 @@ import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -21,8 +21,10 @@ from coscribe.tools import (
     BackgroundTaskStore,
     ScheduledRun,
     ScheduledTriggerStore,
+    SubAgentTask,
+    SubAgentTaskStore,
 )
-from coscribe.tools.bookkeeping import background_tasks
+from coscribe.tools.bookkeeping import background_tasks, subagent_tasks
 from coscribe.tools.bookkeeping.scheduled_tasks import create_trigger
 from coscribe.web import storage as web_storage
 from coscribe.web.routes.settings import storage as storage_routes
@@ -223,7 +225,7 @@ def test_a_clear_is_refused_while_a_chat_is_at_work(
         assert not output.exists()
 
 
-@pytest.mark.parametrize("what", ["background", "scheduled"])
+@pytest.mark.parametrize("what", ["background", "agent", "scheduled"])
 def test_a_clear_is_refused_while_something_runs_in_the_background(
     client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch, what: str
 ) -> None:
@@ -236,6 +238,11 @@ def test_a_clear_is_refused_while_something_runs_in_the_background(
         )  # fmt: skip
         BackgroundTaskStore(state).save(task)
         monkeypatch.setitem(background_tasks._LIVE, "b1", (task, object()))
+    elif what == "agent":
+        # The conversation that started it can have finished its own turn.
+        agent = SubAgentTask("a1", "t1", "", "look", "", "d", "running", "2026-12-20T10:00:00")
+        SubAgentTaskStore(state).save(agent)
+        monkeypatch.setitem(subagent_tasks._RUNNING, "a1", cast(Any, object()))
     else:
         store = ScheduledTriggerStore(state)
         trigger = create_trigger(store, name="t", kind="manual", at="", prompt="p")
