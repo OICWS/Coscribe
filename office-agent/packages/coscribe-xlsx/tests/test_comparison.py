@@ -258,3 +258,13 @@ def test_the_number_format_and_the_style_part_of_a_chart_are_compared() -> None:
     links = "xl/charts/_rels/chart1.xml.rels"
     moved[links] = moved[links].replace(b"style1", b"style7")
     assert _differences(before, moved) == []
+
+
+def test_a_change_of_the_look_every_plain_cell_has_is_named() -> None:
+    before = _styled()
+    head, tail = before[STYLES].split(b"<cellXfs", 1)
+    after = {
+        **before,
+        STYLES: head + b"<cellXfs" + tail.replace(b'numFmtId="0"', b'numFmtId="9"', 1),
+    }
+    assert "style default" in _differences(before, after)

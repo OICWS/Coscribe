@@ -525,6 +525,8 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
         from openpyxl import load_workbook
 
         workbook = load_workbook(source)
+    from openpyxl.styles.styleable import StyleableObject
+
     # Style zero applies even to cells with no explicit style reference.
     fields: Fields = {
         ("", "style", "default"): (
@@ -533,6 +535,9 @@ def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
             _xml(workbook._borders[0]),
             _xml(workbook._alignments[0]),
             _xml(workbook._protections[0]),
+            _look(StyleableObject(workbook.worksheets[0], workbook._cell_styles[0]))
+            if workbook.worksheets
+            else None,
         )
     }
     for style in workbook._named_styles:

@@ -522,3 +522,35 @@ def test_the_order_of_calculation_forgets_a_formula_that_is_gone(path: Path) -> 
     _call(path, {"sheet": "Sales", "at": "D1", "rows": [[1]]})
     left = re.findall(r'<c r="(\w+)" i="(\d)"', _parts(path)[chain].decode())
     assert left == [("C1", "2"), ("E1", "1"), ("D2", "1"), ("E2", "1")]
+
+
+@pytest.mark.parametrize(
+    ("special", "formula", "shown"),
+    [
+        # C1 is a subtotal itself, so the new one leaves it out.
+        (_cell("C1", "<f>SUBTOTAL(9,B1)</f><v>2</v>"), "=SUBTOTAL(9,B1:C1)", 2),
+        (_cell("C1", "<f>B1+1</f><v>3</v>"), "=SUM(B1:C1)", 5),
+    ],
+    ids=["nested subtotal", "other formulas"],
+)
+def test_a_total_leaves_out_the_totals_inside_it(
+    path: Path, special: tuple[str, str, str], formula: str, shown: int
+) -> None:
+    _put(path, special)
+    _write(path, "F1", formula)
+    assert load_workbook(path, data_only=True)["Sales"]["F1"].value == shown
+
+
+@pytest.mark.parametrize("formula", ["=ISFORMULA(D1)", "=FORMULATEXT(D1)"])
+def test_a_formula_about_a_formula_is_not_worked_out_from_values(path: Path, formula: str) -> None:
+    from coscribe.tools.office.xlsx.blocks import parse_blocks
+    from coscribe.tools.office.xlsx.engine_openpyxl import write_block
+    from coscribe.tools.office.xlsx.patch import CellPatch
+
+    workbook = load_workbook(path)
+    blocks = parse_blocks([{"sheet": "Sales", "at": "F1", "rows": [[formula]]}])
+    patch = CellPatch(path, workbook, blocks, {})
+    write_block(workbook, blocks[0])
+    patch.bind()
+    with pytest.raises(affected.Unsupported, match="reads another formula"):
+        patch.save(path.with_name("out.xlsx"))

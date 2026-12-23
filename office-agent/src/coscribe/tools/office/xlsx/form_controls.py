@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from copy import copy
 from dataclasses import dataclass, field
+from itertools import count
 from typing import Any
 
 from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
@@ -357,6 +358,13 @@ def _next_number(entries: dict[str, bytes], prefix: str, suffix: str) -> int:
     return max(used, default=0) + 1
 
 
+def _names(boxes: list[Box]) -> list[str]:
+    """Each box's own name, and for a new one the first that no other box on the sheet has."""
+    taken = {box.name.casefold() for box in boxes}
+    free = (name for n in count(1) if (name := f"Check Box {n}").casefold() not in taken)
+    return [box.name or next(free) for box in boxes]
+
+
 def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
     """Write `controls` into the package `entries` for `sheet`, which must have no VML drawing
     (openpyxl writes one only for comments)."""
@@ -398,6 +406,7 @@ def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
     holder = etree.SubElement(etree.SubElement(outer, _q(_MC, "Choice"), Requires="x14"),
                               _q(_MAIN, "controls"))  # fmt: skip
     first = _next_number(entries, "xl/ctrlProps/ctrlProp", ".xml")
+    names = _names(controls.boxes)
     for i, box in enumerate(controls.boxes):
         prop_part = f"xl/ctrlProps/ctrlProp{first + i}.xml"
         entries[prop_part] = _prop(box)
@@ -406,7 +415,7 @@ def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
             etree.SubElement(inner, _q(_MC, "Choice"), Requires="x14"),
             _q(_MAIN, "control"),
             shapeId=str(block * 1024 + 1 + i),
-            name=box.name or f"Check Box {i + 1}",
+            name=names[i],
         )
         control.set(_q(_REL, "id"), relate(_PROP_REL, prop_part))
         pr = etree.SubElement(control, _q(_MAIN, "controlPr"), defaultSize="0", autoFill="0",

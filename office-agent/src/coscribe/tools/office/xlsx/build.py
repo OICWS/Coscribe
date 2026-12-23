@@ -527,6 +527,9 @@ def modify_workbook(path: Path, ops: Any) -> dict[str, Any]:
             sheet_controls = controls.setdefault(op["sheet"], SheetControls())
             sheet_controls.planned = True
             again = {(b.col, b.row) for b in planned.boxes}
+            names = {(b.col, b.row): b.name for b in sheet_controls.boxes}
+            for box in planned.boxes:
+                box.name = names.get((box.col, box.row), "")
             sheet_controls.boxes = [
                 b for b in sheet_controls.boxes if (b.col, b.row) not in again
             ] + planned.boxes
