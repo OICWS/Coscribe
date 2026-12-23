@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import sqlite3
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
@@ -83,6 +84,10 @@ def chat(saver: Any, *, ask: bool = False) -> Any:
 
 async def turn(agent: Any, thread: str, name: str) -> None:
     await agent.ainvoke({"messages": [HumanMessage(content=name)]}, config(thread))
+
+
+def chat_session() -> Any:
+    return SimpleNamespace(_approvals=SimpleNamespace(open_prompts={}), _turn_lock=asyncio.Lock())
 
 
 def cleanup(state: Path, saver: Any, sessions: dict[str, Any] | None = None) -> PreviewCleanup:
@@ -167,7 +172,8 @@ async def test_an_open_approval_card_keeps_its_before_and_after(tmp_path: Path, 
     before, after = picture(tmp_path), picture(tmp_path)
     picture(tmp_path)
     card = {"type": "approval_required", "before_preview": before, "after_preview": after}
-    session = SimpleNamespace(_approvals=SimpleNamespace(open_prompts={"1": card}))
+    session = chat_session()
+    session._approvals.open_prompts["1"] = card
 
     await cleanup(tmp_path, saver, {"chat": session}).run()
 
@@ -323,9 +329,9 @@ async def test_a_picture_made_during_the_look_stays(
     look = clean._named
     made: list[str] = []
 
-    async def named() -> set[str]:
+    async def named(saver: Any) -> set[str]:
         made.append(picture(tmp_path, age=0))
-        return await look()
+        return await look(saver)
 
     monkeypatch.setattr(clean, "_named", named)
     await clean.run()
@@ -372,46 +378,130 @@ async def test_a_picture_carried_from_chat_to_chat_during_the_look_stays(
 async def test_a_record_that_moves_while_the_files_are_read_keeps_its_picture(
     tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(preview_cleanup, "_BETWEEN_TRIES", 0)
     shown = picture(tmp_path)
     picture(tmp_path)
-    record = tmp_path / "wakes" / "0.json"
+    record = tmp_path / "wakes" / "a.json"
     record.parent.mkdir()
     record.write_text(json.dumps({"picture": shown}))
     clean = cleanup(tmp_path, saver)
-    real, moves, stop = clean._in_files, 0, 3
+    real = clean._in_files
 
     def in_files() -> set[str]:
-        nonlocal moves
-        if moves == stop:
-            return real()
         # Away while the files are read, and back under another name afterwards.
-        data = (record.parent / f"{moves}.json").read_text()
-        (record.parent / f"{moves}.json").unlink()
+        data = record.read_text()
+        record.unlink()
         named = real()
-        moves += 1
-        (record.parent / f"{moves}.json").write_text(data)
+        record.with_name("b.json").write_text(data)
         return named
 
     monkeypatch.setattr(clean, "_in_files", in_files)
-    assert (await clean.run()).files == 1
-    assert moves == stop and left(tmp_path) == {shown}
-
-    stop = 1000
-    picture(tmp_path)
     done = await clean.run()
     assert done.files == 0 and done.changed
+
+    monkeypatch.setattr(clean, "_in_files", real)
+    assert (await clean.run()).files == 1
+    assert left(tmp_path) == {shown}
 
 
 async def test_nothing_goes_while_a_chat_is_being_copied(tmp_path: Path, saver: Any) -> None:
     picture(tmp_path)
     clean = cleanup(tmp_path, saver)
     with preview_cleanup.copies.one():
-        copying = asyncio.create_task(clean.run())
-        await asyncio.sleep(0.2)
-        assert not copying.done() and len(left(tmp_path)) == 1
+        done = await clean.run()
+        assert done.files == 0 and done.changed
+    assert (await clean.run()).files == 1
 
-    assert (await copying).files == 1
+
+async def test_nothing_goes_while_a_turn_may_be_about_to_save(tmp_path: Path, saver: Any) -> None:
+    unused = picture(tmp_path)
+    working = chat_session()
+    clean = cleanup(tmp_path, saver, {"chat": working})
+    async with working._turn_lock:
+        done = await clean.run()
+        assert done.files == 0 and done.changed and left(tmp_path) == {unused}
+        # Waiting for the person, it has saved what it knows.
+        working._approvals.open_prompts["1"] = {"type": "approval_required"}
+        assert (await clean.run()).files == 1
+
+
+@pytest.mark.parametrize("step", ["_named", "_move_away"])
+@pytest.mark.parametrize("where", ["chat", "record", "another connection", "card"])
+async def test_a_picture_named_between_the_look_and_the_removal_stays(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch, step: str, where: str
+) -> None:
+    """A person can type the name of an old picture at any time."""
+    asked, unused = picture(tmp_path), picture(tmp_path)
+    agent = chat(saver)
+    await turn(agent, "chat", "hello")
+    session = chat_session()
+    clean = cleanup(tmp_path, saver, {"chat": session})
+    loop = asyncio.get_running_loop()
+
+    async def name_it() -> None:
+        if where == "chat":
+            await turn(agent, "chat", asked)
+        elif where == "record":
+            (tmp_path / "a.json").write_text(json.dumps({"picture": asked}))
+        elif where == "card":
+            session._approvals.open_prompts["1"] = {"before_preview": asked}
+        else:
+            async with CheckpointConversations.open(saver.path) as other:
+                await turn(chat(other), "chat", asked)
+
+    real = getattr(clean, step)
+
+    async def named(*args: Any) -> set[str]:
+        found: set[str] = await real(*args)
+        await name_it()
+        return found
+
+    def move_away(names: set[str]) -> None:
+        real(names)
+        assert left(tmp_path) == {"removing"}
+        asyncio.run_coroutine_threadsafe(name_it(), loop).result()
+
+    monkeypatch.setattr(clean, step, named if step == "_named" else move_away)
+    done = await clean.run()
+
+    assert done.files == 0 and done.changed
+    assert left(tmp_path) == {asked, unused}
+
+    monkeypatch.setattr(clean, step, real)
+    assert (await clean.run()).files == 1
+    assert left(tmp_path) == {asked}
+
+
+async def test_no_chat_is_saved_between_the_last_check_and_the_removal(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unused = picture(tmp_path)
+    clean = cleanup(tmp_path, saver)
+    agent, loop, remove = chat(saver), asyncio.get_running_loop(), clean._remove
+    saves: list[Any] = []
+
+    def removing() -> preview_cleanup.Removed:
+        saves.append(asyncio.run_coroutine_threadsafe(turn(agent, "chat", unused), loop))
+        time.sleep(0.2)
+        with sqlite3.connect(saver.path) as db:
+            assert db.execute("SELECT count(*) FROM checkpoints").fetchone() == (0,)
+        return remove()
+
+    monkeypatch.setattr(clean, "_remove", removing)
+    assert (await clean.run()).files == 1
+    await asyncio.wrap_future(saves[0])
+
+
+async def test_pictures_a_stopped_app_left_half_way_come_back(tmp_path: Path, saver: Any) -> None:
+    name = picture(tmp_path)
+    away = tmp_path / "previews" / "removing"
+    away.mkdir()
+    (tmp_path / "previews" / name).rename(away / name)
+
+    app = asyncio.create_task(cleanup(tmp_path, saver).repeat())
+    await asyncio.sleep(0.2)
+    app.cancel()
+
+    assert left(tmp_path) == {name}
 
 
 async def test_a_run_that_something_changed_under_is_repeated_soon(
@@ -438,18 +528,20 @@ async def test_a_run_that_something_changed_under_is_repeated_soon(
 async def test_a_turn_can_save_while_the_chats_are_read(
     tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    picture(tmp_path)
+    unused = picture(tmp_path)
     agent = chat(saver)
     for n in range(4):
         await turn(agent, "chat", f"turn {n}")
     monkeypatch.setattr(preview_cleanup, "_PAUSE", 0.01)
-    running = asyncio.create_task(cleanup(tmp_path, saver).run())
+    clean = cleanup(tmp_path, saver)
+    running = asyncio.create_task(clean.run())
     await asyncio.sleep(0.03)
 
     await turn(agent, "other", "meanwhile")
 
     assert not running.done()
-    assert (await running).files == 1
+    assert (await running).changed and left(tmp_path) == {unused}
+    assert (await clean.run()).files == 1
 
 
 async def test_it_runs_once_a_day_however_often_the_app_starts(
