@@ -7,6 +7,7 @@ desktop app starts a new one each launch."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 from collections.abc import Callable
@@ -48,8 +49,9 @@ class ThreadMetaStore:
         }
 
     def update(self, thread_id: str, **fields: Any) -> dict[str, Any]:
-        meta = self.get(thread_id, changing=True)
-        meta.update(fields)
+        return self._store(thread_id, {**self.get(thread_id, changing=True), **fields})
+
+    def _store(self, thread_id: str, meta: dict[str, Any]) -> dict[str, Any]:
         if meta == {
             "group": None,
             "archived": False,
@@ -90,15 +92,27 @@ class ThreadMetaStore:
         tools.document_files.write_state_json(self._groups_path, [*groups, name], root=self.root)
         return name
 
-    def _members(self, group: str) -> list[str]:
-        """Read as for a change: a conversation passed over because its record can't be read now
-        would be left in a group that is gone."""
-        found = []
+    def _regroup(self, old: str, new: str | None, groups: list[str]) -> None:
+        """Moves every conversation of `old` to `new` and replaces the list of groups, or changes
+        nothing: a conversation whose record can't be read or written would be left in a group
+        that is gone."""
+        members = {}
         for path in self.root.glob("*.meta.json"):
             thread_id = path.name.removesuffix(".meta.json")
-            if self.get(thread_id, changing=True)["group"] == group:
-                found.append(thread_id)
-        return found
+            meta = self.get(thread_id, changing=True)
+            if meta["group"] == old:
+                members[thread_id] = meta
+        moved = []
+        try:
+            for thread_id, meta in members.items():
+                self._store(thread_id, {**meta, "group": new})
+                moved.append(thread_id)
+            tools.document_files.write_state_json(self._groups_path, groups, root=self.root)
+        except OSError:
+            for thread_id in moved:
+                with contextlib.suppress(OSError):
+                    self._store(thread_id, members[thread_id])
+            raise
 
     def rename_group(self, old: str, new: str) -> str:
         new = new.strip()[:MAX_GROUP_NAME]
@@ -110,12 +124,7 @@ class ThreadMetaStore:
         clash = next((g for g in groups if g != old and g.casefold() == new.casefold()), None)
         if clash is not None:
             raise ValueError(f"There's already a group called {clash!r}.")
-        # The list last: stopped half way, the old name is still there to try again with.
-        for thread_id in self._members(old):
-            self.update(thread_id, group=new)
-        tools.document_files.write_state_json(
-            self._groups_path, [new if g == old else g for g in groups], root=self.root
-        )
+        self._regroup(old, new, [new if g == old else g for g in groups])
         return new
 
     def delete_group(self, name: str) -> None:
@@ -123,11 +132,7 @@ class ThreadMetaStore:
         groups = self.groups(changing=True)
         if name not in groups:
             raise KeyError(name)
-        for thread_id in self._members(name):
-            self.update(thread_id, group=None)
-        tools.document_files.write_state_json(
-            self._groups_path, [g for g in groups if g != name], root=self.root
-        )
+        self._regroup(name, None, [g for g in groups if g != name])
 
 
 class ThreadModelStore:

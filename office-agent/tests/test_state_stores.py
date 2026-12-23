@@ -27,6 +27,7 @@ from coscribe.runtime.secret_store import SecretStore
 from coscribe.runtime_lg.mcp_oauth import _Storage
 from coscribe.runtime_lg.workflow_agent import _Answers
 from coscribe.state_files import StateUnreadable, keep_damaged, read_state, write_state
+from coscribe.tools import document_files
 from coscribe.tools.bookkeeping.connector_items import ConnectorItems
 from coscribe.tools.bookkeeping.conversations import MessagingStore
 from coscribe.tools.bookkeeping.selfwake import _Sequence
@@ -365,6 +366,33 @@ def test_a_group_changes_for_all_its_conversations_or_none(
     after = "Finished" if change == "rename" else None
     assert store.groups() == ([after] if after else [])
     assert [store.get(t)["group"] for t in "abc"] == [after, after, None]
+
+
+@pytest.mark.parametrize("change", ["rename", "delete"])
+@pytest.mark.parametrize("refused", ["b.meta.json", "groups"])
+def test_a_group_change_that_fails_half_way_is_taken_back(
+    change: str, refused: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ThreadMetaStore(tmp_path)
+    store.add_group("Incoming")
+    for thread_id in "abc":
+        store.update(thread_id, group="Incoming", kept=True)
+    write = document_files.write_state_json
+    names = {store._path("b").name: "b.meta.json", store._groups_path.name: "groups"}
+
+    def full(path: Path, data: object, **kwargs: Any) -> None:
+        if names.get(path.name) == refused:
+            raise OSError("no space left")
+        write(path, data, **kwargs)
+
+    monkeypatch.setattr(document_files, "write_state_json", full)
+    with pytest.raises(OSError):
+        if change == "rename":
+            store.rename_group("Incoming", "Finished")
+        else:
+            store.delete_group("Incoming")
+    assert store.groups() == ["Incoming"]
+    assert [store.get(t)["group"] for t in "abc"] == ["Incoming"] * 3
 
 
 def test_a_deck_state_without_its_digest_does_not_stop_the_next_build(tmp_path: Path) -> None:
