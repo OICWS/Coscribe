@@ -1,3 +1,5 @@
+import { panelsCopy } from "../lib/panelsCopy";
+import { formatNumber } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   CloseIcon,
@@ -113,10 +115,10 @@ function TabButton({
       ) : (
         <GlobeIcon className="h-3.5 w-3.5 shrink-0" />
       )}
-      <span className="min-w-0 flex-1 truncate">{tab.title || "New tab"}</span>
+      <span className="min-w-0 flex-1 truncate">{tab.title || panelsCopy("newTab")}</span>
       <button
         type="button"
-        aria-label={`Close ${tab.title || "tab"}`}
+        aria-label={tab.title ? panelsCopy("closePanel", { title: tab.title }) : panelsCopy("closeTab")}
         className={`${active ? "flex" : "hidden group-hover:flex @max-[80px]:!hidden"} h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]`}
         onClick={(e) => {
           e.stopPropagation();
@@ -324,7 +326,7 @@ export function DesktopBrowserPanel({
       <div className="flex h-11 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
         <div
           role="tablist"
-          aria-label="Tabs"
+          aria-label={panelsCopy("tabs")}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
           onWheel={(e) => {
             // Only a narrow panel overflows, and a mouse wheel has no sideways axis.
@@ -343,8 +345,8 @@ export function DesktopBrowserPanel({
         </div>
         <button
           type="button"
-          title={tabs.length >= MAX_TABS ? `Up to ${MAX_TABS} tabs can be open` : "New tab"}
-          aria-label="New tab"
+          title={tabs.length >= MAX_TABS ? panelsCopy("limit", { limit: formatNumber(MAX_TABS) }) : panelsCopy("newTab")}
+          aria-label={panelsCopy("newTab")}
           disabled={tabs.length >= MAX_TABS}
           className={iconButton}
           onClick={() => void browserPanelNewTab()}
@@ -353,8 +355,8 @@ export function DesktopBrowserPanel({
         </button>
         <button
           type="button"
-          title="More"
-          aria-label="More browser actions"
+          title={panelsCopy("more")}
+          aria-label={panelsCopy("actions")}
           aria-haspopup="menu"
           className={iconButton}
           onClick={(e) => {
@@ -369,28 +371,28 @@ export function DesktopBrowserPanel({
       </div>
 
       <div className="flex h-10 items-center gap-0.5 px-2 pb-1.5">
-        <button type="button" title="Back" aria-label="Back" disabled={!active?.canGoBack} className={iconButton} onClick={() => void browserPanelBack()}>
+        <button type="button" title={panelsCopy("back")} aria-label={panelsCopy("back")} disabled={!active?.canGoBack} className={iconButton} onClick={() => void browserPanelBack()}>
           <ArrowLeftIcon className="h-4 w-4" />
         </button>
         <button
           type="button"
-          title="Forward"
-          aria-label="Forward"
+          title={panelsCopy("forward")}
+          aria-label={panelsCopy("forward")}
           disabled={!active?.canGoForward}
           className={iconButton}
           onClick={() => void browserPanelForward()}
         >
           <ArrowRightIcon className="h-4 w-4" />
         </button>
-        <button type="button" title="Reload" aria-label="Reload" disabled={!active?.url} className={iconButton} onClick={() => void browserPanelReload()}>
+        <button type="button" title={panelsCopy("reload")} aria-label={panelsCopy("reload")} disabled={!active?.url} className={iconButton} onClick={() => void browserPanelReload()}>
           <ReloadIcon className="h-[15px] w-[15px]" />
         </button>
         <div className="mx-1 flex h-8 min-w-0 flex-1 items-center rounded-lg border border-[var(--border)] bg-[var(--bg)] focus-within:border-[var(--border-hover)]">
           <input
             ref={addressRef}
-            aria-label="Address"
+            aria-label={panelsCopy("address")}
             className={`h-full min-w-0 flex-1 bg-transparent px-2.5 text-[13px] outline-none placeholder:text-[var(--muted)] ${editingAddress ? "text-left" : "text-center"}`}
-            placeholder="Type a URL"
+            placeholder={panelsCopy("typeUrl")}
             spellCheck={false}
             value={editingAddress ? address : displayUrl(address)}
             onFocus={(e) => {
@@ -409,8 +411,8 @@ export function DesktopBrowserPanel({
           />
           <button
             type="button"
-            title="Open in your browser"
-            aria-label="Open in your browser"
+            title={panelsCopy("external")}
+            aria-label={panelsCopy("external")}
             disabled={!active?.url}
             className="mr-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-35"
             onClick={() => void browserPanelOpenExternal()}
@@ -420,8 +422,8 @@ export function DesktopBrowserPanel({
         </div>
         <button
           type="button"
-          title="Annotate this page and send it to the chat"
-          aria-label="Annotate"
+          title={panelsCopy("annotateHint")}
+          aria-label={panelsCopy("annotate")}
           aria-pressed={annotation !== null}
           disabled={!active?.url}
           className={`${iconButton} ${annotation ? "!bg-blue-500/15 !text-blue-600" : ""}`}
@@ -431,8 +433,8 @@ export function DesktopBrowserPanel({
         </button>
         <button
           type="button"
-          title="Select an element to send to the chat"
-          aria-label="Select element"
+          title={panelsCopy("selectHint")}
+          aria-label={panelsCopy("element")}
           aria-pressed={pickMode}
           disabled={!active?.url}
           className={`${iconButton} ${pickMode ? "!bg-[var(--accent)]/15 !text-[var(--accent)]" : ""}`}
@@ -450,7 +452,7 @@ export function DesktopBrowserPanel({
           <div className="mx-2 mb-1.5 flex items-center gap-2 rounded-lg bg-[var(--accent)]/10 px-2.5 py-1.5 text-xs text-[var(--fg)]">
             {!active.userControlled && <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-[var(--accent)] motion-reduce:animate-none" />}
             <span className="min-w-0 flex-1 truncate">
-              {!active.userControlled && (active.activity === "waiting" ? "Waiting for the page…" : "Coscribe is using the browser")}
+              {!active.userControlled && (active.activity === "waiting" ? panelsCopy("loading") : panelsCopy("using"))}
             </span>
             {active && (
               <button
@@ -458,7 +460,7 @@ export function DesktopBrowserPanel({
                 className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-medium hover:bg-[var(--accent)]/15"
                 onClick={() => { if (activeId !== null) void browserPanelTakeOver(activeId, !active?.userControlled); }}
               >
-                {!active.userControlled && <StopIcon className="h-3 w-3" />} {active.userControlled ? "Allow AI" : "Take over"}
+                {!active.userControlled && <StopIcon className="h-3 w-3" />} {active.userControlled ? panelsCopy("allow") : panelsCopy("takeOver")}
               </button>
             )}
           </div>
@@ -468,19 +470,19 @@ export function DesktopBrowserPanel({
       {permission && (
         <div
           role="alertdialog"
-          aria-label="Site permission"
+          aria-label={panelsCopy("permission")}
           className="mx-2 mb-1.5 flex flex-col gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
         >
           <div className="flex items-start gap-2.5">
             <GlobeIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--muted)]" />
             <div className="min-w-0 text-sm">
-              <p className="font-medium">
-                Allow Coscribe to use <span className="break-all">{permission.host}</span>?
+              <p className="break-all font-medium">
+                {panelsCopy("ask", { host: permission.host })}
               </p>
               <p className="mt-0.5 text-[13px] text-[var(--muted)]">
                 {permission.threadId === threadId
-                  ? "It will read and act on this site in the Browser panel."
-                  : "Asked from another conversation. It will read and act on this site in the Browser panel."}
+                  ? panelsCopy("explain")
+                  : panelsCopy("otherChat")}
               </p>
             </div>
           </div>
@@ -490,21 +492,21 @@ export function DesktopBrowserPanel({
               className="h-7 rounded-lg border border-[var(--border)] px-2.5 text-[13px] hover:bg-[var(--card-bg)]"
               onClick={() => answerPermission("deny")}
             >
-              Don't allow
+              {panelsCopy("deny")}
             </button>
             <button
               type="button"
               className="h-7 rounded-lg border border-[var(--border)] px-2.5 text-[13px] hover:bg-[var(--card-bg)]"
               onClick={() => answerPermission("once")}
             >
-              Allow for this chat
+              {panelsCopy("once")}
             </button>
             <button
               type="button"
               className="h-7 rounded-lg bg-[var(--primary)] px-2.5 text-[13px] font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
               onClick={() => answerPermission("always")}
             >
-              Always allow
+              {panelsCopy("always")}
             </button>
           </div>
         </div>
@@ -517,11 +519,11 @@ export function DesktopBrowserPanel({
           {showEmptyState && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-6 text-center">
               <GlobeIcon className="mb-1 h-5 w-5 text-[var(--muted)]" />
-              <p className="text-[15px] text-[var(--fg)]">Browse with Coscribe</p>
+              <p className="text-[15px] text-[var(--fg)]">{panelsCopy("browse")}</p>
               <p className="text-sm leading-snug text-[var(--muted)]">
-                Type a URL or ask Coscribe to open a site.
+                {panelsCopy("openHint")}
                 <br />
-                Coscribe can read, click, and type.
+                {panelsCopy("browseHint")}
               </p>
             </div>
           )}

@@ -700,7 +700,7 @@ def build_langgraph_agent(
     if auto_compact_tokens is not None:
         middleware += _compaction(model, auto_compact_tokens, open_tasks, tools)
 
-    middleware += turn_end(open_tasks, tools, resolve_file)
+    middleware += turn_end(open_tasks, tools, resolve_file, redact)
     middleware += [_PatchModelCall(_every_call_answered), _old_tool_ids()]
 
     final_tools = list(tools)

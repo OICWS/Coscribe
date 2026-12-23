@@ -11,12 +11,17 @@ import pytest
 
 from coscribe.conversation import rename_file
 from coscribe.tools.files import FileToolkit
-from coscribe.tools.office.doc import files, read_doc_file, save_doc_edits
+from coscribe.tools.office.doc import files, read_doc_file, remember_doc_version, save_doc_edits
 
 
-def _doc(path: Path, text: str) -> None:
+def _doc(path: Path, text: str, *, editable: bool = False) -> None:
     path.write_text(f"---\ncoscribe: doc\n---\n\n{text}", encoding="utf-8")
-    for item in ("assets/one.png", "versions/1.md", "comments.json"):
+    items = ["assets/one.png", "comments.json"]
+    if editable:
+        remember_doc_version(path, "seen")
+    else:
+        items.append("versions/1.md")
+    for item in items:
         file = path.with_suffix(".doc") / item
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(text.encode())
@@ -75,7 +80,7 @@ def test_editor_rename_conflicts_with_an_edit_holding_the_revision(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = tmp_path / "draft.md"
-    _doc(source, "first")
+    _doc(source, "first", editable=True)
     apply = files.apply_edits
 
     def while_saving(*args):

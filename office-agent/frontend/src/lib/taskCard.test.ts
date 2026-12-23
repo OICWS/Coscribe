@@ -81,9 +81,10 @@ describe("planPanelData", () => {
     expect(planPanelData([create("1", "A"), ...plans])).toEqual({
       tasks: [{ id: "1", content: "A", status: "pending" }],
       plan: "second",
+      planId: plans[1].id,
       pendingPlanId: plans[1].id,
     });
-    expect(planPanelData([agent()])).toEqual({ tasks: [], plan: null, pendingPlanId: null });
+    expect(planPanelData([agent()])).toEqual({ tasks: [], plan: null, planId: null, pendingPlanId: null });
   });
 });
 

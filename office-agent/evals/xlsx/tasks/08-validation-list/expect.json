@@ -84,5 +84,6 @@
     "value": 8
    }
   ]
- }
+ },
+ "edit_checks": ["facts", "cells", "formulas", "validations", "probe", "recalc"]
 }

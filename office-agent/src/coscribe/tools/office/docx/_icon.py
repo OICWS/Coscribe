@@ -80,15 +80,21 @@ def _font(slot: int, height: int, bold: bool, face: str) -> bytes:
 def _text(x: int, y: int, text: str, advance: list[int]) -> bytes:
     """One centred line (EMR_EXTTEXTOUTW): the string, then each character's advance."""
     chars = text.encode("utf-16-le")
+    units = len(chars) // 2
     chars += b"\0" * (-len(chars) % 4)
     string_at = 8 + 16 + 12 + 40
     dx_at = string_at + len(chars)
-    emrtext = struct.pack("<iiIII", x, y, len(text), string_at, 0) + _rect(0, 0, -1, -1)
+    emrtext = struct.pack("<iiIII", x, y, units, string_at, 0) + _rect(0, 0, -1, -1)
     emrtext += struct.pack("<I", dx_at)
     width = sum(advance)
     bounds = _rect(x - width // 2, y, x + width // 2, y + _LINE)
     body = bounds + struct.pack("<Iff", 1, 0.0, 0.0) + emrtext + chars
-    body += b"".join(struct.pack("<i", a) for a in advance)
+    # EMF expects one advance per UTF-16 unit. Keep both halves of a supplementary
+    # character at its origin, and advance once for the whole character.
+    for char, step in zip(text, advance, strict=True):
+        if ord(char) > 0xFFFF:
+            body += struct.pack("<i", 0)
+        body += struct.pack("<i", step)
     return _record(84, body)
 
 

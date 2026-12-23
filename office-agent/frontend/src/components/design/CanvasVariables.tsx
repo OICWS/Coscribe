@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEffect, useRef, useState } from "react";
 import { asHexColour, type CanvasVariable } from "../../lib/designCanvas";
 import { CloseIcon } from "../icons";
@@ -27,7 +28,7 @@ function VariableRow({ variable, onSet }: { variable: CanvasVariable; onSet: (va
         {hex && (
           <input
             type="color"
-            aria-label={`${variable.label} colour`}
+            aria-label={copy("variableColour", { name: variable.label })}
             className="h-8 w-9 shrink-0 cursor-pointer rounded-lg border border-[var(--border)] bg-transparent p-0.5"
             value={hex}
             onChange={(e) => {
@@ -57,13 +58,13 @@ export function CanvasVariables({ variables, onSet, onClose }: { variables: Canv
   return (
     <div
       role="dialog"
-      aria-label="Variables"
+      aria-label={copy("variables")}
       className="absolute right-3 top-14 z-20 flex max-h-[calc(100%-4.5rem)] w-64 flex-col gap-3 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] p-3 shadow-[var(--shadow)]"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
-        <span className="text-sm font-medium">Variables</span>
-        <button type="button" aria-label="Close variables" className="rounded-md p-1 hover:bg-[var(--card-bg)]" onClick={onClose}>
+        <span className="text-sm font-medium">{copy("variables")}</span>
+        <button type="button" aria-label={copy("closeVariables")} className="rounded-md p-1 hover:bg-[var(--card-bg)]" onClick={onClose}>
           <CloseIcon className="h-4 w-4" />
         </button>
       </div>

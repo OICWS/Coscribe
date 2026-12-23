@@ -1,3 +1,4 @@
+import { plainText } from "../../lib/plainCopy";
 import type {
   AskStep,
   CheckOp,
@@ -24,9 +25,9 @@ function words(name: string): string {
 
 /** What a task remembers and when its run started (decision 0034), in words. */
 function memoryWords(head: string, rest: string[]): string | null {
-  if (head === "memory" && rest.length === 1) return `the remembered “${words(rest[0])}”`;
-  if (head === "run" && rest[0] === "started_at") return "when this run started";
-  if (head === "run" && rest[0] === "date") return "this run’s day";
+  if (head === "memory" && rest.length === 1) return plainText("theRemembered", { v1: words(rest[0]) });
+  if (head === "run" && rest[0] === "started_at") return plainText("whenThisRunStarted");
+  if (head === "run" && rest[0] === "date") return plainText("thisRunSDay");
   return null;
 }
 
@@ -36,14 +37,14 @@ export function plainReference(ref: string, inputs: WorkflowInput[]): string {
   const input = inputs.find((i) => i.name === head);
   const own = input ? null : memoryWords(head, rest);
   if (own) return own;
-  const base = input ? input.label || words(head) : `the ${words(head)}`;
+  const base = input ? input.label || words(head) : plainText("the", { v1: words(head) });
   if (rest.length === 0) return input ? `“${base}”` : base;
-  return `${base}${base.endsWith("s") ? "’" : "’s"} ${rest.map(words).join(" ")}`;
+  return plainText(base.endsWith("s") ? "possessiveS" : "possessive", { base, field: rest.map(words).join(" ") });
 }
 
 /** A value as words: a reference is named, plain text is quoted. */
 function plainValue(value: unknown, inputs: WorkflowInput[]): string {
-  if (typeof value !== "string") return "a value";
+  if (typeof value !== "string") return plainText("aValue");
   const ref = wholeReference(value);
   if (ref) return plainReference(ref, inputs);
   // Inside quoted text a reference is a placeholder, so it takes brackets rather than more quotes.
@@ -56,25 +57,25 @@ function plainValue(value: unknown, inputs: WorkflowInput[]): string {
 }
 
 export const OP_WORDS: Record<CheckOp, string> = {
-  eq: "is",
-  ne: "isn’t",
-  gt: "is more than",
-  ge: "is at least",
-  lt: "is less than",
-  le: "is at most",
-  contains: "contains",
-  not_contains: "doesn’t contain",
-  starts_with: "starts with",
-  ends_with: "ends with",
-  not_empty: "isn’t empty",
-  empty: "is empty",
-  before: "is before",
-  after: "is after",
+  get eq() { return plainText("eq"); },
+  get ne() { return plainText("isnT"); },
+  get gt() { return plainText("isMoreThan"); },
+  get ge() { return plainText("isAtLeast"); },
+  get lt() { return plainText("isLessThan"); },
+  get le() { return plainText("isAtMost"); },
+  get contains() { return plainText("contains"); },
+  get not_contains() { return plainText("doesnTContain"); },
+  get starts_with() { return plainText("startsWith"); },
+  get ends_with() { return plainText("endsWith"); },
+  get not_empty() { return plainText("isnTEmpty"); },
+  get empty() { return plainText("isEmpty"); },
+  get before() { return plainText("isBefore"); },
+  get after() { return plainText("isAfter"); },
 };
 
 export function operandWords(operand: Operand, inputs: WorkflowInput[]): string {
   if ("ref" in operand) return plainReference(operand.ref, inputs);
-  if ("count" in operand) return `the number of ${plainReference(operand.count, inputs)}`;
+  if ("count" in operand) return plainText("theNumberOf", { v1: plainReference(operand.count, inputs) });
   return JSON.stringify(operand.value);
 }
 
@@ -89,50 +90,50 @@ export function plainConditions(
     return `${operandWords(condition.left, inputs)} ${OP_WORDS[condition.op]}${right}`;
   });
   if (said.length === 0) return null;
-  return said.join(match === "any" ? " or " : " and ");
+  return said.join(match === "any" ? plainText("or") : plainText("and"));
 }
 
 const ROLE_WORD: Record<string, string> = {
-  textbox: "box",
-  button: "button",
-  combobox: "list",
-  listbox: "list",
-  checkbox: "checkbox",
-  radio: "option",
-  link: "link",
+  get textbox() { return plainText("textbox"); },
+  get button() { return plainText("button"); },
+  get combobox() { return plainText("combobox"); },
+  get listbox() { return plainText("listbox"); },
+  get checkbox() { return plainText("checkbox"); },
+  get radio() { return plainText("radio"); },
+  get link() { return plainText("link"); },
 };
 
 /** `button "Submit claim"` -> The “Submit claim” button: what a step acts on, as a person names it. */
 export function plainElement(ref: unknown, inputs: WorkflowInput[]): string {
   const role = typeof ref === "string" ? (/^(\w+)/.exec(ref)?.[1] ?? "") : "";
   const name = fieldName(ref, inputs);
-  return ROLE_WORD[role] ? `The ${name} ${ROLE_WORD[role]}` : name;
+  return ROLE_WORD[role] ? plainText("the805", { v1: name, v2: ROLE_WORD[role] }) : name;
 }
 
 /** `textbox "Full name"` -> “Full name”: the name a person sees on the page. */
 function fieldName(ref: unknown, inputs: WorkflowInput[]): string {
-  if (typeof ref !== "string") return "a field";
+  if (typeof ref !== "string") return plainText("aField");
   let quoted = /"(.*)"/.exec(ref)?.[1];
-  if (!quoted) return "a field";
+  if (!quoted) return plainText("aField");
   // A dropdown's name on the page runs its label into its options: keep the label.
   if (/^(combobox|listbox)\b/.test(ref)) quoted = quoted.split(/(?:Choose|Select)\W/)[0].trim() || quoted;
   return plainValue(quoted, inputs);
 }
 
 function site(url: unknown): string {
-  if (typeof url !== "string") return "a web page";
+  if (typeof url !== "string") return plainText("aWebPage");
   try {
     // A value filled in per run says nothing about where it goes; the site and the page do.
     const parsed = new URL(url.replace(/\{\{[^}]*\}\}/g, "per-run-value"));
     if (url.includes("{{") && parsed.pathname.includes("per-run-value")) return parsed.host;
     return shortPlace(`${parsed.origin}${parsed.pathname}`);
   } catch {
-    return "a web page";
+    return plainText("aWebPage");
   }
 }
 
-function count(n: number, noun: string): string {
-  return n === 1 ? `1 ${noun}` : `${n} ${noun}s`;
+function count(n: number, noun: "page" | "field" | "thing"): string {
+  return plainText(noun, { count: n });
 }
 
 function pages(n: number): string {
@@ -140,66 +141,66 @@ function pages(n: number): string {
 }
 
 function tabsSentence(args: Record<string, unknown>): string | null {
-  if (args.action === "new") return `Opens ${args.url ? site(args.url) : "a blank page"} in a new tab`;
-  if (args.action === "close") return Array.isArray(args.tab_ids) ? `Closes ${pages(args.tab_ids.length)}` : "Closes a page";
+  if (args.action === "new") return plainText("opensInANewTab", { v1: args.url ? site(args.url) : plainText("blankPage") });
+  if (args.action === "close") return Array.isArray(args.tab_ids) ? plainText("closes", { v1: pages(args.tab_ids.length) }) : plainText("closesAPage");
   if (args.action !== "close_all") return null;
   const keep = Array.isArray(args.keep) ? args.keep : [];
-  if (!keep.length) return "Closes its browser pages";
+  if (!keep.length) return plainText("closesItsBrowserPages");
   return keep.length === 1 && keep[0] === "current"
-    ? "Closes its browser pages except the current one"
-    : `Closes its browser pages except ${pages(keep.length)}`;
+    ? plainText("closesItsBrowserPagesExceptThe")
+    : plainText("closesItsBrowserPagesExcept", { v1: pages(keep.length) });
 }
 
 function toolSentence(tool: string, args: Record<string, unknown>, inputs: WorkflowInput[]): string {
   const value = (key: string) => plainValue(args[key], inputs);
   switch (tool) {
     case "OpenPage":
-      return `Opens ${site(args.url)}`;
+      return plainText("opens", { v1: site(args.url) });
     case "Type":
-      return `Types ${value("text")} into ${fieldName(args.ref, inputs)}`;
+      return plainText("typesInto", { v1: value("text"), v2: fieldName(args.ref, inputs) });
     case "Click":
-      return `Clicks ${fieldName(args.ref, inputs)}`;
+      return plainText("clicks", { v1: fieldName(args.ref, inputs) });
     case "SelectOption": {
       const picked = Array.isArray(args.values) ? args.values[0] : args.values;
-      return `Picks ${plainValue(picked, inputs)} in ${fieldName(args.ref, inputs)}`;
+      return plainText("picksIn", { v1: plainValue(picked, inputs), v2: fieldName(args.ref, inputs) });
     }
     case "WaitForPage":
-      if (Array.isArray(args.any_of)) return `Waits for the page to show ${args.any_of.map((t) => plainValue(t, inputs)).join(" or ")}`;
-      return `Waits for the page to show ${value("text")}`;
+      if (Array.isArray(args.any_of)) return plainText("waitsForThePageToShow", { v1: args.any_of.map((t) => plainValue(t, inputs)).join(plainText("or")) });
+      return plainText("waitsForThePageToShow", { v1: value("text") });
     case "FillForm":
-      return Array.isArray(args.fields) ? `Fills in ${count(args.fields.length, "field")}` : toolLabel(tool);
+      return Array.isArray(args.fields) ? plainText("fillsIn", { v1: count(args.fields.length, "field") }) : toolLabel(tool);
     case "Drag":
-      return args.target ? `Drags ${fieldName(args.ref, inputs)} onto ${fieldName(args.target, inputs)}` : `Drags ${fieldName(args.ref, inputs)}`;
+      return args.target ? plainText("dragsOnto", { v1: fieldName(args.ref, inputs), v2: fieldName(args.target, inputs) }) : plainText("drags", { v1: fieldName(args.ref, inputs) });
     case "Copy":
-      return args.ref ? `Copies ${fieldName(args.ref, inputs)}` : "Copies the selected text";
+      return args.ref ? plainText("copies", { v1: fieldName(args.ref, inputs) }) : plainText("copiesTheSelectedText");
     case "Paste":
-      return `Pastes into ${fieldName(args.ref, inputs)}`;
+      return plainText("pastesInto", { v1: fieldName(args.ref, inputs) });
     case "PageSteps":
-      return Array.isArray(args.steps) ? `Does ${count(args.steps.length, "thing")} on the page` : toolLabel(tool);
+      return Array.isArray(args.steps) ? plainText("doesOnThePage", { v1: count(args.steps.length, "thing") }) : toolLabel(tool);
     case "SaveTable": {
-      const across = args.next_page || args.scroll ? " across its pages" : "";
-      return args.path ? `Saves the table${across} to ${value("path")}` : `Reads the table${across}`;
+      const across = args.next_page || args.scroll ? plainText("acrossItsPages") : "";
+      return args.path ? plainText("savesTheTableTo", { v1: across, v2: value("path") }) : plainText("readsTheTable", { v1: across });
     }
     case "ReadPageText":
-      return args.near ? `Reads ${value("near")} on the page` : "Reads the page’s text";
+      return args.near ? plainText("readsOnThePage", { v1: value("near") }) : plainText("readsThePageSText");
     case "ClickAt":
-      return "Clicks a point on the page";
+      return plainText("clicksAPointOnThePage");
     case "Screenshot":
-      return "Looks at the page";
+      return plainText("looksAtThePage");
     case "SavePageAsPdf":
-      return `Saves the page as ${value("path")}`;
+      return plainText("savesThePageAs", { v1: value("path") });
     case "RunPageScript":
-      return "Works with the page directly";
+      return plainText("worksWithThePageDirectly");
     case "Tabs":
       return tabsSentence(args) ?? toolLabel(tool);
     case "ReadPage":
-      return Array.isArray(args.tab_ids) ? `Reads ${pages(args.tab_ids.length)} at once` : toolLabel(tool);
+      return Array.isArray(args.tab_ids) ? plainText("readsAtOnce", { v1: pages(args.tab_ids.length) }) : toolLabel(tool);
     case "Read":
-      return `Reads ${value("path")}`;
+      return plainText("reads", { v1: value("path") });
     case "Write":
-      return `Saves ${value("path")}`;
+      return plainText("saves", { v1: value("path") });
     case "Glob":
-      return `Lists the files in ${value("path")}`;
+      return plainText("listsTheFilesIn", { v1: value("path") });
     default:
       return toolLabel(tool);
   }
@@ -207,32 +208,32 @@ function toolSentence(tool: string, args: Record<string, unknown>, inputs: Workf
 
 export function listWords(items: string[]): string {
   if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  return plainText("and862", { v1: items.slice(0, -1).join(", "), v2: items[items.length - 1] });
 }
 
 function askSentence(step: AskStep): string {
   const named = step.fields.map((f) => `“${f.label || words(f.name)}”`);
-  const shown = named.length > 3 ? [...named.slice(0, 2), `${named.length - 2} more`] : named;
-  const then = step.on_timeout === "defaults" ? "goes on with the defaults" : "the run stops";
-  const timeout = step.timeout_hours ? `; if no one answers in ${duration(Math.round(step.timeout_hours * 60))}, ${then}` : "";
-  return `Asks you for ${listWords(shown)}${timeout}`;
+  const shown = named.length > 3 ? [...named.slice(0, 2), plainText("more", { v1: named.length - 2 })] : named;
+  const then = step.on_timeout === "defaults" ? plainText("goesOnWithTheDefaults") : plainText("theRunStops");
+  const timeout = step.timeout_hours ? plainText("ifNoOneAnswersIn", { v1: duration(Math.round(step.timeout_hours * 60)), v2: then }) : "";
+  return plainText("asksYouFor", { v1: listWords(shown), v2: timeout });
 }
 
 /** "Waits 10 minutes", "Waits until 17:00", "Waits for “done.xlsx” to appear". */
 function waitSentence(step: WaitStep, inputs: WorkflowInput[]): string {
-  if (step.until === "duration") return `Waits ${duration(step.minutes ?? 0)}`;
+  if (step.until === "duration") return plainText("waits", { v1: duration(step.minutes ?? 0) });
   if (step.until === "time") {
-    const day = step.on ? ` on ${plainDay(step.on, inputs)}` : "";
-    return `Waits until ${step.at ?? "a time"}${day}`;
+    const day = step.on ? plainText("on", { v1: plainDay(step.on, inputs) }) : "";
+    return plainText("waitsUntil", { v1: step.at ?? plainText("timeOfDay"), v2: day });
   }
-  return `Waits up to ${duration(step.max_minutes ?? 1440)} for ${plainValue(step.path ?? "", inputs)} to appear`;
+  return plainText("waitsUpToFor", { v1: duration(step.max_minutes ?? 1440), v2: plainValue(step.path ?? "", inputs) });
 }
 
 const DAY_WORDS: Record<string, string> = {
-  today: "today",
-  yesterday: "yesterday",
-  week_start: "Monday this week",
-  month_start: "the 1st of this month",
+  get today() { return plainText("today"); },
+  get yesterday() { return plainText("yesterday"); },
+  get week_start() { return plainText("mondayThisWeek"); },
+  get month_start() { return plainText("the1StOfThisMonth"); },
 };
 
 function plainDay(on: string, inputs: WorkflowInput[]): string {
@@ -241,7 +242,7 @@ function plainDay(on: string, inputs: WorkflowInput[]): string {
 
 /** 90 -> "1 hour 30 minutes", 2880 -> "2 days". */
 export function duration(minutes: number): string {
-  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  const plural = (count: number, unit: "day" | "hour" | "minute") => plainText(unit, { count });
   if (minutes >= 1440 && minutes % 1440 === 0) return plural(minutes / 1440, "day");
   if (minutes >= 60) {
     const rest = minutes % 60;
@@ -262,36 +263,36 @@ export function plainDetail(
     case "tool":
       return toolSentence(step.tool, step.args, inputs);
     case "script":
-      return "Runs a small program on this computer";
+      return plainText("runsASmallProgramOnThis");
     case "llm":
-      return "AI reads what came before and writes the result";
+      return plainText("aiReadsWhatCameBeforeAnd");
     case "agent":
       return step.autonomy === "bounded"
-        ? "AI works it out with the tools it was given"
-        : "AI works it out its own way";
+        ? plainText("aiWorksItOutWithThe")
+        : plainText("aiWorksItOutItsOwn");
     case "check":
-      return step.otherwise === "end" ? "Ends the run quietly if this isn’t so" : "Stops the run if this isn’t so";
+      return step.otherwise === "end" ? plainText("endsTheRunQuietlyIfThis") : plainText("stopsTheRunIfThisIsn");
     case "approval":
-      return "Waits for your OK before going on";
+      return plainText("waitsForYourOkBeforeGoing");
     case "ask":
       return askSentence(step);
     case "wait":
       return waitSentence(step, inputs);
     case "remember": {
       const label = memory.find((entry) => entry.name === step.name)?.label;
-      return `Keeps “${label || words(step.name)}” for the next run`;
+      return plainText("keepsForTheNextRun", { v1: label || words(step.name) });
     }
     case "run_task": {
       const name = taskNames.get(step.task);
-      return name ? `Runs your task “${name}” and waits for it to finish` : "Runs another of your tasks";
+      return name ? plainText("runsYourTaskAndWaits", { v1: name }) : plainText("runsAnotherOfYourTasks");
     }
     case "branch":
     case "loop":
       return null;
     case "choice":
-      return `Goes one way by ${plainReference(step.value, inputs)}`;
+      return plainText("goesOneWayBy", { v1: plainReference(step.value, inputs) });
     case "parallel":
-      return `Does ${step.lanes.length} things at the same time, then goes on`;
+      return plainText("doesThingsAtTheSame", { v1: step.lanes.length });
   }
 }
 
@@ -299,33 +300,33 @@ export function plainDetail(
 export function plainKind(step: WorkflowStep): string {
   switch (step.kind) {
     case "tool":
-      if (originalToolId(step.tool).startsWith("browser_")) return "Website";
-      if (/(file|xlsx|docx|pptx|pdf)/.test(originalToolId(step.tool))) return "File";
-      return "Action";
+      if (originalToolId(step.tool).startsWith("browser_")) return plainText("website");
+      if (/(file|xlsx|docx|pptx|pdf)/.test(originalToolId(step.tool))) return plainText("file");
+      return plainText("action");
     case "script":
-      return "Program";
+      return plainText("program");
     case "llm":
     case "agent":
-      return "AI";
+      return plainText("ai");
     case "check":
-      return "Check";
+      return plainText("check");
     case "approval":
-      return "Your OK";
+      return plainText("yourOk");
     case "ask":
-      return "Your answer";
+      return plainText("yourAnswer");
     case "wait":
-      return "Wait";
+      return plainText("wait");
     case "remember":
-      return "Memory";
+      return plainText("memory");
     case "run_task":
-      return "Task";
+      return plainText("task");
     case "branch":
-      return "If";
+      return plainText("if890");
     case "choice":
-      return "Paths";
+      return plainText("paths");
     case "parallel":
-      return "At once";
+      return plainText("atOnce");
     case "loop":
-      return "Repeat";
+      return plainText("repeat");
   }
 }

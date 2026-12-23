@@ -35,6 +35,13 @@ EXPECTED = {
     "extra": "preservation failed",
 }
 
+VERDICTS = {
+    "exact": "correct",
+    "unchanged": "unchanged",
+    "wrong": "wrong_target",
+    "extra": "collateral",
+}
+
 
 def _word(package: ZipFile, case: str) -> dict[str, bytes]:
     name = "word/document.xml"
@@ -153,6 +160,7 @@ def _score(task: Task, folder: Path, case: str) -> dict[str, Any]:
         "case": case,
         "expected": EXPECTED[case],
         "observed": _verdict(task, case, report),
+        "verdict": report["verdict"],
         "edit": report["edit_correct"],
         "preservation": report["preservation"],
         "outcome": report["outcome"],
@@ -207,7 +215,10 @@ def main() -> None:
             raise SystemExit("The repeat changed previous outputs")
         if first != second:
             raise SystemExit("The two offline passes differ")
-        if any(line["expected"] != line["observed"] for line in first):
+        if any(
+            line["expected"] != line["observed"] or line["verdict"] != VERDICTS[line["case"]]
+            for line in first
+        ):
             raise SystemExit("Unexpected verdicts")
         print(f"{len(first)} controls matched twice. Originals and previous outputs unchanged.")
 

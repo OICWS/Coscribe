@@ -1,0 +1,7 @@
+{
+  "justNow": "刚刚",
+  "today": "今天",
+  "yesterday": "昨天",
+  "editedAt": "{when}编辑",
+  "archiveAfter": { "one": "{count} 天后", "other": "{count} 天后" }
+}

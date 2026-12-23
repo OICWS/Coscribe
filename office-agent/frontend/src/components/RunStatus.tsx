@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useRef, useState } from "react";
 import { useAppearance } from "../lib/appearance";
 import { formatElapsed, formatTokenCount } from "../lib/format";
@@ -74,7 +75,7 @@ export function RunStatus({ threadId, turnInFlight, compaction, serverStartedAt,
   if (compaction?.status === "running") {
     return (
       <span className="min-w-0 truncate text-xs tabular-nums text-[var(--muted)]" data-testid="compact-status">
-        {`Compacting conversation… ${formatElapsed(now - compaction.startedAt)}`}
+        {chat("compacting", { time: formatElapsed(now - compaction.startedAt) })}
       </span>
     );
   }
@@ -84,21 +85,21 @@ export function RunStatus({ threadId, turnInFlight, compaction, serverStartedAt,
   const tokenDelta = Math.max(0, totalTokens - start.tokens);
 
   return (
-    // The time and tokens wait for a wide composer; "Stopping…" shows at any width, as the only
+    // The time and tokens wait for a wide composer; chat("stopping") shows at any width, as the only
     // sign that the stop was received while the turn takes time to end.
     <span className={`${stopping ? "inline" : "hidden @[600px]:inline"} shrink-0 text-xs tabular-nums text-[var(--muted)]`} data-testid="run-status">
       {workflowTest && (
         <span data-testid="workflow-test-progress">
-          Testing workflow {workflowTest.done}/{workflowTest.total}
+          {chat("testing", workflowTest)}
           {(!simple || stopping) && " · "}
         </span>
       )}
       {stopping ? (
-        "Stopping…"
+        chat("stopping")
       ) : simple ? null : (
         <>
           {formatElapsed(now - start.at)}
-          {tokenDelta > 0 && <> · {formatTokenCount(tokenDelta)} tokens</>}
+          {tokenDelta > 0 && <> · {chat("consumed", { amount: formatTokenCount(tokenDelta) })}</>}
         </>
       )}
     </span>

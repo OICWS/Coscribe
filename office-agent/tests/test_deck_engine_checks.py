@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from coscribe_pptx import check_file
 from coscribe_pptx.checker import (
     claims,
     is_known,
@@ -19,10 +20,16 @@ from coscribe_pptx.checker import (
     number_values,
 )
 from docx import Document
+from lxml import etree
 from openpyxl import Workbook
 from PIL import Image
 from pptx import Presentation
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.oxml.ns import qn
+from pptx.util import Pt
 
+from coscribe.tools.office.pptx import deck_findings
 from coscribe.tools.office.pptx.engine import (
     MANIFEST,
     DeckChangedError,
@@ -509,3 +516,138 @@ def test_a_chart_set_in_georgia_is_a_warning(tmp_path: Path) -> None:
         "so they look misaligned: give the chart Cambria, Times New Roman or a sans face"
     ]
     assert cambria == []
+
+
+_CARD = '<rect x="100" y="200" width="300" height="100" fill="#EEF2F7"/>'
+
+
+def _lines(count: int, x: int = 116) -> str:
+    return "".join(
+        f'<text x="{x}" y="{230 + 24 * i}" font-size="18" fill="#1E2A36">第{i + 1}条要点</text>'
+        for i in range(count)
+    )
+
+
+def test_text_past_the_bottom_of_its_card_is_reported(tmp_path: Path) -> None:
+    long = (
+        '<text x="116" y="240" font-size="24" fill="#1E2A36">'
+        "这一行说明文字比卡片宽得多所以会越过右边框</text>"
+    )
+
+    _, warnings = _findings(tmp_path, _CARD + long)
+
+    assert any("right edge of the card" in w and "这一行说明" in w for w in warnings), warnings
+
+
+def test_text_inside_its_card_and_text_without_a_card_are_not_reported(tmp_path: Path) -> None:
+    free = '<text x="500" y="240" font-size="24" fill="#1E2A36">卡片外面的文字可以很长很长</text>'
+
+    _, warnings = _findings(tmp_path, _CARD + _lines(3) + free)
+
+    assert not [w for w in warnings if "edge of" in w]
+
+
+def _boxed(tmp_path: Path, lines: int, *, own_fill: bool = False) -> Path:
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    if not own_fill:
+        card = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Pt(100), Pt(100), Pt(200), Pt(60))
+        card.fill.solid()
+    box = slide.shapes.add_textbox(Pt(104), Pt(102), Pt(192), Pt(56))
+    if own_fill:
+        box.fill.solid()
+    for i in range(lines):
+        paragraph = box.text_frame.paragraphs[0] if i == 0 else box.text_frame.add_paragraph()
+        run = paragraph.add_run()
+        run.text, run.font.size = f"Point {i + 1}", Pt(12)
+    path = tmp_path / "boxed.pptx"
+    prs.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize("own_fill", [False, True])
+def test_a_saved_deck_reports_a_list_taller_than_its_box(tmp_path: Path, own_fill: bool) -> None:
+    def spilled(lines: int) -> list[str]:
+        report = check_file(_boxed(tmp_path, lines, own_fill=own_fill))
+        return [w for w in report.pages[0].warnings if "bottom edge of" in w]
+
+    assert spilled(3) == []
+    assert len(spilled(5)) == 1
+
+
+def test_a_blank_last_paragraph_and_an_indent_wider_than_the_box_are_checked(
+    tmp_path: Path,
+) -> None:
+    path = _boxed(tmp_path, 5, own_fill=True)
+    prs = Presentation(str(path))
+    frame = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text_frame.text)
+    frame.text_frame.add_paragraph()
+    prs.save(str(path))
+    assert [w for w in check_file(path).pages[0].warnings if "bottom edge of" in w]
+
+    frame.text_frame.word_wrap = True
+    for paragraph in frame.text_frame.paragraphs:
+        paragraph._p.get_or_add_pPr().set("marL", str(frame.width * 2))
+    prs.save(str(path))
+    assert not [w for w in check_file(path).pages[0].warnings if "edge of" in w]
+
+
+def test_shares_and_lengths_written_with_a_unit_are_read(tmp_path: Path) -> None:
+    path = _boxed(tmp_path, 5, own_fill=True)
+    prs = Presentation(str(path))
+    frame = next(s for s in prs.slides[0].shapes if s.has_text_frame and s.text_frame.text)
+    body = frame.text_frame._txBody.bodyPr
+    for old in list(body):
+        body.remove(old)
+    fit = body.makeelement(qn("a:normAutofit"), {"fontScale": "100%", "lnSpcReduction": "0%"})
+    body.append(fit)
+    body.set("tIns", "0.1in")
+    prs.save(str(path))
+    assert [w for w in check_file(path).pages[0].warnings if "bottom edge of" in w]
+
+    fit.set("fontScale", "20%")
+    prs.save(str(path))
+    assert not [w for w in check_file(path).pages[0].warnings if "edge of" in w]
+
+
+def test_a_small_line_above_the_titles_is_one_finding_for_the_deck(tmp_path: Path) -> None:
+    label = '<text x="64" y="40" font-size="14" fill="#1E2A36">PUBLIC BRIEFING</text>'
+    below = '<text x="64" y="112" font-size="14" fill="#1E2A36">2026</text>'
+    for name, extra in (("labelled", label), ("plain", below)):
+        pages = tmp_path / f"{name}-pages"
+        pages.mkdir()
+        for n in (1, 2):
+            (pages / f"0{n}.svg").write_text(_page(extra), encoding="utf-8")
+        build_deck(pages, tmp_path / f"{name}.pptx")
+
+    found = [f for f in deck_findings(tmp_path / "labelled.pptx") if f["where"].get("part")]
+
+    assert [f["where"]["part"] for f in found] == ["titles"]
+    assert 'slide 1: "PUBLIC BRIEFING" above "标题"' in found[0]["evidence"]
+    assert not [
+        f for f in deck_findings(tmp_path / "plain.pptx") if f["where"].get("part") == "titles"
+    ]
+
+
+def _theme_fonts(deck: Path) -> dict[str, str]:
+    theme = Presentation(str(deck)).slide_masters[0].part.part_related_by(RT.THEME).blob
+    root = etree.fromstring(theme)
+    return {
+        role: root.find(f".//{{*}}{role}/{{*}}latin").get("typeface")
+        for role in ("majorFont", "minorFont")
+    }
+
+
+def test_the_theme_takes_the_fonts_of_the_titles_and_the_text(tmp_path: Path) -> None:
+    pages = tmp_path / "pages"
+    pages.mkdir()
+    title = _TITLE.replace("<text ", '<text font-family="Aptos Display" ').format("Results")
+    text = '<text x="64" y="300" font-size="20" font-family="Aptos" fill="#1E2A36">Body text</text>'
+    (pages / "01.svg").write_text(f"<svg {_SVG}>{title}{text}</svg>", encoding="utf-8")
+
+    build_deck(pages, tmp_path / "deck.pptx")
+
+    assert _theme_fonts(tmp_path / "deck.pptx") == {
+        "majorFont": "Aptos Display",
+        "minorFont": "Aptos",
+    }

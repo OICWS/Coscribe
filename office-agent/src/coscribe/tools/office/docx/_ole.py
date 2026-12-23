@@ -23,7 +23,8 @@ def _ansi(text: str) -> bytes:
 
 
 def _unicode(text: str) -> bytes:
-    return struct.pack("<I", len(text)) + text.encode("utf-16-le")
+    encoded = text.encode("utf-16-le")
+    return struct.pack("<I", len(encoded) // 2) + encoded
 
 
 def _native(name: str, data: bytes) -> bytes:

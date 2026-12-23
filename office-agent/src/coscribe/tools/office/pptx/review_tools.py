@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.theme import (
     THEME_SCHEME_SLOTS,
     parse_theme_color_slots,

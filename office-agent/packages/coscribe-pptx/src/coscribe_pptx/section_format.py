@@ -113,15 +113,29 @@ class SectionError(ValueError):
     """The section is outside the language; the message says where and what to write instead."""
 
     user_message: str | None = None
+    reason: str | None = None
+    slide: int | None = None
 
 
 class UnsafeRebuild(SectionError):
     """The panel can explain this refusal without exposing raw XML or local paths."""
 
-    user_message = (
-        "Change not saved. Check that all pictures are available and the slides use "
-        "compatible sizes, or edit this presentation in PowerPoint."
-    )
+    def __init__(
+        self, message: str, *, slide: int | None = None, canvas: bool = False, picture: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.slide = slide
+        where = f"slide {slide}" if slide else "this slide"
+        if canvas:
+            self.reason = "slide_canvas"
+            advice = f"Match the size of {where} to the presentation and try again."
+        elif picture:
+            self.reason = "slide_picture"
+            advice = f"Check the picture on {where} and try again."
+        else:
+            self.reason = "slide_render"
+            advice = f"Check the content of {where} or edit it in PowerPoint."
+        self.user_message = f"Change not saved. {advice}"
 
 
 class TemplateEdit(SectionError):

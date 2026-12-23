@@ -168,9 +168,14 @@ def add_chart_paragraph(
     while f"/word/charts/chart{number}.xml" in existing:
         number += 1
 
+    # Imported documents need not number a chart and its embedded workbook alike.
+    book_number = 1
+    while f"/word/embeddings/Microsoft_Excel_Sheet{book_number}.xlsx" in existing:
+        book_number += 1
+
     xml_blob, workbook_blob = _chart_xml(chart_type, categories, series, title, fonts, colors)
     workbook_part = Part(
-        PackURI(f"/word/embeddings/Microsoft_Excel_Sheet{number}.xlsx"),
+        PackURI(f"/word/embeddings/Microsoft_Excel_Sheet{book_number}.xlsx"),
         _XLSX_CT,
         workbook_blob,
         package,

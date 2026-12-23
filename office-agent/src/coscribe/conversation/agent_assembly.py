@@ -73,7 +73,7 @@ from .plan_mode_entry import build_plan_mode_entry_tools
 from .provenance import CARRIERS
 from .push_notification import Send, build_push_notification_tools
 from .save_offer import SaveOffer
-from .turn_text import build_instructions
+from .turn_text import build_instructions, usage_is_estimated
 from .workspace_folder import WorkspaceFolders, under_own_variables
 
 # Any fixed namespace keeps a conversation's id the same across restarts.
@@ -472,11 +472,7 @@ class AgentAssembly:
             if skill.name in self._host.enabled_skill_names
         ]
         skills_listing = format_skill_listing(skills) if skills else ""
-        last_total = (
-            self._host._last_usage_metadata["total_tokens"]
-            if self._host._last_usage_metadata
-            else None
-        )
+        usage = self._host._last_usage_metadata
         base_tools = list(self._host._base_tools)
         mcp_tools = list(self._host._extra_tools)
         core_names, defer = self.tool_binding(self._host._model_string, [*base_tools, *mcp_tools])
@@ -496,7 +492,8 @@ class AgentAssembly:
             mcp_tools=mcp_tools,
             context_window=self._host._context_window or 0,
             auto_compact_threshold=self._host.settings.auto_compact_threshold,
-            last_total_tokens=last_total,
+            last_total_tokens=usage["total_tokens"] if usage else None,
+            last_total_estimated=usage is not None and usage_is_estimated(usage),
         )
 
 

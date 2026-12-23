@@ -13,6 +13,7 @@ from ..config import Settings
 from ..conversation import ChatFiles, OfferLog, ThreadModelStore
 from ..runtime import Environments
 from ..runtime_lg import CheckpointConversations
+from ..state_files import write_state
 from ..thread_paths import thread_file
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
@@ -56,8 +57,7 @@ class ThreadFiles:
         if not folders:
             self.workspace_sidecar_path(thread_id).unlink(missing_ok=True)
             return
-        self._settings.state_dir.mkdir(parents=True, exist_ok=True)
-        self.workspace_sidecar_path(thread_id).write_text(json.dumps(folders), encoding="utf-8")
+        write_state(self.workspace_sidecar_path(thread_id), folders)
 
     def folders_of(self, thread_id: str) -> list[str]:
         """The folders a conversation works in, the main one first; none means the default

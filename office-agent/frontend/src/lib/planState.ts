@@ -28,7 +28,7 @@ export function planTitleOf(plan: string): string {
 }
 
 export type PlanPanelAction =
-  | { type: "planComments"; plan: string; comments: PlanComment[] }
+  | { type: "planComments"; planId: string; comments: PlanComment[] }
   | { type: "planSteps"; planId: string; steps: DraftStep[] };
 
 export function usePlanState(
@@ -37,8 +37,8 @@ export function usePlanState(
   dispatch: Dispatch<ChatAction>,
   openPanel: () => void,
 ) {
-  const { tasks, plan, pendingPlanId } = planPanelData(items);
-  const comments = usePlanComments(plan);
+  const { tasks, plan, planId, pendingPlanId } = planPanelData(items);
+  const comments = usePlanComments(planId);
   const draft = usePlanTaskDraft(pendingPlanId);
   const steps = pendingPlanId === null ? null : (draft?.steps ?? stepsOf(tasks));
 
@@ -49,7 +49,7 @@ export function usePlanState(
   }, [pendingPlanId]);
 
   const onPanelAction = (action: PlanPanelAction) => {
-    if (action.type === "planComments") setPlanComments(action.plan, action.comments);
+    if (action.type === "planComments") setPlanComments(action.planId, action.comments);
     else setPlanTaskDraft(action.planId, planTaskDraftOf(action.planId)?.base ?? tasks, action.steps);
   };
 
@@ -62,7 +62,7 @@ export function usePlanState(
     send({
       type: "question_response",
       id: item.id,
-      answer: choice === "revise" ? `revise:${withPlanComments(item.plan, feedback)}` : choice,
+      answer: choice === "revise" ? `revise:${withPlanComments(item.id, feedback)}` : choice,
       ...(edits ? { tasks: edits } : {}),
     });
   };
@@ -72,13 +72,13 @@ export function usePlanState(
     answer,
     onPanelAction,
     /** What a Plan panel in its own window is sent. */
-    panelState: { tasks, plan, comments, review },
+    panelState: { tasks, plan, planId, comments, review },
     /** The docked Plan panel's props. */
     panelProps: {
       tasks,
       plan,
       comments,
-      onComments: (next: PlanComment[]) => setPlanComments(plan ?? "", next),
+      onComments: (next: PlanComment[]) => planId !== null && setPlanComments(planId, next),
       review: review && { steps: review.steps, onSteps: (next: DraftStep[]) => onPanelAction({ type: "planSteps", planId: review.planId, steps: next }) },
     },
   };

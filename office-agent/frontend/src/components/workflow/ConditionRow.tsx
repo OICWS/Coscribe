@@ -1,3 +1,4 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { controlClass } from "../../lib/formStyles";
 import { OP_LABEL, operandReference, UNARY_OPS } from "../../lib/workflowLabels";
 import type { CheckOp, Condition, Match, Operand } from "../../types/workflow";
@@ -7,16 +8,16 @@ import { SelectMenu, type SelectOption } from "../SelectMenu";
 type OperandMode = "ref" | "count" | "value";
 type LiteralType = "text" | "number" | "boolean";
 
-const MODE_LABEL: Record<OperandMode, string> = { ref: "Value of", count: "Count of", value: "Fixed" };
+const MODE_LABEL: Record<OperandMode, string> = { get ref() { return controlsText("valueOf"); }, get count() { return controlsText("countOf"); }, get value() { return controlsText("fixed"); } };
 const OPS = Object.keys(OP_LABEL) as CheckOp[];
 const LITERAL_TYPES: SelectOption<LiteralType>[] = [
-  { value: "text", label: "text" },
-  { value: "number", label: "number" },
-  { value: "boolean", label: "yes / no" },
+  { value: "text", get label() { return controlsText("literalText"); } },
+  { value: "number", get label() { return controlsText("literalNumber"); } },
+  { value: "boolean", get label() { return controlsText("yesNo"); } },
 ];
 const YES_NO: SelectOption<"yes" | "no">[] = [
-  { value: "yes", label: "yes" },
-  { value: "no", label: "no" },
+  { value: "yes", get label() { return controlsText("literalYes"); } },
+  { value: "no", get label() { return controlsText("literalNo"); } },
 ];
 
 function modeOf(operand: Operand): OperandMode {
@@ -58,7 +59,7 @@ function OperandEditor({
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
       <SelectMenu
-        ariaLabel={`${label}: kind`}
+        ariaLabel={controlsText("kind", { v1: label })}
         variant="field"
         triggerClassName="py-1 text-[13px]"
         value={mode}
@@ -69,11 +70,11 @@ function OperandEditor({
         <LiteralEditor value={operand.value} label={label} onChange={(value) => onChange({ value })} />
       ) : (
         <input
-          aria-label={`${label}: name`}
+          aria-label={controlsText("name", { v1: label })}
           list={valuesListId}
           spellCheck={false}
           className={`${controlClass} w-44 py-1 font-mono text-[12.5px]`}
-          placeholder="name or name.field"
+          placeholder={controlsText("nameOrNameField")}
           value={operandReference(operand) ?? ""}
           onChange={(e) => onChange(mode === "ref" ? { ref: e.target.value.trim() } : { count: e.target.value.trim() })}
         />
@@ -100,7 +101,7 @@ function LiteralEditor({
   return (
     <>
       <SelectMenu
-        ariaLabel={`${label}: type`}
+        ariaLabel={controlsText("type", { v1: label })}
         variant="field"
         triggerClassName="py-1 text-[13px]"
         value={type}
@@ -109,7 +110,7 @@ function LiteralEditor({
       />
       {type === "boolean" && (
         <SelectMenu
-          ariaLabel={`${label}: value`}
+          ariaLabel={controlsText("value", { v1: label })}
           variant="field"
           triggerClassName="py-1 text-[13px]"
           value={value ? "yes" : "no"}
@@ -119,7 +120,7 @@ function LiteralEditor({
       )}
       {type === "number" && (
         <input
-          aria-label={`${label}: value`}
+          aria-label={controlsText("value", { v1: label })}
           type="number"
           className={`${controlClass} w-24 py-1`}
           value={String(value)}
@@ -128,7 +129,7 @@ function LiteralEditor({
       )}
       {type === "text" && (
         <input
-          aria-label={`${label}: value`}
+          aria-label={controlsText("value", { v1: label })}
           className={`${controlClass} w-36 py-1`}
           value={String(value ?? "")}
           onChange={(e) => onChange(e.target.value)}
@@ -165,11 +166,11 @@ function ConditionRow({
           operand={condition.left}
           onChange={(left) => onChange({ ...condition, left })}
           valuesListId={valuesListId}
-          label={`${label}, left`}
+          label={controlsText("left", { v1: label })}
           defaultReference={defaultReference}
         />
         <SelectMenu
-          ariaLabel={`${label}: comparison`}
+          ariaLabel={controlsText("comparison", { v1: label })}
           variant="field"
           triggerClassName="py-1"
           value={condition.op}
@@ -181,12 +182,12 @@ function ConditionRow({
             operand={condition.right}
             onChange={(right) => onChange({ ...condition, right })}
             valuesListId={valuesListId}
-            label={`${label}, right`}
+            label={controlsText("right", { v1: label })}
             defaultReference={defaultReference}
           />
         )}
       </div>
-      {onRemove && <RemoveButton label={`Remove ${label.toLowerCase()}`} onClick={onRemove} />}
+      {onRemove && <RemoveButton label={controlsText("remove", { v1: label.toLowerCase() })} onClick={onRemove} />}
     </div>
   );
 }
@@ -218,7 +219,7 @@ export function ConditionsEditor({
   return (
     <div className="flex flex-col gap-2">
       {conditions.length > 1 && (
-        <div role="radiogroup" aria-label={`${label}: how many must hold`} className="flex gap-1 text-[13px]">
+        <div role="radiogroup" aria-label={controlsText("howManyMustHold", { v1: label })} className="flex gap-1 text-[13px]">
           {(["all", "any"] as const).map((value) => (
             <button
               key={value}
@@ -232,7 +233,7 @@ export function ConditionsEditor({
               }`}
               onClick={() => onChange(conditions, value)}
             >
-              {value === "all" ? "All of these" : "Any of these"}
+              {value === "all" ? controlsText("allOfThese") : controlsText("anyOfThese")}
             </button>
           ))}
         </div>

@@ -1,3 +1,4 @@
+import { cx } from "../../lib/connectionsCopy";
 import { useEffect, useRef, useState } from "react";
 import {
   addMcpServer,
@@ -25,7 +26,6 @@ import { buildRows, findPinnedNpmPackage } from "./connectors/helpers";
 import { NoticeText } from "./connectors/NoticeText";
 import { notifyPendingChanged, pendingConnectorAdds, subscribePendingChanged } from "./connectors/pending";
 import { StatusCell } from "./connectors/StatusCell";
-import { SIGN_IN_TEXT } from "./connectors/types";
 import type { ConnectorRow, LocalServerArgs, Notice, RemoteServerArgs } from "./connectors/types";
 
 // Header and rows share it, so each column lines up with its heading.
@@ -102,10 +102,10 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
       setNotice(null);
       const result = await addMcpServer(name, server);
       const rejected = Object.values(result.rejected);
-      if (rejected.length > 0) setNotice({ text: `Not added -- ${rejected[0]}`, error: true });
-      else if (result.signin) setNotice({ text: SIGN_IN_TEXT, error: false, signin: { name, url: result.signin.url } });
+      if (rejected.length > 0) setNotice({ text: cx("rejected", { name: rejected[0] }), error: true });
+      else if (result.signin) setNotice({ text: cx("loginMessage"), error: false, signin: { name, url: result.signin.url } });
       else if (result.connected) setNotice(null);
-      else setNotice({ text: `Saved, but couldn't connect${result.error ? ` -- ${result.error}` : "."}`, error: true });
+      else setNotice({ text: cx("saved", { name: result.error ? cx("detail", { name: result.error }) : cx("period") }), error: true });
     });
 
   const needsSetup = (entry: McpCatalogEntry) => entry.setup !== undefined && !apps.saved.includes(entry.setup.group);
@@ -113,7 +113,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
   const connectCatalog = (entry: McpCatalogEntry) => {
     setOpenName(entry.name);
     if (entry.needs_config) {
-      setNotice({ text: `${entry.title ?? entry.name} needs its own token -- add it as a custom connector.`, error: false });
+      setNotice({ text: cx("needsKey", { name: entry.title ?? entry.name }), error: false });
       return;
     }
     if (entry.setup && !apps.saved.includes(entry.setup.group)) return;
@@ -126,9 +126,9 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
   const signIn = (name: string) =>
     withPending(name, async () => {
       const result = await signInMcpServer(name);
-      if (result.signin) setNotice({ text: SIGN_IN_TEXT, error: false, signin: { name, url: result.signin.url } });
+      if (result.signin) setNotice({ text: cx("loginMessage"), error: false, signin: { name, url: result.signin.url } });
       else if (result.connected) setNotice(null);
-      else setNotice({ text: `Couldn't sign in${result.error ? ` -- ${result.error}` : "."}`, error: true });
+      else setNotice({ text: cx("signInFailed", { name: result.error ? cx("detail", { name: result.error }) : cx("period") }), error: true });
     });
 
   const disconnect = async (name: string) => {
@@ -142,14 +142,14 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
   const reconnect = (name: string) =>
     withPending(name, async () => {
       const result = await reconnectMcpServer(name);
-      setNotice(result.connected ? null : { text: `Still couldn't connect${result.error ? ` -- ${result.error}` : "."}`, error: true });
+      setNotice(result.connected ? null : { text: cx("retryFailed", { name: result.error ? cx("detail", { name: result.error }) : cx("period") }), error: true });
     });
 
   const checkUpdate = async (pkg: string, current: string | undefined) => {
     const result = await getNpmLatestVersion(pkg);
-    if ("error" in result) setNotice({ text: `Couldn't check for updates: ${result.error}`, error: true });
-    else if (result.latest === current) setNotice({ text: `Up to date (${current}).`, error: false });
-    else setNotice({ text: `Version ${result.latest} is available.`, error: false, update: { pkg, version: result.latest } });
+    if ("error" in result) setNotice({ text: cx("updateFailed", { name: result.error }), error: true });
+    else if (result.latest === current) setNotice({ text: cx("latest", { name: current }), error: false });
+    else setNotice({ text: cx("available", { name: result.latest }), error: false, update: { pkg, version: result.latest } });
   };
 
   const applyUpdate = (name: string, pkg: string, version: string) =>
@@ -157,8 +157,8 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
       const result = await bumpMcpVersion(name, pkg, version);
       setNotice(
         result.connected
-          ? { text: `Updated to ${version}.`, error: false }
-          : { text: `Updated, but couldn't reconnect${result.error ? ` -- ${result.error}` : "."}`, error: true },
+          ? { text: cx("updated", { name: version }), error: false }
+          : { text: cx("reconnectFailed", { name: result.error ? cx("detail", { name: result.error }) : cx("period") }), error: true },
       );
     });
 
@@ -173,7 +173,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
     try {
       await setConnectorToolPolicies(name, policies);
     } catch {
-      setNotice({ text: "Couldn't save the permission -- try again.", error: true });
+      setNotice({ text: cx("permissionFailed"), error: true });
     }
     pollLiveServers();
   };
@@ -243,22 +243,22 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="mr-1 text-[22px] font-semibold">Connectors</h2>
+        <h2 className="mr-1 text-[22px] font-semibold">{cx("title")}</h2>
         <div className="flex rounded-lg bg-[var(--card-bg)] p-0.5">
           <button type="button" aria-pressed={tab === "yours"} className={segment(tab === "yours")} onClick={() => setTab("yours")}>
-            Yours
+            {cx("yours")}
           </button>
           <button type="button" aria-pressed={tab === "discover"} className={segment(tab === "discover")} onClick={() => setTab("discover")}>
-            Discover
+            {cx("discover")}
           </button>
         </div>
         <div className="flex-1" />
         <div className="flex h-9 w-60 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-3 focus-within:border-[var(--focus)] focus-within:ring-2 focus-within:ring-[var(--focus)]/15">
           <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
           <input
-            aria-label="Search connectors"
+            aria-label={cx("search")}
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
-            placeholder="Search connectors"
+            placeholder={cx("search")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -271,7 +271,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
             className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 text-sm font-medium text-[var(--primary-fg)] hover:bg-[var(--primary-hover)]"
             onClick={() => setAddMenuOpen((v) => !v)}
           >
-            <PlusIcon className="h-4 w-4" /> Add <ChevronDownIcon className="h-3.5 w-3.5" />
+            <PlusIcon className="h-4 w-4" /> {cx("add")} <ChevronDownIcon className="h-3.5 w-3.5" />
           </button>
           {addMenuOpen && (
             <div
@@ -287,7 +287,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
                   setTab("discover");
                 }}
               >
-                Browse Discover
+                {cx("browse")}
               </button>
               <button
                 type="button"
@@ -298,7 +298,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
                   setAdding(true);
                 }}
               >
-                Add custom connector
+                {cx("customAdd")}
               </button>
             </div>
           )}
@@ -310,28 +310,28 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
       <FetchRetry status={status} onRetry={refresh} />
       {tab === "yours" && status === "success" && yours.length === 0 && (
         <p className="py-6 text-center text-sm text-[var(--muted)]">
-          {q ? "No connectors match." : "No connectors yet. Add one from "}
+          {q ? cx("noMatches") : cx("empty")}
           {!q && (
             <button type="button" className="text-[var(--accent)] hover:underline" onClick={() => setTab("discover")}>
-              Discover
+              {cx("discover")}
             </button>
           )}
-          {!q && "."}
+          {!q && cx("end")}
         </p>
       )}
       {tab === "yours" && status === "success" && yours.length > 0 && (
         <div className="flex flex-col">
           <div className={`${ROW_GRID} border-b border-[var(--border)] pb-2 text-[13px] text-[var(--muted)]`}>
-            <span>Connector</span>
-            <span>Type</span>
-            <span>Status</span>
+            <span>{cx("connector")}</span>
+            <span>{cx("type")}</span>
+            <span>{cx("status")}</span>
           </div>
           {yours.map((row) => (
             <div key={row.name} className="border-b border-[var(--border)] py-1 last:border-b-0">
               <div
                 role="button"
                 tabIndex={0}
-                aria-label={`Open ${row.title}`}
+                aria-label={cx("open", { name: row.title })}
                 className={`${ROW_GRID} cursor-pointer rounded-lg py-2 outline-none hover:bg-[var(--card-bg)] focus-visible:bg-[var(--card-bg)]`}
                 onClick={() => openRow(row.name)}
                 onKeyDown={(e) => {
@@ -346,9 +346,9 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
                   <span className="truncate text-[15px]">{row.title}</span>
                 </div>
                 <div className="flex items-center text-[15px]">
-                  {(row.serverInfo?.server_url ?? row.catalogEntry?.server_url) !== undefined ? "Web" : "Local"}
+                  {(row.serverInfo?.server_url ?? row.catalogEntry?.server_url) !== undefined ? cx("web") : cx("local")}
                   {!row.catalogEntry && (
-                    <span className="ml-2 rounded-md bg-[var(--card-bg)] px-1.5 py-0.5 text-xs text-[var(--muted)]">Custom</span>
+                    <span className="ml-2 rounded-md bg-[var(--card-bg)] px-1.5 py-0.5 text-xs text-[var(--muted)]">{cx("custom")}</span>
                   )}
                 </div>
                 <div className="flex items-center">
@@ -363,10 +363,10 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
       {tab === "discover" && status === "success" && (
         <div className="flex flex-col gap-4">
           <h3 className="flex items-center gap-2 text-[17px] font-medium">
-            Connectors <span className="rounded-md bg-[var(--card-bg)] px-1.5 text-xs text-[var(--muted)]">{discover.length}</span>
+            {cx("title")} <span className="rounded-md bg-[var(--card-bg)] px-1.5 text-xs text-[var(--muted)]">{discover.length}</span>
           </h3>
           {discover.length === 0 ? (
-            <p className="py-6 text-center text-sm text-[var(--muted)]">No connectors match "{search.trim()}".</p>
+            <p className="py-6 text-center text-sm text-[var(--muted)]">{cx("noResults", { name: search.trim() })}</p>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               {discover.map((row) => (
@@ -383,8 +383,7 @@ export function ConnectorsTab({ active, start }: { active: boolean; start?: stri
             </div>
           )}
           <p className="text-xs text-[var(--muted)]">
-            Hosted services you sign in to in your own browser: nothing to install, no app to register. Anything else can
-            be added with Add &gt; Add custom connector.
+            {cx("hint")}
           </p>
         </div>
       )}

@@ -47,8 +47,8 @@ def underlay(slide: Any, copied: list[Any], emu_per_px: float) -> str:
     master = layout.slide_master
     painter = _Painter(master, emu_per_px)
     out = [_background(painter, slide, layout, master)]
-    if slide.element.get("showMasterSp", "1") != "0":
-        if layout.element.get("showMasterSp", "1") != "0":
+    if slide.element.get("showMasterSp") not in ("0", "false"):
+        if layout.element.get("showMasterSp") not in ("0", "false"):
             out += painter.tree(master.shapes._spTree, master.part)
         out += painter.tree(layout.shapes._spTree, layout.part)
     out += [painter.shape(el, slide.part) for el in copied]

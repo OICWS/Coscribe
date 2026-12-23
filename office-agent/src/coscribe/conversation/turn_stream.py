@@ -17,7 +17,7 @@ from .doc_drafts import DocDrafts
 from .events import EventSink
 from .stopped_turn import keep_stopped_turn
 from .turn_record import TurnRecorder
-from .turn_text import format_reply, usage_event
+from .turn_text import format_reply, usage_after_compaction, usage_event
 
 
 class TurnStreamHost(Protocol):
@@ -148,6 +148,11 @@ class TurnStreamer:
                                 "retained_user_turns": info["retained_user_turns"],
                             }
                         )
+                        host._last_usage_metadata = usage_after_compaction(
+                            host._last_usage_metadata, info["tokens_saved"]
+                        )
+                        if host._last_usage_metadata is not None:
+                            await websocket.send_json(usage_event(host._last_usage_metadata))
                     for call in event.calls:
                         if call.tool not in host._gated_tool_risks:
                             await host._send_tool_started(call.tool, call.args, websocket)

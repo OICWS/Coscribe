@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from coscribe.tools import _file_locks
+from coscribe import state_files
 from coscribe.tools.office.xlsx.calc import recalculate
 
 
@@ -93,7 +93,7 @@ def test_recalculation_retries_a_transient_windows_replace_error(
     book = Workbook()
     book.active.append(["=1+1"])
     book.save(path)
-    real_replace = _file_locks.os.replace
+    real_replace = state_files.os.replace
     attempts: list[Path] = []
 
     def replace(src: Path, target: Path) -> None:
@@ -102,10 +102,8 @@ def test_recalculation_retries_a_transient_windows_replace_error(
             raise PermissionError("File temporarily in use")
         real_replace(src, target)
 
-    monkeypatch.setattr(_file_locks, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(
-        _file_locks, "os", SimpleNamespace(getpid=_file_locks.os.getpid, replace=replace)
-    )
+    monkeypatch.setattr(state_files, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(state_files, "os", SimpleNamespace(replace=replace))
 
     assert recalculate(path)["status"] == "success"
     assert len(attempts) == 2

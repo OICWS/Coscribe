@@ -330,6 +330,7 @@ def test_partial_style_edits_keep_existing_excel_formatting(tmp_path: Path) -> N
     assert saved.alignment.readingOrder == 2 and saved.alignment.textRotation == 12
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
     tmp_path: Path,
 ) -> None:
@@ -341,6 +342,7 @@ def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
         assert b'fullCalcOnLoad="1"' in archive.read("xl/workbook.xml")
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_an_edit_that_would_lose_sparklines_goes_to_a_copy(tmp_path: Path) -> None:
     path = _with_sparklines(_table(tmp_path / "t.xlsx"))
     original = path.read_bytes()
@@ -353,6 +355,18 @@ def test_an_edit_that_would_lose_sparklines_goes_to_a_copy(tmp_path: Path) -> No
     assert any("Sparkline" in lost for lost in report["lost_if_saved_over_original"])
 
 
+@pytest.mark.parametrize("cell", [["=B2*2"], [{"v": 7, "s": {"bold": True}}]])
+def test_a_formula_or_a_look_keeps_sparklines_in_the_users_own_file(
+    tmp_path: Path, cell: list[Any]
+) -> None:
+    path = _with_sparklines(_table(tmp_path / "t.xlsx"))
+    result = write_cells(path, [{"sheet": "Data", "at": "D2", "rows": [cell]}])
+    assert not result["saved_as_copy"]
+    with zipfile.ZipFile(path) as z:
+        assert b"<xm:f>Data!B2:B4</xm:f>" in z.read("xl/worksheets/sheet1.xml")
+
+
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_one_cell_write_keeps_the_sparkline_in_the_guarded_copy(tmp_path: Path) -> None:
     from lxml import etree
 

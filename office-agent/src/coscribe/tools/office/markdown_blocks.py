@@ -11,7 +11,9 @@ _SEPARATOR_CELL_RE = re.compile(r"^:?-{2,}:?$")
 def _split_table_row(line: str) -> list[str] | None:
     if not (line.startswith("|") and line.endswith("|") and len(line) >= 2):
         return None
-    return [cell.strip() for cell in line[1:-1].split("|")]
+    # An escaped pipe is cell text, including inside a Markdown code span.
+    cells = re.split(r"(?<!\\)\|", line[1:-1])
+    return [cell.replace(r"\|", "|").strip() for cell in cells]
 
 
 def _is_separator_row(cells: list[str]) -> bool:

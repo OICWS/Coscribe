@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from ...runtime import tool_metadata
+from ...state_files import write_state
 from ...thread_paths import thread_file
-from .._file_locks import file_lock, read_text_with_retry, replace_with_retry
+from .._file_locks import file_lock, read_text_with_retry
 
 VALID_STATUSES = ("pending", "in_progress", "completed")
 
@@ -69,13 +70,7 @@ class TaskToolkit:
             tasks, next_id = self._load_state()
             ids = _NextId(next_id)
             result = edit(tasks, ids)
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = self._path.with_suffix(".tmp")
-            with tmp_path.open("w", encoding="utf-8") as handle:
-                json.dump(
-                    {"next_id": ids.value, "tasks": tasks}, handle, ensure_ascii=False, indent=2
-                )
-            replace_with_retry(tmp_path, self._path)
+            write_state(self._path, {"next_id": ids.value, "tasks": tasks}, indent=2)
         return result
 
     def create(self, content: str) -> dict[str, Any]:

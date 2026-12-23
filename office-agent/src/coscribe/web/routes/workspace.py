@@ -70,6 +70,10 @@ def find_files(root: Path, query: str) -> dict[str, Any]:
         try:
             items = sorted(os.scandir(folder), key=lambda i: i.name.casefold())
         except OSError:
+            # A folder inside may be off limits; when it is the whole workspace, nothing was
+            # searched, and "no matches" would be untrue.
+            if folder == root:
+                raise
             continue
         for item in items:
             visits += 1
@@ -134,7 +138,12 @@ def router(state: AppState) -> APIRouter:
         base = await root_of(thread_id, root)
         if base is None:
             return JSONResponse({"error": "No such folder"}, status_code=404)
-        return find_files(base, q) if q.strip() else {"entries": [], "truncated": False}
+        if not q.strip():
+            return {"entries": [], "truncated": False}
+        try:
+            return find_files(base, q)
+        except OSError as exc:
+            return JSONResponse({"error": f"Couldn't read it: {exc.strerror}"}, status_code=403)
 
     async def get_raw(thread_id: str, root: int, path: str) -> Response:
         base = await root_of(thread_id, root)

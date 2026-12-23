@@ -25,10 +25,11 @@ def deck_edits_since_coscribe(deck: Path) -> dict[str, Any] | None:
     with file_lock(deck):
         log = read_log(folder)
         states, at = log["states"], log["at"]
+        # Undo can put the current pages before a snapshot already reported on a turn.
         known = [
             i
-            for i, s in enumerate(states[: at + 1])
-            if s["by"] == "coscribe" or s["dir"] == log.get("told")
+            for i, s in enumerate(states)
+            if (i <= at and s["by"] == "coscribe") or s["dir"] == log.get("told")
         ]
         if at < 0 or not known or known[-1] == at:
             return None

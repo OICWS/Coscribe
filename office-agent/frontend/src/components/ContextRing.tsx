@@ -1,3 +1,5 @@
+import { formatNumber } from "../lib/i18n";
+import { chat } from "../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { formatTokenCount } from "../lib/format";
@@ -7,6 +9,8 @@ interface ContextRingProps {
   threadId: string;
   totalTokens: number;
   contextWindow: number;
+  /** The total was worked out after a compaction, not reported by the provider. */
+  estimated?: boolean;
   /** null when the provider hasn't reported prompt-cache stats yet this
    * session -- see reducer.ts's own comment on why that stays distinct
    * from "reported, zero tokens cached." */
@@ -16,8 +20,17 @@ interface ContextRingProps {
 const RADIUS = 9;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
+function ringUsage(totalTokens: number, contextWindow: number) {
+  const fraction = Math.min(1, totalTokens / contextWindow);
+  return {
+    percent: fraction * 100,
+    used: formatNumber(fraction, { style: "percent" }),
+    offset: CIRCUMFERENCE * (1 - fraction),
+  };
+}
+
 /** Viewport-bound usage details, independent of the conversation panel's clipping. */
-export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }: ContextRingProps) {
+export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, estimated = false }: ContextRingProps) {
   const [open, setOpen] = useState(false);
   // Bumped every time the popover opens -- ContextBreakdownPanel re-fetches
   // when this changes, so the breakdown reflects "as of the moment you
@@ -58,8 +71,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }
   }, [open]);
 
   if (!contextWindow || totalTokens === 0) return null;
-  const percent = Math.min(100, (totalTokens / contextWindow) * 100);
-  const offset = CIRCUMFERENCE * (1 - percent / 100);
+  const { percent, used, offset } = ringUsage(totalTokens, contextWindow);
 
   return (
     // mr-2.5 puts the ring's centre under the Send button's, which sits inside
@@ -67,7 +79,8 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }
     <div className="relative mr-2.5 shrink-0" ref={rootRef}>
       <button
         type="button"
-        title="Context window"
+        title={chat("capacity")}
+        aria-label={chat("hint", { percent: used })}
         className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         onClick={() =>
           setOpen((v) => {
@@ -92,11 +105,11 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }
         </svg>
       </button>
       {open && createPortal(
-        <div ref={panelRef} data-native-overlay role="dialog" aria-label="Context usage" style={position} className="fixed z-[1000] max-h-[calc(100dvh-16px)] w-80 max-w-[calc(100vw-16px)] overflow-y-auto rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-3 text-sm shadow-[var(--shadow)]">
+        <div ref={panelRef} data-native-overlay role="dialog" aria-label={chat("usage")} style={position} className="fixed z-[1000] max-h-[calc(100dvh-16px)] w-80 max-w-[calc(100vw-16px)] overflow-y-auto rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] p-3 text-sm shadow-[var(--shadow)]">
           <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-            <span className="shrink-0 text-[var(--muted)]">Context window</span>
+            <span className="shrink-0 text-[var(--muted)]">{chat("capacity")}</span>
             <span className="ml-auto max-w-full text-right tabular-nums [overflow-wrap:anywhere]">
-              {formatTokenCount(totalTokens)} / <span className="inline-block whitespace-nowrap">{formatTokenCount(contextWindow)} ({percent.toFixed(0)}%)</span>
+              {estimated && "≈ "}{formatTokenCount(totalTokens)} / <span className="inline-block whitespace-nowrap">{formatTokenCount(contextWindow)} ({chat("used", { percent: used })})</span>
             </span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-[var(--border)]">
@@ -104,9 +117,9 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats }
           </div>
           {cacheStats && (
             <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 border-t border-[var(--border)] pt-1.5">
-              <span className="shrink-0 text-[var(--muted)]" title="Last call">Cache hit</span>
+              <span className="shrink-0 text-[var(--muted)]" title={chat("lastCall")}>{chat("cache")}</span>
               <span className="ml-auto max-w-full text-right tabular-nums [overflow-wrap:anywhere]">
-                {formatTokenCount(cacheStats.cacheReadTokens)} / <span className="inline-block whitespace-nowrap">{formatTokenCount(cacheStats.inputTokens)} ({(cacheStats.hitRate * 100).toFixed(0)}%)</span>
+                {formatTokenCount(cacheStats.cacheReadTokens)} / <span className="inline-block whitespace-nowrap">{formatTokenCount(cacheStats.inputTokens)} ({formatNumber(cacheStats.hitRate, { style: "percent" })})</span>
               </span>
             </div>
           )}

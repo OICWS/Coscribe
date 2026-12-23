@@ -30,6 +30,14 @@ export function fileCards(files: string[], images: string[]): string[] {
   return images.length > 0 ? files.filter((path) => !SAVED_PICTURE.test(path)) : files;
 }
 
+/** A sent message's pictures and files as attachments of a new one: each picture takes back the
+ * path it was saved at, so it goes back as one attachment and not also as a file. */
+export function pairPictures(images: string[], files: string[]): { images: { dataUrl: string; path?: string }[]; files: string[] } {
+  const saved = files.filter((path) => SAVED_PICTURE.test(path));
+  if (saved.length !== images.length) return { images: images.map((dataUrl) => ({ dataUrl })), files };
+  return { images: images.map((dataUrl, i) => ({ dataUrl, path: saved[i] })), files: files.filter((path) => !SAVED_PICTURE.test(path)) };
+}
+
 export function attachmentKind(name: string): "pdf" | "xlsx" | "docx" | "file" {
   if (/\.docx$/i.test(name)) return "docx";
   if (isXlsx(name)) return "xlsx";
