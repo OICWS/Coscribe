@@ -50,6 +50,9 @@ not reinvented.
 `_norm` maps each character of a case-fold expansion back to its original slot.
 `_resolve` refuses a match that would split a source character. A tracked replacement places
 its new text beside its own deletion, not a later pending deletion in the paragraph.
+For a mixed run, replacement and deletion keep bordering inline drawings, tabs and breaks
+outside the edited text. They refuse when the text crosses such an object or the mixed
+run cannot be safely split.
 
 `tracks.py`'s import line (`from .base import ...` →
 `from ._constants import ...`), and `_widen_insertion`, which `replace_text` runs on
