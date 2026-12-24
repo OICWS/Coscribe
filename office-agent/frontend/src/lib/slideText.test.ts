@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { LINE_HEIGHT, clamp, familyName, isBold, isUnderlined, setUnderline } from "./slideText";
+import { setList, LINE_HEIGHT, clamp, familyName, isBold, isUnderlined, setUnderline } from "./slideText";
 
 describe("the text properties' values", () => {
   it("names a font by the first family of its stack", () => {
@@ -43,5 +43,31 @@ describe("underlining a text", () => {
     expect(text.innerHTML).toBe("<u>Send the signed <b>order</b></u>");
     setUnderline(text, false);
     expect(text.innerHTML).toBe("Send the signed <b>order</b>");
+  });
+});
+
+// Bug 259.
+describe("making a list of a text", () => {
+  const listed = (inside: string, kind: "bullet" | "numbered" = "numbered") => {
+    const body = new DOMParser().parseFromString(`<p id="t" style="color:#112233">${inside}</p>`, "text/html").body;
+    return setList(body.firstElementChild!, kind);
+  };
+
+  it.each([
+    ["One<br>Two", ["One", "Two"]],
+    ["<b>One<br>Two</b>", ["<b>One</b>", "<b>Two</b>"]],
+    ['<span style="color:#C00000">One<br><b>Two<br>Three</b></span> end', [
+      '<span style="color:#C00000">One</span>',
+      '<span style="color:#C00000"><b>Two</b></span>',
+      '<span style="color:#C00000"><b>Three</b></span> end',
+    ]],
+    ["a <i>b<br></i>c", ["a <i>b</i>", "c"]],
+    ["<b>One<br><br>Two</b>", ["<b>One</b>", "<b>Two</b>"]],
+    ["<b>One</b>", ["<b>One</b>"]],
+  ])("gives each line of %s an item with the look it had", (inside, items) => {
+    const list = listed(inside);
+    expect(list.localName).toBe("ol");
+    expect(list.id).toBe("t");
+    expect(Array.from(list.children, (item) => item.innerHTML)).toEqual(items);
   });
 });

@@ -9,6 +9,7 @@ built .pptx, so the panel shows what the user will get.
 from __future__ import annotations
 
 import base64
+import math
 import mimetypes
 import re
 from collections.abc import Callable
@@ -45,6 +46,11 @@ _SHAPES = {"sp", "pic", "graphicFrame", "grpSp", "cxnSp"}
 # A comment's anchor names its element by the start of its words; past this it stops being a name.
 _SNIPPET = 32
 _IMAGE_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"}
+
+
+# An affine map, as SVG's matrix(a b c d e f).
+_Place = tuple[float, float, float, float, float, float]
+_SAME_PLACE: _Place = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
 
 
 class NotBuiltFromPages(ValueError):
@@ -170,42 +176,71 @@ def slide_elements(slide: Any, width: int, height: int) -> list[dict[str, Any]]:
     """What a comment can be put on: every shape, inside groups too, with its box as fractions of
     the slide and a label that names it ("Title", 'Text "Q3 at a glance"', "Chart")."""
     found: list[dict[str, Any]] = []
-    _collect(slide.shapes._spTree, (0.0, 0.0, 1.0, 1.0), width, height, found)
+    _collect(slide.shapes._spTree, _SAME_PLACE, width, height, found)
     return found
 
 
-def _collect(
-    tree: Any, place: tuple[float, float, float, float], width: int, height: int, found: list[Any]
-) -> None:
-    """`place` maps the tree's child coordinates to the slide: (offset x, offset y, scale x,
-    scale y), in EMU, as a group's chOff/chExt to off/ext says."""
-    ox, oy, sx, sy = place
+def _collect(tree: Any, place: _Place, width: int, height: int, found: list[Any]) -> None:
+    """`place` maps the tree's child coordinates, in EMU, to the slide."""
     for el in tree:
         tag = el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
         if tag not in _SHAPES:
             continue
         xfrm = el.find(f"{_P}grpSpPr/{_A}xfrm") if tag == "grpSp" else _xfrm(el)
-        if xfrm is None:
+        rect = _rect(xfrm) if xfrm is not None else None
+        if rect is None:
             continue
-        x, y, w, h = _rect(xfrm)
-        box = (ox + x * sx, oy + y * sy, w * sx, h * sy)
+        x, y, w, h = rect
+        turned = _then(_turn(xfrm, rect), place)
         if tag == "grpSp":
-            ch_off, ch_ext = xfrm.find(f"{_A}chOff"), xfrm.find(f"{_A}chExt")
-            if ch_off is None or ch_ext is None:
+            child = _rect(xfrm, "chOff", "chExt")
+            if child is None:
                 continue
-            cx, cy = int(ch_off.get("x", 0)), int(ch_off.get("y", 0))
-            cw, ch = int(ch_ext.get("cx", 1)) or 1, int(ch_ext.get("cy", 1)) or 1
-            gx, gy = box[2] / cw, box[3] / ch
-            _collect(el, (box[0] - cx * gx, box[1] - cy * gy, gx, gy), width, height, found)
+            cx, cy, cw, ch = child
+            sx, sy = w / (cw or 1), h / (ch or 1)
+            inside = _then((sx, 0.0, 0.0, sy, x - cx * sx, y - cy * sy), turned)
+            _collect(el, inside, width, height, found)
             continue
         cnv = el.find(f".//{_P}cNvPr")
+        corners = [_at(turned, a, b) for a in (x, x + w) for b in (y, y + h)]
+        (left, top), (right, bottom) = (
+            [pick(axis) for axis in zip(*corners, strict=True)] for pick in (min, max)
+        )
         found.append(
             {
                 "id": cnv.get("id") if cnv is not None else "",
                 "label": _label(el, tag),
-                "box": [box[0] / width, box[1] / height, box[2] / width, box[3] / height],
+                "box": [
+                    left / width,
+                    top / height,
+                    (right - left) / width,
+                    (bottom - top) / height,
+                ],
             }
         )
+
+
+def _at(place: _Place, x: float, y: float) -> tuple[float, float]:
+    a, b, c, d, e, f = place
+    return a * x + c * y + e, b * x + d * y + f
+
+
+def _then(first: _Place, second: _Place) -> _Place:
+    a, b, c, d, e, f = first
+    p, q, r, s, _e, _f = second
+    x, y = _at(second, e, f)
+    return a * p + b * r, a * q + b * s, c * p + d * r, c * q + d * s, x, y
+
+
+def _turn(xfrm: Any, rect: tuple[float, float, float, float]) -> _Place:
+    """The flips and the rotation of a shape or group, about the middle of its box."""
+    x, y, w, h = rect
+    turn = math.radians(int(xfrm.get("rot", 0)) / 60000)
+    flip_x, flip_y = (-1 if xfrm.get(n) in ("1", "true") else 1 for n in ("flipH", "flipV"))
+    a, b = math.cos(turn) * flip_x, math.sin(turn) * flip_x
+    c, d = -math.sin(turn) * flip_y, math.cos(turn) * flip_y
+    mx, my = x + w / 2, y + h / 2
+    return a, b, c, d, mx - a * mx - c * my, my - b * mx - d * my
 
 
 def _xfrm(el: Any) -> Any:
@@ -215,10 +250,13 @@ def _xfrm(el: Any) -> Any:
     return found
 
 
-def _rect(xfrm: Any) -> tuple[float, float, float, float]:
-    off, ext = xfrm.find(f"{_A}off"), xfrm.find(f"{_A}ext")
+def _rect(
+    xfrm: Any, place: str = "off", size: str = "ext"
+) -> tuple[float, float, float, float] | None:
+    """None where the shape leaves its position or its size to the layout."""
+    off, ext = xfrm.find(f"{_A}{place}"), xfrm.find(f"{_A}{size}")
     if off is None or ext is None:
-        return 0.0, 0.0, 0.0, 0.0
+        return None
     return (
         float(off.get("x", 0)),
         float(off.get("y", 0)),

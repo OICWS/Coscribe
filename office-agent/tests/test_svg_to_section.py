@@ -272,6 +272,29 @@ def test_converted_shapes_keep_their_paint(tmp_path: Path) -> None:
     assert sorted(_paints(converted)[0]) == sorted(_paints(page)[0])
 
 
+def test_stacked_lines_are_one_object_in_the_section_as_in_the_deck(tmp_path: Path) -> None:
+    # Bug 60. The third line has an ID of its own, so it stays a box of its own.
+    look = 'x="64" font-size="24" font-family="Arial" fill="#1F2937"'
+    page = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">'
+        f'<text id="one" y="160" {look}>First line</text><text y="192" {look}>Second line</text>'
+        f'<text id="two" y="224" {look}>Another box</text></svg>'
+    )
+
+    page_deck, converted, _kept = _both(tmp_path, page)
+
+    texts = [
+        # The page's lines are paragraphs and the section's end at a line break.
+        "\n".join(
+            "".join(t.text or "\n" for t in p.iter(f"{_A}t", f"{_A}br"))
+            for p in shape.iter(f"{_A}p")
+        )
+        for deck in (page_deck, converted)
+        for shape in _slides(deck)[0].iter("{*}sp")
+    ]
+    assert texts == ["First line\nSecond line", "Another box"] * 2
+
+
 def test_a_line_rising_to_the_right_keeps_its_direction(tmp_path: Path) -> None:
     page, converted, _kept = _both(tmp_path, SHAPES)
 

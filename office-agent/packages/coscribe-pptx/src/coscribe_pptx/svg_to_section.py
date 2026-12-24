@@ -33,6 +33,7 @@ from coscribe_pptx.compiler import (
     SVG_NS,
     PageReport,
     convert_element,
+    join_stacked_lines,
 )
 from coscribe_pptx.icons import expand_icons
 from coscribe_pptx.section_format import (
@@ -159,6 +160,7 @@ def _prepared(root: ET.Element) -> ET.Element:
     merged into paragraphs, so a text converts to the box the compiler would write."""
     page = copy.deepcopy(root)
     geometry_properties.materialize_inline_geometry_properties(page)
+    join_stacked_lines(page)
     tspan_flattener.flatten_positional_tspans(
         ET.ElementTree(page), merge_paragraphs=True, preserve_line_breaks=True
     )
