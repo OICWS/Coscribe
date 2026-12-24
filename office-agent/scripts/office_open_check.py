@@ -11,12 +11,14 @@ DIR is best inside the repository's `.cache`. Each file is opened from there, re
 nothing else is opened. `open` starts only when no Office program runs, and stops as soon as one
 stays open after a file: it never ends one, since the user may have opened a file of their own in
 it. Close the program and start `open` again; it goes on with the next file. One broken file of
-each kind goes along: a run that does not report those three proves nothing, and fails.
+each kind goes along: a run in which Office does not refuse or repair those three proves nothing,
+and fails. A file that is missing or changed since `make` stops the run before it starts.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -55,7 +57,9 @@ _OPEN = {
     "docx": """
 $app = New-Object -ComObject Word.Application
 $app.Visible = $true; $app.DisplayAlerts = 0; $app.AutomationSecurity = 3
+$found.stage = 'opening'
 $doc = $app.Documents.Open($env:CHECK_FILE, $false, $true, $false)
+$found.stage = 'opened'
 $found.title = $doc.ActiveWindow.Caption
 $found.count = $doc.ComputeStatistics(2)
 $doc.ExportAsFixedFormat("$env:CHECK_OUT.pdf", 17, $false, 0, 3, 1, 1)
@@ -64,7 +68,9 @@ $doc.Close(0)
     "xlsx": """
 $app = New-Object -ComObject Excel.Application
 $app.Visible = $true; $app.DisplayAlerts = $false; $app.AutomationSecurity = 3
+$found.stage = 'opening'
 $doc = $app.Workbooks.Open($env:CHECK_FILE, 0, $true)
+$found.stage = 'opened'
 $found.title = $doc.Windows.Item(1).Caption
 $found.count = $doc.Sheets.Count
 $doc.ExportAsFixedFormat(0, "$env:CHECK_OUT.pdf", 0, $true, $false, 1, 1)
@@ -73,7 +79,9 @@ $doc.Close($false)
     "pptx": """
 $app = New-Object -ComObject PowerPoint.Application
 $app.DisplayAlerts = 1; $app.AutomationSecurity = 3
+$found.stage = 'opening'
 $doc = $app.Presentations.Open($env:CHECK_FILE, -1, 0, -1)
+$found.stage = 'opened'
 $found.title = $doc.Windows.Item(1).Caption
 $found.count = $doc.Slides.Count
 $doc.Slides.Item(1).Export("$env:CHECK_OUT.png", "PNG")
@@ -83,7 +91,7 @@ $doc.Close()
 _SCRIPT = """
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$found = @{{ title = ''; count = 0; error = '' }}
+$found = @{{ title = ''; count = 0; error = ''; stage = 'starting' }}
 $app = $null
 try {{ {body} }} catch {{ $found.error = "$_" }}
 finally {{ if ($app) {{ try {{ if (-not $app.{open}.Count) {{ $app.Quit() }} }} catch {{}} }} }}
@@ -115,9 +123,19 @@ def make(folder: Path) -> None:
             for name, (_, path) in rows.items():
                 shutil.copyfile(path, folder / name)
             _broken(kind, clean.source, folder / f"{kind}-broken.{kind}")
-            listed = {name: edit for name, (edit, _) in rows.items()}
+            listed = {name: _listed(folder / name, edit) for name, (edit, _) in rows.items()}
+            broken = f"{kind}-broken.{kind}"
+            listed[broken] = _listed(folder / broken, "broken on purpose")
             (folder / f"{kind}.json").write_text(json.dumps(listed, indent=1), encoding="utf-8")
             print(f"{kind}: {len(rows)} files and a broken one")
+
+
+def _hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+
+
+def _listed(path: Path, edit: str) -> dict[str, str]:
+    return {"edit": edit, "sha256": _hash(path)}
 
 
 def _broken(kind: str, source: Path, target: Path) -> None:
@@ -159,6 +177,10 @@ def _open_one(path: Path, scratch: Path) -> dict[str, Any]:
     env = {**os.environ, "CHECK_FILE": str(path), "CHECK_OUT": str(out)}
     env.update(TEMP=str(scratch), TMP=str(scratch))
     code = _SCRIPT.format(body=_OPEN[kind], open=COLLECTIONS[kind])
+    exports = (out.with_suffix(".pdf"), out.with_suffix(".png"))
+    for old in exports:
+        old.unlink(missing_ok=True)
+    failed = {"title": "", "count": 0, "stage": ""}
     try:
         run = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", code],
@@ -169,12 +191,14 @@ def _open_one(path: Path, scratch: Path) -> dict[str, Any]:
             env=env,
         )
         found = json.loads(run.stdout.strip().splitlines()[-1])
+        if run.returncode:
+            found = {**failed, "error": f"the script ended with {run.returncode}"}
     except subprocess.TimeoutExpired:
-        found = {"title": "", "count": 0, "error": f"no answer in {SECONDS} seconds"}
+        found = {**failed, "error": f"no answer in {SECONDS} seconds"}
     except (IndexError, ValueError):
-        found = {"title": "", "count": 0, "error": run.stderr.strip()[-500:] or "no result"}
-    exported = [p for p in (out.with_suffix(".pdf"), out.with_suffix(".png")) if p.is_file()]
-    return {**found, "repaired": is_repaired(found["title"], path.name), "exported": bool(exported)}
+        found = {**failed, "error": run.stderr.strip()[-500:] or "no result"}
+    exported = any(p.is_file() and p.stat().st_size for p in exports)
+    return {**found, "repaired": is_repaired(found["title"], path.name), "exported": exported}
 
 
 def _problem(found: dict[str, Any]) -> str:
@@ -187,6 +211,27 @@ def _problem(found: dict[str, Any]) -> str:
     return "" if found["exported"] else "its first page was not exported"
 
 
+def _as_it_should_be(row: dict[str, Any]) -> bool:
+    if "-broken." not in row["file"]:
+        return not row["problem"]
+    # The program itself has to notice: a script that fails in another way proves nothing.
+    return bool(row["repaired"] or (row["error"] and row["stage"] == "opening"))
+
+
+def _files(folder: Path) -> dict[str, dict[str, str]]:
+    """What `make` wrote, each file still as it was."""
+    files: dict[str, dict[str, str]] = {}
+    for kind in PROCESSES:
+        listed = json.loads((folder / f"{kind}.json").read_text(encoding="utf-8"))
+        if f"{kind}-broken.{kind}" not in listed or len(listed) < 2:
+            raise SystemExit(f"{kind}.json does not list edits and a broken file; run `make` again")
+        files.update(listed)
+    changed = [name for name, item in files.items() if _hash(folder / name) != item["sha256"]]
+    if changed or not all(item["sha256"] for item in files.values()):
+        raise SystemExit(f"Missing or changed since `make`: {', '.join(changed)}")
+    return files
+
+
 def open_all(folder: Path) -> int:
     if sys.platform != "win32":
         raise SystemExit("`open` needs Windows with Microsoft Office")
@@ -195,25 +240,26 @@ def open_all(folder: Path) -> int:
     folder = folder.resolve()
     scratch = folder / "exported"
     scratch.mkdir(exist_ok=True)
-    edits: dict[str, str] = {}
-    for kind in PROCESSES:
-        edits.update(json.loads((folder / f"{kind}.json").read_text(encoding="utf-8")))
-        edits[f"{kind}-broken.{kind}"] = "broken on purpose"
+    files = _files(folder)
     result = folder / "result.json"
     rows = json.loads(result.read_text(encoding="utf-8")) if result.exists() else []
+    kept = {(name, item["sha256"]) for name, item in files.items()}
+    rows = [row for row in rows if (row["file"], row.get("sha256")) in kept]
     done = {row["file"] for row in rows}
-    for name, edit in edits.items():
+    for name, item in files.items():
         if name in done:
             continue
         found = _open_one(folder / name, scratch)
         problem = _problem(found)
-        rows.append({"file": name, "edit": edit, "problem": problem, **found})
-        print(f"{name:20} {'ok' if not problem else 'PROBLEM'}  {edit}  {problem}", flush=True)
+        rows.append({"file": name, **item, "problem": problem, **found})
+        print(
+            f"{name:20} {'ok' if not problem else 'PROBLEM'}  {item['edit']}  {problem}", flush=True
+        )
         # Written after each file, so a run that is cut off still says what it saw.
         text = json.dumps(rows, indent=1, ensure_ascii=False)
         result.write_text(text, encoding="utf-8")
         _wait_until_closed()
-    wrong = sum(bool(row["problem"]) != ("-broken." in row["file"]) for row in rows)
+    wrong = sum(not _as_it_should_be(row) for row in rows)
     print(f"{len(rows)} files, {wrong} not as they should be")
     return 1 if wrong else 0
 

@@ -6,7 +6,9 @@ whether Word, Excel or PowerPoint opens it without a repair.
 ## Shipped
 - `scripts/office_open_check.py`: `make` writes about 60 results of the edit tools, `open` opens
   each on Windows and records errors, repairs, the page count and one exported page. One file of
-  each kind is broken on purpose, so a run that notices nothing fails.
+  each kind is broken on purpose, so a run in which Office does not refuse or repair them fails.
+- A file that is missing or changed since `make` stops the run, a kept result counts only for the
+  same file, and a page counts only when this run exported it.
 - `docs/manual-checks.md` says when to run it.
 
 ## Seen
@@ -16,4 +18,5 @@ merged areas that overlap, which Excel refuses.
 
 ## Not verified
 Other versions of Office, a fault that Excel tolerates in silence, and editing on after opening.
-The run with the new broken Excel sample: only that kind of damage was tried, in another file.
+The run was made with the first version of the script, before these checks of its own results. The
+new version has not run with real Office. The new broken Excel sample: only that kind of damage was tried, in another file.
