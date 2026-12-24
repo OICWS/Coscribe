@@ -57,9 +57,9 @@ The app also imports the conversion helpers for viewing and editing.
    in `context.py`. The image resolver is unchanged.
 9. Conversions in `elements.py`, `styles.py`, `utils.py` and `native_objects/` follow the SVG
    where upstream's did not. A circle with one dash is an arc at any thickness, starts at three
-   o'clock, takes any transform, its own or a group's, honours an offset (`_drawn_dash`) and has
+   o'clock, takes any transform, its own or a group's, honours an offset (`drawn_dash`) and has
    the ends its `stroke-linecap` names (`_arc_end`). It shows its part of the circle's linear
-   gradient and refuses a radial one. A linear gradient's stops are placed across
+   gradient and refuses a radial one; its outline is in `rings.py`, which is ours. A linear gradient's stops are placed across
    the whole box, solid beyond its two ends (`_stops_across_box`). A `<polyline>` keeps its fill.
    A picture carries its `aria-label` or `<title>` as `descr` (`picture_description`). A line feed
    in a table cell or a chart's title is an `a:br` (`text_runs_xml`).
