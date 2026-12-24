@@ -721,6 +721,37 @@ def test_a_numbered_heading_style_is_not_taken_for_a_list_style(
     assert next(p for p in document.paragraphs if p.text == "order").style.name == "List Number"
 
 
+@pytest.mark.parametrize("how", ["insert", "tracked"])
+def test_a_list_after_the_new_one_keeps_its_numbers(tmp_path: Path, how: str) -> None:
+    body = "<w:p><w:r><w:t>Start</w:t></w:r></w:p>" + _item("old", _IN_LIST)
+    styles = _style("own", "Nummerierung", _IN_LIST)
+    path = _file_without_styles(tmp_path / "a.docx", body, styles, _numbering("%1)"))
+    document = _write(path, _LISTS, how)
+
+    # One definition is one count, whatever list number leads to it.
+    numbering = document.part.numbering_part.element
+    counts = {
+        text: numbering.num_having_numId(int(_marker(document, text)[3])).abstractNumId.val
+        for text in ("old", "order", "unpack")
+    }
+    assert counts["old"] == 4 and 4 not in (counts["order"], counts["unpack"])
+    assert _marker(document, "order")[:3] == _marker(document, "old")[:3]
+
+
+def test_a_numbered_paragraph_without_any_style_is_read(tmp_path: Path) -> None:
+    body = "<w:p><w:r><w:t>Start</w:t></w:r></w:p>" + _item("old", _IN_LIST)
+    path = _file_without_styles(tmp_path / "a.docx", body, numbering=_numbering("%1)"))
+    with ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    parts["word/styles.xml"] = parts["word/styles.xml"].replace(b' w:default="1"', b"")
+    with ZipFile(path, "w") as out:
+        for name, data in parts.items():
+            out.writestr(name, data)
+    document = _write(path, _LISTS)
+
+    assert _marker(document, "order")[0] == "%1)"
+
+
 def test_a_style_id_with_an_ampersand_is_kept(tmp_path: Path) -> None:
     styles = _style("R&amp;D", "Research", _IN_LIST)
     body = "<w:p><w:r><w:t>Start</w:t></w:r></w:p>" + _item("old", '<w:pStyle w:val="R&amp;D"/>')

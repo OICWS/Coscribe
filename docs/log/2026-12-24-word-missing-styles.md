@@ -12,6 +12,8 @@ the writer asked for "List Bullet" and "Table Grid" by name, so `WriteDocument` 
   outline level.
 - A list style that is added copies the numbering, indent and base style of the lists the document
   already has. Without one it hangs as Word's own does.
+- A new numbered list has a definition of its own, so a list further down keeps its numbers. Before,
+  the items after an inserted list went on counting from it.
 - A list style without a marker keeps its look, and its paragraphs get a numbering of their own.
 - A heading style that is added takes the face and colour of the document's nearest heading.
 - The save check lets the added definitions through by name, never a change to an existing one.

@@ -96,7 +96,7 @@ def add_blocks(
             paragraph = document.add_paragraph(style=found.style)
             _add_inline_runs(paragraph, block.text)
             if ordered and previous_kind != "number":
-                list_num = _restarted_numbering(document, found.num_id)
+                list_num = lists.restarted(found.num_id)
             if ordered or found.unmarked:
                 num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
                 num_pr.get_or_add_numId().val = list_num if ordered else found.num_id
@@ -143,16 +143,6 @@ def _finish_paragraph(
         _mark_paragraph_inserted(paragraph._p, change_author, change_ids)
     if block.comment:
         written.comments.append((paragraph._p, block.comment))
-
-
-def _restarted_numbering(document: Any, num_id: int) -> int:
-    """A new numbering instance for a numbered list, restarting at 1: every List Number
-    paragraph shares the style's one instance, so a second list would go on counting from
-    where the first stopped."""
-    numbering = document.part.numbering_part.element
-    num = numbering.add_num(numbering.num_having_numId(num_id).abstractNumId.val)
-    num.add_lvlOverride(ilvl=0).add_startOverride(1)
-    return int(num.numId)
 
 
 def finish_tocs(

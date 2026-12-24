@@ -219,8 +219,17 @@ def _abstract(document: Any, num_id: str) -> Any:
             wanted = _val(num, "abstractNumId")
             for abstract in root.iterfind(_W + "abstractNum"):
                 if abstract.get(_W + "abstractNumId") == wanted:
-                    return abstract
+                    return _defined(root, abstract)
     return None
+
+
+def _defined(root: Any, abstract: Any) -> Any:
+    """The definition with the levels: one made from a list style only names that style."""
+    if named := _val(abstract, "numStyleLink"):
+        for other in root.iterfind(_W + "abstractNum"):
+            if _val(other, "styleLink") == named:
+                return other
+    return abstract
 
 
 def list_definitions(document: Any) -> set[str]:
@@ -257,6 +266,8 @@ def _ordered(abstract: Any) -> bool | None:
 
 def _is_heading(level_of: Callable[[Any], int | None], style: Any) -> bool:
     """Whether text in this style is a heading, which a list item must not become."""
+    if style is None:
+        return False
     item = _parse(f"<w:p><w:pPr><w:pStyle w:val={quoteattr(style.style_id)}/></w:pPr></w:p>")
     try:
         return level_of(item) is not None
@@ -278,9 +289,12 @@ class ListStyles:
     def __init__(self, document: Any) -> None:
         self._document = document
         self._found: dict[bool, ListStyle] = {}
+        self._made: set[int] = set()
+        self._apart: dict[int, int] = {}
         self._used = Counter(p.style.style_id for p in document.paragraphs if p.style is not None)
         self._level_of = paragraph_levels(document)
         self._examples = self._read_examples()
+        self._blank = next(document.element.body.iter(_W + "p"), None) is None
 
     def _read_examples(self) -> dict[bool, _Example]:
         found: dict[bool, _Example] = {}
@@ -310,6 +324,19 @@ class ListStyles:
             self._found[ordered] = self._own(ordered) or self._added(ordered)
         return self._found[ordered]
 
+    def restarted(self, num_id: int) -> int:
+        """A new numbered list that starts at 1. It shares no definition with a list the document
+        already has: one definition is one count, so the items after the new list would go on
+        from it."""
+        root = _numbering(self._document)
+        if num_id not in self._apart:
+            shared = _abstract(self._document, str(num_id))
+            mine = self._blank or num_id in self._made
+            self._apart[num_id] = num_id if mine else self._add_list(deepcopy(shared))
+        num = root.add_num(root.num_having_numId(self._apart[num_id]).abstractNumId.val)
+        num.add_lvlOverride(ilvl=0).add_startOverride(1)
+        return int(num.numId)
+
     def _own(self, ordered: bool) -> ListStyle | None:
         built_in = _named(self._document, "List Number" if ordered else "List Bullet")
         if built_in is not None:
@@ -333,7 +360,7 @@ class ListStyles:
         document = self._document
         name = "List Number" if ordered else "List Bullet"
         example = self._examples.get(ordered) or self._examples.get(not ordered)
-        base = example.style if example else body_style(document)
+        base = (example.style if example else None) or body_style(document)
         number = self._new_list(ordered)
         # Beside its place in the numbering: a program may let the base style's indent win.
         indent = _first_level(_abstract(document, str(number))).find(f"{_W}pPr/{_W}ind")
@@ -352,25 +379,30 @@ class ListStyles:
 
     def _new_list(self, ordered: bool) -> int:
         """A list definition of our own, a copy of the one the document uses for such lists."""
-        root = _numbering(self._document)
         example = self._examples.get(ordered)
         if example is not None:
             abstract = deepcopy(_abstract(self._document, str(example.num_id)))
-            for tag in ("nsid", "tmpl", "name", "styleLink", "numStyleLink"):
-                for node in abstract.findall(_W + tag):
-                    abstract.remove(node)
-            for linked in abstract.findall(f"{_W}lvl/{_W}pStyle"):
-                linked.getparent().remove(linked)
             _set_indent(_first_level(abstract), example.indent)
             if (start := _first_level(abstract).find(_W + "start")) is not None:
                 start.set(_W + "val", "1")
         else:
             abstract = self._plain_list(ordered)
+        return self._add_list(abstract)
+
+    def _add_list(self, abstract: Any) -> int:
+        root = _numbering(self._document)
+        for tag in ("nsid", "tmpl", "name", "styleLink", "numStyleLink"):
+            for node in abstract.findall(_W + tag):
+                abstract.remove(node)
+        for linked in abstract.findall(f"{_W}lvl/{_W}pStyle"):
+            linked.getparent().remove(linked)
         used = [int(n.get(_W + "abstractNumId")) for n in root.iterfind(_W + "abstractNum")]
         ident = max(used, default=-1) + 1
         abstract.set(_W + "abstractNumId", str(ident))
         root.insert_element_before(abstract, "w:num", "w:numIdMacAtCleanup")
-        return int(root.add_num(ident).numId)
+        number = int(root.add_num(ident).numId)
+        self._made.add(number)
+        return number
 
     def _plain_list(self, ordered: bool) -> Any:
         levels = "".join(
