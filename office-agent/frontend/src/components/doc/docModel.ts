@@ -113,9 +113,15 @@ function calloutNode(text: string, index: number, parse: (text: string) => JSONC
   return { type: "callout", attrs: { type, blockIndex: index }, content: parsed };
 }
 
+/** A row with more cells than its header, which the editor's table has no place for. */
+function hasExtraCells(text: string): boolean {
+  const [head, , ...rows] = text.split(/\r\n?|\n/).map((line) => line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/));
+  return rows.some((row) => row.slice(head.length).some((cell) => cell.trim()));
+}
+
 function blockNode(block: DocBlock, definitions: string): JSONContent {
   const raw = (): JSONContent => ({ type: "rawBlock", attrs: { kind: block.kind, blockIndex: block.index }, content: [{ type: "text", text: block.text }] });
-  if (RAW_KINDS.has(block.kind)) return raw();
+  if (RAW_KINDS.has(block.kind) || (block.kind === "table" && hasExtraCells(block.text))) return raw();
   // Read alone, a block does not know the addresses its links name.
   const known = (text: string) => (definitions && text.includes("[") ? `${text}\n\n${definitions}` : text);
   const parse = (text: string) => (markdown().parse(known(text)).content ?? []).map(withCharacters);

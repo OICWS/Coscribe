@@ -172,6 +172,7 @@ describe("an edited block", () => {
   it.each([
     ["a picture that is a link", "[![logo](a.png)](https://e.test)", "paragraph"],
     ["a fence inside a longer fence", "````md\n```\nx\n```\n````", "code"],
+    ["cells beyond the header", "| a | b |\n| --- | --- |\n| 1 | 2 | note |", "table"],
     ["a tag the editor does not know", "Press <kbd>Ctrl</kbd> now", "paragraph"],
   ])("is edited as its source where the editor would lose %s", (_name, text, kind) => {
     const { doc } = open([text], [kind]);
