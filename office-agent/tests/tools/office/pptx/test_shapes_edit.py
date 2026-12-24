@@ -771,6 +771,48 @@ def test_the_colour_it_already_has_changes_nothing(tmp_path: Path, fill: str) ->
     assert _slide_xml(path) == old and receipt["requested"] == []
 
 
+@pytest.mark.parametrize("layer", ["slide", "layout"])
+@pytest.mark.parametrize("override", ["mapping", "theme"])
+def test_a_slide_with_other_theme_colours_gets_the_colour_it_asks_for(
+    tmp_path: Path, layer: str, override: str
+) -> None:
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
+    from pptx.opc.package import Part
+    from pptx.opc.packuri import PackURI
+    from pptx.oxml.ns import qn
+
+    path = _styled_deck(tmp_path, '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>')
+    prs = Presentation(path)
+    slide = prs.slides[0]
+    owner = slide if layer == "slide" else slide.slide_layout
+    theme = slide.slide_layout.slide_master.part.part_related_by(RELATIONSHIP_TYPE.THEME)
+    accent = theme.blob.decode().split("<a:accent1>")[1].split('val="')[1][:6]
+    if override == "mapping":
+        names = "bg1 tx1 bg2 tx2 accent1 accent2 accent3 accent4 accent5 accent6 hlink folHlink"
+        slots = names.replace("bg", "lt").replace("tx", "dk").replace("accent1", "accent2", 1)
+        pairs = zip(names.split(), slots.split(), strict=True)
+        mapping = " ".join(f'{name}="{slot}"' for name, slot in pairs)
+        holder = owner.element.find(qn("p:clrMapOvr"))
+        for child in list(holder):
+            holder.remove(child)
+        holder.append(etree.fromstring(f"<a:overrideClrMapping {_NS} {mapping}/>"))
+    else:
+        scheme = theme.blob.decode().split("<a:clrScheme")[1].split("</a:clrScheme>")[0]
+        blob = f"<a:themeOverride {_NS}><a:clrScheme{scheme}</a:clrScheme></a:themeOverride>"
+        part = Part(
+            PackURI("/ppt/theme/themeOverride1.xml"),
+            CONTENT_TYPE.OFC_THEME_OVERRIDE,
+            prs.part.package,
+            blob.replace(accent, "00FF00").encode(),
+        )
+        owner.part.relate_to(part, RELATIONSHIP_TYPE.THEME_OVERRIDE)
+    prs.save(path)
+    receipt = _edit(path, shape_index=0, fill_color=accent)["receipt"]
+    assert _solid(accent) in _slide_xml(path) and receipt["requested"]
+
+
 def test_one_colour_for_a_gradient_that_fades_out_is_refused(tmp_path: Path) -> None:
     fill = _gradient((0, "111111", ""), (100000, "111111", '<a:alpha val="0"/>'))
     path = _styled_deck(tmp_path, fill)
