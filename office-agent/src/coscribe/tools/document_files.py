@@ -116,7 +116,7 @@ def _replaced_sides(
     if _same_file(source, target):
         return None
     replaced = _sides(target, target) if target.is_file() else None
-    own = replaced[0] if replaced else None
+    own = replaced[0] if replaced and not _shared(target, source) else None
     old, new = sides or (None, None)
     if new is None and target.suffix.lower() == ".md" and _is_doc_file(source):
         # Another Doc's comments and history would show as this one's.
@@ -132,6 +132,19 @@ def _replaced_sides(
     if any(_inside(target, folder) for folder in sides or ()):
         raise ValueError(f"{target.name} would be in the document's own folder")
     return None if own in (sides or ()) else own
+
+
+def _shared(document: Path, other: Path) -> bool:
+    """Whether a third document uses this one's folder too: a `.html` and a `.htm` report of one
+    name have the same one, and it must stay for the document that stays."""
+    own = _sides(document, document)
+    return own is not None and any(
+        _sides(path, path) == own
+        for path in document.parent.iterdir()
+        if path.stem.casefold() == document.stem.casefold()
+        and path not in (document, other)
+        and path.is_file()
+    )
 
 
 def _inside(path: Path, folder: Path) -> bool:
@@ -229,6 +242,8 @@ def move_document(
             sides = _sides(source, target)
         paths = {source, target}
         if sides:
+            if sides[0] != sides[1] and _shared(source, target):
+                raise ValueError(f"Another document uses the folder {sides[0].name} too")
             paths.update(sides)
         if replaced and replaced != folder:
             paths.add(replaced / MANIFEST)

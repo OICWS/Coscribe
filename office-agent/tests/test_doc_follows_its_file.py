@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from coscribe_dashboard import dashboard_folder, is_dashboard
+from coscribe_dashboard import dashboard_folder
 from docx import Document
 from PIL import Image
 
@@ -241,14 +241,28 @@ def test_replacing_a_document_takes_nothing_but_its_own_folder(
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
 
-def test_a_report_copied_to_a_name_that_shares_its_folder_keeps_the_folder(tmp_path: Path) -> None:
-    source, target = tmp_path / "sales.html", tmp_path / "sales.htm"
-    for path in (source, target):
-        path.write_text('<head><meta name="coscribe" content="dashboard"></head>')
-    assert is_dashboard(source.read_bytes())
-    folder = dashboard_folder(source)
-    folder.mkdir()
-    (folder / "data.json").write_text("{}")
+@pytest.mark.parametrize("how", ["move", "copy"])
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("sales.html", "sales.htm"),
+        ("notes.txt", "sales.html"),
+        ("orders.html", "sales.html"),
+        ("sales.html", "archive.html"),
+    ],
+)
+def test_two_reports_that_share_a_folder_keep_it(
+    tmp_path: Path, source: str, target: str, how: str
+) -> None:
+    for name in ("sales.html", "sales.htm", "orders.html"):
+        page = tmp_path / name
+        page.write_text('<head><meta name="coscribe" content="dashboard"></head>')
+        dashboard_folder(page).mkdir(exist_ok=True)
+        (dashboard_folder(page) / "data.json").write_text(page.stem)
+    (tmp_path / "notes.txt").write_text("Notes")
     with contextlib.suppress(ValueError, OSError):
-        copy_document(source, target, None)
-    assert (folder / "data.json").is_file()
+        if how == "move":
+            move_document(tmp_path / source, tmp_path / target, overwrite=True)
+        else:
+            copy_document(tmp_path / source, tmp_path / target, None)
+    assert (tmp_path / "sales.dashboard" / "data.json").read_text() == "sales"
