@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
-const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "tests", "fixtures");
+const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
 
 test("dropping a file onto the composer attaches it like the file picker does", async ({ page }) => {
   await page.goto(freshThreadPath("drop"));
