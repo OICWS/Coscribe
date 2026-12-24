@@ -266,13 +266,13 @@ def recalculate_workbook(path: Path) -> dict[str, Any]:
 
     edit = _edit(path, "RecalculateSpreadsheet")
     if edit is None:
-        return recalculate(path)
+        return recalculate(path, original=path)
     workbook, _ = load_watching(path)
     edit.scope.before = snapshot(path, workbook)
     temporary = _temporary(path)
     try:
         shutil.copyfile(path, temporary)
-        result = recalculate(temporary)
+        result = recalculate(temporary, original=path)
         if result["status"] == "skipped":
             return result
         edit.require_checked(result)
@@ -356,7 +356,11 @@ def _finish(
         # file could not carry; those are named here so the original is still kept.
         if refused and not any("form controls" in item for item in lost):
             lost.append(f"form controls on {', '.join(refused)}")
-        recalc = recalculate(temporary, before=edit.scope.before if edit else None)
+        recalc = recalculate(
+            temporary,
+            before=edit.scope.before if edit else None,
+            original=path if existed else None,
+        )
         if edit:
             edit.require_checked(recalc)
         if recalc.get("status") != "skipped":

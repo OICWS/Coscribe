@@ -7,6 +7,7 @@ gap without changing the workbook's on-open calculation policy."""
 
 from __future__ import annotations
 
+import math
 import re
 import tempfile
 import zipfile
@@ -19,7 +20,7 @@ from coscribe_xlsx.parts import NAMESPACE as _NAMESPACE
 from coscribe_xlsx.parts import located_cells, sheet_parts
 
 from ..._file_locks import write_atomically
-from .affected import Cell, Unsupported
+from .affected import Cell, Reached, Unsupported
 from .calc_limits import Array, Limits
 from .precedents import Fields, Precedents
 
@@ -33,7 +34,8 @@ _REFERENCE = re.compile(
 _HIDDEN_ROW = re.compile(rb"""<(?:\w+:)?row\s[^>]*\bhidden=["'](?:1|true)""")
 _UNCHECKED = (
     "The built-in calculator could not verify these formulas (an unknown function, an array "
-    "formula that changes its size, or a workbook set to precision as displayed)."
+    "formula that changes its size, a total over rows hidden by a filter and by hand, or a "
+    "workbook set to precision as displayed)."
 )
 NO_PREDICTIONS = "Do not report cached values or predict results for these cells."
 
@@ -252,6 +254,50 @@ def _parts_with(path: Path, texts: dict[Cell, str], limits: Limits) -> dict[str,
     return changed
 
 
+def _totals_disagree(path: Path) -> bool:
+    """Whether a total saved in the workbook contradicts that a filter hides every hidden row in
+    its range. A total over a result that is itself out of date shows nothing."""
+    _, _, _, limits = _formula_cells(path)
+    totals = limits.rewritten_totals()
+    if not totals:
+        return False
+    computed = evaluate(path)[0]
+    saved = _saved_results(path)
+
+    def differs(cell: Cell) -> bool:
+        value = computed.get(cell[0], {}).get(_address(cell))
+        before = saved.get(cell)
+        if value is None or before is None:
+            return False
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            try:
+                return not math.isclose(value, float(before), rel_tol=1e-9, abs_tol=1e-9)
+            except ValueError:
+                return True
+        return as_cached(value)[0] != before
+
+    outdated = Reached(cell for cell in saved.keys() - totals.keys() if differs(cell))
+    return any(
+        differs(cell) and not limits.reads_any(cell, totals[cell], outdated) for cell in totals
+    )
+
+
+def _saved_results(path: Path) -> dict[Cell, str]:
+    from lxml import etree
+
+    saved = {}
+    with zipfile.ZipFile(path) as archive:
+        parts = sheet_parts({name: archive.read(name) for name in _WORKBOOK})
+        for sheet, part in parts.items():
+            if part not in archive.namelist():
+                continue
+            for address, node in located_cells(etree.fromstring(archive.read(part))):
+                value = node.findtext(f"{_NAMESPACE}v")
+                if value and node.find(f"{_NAMESPACE}f") is not None:
+                    saved[sheet, *_split(address)] = value
+    return saved
+
+
 def _filled(model: Any, index: int, cells: Iterable[Cell]) -> dict[str, Any]:
     import ironcalc
 
@@ -265,11 +311,13 @@ def _filled(model: Any, index: int, cells: Iterable[Cell]) -> dict[str, Any]:
 
 
 def evaluate(
-    path: Path, dynamic: set[Cell] | None = None
+    path: Path, dynamic: set[Cell] | None = None, original: Path | None = None
 ) -> tuple[dict[str, dict[str, Any]], list[str], str | None]:
     """`{sheet: {address: value}}` for every formula cell the engine could compute and the cells
     an array formula fills, the formulas it could not (`Sheet!A1`), or no values and why.
-    `dynamic` names the array formulas that had no fixed size before the workbook was rebuilt."""
+    `dynamic` names the array formulas that had no fixed size before the workbook was rebuilt.
+    `original` is the workbook before the edit, whose saved totals can show hidden rows that no
+    filter hides."""
     import ironcalc
 
     try:
@@ -283,7 +331,10 @@ def evaluate(
             # IronCalc uses the 1900 calendar. Follow inputs because even a
             # plain number can depend on a date function on another sheet.
             calendar = Precedents(open_workbook(path), {}, {})
-        changed = _parts_with(path, limits.rewritten_totals(), limits)
+        totals = limits.rewritten_totals()
+        if totals and original is not None and _totals_disagree(original):
+            limits.unsure.update(totals)
+        changed = _parts_with(path, totals, limits)
         with _engine_readable(path, changed) as readable:
             model = ironcalc.load_from_xlsx(str(readable), "en", "UTC")
         model.evaluate()
@@ -413,7 +464,11 @@ def report_errors(
 
 
 def recalculate(
-    path: Path, *, before: Fields | None = None, cache_source: Callable[[], Fields] | None = None
+    path: Path,
+    *,
+    before: Fields | None = None,
+    cache_source: Callable[[], Fields] | None = None,
+    original: Path | None = None,
 ) -> dict[str, Any]:
     """Compute every formula of `path` and write the values into it. The report has the shape
     the xlsx tools always returned: `status`, `total_formulas`, `total_errors`,
@@ -424,7 +479,7 @@ def recalculate(
         for sheet, kind, address in before or ()
         if kind == "cell metadata"
     }
-    values, unchecked, problem = evaluate(path, dynamic)
+    values, unchecked, problem = evaluate(path, dynamic, original)
     if problem is not None and not unchecked:
         return {"status": "skipped", "skipped_reason": problem}
     unchanged = []

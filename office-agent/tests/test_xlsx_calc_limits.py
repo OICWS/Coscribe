@@ -1,5 +1,6 @@
 """Results that Excel works out by a workbook's own settings: filters, precision, arrays."""
 
+import re
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -164,6 +165,62 @@ def test_a_subtotal_over_both_kinds_of_hidden_rows_is_named(tmp_path: Path) -> N
 
     with pytest.raises(ValueError, match=r"unverified at S!D4\."):
         _write(path, "B2", [40])
+
+
+def _with_results(path: Path, **results: float) -> Path:
+    """The workbook with these results saved for its formulas, as another program left them."""
+    part = "xl/worksheets/sheet1.xml"
+    for address, value in results.items():
+        with ZipFile(path) as archive:
+            text = archive.read(part).decode()
+        cell = re.search(rf'<c r="{address}"[^>]*><f>.*?</f><v\s*/?>(?:</v>)?', text)
+        assert cell is not None
+        new = re.sub(r"<v\s*/?>(?:</v>)?$", f"<v>{value}</v>", cell[0])
+        _replace(path, part, cell[0].encode(), new.encode())
+    return path
+
+
+@pytest.mark.parametrize(
+    ("states", "hidden", "saved"),
+    [
+        # Rows 3 and 5 are filtered out, row 4 was hidden by hand.
+        (["OPEN", "CLOSED", "OPEN", "CLOSED", "OPEN"], (3, 4, 5), 90),
+        # The filter hides nothing.
+        (["OPEN"] * 5, (4,), 150),
+    ],
+)
+def test_a_saved_total_that_counts_a_hidden_row_is_not_replaced(
+    tmp_path: Path, states: list[str], hidden: tuple[int, ...], saved: int
+) -> None:
+    rows = [["State", "N"], *([state, 10 * n] for n, state in enumerate(states, 1))]
+    book = _book(rows, D1="=SUBTOTAL(9,B2:B6)", D2="=SUBTOTAL(109,B2:B6)", E1="=D1*2", F1=1)
+    sheet = book["S"]
+    sheet["G1"] = "=F1+1"
+    sheet.auto_filter.ref = "A1:B6"
+    sheet.auto_filter.add_filter_column(0, ["OPEN"])
+    for row in hidden:
+        sheet.row_dimensions[row].hidden = True
+    path = _with_results(_saved(book, tmp_path / "h.xlsx"), D1=saved, E1=2 * saved, G1=2)
+
+    with pytest.raises(ValueError, match=r"unverified at S!D1, S!E1\."):
+        _write(path, "B2", [47])
+
+    _write(path, "F1", [5])
+    assert _shown(path, "D1", "E1", "G1") == [saved, 2 * saved, 6]
+    modify_workbook(path, [{"op": "rows", "sheet": "S", "rows": "9:9", "height": 30}])
+    assert _shown(path, "D1", "E1", "G1") == [saved, 2 * saved, 6]
+
+
+def test_an_outdated_total_says_nothing_about_hidden_rows(tmp_path: Path) -> None:
+    path = _filtered(tmp_path / "f.xlsx")
+    book = load_workbook(path)
+    book["S"]["B4"] = "=F1*2"
+    book["S"]["F1"] = 10
+    _with_results(_saved(book, path), B4=18, D1=28)
+
+    _write(path, "B2", [40])
+
+    assert _shown(path, "D1", "D2", "D3") == [58, 58, 158]
 
 
 def test_a_filtered_row_stays_out_when_its_value_changes_to_match(tmp_path: Path) -> None:

@@ -90,6 +90,7 @@ class CellPatch:
     Made before the cells are written to the openpyxl workbook, and bound to it after."""
 
     def __init__(self, path: Path, workbook: Any, blocks: list[Block], before: Fields) -> None:
+        self.path = path
         self.before = before
         self.workbook = workbook
         self.was = {
@@ -304,7 +305,7 @@ class CellPatch:
                 for info in self.infos:
                     name = info.filename
                     archive.writestr(name, changed.get(name) or self.entries[name])
-            results, unchecked, problem = evaluate(copy)
+            results, unchecked, problem = evaluate(copy, original=self.path)
         if problem or unchecked:
             raise Unsupported("a formula the calculator cannot check")
         for cell in self.affected:

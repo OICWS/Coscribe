@@ -123,11 +123,18 @@ class Limits:
                 rewritten[cell] = replaced
         return rewritten
 
+    def reads_any(self, cell: Cell, text: str, cells: Reached) -> bool:
+        reads = self._references.read(text, cell)
+        return bool(cells.cells) and (
+            reads.unknown or any(cells.touch(*area) for area in reads.areas)
+        )
+
     def _hidden_rows(self) -> tuple[Reached, Reached]:
         """Rows a filter hides and rows hidden by hand, each kept as a cell in column A.
 
         A file marks both the same way. Assumed, not checked in real Excel: Excel counts every
-        hidden row in an active filter's range as filtered. Testing the criteria instead would
+        hidden row in an active filter's range as filtered, unless a saved total shows otherwise
+        (`calc._totals_disagree`). Testing the criteria instead would
         refuse correct edits, since a value changed after the filter ran can match and its row
         stays hidden."""
         from openpyxl.utils import range_boundaries
