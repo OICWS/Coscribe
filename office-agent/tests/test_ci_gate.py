@@ -103,8 +103,13 @@ def test_turned_away_runs_start_again_while_there_is_room(
     waiting: int, started: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pulls = [_pull(n, "duet", head={"sha": f"s{n}"}) for n in range(1, 8)]
-    # 3 failed a real test, 4 passed, 5 has no run. 6 and 7 are still over the limit.
-    runs = {f"s{n}": [{"id": 100 + n, "conclusion": "failure"}] for n in (1, 2, 3, 6, 7)}
+    pulls.append(_pull(8, "planner", head={"sha": "s8"}))
+    # 3 failed a real test, 4 passed, 5 has no run. 6 and 7 are still over the limit, and 8 was
+    # already started again once and turned away by the older limits of its own commit.
+    runs = {
+        f"s{n}": [{"id": 100 + n, "conclusion": "failure", "run_attempt": 2 if n == 8 else 1}]
+        for n in (1, 2, 3, 6, 7, 8)
+    }
     runs["s4"] = [{"id": 104, "conclusion": "success"}]
 
     def api(path: str) -> Any:
