@@ -16,9 +16,9 @@ from coscribe_ooxml import assert_ooxml_valid
 from lxml import etree
 from PIL import Image
 from pptx import Presentation
-from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
+from .appearance import set_fill
 from .inspection import MAX_DECK_BYTES, inspect_deck
 from .verification import EditScope
 
@@ -143,9 +143,7 @@ def _change(slide: Any, op: EditOperation) -> None:
     elif op.action == "fill":
         if not re.fullmatch("#[0-9a-fA-F]{6}", op.value):
             raise ValueError("invalid colour")
-        shape.fill.solid()
-        colour: Any = RGBColor.from_string
-        shape.fill.fore_color.rgb = colour(op.value[1:].upper())
+        set_fill(shape, op.value[1:])
     elif op.action == "delete":
         slide.shapes._spTree.remove(shape._element)
     else:
