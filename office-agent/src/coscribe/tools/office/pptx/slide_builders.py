@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from coscribe_pptx.slide_removal import forget_last_save, remove_slides
+
 from ..markdown_blocks import Block, parse_inline_runs
 
 if TYPE_CHECKING:
@@ -93,23 +95,9 @@ def title_and_body(blocks: list[Block]) -> tuple[str, list[Block]]:
 
 
 def clear_slides(prs: PresentationType) -> None:
-    """Remove every existing slide from a loaded template, in place.
-
-    Removing only the <p:sldId> list entry leaves the slide's XML part
-    orphaned in the zip package, where it collides with a newly-added
-    slide's auto-generated part name (e.g. both claiming
-    'ppt/slides/slide1.xml') -- verified empirically to produce a
-    'Duplicate name' warning and a genuinely corrupt-risk file on save.
-    Dropping the relationship first (`drop_rel`) makes python-pptx's
-    package writer omit the now-unreachable part entirely, which is the
-    correct fix, also verified empirically."""
-    from pptx.oxml.ns import qn
-
-    sld_id_lst = prs.slides._sldIdLst  # noqa: SLF001
-    for sld_id in list(sld_id_lst):
-        r_id = sld_id.get(qn("r:id"))
-        prs.part.drop_rel(r_id)
-        sld_id_lst.remove(sld_id)
+    """Remove every existing slide from a loaded template, in place."""
+    remove_slides(prs, range(len(prs.slides)))
+    forget_last_save(prs)
 
 
 def widen_stock_layouts(prs: PresentationType, original_width: int) -> None:
