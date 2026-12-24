@@ -403,6 +403,19 @@ def test_the_transition_it_already_has_changes_nothing(tmp_path: Path, before: s
     assert etree.tostring(_slide_element(path)) == old
 
 
+@pytest.mark.parametrize("spd", ['spd="med"', ""])
+@pytest.mark.parametrize("duration", [0.6, 0.75, 1.4])
+def test_a_duration_is_written_where_the_file_names_only_a_speed(
+    tmp_path: Path, spd: str, duration: float
+) -> None:
+    path = _deck_with(tmp_path, _PLAIN.format(sound="").replace('spd="med" p14:dur="700"', spd))
+    receipt = _set(path, "push", duration=duration)["receipt"]
+    assert receipt["requested"] == ["transition slide 1"]
+    [transition] = _slide_element(path).iter(f"{{{_P_NS}}}transition")
+    assert transition.get(f"{{{_P14_NS}}}dur") == str(round(duration * 1000))
+    assert transition[0].get("dir") == "u"
+
+
 def test_a_transition_that_loses_the_advance_time_is_refused(tmp_path: Path) -> None:
     """The save check sees it apart from the effect, whoever writes the file."""
     from coscribe_pptx.verification import EditScope
