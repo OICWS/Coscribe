@@ -306,7 +306,8 @@ def _not_shown(
         said = {words: None for words in loose_words(root) if _spaced(words) not in seen}
         read = local_name(root) in _BODY and " > " not in name
         for words in () if read else filter(None, map(_said_by, root.iter())):
-            if _spaced(words) not in told and (" > " in name or not _NUMBER.fullmatch(words)):
+            plain = " > " not in name and _is_amount(words)
+            if _spaced(words) not in told and not plain:
                 said[words] = None
         if said:
             yield name, f"[text in {name}] {' | '.join(said)}"
@@ -324,7 +325,14 @@ def _said_by(node: Any) -> str:
             local_name(up) == "c" and (kind == "f" or up.get("t") != "s")
         )
         return words_in(node) if kept else ""
-    return node.get("v", "") if kind == "s" else ""
+    return node.get("v", "") if kind in ("s", "n") else ""
+
+
+def _is_amount(words: str) -> bool:
+    """Whether this is a number that is no phone number or ID, which has seven digits or more and
+    neither a fraction nor commas."""
+    long = len(re.sub(r"\D", "", words)) >= 7 and not re.search(r"^[^.]*\.[^.]*$|[,eE%]", words)
+    return bool(_NUMBER.fullmatch(words)) and not long
 
 
 def _is_prompt(node: Any) -> bool:

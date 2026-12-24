@@ -26,7 +26,8 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
   other text outside the pages' drawing.
 - An attribute or text that reads like words (two words, an address, Chinese) is listed wherever it
   stands, unless its name is on a short list of what programs write, such as fonts and styles
-  (`loose_words`). So are the words in the pattern of a number or of a numbered list.
+  (`loose_words`). So are the words in the
+  pattern of a number or of a numbered list, and saved numbers as long as a phone number.
 - The note says that its list can be incomplete, and names what could not be read or decoded.
 - It says of no quoted word that it has to go. Three reviews each found another sentence that a
   rule for this misread ("do not remove", "other than", the word before the verb), so the model,
