@@ -22,6 +22,7 @@ from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadat
 from . import document_files
 from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path
+from ._known_fields import refuse_unknown_fields
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._read_every_format import PreviewHandles, fold_office_readers
@@ -420,9 +421,8 @@ class FileToolkit:
 
     @locked_by_path
     def edit_file_batch(self, path: str, edits: Sequence[Mapping[str, Any]]) -> dict[str, object]:
-        """Apply Edit's (old_text, new_text, replace_all) edits to one file in order, each
-        against the result of the ones before it, and write once: nothing is written unless
-        every edit applies."""
+        """Apply Edit's edits to one file in order, each against the result of the ones before
+        it, and write once: nothing is written unless every edit applies."""
         if not edits:
             raise ValueError("edits needs at least one {old_text, new_text} edit.")
         file_path = self._resolve(path, write=True)
@@ -433,15 +433,14 @@ class FileToolkit:
         original_content, encoding = self._read_for_edit(path, file_path)
         content = original_content
         for index, edit in enumerate(edits):
+            refuse_unknown_fields(edit, {"old_text", "new_text", "replace_all"}, f"edit {index}")
             old_text, new_text = edit.get("old_text"), edit.get("new_text")
             if not isinstance(old_text, str) or not old_text:
                 raise ValueError(f"edit {index} has no old_text.")
             if not isinstance(new_text, str):
                 raise ValueError(f'edit {index} has no new_text (to delete the text, pass "").')
             if old_text == new_text:
-                raise ValueError(
-                    f"edit {index}: old_text and new_text are identical -- nothing to change."
-                )
+                raise ValueError(f"edit {index}: old_text and new_text are identical.")
             occurrences = content.count(old_text)
             if occurrences == 0:
                 raise ValueError(

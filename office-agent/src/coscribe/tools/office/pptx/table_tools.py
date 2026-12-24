@@ -8,6 +8,7 @@ from typing import Any
 from coscribe_pptx.text_edit import Line, rewrite_text
 
 from ..._file_locks import locked_by_path
+from ..._known_fields import refuse_unknown_fields
 from ..markdown_blocks import parse_inline_runs
 from . import toolkit_helpers as th
 from .edit_commit import DeckEdit
@@ -74,6 +75,7 @@ def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
                 f"EditTableCells: edits[{position}] must be an object with an integer "
                 "row, an integer col and a string text."
             )
+        refuse_unknown_fields(entry, {"row", "col", "text"}, f"EditTableCells: edits[{position}]")
         table_cell(table, row, col)
         if (row, col) in seen:
             raise ValueError(

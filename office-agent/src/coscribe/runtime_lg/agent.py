@@ -30,7 +30,7 @@ from langgraph.errors import GraphBubbleUp
 
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
 from .call_order import CallOrderMiddleware
-from .certain_arguments import two_meanings
+from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .conversation_source import CheckpointConversations
 from .dsml_calls import repair_model_response
@@ -144,9 +144,13 @@ class _ApprovalMiddleware(HumanInTheLoopMiddleware):
     # Paused conversations resume at the node named in their checkpoint.
     name = "HumanInTheLoopMiddleware"
 
+    def __init__(self, refusal: Callable[[str, dict[str, Any]], str], **options: Any) -> None:
+        super().__init__(**options)
+        self.refusal = refusal
+
     def _should_interrupt(self, tool_call: ToolCall, *args: Any) -> bool:
         # Refused when it is dispatched (`_CatchToolErrorsMiddleware`), so there is nothing to ask.
-        if two_meanings(tool_call["name"], tool_call["args"]):
+        if self.refusal(tool_call["name"], tool_call["args"]):
             return False
         return super()._should_interrupt(tool_call, *args)
 
@@ -222,19 +226,24 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
     interrupt still pauses (`state.next` populated) and resumes correctly
     with this middleware installed alongside it."""
 
-    def __init__(self, after: Callable[[Any, Any], Any] | None = None) -> None:
+    def __init__(
+        self,
+        after: Callable[[Any, Any], Any] | None = None,
+        refusal: Callable[[str, dict[str, Any]], str] | None = None,
+    ) -> None:
         super().__init__()
+        self.refusal = refusal or call_refusal(())
         # What a successful result goes through on its way back (turn_checks.repeat_note).
         self.after = after or (lambda request, result: result)
 
-    def _refuse_two_meanings(self, request: Any) -> None:
+    def _refuse(self, request: Any) -> None:
         call = request.tool_call
-        if problem := two_meanings(call["name"], call["args"]):
+        if problem := self.refusal(call["name"], call["args"]):
             raise ValueError(problem)
 
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
-            self._refuse_two_meanings(request)
+            self._refuse(request)
             return self.after(request, handler(request))
         except GraphBubbleUp:
             raise
@@ -244,7 +253,7 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
-            self._refuse_two_meanings(request)
+            self._refuse(request)
             return self.after(request, await handler(request))
         except GraphBubbleUp:
             raise
@@ -561,7 +570,7 @@ def _dispatch(
         }
         receipts = RecordedEffects(state, effects) if state is not None and effects else None
         middleware.append(_RedactToolResultsMiddleware(redact or (lambda s: s), receipts))
-    middleware.append(_CatchToolErrorsMiddleware(after=repeat_note(tools)))
+    middleware.append(_CatchToolErrorsMiddleware(repeat_note(tools), call_refusal(tools)))
     return middleware
 
 
@@ -706,7 +715,7 @@ def build_langgraph_agent(
         interrupt_on.update(
             dict.fromkeys(question_tool_names_set, {"allowed_decisions": ["respond"]})
         )
-        middleware.append(_ApprovalMiddleware(interrupt_on=interrupt_on))
+        middleware.append(_ApprovalMiddleware(call_refusal(tools), interrupt_on=interrupt_on))
     if take_steers is not None:
         middleware.append(_SteerMiddleware(take_steers))
     if max_turns is not None:

@@ -26,6 +26,7 @@ from coscribe_docx.package import (
 )
 from lxml import etree
 
+from ..._known_fields import refuse_unknown_fields
 from ..._native_docx_tracks._constants import unused_ids
 from ..._native_docx_tracks.spans import line_breaks, own_runs, paragraph_items
 from ..._native_docx_tracks.tracks import _norm, _span
@@ -269,6 +270,18 @@ def add_comments(package: bytes, author: str, texts: dict[int, str]) -> bytes:
     return pkg.to_bytes()
 
 
+_FIELDS: dict[str, tuple[str, ...]] = {
+    "accept": ("change",),
+    "reject": ("change",),
+    "accept_all": (),
+    "reject_all": (),
+    "resolve": ("comment",),
+    "reopen": ("comment",),
+    "reply": ("comment", "text"),
+    "comment": ("on", "text"),
+}
+
+
 class _Review:
     """One edit: every operation applied to the parsed parts, then saved once."""
 
@@ -358,6 +371,8 @@ class _Review:
 
     def apply(self, op: dict[str, Any]) -> str:
         kind = op.get("op")
+        if str(kind) in _FIELDS:
+            refuse_unknown_fields(op, {"op", *_FIELDS[str(kind)]}, str(kind))
         if kind in ("accept", "reject"):
             change_id = str(op.get("change", ""))
             _, left = settle(self.pkg, self._change(change_id), kind == "accept")
