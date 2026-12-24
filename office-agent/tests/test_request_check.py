@@ -371,7 +371,8 @@ def _word_with(place: str, path: Path) -> None:
         image = path.with_suffix(".png")
         Image.new("RGB", (4, 4)).save(image)
         document.add_picture(str(image))
-        document.element.body.find(f".//{qn('wp:docPr')}").set("descr", "Hollis Bay pier")
+        said = document.element.body.find(f".//{qn('wp:docPr')}")
+        said.attrib.update({"title": "Rae Lund", "descr": "Hollis Bay pier"})
     document.save(str(path))
     if place == "custom data":
         _repack(path, **{"customXml__item9.xml": "<a><b>Hollis Bay</b></a>"})
@@ -405,8 +406,7 @@ def _book_with(place: str, path: Path) -> None:
     if place == "header":
         sheet.oddHeader.center.text = "Hollis Bay"
     if place == "list choice":
-        rule = DataValidation(type="list", formula1='"Hollis Bay,Other"')
-        rule.add("D1")
+        rule = DataValidation(type="list", formula1='"Hollis Bay,Other"', sqref="D1")
         sheet.add_data_validation(rule)
     book.save(path)
 
@@ -619,16 +619,17 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     book.active["A1"] = "Hollis Bay"
     book.save(tmp_path / "kept.xlsx")
     lines = (_note(tmp_path / "kept.xlsx", _REMOVE) or "").splitlines()
-    kept = 'Raw: "1: Hollis Bay"; stored in xl/worksheets/sheet1.xml (1)'
-    assert f'- "Hollis Bay" in kept.xlsx: {kept}' in lines
+    kept = 'kept.xlsx: Raw: "1: Hollis Bay"; stored in xl/worksheets/sheet1.xml (1)'
+    assert f'- "Hollis Bay" in {kept}' in lines
 
     release = book.create_sheet("Release")
-    rule = DataValidation(type="list", formula1='"Hollis Bay"')
-    rule.add("D1")
+    rule = DataValidation(type="list", formula1='"Hollis Bay"', sqref="D1", prompt="Ask Rae")
     release.add_data_validation(rule)
     book.save(tmp_path / "out.xlsx")
     note = _note(tmp_path / "out.xlsx", _REMOVE) or ""
-    assert 'Raw: "1: Hollis Bay"; xl/worksheets/sheet2.xml: ""Hollis Bay""' in note
+    assert 'Raw: "1: Hollis Bay"; ' in note and 'sheet2.xml: ""Hollis Bay""' in note
+    listed = _note(tmp_path / "out.xlsx", "Remove all client names.")
+    assert '[choices or message of a cell] Ask Rae | "Hollis Bay"' in str(listed)
 
 
 @pytest.mark.parametrize(
@@ -648,7 +649,7 @@ def test_a_kept_word_hides_no_stored_result_and_no_coded_text(tmp_path: Path, ce
     book.save(path)
     sheet = f'<worksheet xmlns="{_MAIN}"><sheetData><row r="1">{cell}</row></sheetData></worksheet>'
     _repack(path, **{"xl__worksheets__sheet2.xml": sheet})
-    assert 'xl/worksheets/sheet2.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
+    assert "xl/worksheets/sheet1 to 2.xml (1 each)" in (_note(path, _REMOVE) or "")
 
 
 def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
@@ -699,6 +700,7 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     assert f"stored in {stored}" in (_note(path, _REMOVE) or "")
 
     _word_with("picture description", path)
+    assert "description] Rae Lund | Hollis Bay pier" in str(_note(path, "Remove client names."))
     said = '<w:p><w:r><w:drawing><docPr descr="Hollis Bay pier"/></w:drawing></w:r></w:p>'
     parts = {
         f"word__header{n}.xml": f'<w:hdr xmlns:w="{main}">{said}</w:hdr>' for n in range(7, 40)
@@ -733,15 +735,13 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
 )
 def test_a_name_broken_over_lines_is_found(tmp_path: Path, name: str, broken: list[str]) -> None:
     text = ["[page 1]", f"{name} asked", "[page 2]", *broken]
-    path = tmp_path / "out.pdf"
-    _pdf_with("nowhere", path)
+    _pdf_with("nowhere", path := tmp_path / "out.pdf")
     note = removal_check.left_behind(f"Remove the client “{name}”.", [("out.pdf", path, text)])
     assert note is not None and f'page 1: "{name} asked"; page 2: "Call ' in note
 
 
 def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> None:
-    path = tmp_path / "out.docx"
-    _word_with("split", path)
+    _word_with("split", path := tmp_path / "out.docx")
     assert "stored in word/document.xml (1)" in (_note(path, _REMOVE) or "")
     document = Document(str(path))
     document.element.body.append(

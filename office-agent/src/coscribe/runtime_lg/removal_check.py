@@ -150,6 +150,7 @@ _HOLDERS = frozenset({"p", "si", "is", "comment", "text", "rPh", "rt"})
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
 _NEW, _LISTED, _READ_TEXT, _UNREAD = "new", "listed", "read", "unread"
 _WHO = ("name", "displayName", "author")
+_MESSAGES = ("promptTitle", "prompt", "errorTitle", "error")
 _SIGNED = ("comment", "tracked change")
 
 
@@ -295,7 +296,10 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
     elif kind == "docVar":
         return f"[document variable] {' '.join(node.values())}"
     elif kind in ("docPr", "cNvPr"):
-        kind, said = "picture description", _attribute(node, ("descr", "title"))
+        texts = (_attribute(node, (name,)) for name in ("title", "descr"))
+        kind, said = "picture description", " | ".join(dict.fromkeys(filter(None, texts)))
+    elif kind == "dataValidation":
+        kind, said = "choices or message of a cell", " | ".join(_validation(node))
     elif in_body and kind in ("del", "ins", "moveFrom", "moveTo"):
         kind, said = "tracked change", _words(node)
     elif kind in _PRINTED:
@@ -307,6 +311,12 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
         return ""
     who = _attribute(node, _WHO)
     return f"[{kind}{' by ' + who if who and kind in _SIGNED else ''}] {said}"
+
+
+def _validation(node: Any) -> Iterator[str]:
+    yield from filter(None, (_attribute(node, (name,)) for name in _MESSAGES))
+    # A rule without a quotation mark only points to cells, which are read themselves.
+    yield from (said for rule in node if '"' in (said := _words(rule)))
 
 
 def _printed(text: str, mark: str) -> str:
