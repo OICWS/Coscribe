@@ -75,6 +75,8 @@
   "secretsKeywords": "API key token credentials",
   "browser": "Browser",
   "activity": "Activity",
+  "storage": "Storage",
+  "storageKeywords": "disk space size clean up delete cache files previews uploads",
   "customize": "Customize",
   "skillsTab": "Plugins",
   "skillsTabKeywords": "Skills",

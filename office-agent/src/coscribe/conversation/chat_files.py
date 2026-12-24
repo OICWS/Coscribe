@@ -143,14 +143,19 @@ async def latest_activity(
 
 async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) -> set[str]:
     """Which of `names` another conversation's stored messages mention, at any time: a
-    conversation compacted since keeps its old messages in the store, not in its history."""
+    conversation compacted since keeps its old messages in the store, not in its history.
+
+    Both tables are read: trimming a chat deletes the writes of the checkpoints it drops, and
+    every message they held stays in a checkpoint it keeps."""
     if not names:
         return set()
     # Windows names ignore case, and matching more only keeps more.
     wanted = {name: name.lower().encode("utf-8") for name in names}
     found: set[str] = set()
     cursor = await checkpointer.conn.execute(
-        "SELECT value FROM writes WHERE thread_id != ? AND channel = 'messages'", (thread_id,)
+        "SELECT value FROM writes WHERE thread_id != ? AND channel = 'messages'"
+        " UNION ALL SELECT checkpoint FROM checkpoints WHERE thread_id != ?",
+        (thread_id, thread_id),
     )
     async for (value,) in cursor:
         data = bytes(value).lower() if value is not None else b""

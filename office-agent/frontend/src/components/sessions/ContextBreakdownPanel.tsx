@@ -1,11 +1,11 @@
 import { useEffect, useId, useState } from "react";
-import { chat } from "../lib/chatCopy";
-import { getContextBreakdown, setContextCompact } from "../lib/contextUsage";
-import { formatNumber } from "../lib/i18n";
-import type { ContextBreakdown, ContextBreakdownCategory } from "../types/session";
-import { ChevronRightIcon } from "./icons";
-import { SelectMenu } from "./SelectMenu";
-import { ListSkeleton } from "./Skeleton";
+import { chat } from "../../lib/chatCopy";
+import { getContextBreakdown, setContextCompact } from "../../lib/contextUsage";
+import { formatNumber } from "../../lib/i18n";
+import type { ContextBreakdown, ContextBreakdownCategory } from "../../types/session";
+import { ChevronRightIcon } from "../icons";
+import { SelectMenu } from "../SelectMenu";
+import { ListSkeleton } from "../Skeleton";
 
 const colors = {
   messages: "bg-[#2a78d6] dark:bg-[#3987e5]",

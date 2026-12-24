@@ -28,6 +28,7 @@
   "emptyFolder": "这个文件夹是空的。",
   "firstFiles": "只列出前 {limit} 项。",
   "searching": "正在搜索…",
+  "searchFailed": "无法搜索 {folders}。",
   "noNames": "没找到匹配的文件名，换个关键词试试。",
   "files": "文件",
   "preview": "预览",

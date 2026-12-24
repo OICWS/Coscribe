@@ -423,6 +423,17 @@
             "title": "Block",
             "type": "integer"
           },
+          "block_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Text"
+          },
           "path": {
             "title": "Path",
             "type": "string"
@@ -2140,6 +2151,45 @@
           "title"
         ],
         "title": "ThreadRename",
+        "type": "object"
+      },
+      "UploadToRecycle": {
+        "properties": {
+          "modified": {
+            "title": "Modified",
+            "type": "integer"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size",
+          "modified"
+        ],
+        "title": "UploadToRecycle",
+        "type": "object"
+      },
+      "UploadsToRecycle": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/UploadToRecycle"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "UploadsToRecycle",
         "type": "object"
       },
       "ValidationError": {
@@ -7568,6 +7618,200 @@
           }
         },
         "summary": "Get Skill File Content"
+      }
+    },
+    "/api/storage": {
+      "get": {
+        "operationId": "get_storage_api_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Storage Api Storage Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Storage"
+      }
+    },
+    "/api/storage-uploads": {
+      "get": {
+        "description": "The uploaded files, each with the conversations and scheduled tasks that name it.",
+        "operationId": "get_uploads_api_storage_uploads_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Uploads Api Storage Uploads Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Uploads"
+      }
+    },
+    "/api/storage-uploads/recycle": {
+      "post": {
+        "operationId": "recycle_uploads_api_storage_uploads_recycle_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadsToRecycle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Recycle Uploads Api Storage Uploads Recycle Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recycle Uploads"
+      }
+    },
+    "/api/storage/{place_id}/clear": {
+      "post": {
+        "operationId": "clear_place_api_storage__place_id__clear_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "title": "Place Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Clear Place Api Storage  Place Id  Clear Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Place"
+      }
+    },
+    "/api/storage/{place_id}/open": {
+      "post": {
+        "operationId": "open_place_api_storage__place_id__open_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "title": "Place Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Open Place Api Storage  Place Id  Open Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Place"
+      }
+    },
+    "/api/storage/{place_id}/size": {
+      "get": {
+        "operationId": "get_size_api_storage__place_id__size_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "place_id",
+            "required": true,
+            "schema": {
+              "title": "Place Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Size Api Storage  Place Id  Size Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Size"
       }
     },
     "/api/subagents/{task_id}/stop": {

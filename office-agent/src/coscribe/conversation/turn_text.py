@@ -9,7 +9,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import httpx
 import httpx2
@@ -105,6 +105,23 @@ def build_instructions(agent_instructions: str | None, *, defer_tools: bool) -> 
     return "\n\n".join([agent_instructions, *notes])
 
 
+def usage_after_compaction(
+    usage: chat_turn.UsageMetadata | None, tokens_saved: int
+) -> chat_turn.UsageMetadata | None:
+    """The last reported usage once a compaction took `tokens_saved` out of the context: an
+    estimate, marked as one, until the next call reports its own. Its cache figures are gone,
+    because the prefix they were about is."""
+    if usage is None:
+        return None
+    total = max(1, usage["total_tokens"] - max(0, tokens_saved))
+    estimate = {"input_tokens": total, "output_tokens": 0, "total_tokens": total, "estimated": True}
+    return cast(chat_turn.UsageMetadata, estimate)
+
+
+def usage_is_estimated(usage: chat_turn.UsageMetadata) -> bool:
+    return bool(cast(dict[str, Any], usage).get("estimated"))
+
+
 def usage_event(usage: chat_turn.UsageMetadata) -> dict[str, Any]:
     """Build the "usage" WS event from a response's chat_turn.UsageMetadata,
     including prompt-cache stats when the provider reports them --
@@ -131,6 +148,8 @@ def usage_event(usage: chat_turn.UsageMetadata) -> dict[str, Any]:
     chosen over total_tokens as the denominator since output tokens are
     never cacheable and would understate the real hit rate)."""
     event: dict[str, Any] = {"type": "usage", "total_tokens": usage["total_tokens"]}
+    if usage_is_estimated(usage):
+        event["total_is_estimated"] = True
     cache_read = usage.get("input_token_details", {}).get("cache_read")
     input_tokens = usage.get("input_tokens")
     if cache_read is not None and input_tokens:

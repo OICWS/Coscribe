@@ -12,6 +12,8 @@ const stemOf = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.
 export async function exportDoc(threadId: string, path: string, kind: DocExportKind, wordVersion: (() => Promise<string>) | null): Promise<void> {
   const stem = stemOf(path);
   if (kind === "markdown") {
+    // Resolves once what is typed is saved, and fails when it can't be: the file is read next.
+    if (wordVersion) await wordVersion();
     const { blocks } = await getDoc(threadId, path);
     saveBlob(new Blob([`${blocks.map((b) => b.text).join("\n\n")}\n`], { type: "text/markdown;charset=utf-8" }), `${stem}.md`);
   } else if (kind === "word") {

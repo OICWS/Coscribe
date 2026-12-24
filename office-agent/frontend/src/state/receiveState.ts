@@ -14,7 +14,7 @@ export function receiveState(state: ChatState, action: StateEvent, genId: () => 
     autoMode: action.auto_mode ?? false,
     bypassMode: action.bypass_mode ?? false,
     bypassAllowed: action.allow_bypass_mode ?? false,
-    ...(state.model !== action.model && { totalTokens: 0, cacheStats: null }),
+    ...(state.model !== action.model && { totalTokens: 0, usageEstimated: false, cacheStats: null }),
     model: action.model,
     effort: action.effort,
     effortRunsAs: action.effort_runs_as,

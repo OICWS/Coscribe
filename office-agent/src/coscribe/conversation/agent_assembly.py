@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -486,6 +487,11 @@ class AgentAssembly:
         if not isinstance(percent, int) or not 30 <= percent <= 99 or window * percent > auto * 100:
             return auto, auto, None
         return auto, max(1, window * percent // 100), percent
+
+    def reset_report(self, estimate: chat_turn.UsageMetadata | None) -> None:
+        # A summary no longer has the last request's memory or cache. Drop those
+        # details even when the provider never reported a token count.
+        self._reported = replace(self._current_plan(), usage=estimate) if estimate else None
 
     async def context_breakdown(self) -> dict[str, Any]:
         prepared = self._current_plan()

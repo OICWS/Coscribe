@@ -244,6 +244,12 @@ interface PanelProps {
   onFileChanged?: (path: string | null) => void;
 }
 
+/** Leaving a text box writes it and closes it. Closed by the press alone, it would be gone from the
+ * page before it could lose the focus, and its text with it. */
+function leaveTextBox(stage: Element) {
+  if (stage.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+}
+
 /** A Design canvas beside the conversation: its artboards, each its own page in a sandboxed frame,
  * laid out on a canvas the person pans and zooms. Boards and notes move with the select tool and
  * the moves are saved to the canvas file; a board played hands the pointer to its own page. */
@@ -268,8 +274,8 @@ export function DesignCanvasPanel({ threadId, path, refreshKey, onFileChanged }:
   const panning = tool === "hand" || spaceHeld;
   const onStageDown = (e: ReactPointerEvent) => {
     if (!canvas) return;
+    leaveTextBox(e.currentTarget);
     setSelected(null);
-    setEditing(null);
     if (tool === "note" && e.button === 0) {
       setEditing(edit.addNote(e));
       setTool("select");

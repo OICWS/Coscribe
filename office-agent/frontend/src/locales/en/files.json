@@ -28,6 +28,7 @@
   "emptyFolder": "This folder is empty.",
   "firstFiles": "Only the first {limit} are listed.",
   "searching": "Searching...",
+  "searchFailed": "Couldn’t search {folders}.",
   "noNames": "No file name matches.",
   "files": "Files",
   "preview": "Preview",

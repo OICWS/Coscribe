@@ -168,6 +168,50 @@ function matchesQuery(task: ScheduledTask, query: string): boolean {
   return haystack.some((text) => text?.toLowerCase().includes(needle));
 }
 
+function TaskCard({ task, onOpen, onEdit, onRunNow, onChanged }: TaskCardMenuProps & { onOpen: () => void }) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className="group flex cursor-pointer flex-col rounded-lg border border-[var(--border)] p-4 outline-none hover:border-[var(--border-hover)] focus-visible:border-[var(--accent)]"
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 truncate font-medium">{task.name}</div>
+        <TaskCardMenu
+          task={task}
+          onEdit={onEdit}
+          onRunNow={onRunNow}
+          onChanged={onChanged}
+        />
+      </div>
+      <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">
+        {task.workflow
+          ? panelsText("workflow", { v1: task.workflow.steps.map((step) => step.title).join(" → ") || panelsText("noStepsYet") })
+          : task.prompt}
+      </p>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <span
+          className={`inline-block shrink-0 rounded-md px-2 py-1 text-xs font-medium ${
+            task.enabled
+              ? "bg-green-500/15 text-green-700 dark:text-green-400"
+              : "bg-[var(--card-bg)] text-[var(--muted)]"
+          }`}
+        >
+          {task.enabled ? describeSchedule(task.schedule) : panelsText("paused")}
+        </span>
+        <LastRunLine task={task} />
+      </div>
+    </div>
+  );
+}
+
 interface RunPanelProps {
   tasks: ScheduledTask[];
   onScheduledTasksChanged: () => void;
@@ -176,7 +220,8 @@ interface RunPanelProps {
   onOpenTask: (task: ScheduledTask) => void;
   onEditTask: (task: ScheduledTask | null) => void;
   onBuildWorkflow: () => void;
-  onRunNow: (task: ScheduledTask, inputs?: Record<string, unknown>) => void;
+  /** Resolves to why the run did not start, or null. */
+  onRunNow: (task: ScheduledTask, inputs?: Record<string, unknown>) => Promise<string | null>;
   onCreateWithCoscribe: () => void;
   workspaceId: string | null;
   focusStepId?: string | null;
@@ -207,6 +252,7 @@ export function RunPanel({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [allWorkspaces, setAllWorkspaces] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const shownTasks = useMemo(
     () => tasks.filter((task) => matchesQuery(task, query) &&
@@ -253,6 +299,7 @@ export function RunPanel({
               {panelsText("scheduledTasks")}
             </h1>
             <p className="mt-1 text-sm text-[var(--muted)]">{panelsText("runTasksOnAScheduleOr")}</p>
+            {problem && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{problem}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {searchOpen ? (
@@ -389,46 +436,17 @@ export function RunPanel({
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {shownTasks.map((task) => (
-              <div
+              <TaskCard
                 key={task.trigger_id}
-                role="button"
-                tabIndex={0}
-                className="group flex cursor-pointer flex-col rounded-lg border border-[var(--border)] p-4 outline-none hover:border-[var(--border-hover)] focus-visible:border-[var(--accent)]"
-                onClick={() => onOpenTask(task)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onOpenTask(task);
-                  }
+                task={task}
+                onOpen={() => onOpenTask(task)}
+                onEdit={() => onEditTask(task)}
+                onRunNow={() => {
+                  setProblem(null);
+                  void onRunNow(task).then((failed) => failed && setProblem(panelsText("taskNotStarted", { name: task.name, reason: failed })));
                 }}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 truncate font-medium">{task.name}</div>
-                  <TaskCardMenu
-                    task={task}
-                    onEdit={() => onEditTask(task)}
-                    onRunNow={() => onRunNow(task)}
-                    onChanged={onScheduledTasksChanged}
-                  />
-                </div>
-                <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">
-                  {task.workflow
-                    ? panelsText("workflow", { v1: task.workflow.steps.map((step) => step.title).join(" → ") || panelsText("noStepsYet") })
-                    : task.prompt}
-                </p>
-                <div className="mt-3 flex items-center justify-between gap-3">
-                  <span
-                    className={`inline-block shrink-0 rounded-md px-2 py-1 text-xs font-medium ${
-                      task.enabled
-                        ? "bg-green-500/15 text-green-700 dark:text-green-400"
-                        : "bg-[var(--card-bg)] text-[var(--muted)]"
-                    }`}
-                  >
-                    {task.enabled ? describeSchedule(task.schedule) : panelsText("paused")}
-                  </span>
-                  <LastRunLine task={task} />
-                </div>
-              </div>
+                onChanged={onScheduledTasksChanged}
+              />
             ))}
           </div>
         )}
