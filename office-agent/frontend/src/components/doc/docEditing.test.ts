@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Editor } from "@tiptap/core";
 import { describe, expect, it, onTestFinished } from "vitest";
-import type { DocBlock } from "./docFile";
+import type { DocBlock } from "../../lib/docFile";
 import { docContent, docEdits, docExtensions, loadedOf } from "./docModel";
 
 const blocks: DocBlock[] = [

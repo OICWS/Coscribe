@@ -4,7 +4,7 @@ import { Node as PMNode } from "@tiptap/pm/model";
 import type { Decoration } from "@tiptap/pm/view";
 import { describe, expect, it } from "vitest";
 import { docContent, docExtensions } from "./docModel";
-import { tableLook } from "./docTableLook";
+import { tableLook } from "../../lib/docTableLook";
 
 const schema = getSchema(docExtensions);
 const classes = (decorations: Decoration[]) => decorations.map((d) => (d as unknown as { type: { attrs: { class: string } } }).type.attrs.class);
