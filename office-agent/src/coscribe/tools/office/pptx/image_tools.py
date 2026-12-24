@@ -11,6 +11,7 @@ from coscribe_pptx.svg_colour import drop_picture_svg, recolour_picture_svg
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
 )
+from PIL import Image
 
 from ..._file_locks import locked_by_path
 from ..._pptx_shapes import slide_box
@@ -36,13 +37,29 @@ def _crop(picture: Any, left: float, right: float, top: float, bottom: float) ->
             setattr(picture, edge, value)
 
 
+def _is_opaque(picture: Any) -> bool:
+    """Whether no pixel lets a background through. An image Pillow can't read counts as one
+    that does: a refusal needs a reason."""
+    if picture._element.find("{*}blipFill/{*}blip/{*}alphaModFix") is not None:
+        return False
+    try:
+        with Image.open(BytesIO(picture.image.blob)) as image:
+            lowest, _ = image.convert("RGBA").getchannel("A").getextrema()
+            return bool(lowest == 255)
+    except (OSError, ValueError, KeyError, AttributeError, Image.DecompressionBombError):
+        return False
+
+
 def _hides_what_is_behind(shape: Any) -> bool:
     element = shape._element
-    if element.tag.endswith("}pic"):
-        return True
     props = element.find("{*}spPr")
     if props is None:
         return False
+    outline = props.find("{*}prstGeom")
+    if outline is None or outline.get("prst") != "rect":
+        return False
+    if element.tag.endswith("}pic"):
+        return _is_opaque(shape)
     fills = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
     fill = next((child for child in props if child.tag.rpartition("}")[2] in fills), None)
     if fill is None:
@@ -212,8 +229,11 @@ class ImageToolsMixin(ToolkitBase):
         buffer.seek(0)
         with edit.related_parts(target_slide.part):
             shape = target_slide.shapes.add_picture(
-                buffer, Inches(left_in), Inches(top_in),
-                width=Inches(size_in), height=Inches(size_in)
+                buffer,
+                Inches(left_in),
+                Inches(top_in),
+                width=Inches(size_in),
+                height=Inches(size_in),
             )
         edit.scope.request(slide, shape.shape_id, "shape")
         result = edit.commit(edit.files)
