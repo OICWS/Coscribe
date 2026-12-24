@@ -336,6 +336,14 @@ def _signers(root: Any) -> Iterator[str]:
     yield from dict.fromkeys(filter(None, names))
 
 
+def _results(sheet: Any) -> Iterator[str]:
+    """The texts that formulas last gave: the reader gives the formula, and a workbook that is not
+    calculated again keeps the old ones."""
+    for cell in sheet.iter("{*}c"):
+        if cell.get("t") == "str":
+            yield from (_words(n) for n in cell if _local(n) == "v" and _words(n))
+
+
 def _not_shown(
     text: Sequence[str], hidden: Sequence[tuple[str, str]], parts: Sequence[tuple[str, Any]]
 ) -> Iterator[tuple[str, str]]:
@@ -349,6 +357,8 @@ def _not_shown(
         told = _spaced("\n".join(own if name else [*labelled, *own]))
         if name.startswith("ppt/charts/") or " > " in name:
             told += shown
+        if _local(root) == "worksheet" and (results := dict.fromkeys(_results(root))):
+            yield name, f"[saved results of formulas in {name}] {' | '.join(results)}"
         if root is None or (_local(root) in _BODY and " > " not in name):
             continue
         if not hasattr(root, "iter"):
@@ -384,9 +394,13 @@ def _said_by(node: Any) -> str:
 
 
 def _is_prompt(node: Any) -> bool:
-    """Whether a text only tells what to type into an empty place of a layout."""
+    """Whether a text only tells what to type into an empty place of a layout. The words in a
+    layout's header and footer are printed as they are."""
     shape = next((up for up in node.iterancestors() if _local(up) == "sp"), None)
-    return shape is not None and any(_local(inner) == "ph" for inner in shape.iter())
+    # Looking only where the place is named keeps a shape of many paragraphs fast.
+    about = (inner for part in ([] if shape is None else shape[:1]) for inner in part)
+    places = (n for inner in about if _local(inner) == "nvPr" for n in inner if _local(n) == "ph")
+    return any(place.get("type") not in ("ftr", "hdr") for place in places)
 
 
 def _links(root: Any) -> Iterator[str]:

@@ -16,8 +16,9 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 - Every text in a part that the reader does not open (a drawing on a sheet, a chart, SmartArt, a
   layout) is listed unless it was read elsewhere, and so is everyone who signed a tracked change.
   In a PDF the same holds for field names, field looks and other texts the reader leaves out.
-  A page that says the same words hides no such place. In 1,401 real files this adds one to three
-  lines to 34, from charts and the workbooks behind them.
+  A page that says the same words hides no such place. The texts that formulas
+  last gave are listed too, since the reader gives only the formula. In 1,401 real files 71 get
+  such lines, six at most.
 - A place that keeps the word hides no other: every part of the file that stores it is named with
   its count, and a text or attribute that the page's text and that list don't show is quoted. In a
   PDF these are note authors, picture descriptions, field defaults, scripts, form data and any

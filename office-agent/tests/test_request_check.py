@@ -202,9 +202,7 @@ def test_a_file_the_call_only_read_is_not_taken_for_its_output(
     assert "words in a picture: Final\n" in note
 
 
-def test_nothing_is_sent_for_a_short_request_or_a_file_that_is_gone_or_broken(
-    tmp_path: Path,
-) -> None:
+def test_nothing_is_sent_for_a_short_request_or_a_lost_or_broken_file(tmp_path: Path) -> None:
     (tmp_path / "broken.docx").write_text("no", encoding="utf-8")
     Workbook().save(tmp_path / "b.xlsx")
 
@@ -214,14 +212,9 @@ def test_nothing_is_sent_for_a_short_request_or_a_file_that_is_gone_or_broken(
 
 
 def test_the_request_is_what_the_user_said_before_and_during_the_turn() -> None:
-    turn = [
-        AIMessage("Working."),
-        steer_message("and make it blue"),
-        plan_check_message("Open tasks"),
-    ]
-    first = HumanMessage(
-        content="Change the title.\n\n(Attached files, now in the workspace: a.docx)"
-    )
+    turn = [AIMessage("Working."), steer_message("and make it blue"), plan_check_message("Open")]
+    said = "Change the title.\n\n(Attached files, now in the workspace: a.docx)"
+    first = HumanMessage(content=said)
     messages = [HumanMessage(content="earlier"), AIMessage("ok"), first, *turn]
 
     assert request_of(messages, turn) == "Change the title.\n\nand make it blue"
@@ -402,7 +395,9 @@ def _deck_with(place: str, path: Path) -> None:
     if place == "notes":
         slide.notes_slide.notes_text_frame.text = "Thank Hollis Bay"
     if place == "layout":
-        slide.slide_layout.placeholders[0].text = "Hollis Bay"
+        # Its title is a prompt, its footer is printed.
+        for place in list(slide.slide_layout.placeholders)[:3]:
+            place.text = "Hollis Bay" if "Footer" in place.name else "Type here"
     if place == "chart data":
         data = CategoryChartData()
         data.categories = ["Hollis Bay"]
@@ -493,6 +488,7 @@ def test_a_word_is_found_wherever_it_stays(tmp_path: Path, suffix: str, place: s
     _MAKERS[suffix](place, path)
     assert f'"Hollis Bay" in out{suffix}: ' in (_note(path, _REMOVE) or "")
 
+    assert place != "layout" or "slideLayout6.xml] Hollis Bay" in str(_note(path, "Redact it."))
     assert place != "chart data" or "sheet1.xml] 3\n" in f"{_note(path, _ALL)}\n"
     _MAKERS[suffix]("nowhere", path)
     assert "that the request quotes" not in (_note(path, _REMOVE) or "")
@@ -638,7 +634,11 @@ def test_a_kept_word_hides_no_stored_result_and_no_coded_text(tmp_path: Path, ce
     book.save(path)
     sheet = f'<worksheet xmlns="{_MAIN}"><sheetData><row r="1">{cell}</row></sheetData></worksheet>'
     _repack(path, **{"xl__worksheets__sheet2.xml": sheet})
-    assert "xl/worksheets/sheet1 to 2.xml (1 each)" in (_note(path, _REMOVE) or "")
+    note = _note(path, _REMOVE) or ""
+    assert "xl/worksheets/sheet1 to 2.xml (1 each)" in note
+    assert ("saved results of formulas in xl/worksheets/sheet2.xml] Hollis" in note) == (
+        "<f>" in cell
+    )
 
 
 def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
