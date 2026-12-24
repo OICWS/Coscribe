@@ -333,11 +333,13 @@ class ChatSaver(BoundedSqliteSaver):
             # A chat left in the original can name any of these files.
             if db.execute("SELECT 1 FROM unconverted LIMIT 1").fetchone():
                 return names
-            # A completed tool may still have only a pending write.
+            # Workflow inputs and step results can exist only in state or a pending write.
             for (value,) in db.execute(
-                "SELECT value FROM writes WHERE thread_id != ? AND channel='messages'", (thread,)
+                "SELECT value FROM writes WHERE thread_id != ?"
+                " UNION ALL SELECT checkpoint FROM checkpoints WHERE thread_id != ?",
+                (thread, thread),
             ):
-                if check(value):
+                if value is not None and check(value):
                     return found
             for other, name in db.execute(
                 "SELECT thread,name FROM files WHERE thread!=?", (thread,)
