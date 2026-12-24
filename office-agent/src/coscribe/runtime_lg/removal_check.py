@@ -130,8 +130,16 @@ _CODE = re.compile(r'&(?:&|"[^"]*"|K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|\d+|[A-Za-z
 _PDF_READ = frozenset(
     "/Title /T /V /Contents /Author /Subject /Keywords /Creator /Producer".split()
 )
-# What an ordinary form or a tagged page keeps although no page shows it.
-_PDF_KEPT = {"PDF /DV": "default value of a form field", "PDF /Alt": "picture description"}
+_PDF_KEPT = {
+    "PDF /DV": "default value of a form field",
+    "PDF /Opt": "choice of a form field",
+    "PDF /Alt": "picture description",
+    "PDF /JS": "script",
+}
+# Dates, fonts and numbers that a program writes for itself.
+_PDF_OWN = frozenset(
+    "/DA /M /CreationDate /ModDate /NM /ID /Lang /Registry /Ordering /CharSet /Panose".split()
+)
 _ADDRESS = re.compile(r"\b(?:https?|ftp|file)://|\bmailto:", re.IGNORECASE)
 # Stands between the elements a text is written over: a name can go on across it or end there.
 _JOINT = "\x1f"
@@ -400,9 +408,14 @@ def _in_pdf(reader: Any) -> Iterator[str]:
         yield f"[property] XMP: {said}"
     for name in reader.attachments:
         yield f"[attached file, not read] {name}"
-    for key, said, _ in _pdf_pieces(reader):
-        if (kind := _PDF_KEPT.get(key)) and said.strip():
-            yield f"[{kind}] {said}"
+    kept: dict[str, dict[str, None]] = {}
+    for key, said, told in _pdf_pieces(reader):
+        if told == _UNREAD:
+            yield f"[not looked into, could not be decoded] {key}"
+        elif (told == _LISTED or key == "PDF /JS") and key != "PDF /Metadata" and said.strip():
+            kept.setdefault(key, {})[" ".join(said.split())] = None
+    for key, texts in kept.items():
+        yield f"[{_PDF_KEPT.get(key, 'text under ' + key)}] {' | '.join(texts)}"
     for number, page in enumerate(reader.pages, 1):
         for note in page.get("/Annots") or []:
             held = note.get_object()
@@ -428,7 +441,7 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
             seen.add(held.idnum)
             held = held.get_object()
         if isinstance(held, TextStringObject):
-            told = _LISTED if f"PDF {key}" in _PDF_KEPT else _NEW
+            told = _NEW if key in _PDF_OWN else _LISTED
             yield f"PDF {key}", str(held), _READ_TEXT if key in _PDF_READ else told
         elif isinstance(held, dict):
             stack += held.items()
@@ -568,7 +581,6 @@ class _Rest:
         pieces = _pieces(root, "\n".join(own) if listed else "", free)
         self._pieces = list(pieces)
         self._told = (_plain("\n".join(own)), read)
-        self.unread = [where for where, _, told in self._pieces if told == _UNREAD]
 
     def places(self, word: re.Pattern[str]) -> tuple[list[str], list[tuple[str, int]]]:
         """The first place in this part that was not told yet, and the part with its count. The
@@ -631,8 +643,6 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
         except Exception as error:
             unseen.append(f"{name} could not be scanned ({type(error).__name__})")
             continue
-        unread = dict.fromkeys(where for part in rest for where in part.unread)
-        unseen += [f"{name}: [not looked into, could not be decoded] {where}" for where in unread]
         for word in words:
             if places := _places(_holds(word), text, hidden, rest):
                 still.append(f'"{word}" in {name}: {"; ".join(places)}')

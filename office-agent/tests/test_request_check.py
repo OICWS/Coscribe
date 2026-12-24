@@ -463,7 +463,7 @@ def _pdf_with(place: str, path: Path) -> None:
         field[NameObject("/T")] = TextStringObject("Hollis Bay")
     if place == "picture description":
         said = TextStringObject("Hollis Bay pier")
-        tree = DictionaryObject({NameObject("/Alt"): said, NameObject("/DV"): said})
+        tree = DictionaryObject({NameObject("/Alt"): said, NameObject("/Opt"): said})
         writer.root_object[NameObject("/StructTreeRoot")] = tree
     if place in _STREAMS:
         stream = DecodedStreamObject()
@@ -722,9 +722,9 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
     _pdf_with("picture description", path)
     listed = str(_note(path, "Remove all client names from this PDF."))
-    assert "[picture description] H" in listed and "[default value of a form field] H" in listed
+    assert "[picture description] H" in listed and "[choice of a form field] H" in listed
     _pdf_with("damaged script", path)
-    assert "could not be decoded] PDF /JS" in (_note(path, _REMOVE) or "")
+    assert "could not be decoded] PDF /JS" in str(_note(path, "Remove all client names."))
 
 
 @pytest.mark.parametrize(
