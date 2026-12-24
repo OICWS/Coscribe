@@ -2,7 +2,7 @@
 
 ## Purpose
 `effects.py` checks durable tool receipts after approval and stores the redacted reply. Owns building the agent graph from the tool factories and their risk metadata (`agent.py`), the
-deferred tool list (`tool_deferral.py`, the words its search matches on `search_words.py`), the chat model for a `provider:model` string and how hard
+deferred tool list (`tool_deferral.py`, the words its search matches on `search_words.py`, the edit tools a first Office read brings `first_read.py`), the chat model for a `provider:model` string and how hard
 it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_review.py` and the office rules it reviews by `review_rules.py`,
 `exec_policy.py`), delegated sub-agents, foreground handoff and their ready-made roles (`subagents.py`, `subagent_kinds.py`), the host shared with Code (`delegate_runner.py`) and the graph adapter (`delegate_graph.py`, `delegate_progress.py`), ReviewWork's report in CheckDocument's shape (`review_report.py`), one streamed pass of a sub-agent or an agent step, which fails on a model gone quiet and tells the conversation's record of how the run went (`agent_stream.py`), the runner a workflow's agent step runs through
 (`workflow_agent.py`, opt-in scheduled reads in `python_step.py`, its token cap `token_limit.py`, the sub-agents a high or full step starts `workflow_sub_agents.py`), the code module's entry point
@@ -10,7 +10,7 @@ it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_r
 scheduled graph execution (outcomes go through `workflows.drive_scheduled`) and self-wakes (`scheduled_tasks.py`, `selfwake.py`), binding one PDF approval to its run (`approved_pdf.py`, 0074) and asking a
 connector for a task's new items (`connector_checks.py`, decision 0039), turning a
 conversation into a skill (`skill_authoring.py`), the edit guard (Word review snapshots and this reader’s confirmed script outputs for Word, Excel and PowerPoint after `Read`, see `edit_guard.py` and `tests/test_office_revision_checks.py`), the files a conversation's own writes created, told to it as they happen (`made_files.py`), the order of the `TaskCreate` calls of one answer (`call_order.py`), the clearing of older tool results from each request (`context_editing.py`), the end-of-turn check of the plan and of the Word, Excel and PowerPoint files the turn wrote (`turn_checks.py`, `delivery_check.py`), and of a request of many parts against what those files and PDFs hold (`request_check.py`), the note on a repeated read (`turn_checks.py`), the repair of a tool call whose arguments a provider left inside DeepSeek's DSML markup (`dsml_calls.py`) and message-shape helpers (`messages.py`,
-`tool_calls.py`). Does not own the turn itself, the approval cards or history
+`tool_calls.py`), and the arguments a call got nearly right (`certain_arguments.py`). Does not own the turn itself, the approval cards or history
 (`conversation/session.py`), the routes (`web/`), the tools (`tools/`) or the coordinator's
 prompt (`coordinator.py`).
 
@@ -46,7 +46,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
   provider answers 400 (`answer_every_tool_call`).
 
 ## Tests
-`tests/test_tool_deferral.py`, `tests/test_tool_search_*.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
+`tests/test_tool_deferral.py`, `tests/test_first_read_tools.py`, `tests/test_certain_arguments.py`, `tests/test_tool_search_*.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
 `tests/test_runtime_lg_*.py`, `tests/test_effort.py`, `tests/test_audit_log.py`,
 `tests/test_exec_policy.py`, `tests/test_request_check.py`, `tests/test_subagent_tasks.py`, `tests/test_workflow_agent_runner.py`, `tests/test_code_agent.py`,
 `tests/test_scheduled_runs_lg.py`, `tests/web/test_scheduled_pdf.py`, `tests/test_selfwake_resume.py`; the sign-in through the

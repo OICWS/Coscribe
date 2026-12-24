@@ -285,7 +285,7 @@
       <p:grpSpPr/>
       <p:pic>
         <p:nvPicPr>
-          <p:cNvPr descr="photo.png" id="4" name="Picture 3"/>
+          <p:cNvPr descr="photo.png" id="4" name="Slide background"/>
           <p:cNvPicPr>
             <a:picLocks noChangeAspect="1"/>
           </p:cNvPicPr>

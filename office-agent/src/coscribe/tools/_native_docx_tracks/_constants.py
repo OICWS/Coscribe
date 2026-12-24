@@ -6,13 +6,16 @@ functions here."""
 
 from __future__ import annotations
 
-import contextlib
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import count
 
 from lxml import etree
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+# Word reads an ID as a signed 32-bit number.
+_LAST_ID = 2**31
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 
@@ -33,20 +36,16 @@ def _find_para(root: etree._Element, para_id: str) -> etree._Element | None:
     return None
 
 
+def unused_ids(*roots: etree._Element) -> Iterator[int]:
+    """IDs no markup in these parts has. Every kind of change counts: two with one ID are
+    accepted or rejected together."""
+    values = (el.get(f"{W}id", "") for root in roots for el in root.iter())
+    used = {int(value) for value in values if value.isdigit()}
+    following = max(used, default=0) + 1
+    # Above all others while there is room for a whole document's changes.
+    start = following if following < _LAST_ID // 2 else 1
+    return (n for n in count(start) if n not in used)
+
+
 def _next_markup_id(doc: etree._Element) -> int:
-    """Next available ID for ins/del/comment/bookmark markup."""
-    max_id = 0
-    for tag in (
-        f"{W}ins",
-        f"{W}del",
-        f"{W}commentRangeStart",
-        f"{W}commentRangeEnd",
-        f"{W}bookmarkStart",
-        f"{W}bookmarkEnd",
-    ):
-        for el in doc.iter(tag):
-            eid = el.get(f"{W}id")
-            if eid:
-                with contextlib.suppress(ValueError):
-                    max_id = max(max_id, int(eid))
-    return max_id + 1
+    return next(unused_ids(doc))

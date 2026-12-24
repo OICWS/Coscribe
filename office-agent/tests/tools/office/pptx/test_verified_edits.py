@@ -313,7 +313,11 @@ _DIRECT = [
     ("MoveSlide", dict(new_position=2), "slide list"),
     ("AddShape", dict(shape_type="RIGHT_ARROW", **_BOX), "slide 1 shape 5"),
     ("DeleteShape", dict(shape_index=0), "slide 1 shape 2"),
-    ("CopyShapeFormat", dict(source="0", targets=["2"], parts=["size"]), "slide 1 shape 4"),
+    (
+        "CopyShapeFormat",
+        dict(source="0", targets=["2"], parts=["size"]),
+        "width slide 1 shape 4",
+    ),
     ("AddFormula", dict(latex="x^2", **_BOX), "slide 1 shape 5"),
     (
         "MergeTableCells",
@@ -325,7 +329,7 @@ _DIRECT = [
         dict(chart_type="bar", data="| Year | Sales |\n| --- | --- |\n| Q1 | 10 |\n"),
         "slide 1 shape 5",
     ),
-    ("AddLink", dict(shape_index=0, url="https://example.com"), "slide 1 shape 2"),
+    ("AddLink", dict(shape_index=0, url="https://example.com"), "link slide 1 shape 2"),
 ]
 
 
@@ -390,7 +394,7 @@ def test_slide_edit_refuses_if_someone_else_saves_during_staging(
 def test_retargeting_a_link_can_reuse_its_relationship_id(deck: Path) -> None:
     link = _tools_by_name(deck.parent)["AddLink"]
     link(path=deck.name, slide=1, shape_index=0, url="https://example.com/old")
-    for requested in (["slide 1 shape 2"], []):
+    for requested in (["link slide 1 shape 2"], []):
         result = link(path=deck.name, slide=1, shape_index=0, url="https://example.com/new")
         assert result["receipt"]["requested"] == requested
     shape = Presentation(deck).slides[0].shapes[0]
@@ -439,13 +443,13 @@ def test_save_plan_cannot_authorize_a_sibling_change(
 
 _MEDIA_AND_XML = [
     ("AddSlideImage", dict(image_path="new.png"), ["slide 1 shape 5"]),
-    ("ReplaceImage", dict(shape_index=2, image_path="new.png"), ["slide 1 shape 4"]),
-    ("CropImage", dict(shape_index=2, crop_left=0.1), ["slide 1 shape 4"]),
+    ("ReplaceImage", dict(shape_index=2, image_path="new.png"), ["image slide 1 shape 4"]),
+    ("CropImage", dict(shape_index=2, crop_left=0.1), ["crop slide 1 shape 4"]),
     ("AddIcon", dict(icon_name="check"), ["slide 1 shape 5"]),
-    ("RecolorIcon", dict(shape_index=2, color="112233"), ["slide 1 shape 4"]),
+    ("RecolorIcon", dict(shape_index=2, color="112233"), ["image slide 1 shape 4"]),
     ("SetSlideBackground", dict(image_path="new.png"), ["slide 1 shape 5"]),
     ("AddTextBackdrop", {}, ["slide 1 shape 5"]),
-    ("AddShapeEffect", dict(shape_index=0, effect="shadow"), ["slide 1 shape 2"]),
+    ("AddShapeEffect", dict(shape_index=0, effect="shadow"), ["effect slide 1 shape 2"]),
     ("AddAnimation", dict(shape_index=0, animation="fade"), ["timing slide 1"]),
     ("EditSlideXml", dict(shape_index=0, xpath="//a:t", new_text="After"), ["slide 1 shape 2"]),
     ("SetSpeakerNotes", dict(notes="New notes"), ["ppt/notesSlides/notesSlide1.xml"]),

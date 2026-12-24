@@ -275,7 +275,7 @@ def test_a_silent_reply_without_any_work_is_left_alone() -> None:
 _VISUAL = "A visual check is only needed if the edit changes layout."
 _SCOPED = (
     "The comparison found only requested edits and allowed consequences "
-    f"in the fields it checked. {_VISUAL}"
+    f"in the fields it checked. Don't check this edit again with a script. {_VISUAL}"
 )
 
 
