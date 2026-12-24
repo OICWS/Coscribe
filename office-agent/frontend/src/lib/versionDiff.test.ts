@@ -51,4 +51,42 @@ describe("compareVersions", () => {
     );
     expect(diff.steps).toEqual([{ id: "in", title: "in", change: "changed" }]);
   });
+
+  const of = (...ids: string[]): Workflow => ({ version: 1, inputs: [], steps: ids.map((id) => note(id, "x")) });
+  const moved = (id: string) => ({ id, title: id, change: "moved" });
+
+  it("names a step that runs at another point, and only that one", () => {
+    expect(compareVersions(of("a", "b"), of("b", "a")).steps).toHaveLength(1);
+    expect(compareVersions(of("a", "b", "c", "d"), of("d", "a", "b", "c")).steps).toEqual([moved("d")]);
+    expect(compareVersions(of("a", "b", "c", "d"), of("b", "c", "d", "a")).steps).toEqual([moved("a")]);
+  });
+
+  it("doesn't call a step moved when others were only added or removed around it", () => {
+    expect(compareVersions(of("a", "b", "c"), of("new", "b", "c")).steps).toEqual([
+      { id: "new", title: "new", change: "added" },
+      { id: "a", title: "a", change: "removed" },
+    ]);
+  });
+
+  it("names a step moved onto another path, with its own change beside it", () => {
+    const older = of("a", "b");
+    const newer: Workflow = { ...of("a"), after_failure: [note("b", "x")] };
+    expect(compareVersions(older, newer).steps).toEqual([moved("b")]);
+    const edited: Workflow = { ...of("a"), after_failure: [note("b", "y")] };
+    expect(compareVersions(older, edited).steps).toEqual([{ id: "b", title: "b", change: "changed" }, moved("b")]);
+  });
+
+  it("follows a path by its label when the paths beside it change", () => {
+    const lanes = (...made: [string, ...string[]][]): Workflow => ({
+      version: 1,
+      inputs: [],
+      steps: [{ kind: "parallel", id: "p", title: "p", lanes: made.map(([label, ...ids]) => ({ label, steps: ids.map((id) => note(id, "x")) })) }],
+    });
+    const changes = (older: Workflow, newer: Workflow) =>
+      compareVersions(older, newer).steps.map((step) => `${step.change} ${step.id}`);
+    const older = lanes(["A", "a"], ["B", "b"], ["C", "c"]);
+    expect(changes(older, lanes(["B", "b"], ["C", "c"]))).toEqual(["changed p", "removed a"]);
+    expect(changes(older, lanes(["A2", "a"], ["B", "b"], ["C", "c"]))).toEqual(["changed p"]);
+    expect(changes(older, lanes(["B", "b", "a"], ["C", "c"]))).toEqual(["changed p", "moved a"]);
+  });
 });
