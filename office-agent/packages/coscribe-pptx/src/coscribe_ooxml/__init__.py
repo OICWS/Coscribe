@@ -36,6 +36,8 @@ added in the wrong position elsewhere in the tree).
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -177,12 +179,58 @@ def ooxml_errors(element: Any, schema_path: Path = _PML_XSD) -> list[str]:
     return [str(error) for error in schema.error_log]
 
 
-def assert_ooxml_valid(element: Any, context: str, schema_path: Path = _PML_XSD) -> None:
-    """Raise `RuntimeError` if `element` fails schema validation. Call this
+def new_ooxml_errors(element: Any, before: Any, schema_path: Path = _PML_XSD) -> list[str]:
+    """The errors of `element` that `before`, the same part ahead of the edit, does not have.
+
+    Programs write small faults that Office opens, such as a border colour of eight digits, and
+    those are the document's own. An edit may also copy one, as splitting a run does, so a fault
+    said before in the same surroundings is not new however often it occurs. The schema stops
+    judging an element's order at its first misplaced child: a second one behind an old one in
+    the same element goes unnoticed."""
+    after = _faults(element, schema_path)
+    if not after or before is None:
+        return [text for text, _, _ in after]
+    old = _faults(before, schema_path)
+    known = {(message, place) for _, message, place in old}
+    grown = Counter(message for _, message, _ in after) - Counter(message for _, message, _ in old)
+    return [
+        text
+        for text, message, place in after
+        if message in grown and (message, place) not in known
+    ]
+
+
+def _faults(element: Any, schema_path: Path) -> list[tuple[str, str, tuple[str, ...]]]:
+    """Each error as shown, its message, and the tags of the parent and the sibling before."""
+    schema = _compiled_schema(schema_path)
+    working = _strip_mce_ignorable(element)
+    if schema.validate(working):
+        return []
+    names = {prefix: uri for node in working.iter() for prefix, uri in node.nsmap.items() if prefix}
+    faults = []
+    for error in schema.error_log:
+        found = working.getroottree().xpath(error.path, namespaces=names) if error.path else []
+        near = (found[0].getparent(), found[0].getprevious()) if found else ()
+        place = tuple("" if node is None else str(node.tag) for node in near)
+        faults.append((str(error), error.message, place))
+    return faults
+
+
+def assert_ooxml_valid(
+    element: Any,
+    context: str,
+    schema_path: Path = _PML_XSD,
+    *,
+    before: Callable[[], Any] | None = None,
+) -> None:
+    """Raise `RuntimeError` if `element` fails schema validation. For an edit of an existing
+    part, `before` gives the part as it was, and only what the edit brought in counts. Call this
     strictly before the element (or the blob it's serialized into) is
     written to the real file -- every call site does, so the error
     message's "not modified" claim is always true, not aspirational."""
     errors = ooxml_errors(element, schema_path)
+    if errors and before is not None:
+        errors = new_ooxml_errors(element, before(), schema_path)
     if not errors:
         return
     raise RuntimeError(
@@ -191,9 +239,11 @@ def assert_ooxml_valid(element: Any, context: str, schema_path: Path = _PML_XSD)
     )
 
 
-def assert_wml_valid(element: Any, context: str) -> None:
+def assert_wml_valid(
+    element: Any, context: str, *, before: Callable[[], Any] | None = None
+) -> None:
     """`assert_ooxml_valid` against `wml.xsd` (WordprocessingML) instead of
     `pml.xsd` -- for `office/docx/`'s hand-written/hand-mutated docx XML
     (`WriteDocument`'s tracked-changes markup, comment anchors, TOC field,
     template body-clearing)."""
-    assert_ooxml_valid(element, context, schema_path=WORD_SCHEMA)
+    assert_ooxml_valid(element, context, schema_path=WORD_SCHEMA, before=before)

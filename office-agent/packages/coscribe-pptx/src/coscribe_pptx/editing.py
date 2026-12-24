@@ -8,6 +8,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -53,6 +54,11 @@ def validated_picture(data: bytes, *, native: bool = False) -> dict[str, Any]:
         "height": height,
         "format": kind,
     }
+
+
+def _part(data: bytes, name: str) -> Any:
+    with ZipFile(io.BytesIO(data)) as package:
+        return etree.fromstring(package.read(name))
 
 
 def _xml(node: Any) -> bytes:
@@ -235,8 +241,10 @@ def edit_deck(
             affected[sid, target] = None
         for sid in last_id:
             slide = slides[sid]
-            assert_ooxml_valid(slide._element, "Imported slide")
-            changes[str(slide.part.partname).lstrip("/")] = _xml(slide._element)
+            name = str(slide.part.partname).lstrip("/")
+            before = partial(_part, data, name)
+            assert_ooxml_valid(slide._element, "Imported slide", before=before)
+            changes[name] = _xml(slide._element)
         write_parts(package, result, changes)
     candidate = out.getvalue()
     if len(candidate) > MAX_DECK_BYTES:

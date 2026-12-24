@@ -9,7 +9,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.animation import TRIGGERS, add_animation_step, next_timing_id
 from coscribe_pptx.xmlns import P_NS
 
@@ -228,7 +227,7 @@ class VideoMixin(ToolkitBase):
             step.find(f"{{{P_NS}}}cTn/{{{P_NS}}}childTnLst").append(
                 _play_command(movie.shape_id, next_timing_id(timing), duration_ms or 0)
             )
-        assert_ooxml_valid(target_slide.element, "AddVideo")
+        edit.check_schema(target_slide.part, "AddVideo")
         for shape in (movie, *drawn):
             edit.scope.request(slide, shape.shape_id, "shape")
         edit.scope.slide_field(slide, "timing")

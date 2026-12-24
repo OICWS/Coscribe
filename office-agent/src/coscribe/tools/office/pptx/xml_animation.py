@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.animation import (
     ANIMATIONS,
     AUDIO_CONTENT_TYPES,
@@ -161,7 +160,7 @@ class XmlAnimationMixin(ToolkitBase):
         if source == "shape":
             assert original_shape_element is not None  # narrows for mypy
             original_shape_element.getparent().replace(original_shape_element, root)
-            assert_ooxml_valid(target_slide.element, "EditSlideXml")
+            edit.check_schema(target_slide.part, "EditSlideXml")
         else:
             assert data_part is not None  # narrows for mypy -- true whenever source != "shape"
             data_part.blob = etree.tostring(
@@ -202,7 +201,7 @@ class XmlAnimationMixin(ToolkitBase):
             )
         edit, file_path, target_slide = self._edit_slide(path, slide)
         set_slide_transition(target_slide.element, transition, duration)
-        assert_ooxml_valid(target_slide.element, "SetTransition")
+        edit.check_schema(target_slide.part, "SetTransition")
         edit.scope.slide_field(slide, "transition")
         return {
             **edit.commit(edit.files),
@@ -271,7 +270,7 @@ class XmlAnimationMixin(ToolkitBase):
                 target_slide.element, shape_id, animation, duration_ms, trigger, delay_ms, None
             )
 
-        assert_ooxml_valid(target_slide.element, "AddAnimation")
+        edit.check_schema(target_slide.part, "AddAnimation")
 
         edit.scope.slide_field(slide, "timing")
         edit.check_stage = lambda stage: verify_animation_readback(
@@ -378,7 +377,7 @@ class XmlAnimationMixin(ToolkitBase):
         start_delay_ms = None if trigger == "on-click" else max(0, round(start_delay * 1000))
         root_child.append(build_audio_timing_node(shape_id, next_id, start_delay_ms))
 
-        assert_ooxml_valid(target_slide.element, "AddAudio")
+        edit.check_schema(target_slide.part, "AddAudio")
         edit.scope.request(slide, shape_id, "shape")
         edit.scope.slide_field(slide, "timing")
 

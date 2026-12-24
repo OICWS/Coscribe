@@ -45,6 +45,11 @@ _CJK_FALLBACK_TYPEFACE = "Microsoft YaHei"
 _LONG = {"dk": "dark", "lt": "light", "med": "medium"}
 
 
+def _assert_valid(root: Any, part: Any, action: str) -> None:
+    """`root` is the part's theme with the edit in it; the part still holds it without."""
+    assert_ooxml_valid(root, action, before=lambda: etree.fromstring(part.blob))
+
+
 def parse_theme_tokens(theme: str) -> dict[str, str]:
     """Parse WritePresentation's `theme` parameter: comma-separated key=value
     pairs choosing a deck-wide color/typography identity, e.g.
@@ -134,7 +139,7 @@ def apply_cjk_font_fix(prs: PresentationType) -> None:
             ea.set("typeface", _CJK_FALLBACK_TYPEFACE)
             changed = True
         if changed:
-            assert_ooxml_valid(root, "apply_cjk_font_fix")
+            _assert_valid(root, theme_part, "apply_cjk_font_fix")
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )
@@ -161,7 +166,7 @@ def set_deck_fonts(prs: PresentationType, fonts: dict[str, str] | None = None) -
                 face.set("typeface", name)
                 # It describes the face just replaced.
                 face.attrib.pop("panose", None)
-        assert_ooxml_valid(root, "set_deck_fonts")
+        _assert_valid(root, theme_part, "set_deck_fonts")
         theme_part._blob = etree.tostring(  # noqa: SLF001
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
@@ -230,7 +235,7 @@ def apply_theme(prs: PresentationType, tokens: dict[str, str]) -> None:
                 if latin is None:
                     continue
                 latin.set("typeface", font_tokens[token_key])
-        assert_ooxml_valid(root, "apply_theme")
+        _assert_valid(root, theme_part, "apply_theme")
         theme_part._blob = etree.tostring(  # noqa: SLF001
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )

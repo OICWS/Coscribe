@@ -9,6 +9,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zipfile import ZipFile
 
 from coscribe_pptx.slide_removal import Retired
 from coscribe_pptx.verification import EditScope, VerificationError
@@ -54,7 +55,8 @@ class DeckEdit(SingleFileCommit):
         data = self.files.target.read_bytes()
         if sha256(data).hexdigest() != self.evidence["base"]["source"]:
             raise ValueError(self.changed)
-        self.prs = Presentation(BytesIO(data))
+        self.original = BytesIO(data)
+        self.prs = Presentation(self.original)
         self.scope = EditScope(self.prs)
         self.related: dict[str, bytes | None] = {}
         self.check_stage: Callable[[Path], None] | None = None
@@ -62,6 +64,17 @@ class DeckEdit(SingleFileCommit):
         # original member names even when the deck was previously reordered.
         for slide, name in zip(self.prs.slides, self.scope.slides, strict=True):
             slide.part.partname = type(slide.part.partname)("/" + name)
+
+    def check_schema(self, part: Any, action: str, root: Any = None) -> None:
+        """Refuse a fault this edit brings into a slide or theme, not one the deck had before."""
+        from coscribe_ooxml import assert_ooxml_valid
+        from pptx.oxml import parse_xml
+
+        def before() -> Any:
+            with ZipFile(self.original) as package:
+                return parse_xml(package.read(str(part.partname).lstrip("/")))
+
+        assert_ooxml_valid(part._element if root is None else root, action, before=before)
 
     def target_part(self, part: Any) -> None:
         """A theme, notes slide or SmartArt data part edited in place."""

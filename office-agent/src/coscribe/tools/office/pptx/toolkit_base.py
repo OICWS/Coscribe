@@ -97,8 +97,6 @@ class ToolkitBase:
         if single is not None:
             result = change(edit, path, **single)
         else:
-            from coscribe_ooxml import assert_ooxml_valid
-
             entries = json.loads(edits)
             if not isinstance(entries, list) or not entries:
                 raise ValueError("edits must be a non-empty JSON array of objects.")
@@ -122,7 +120,7 @@ class ToolkitBase:
                     if isinstance(matches, list):
                         changed.update(match["slide"] for match in matches)
             for number in sorted(changed):
-                assert_ooxml_valid(prs.slides[number - 1].element, f"edits on slide {number}")
+                edit.check_schema(prs.slides[number - 1].part, f"edits on slide {number}")
             result = {"edited": len(results), "edits": results}
         result.update(edit.commit(edit.files))
         return prs, file_path, {"path": self._scope.relative(file_path), **result}

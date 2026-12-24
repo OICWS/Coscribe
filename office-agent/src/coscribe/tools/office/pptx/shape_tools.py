@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.appearance import (
     set_fill,
     set_gradient,
@@ -264,7 +263,7 @@ class ShapeToolsMixin(ToolkitBase):
         edit.scope.request(slide, shape.shape_id, "delete")
         names = {s.shape_id: s.name for _, s in walk(target_slide.shapes)}
         removed = remove_shape(target_slide._element, shape._element)  # noqa: SLF001
-        assert_ooxml_valid(target_slide.element, "DeleteShape")
+        edit.check_schema(target_slide.part, "DeleteShape")
         edit.scope.removes(slide, removed)
         result: dict[str, object] = {
             **edit.commit(edit.files),
@@ -439,7 +438,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         edit.scope.formula(slide, shape.shape_id)
         mark_mce_ignorable(target_slide.element, "a14")
-        assert_ooxml_valid(target_slide.element, "AddFormula")
+        edit.check_schema(target_slide.part, "AddFormula")
         result = edit.commit(edit.files)
 
         shape_index = len(target_slide.shapes) - 1

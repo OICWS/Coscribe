@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from copy import deepcopy
-from functools import cached_property
+from functools import cached_property, partial
 from io import BytesIO
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -160,6 +160,9 @@ class WordEdit(SingleFileCommit):
     def resolve(self) -> CommitFiles:
         return self.files
 
+    def _before(self, part: str) -> Any:
+        return Package(self.original).xml(part)
+
     def select_revisions(
         self, *, author: str = "", operations: list[dict[str, Any]] | None = None
     ) -> None:
@@ -193,9 +196,13 @@ class WordEdit(SingleFileCommit):
         }
         for name, root in package.stories():
             if name == package.main or name in self.parts:
-                assert_wml_valid(root, self.action)
+                assert_wml_valid(root, self.action, before=partial(self._before, name))
         if (comments := package.existing(COMMENTS)) is not None:
-            assert_wml_valid(comments, f"{self.action} comments")
+            assert_wml_valid(
+                comments,
+                f"{self.action} comments",
+                before=lambda: Package(self.original).existing(COMMENTS),
+            )
         self.planned = body_fields(etree.tostring(package.document))
         kept = {self.keys(revision) for revision, _ in left}
         for key, edited in self.keys.fields(revisions(package)).items():
@@ -227,7 +234,8 @@ class WordEdit(SingleFileCommit):
 
     def _plan_document(self) -> None:
         doc = self.document
-        assert_wml_valid(doc.element, self.action)
+        name = str(doc.part.partname).lstrip("/")
+        assert_wml_valid(doc.element, self.action, before=partial(self._before, name))
         self.planned = body_fields(doc.part.blob)
         if self.action in _RELATIONS:
             self._plan_links(etree.fromstring(doc.part.rels.xml))
