@@ -11,6 +11,7 @@ from typing import Any
 from coscribe_xlsx.parts import NAMESPACE
 
 from .affected import Unsupported
+from .schema_order import write_in_schema_order
 
 PART = "xl/styles.xml"
 _PARTS = (("font", "fonts", "Font"), ("fill", "fills", "Fill"), ("border", "borders", "Border"))
@@ -53,6 +54,7 @@ class CellStyles:
     def __init__(self, data: bytes) -> None:
         from lxml import etree
 
+        write_in_schema_order()
         self._root = etree.fromstring(data)
         self._looks = self._root.find(NAMESPACE + "cellXfs")
         if self._looks is None:

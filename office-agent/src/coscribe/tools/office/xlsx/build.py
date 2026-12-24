@@ -50,6 +50,7 @@ from .guard import (
 from .original import Original, put_numbers, rounded_numbers
 from .overview import sheet_layout
 from .patch import CellPatch
+from .schema_order import write_in_schema_order
 from .sheet_names import Sheets, refuse_built_addresses, rename, settle, tables_on, users_of
 from .table_headings import follow_headings
 
@@ -141,6 +142,7 @@ def _save(workbook: Any, path: Path, *, empty_text: tuple[Any, ...] = ()) -> Pat
         workbook.calculation = CalcProperties()
     if workbook.calculation is not None:
         workbook.calculation.fullCalcOnLoad = on_load
+    write_in_schema_order()
     refresh_chart_caches(workbook)
     link_pivot_records(workbook)
     path.parent.mkdir(parents=True, exist_ok=True)
