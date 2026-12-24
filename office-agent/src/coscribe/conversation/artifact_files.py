@@ -177,6 +177,8 @@ def _copy_claimed(
                 else None
             )
             shutil.copytree(folder, copied, ignore=ignore, dirs_exist_ok=True)
+            if path.suffix.lower() == ".md":
+                tools.document_files.rewrite_doc(target, copied, folder.name, copied.name)
     except Exception:
         target.unlink(missing_ok=True)
         if copied:

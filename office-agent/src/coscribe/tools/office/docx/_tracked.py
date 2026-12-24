@@ -12,9 +12,8 @@ from collections.abc import Iterable, Iterator
 from pathlib import PurePosixPath
 from typing import Any, NamedTuple
 
+from coscribe_docx.package import MC_NS, Package, W
 from lxml import etree
-
-from ._package import MC_NS, Package, W
 
 TEXT, ROW, MARK = "text", "table row", "paragraph end"
 # Every other revision WordprocessingML marks, by what a reader would call it.

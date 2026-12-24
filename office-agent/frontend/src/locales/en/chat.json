@@ -376,8 +376,10 @@
     "other": "{count} matches"
   },
   "noMatches": "No matches",
+  "noMatchesInPart": "No matches in the part that was searched",
   "moreMatches": "More matches than shown.",
   "unsearched": "Not searched: {where}",
+  "partlySearched": "Only partly searched: {files}",
   "skippedFiles": {
     "one": "{count} file could not be read.",
     "other": "{count} files could not be read."

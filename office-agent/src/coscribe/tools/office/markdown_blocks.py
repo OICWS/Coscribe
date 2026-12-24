@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
 _SEPARATOR_CELL_RE = re.compile(r"^:?-{2,}:?$")
@@ -14,6 +15,17 @@ def _split_table_row(line: str) -> list[str] | None:
     # An escaped pipe is cell text, including inside a Markdown code span.
     cells = re.split(r"(?<!\\)\|", line[1:-1])
     return [cell.replace(r"\|", "|").strip() for cell in cells]
+
+
+def table_row(cells: Iterable[str]) -> str:
+    """One row of a table, each cell told from its neighbours whatever it says: a bar in a cell
+    is written `\\|` and a line break `<br>`."""
+
+    def one(text: str) -> str:
+        text = re.sub(r"(\\*)\|", r"\1\1\|", text).replace("<br>", r"\<br>")
+        return re.sub(r"\r\n?|\n", "<br>", text)
+
+    return "| " + " | ".join(map(one, cells)) + " |"
 
 
 def _is_separator_row(cells: list[str]) -> bool:

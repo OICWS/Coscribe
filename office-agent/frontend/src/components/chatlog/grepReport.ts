@@ -14,6 +14,8 @@ export interface GrepReport {
   files: GrepFile[];
   truncated: boolean;
   notSearched?: string;
+  /** The files that hold more than was searched. */
+  partlySearched?: string[];
   skipped: number;
 }
 
@@ -55,6 +57,7 @@ export function readGrepReport(result: unknown): GrepReport | null {
     files,
     truncated: body.truncated === true,
     notSearched: typeof body.not_searched === "string" ? body.not_searched : undefined,
+    partlySearched: Array.isArray(body.partly_searched) ? body.partly_searched.filter((path) => typeof path === "string") : [],
     skipped: Array.isArray(body.skipped) ? body.skipped.length : 0,
   };
 }

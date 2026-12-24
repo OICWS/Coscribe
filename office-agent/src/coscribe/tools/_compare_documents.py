@@ -5,7 +5,7 @@ so one inserted paragraph or slide is one change rather than every later one shi
 from __future__ import annotations
 
 import difflib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,19 +23,25 @@ _SAME_ITEM = 0.4
 # every pair.
 _ALIGNED = 4000
 
+# The body of a Word document, then what stands around it.
+_STORIES = ("", "header", "footer", "footnote", "endnote")
+
 Item = tuple[dict[str, Any], str]
 
 
 def compare_files(before: Path, after: Path) -> dict[str, Any]:
     kinds = {before.suffix.lower(), after.suffix.lower()}
-    unread: list[str] = []
+    not_compared: list[str] = []
     if kinds <= _WORD:
-        changes = _diff(_word_items(before), _word_items(after))
+        (old, left), (new, right) = _word_items(before), _word_items(after)
+        # Each kind on its own, so that a new footnote is not matched with a paragraph.
+        changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
+        not_compared = sorted({*left, *right})
     elif kinds <= _DECK:
-        old = _deck_items(before, "before", unread)
-        changes = _diff(old, _deck_items(after, "after", unread), lines=True)
+        old = _deck_items(before, "before", not_compared)
+        changes = _diff(old, _deck_items(after, "after", not_compared), lines=True)
     elif kinds <= _BOOK:
-        changes = _book_changes(before, after)
+        changes, not_compared = _book_changes(before, after)
     else:
         raise ValueError(
             "CompareDocuments compares two Word, two Excel or two PowerPoint files, not "
@@ -45,36 +51,61 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
         kind: sum(c["change"] == kind for c in changes) for kind in ("added", "removed", "changed")
     }
     result: dict[str, Any] = {**counts, "changes": changes[:_LISTED]}
-    if unread:
-        result["not_compared"] = unread
     if len(changes) > _LISTED:
         result["changes_not_listed"] = len(changes) - _LISTED
+    if not_compared:
+        result["not_compared"] = not_compared
     return result
 
 
-def _word_items(path: Path) -> list[Item]:
-    from docx import Document
-    from docx.table import Table
-    from docx.text.paragraph import Paragraph
+def _word_items(path: Path) -> tuple[dict[str, list[Item]], list[str]]:
+    """The text of each kind of story, a table by its rows, and what of it can't be read."""
+    from coscribe_docx import blocks, open_document
 
-    document = Document(str(path))
-    items: list[Item] = []
+    items: dict[str, list[Item]] = {}
+    document = open_document(path.read_bytes())
+    for name, story in document.stories:
+        lines = _word_lines(blocks(story))
+        found = items.setdefault(name.partition(" ")[0], [])
+        found += (_held_in({}, name, place, text) for place, text in lines) if name else lines
+    return items, document.unread()
+
+
+def _word_lines(story: Iterable[Any]) -> Iterator[Item]:
+    from coscribe_docx import Paragraph, Table
+
+    from .office.markdown_blocks import table_row
+
     paragraphs = tables = 0
-    for element in document.element.body.iterchildren():
-        tag = element.tag.rsplit("}", 1)[-1]
-        if tag == "p":
-            text = Paragraph(element, document).text.strip()
+    for block in story:
+        if isinstance(block, Paragraph):
+            text = block.text.strip()
+            paragraphs += bool(text)
+            here: dict[str, Any] = {"paragraph": max(paragraphs, 1)}
             if text:
-                paragraphs += 1
-                items.append(({"paragraph": paragraphs}, text))
-        elif tag == "tbl":
+                yield here, text
+            yield from _word_inside(here, [block])
+        elif isinstance(block, Table):
             tables += 1
-            for row_number, row in enumerate(Table(element, document).rows, 1):
-                # A merged cell repeats in every column it spans.
-                cells = {cell._tc: cell for cell in row.cells}.values()
-                text = " | ".join(cell.text.strip() for cell in cells)
-                items.append(({"table": tables, "row": row_number}, text))
-    return items
+            for number, row in enumerate(block.rows, 1):
+                here = {"table": tables, "row": number}
+                yield here, table_row(cell.text.strip() for cell in row)[2:-2]
+                yield from _word_inside(here, [b for cell in row for b in cell.blocks])
+
+
+def _word_inside(here: dict[str, Any], held: list[Any]) -> Iterator[Item]:
+    """The text boxes of these paragraphs and the tables among them."""
+    boxes = [box for block in held for box in getattr(block, "boxes", ())]
+    inner = [block for block in held if hasattr(block, "rows")]
+    for way, story in [*((f"text box {n}", box) for n, box in enumerate(boxes, 1)), ("", inner)]:
+        for place, text in _word_lines(story):
+            yield _held_in(here, way, place, text)
+
+
+def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -> Item:
+    steps = [way, *(f"{key} {value}" for key, value in place.items() if key != "inside")]
+    steps.append(place.get("inside", ""))
+    return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
 def _deck_items(path: Path, version: str, unread: list[str]) -> list[Item]:
@@ -186,33 +217,47 @@ def _cut(text: str) -> str:
     return text if len(text) <= _SHOWN else text[: _SHOWN - 1] + "…"
 
 
-def _book_changes(before: Path, after: Path) -> list[dict[str, Any]]:
-    from openpyxl import load_workbook
+def _book_changes(before: Path, after: Path) -> tuple[list[dict[str, Any]], list[str]]:
+    from coscribe_xlsx import open_workbook
 
-    old, new = load_workbook(before, data_only=False), load_workbook(after, data_only=False)
+    old, new = open_workbook(before), open_workbook(after)
+    was_sheets, now_sheets = ({s.title: s for s in book._sheets} for book in (old, new))
     changes: list[dict[str, Any]] = []
-    for name in new.sheetnames:
-        if name not in old.sheetnames:
+    not_compared = []
+    for name, sheet in now_sheets.items():
+        earlier = was_sheets.get(name)
+        if earlier is None or type(earlier) is not type(sheet):
             changes.append({"change": "added", "where": {"sheet": name}})
-            continue
-        was, now = _cells(old[name]), _cells(new[name])
-        for cell in sorted(was.keys() | now.keys(), key=lambda c: (c[0], c[1])):
-            a, b = was.get(cell), now.get(cell)
-            if a == b:
-                continue
-            kind = "added" if a is None else "removed" if b is None else "changed"
-            change: dict[str, Any] = {"change": kind, "where": {"sheet": name, "cell": cell[2]}}
-            shown = _shown_values(a, b)
-            if a is not None:
-                change["before"] = _cut(shown[0])
-            if b is not None:
-                change["after"] = _cut(shown[1])
-            changes.append(change)
+        elif hasattr(sheet, "_cells"):
+            changes += _sheet_changes(earlier, sheet)
+        else:
+            not_compared.append(f"chart sheet {name}")
     changes += [
         {"change": "removed", "where": {"sheet": name}}
-        for name in old.sheetnames
-        if name not in new.sheetnames
+        for name, sheet in was_sheets.items()
+        if type(now_sheets.get(name)) is not type(sheet)
     ]
+    return changes, not_compared
+
+
+def _sheet_changes(earlier: Any, sheet: Any) -> list[dict[str, Any]]:
+    was, now = _cells(earlier), _cells(sheet)
+    changes: list[dict[str, Any]] = []
+    for cell in sorted(was.keys() | now.keys(), key=lambda c: (c[0], c[1])):
+        a, b = was.get(cell), now.get(cell)
+        if a == b:
+            continue
+        kind = "added" if a is None else "removed" if b is None else "changed"
+        change: dict[str, Any] = {
+            "change": kind,
+            "where": {"sheet": sheet.title, "cell": cell[2]},
+        }
+        shown = _shown_values(a, b)
+        if a is not None:
+            change["before"] = _cut(shown[0])
+        if b is not None:
+            change["after"] = _cut(shown[1])
+        changes.append(change)
     return changes
 
 
@@ -224,18 +269,27 @@ Cell = tuple[str, Any]
 def _cells(sheet: Any) -> dict[tuple[int, int, str], Cell]:
     # The cells the file holds, not iter_rows(): that fills in every empty cell of the bounding
     # rectangle, millions for a sheet with one far-off value.
+    from coscribe_xlsx import value_text
+
+    def said(cell: Any) -> Any:
+        value = cell.value
+        return value if isinstance(value, int | float) else value_text(value, cell.data_type == "f")
+
     return {
-        (cell.row, cell.column, cell.coordinate): (cell.data_type, cell.value)
+        (cell.row, cell.column, cell.coordinate): (cell.data_type, said(cell))
         for cell in list(sheet._cells.values())
-        if cell.value is not None and str(cell.value) != ""
+        if cell.value is not None
     }
 
 
 def _shown_values(a: Cell | None, b: Cell | None) -> tuple[str, str]:
     """The two values as text; text is quoted where it would read the same as the other value."""
-    was, now = str(a[1]) if a else "", str(b[1]) if b else ""
-    if a and b and was == now:
-        was, now = (f'"{v}"' if kind == "s" else v for kind, v in ((a[0], was), (b[0], now)))
+    was, now = (str(cell[1]) if cell else "" for cell in (a, b))
+    if was == now:
+        kinds = (cell[0] if cell else "" for cell in (a, b))
+        was, now = (
+            f'"{v}"' if kind == "s" else v for kind, v in zip(kinds, (was, now), strict=True)
+        )
     return was, now
 
 
@@ -249,15 +303,20 @@ def build_compare_documents_tools(
         place: to tell what someone changed in a file, or to check a revision changed only what
         was asked. Read-only. Compares text and values only, not formatting, pictures or layout.
 
-        Word: the body's paragraphs (counted without empty ones) and table rows. Excel: each
+        Word: the body's paragraphs (counted without empty ones) and table rows, then its
+        headers, footers and notes, but not its comments. Excel: each
         sheet both have, cell by cell, a formula as written; a sheet added or removed is one
         change. PowerPoint: each slide's text, the lines that differ. One inserted paragraph,
         row or slide is one change, not every later one shifted.
+
+        An inner table or a text box counts at the paragraph or row it stands in, with `inside`.
+        Text in a header, footer or note has only `inside`, such as "footnote 2, paragraph 1".
 
         Returns `added`, `removed` and `changed` (counts) and `changes`, each with `change`,
         `where` (`paragraph`, `table` and `row`, `sheet` and `cell`, or `slide`: the place in
         `after`, or in `before` for a removed item) and the `before` and `after` text where
         there is one; past 60 the rest are counted in `changes_not_listed`.
+        `not_compared` names what both files show but this can't read.
 
         Args:
             before: the earlier version, relative to the workspace root
