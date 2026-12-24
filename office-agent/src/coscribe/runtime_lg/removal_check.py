@@ -277,19 +277,27 @@ def _in_part(name: str, root: Any) -> Iterator[str]:
             yield line
 
 
+def _by_part(hidden: Sequence[tuple[str, str]]) -> dict[str, list[str]]:
+    by_part: dict[str, list[str]] = {}
+    for part, line in hidden:
+        by_part.setdefault(part, []).append(line)
+    return by_part
+
+
 def _not_shown(
     text: Sequence[str], hidden: Sequence[tuple[str, str]], parts: Sequence[tuple[str, Any]]
 ) -> Iterator[tuple[str, str]]:
     """The texts of the parts that the reader does not open, such as a drawing on a sheet, a chart
     or a layout. That a page says the same words tells nobody that they stand here too."""
     # The reader opens a chart on a slide, and a chart shows most of the workbook behind it.
-    shown = _spaced("\n".join(text))
+    shown = _Told(text)
     labelled = [line for line in text if line.startswith("[") and not line.startswith("[page ")]
+    by_part = _by_part(hidden)
     for name, root in parts:
-        own = [line for part, line in hidden if part == name]
-        told = _spaced("\n".join(own if name else [*labelled, *own]))
+        own = by_part.get(name, [])
+        told = [_Told(own if name else [*labelled, *own])]
         if name.startswith("ppt/charts/") or " > " in name:
-            told += shown
+            told.append(shown)
         if local_name(root) == "worksheet" and (results := dict.fromkeys(formula_results(root))):
             yield name, f"[saved results of formulas in {name}] {' | '.join(results)}"
         if root is None:
@@ -297,18 +305,18 @@ def _not_shown(
         if not hasattr(root, "iter"):
             unread: dict[str, dict[str, None]] = {}
             for key, words in read_elsewhere(root):
-                if _spaced(words) not in told:
+                if not _in_any(words, told):
                     line = " ".join(words.replace(JOINT, "").split())
                     unread.setdefault(key, {})[line] = None
             yield from ((name, f"[text under {key}] {' | '.join(s)}") for key, s in unread.items())
             continue
         # A table repeats the words that head its columns.
-        seen = told + shown if name.startswith("xl/tables/") else told
-        said = {words: None for words in loose_words(root) if _spaced(words) not in seen}
+        seen = [*told, shown] if name.startswith("xl/tables/") else told
+        said = {words: None for words in loose_words(root) if not _in_any(words, seen)}
         read = local_name(root) in _BODY and " > " not in name
         for words in () if read else filter(None, map(_said_by, root.iter())):
             plain = " > " not in name and _is_amount(words)
-            if _spaced(words) not in told and not plain:
+            if not plain and not _in_any(words, told):
                 said[words] = None
         if said:
             yield name, f"[text in {name}] {' | '.join(said)}"
@@ -552,6 +560,29 @@ def _spaced(text: str) -> str:
     return f" {words} " if words else ""
 
 
+class _Told:
+    """Texts in which thousands of others are looked up: whether three words stand together
+    anywhere is known without going through all of it."""
+
+    def __init__(self, texts: Sequence[str]) -> None:
+        self._text = _spaced("\n".join(texts))
+        self._runs: dict[int, set[tuple[str, ...]]] = {}
+
+    def has(self, spaced: str) -> bool:
+        words = spaced.split()
+        length = min(len(words), 3)
+        if length not in self._runs:
+            told = self._text.split()
+            self._runs[length] = set(zip(*(told[n:] for n in range(length)), strict=False))
+        first = tuple(words[:length])
+        return not words or first in self._runs[length] and (length < 3 or spaced in self._text)
+
+
+def _in_any(words: str, told: Sequence[_Told]) -> bool:
+    spaced = _spaced(words)
+    return any(texts.has(spaced) for texts in told)
+
+
 class _Rest:
     """A part's texts beside what the page's text and the list of what is out of sight have."""
 
@@ -596,12 +627,11 @@ def _rest(
     partly = any(line.startswith("[") and "not read" in line for line in text)
     lines = [*([] if partly else text), *(line for part, line in hidden if not part)]
     read = _plain("\n".join(lines))
-    rest = []
+    rest, by_part = [], _by_part(hidden)
     for name, root in parts:
         if root is not None:
             shows = not name or (" > " not in name and local_name(root) in _READ)
-            own = [line for part, line in hidden if part == name]
-            rest.append(_Rest(name, root, own, read if shows else ""))
+            rest.append(_Rest(name, root, by_part.get(name, []), read if shows else ""))
     return rest
 
 
@@ -672,10 +702,9 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
             hidden.append((name, f"[names of bookmarks or protected ranges] {' | '.join(given)}"))
         if root is not None and (above := dict.fromkeys(readings(root))):
             hidden.append((name, f"[readings above characters] {' | '.join(above)}"))
-    names = [name for name, _ in parts]
+    opened = {name.partition(" > ")[0] for name, _ in parts if " > " in name}
     for name, root in parts:
-        opened = any(other.startswith(name + " > ") for other in names)
-        if root is None and not opened and "/media/" not in name:
+        if root is None and name not in opened and "/media/" not in name:
             hidden.append((name, f"[file inside, not read] {name}"))
     return hidden, parts
 
