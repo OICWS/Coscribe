@@ -6,7 +6,7 @@ their own. Each missed something another one showed, and none said so.
 
 ## Shipped
 - `coscribe_docx.walk` is the one walk through a Word story: content controls, custom XML,
-  inserted text, tables in cells, text boxes and equations, a merged cell once. Search, Compare,
+  inserted text, tables in cells, text boxes, equations and the shown one of alternate texts, a merged cell once. Search, Compare,
   the structure view, the request check and the presentation source check use it (bugs 156, 170,
   171, 208, 230, 260, 309).
 - `coscribe_xlsx.open_workbook` is the one way to open a workbook. It keeps text as Excel shows it
@@ -31,4 +31,5 @@ their own. Each missed something another one showed, and none said so.
 ## Follow-ups
 - The charts on a chart sheet are not compared, only named.
 - Grep does not search `.docm` and `.xlsm`, as before.
+- The built-in calculator saves the text result of `="_x0041_"` without the escape, as before.
 - `chart_checks.py` in `coscribe-pptx` still opens its embedded workbook itself.

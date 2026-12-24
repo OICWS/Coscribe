@@ -39,11 +39,12 @@ def stored_text(shown: str) -> str:
 
 
 def value_text(value: Any) -> str:
-    """A cell's value in words: a formula that fills a range with the range."""
+    """A cell's value in words: a formula as it is written, for only a text is stored with
+    escapes, and one that fills a range with the range."""
     if value is None:
         return ""
     if isinstance(value, str):
-        return shown_text(value)
+        return value if value.startswith("=") else shown_text(value)
     if hasattr(value, "ref") and hasattr(value, "t"):
         settings = {k: v for k, v in dict(value).items() if k not in ("t", "ref") and v}
         said = getattr(value, "text", None) or f"{value.t} {settings}"
@@ -51,11 +52,19 @@ def value_text(value: Any) -> str:
     return str(value)
 
 
-def open_workbook(source: Any, **options: Any) -> Any:
+def open_workbook(
+    source: Any,
+    *,
+    read_only: bool = False,
+    data_only: bool = False,
+    keep_vba: bool = False,
+    keep_links: bool = True,
+) -> Any:
     """`openpyxl.load_workbook` without two losses. It drops every `x005F_` from the shared
     texts, which makes another identifier of one that holds those characters. And it drops a
     sheet's reserved names it has no setting for, such as a print area worked out by a formula:
-    these stay among the sheet's defined names, to be compared and saved."""
+    these stay among the sheet's defined names, to be compared and saved. It takes no `rich_text`:
+    openpyxl's rich texts drop those characters too."""
     from openpyxl.cell.text import Text
     from openpyxl.reader.excel import ExcelReader
     from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
@@ -91,6 +100,12 @@ def open_workbook(source: Any, **options: Any) -> Any:
                     sheets[int(at)].defined_names[name.name] = name
             self.parser.defined_names.definedName = read
 
-    reader = Reader(source, **options)
+    reader = Reader(
+        source,
+        read_only=read_only,
+        data_only=data_only,
+        keep_vba=keep_vba,
+        keep_links=keep_links,
+    )
     reader.read()
     return reader.wb

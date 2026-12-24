@@ -219,7 +219,21 @@ def _in_table(content: str) -> str:
     return _tbl(_tr(_tc(content), _tc(_p("beside"))))
 
 
+def _either(shown: str, other: str, needs: str = "wps") -> str:
+    """What Word shows and what a program that lacks `needs` shows, or the other way round."""
+    return (
+        f'<mc:AlternateContent><mc:Choice xmlns:new="urn:new" Requires="{needs}">{shown}'
+        f"</mc:Choice><mc:Fallback>{other}</mc:Fallback></mc:AlternateContent>"
+    )
+
+
+_RUN = "<w:r><w:t>{}</w:t></w:r>".format
+
 _HELD = {
+    "alternate runs": f"<w:p>{_either(_RUN('7849'), _RUN('old'))}</w:p>",
+    "alternate text in a run": f"<w:p><w:r>{_either('<w:t>7849</w:t>', '')}</w:r></w:p>",
+    "fallback": f"<w:p>{_either(_RUN('new'), _RUN('7849'), 'new')}</w:p>",
+    "nested alternates": f"<w:p>{_either(_either(_RUN('new'), _RUN('7849'), 'new'), '')}</w:p>",
     "paragraph": _p("7849"),
     "control": _sdt(_p("7849")),
     "nested controls": _sdt(_sdt(_p("7849"))),
@@ -286,6 +300,13 @@ def test_every_reader_finds_word_text_wherever_it_stands(tmp_path: Path, held: s
     assert (result["added"], result["removed"], result["changed"]) == (0, 0, 1)
     (change,) = result["changes"]
     assert "7849" in change["before"] and "8963" in change["after"]
+
+
+def test_only_the_shown_branch_of_alternate_text_is_read_in_its_place(tmp_path: Path) -> None:
+    alternate = _either(_RUN("7849"), _RUN("7850"))
+    _docx(tmp_path / "a.docx", f"<w:p>{_RUN('Total ')}{alternate}{_RUN(' EUR')}</w:p>")
+    (match,) = _search(tmp_path)(query="78")["matches"]
+    assert match["text"] == "Total 7849 EUR"
 
 
 def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> None:

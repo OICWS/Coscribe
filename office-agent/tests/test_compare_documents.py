@@ -300,6 +300,13 @@ def test_a_formula_that_fills_a_range_changes_only_with_its_text_or_range(tmp_pa
     assert "object at" not in str(changes)
 
 
+def test_a_formula_is_compared_as_written_not_as_a_stored_text(tmp_path: Path) -> None:
+    _book(tmp_path / "a.xlsx", {"Stock": {"A1": '="_x0041_"'}})
+    _book(tmp_path / "b.xlsx", {"Stock": {"A1": '="A"'}})
+    (change,) = _compare(tmp_path, "a.xlsx", "b.xlsx")["changes"]
+    assert (change["before"], change["after"]) == ('="_x0041_"', '="A"')
+
+
 @pytest.mark.parametrize("where", [0, 1, 2])
 def test_a_chart_sheet_is_named_and_the_others_are_compared(tmp_path: Path, where: int) -> None:
     from openpyxl.chart import BarChart, Reference

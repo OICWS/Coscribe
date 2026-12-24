@@ -5,14 +5,16 @@ or searches a document's text goes through it, so none misses what another shows
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from .text_map import read_paragraph
+from .text_map import ParagraphText, read_paragraph
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 _MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+_KNOWN_TO_WORD = ("http://schemas.microsoft.com/office/", "http://schemas.openxmlformats.org/")
 _HOLDERS = {W + name for name in ("customXml", "smartTag", "ins", "moveTo", "dir", "bdo")}
 # Another file Word brings in when it opens this one.
 _ELSEWHERE = {W + "altChunk": "an imported file", W + "subDoc": "a linked document"}
@@ -78,8 +80,12 @@ def _held(parent: Any, tags: Iterable[str]) -> Iterator[Any]:
 
 
 def _shown_choice(alternate: Any) -> Any:
-    choice = alternate.find(_MC + "Choice")
-    return alternate.find(_MC + "Fallback") if choice is None else choice
+    """The branch Word shows: the first whose namespaces it knows, else the fallback."""
+    for choice in alternate.iterfind(_MC + "Choice"):
+        needs = [choice.nsmap.get(p, "") for p in choice.get("Requires", "").split()]
+        if all(uri.startswith(_KNOWN_TO_WORD) for uri in needs):
+            return choice
+    return alternate.find(_MC + "Fallback")
 
 
 def _boxes(elements: Iterable[Any]) -> Iterator[Any]:
@@ -93,8 +99,7 @@ def _boxes(elements: Iterable[Any]) -> Iterator[Any]:
             yield from _boxes(child)
 
 
-def _paragraph(element: Any) -> Paragraph:
-    read = read_paragraph(element)
+def _line(read: ParagraphText) -> str:
     # A break to the next page or column ends no line of text.
     pieces = [
         "" if c.element.get(W + "type") in ("page", "column") else c.text for c in read.characters
@@ -106,8 +111,27 @@ def _paragraph(element: Any) -> Paragraph:
                 item.at,
                 "".join(t.text or "" for t in said if t.getparent().getparent().tag != W + "rt"),
             )
+        elif item.element.tag == _MC + "AlternateContent":
+            pieces.insert(item.at, _alternate_line(item.element))
+    return "".join(pieces)
+
+
+def _alternate_line(alternate: Any) -> str:
+    shown = _shown_choice(alternate)
+    if shown is None:
+        return ""
+    if alternate.getparent().tag == W + "r":
+        # Inside a run the branch holds what a run holds.
+        run = deepcopy(shown)
+        run.tag = W + "r"
+        shown = [run]
+    return _line(read_paragraph(shown))
+
+
+def _paragraph(element: Any) -> Paragraph:
+    read = read_paragraph(element)
     drawn = (item.element for item in read.objects if item.picture)
-    return Paragraph(element, "".join(pieces), [list(blocks(box)) for box in _boxes(drawn)])
+    return Paragraph(element, _line(read), [list(blocks(box)) for box in _boxes(drawn)])
 
 
 def _number(properties: Any, name: str) -> int:
