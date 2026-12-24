@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
-from coscribe_ooxml import assert_ooxml_valid, upright_picture
+from coscribe_ooxml import upright_picture
 from coscribe_pptx.svg_colour import drop_picture_svg, recolour_picture_svg
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
@@ -515,7 +515,7 @@ class ImageToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         apply_shape_effect(shape, effect, color.upper(), opacity, size_pt, distance_pt, direction)
-        assert_ooxml_valid(target_slide.element, "AddShapeEffect")
+        edit.check_schema(target_slide.part, "AddShapeEffect")
         edit.scope.request(slide, shape.shape_id, "effect")
         result = edit.commit(edit.files)
 

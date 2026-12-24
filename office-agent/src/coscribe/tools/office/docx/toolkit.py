@@ -194,7 +194,12 @@ class DocxToolkit(WorkspaceToolkit):
             _new_comment_anchor(paragraph_element, str(comment_id))
             comments[comment_id] = text
 
-        assert_wml_valid(document.element, "WriteDocument")
+        template = write.template
+        assert_wml_valid(
+            document.element,
+            "WriteDocument",
+            before=None if template is None else lambda: Document(template).element,
+        )
 
         document.save(write.package)
         if comments:

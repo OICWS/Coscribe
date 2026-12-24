@@ -6,7 +6,6 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.theme import (
     THEME_SCHEME_SLOTS,
     parse_theme_color_slots,
@@ -136,7 +135,7 @@ class ReviewToolsMixin(ToolkitBase):
                 continue
             for slot, hex_value in tokens.items():
                 set_scheme_color(clr_scheme, slot, hex_value)
-            assert_ooxml_valid(root, "EditThemeColors")
+            edit.check_schema(theme_part, "EditThemeColors", root)
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )

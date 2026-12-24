@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.text_edit import Line, rewrite_text
 
 from ..._file_locks import locked_by_path
@@ -100,7 +99,7 @@ class TableToolsMixin(ToolkitBase):
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
         _write_cell(edit, slide, shape, row, col, text)
-        assert_ooxml_valid(target_slide.element, "EditTableCell")
+        edit.check_schema(target_slide.part, "EditTableCell")
 
         return {
             **edit.commit(edit.files),
@@ -127,7 +126,7 @@ class TableToolsMixin(ToolkitBase):
         planned = _planned_edits(edits, shape.table)
         for row, col, text in planned:
             _write_cell(edit, slide, shape, row, col, text)
-        assert_ooxml_valid(target_slide.element, "EditTableCells")
+        edit.check_schema(target_slide.part, "EditTableCells")
         return {
             **edit.commit(edit.files),
             "path": self._scope.relative(edit.files.target),
