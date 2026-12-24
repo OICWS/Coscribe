@@ -211,10 +211,11 @@ step and nothing is tested. `CI room` starts it again once there is room: it loo
 `coscribe CI` run finishes. The merge candidate is never held back, and running `test` again by hand passes the brake.
 Only the merger does that, for an accepted PR.
 
-- **At most 5 open PRs per agent**, drafts and stacked ones included, counted by the owner label
-  (`owners` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
+- **At most 5 open PRs per agent, 8 for Codex and for Planner**, drafts and stacked ones included,
+  counted by the owner label
+  (`max_open` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
   Collins plans in, all its threads together. PRs without an owner label share one limit. The
-  oldest five keep running. Finish old ones first and put small fixes of one kind into one PR.
+  oldest ones within the limit keep running. Finish old ones first and put small fixes of one kind into one PR.
   PRs opened before 2026-12-23 are not stopped, and count only for dots.
 - **Nobody pushes while more than 100 runs wait.** Run `python scripts/ci_gate.py queue` before a
   push. While it fails, answer reviews and merge what is green.
