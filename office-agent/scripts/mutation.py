@@ -195,8 +195,8 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
         shutil.copytree(
             source, work / source.relative_to(ROOT), ignore=shutil.ignore_patterns("__pycache__")
         )
-    # Some tests import the evaluations or a script, directly or through a helper.
-    for folder in ("evals", "scripts"):
+    # Some tests import the evaluations or a script, or read a budget, directly or through a helper.
+    for folder in ("evals", "scripts", "quality"):
         if (ROOT / folder).is_dir():
             shutil.copytree(
                 ROOT / folder, work / folder, ignore=shutil.ignore_patterns("__pycache__")
@@ -218,7 +218,7 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
             "<!doctype html><html><head></head><body></body></html>\n",
             encoding="utf-8",
         )
-    extras = ("evals", "scripts", "frontend", "packages")
+    extras = ("evals", "scripts", "quality", "frontend", "packages")
     copied = [
         "src",
         *(folder for folder in extras if (work / folder).is_dir()),
