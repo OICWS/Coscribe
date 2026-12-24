@@ -61,7 +61,7 @@ import { useSteerNotes, type ComposerDraft } from "./lib/steerNotes";
 import { BackgroundTasks, DetachScript, OpenConnector, OpenDesignSystem, QuestionActionsContext, questionActions, SteerActionsContext, ViewFile } from "./components/chatlog/index";
 import { canOpenPanelWindows, focusPanelWindow, usePanelWindows } from "./lib/panelWindows";
 import { WorkflowDraftPage } from "./components/workflow";
-import { WorkflowRunView, type WorkflowAnswer } from "./components/workflow";
+import { useRunWorkflow, WorkflowRunView, type WorkflowAnswer } from "./components/workflow";
 import { PageHeader, TitleBar } from "./components/AppHeader";
 import { ThreadHeader } from "./components/ThreadHeader";
 import {
@@ -379,7 +379,7 @@ function App() {
   const isScheduledTaskThread = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
   const threadTask = isScheduledTaskThread ? taskForThread(scheduledTasks, threadId) : null;
   const threadRun = threadTask?.runs.find((r) => r.thread_id === threadId) ?? null;
-  const threadWorkflow = threadRun ? (threadTask?.workflow ?? null) : null;
+  const threadWorkflow = useRunWorkflow(threadTask, threadRun);
   const plans = usePlanState(state.items, (m) => socketRef.current?.send(m), dispatch, () => setPanelOpen("plan", true));
   const { conversationView } = useAppearance();
   const onHome =

@@ -51,6 +51,7 @@
   "thisTaskOnlyReadAndWrite": "仅此任务 · 可读写",
   "aFolderAllowedWhileARun": "执行时临时允许访问的文件夹和作为输入项的文件夹会显示在这里，仅此任务可用。你可以随时移除。",
   "added": "新增",
+  "moved": "移动",
   "changed": "更改",
   "removed": "移除",
   "versionCreated": "已创建",
