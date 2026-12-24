@@ -365,9 +365,11 @@ def _said_by(node: Any) -> str:
     kind = _local(node)
     if kind == "p":
         return "" if _is_prompt(node) else _words(node)
-    if kind == "v":
+    if kind in ("v", "f"):
         up = node.getparent()
-        kept = _local(up) in ("pt", "cell") or (_local(up) == "c" and up.get("t") != "s")
+        kept = _local(up) in ("pt", "cell") or (
+            _local(up) == "c" and (kind == "f" or up.get("t") != "s")
+        )
         return _words(node) if kept else ""
     return node.get("v", "") if kind == "s" else ""
 
