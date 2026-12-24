@@ -26,7 +26,7 @@ from ..doc_body import (
 )
 from ..markdown_blocks import Block
 from ._style import CELL_MARGIN_TWIPS, EAST_ASIAN_FONT, LATIN_FONT, TITLE_STYLE
-from ._xml import _code_look, _fill_docx_table
+from ._xml import _code_look, _fill_docx_table, _section_at
 
 # The Doc panel's chart colours (frontend lib/docChart.ts), so the Word file looks like the Doc.
 _CHART_COLOURS = ("4F6EF7", "12A88A", "F59F00", "E0508A", "8A63E8", "6B7280")
@@ -273,7 +273,10 @@ class DocWriter:
                 self._runs(paragraph, table.rows[row][column], room)
 
         _fill_docx_table(
-            self._document, Block(kind="table", rows=rows, header=table.header), fill=fill
+            self._document,
+            Block(kind="table", rows=rows, header=table.header),
+            _section_at(self._document),
+            fill=fill,
         )
 
     def _callout(self, callout: Callout) -> list[Any]:

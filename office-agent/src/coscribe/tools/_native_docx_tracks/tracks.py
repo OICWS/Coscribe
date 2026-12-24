@@ -257,7 +257,7 @@ def _resolve(
 
 
 class TracksMixin:
-    """Insert / delete / replace / accept / reject with tracked-changes markup."""
+    """Insert / delete / replace with tracked-changes markup."""
 
     def _write(
         self, para: etree._Element, paragraph: ParagraphText, changes: list[Change], author: str
@@ -385,66 +385,3 @@ class TracksMixin:
             "author": author,
             "date": _now_iso(),
         }
-
-    # ── Accept / Reject ──────────────────────────────────────────────────────
-
-    def _matches_author(self, el: etree._Element, author: str | None) -> bool:
-        if author is None:
-            return True
-        return el.get(f"{W}author") == author
-
-    def accept_changes(self, *, author: str | None = None) -> dict:
-        """Accept tracked changes: keep insertions, remove deletions."""
-        doc = self._require("word/document.xml")
-        count = 0
-
-        for ins in list(doc.iter(f"{W}ins")):
-            if not self._matches_author(ins, author):
-                continue
-            parent = ins.getparent()
-            idx = list(parent).index(ins)
-            for child in list(ins):
-                ins.remove(child)
-                parent.insert(idx, child)
-                idx += 1
-            parent.remove(ins)
-            count += 1
-
-        for del_el in list(doc.iter(f"{W}del")):
-            if not self._matches_author(del_el, author):
-                continue
-            del_el.getparent().remove(del_el)
-            count += 1
-
-        if count > 0:
-            self._mark("word/document.xml")
-        return {"accepted": count, "scope": "by_author" if author else "all"}
-
-    def reject_changes(self, *, author: str | None = None) -> dict:
-        """Reject tracked changes: remove insertions, restore deletions."""
-        doc = self._require("word/document.xml")
-        count = 0
-
-        for ins in list(doc.iter(f"{W}ins")):
-            if not self._matches_author(ins, author):
-                continue
-            ins.getparent().remove(ins)
-            count += 1
-
-        for del_el in list(doc.iter(f"{W}del")):
-            if not self._matches_author(del_el, author):
-                continue
-            parent = del_el.getparent()
-            idx = list(parent).index(del_el)
-            for child in list(del_el):
-                for dt in child.findall(f"{W}delText"):
-                    dt.tag = f"{W}t"
-                del_el.remove(child)
-                parent.insert(idx, child)
-                idx += 1
-            parent.remove(del_el)
-            count += 1
-
-        if count > 0:
-            self._mark("word/document.xml")
-        return {"rejected": count, "scope": "by_author" if author else "all"}
