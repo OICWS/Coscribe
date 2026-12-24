@@ -201,6 +201,79 @@ def test_a_damaged_package_is_an_error_and_stops_the_rest(tmp_path: Path) -> Non
     assert "the rest" in not_office["not_checked"]
 
 
+def _with_header(root: Path, edits: dict[str, tuple[str, str]]) -> Path:
+    """A Word file with two sections, each with a first and a default header and a footer."""
+    from docx import Document
+
+    document = Document()
+    document.add_section()
+    for section in document.sections:
+        section.different_first_page_header_footer = True
+        for story in (section.header, section.first_page_header, section.footer):
+            story.is_linked_to_previous = False
+            story.paragraphs[0].text = "ACME"
+    document.save(str(root / "plain.docx"))
+    path = root / "report.docx"
+    with zipfile.ZipFile(root / "plain.docx") as source, zipfile.ZipFile(path, "w") as target:
+        for name in source.namelist():
+            text = source.read(name).decode("utf-8", "surrogateescape")
+            if name in edits:
+                assert edits[name][0] in text
+                text = text.replace(*edits[name], 1)
+            target.writestr(name, text.encode("utf-8", "surrogateescape"))
+    return path
+
+
+_FOOTER = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer"
+
+
+@pytest.mark.parametrize(
+    ("part", "old", "new", "problem", "where"),
+    [
+        (
+            "[Content_Types].xml",
+            "</Types>",
+            f'<Override PartName="/word/Footer1.xml" ContentType="{_FOOTER}+xml"/></Types>',
+            "parts of the file are declared twice",
+            "word/footer1.xml",
+        ),
+        (
+            "[Content_Types].xml",
+            f"{_FOOTER}+xml",
+            f"{_FOOTER}1+xml",
+            "a footer is declared as another kind of part",
+            "word/footer1.xml",
+        ),
+        (
+            "word/document.xml",
+            '<w:headerReference w:type="first"',
+            '<w:headerReference w:type="default"',
+            "a section has 2 default headers",
+            "section 1",
+        ),
+    ],
+)
+def test_a_header_or_footer_word_cannot_read_is_named(
+    tmp_path: Path, part: str, old: str, new: str, problem: str, where: str
+) -> None:
+    _with_header(tmp_path, {part: (old, new)})
+
+    (finding,) = [
+        f for f in _check(tmp_path, "report.docx")["findings"] if f["severity"] == "error"
+    ]
+
+    assert finding["problem"].startswith(problem)
+    assert finding["evidence"] == where
+
+
+def test_a_first_and_a_default_header_in_each_section_are_right(tmp_path: Path) -> None:
+    _with_header(tmp_path, {})
+
+    findings = _check(tmp_path, "report.docx")["findings"]
+
+    assert not any(f["severity"] == "error" for f in findings)
+
+
 def test_a_check_that_cannot_read_the_file_is_not_checked_not_failed(tmp_path: Path) -> None:
     with zipfile.ZipFile(tmp_path / "odd.pptx", "w") as archive:
         archive.writestr("hello.txt", "a zip, but no deck in it")
