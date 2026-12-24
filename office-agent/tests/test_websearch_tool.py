@@ -1,5 +1,8 @@
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -244,7 +247,6 @@ def _served_engines(
     monkeypatch: pytest.MonkeyPatch, status: int, headers: dict[str, str] | None = None
 ) -> list[str]:
     """Every engine of ddgs itself, with this answer to each of its requests."""
-    from types import SimpleNamespace
 
     asked: list[str] = []
 
@@ -277,6 +279,24 @@ def test_web_search_does_not_call_a_refusal_no_results(monkeypatch: pytest.Monke
     with pytest.raises(_search.SearchEmptyError, match="refused the request"):
         web_search("ai news")
     assert len(asked) == 2 * first
+
+
+def test_an_engine_may_say_until_when_to_wait_with_a_date() -> None:
+    def waits(said: str) -> float:
+        raw = SimpleNamespace(headers={"retry-after": said})
+        return _search._asked_wait(SimpleNamespace(_resp=raw))
+
+    now = datetime.now(UTC)
+    assert 295 < waits(format_datetime(now + timedelta(minutes=5), usegmt=True)) <= 300
+    assert waits(format_datetime(now + timedelta(days=2), usegmt=True)) == 600
+    assert waits(format_datetime(now - timedelta(minutes=5), usegmt=True)) == 0
+    for unread in (
+        "",
+        "soon",
+        "Fri, 99 Foo 2026 25:61:00 GMT",
+        "Fri, 01 Jan 2027 00:00:00 +999999999",
+    ):
+        assert waits(unread) == 60
 
 
 def test_a_shorter_wait_from_a_search_at_the_same_time_does_not_end_a_longer_one(

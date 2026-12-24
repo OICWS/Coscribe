@@ -12,6 +12,8 @@ from __future__ import annotations
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from ddgs import DDGS
@@ -143,8 +145,21 @@ def _watch(engine: DDGS, name: str) -> list[_RefusedError]:
 def _asked_wait(response: Any) -> float:
     headers = getattr(getattr(response, "_resp", None), "headers", None) or {}
     said = str(headers.get("retry-after") or "")
-    seconds = float(said) if said.isdecimal() else REFUSAL_MEMORY_SECONDS
+    seconds = float(said) if said.isdecimal() else _seconds_until(said)
+    if seconds is None:
+        seconds = REFUSAL_MEMORY_SECONDS
     return min(seconds, MAX_REFUSAL_MEMORY_SECONDS)
+
+
+def _seconds_until(http_date: str) -> float | None:
+    """`Retry-After` may be a date (RFC 9110, 10.2.3) instead of a number of seconds."""
+    try:
+        at = parsedate_to_datetime(http_date)
+    except ValueError:
+        return None
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=UTC)
+    return max((at - datetime.now(UTC)).total_seconds(), 0.0)
 
 
 def _unreachable_message(proxy: str | None, tried: int) -> str:
