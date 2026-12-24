@@ -61,6 +61,10 @@ CONTENT = {
         "| a | b |\n| --- | --- |\n| -- | --- |\n| c\\|d | **e** |",
         ["a", "b", "--", "---", "c|d", "e"],
     ),
+    "row with more cells than its header": (
+        "| a | b |\n| --- | --- |\n| c | d | **e** | f\\|g | |\n| h |",
+        ["a", "b", "c", "d", "e", "f|g", "h"],
+    ),
     "html paragraph": ("<p>Wait for clearance.</p>", ["Wait for clearance."]),
     "html table": ("<table><tr><td>Pallet count 48</td></tr></table>", ["Pallet count 48"]),
     "styles": ("***x*** ~~old~~ **a *b* c**", ["x old a b c"]),
@@ -116,6 +120,23 @@ def test_a_numbered_list_starts_where_it_starts(before: str, start: int) -> None
     assert starts == [str(start), str(start), "1"]
     ids = [p._p.pPr.numPr.numId.val for p in numbers]
     assert ids[0] == ids[1] != ids[2]
+
+
+@pytest.mark.parametrize(
+    ("item", "shown"),
+    [
+        ("[x] done", "☑ done"),
+        ("[ ] **to do**", "☐ to do"),
+        ("`[x] code`", "[x] code"),
+        ("\\[x] escaped", "[x] escaped"),
+        ("**[x] bold**", "[x] bold"),
+        ("&#91;x] spelled", "[x] spelled"),
+        ("[x](https://e.test) link", "x link"),
+    ],
+)
+def test_only_a_box_written_as_one_is_a_task(item: str, shown: str) -> None:
+    (paragraph,) = _word(f"- {item}").paragraphs
+    assert paragraph.text == shown
 
 
 def test_an_item_that_opens_with_code_keeps_its_number() -> None:
