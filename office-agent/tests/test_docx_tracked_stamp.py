@@ -5,17 +5,29 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+from coscribe_docx.package import Package
 from docx import Document
 from docx.oxml.ns import qn
 from lxml import etree
 from PIL import Image
 
 from coscribe.tools.office.document_tools import build_document_tools
-from coscribe.tools.office.docx._package import Package
+from coscribe.tools.office.docx import changes_outside_the_body, review_findings
 from coscribe.tools.office.docx._tracked import other_changes, revisions, settle
 from coscribe.tools.office.docx._xml import _TrackedDocxHost
 
-from .test_docx_review_tool import _change, _file, _mark, _p, _r, _row, _table
+from .test_docx_review_tool import (
+    _change,
+    _file,
+    _mark,
+    _p,
+    _parts,
+    _r,
+    _row,
+    _table,
+    _tools,
+    _write,
+)
 
 
 def _stamp():
@@ -304,3 +316,16 @@ def test_an_insertion_whose_text_someone_else_deleted_ends_with_it(tmp_path: Pat
     tools = {t.__name__: t for t in build_document_tools(tmp_path)}
     assert tools["AcceptTrackedChanges"](path="r.docx", author="Ana")["accepted"] == 1
     assert revisions(Package(path.read_bytes())) == []
+
+
+def test_a_change_in_a_header_of_any_name_is_found(tmp_path: Path) -> None:
+    path = _file(tmp_path / "r.docx", _p(_r("Body")), header1=_p(_change("insert", "KEEP COLD")))
+    parts = _parts(path)
+    parts["word/storyParts/terms.xml"] = parts.pop("word/header1.xml")
+    for name in ("[Content_Types].xml", "word/_rels/document.xml.rels"):
+        parts[name] = parts[name].replace(b"header1.xml", b"storyParts/terms.xml")
+    _write(path, parts)
+    [change] = _tools(tmp_path)["ReadDocumentReview"](path="r.docx")["changes"]
+    assert change["text"] == "KEEP COLD" and change["id"].startswith("terms:")
+    assert any("1 tracked change" in finding["problem"] for finding in review_findings(path))
+    assert changes_outside_the_body(path)

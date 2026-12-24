@@ -12,6 +12,7 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from coscribe_docx import Fields, body_fields, compare_fields, differences, unlinked, untyped
+from coscribe_docx.package import COMMENTS, Package
 from coscribe_ooxml import assert_wml_valid
 from lxml import etree
 
@@ -20,7 +21,6 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W14, W
 from ..._native_docx_tracks.spans import Plan
 from ._locate import _locate_paragraph, _locate_replacement
-from ._package import COMMENTS, Package
 from ._tracked import Revision, own_text, revisions
 from ._xml import _TrackedDocxHost
 

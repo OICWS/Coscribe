@@ -8,6 +8,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from coscribe_xlsx import value_text
+
 # Excel's and LibreOffice's width of a column nobody sized, in characters of the default font.
 DEFAULT_WIDTH = 8.43
 # The cell's own margins and a bold header eat about two characters of the width.
@@ -234,7 +236,7 @@ def displayed_text(value: Any, number_format: str = "General") -> str:
         return _formatted(value, number_format or "General")
     if isinstance(value, dt.date | dt.time):
         return _date_text(value, number_format or "General")
-    return str(value)
+    return value_text(value)
 
 
 _Scale = Literal["number", "fraction", "points", "neutral_zero"]
