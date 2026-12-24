@@ -38,8 +38,8 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
         changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
         not_compared = sorted({*left, *right})
     elif kinds <= _DECK:
-        old = _deck_items(before, "before", not_compared)
-        changes = _diff(old, _deck_items(after, "after", not_compared), lines=True)
+        slides = _deck_items(before, "before", not_compared)
+        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
     elif kinds <= _BOOK:
         changes, not_compared = _book_changes(before, after)
     else:
