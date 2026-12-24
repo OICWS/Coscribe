@@ -19,7 +19,8 @@ the check of the result did not notice (Bugs 43, 158, 160, 192, 198 and 335 in #
 - 72 edits (a formula, a format, a new cell) on 24 sample workbooks: 63 are saved in place and changed
   only the parts named above. 9 are refused, as before, because the built-in calculator cannot
   check their formulas. Time is the same as with a rebuild (75.6 s against 75.9 s for all).
+- The maintainer opened one patched workbook in Excel on Windows: no repair message, and the
+  formulas, dates, formats and chart are right.
 
 ## Not verified
-- No patched workbook was opened in real Excel yet. This is checked before the merge.
 - A formula cell whose saved result is missing still needs the calculator, also for a new format.

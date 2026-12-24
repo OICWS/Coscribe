@@ -119,3 +119,18 @@ def test_the_real_history_reads(loosened: ModuleType) -> None:
         ["git", "rev-parse", "HEAD"], cwd=SCRIPT.parent, capture_output=True, text=True
     ).stdout.strip()
     assert loosened.loosenings(head, head) == []
+
+
+def test_a_browser_spec_that_no_longer_runs_is_loosening_and_a_new_one_is_not(
+    loosened: ModuleType,
+) -> None:
+    before = {"run": ["chat", "slides"], "left_out": {}}
+    assert loosened.browser_specs(before, {"run": ["slides"], "left_out": {"chat": "why"}}) == [
+        "e2e/specs.json: chat.spec.ts no longer runs before a merge"
+    ]
+    assert loosened.browser_specs(before, {}) == [
+        "e2e/specs.json: chat.spec.ts no longer runs before a merge",
+        "e2e/specs.json: slides.spec.ts no longer runs before a merge",
+    ]
+    assert loosened.browser_specs(before, {"run": ["chat", "new", "slides"]}) == []
+    assert loosened.browser_specs({}, before) == []

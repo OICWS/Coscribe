@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-from .effects import Effect, delete_effects
+from .effects import Effect, delete_effects, recorded_replies
 
 # ROADMAP.md's Phase 4 risk taxonomy, replacing the old plain "low/medium/
 # high" risk_level + independently-set requires_approval bool: a tool's
@@ -83,6 +83,9 @@ class ToolMetadata:
     def delete_effects(state: Path, thread: str) -> None:
         """Remove the approved calls belonging to a deleted conversation."""
         delete_effects(state, thread)
+
+    # Every reply a resumed turn could still be given in place of running its call again.
+    recorded_replies = staticmethod(recorded_replies)
 
     def claim_effect(
         self, state: Path, thread: str, call_id: str, name: str, arguments: dict[str, Any]

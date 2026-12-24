@@ -1191,30 +1191,27 @@ def test_checkboxes_with_a_caption_keep_the_original_even_when_others_are_added(
     assert any("form controls" in item for item in report["lost_if_saved_over_original"])
 
 
-def test_a_chart_over_numbers_written_as_text_makes_them_numbers(tmp_path: Path) -> None:
+def test_a_chart_over_numbers_written_as_text_names_them_and_changes_nothing(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "survey.xlsx"
     book = Workbook()
     sheet = book.active
     sheet.title = "S"
-    for row in (["Option", "Count", "Share"], ["A", "82", "28.67%"], ["B", " 1,240", "5%"]):
+    for row in (["Option", "Count", "Share"], ["A", "00123", "28.67%"], ["B", " 1,240", "5%"]):
         sheet.append(row)
     sheet.append(["C", "n/a", "x"])
+    sheet["D2"] = 7
     book.save(path)
+    original = path.read_bytes()
+    chart = {"op": "chart", "sheet": "S", "kind": "pie", "source": "A1:B4", "at": "F2"}
 
-    modify_workbook(
-        path,
-        [
-            {"op": "chart", "sheet": "S", "kind": "pie", "source": "A1:B4", "at": "E2"},
-            {"op": "chart", "sheet": "S", "kind": "bar", "source": "A1:C3", "columns": ["C"],
-             "at": "E20"},
-        ],
-    )  # fmt: skip
+    with pytest.raises(ValueError, match=r"S!B2, S!B3: numbers written as text.*columns"):
+        modify_workbook(path, [chart])
+    assert path.read_bytes() == original
 
-    sheet = load_workbook(path)["S"]
-    assert [sheet[f"B{r}"].value for r in (2, 3, 4)] == [82, 1240, "n/a"]
-    assert [sheet[f"C{r}"].value for r in (2, 3)] == [0.2867, 0.05]
-    assert [sheet[f"C{r}"].number_format for r in (2, 3)] == ["0.00%", "0%"]
-    assert sheet["A2"].value == "A"
+    modify_workbook(path, [{**chart, "kind": "bar", "source": "A1:D4", "columns": ["D"]}])
+    assert load_workbook(path)["S"]["B2"].value == "00123"
 
 
 def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -> None:

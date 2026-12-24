@@ -10,6 +10,7 @@ import logging
 import re
 import zipfile
 from copy import deepcopy
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,44 @@ def _xml(root: Any) -> bytes:
     return bytes(etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True))
 
 
+def _rounded(value: Any) -> bool:
+    """Whether openpyxl writes another number than this one."""
+    from openpyxl.compat import safe_string
+
+    if type(value) is int:
+        return abs(value) >= 10**16 and float(safe_string(value)) != value
+    return type(value) is float and isfinite(value) and float(safe_string(value)) != value
+
+
+def rounded_numbers(workbook: Any) -> dict[str, dict[str, str]]:
+    """The numbers of each sheet that openpyxl would round, with all their digits."""
+    return {
+        sheet.title: {
+            cell.coordinate: repr(cell.value)
+            for cell in sheet._cells.values()
+            if _rounded(cell.value)
+        }
+        for sheet in workbook.worksheets
+    }
+
+
+def put_numbers(entries: dict[str, bytes], numbers: dict[str, dict[str, str]]) -> None:
+    """Before the workbook is calculated, because a formula can tell the difference."""
+    from lxml import etree
+
+    parts = sheet_parts(entries)
+    for name, exact in numbers.items():
+        if not exact:
+            continue
+        root = etree.fromstring(entries[parts[name]])
+        nodes = _nodes(root)
+        for address, raw in exact.items():
+            node = nodes[address]
+            node.attrib.pop("t", None)
+            node.find(NAMESPACE + "v").text = raw
+        entries[parts[name]] = _xml(root)
+
+
 def _nodes(root: Any) -> dict[str, Any]:
     return {node.get("r", ""): node for node in root.iter(NAMESPACE + "c")}
 
@@ -52,14 +91,12 @@ class Original:
     def _inexact(self, sheet: Any) -> dict[str, tuple[str, tuple[str, Any]]]:
         """Each number openpyxl would write differently, as the file has it and as it was read."""
         from lxml import etree
-        from openpyxl.compat import safe_string
 
         # A moment is read to the millisecond, and one Excel cannot show is read as an error.
         doubtful = {
             cell.coordinate: (cell.data_type, cell.value)
             for cell in sheet._cells.values()
-            if cell.data_type in ("d", "e")
-            or (type(cell.value) is float and float(safe_string(cell.value)) != cell.value)
+            if cell.data_type in ("d", "e") or _rounded(cell.value)
         }
         if not doubtful:
             return {}
@@ -78,27 +115,17 @@ class Original:
         present = {id(sheet) for sheet in workbook._sheets}
         return {was: sheet.title for sheet, was in self._sheets if id(sheet) in present}
 
-    def numbers(self, workbook: Any, entries: dict[str, bytes], written: Places) -> None:
-        """Before the workbook is calculated, because a formula can tell the difference."""
-        from lxml import etree
-
-        parts = sheet_parts(entries)
-        for was, name in self.titles(workbook).items():
-            kept = {
+    def numbers(self, workbook: Any, written: Places) -> dict[str, dict[str, str]]:
+        """The numbers that nobody wrote, as the file has them, by the present name of a sheet."""
+        return {
+            name: {
                 address: raw
                 for address, (raw, read) in self._numbers.get(was, {}).items()
                 if (name, address) not in written
                 and (workbook[name][address].data_type, workbook[name][address].value) == read
             }
-            if not kept:
-                continue
-            root = etree.fromstring(entries[parts[name]])
-            nodes = _nodes(root)
-            for address, raw in kept.items():
-                node = nodes[address]
-                node.attrib.pop("t", None)
-                node.find(NAMESPACE + "v").text = raw
-            entries[parts[name]] = _xml(root)
+            for was, name in self.titles(workbook).items()
+        }
 
     def controls(self, sheet: str, entries: dict[str, bytes], name: str) -> None:
         """The check boxes of `sheet` with their drawing, on the rebuilt sheet `name`."""

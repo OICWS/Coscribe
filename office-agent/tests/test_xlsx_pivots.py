@@ -353,3 +353,17 @@ def test_each_pivot_cache_keeps_its_own_rows_through_a_save(tmp_path: Path) -> N
     saved = snapshot(path)
     assert saved["Prior", "pivot data", "Prior"] == rows
     assert saved["Dashboard", "pivot data", "ApprovedByRegion"] != rows
+
+
+def test_the_rows_of_a_report_cannot_be_deleted_but_can_be_renamed(tmp_path: Path) -> None:
+    path = tmp_path / "sales.xlsx"
+    _sales(path)
+    original = path.read_bytes()
+    edit = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}["EditSpreadsheet"]
+    with pytest.raises(ValueError, match="pivot"):
+        edit(path=path.name, ops=[{"op": "delete_sheet", "sheet": "PriorOrders"}])
+    assert path.read_bytes() == original
+    edit(path=path.name, ops=[{"op": "rename_sheet", "sheet": "PriorOrders", "name": "Last year"}])
+    book = load_workbook(path)
+    source = book["Prior"]._pivots[0].cache.cacheSource.worksheetSource
+    assert source.sheet == "Last year"
