@@ -6,8 +6,9 @@ cells are named, with every formula that reads them, and their results are not u
 
 from __future__ import annotations
 
+import operator
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from functools import cached_property
@@ -18,7 +19,35 @@ from .affected import Area, Cell, Reached, References, Unsupported, formulas, sp
 
 _SUBTOTAL = re.compile(r"\bSUBTOTAL\s*\(", re.IGNORECASE)
 _SECTION = re.compile(r';(?=(?:[^"]*"[^"]*")*[^"]*$)')
+_CONDITION = re.compile(r"\[(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d*)?)\]")
+_COMPARE: dict[str, Callable[[float, float], bool]] = {
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+    "=": operator.eq,
+    "<>": operator.ne,
+}
 _NOT_CODES = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]')
+
+
+def _sections(value: float, number_format: str) -> list[str]:
+    """The parts of the format that may show the value: one, but with a condition of its own in
+    the format also those without one."""
+    parts = _SECTION.split(number_format)
+    if not any(map(_CONDITION.search, parts)):
+        number = parts[:3]
+        if value < 0 and len(number) > 1:
+            return [number[1]]
+        return [number[2] if value == 0 and len(number) > 2 else number[0]]
+    found = []
+    for part in parts[:3]:
+        condition = _CONDITION.search(part)
+        if condition is None or _COMPARE[condition[1]](value, float(condition[2])):
+            found.append(part)
+        if condition is not None and part in found:
+            break
+    return found
 
 
 def _shown_exactly(value: float, number_format: str) -> bool:
@@ -29,7 +58,7 @@ def _shown_exactly(value: float, number_format: str) -> bool:
     try:
         # Excel keeps 15 digits, so what a sum of decimals has beyond them is not a difference.
         held = Decimal(f"{value:.15g}")
-        for section in _SECTION.split(number_format):
+        for section in _sections(value, number_format):
             codes = _NOT_CODES.sub("", section)
             if codes == "General":
                 continue
@@ -181,8 +210,14 @@ class Limits:
     def settle(self, value_at: Callable[[Cell], Any]) -> set[Cell]:
         """The formulas whose computed result may not be Excel's."""
         changed: set[Cell] = set()
+        held = {
+            (sheet.title, *at)
+            for sheet in (self.book.worksheets if self.arrays else ())
+            for at, own in sheet._cells.items()
+            if own.value is not None
+        }
         for cell, array in self.arrays.items():
-            if not _fills(cell, array, value_at):
+            if not _fills(cell, array, value_at, held):
                 self.unsure.add(cell)
         if self.as_displayed:
             self._find_rounded(value_at, changed)
@@ -218,7 +253,9 @@ def _leaving_out_hidden(text: str) -> str | None:
     return "".join(token.value for token in tokens)
 
 
-def _fills(cell: Cell, array: Array, value_at: Callable[[Cell], Any]) -> bool:
+def _fills(
+    cell: Cell, array: Array, value_at: Callable[[Cell], Any], held: Container[Cell]
+) -> bool:
     """Whether the results have the size the file gives the array."""
     sheet, row, column = cell
     left, top, right, bottom = array.area
@@ -227,6 +264,6 @@ def _fills(cell: Cell, array: Array, value_at: Callable[[Cell], Any]) -> bool:
     # calculator has #VALUE! for both, which a result can also be.
     if None in others or "#VALUE!" in others:
         return False
-    return not array.dynamic or (
-        value_at((sheet, bottom + 1, left)) is None and value_at((sheet, top, right + 1)) is None
-    )
+    # What stands next to the range is a result of the array unless the file has it there.
+    beside = ((sheet, bottom + 1, left), (sheet, top, right + 1))
+    return not array.dynamic or all(value_at(at) is None or at in held for at in beside)

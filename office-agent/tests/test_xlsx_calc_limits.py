@@ -125,6 +125,23 @@ def test_a_dynamic_array_is_only_written_where_it_keeps_its_size(
     assert _shown(copy, "C1", "C2", "E1") == [2, 9, 11]
 
 
+def test_a_cell_of_its_own_beside_a_dynamic_array_is_not_one_of_its_results(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "d.xlsx"
+    spilled = ArrayFormula("C1:C2", "=_xlfn._xlws.FILTER(A1:A3,A1:A3>1)")
+    _saved(_book([[1], [2], [3]], C1=spilled, C2=3, C3="end", D1="=SUM(C1:C2)"), path)
+    _replace(path, "xl/worksheets/sheet1.xml", b'<c r="C1"', b'<c r="C1" cm="1"')
+    before = path.read_bytes()
+
+    copy = Path(_write(path, "A3", [9])["path"])
+    assert _shown(copy, "C1", "C2", "C3", "D1") == [2, 9, "end", 11]
+
+    path.write_bytes(before)
+    with pytest.raises(ValueError, match="unverified at S!C1, S!D1"):
+        _write(path, "A1", [5])  # A third result has no room.
+
+
 # --- filters (bug 338) ----------------------------------------------------------------------
 
 
@@ -348,6 +365,13 @@ def test_a_general_number_is_not_rounded_as_displayed(tmp_path: Path) -> None:
         (46374, "yyyy-mm-dd", True),
         (46374.5, "yyyy-mm-dd", False),
         (123, "0.0E+00", False),
+        (1.5, "0.0;(0)", True),
+        (-1.5, "0.0;(0)", False),
+        (0, "0;(0);0.0", True),
+        (150.5, "[>100]0.0;0", True),
+        (50.5, "[>100]0.0;0", False),
+        (50.5, "[Red][<=100]0;0.0", False),
+        (-0.5, "0;[<0]0.0;0", False),
     ],
 )
 def test_whether_a_number_is_shown_as_it_is(value: float, number_format: str, exact: bool) -> None:
