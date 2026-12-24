@@ -1,6 +1,8 @@
 import shutil
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -74,6 +76,89 @@ def test_write_pptx_with_template_missing_required_layouts_raises(tmp_path: Path
         tools["WritePresentation"](
             path="new.pptx", content="# Hi\n- x", template_path="template.pptx"
         )
+
+
+def _template_with(tmp_path: Path, change: Callable[[Any], None], keep: int = 99) -> None:
+    """The stock layouts, without those after `keep`, each changed by `change`."""
+    from pptx import Presentation
+
+    prs = Presentation()
+    for layout in list(prs.slide_layouts)[keep:]:
+        prs.slide_layouts.remove(layout)
+    for layout in prs.slide_layouts:
+        change(layout)
+    prs.save(tmp_path / "template.pptx")
+
+
+def _without_title(*names: str) -> Callable[[Any], None]:
+    def change(layout: Any) -> None:
+        for shape in list(layout.placeholders):
+            if shape.placeholder_format.idx == 0 and (not names or layout.name in names):
+                shape.element.getparent().remove(shape.element)
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("content", "layout", "texts"),
+    [
+        ("# Plan\n- one", "Two Content", ["Plan", "one"]),
+        ("# Plan", "Two Content", ["Plan"]),
+        ("# Plan\n| a | b |\n|---|---|\n| 1 | 2 |", "Two Content", ["Plan"]),
+        ("layout: two-column\n# Plan\n- one\n>>>\n- two", "Two Content", ["Plan", "one", "two"]),
+    ],
+)
+def test_a_layout_with_a_title_is_used_where_the_usual_one_has_none(
+    tmp_path: Path, content: str, layout: str, texts: list[str]
+) -> None:
+    from pptx import Presentation
+
+    usual = ("Title and Content", "Title Only", "Section Header", "Content with Caption")
+    others = ("Picture with Caption", "Title and Vertical Text")
+    _template_with(tmp_path, _without_title(*usual, *others))
+    _tools_by_name(tmp_path)["WritePresentation"](
+        path="new.pptx", content=content, template_path="template.pptx"
+    )
+    [slide] = Presentation(tmp_path / "new.pptx").slides
+    assert slide.slide_layout.name == layout
+    assert [shape.text_frame.text for shape in slide.placeholders] == texts
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["# Plan\n- one", "# Plan", "layout: icon-list\n# Plan\n- one", "# Fine\n- a\n\n---\n\n# B"],
+)
+def test_a_template_without_any_title_is_refused_before_writing(
+    tmp_path: Path, content: str
+) -> None:
+    _template_with(tmp_path, _without_title())
+    with pytest.raises(ValueError, match=r"with a title placeholder.*Its layouts: 'Title Slide'"):
+        _tools_by_name(tmp_path)["WritePresentation"](
+            path="new.pptx", content=content, template_path="template.pptx"
+        )
+    assert not (tmp_path / "new.pptx").exists()
+
+
+def test_a_template_with_few_layouts_and_other_placeholder_numbers_works(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    def renumber(layout: Any) -> None:
+        for shape in layout.placeholders:
+            if shape.placeholder_format.idx == 1:
+                shape.element.ph.set("idx", "13")
+
+    _template_with(tmp_path, renumber, keep=2)
+    svg = '<svg width="960" height="540"><circle cx="90" cy="90" r="50" fill="#FF0000"/></svg>'
+    _tools_by_name(tmp_path)["WritePresentation"](
+        path="new.pptx",
+        content=f"# Plan\n- one\n\n---\n\n# Only a title\n\n---\n\nlayout: svg\n{svg}",
+        template_path="template.pptx",
+    )
+    slides = [
+        [shape.text_frame.text for shape in slide.placeholders]
+        for slide in Presentation(tmp_path / "new.pptx").slides
+    ]
+    assert slides == [["Plan", "one"], ["Only a title"], []]
 
 
 # --- FillTemplate ---

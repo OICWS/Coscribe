@@ -120,12 +120,6 @@ class TemplateToolsMixin(ToolkitBase):
         file_path = write.files.target
         if write.template is not None:
             prs = Presentation(write.template)
-            required_layouts = max(sb.TITLE_AND_CONTENT_LAYOUT, sb.TITLE_ONLY_LAYOUT)
-            if len(prs.slide_layouts) <= required_layouts:
-                raise ValueError(
-                    f"Template {template_path!r} only has {len(prs.slide_layouts)} slide "
-                    f"layout(s); WritePresentation needs at least {required_layouts + 1}."
-                )
             sb.clear_slides(prs)
         else:
             prs = Presentation()
@@ -143,11 +137,6 @@ class TemplateToolsMixin(ToolkitBase):
             layout_id, accent, remaining_chunk = sb.parse_layout_directive(chunk)
 
             if layout_id == "two-column":
-                if len(prs.slide_layouts) <= sb.TWO_CONTENT_LAYOUT:
-                    raise ValueError(
-                        f"Template only has {len(prs.slide_layouts)} slide layout(s); "
-                        f"layout: two-column needs at least {sb.TWO_CONTENT_LAYOUT + 1}."
-                    )
                 left_text, right_text = sb.split_two_column(remaining_chunk)
                 left_blocks = parse_blocks(left_text)
                 right_blocks = parse_blocks(right_text)

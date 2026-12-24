@@ -111,7 +111,6 @@ _URL_REF_RE = re.compile(r"^url\(#([^)]+)\)$")
 _DEFAULT_SLIDE_WIDTH_EMU = 12192000
 _DEFAULT_SLIDE_HEIGHT_EMU = 6858000
 _EMU_PER_POINT = 12700
-_BLANK_LAYOUT = 6
 
 # <path> "d" parsing -- a fixed, deliberately small command subset (see
 # module docstring). Local path-space coordinates are scaled up by this
@@ -650,6 +649,15 @@ def _add_path(
     _apply_fill(shape, element, gradients)
 
 
+def _emptiest_layout(prs: PresentationType) -> Any:
+    """The blank layout, wherever the template keeps it, or the one with the least on it."""
+
+    def order(layout: Any) -> tuple[bool, int]:
+        return layout.element.get("type") != "blank", len(list(layout.shapes))
+
+    return min(prs.slide_layouts, key=order)
+
+
 def add_svg_slide(prs: PresentationType, svg_markup: str) -> None:
     """Parse ``svg_markup`` (one complete ``<svg>...</svg>`` document) and
     append one new slide built from real, native shapes -- the entry point
@@ -692,7 +700,9 @@ def add_svg_slide(prs: PresentationType, svg_markup: str) -> None:
     def to_pt(length: float) -> float:
         return length * scale / _EMU_PER_POINT
 
-    slide = prs.slides.add_slide(prs.slide_layouts[_BLANK_LAYOUT])
+    slide = prs.slides.add_slide(_emptiest_layout(prs))
+    for prompt in list(slide.placeholders):
+        prompt.element.getparent().remove(prompt.element)
 
     children = list(root)
     background_index = None
