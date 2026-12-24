@@ -281,11 +281,11 @@ def _patch_cols(path: Path, sheet_name: str, needed: dict[int, float], default: 
 
 def widen_after_recalc(path: Path, sheet_name: str, formula_cells: list[str]) -> None:
     """Widen the columns of `formula_cells` to the values computed for them."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     if not formula_cells:
         return
-    values = load_workbook(str(path), data_only=True)
+    values = open_workbook(str(path), data_only=True)
     try:
         sheet = values[sheet_name]
         default = sheet_default_width(sheet)

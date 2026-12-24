@@ -12,12 +12,23 @@ from datetime import UTC, datetime
 from typing import Any
 
 from coscribe_docx import SYMBOLS, read_paragraph
+from coscribe_docx.package import (
+    COMMENTS,
+    COMMENTS_EX,
+    MC_NS,
+    W14,
+    W14_NS,
+    W15,
+    W15_NS,
+    W_NS,
+    Package,
+    W,
+)
 from lxml import etree
 
 from ..._native_docx_tracks._constants import unused_ids
 from ..._native_docx_tracks.spans import line_breaks, own_runs, paragraph_items
 from ..._native_docx_tracks.tracks import _norm, _span
-from ._package import COMMENTS, COMMENTS_EX, MC_NS, W14, W14_NS, W15, W15_NS, W_NS, Package, W
 from ._tracked import TEXT, Revision, other_changes, place, revisions, settle
 
 _COMMENT_MARKS = {f"{W}commentRangeStart", f"{W}commentRangeEnd"}
