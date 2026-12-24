@@ -75,6 +75,21 @@ def test_a_copied_deck_has_its_own_pages(tmp_path: Path) -> None:
     assert len(folders) == 2  # not the same folder: editing one leaves the other
 
 
+@pytest.mark.parametrize("kind", ["deck", "doc"])
+def test_a_copy_that_cannot_be_put_on_record_leaves_nothing(tmp_path: Path, kind: str) -> None:
+    source = _deck(tmp_path) if kind == "deck" else _doc(tmp_path)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    def refuse(copy: Path) -> None:
+        assert copy.is_file()
+        raise OSError("the record can't be read now")
+
+    with pytest.raises(OSError, match="record"):
+        copy_file(source, refuse)
+    after = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert after == before
+
+
 def test_delete_sends_the_deck_and_its_pages_to_the_recycle_bin(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

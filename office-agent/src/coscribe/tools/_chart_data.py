@@ -41,7 +41,11 @@ def parse_chart_table(content: str, tool_name: str) -> tuple[list[str], dict[str
 
     series_names = header[1:]
     categories = [row[0] for row in data_rows]
-    series: dict[str, list[float]] = {name: [] for name in series_names}
+    series: dict[str, list[float]] = {}
+    for name in series_names:
+        if name in series:
+            raise ValueError(f"{tool_name} data needs distinct series names; {name!r} is repeated")
+        series[name] = []
     for row in data_rows:
         for index, name in enumerate(series_names, start=1):
             raw_value = row[index] if index < len(row) else ""

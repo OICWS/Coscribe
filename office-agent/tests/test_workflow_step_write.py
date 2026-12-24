@@ -186,12 +186,13 @@ def test_partial_office_zip_preserves_report_and_previous_copy(
     monkeypatch.setattr(ZipFile, "writestr", interrupt)
     with pytest.raises(OSError, match="disk full during ZIP write"):
         run.run(tools[writer], path=report.name, content="Third")
-    assert not list(root.glob(f".{report.name}.*.tmp"))
-    assert not list(store.root.glob(f".{undo.name}.*.tmp"))
+    assert not list(root.glob(".*.tmp"))
+    assert not list(store.root.glob(".*.tmp"))
     assert report.read_bytes() == second
     assert undo.read_bytes() == first
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_failed_recalculation_leaves_both_the_workbook_and_previous_undo_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

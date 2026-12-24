@@ -16,8 +16,21 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._revisions import WholeFileWrite
 from ..._workspace import WorkspaceScope
 from . import edit
-from .navigation import keep_navigation
+from .navigation import keep_navigation, pin_inserted_links
 from .running_text import page_label, running_header
+from .tags import prune_tags
+
+
+def _check_inserted_widgets(order: list[Any], original_pages: set[int]) -> None:
+    # add_page copies widget annotations, not the source document's AcroForm field tree.
+    for page in order:
+        if id(page) not in original_pages and any(
+            ref.get_object().get("/Subtype") == "/Widget" for ref in page.annotations or []
+        ):
+            raise ValueError(
+                "PDF save refused: an inserted page has form controls that cannot be "
+                "preserved as working fields. Insert pages without form controls instead."
+            )
 
 
 def _layout(
@@ -46,6 +59,9 @@ def _layout(
     header = running_header(writer) if any(op["op"] == "copy_header" for op in ops) else None
     for op in page_ops:
         order = edit._reordered(order, op, resolve)
+    pin_inserted_links(writer, order)
+    if any(op["op"] == "insert" for op in page_ops):
+        _check_inserted_widgets(order, set(original))
     requested = []
     allowed: list[str] = []
     reordered = list(map(id, order)) != original
@@ -56,6 +72,7 @@ def _layout(
         if extract or any(op["op"] == "delete" for op in page_ops):
             edit._prune_deleted_widgets(writer, order)
             keep_navigation(writer, order, extract=extract)
+        prune_tags(writer, order)
         kept = set(map(id, order))
         for i in reversed(range(len(writer.pages))):
             writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
@@ -117,6 +134,9 @@ class CheckedPdfEdit(SingleFileCommit):
             if key != "op"
         }
         scope = Scope(pages=frozenset(pages), properties=frozenset(properties))
+        # pypdf writes the file open. Say so, because the owner may have locked it on purpose.
+        unlocked = "/Encrypt" in snapshot(original).catalog
+        planned.catalog.pop("/Encrypt", None)
         data = stage.read_bytes()
         after = snapshot(data)
         self.checked = sha256(data).digest()
@@ -152,6 +172,8 @@ class CheckedPdfEdit(SingleFileCommit):
             "unverified": report.unverified,
             "unchanged": report.unchanged,
         }
+        if unlocked:
+            result["receipt"]["not_kept"] = ["encryption and the owner's permissions"]
         return result
 
 

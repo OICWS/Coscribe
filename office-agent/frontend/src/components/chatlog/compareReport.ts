@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import type { FilePlace } from "../../lib/viewers";
 import { placeOf } from "./findingsReport";
 
@@ -69,12 +70,12 @@ export function changePlace(report: CompareReport, item: DocumentChange): { path
 /** A change's place in words: "Slide 3", "Data!B4", "Paragraph 2", "Table 1, row 3". */
 export function changeLabel(where: Record<string, unknown>): string {
   const slide = count(where.slide);
-  if (slide) return `Slide ${slide}`;
+  if (slide) return chat("locationSlide", { n: slide });
   if (typeof where.sheet === "string" && where.sheet) {
-    return typeof where.cell === "string" && where.cell ? `${where.sheet}!${where.cell}` : `Sheet ${where.sheet}`;
+    return typeof where.cell === "string" && where.cell ? `${where.sheet}!${where.cell}` : chat("locationSheet", { sheet: where.sheet });
   }
   const table = count(where.table);
-  if (table) return count(where.row) ? `Table ${table}, row ${count(where.row)}` : `Table ${table}`;
+  if (table) return count(where.row) ? chat("locationRow", { table, row: count(where.row) }) : chat("locationTable", { n: table });
   const paragraph = count(where.paragraph);
-  return paragraph ? `Paragraph ${paragraph}` : "File";
+  return paragraph ? chat("locationParagraph", { n: paragraph }) : chat("locationFile");
 }

@@ -18,7 +18,7 @@ Click the gear at the top right to open **Settings**. In the desktop app, you ca
 | Setting | What it does |
 |---|---|
 | **Theme** | Light, dark, or the same as Windows. |
-| **Interface font** | Choose Figtree, the system font or OpenDyslexic for menus, panels and conversations. |
+| **Interface font** | Choose Figtree, Figtree + Simplified Chinese, Segoe UI, the system font or OpenDyslexic for menus, panels and conversations. If Segoe UI isn’t installed, Coscribe uses the system font. |
 | **Motion** | **Reduced** cuts animation in streaming replies and elsewhere. |
 | **Conversation view** | **Simple** shows each reply without the steps behind it, and one line saying what Coscribe is doing. **Detailed** shows every step. |
 | **What should Coscribe call you?** | The name in the greeting on the home screen. |
@@ -62,6 +62,19 @@ Add a key or token once, give it to the workspaces that need it and specify whic
 
 > [!IMPORTANT]
 > The model cannot read the value through these records. A program running with your Windows permissions could still read the credential store directly. Check the source before running local programs.
+
+## Storage · See and free space {#storage}
+
+**Storage** lists what Coscribe keeps on your computer, where it is and how much space it takes. Documents in your own folders aren't counted. The sizes are added up when you open the page, so a large folder can take a moment.
+
+| Group | What you can do |
+|---|---|
+| **Can be cleared** | Choose **Clear…** to delete unused page previews, the full text of long script results, temporary files or old logs. Previews that a conversation still shows are kept. |
+| **In your folders** | **Uploaded files** are copies of what you attached. Choose **Choose files…** to see which conversations use each one and move some to the Recycle Bin. |
+| **Can be removed and installed again**, **Managed elsewhere** | **Manage** opens the page where you remove them. |
+| **Needed by Coscribe** | Shown so you know what takes space. Key files are listed by size only. |
+
+Nothing is cleared while Coscribe is working or waiting for your answer. Clearing can't be undone, except for files moved to the Recycle Bin.
 
 ## Skills, Connectors, Design systems
 

@@ -147,7 +147,7 @@ Nothing is pushed to `main` directly.
   same part, tell the maintainer instead of racing.
 - One area per PR, about 600 changed lines at most (generated catalogs and
   icons excepted). Land partial work behind an unused code path ("part 1:
-  nothing applies it yet") by default. Under `docs/workflow.md` rule 8, Main Dev may
+  nothing applies it yet") by default. Under `docs/workflow.md` rule 8, Codex may
   stack on its own declared prerequisite in that batch, including an explicitly named
   carry-over. Merge the prerequisite first, then sync, retarget and recheck on `main`.
 - The description names the documents the change was checked against: `docs/doc-map.toml` maps
@@ -169,12 +169,12 @@ Nothing is pushed to `main` directly.
   reviews).
 - A PR that loosens a limit only the maintainer raises (decision 0009: the ratchet baseline, the
   size budgets in `quality/budgets.json`, import exceptions, the coverage floor, checks turned off
-  in `pyproject.toml`) says why on a `Loosened:` line and waits for the maintainer's
+  in `pyproject.toml`, a browser spec that stops running before a merge) says why on a `Loosened:` line and waits for the maintainer's
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR,
-  never its own, or turns on its auto-merge after reading the diff (decision 0085).
+- **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR
+  or turns on its auto-merge after reading the diff (decisions 0085 and 0089).
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
 
@@ -211,7 +211,9 @@ A pull request's CI runs only the tests its change can reach through imports (de
 `scripts/ci_scope.py`); `main` runs them all. A changed file that is not Python is matched to
 the tests whose text names it, and one no test names runs every test: name a fixture file in
 the test that reads it rather than building its path from parts. To see what a branch runs:
-`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`.
+`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`. The browser tests
+(`E2E`) run before the merge instead, in the merge candidate (decision 0092); run them by hand on
+your branch when you change what they cover.
 
 Three checks read what the tests prove (`scripts/pr_gates.py`): a pull request that changes
 code under `src/` changes a test, and one of its changed test files fails on the base's code

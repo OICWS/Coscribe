@@ -3,34 +3,28 @@
 Adapted from `SecurityRonin/docx-mcp`'s
 `docx_mcp/document/tracks.py` -- see this directory's NOTICE.md for the
 pinned commit, local changes and MIT license. The `from .base import ...` line was
-changed, to `._constants` (a small extract of the three names this file
-imports at module level from docx-mcp's own `base.py`; see that module for
-the three more host-contract methods -- `_find_para`/`_next_markup_id`/
-`_make_run` -- also extracted there) -- coscribe supplies its own
-`TracksMixin` host (`_require`/`_find_para`/`_next_markup_id`/`_make_run`/
-`_mark`) wrapping an already-open `python-docx` document instead of
-docx-mcp's own unzip/parse/repack lifecycle, see `office/docx/`'s
-`_TrackedDocxHost`.
+changed, to `._constants` (a small extract of the names this file imports from
+docx-mcp's own `base.py`) -- coscribe supplies its own `TracksMixin` host
+(`_require`/`_find_para`/`plans`/`_mark`) wrapping an already-open
+`python-docx` document instead of docx-mcp's own unzip/parse/repack lifecycle,
+see `office/docx/`'s `_TrackedDocxHost`.
 
-New in this version
--------------------
-- Accepted-view flattening: w:ins content is visible for anchor search;
-  w:del content is invisible.
-- Cascading context anchor: full context → context_before → context_after →
-  unique-find (document-global uniqueness check).
-- Pre-normalisation + whitespace-collapse for fuzzy matching.
-- Multi-run spanning: delete/insert across w:r boundaries with rPr inheritance.
-- replace_text with collapseDiff minimisation.
+The text is found with a cascading context anchor (full context, then
+`context_before`, then `context_after`, then a unique match), ignoring how
+whitespace, quotes and dashes are spelled. Reading the paragraph and writing
+the change are Coscribe's own: `coscribe_docx.read_paragraph` and `spans.py`.
 """
 
 from __future__ import annotations
 
-import difflib
-import re
+from collections.abc import Sequence
+from typing import Any
 
+from coscribe_docx import ParagraphText, fields_into, read_paragraph
 from lxml import etree
 
-from ._constants import W, _now_iso, _preserve
+from ._constants import W, _now_iso
+from .spans import Change, Plan, changed_words, joined, line_breaks, refuse_uncuttable, write
 
 # ── Normalisation ─────────────────────────────────────────────────────────────
 
@@ -134,69 +128,6 @@ def _norm(text: str, *, ignore_case: bool = False) -> tuple[str, list[int]]:
     return ws_norm, orig_idx
 
 
-# ── Accepted-view flattening ───────────────────────────────────────────────────
-
-
-class _Slot:
-    """One character in a paragraph's accepted view."""
-
-    __slots__ = ("char", "run_el", "rpr_bytes", "idx", "in_ins")
-
-    def __init__(
-        self,
-        char: str,
-        run_el: etree._Element,
-        rpr_bytes: bytes | None,
-        idx: int,
-        in_ins: etree._Element | None,
-    ) -> None:
-        self.char = char
-        self.run_el = run_el
-        self.rpr_bytes = rpr_bytes
-        self.idx = idx  # absolute position in the full slots list
-        self.in_ins = in_ins  # w:ins parent element, or None
-
-
-def _flatten_para(para: etree._Element) -> list[_Slot]:
-    """Build the accepted-view character list for *para*.
-
-    Includes text from ``w:r``, ``w:ins > w:r``, and ``w:hyperlink > w:r``.
-    Excludes text from ``w:del`` (invisible in accepted view).
-    """
-    slots: list[_Slot] = []
-    idx = 0
-    for child in para:
-        if callable(child.tag):
-            continue  # lxml Comment / PI node
-        if child.tag == f"{W}r":
-            idx = _slots_from_run(child, slots, idx, in_ins=None)
-        elif child.tag == f"{W}ins":
-            for r in child.findall(f"{W}r"):
-                idx = _slots_from_run(r, slots, idx, in_ins=child)
-        elif child.tag == f"{W}hyperlink":
-            # TODO: w:ins > w:r nested inside w:hyperlink (tracked insertion of hyperlink
-            # text) is not yet handled — findall only reaches direct w:r children.
-            for r in child.findall(f"{W}r"):
-                idx = _slots_from_run(r, slots, idx, in_ins=None)
-        # w:del, w:pPr, w:bookmarkStart, etc. → skip
-    return slots
-
-
-def _slots_from_run(
-    run_el: etree._Element,
-    slots: list[_Slot],
-    idx: int,
-    in_ins: etree._Element | None,
-) -> int:
-    rpr = run_el.find(f"{W}rPr")
-    rpr_bytes = etree.tostring(rpr) if rpr is not None else None
-    for t_el in run_el.findall(f"{W}t"):
-        for ch in t_el.text or "":
-            slots.append(_Slot(ch, run_el, rpr_bytes, idx, in_ins))
-            idx += 1
-    return idx
-
-
 # ── Anchor search ─────────────────────────────────────────────────────────────
 
 
@@ -216,40 +147,44 @@ def _find_in_norm(
         if idx == -1:
             break
         end = idx + flen
-        before_ok = (not norm_before) or norm_before in norm_text[:idx]
-        after_ok = (not norm_after) or norm_after in norm_text[end:]
+        # Two spaces that the text and its context share between them are one here.
+        until = idx + norm_find.startswith(" ")
+        since = end - norm_find.endswith(" ")
+        before_ok = (not norm_before) or norm_before in norm_text[:until]
+        after_ok = (not norm_after) or norm_after in norm_text[since:]
         if before_ok and after_ok:
             results.append((idx, end))
         pos = idx + 1
     return results
 
 
-def _doc_norm_count(doc: etree._Element, norm_find: str, *, ignore_case: bool = False) -> int:
-    """Count how many paragraphs in *doc* contain *norm_find* (in accepted view)."""
-    count = 0
-    for p in doc.iter(f"{W}p"):
-        slots = _flatten_para(p)
-        if not slots:
-            continue
-        nt, _ = _norm("".join(s.char for s in slots), ignore_case=ignore_case)
-        if norm_find in nt:
-            count += 1
-    return count
+def _is_fixed(paragraph: ParagraphText, start: int, end: int) -> bool:
+    """Whether characters *start* to *end* are all text an edit cannot change (a field's
+    value, a content control)."""
+    return all(c.fixed for c in paragraph.characters[start:end])
+
+
+def _span(text: str, orig_idx: list[int], ns: int, ne: int) -> tuple[int, int]:
+    """The characters that normalized positions *ns* to *ne* stand for."""
+    end = orig_idx[ne - 1] + 1
+    # A space the match ends on stands for the whole run of whitespace it collapsed.
+    while text[end - 1 : end].isspace() and text[end : end + 1].isspace():
+        end += 1
+    return orig_idx[ns], end
 
 
 def _resolve(
-    doc: etree._Element,
     para: etree._Element,
     find: str,
     context_before: str,
     context_after: str,
     *,
     ignore_case: bool = False,
-) -> tuple[int, int, list[_Slot]]:
+    into: Sequence[tuple[Any, str]] = (),
+) -> tuple[int, int, ParagraphText]:
     """Locate *find* in *para* using cascading context anchoring.
 
-    Returns ``(slot_s, slot_e, slots)`` where ``slots[slot_s:slot_e]`` are the
-    characters that matched.
+    Returns ``(start, end, paragraph)``: the characters of ``paragraph`` that matched.
 
     Strategies (tried in order):
       1. find + full context
@@ -259,9 +194,8 @@ def _resolve(
 
     Raises :class:`ValueError` if the text is not found or is ambiguous.
     """
-    slots = _flatten_para(para)
-    accepted = "".join(s.char for s in slots)
-    norm_text, orig_idx = _norm(accepted, ignore_case=ignore_case)
+    paragraph = read_paragraph(para, into)
+    norm_text, orig_idx = _norm(paragraph.text, ignore_case=ignore_case)
 
     norm_find, _ = _norm(find, ignore_case=ignore_case)
     norm_before = _normalize_ws(_pre_normalize(context_before))[0]
@@ -275,27 +209,32 @@ def _resolve(
 
     match: tuple[int, int] | None = None
 
+    def find_all(before: str, after: str) -> list[tuple[int, int]]:
+        found = _find_in_norm(norm_text, norm_find, before, after)
+        text = paragraph.text
+        return [m for m in found if not _is_fixed(paragraph, *_span(text, orig_idx, *m))] or found
+
     # Strategy 1: full context
     if norm_before or norm_after:
-        m = _find_in_norm(norm_text, norm_find, norm_before, norm_after)
+        m = find_all(norm_before, norm_after)
         if len(m) == 1:
             match = m[0]
 
     # Strategy 2: context_before only
     if match is None and norm_before:
-        m = _find_in_norm(norm_text, norm_find, norm_before, "")
+        m = find_all(norm_before, "")
         if len(m) == 1:
             match = m[0]
 
     # Strategy 3: context_after only
     if match is None and norm_after:
-        m = _find_in_norm(norm_text, norm_find, "", norm_after)
+        m = find_all("", norm_after)
         if len(m) == 1:
             match = m[0]
 
     # Strategy 4: unique find
     if match is None:
-        m = _find_in_norm(norm_text, norm_find, "", "")
+        m = find_all("", "")
         if not m:
             raise ValueError(f"Text {find!r} not found in paragraph")
         if len(m) > 1:
@@ -311,256 +250,7 @@ def _resolve(
         ne < len(orig_idx) and orig_idx[ne - 1] == orig_idx[ne]
     ):
         raise ValueError("Match splits a case-folded character; provide the whole character")
-    slot_s = orig_idx[ns]
-    slot_e = orig_idx[ne - 1] + 1 if ne > ns else slot_s + 1
-    return slot_s, slot_e, slots
-
-
-# ── XML helpers ───────────────────────────────────────────────────────────────
-
-
-def _build_run(
-    text: str,
-    rpr_bytes: bytes | None,
-    *,
-    del_text: bool = False,
-) -> etree._Element:
-    """Build a ``<w:r>`` with optional ``rPr`` and a ``<w:t>`` or ``<w:delText>``."""
-    r = etree.Element(f"{W}r")
-    if rpr_bytes:
-        r.append(etree.fromstring(rpr_bytes))
-    tag = f"{W}delText" if del_text else f"{W}t"
-    t = etree.SubElement(r, tag)
-    _preserve(t, text)
-    return r
-
-
-def _collapse_diff(find: str, replace: str) -> tuple[str, str, str, str]:
-    """Return ``(leading, deleted, inserted, trailing)`` for minimal tracking.
-
-    Uses word-level tokenisation so that shared trailing characters that belong
-    to changed words (e.g. the 'd' shared by "bold" and "red") are not
-    mistakenly included in the trailing common portion.
-    """
-    if find == replace:
-        return find, "", "", ""
-    tokens_f = re.split(r"(\s+)", find)
-    tokens_r = re.split(r"(\s+)", replace)
-    matcher = difflib.SequenceMatcher(None, tokens_f, tokens_r, autojunk=False)
-    changed = [
-        (tag, i1, i2, j1, j2) for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag != "equal"
-    ]
-    if not changed:
-        return find, "", "", ""
-    fi1, fi2 = changed[0][1], changed[-1][2]
-    ri1, ri2 = changed[0][3], changed[-1][4]
-    leading = "".join(tokens_f[:fi1])
-    del_part = "".join(tokens_f[fi1:fi2])
-    ins_part = "".join(tokens_r[ri1:ri2])
-    trailing = "".join(tokens_f[fi2:])
-    return leading, del_part, ins_part, trailing
-
-
-def _widen_insertion(
-    leading: str, deleted: str, inserted: str, trailing: str
-) -> tuple[str, str, str, str]:
-    """A pure insertion has no deleted run to stand at, so the callers would place it by a
-    character index used as a child index: take the next word (or the last one) into both
-    sides, so the new text lands where it belongs and wears that word's formatting."""
-    if deleted or not inserted:
-        return leading, deleted, inserted, trailing
-    if trailing:
-        word = re.match(r"\s+|\S+", trailing)
-        assert word is not None
-        return leading, word.group(), inserted + word.group(), trailing[word.end() :]
-    word = re.search(r"(\s+|\S+)$", leading)
-    assert word is not None
-    return leading[: word.start()], word.group(), word.group() + inserted, ""
-
-
-# ── Deletion helper ───────────────────────────────────────────────────────────
-
-
-def _apply_deletion(
-    para: etree._Element,
-    slot_s: int,
-    slot_e: int,
-    slots: list[_Slot],
-    cid: int,
-    author: str,
-    now: str,
-) -> None:
-    """Wrap ``slots[slot_s:slot_e]`` in a ``<w:del>`` element.
-
-    Handles text spanning multiple ``<w:r>`` elements.  Runs that are only
-    partially deleted are split; runs that are entirely deleted are absorbed
-    into the ``<w:del>``.
-
-    Raises :class:`ValueError` if the target range touches text inside an
-    existing ``<w:ins>`` (accept or reject the insertion first).
-    """
-    del_slots = slots[slot_s:slot_e]
-    if not del_slots:
-        return
-
-    # Guard: we don't support deleting text that lives inside an existing w:ins
-    for s in del_slots:
-        if s.in_ins is not None:
-            raise ValueError(
-                "Cannot delete text inside an existing w:ins; accept or reject the insertion first"
-            )
-
-    # ── Group consecutive del_slots by run_el ─────────────────────────────
-    run_groups: list[tuple[etree._Element, bytes | None, str]] = []
-    prev: etree._Element | None = None
-    acc: list[str] = []
-    rpr_b: bytes | None = None
-    for s in del_slots:
-        if s.run_el is not prev:
-            if prev is not None:
-                run_groups.append((prev, rpr_b, "".join(acc)))
-            prev = s.run_el
-            rpr_b = s.rpr_bytes
-            acc = [s.char]
-        else:
-            acc.append(s.char)
-    if prev is not None:
-        run_groups.append((prev, rpr_b, "".join(acc)))
-
-    first_run = run_groups[0][0]
-    last_run = run_groups[-1][0]
-
-    # ── Compute before/after text for split runs ───────────────────────────
-    first_all = [s for s in slots if s.run_el is first_run]
-    before_text = "".join(s.char for s in first_all if s.idx < slot_s)
-    before_rpr = first_all[0].rpr_bytes if first_all else None
-
-    last_all = [s for s in slots if s.run_el is last_run]
-    after_text = "".join(s.char for s in last_all if s.idx >= slot_e)
-    after_rpr = last_all[0].rpr_bytes if last_all else None
-
-    # ── Find insertion point in parent ────────────────────────────────────
-    parent = first_run.getparent()
-    children = list(parent)
-    insert_pos = children.index(first_run)
-
-    # ── Remove all affected run elements ──────────────────────────────────
-    seen: set[int] = set()
-    for run_el, _, _ in run_groups:
-        if id(run_el) not in seen:
-            parent.remove(run_el)
-            seen.add(id(run_el))
-
-    pos = insert_pos
-
-    # ── Before split (first run, if partial) ──────────────────────────────
-    if before_text:
-        parent.insert(pos, _build_run(before_text, before_rpr))
-        pos += 1
-
-    # ── w:del element ─────────────────────────────────────────────────────
-    del_el = etree.Element(f"{W}del")
-    del_el.set(f"{W}id", str(cid))
-    del_el.set(f"{W}author", author)
-    del_el.set(f"{W}date", now)
-    for _run_el, rpr_bytes, del_text in run_groups:
-        del_el.append(_build_run(del_text, rpr_bytes, del_text=True))
-    parent.insert(pos, del_el)
-    pos += 1
-
-    # ── After split (last run, if partial) ────────────────────────────────
-    if after_text:
-        parent.insert(pos, _build_run(after_text, after_rpr))
-
-
-def _ins_element(
-    text: str,
-    rpr_bytes: bytes | None,
-    *,
-    cid: int,
-    author: str,
-    now: str,
-    tracked: bool,
-) -> etree._Element:
-    """Return ``w:ins>w:r>w:t`` (tracked) or bare ``w:r>w:t`` (untracked)."""
-    r = etree.Element(f"{W}r")
-    if rpr_bytes:
-        r.append(etree.fromstring(rpr_bytes))
-    t = etree.SubElement(r, f"{W}t")
-    _preserve(t, text)
-    if not tracked:
-        return r
-    ins = etree.Element(f"{W}ins")
-    ins.set(f"{W}id", str(cid))
-    ins.set(f"{W}author", author)
-    ins.set(f"{W}date", now)
-    ins.append(r)
-    return ins
-
-
-def _apply_untracked_deletion(
-    para: etree._Element,
-    slot_s: int,
-    slot_e: int,
-    slots: list[_Slot],
-) -> tuple[etree._Element, int]:
-    """Remove ``slots[slot_s:slot_e]`` directly without ``w:del`` markup.
-
-    Returns ``(parent, insert_pos)`` — the parent element and child index where
-    replacement text should be spliced in.
-    """
-    del_slots = slots[slot_s:slot_e]
-    if not del_slots:
-        return para, slot_s
-
-    run_groups: list[tuple[etree._Element, bytes | None, str]] = []
-    prev: etree._Element | None = None
-    acc: list[str] = []
-    rpr_b: bytes | None = None
-    for s in del_slots:
-        if s.run_el is not prev:
-            if prev is not None:
-                run_groups.append((prev, rpr_b, "".join(acc)))
-            prev = s.run_el
-            rpr_b = s.rpr_bytes
-            acc = [s.char]
-        else:
-            acc.append(s.char)
-    if prev is not None:
-        run_groups.append((prev, rpr_b, "".join(acc)))
-
-    first_run = run_groups[0][0]
-    last_run = run_groups[-1][0]
-
-    first_all = [s for s in slots if s.run_el is first_run]
-    before_text = "".join(s.char for s in first_all if s.idx < slot_s)
-    before_rpr = first_all[0].rpr_bytes if first_all else None
-
-    last_all = [s for s in slots if s.run_el is last_run]
-    after_text = "".join(s.char for s in last_all if s.idx >= slot_e)
-    after_rpr = last_all[0].rpr_bytes if last_all else None
-
-    parent = first_run.getparent()
-    children = list(parent)
-    insert_pos = children.index(first_run)
-
-    seen: set[int] = set()
-    for run_el, _, _ in run_groups:
-        if id(run_el) not in seen:
-            parent.remove(run_el)
-            seen.add(id(run_el))
-
-    pos = insert_pos
-    if before_text:
-        parent.insert(pos, _build_run(before_text, before_rpr))
-        pos += 1
-
-    insert_here = pos  # where replacement text should be inserted
-
-    if after_text:
-        parent.insert(pos, _build_run(after_text, after_rpr))
-
-    return parent, insert_here
+    return *_span(paragraph.text, orig_idx, ns, ne), paragraph
 
 
 # ── TracksMixin ───────────────────────────────────────────────────────────────
@@ -569,6 +259,31 @@ def _apply_untracked_deletion(
 class TracksMixin:
     """Insert / delete / replace / accept / reject with tracked-changes markup."""
 
+    def _write(
+        self, para: etree._Element, paragraph: ParagraphText, changes: list[Change], author: str
+    ) -> tuple[list[int], list[int]]:
+        """Make the changes as *author*'s revisions, or directly when there is none; returns
+        the ids of the deletions and of the insertions."""
+        for change in changes:
+            for c in paragraph.characters[change.start : change.end]:
+                refuse_uncuttable(c.run)
+        plan = self.plans.setdefault(para, Plan(paragraph, tracked=bool(author)))
+        written = write(
+            self._require("word/document.xml"), paragraph, changes, plan, author=author or None
+        )
+        self._mark("word/document.xml")
+        deleted, inserted = ([int(e.get(f"{W}id")) for e in elements] for elements in written)
+        return deleted, inserted
+
+    def _paragraph(self, para_id: str) -> etree._Element:
+        para = self._find_para(self._require("word/document.xml"), para_id)
+        if para is None:
+            raise ValueError(f"Paragraph '{para_id}' not found")
+        return para
+
+    def _into(self, para: etree._Element) -> Sequence[tuple[Any, str]]:
+        return fields_into(self._require("word/document.xml")).get(para, ())
+
     # ── insert_text ─────────────────────────────────────────────────────────
 
     def insert_text(
@@ -576,113 +291,27 @@ class TracksMixin:
         para_id: str,
         text: str,
         *,
-        position: str = "end",
+        context_before: str,
         author: str = "Claude",
-        context_before: str = "",
         context_after: str = "",
         ignore_case: bool = False,
         tracked: bool = True,
     ) -> dict:
-        """Insert *text* with ``<w:ins>`` tracked-changes markup.
-
-        When *context_before* is provided the insertion is placed immediately
-        after the text matched by *context_before* (optionally disambiguated by
-        *context_after*).  The inserted run inherits the ``<w:rPr>`` of the run
-        at the insertion point.
-
-        When neither context argument is set the legacy *position* semantics
-        apply: ``"start"``, ``"end"``, or a substring to insert after.
-        """
-        doc = self._require("word/document.xml")
-        para = self._find_para(doc, para_id)
-        if para is None:
-            raise ValueError(f"Paragraph '{para_id}' not found")
-
-        cid = self._next_markup_id(doc)
-        now = _now_iso()
-
-        # ── Context-anchored insertion ─────────────────────────────────────
-        if context_before:
-            slot_s, slot_e, slots = _resolve(
-                doc, para, context_before, "", context_after, ignore_case=ignore_case
-            )
-            last = slots[slot_e - 1]
-
-            el = _ins_element(
-                text, last.rpr_bytes, cid=cid, author=author, now=now, tracked=tracked
-            )
-
-            # Insert after the element that owns the last matched slot
-            if last.in_ins is not None:
-                anchor = last.in_ins
-            else:
-                # Check whether last slot is the last char of its run
-                run_slots = [s for s in slots if s.run_el is last.run_el]
-                if run_slots[-1].idx == last.idx:
-                    anchor = last.run_el
-                else:
-                    # Split the run at last.idx
-                    before_chars = "".join(s.char for s in run_slots if s.idx <= last.idx)
-                    after_chars = "".join(s.char for s in run_slots if s.idx > last.idx)
-                    t_el = last.run_el.find(f"{W}t")
-                    if t_el is not None:
-                        _preserve(t_el, before_chars)
-                    after_run = _build_run(after_chars, last.rpr_bytes)
-                    last.run_el.addnext(el)
-                    el.addnext(after_run)
-                    self._mark("word/document.xml")
-                    return {"change_id": cid, "type": "insertion", "author": author, "date": now}
-
-            anchor.addnext(el)
-            self._mark("word/document.xml")
-            return {"change_id": cid, "type": "insertion", "author": author, "date": now}
-
-        # ── Legacy position-based insertion ───────────────────────────────
-        el = _ins_element(text, None, cid=cid, author=author, now=now, tracked=tracked)
-
-        if position == "start":
-            ppr = para.find(f"{W}pPr")
-            if ppr is not None:
-                ppr.addnext(el)
-            else:
-                para.insert(0, el)
-        elif position == "end":
-            para.append(el)
-        else:
-            placed = False
-            for run_el in list(para.findall(f"{W}r")):
-                t_el = run_el.find(f"{W}t")
-                if t_el is None or t_el.text is None:
-                    continue
-                if position not in t_el.text:
-                    continue
-                full = t_el.text
-                end = full.index(position) + len(position)
-                if end < len(full):
-                    rpr = run_el.find(f"{W}rPr")
-                    rpr_bytes = etree.tostring(rpr) if rpr is not None else None
-                    _preserve(t_el, full[:end])
-                    after_run = self._make_run(full[end:], rpr_bytes)
-                    run_el.addnext(el)
-                    el.addnext(after_run)
-                else:
-                    run_el.addnext(el)
-                placed = True
-                break
-
-            if not placed:
-                for del_el in para.findall(f"{W}del"):
-                    del_text = "".join(t.text for t in del_el.iter(f"{W}delText") if t.text)
-                    if position in del_text:
-                        del_el.addnext(el)
-                        placed = True
-                        break
-
-            if not placed:
-                para.append(el)
-
-        self._mark("word/document.xml")
-        return {"change_id": cid, "type": "insertion", "author": author, "date": now}
+        """Insert *text* immediately after the text matched by *context_before*
+        (optionally disambiguated by *context_after*), in the formatting of the
+        character it follows."""
+        para = self._paragraph(para_id)
+        _, end, paragraph = _resolve(
+            para, context_before, "", context_after, ignore_case=ignore_case, into=self._into(para)
+        )
+        changes = [Change(end, end, line_breaks(text))] if text else []
+        _, inserted = self._write(para, paragraph, changes, author if tracked else "")
+        return {
+            "change_id": inserted[0] if inserted else None,
+            "type": "insertion",
+            "author": author,
+            "date": _now_iso(),
+        }
 
     # ── delete_text ─────────────────────────────────────────────────────────
 
@@ -698,27 +327,24 @@ class TracksMixin:
         tracked: bool = True,
     ) -> dict:
         """Mark *text* as deleted with ``<w:del>`` markup, or remove directly when tracked=False."""
-        doc = self._require("word/document.xml")
-        para = self._find_para(doc, para_id)
-        if para is None:
-            raise ValueError(f"Paragraph '{para_id}' not found")
-
-        cid = self._next_markup_id(doc)
-        now = _now_iso()
-
-        slot_s, slot_e, slots = _resolve(
-            doc, para, text, context_before, context_after, ignore_case=ignore_case
+        para = self._paragraph(para_id)
+        start, end, paragraph = _resolve(
+            para,
+            text,
+            context_before,
+            context_after,
+            ignore_case=ignore_case,
+            into=self._into(para),
         )
-        if tracked:
-            _apply_deletion(para, slot_s, slot_e, slots, cid, author, now)
-        else:
-            _apply_untracked_deletion(para, slot_s, slot_e, slots)
-        self._mark("word/document.xml")
+        deleted, _ = self._write(
+            para, paragraph, [Change(start, end, "")], author if tracked else ""
+        )
         return {
-            "change_id": cid if tracked else None,
+            "change_id": deleted[0] if deleted else None,
+            **({"change_ids": deleted} if len(deleted) > 1 else {}),
             "type": "deletion",
             "author": author,
-            "date": now,
+            "date": _now_iso(),
         }
 
     # ── replace_text ────────────────────────────────────────────────────────
@@ -735,89 +361,29 @@ class TracksMixin:
         ignore_case: bool = False,
         tracked: bool = True,
     ) -> dict:
-        """Replace *find* with *replace* using tracked changes (del + ins).
-
-        Uses :func:`_collapse_diff` so that only the actually-changed portion
-        becomes tracked markup; leading and trailing common substrings are left
-        as plain runs.
-
-        Returns ``{"type": "replacement", ...}``.
-        """
-        doc = self._require("word/document.xml")
-        para = self._find_para(doc, para_id)
-        if para is None:
-            raise ValueError(f"Paragraph '{para_id}' not found")
-
-        slot_s, slot_e, slots = _resolve(
-            doc, para, find, context_before, context_after, ignore_case=ignore_case
+        """Replace *find* with *replace*: only the words that differ change, as
+        tracked changes (del + ins) or directly."""
+        para = self._paragraph(para_id)
+        start, end, paragraph = _resolve(
+            para,
+            find,
+            context_before,
+            context_after,
+            ignore_case=ignore_case,
+            into=self._into(para),
         )
-        actual_found = "".join(slots[i].char for i in range(slot_s, slot_e))
-
-        leading, del_text, ins_text, _trailing = _widen_insertion(
-            *_collapse_diff(actual_found, replace)
-        )
-
-        # Adjust slot range to the minimal changed portion
-        real_slot_s = slot_s + len(leading)
-        real_slot_e = real_slot_s + len(del_text)
-
-        if not del_text and not ins_text:
-            return {
-                "del_id": None,
-                "ins_id": None,
-                "type": "replacement",
-                "author": author,
-                "date": _now_iso(),
-            }  # noqa: E501
-
-        cid = self._next_markup_id(doc)
-        now = _now_iso()
-        ins_cid: int | None = None
-
+        changes = changed_words(paragraph, start, end, find, replace)
         if tracked:
-            # Read before the deletion moves the slots on: the inserted text wears the formatting
-            # of the text it replaces, not of the text after it.
-            rpr_bytes = slots[real_slot_s].rpr_bytes if real_slot_s < len(slots) else None
-            if del_text:
-                _apply_deletion(para, real_slot_s, real_slot_e, slots, cid, author, now)
-                # Refresh slots after deletion mutated the tree
-                slots = _flatten_para(para)
-                del_els = list(para.iter(f"{W}del"))
-                last_del = del_els[-1] if del_els else None
-
-            if ins_text:
-                ins_cid = self._next_markup_id(doc)
-                ins_el = etree.Element(f"{W}ins")
-                ins_el.set(f"{W}id", str(ins_cid))
-                ins_el.set(f"{W}author", author)
-                ins_el.set(f"{W}date", now)
-                r = etree.SubElement(ins_el, f"{W}r")
-                if rpr_bytes:
-                    r.append(etree.fromstring(rpr_bytes))
-                t = etree.SubElement(r, f"{W}t")
-                _preserve(t, ins_text)
-                if del_text and last_del is not None:
-                    last_del.addnext(ins_el)
-                else:
-                    para.append(ins_el)
-        else:
-            rpr_bytes = slots[real_slot_s].rpr_bytes if real_slot_s < len(slots) else None
-            parent = para
-            insert_pos = real_slot_s
-            if del_text:
-                parent, insert_pos = _apply_untracked_deletion(
-                    para, real_slot_s, real_slot_e, slots
-                )
-            if ins_text:
-                parent.insert(insert_pos, _build_run(ins_text, rpr_bytes))
-
-        self._mark("word/document.xml")
+            changes = joined(paragraph, changes)
+        deleted, inserted = self._write(para, paragraph, changes, author if tracked else "")
+        several = len(deleted) > 1 or len(inserted) > 1
         return {
-            "del_id": cid if (tracked and del_text) else None,
-            "ins_id": ins_cid if (tracked and ins_text) else None,
+            "del_id": deleted[0] if deleted else None,
+            "ins_id": inserted[0] if inserted else None,
+            **({"change_ids": sorted(deleted + inserted)} if several else {}),
             "type": "replacement",
             "author": author,
-            "date": now,
+            "date": _now_iso(),
         }
 
     # ── Accept / Reject ──────────────────────────────────────────────────────
@@ -882,28 +448,3 @@ class TracksMixin:
         if count > 0:
             self._mark("word/document.xml")
         return {"rejected": count, "scope": "by_author" if author else "all"}
-
-    def get_body_text(self) -> dict:
-        """Return accepted-view full text as {body, footnotes}."""
-        doc = self._require("word/document.xml")
-        body_lines: list[str] = []
-        for para in doc.iter(f"{W}p"):
-            slots = _flatten_para(para)
-            body_lines.append("".join(s.char for s in slots))
-
-        footnote_lines: list[str] = []
-        try:
-            fn_doc = self._require("word/footnotes.xml")
-            for fn in fn_doc.findall(f"{W}footnote"):
-                if fn.get(f"{W}id") in ("-1", "0"):
-                    continue
-                for para in fn.iter(f"{W}p"):
-                    slots = _flatten_para(para)
-                    footnote_lines.append("".join(s.char for s in slots))
-        except RuntimeError:
-            pass
-
-        return {
-            "body": "\n".join(line for line in body_lines if line),
-            "footnotes": "\n".join(line for line in footnote_lines if line),
-        }

@@ -15,6 +15,14 @@ permissions:
   # independent-review reads the Codex comments on this pull request.
   pull-requests: read
 
+# Opening a pull request with labels starts one run for each label. Every job reads the event or
+# the live pull request, so only the newest run says anything true. A rerun
+# (codex-review-rerun.yml) has a group of its own: it may repeat an older run, which must not
+# cancel a newer one.
+concurrency:
+  group: pr-text-${{ github.run_attempt == 1 && github.event.pull_request.number || format('rerun-{0}', github.run_id) }}
+  cancel-in-progress: true
+
 jobs:
   signature-lines:
     runs-on: ubuntu-latest
@@ -24,9 +32,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    # One cleanup at a time per pull request, so an older run cannot write its snapshot last.
-    concurrency:
-      group: strip-footer-${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -146,9 +151,9 @@ jobs:
         run: python office-agent/scripts/doc_impact.py --base "$BASE_SHA" --head "$HEAD_SHA"
 
   # Limits only the maintainer may raise (decision 0009): the ratchet baseline, the size budgets,
-  # import exceptions, the coverage floor, checks turned off in pyproject.toml. A pull request
-  # that loosens one says why (`Loosened:`) and carries the `loosening-approved` label, which
-  # only the maintainer adds (scripts/loosened.py).
+  # import exceptions, the coverage floor, checks turned off in pyproject.toml, browser specs that
+  # stop running before a merge. A pull request that loosens one says why (`Loosened:`) and
+  # carries the `loosening-approved` label, which only the maintainer adds (scripts/loosened.py).
   loosened:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -193,3 +198,17 @@ jobs:
           git switch --detach "$BASE_SHA"
           python office-agent/scripts/pr_gates.py review --pr ${{ github.event.pull_request.number }} \
             --base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" --head "$HEAD_SHA"
+      # A reviewer's `hold` label stops the merge (docs/workflow.md, "Review and merge"). It sits
+      # in this job because the ruleset already requires it. The labels are read live: a rerun of
+      # this job (codex-review-rerun.yml) gets the old event's payload.
+      - name: No hold on the pull request
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_API: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
+        run: |
+          labels=$(gh api "$PR_API" --jq '.labels[].name')
+          if grep -qx hold <<< "$labels"; then
+            echo "::error::This pull request has the hold label: read the Hold comment. Whoever placed it removes it after rechecking the fix."
+            exit 1
+          fi

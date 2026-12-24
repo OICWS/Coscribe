@@ -70,7 +70,6 @@ import {
   investigateWorkflowRun,
   retryWorkflowRun,
   stopWorkflowRun,
-  runScheduledTaskNow,
   patchScheduledTask,
   type WorkflowDraftResult,
 } from "./lib/rest";
@@ -95,6 +94,7 @@ import { EMPTY_WORKFLOW } from "./lib/workflowEdit";
 import { recordKey, workflowProgress, workflowRunLabel } from "./lib/workflowProgress";
 import { connect, resolveThreadId, type AgentSocket, type ConnectionStatus } from "./lib/ws";
 import { cardAnswers } from "./components/folderActions";
+import { runTaskAndOpen } from "./lib/runTask";
 import { chatReducer, initialChatState, TASK_DRAFT_SAVED_PREFIX, type LogItem } from "./state/reducer";
 import type { ApprovalScope } from "./types/session";
 import type { ScheduledRun, ScheduledTask } from "./types/settings";
@@ -464,7 +464,7 @@ function App() {
 
   // A task made from this conversation works in the conversation's folder.
   const threadEnvironment = state.environment;
-  const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef);
+  const clearToNewChat = useClearToNewChat(threadId, threadEnvironment, socketRef, sessionLabel, (message) => dispatch({ type: "local_error", message }));
   const doctor = useDoctor((page) => showSettings(page, null));
   useOnboarding(showSettings, settingsOpen, setPendingComposerDraft, state.historyReceived ? state.model : null);
 
@@ -534,15 +534,7 @@ function App() {
     return null;
   };
 
-  const runTaskNow = async (task: ScheduledTask, inputs?: Record<string, unknown>) => {
-    const result = await runScheduledTaskNow(task.trigger_id, inputs);
-    if ("error" in result) {
-      dispatch({ type: "error", message: result.error });
-      return;
-    }
-    refreshScheduledTasks();
-    goToThread(result.run.thread_id);
-  };
+  const runTaskNow = (task: ScheduledTask, inputs?: Record<string, unknown>) => runTaskAndOpen(task, inputs, refreshScheduledTasks);
 
   /** "Create with coscribe": a fresh chat, pre-seeded so the model knows
    * the goal is a task -- it drafts one (create_scheduled_task) once it
@@ -663,13 +655,13 @@ function App() {
 
   /** Undo, not regenerate: the question goes back to the composer instead of being sent again,
    * so no turn runs, unlike edit. */
-  const onRewindMessage = (turnIndex: number, text: string) => {
+  const onRewindMessage = (turnIndex: number, draft: ComposerDraft) => {
     dispatch({ type: "local_rewind_message", turnIndex });
-    setPendingComposerDraft({ text });
+    setPendingComposerDraft(draft);
     socketRef.current?.send({ type: "rewind_message", index: turnIndex });
   };
 
-  const onLocalError = (message: string) => dispatch({ type: "error", message });
+  const onLocalError = (message: string) => dispatch({ type: "local_error", message });
   const onFork = (name: string) => forkAndOpen(threadId, current?.preview || sessionLabel, name, refreshThreads, onLocalError);
 
   const onApprove = (id: string, approved: boolean, scope?: ApprovalScope) => {
@@ -728,7 +720,7 @@ function App() {
   const viewerKey = `${refreshKey}:${opened.opening}`;
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
-  const delivery = deliveryEvidence([...state.olderItems, ...state.items]);
+  const delivery = deliveryEvidence([...state.olderItems, ...state.items], state.workspaceRoot);
   const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal, delivery };
   const focusTaskId = subAgentFocus?.threadId === threadId ? subAgentFocus.taskId : null;
   const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId };
@@ -814,7 +806,7 @@ function App() {
             threadId={threadId}
             totalTokens={state.totalTokens}
             contextWindow={state.contextWindow}
-            cacheStats={state.cacheStats}
+            cacheStats={state.cacheStats} estimated={state.usageEstimated}
           />
         )
       }
@@ -933,7 +925,7 @@ function App() {
                 </div>
               )}
               {pageView === "sessions" ? (
-                <SessionsPage threads={threads ?? []} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
+                <SessionsPage threads={threadsUnavailable ? [] : threads} workspaceId={current ? (state.historyReceived ? threadEnvironment : current.environment) : null} />
               ) : artifactsOpen ? (
                 <ArtifactsPage onOpen={artifacts.open} onMake={artifacts.make} />
               ) : navMode === "create" && threadWorkflow && threadTask && threadRun ? (
@@ -984,7 +976,7 @@ function App() {
                     onPptxShapePicked={onPptxShapePicked}
                     olderItems={state.olderItems}
                     olderStatus={state.olderStatus}
-                    onLoadOlder={onLoadOlderMessages}
+                    onLoadOlder={onLoadOlderMessages} loading={!state.historyReceived}
                   />
                   {/* Aligned with the chat column (ChatLog's wrapper and Composer's root), not the window. */}
                   {state.error && (
@@ -1062,7 +1054,7 @@ function App() {
         pinned={navPinned}
         onPinnedChange={setNavPinned}
         showToggle
-        threads={threads ?? []}
+        threads={threadsUnavailable ? [] : threads}
         onThreadsChanged={refreshThreads}
         onThreadRenamed={renameThreadLocally}
         mode={showingScheduled ? "run" : "create"}
@@ -1073,7 +1065,7 @@ function App() {
         activeTaskId={navMode === "run" ? selectedTaskId : (threadTask?.trigger_id ?? null)}
         onOpenScheduledTask={openScheduledTask}
         onEditScheduledTask={(task) => setScheduledTaskModal({ task })}
-        onRunScheduledTaskNow={runTaskNow}
+        onRunScheduledTaskNow={(task) => void runTaskNow(task).then((failed) => failed && onLocalError(failed))}
         onNewScheduledTask={createTaskWithCoscribe}
       />
     </div>

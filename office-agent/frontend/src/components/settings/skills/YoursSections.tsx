@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { SECTIONS, type ListEntry } from "./helpers";
 import { CountBadge } from "./badges";
 import { PluginRow } from "./PluginRow";
@@ -21,7 +22,7 @@ export function YoursSections({
     return (
       <section key={source}>
         <h3 className="flex items-center gap-2 text-[17px] font-medium">
-          {title} <CountBadge count={rows.length} />
+          {sk(title)} <CountBadge count={rows.length} />
         </h3>
         <div className="mt-1">
           {rows.map((entry) =>

@@ -19,6 +19,10 @@ def sheet_for(workbook: Workbook, name: str) -> Worksheet:
     if name in workbook.sheetnames:
         found: Worksheet = workbook[name]
         return found
+    for other in workbook.sheetnames:
+        # openpyxl would add a number to the name, and the caller would not know.
+        if other.casefold() == name.casefold():
+            raise ValueError(f"The workbook has a sheet {other!r}; use that name")
     created: Worksheet = workbook.create_sheet(name)
     return created
 

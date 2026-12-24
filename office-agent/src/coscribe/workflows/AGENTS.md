@@ -28,7 +28,7 @@ that fires a run or its stored history (`runtime_lg/scheduled_tasks.py`), the ro
 - An agent step's runner keeps one agent per `AgentRequest.key` and never redoes finished work;
   an answer counts only for the call it names (`call_id`), since a resume replays earlier answers.
 - An agent step that reads outside content may only make READ calls, unless `trusted_input`.
-- A bounded step's allowlist, declared folders and sites are its consent. One saved text-report grant may permit a specific Write (#1106). Any other call beyond them waits for a person
+- A bounded step's allowlist, declared folders and sites are its consent. One saved report grant may permit one write by that format's writer (`step_write.py`: Write for text, WriteDocument, WriteCells or WritePresentation). Any other call beyond them waits for a person
   (`agent_step.decide`, `permissions.outside_declared`), never runs unasked, and it starts no sub-agent (decision 0051).
 - A test run stops before an approval step, an ask step without defaults (it doesn't wait at a wait step) and before a step marked `irreversible` (unless
   `send_for_real`, refused when no one is watching; decision 0029), and writes no run history.

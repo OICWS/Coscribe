@@ -89,9 +89,7 @@ def _same_file(a: Path, b: Path) -> bool:
         return False
 
 
-def rename_file(
-    path: Path, name: str, on_move: Callable[[Path, Path], None] | None = None
-) -> Path:
+def rename_file(path: Path, name: str, on_move: Callable[[Path, Path], None] | None = None) -> Path:
     target = renamed_path(path, name)
     folder, moved = _side_folder(path), _side_folder_of(target)
     sides = (folder, moved) if folder and moved else None
@@ -131,7 +129,9 @@ def _locks(folders: list[Path]) -> list[Path]:
     return [p for f in folders for p in (f, f / "comments.json", f / "versions")]
 
 
-def copy_file(path: Path) -> Path:
+def copy_file(path: Path, register: Callable[[Path], None] | None = None) -> Path:
+    """A copy beside the file, with what belongs to it. `register` puts it on record; when it
+    can't, the copy goes too, so trying again never leaves a second one."""
     reserve = tools.document_files.reserve_files
     with reserve(path, path.parent):
         folders = _companions(path)
@@ -154,10 +154,16 @@ def copy_file(path: Path) -> Path:
                     except OSError:
                         target.unlink()
                         raise
-                return _copy_claimed(path, target, folder, copied)
+                return _copy_claimed(path, target, folder, copied, register)
 
 
-def _copy_claimed(path: Path, target: Path, folder: Path | None, copied: Path | None) -> Path:
+def _copy_claimed(
+    path: Path,
+    target: Path,
+    folder: Path | None,
+    copied: Path | None,
+    register: Callable[[Path], None] | None,
+) -> Path:
     try:
         if _is_deck(path):
             copy_deck(path, target)
@@ -176,6 +182,15 @@ def _copy_claimed(path: Path, target: Path, folder: Path | None, copied: Path | 
         if copied:
             shutil.rmtree(copied)
         raise
+    if register is not None:
+        try:
+            register(target)
+        except Exception:
+            made = [f for f in _companions(target) if f not in _companions(path)]
+            target.unlink(missing_ok=True)
+            for made_folder in made:
+                shutil.rmtree(made_folder, ignore_errors=True)
+            raise
     return target
 
 

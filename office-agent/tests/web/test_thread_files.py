@@ -332,6 +332,30 @@ async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offe
     assert own == set()
 
 
+async def test_a_file_a_trimmed_chat_mentioned_is_still_seen(tmp_path: Path) -> None:
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langgraph.graph import START, MessagesState, StateGraph
+
+    from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
+
+    graph = StateGraph(MessagesState)
+    graph.add_node("reply", lambda state: {"messages": [AIMessage("ok")]})
+    graph.add_edge(START, "reply")
+    config = {"configurable": {"thread_id": "other"}}
+    async with CheckpointConversations.open(tmp_path / "c.db") as saver:
+        agent = graph.compile(checkpointer=saver)
+        for text in ("hello", "keep Budget-2026.xlsx", "next", "next"):
+            await agent.ainvoke({"messages": [HumanMessage(text)]}, config)
+        # Trimming drops the writes that held the message; its text stays in the latest state.
+        assert await CheckpointConversations.prune(saver, "other") > 0
+        found = await named_elsewhere(saver, "mine", {"budget-2026.xlsx", "notes.md"})
+        own = await named_elsewhere(saver, "other", {"budget-2026.xlsx"})
+
+    assert found == {"budget-2026.xlsx"}
+    assert own == set()
+
+
 async def test_a_file_changed_while_the_delete_runs_is_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

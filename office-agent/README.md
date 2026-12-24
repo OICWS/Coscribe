@@ -1,6 +1,6 @@
 # Coscribe
 
-[![coscribe CI](https://github.com/OICWS/project/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/project/actions/workflows/office-agent-ci.yml)
+[![coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
 
 Local, user-friendly agentic system for office work. Agent runtime and
 model access go through [LangGraph](https://github.com/langchain-ai/langgraph)/
@@ -168,9 +168,19 @@ task's run follows the task's own approval setting instead.
   nobody watching (a self-wake turn), the reviewer still decides, and what
   would have been asked is refused instead. Hooks and exec-policy rules
   still come first, as in every mode. A file or document edit in the
-  conversation's folders skips the reviewer, as in Accept Edits; a command
-  line without the elevated sandbox, or with network, goes to the reviewer,
-  told where it runs (decision 0062).
+  conversation's folders skips the reviewer, as in Accept Edits, unless it
+  replaces a file the conversation didn't write or writes a script file. A
+  command that only reads runs without the reviewer, and one that would wreck
+  the computer is refused (`conversation/static_gate.py`, decision 0065); any
+  other command line without the elevated sandbox, or with network, goes to
+  the reviewer, told where it runs (decision 0062). The reviewer judges by
+  fixed office rules in two stages (`runtime_lg/review_rules.py`), and an
+  action that changes coscribe's own approval settings or moves credentials
+  goes to the person on a card (decision 0066). A web read or search whose
+  address carries what the conversation read from the person's files goes to
+  the reviewer too (`conversation/provenance.py`, decision 0067). Deleting or
+  moving a file the conversation didn't create asks the person, and no file
+  tool removes the `~$` lock file of an open Office document (decision 0073).
 - `/bypass` -- Bypass: every gated call runs without asking anyone, audited
   as `bypass`. Offered only while Settings › General's "Allow bypass
   permissions mode" is on (`COSCRIBE_ALLOW_BYPASS_MODE`, off by default);
@@ -412,6 +422,10 @@ list, expand **Arguments** to inspect what was recorded or follow the chat title
 to reopen the conversation. **Open the file** downloads the original
 `audit.jsonl` from the state directory. It can contain private text and file paths.
 Review it before sharing.
+
+**Settings › Storage** lists every place Coscribe writes on this computer with its size, clears page
+previews no conversation shows, script output, temporary files and old logs, and moves uploads to the
+Recycle Bin.
 
 ### Workflows -- fixed steps instead of a prompt
 
@@ -893,18 +907,18 @@ reference files and scripts beside it -- the same format [Claude Code's
 Skills](https://code.claude.com/docs/en/skills) use. A plugin is a folder of
 skills (decision 0058). Settings → Plugins lists them in three groups:
 
-- **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *Excel
-  Spreadsheets*, *Word Documents* and *Skill Creator*. They can be switched off but not
-  removed. *PPTX Pages* is a plugin in the Claude form that also brings one of Coscribe's own
+- **Built into Coscribe**: *PPTX Pages*, *PPTX Slides*, *PPTX Editing*, *Excel
+  Spreadsheets*, *Word Documents*, *Docs*, *Design*, *Dashboard*, *markdown* and *Skill
+  Creator* (`src/coscribe/builtin_skills/`). They can be switched off but not removed. *PPTX Pages* is a plugin in the Claude form that also brings one of Coscribe's own
   tools, `BuildPresentation` (its manifest's `coscribe.tools`); only a plugin built into
   Coscribe can bring a tool. Switched off, its skill is not offered and its tool is neither
   found by the model nor run: the model is told the plugin is off and does the work another
   way. The tools bound to the model keep their shape (decision 0001).
-- **From Anthropic** (the **Discover** tab): Apache-2.0 skills from
+- **From Anthropic** (the **Discover** tab): skills from
   [anthropics/skills](https://github.com/anthropics/skills) that work with
-  Coscribe's own tools -- algorithmic-art, brand-guidelines,
-  canvas-design, claude-api, frontend-design, internal-comms, mcp-builder,
-  theme-factory. Nothing is bundled: **Add** downloads that one skill's
+  Coscribe's own tools (algorithmic-art, brand-guidelines, canvas-design and more) and from
+  [anthropics/knowledge-work-plugins](https://github.com/anthropics/knowledge-work-plugins)
+  (legal, finance, marketing and other office work). Nothing is bundled: **Add** downloads that one skill's
   files, pinned to one upstream commit, and checks each against a SHA-256
   in `src/coscribe/skill_catalog.json` before it lands (regenerate the
   catalog with `scripts/build_skill_catalog.py <clone>`). Anthropic's
@@ -1212,19 +1226,6 @@ not a developer coding tool, so a git/GitHub connector isn't relevant to
 its target audience by default. Either is still addable by hand as a
 custom connector for anyone who specifically wants one.
 
-`tools/mcp.py` also monkeypatches a real bug in aisuite 0.1.14 (the latest
-published release) on import: `MCPToolWrapper._create_signature` builds a
-Python function signature straight from an MCP tool's JSON Schema property
-order, which breaks (`ValueError: non-default argument follows default
-argument`) the moment an optional property is listed before a required one
--- valid JSON Schema, and exactly what most of the official playwright-mcp
-server's interaction tools (`Click`, `Type`, `Hover`,
-...) do. The patch only reorders parameters (required first) before handing
-them to `inspect.Signature`; no semantic change, since tool calls are always
-keyword-based. Verified live: without the patch, `connect_mcp_tools` against
-a real playwright-mcp server returns zero tools; with it, all 24 connect and
-the Coordinator can drive real tool calls through them.
-
 The web UI's **+** → **Add connectors** panel edits this same file for
 you (see the Web UI section) instead of you writing this JSON by hand —
 functionally identical either way.
@@ -1503,9 +1504,10 @@ The **+** button next to the message box opens three things:
   `COSCRIBE_PROVIDERS_CONFIG_PATH` setting points at (see
   [Custom LLM providers](#custom-llm-providers) above).
 - **Appearance** (top of Settings → General) -- Theme (match the system,
-  light or dark), Interface font for the whole interface (Figtree, the
-  default; Figtree with an installed Simplified Chinese fallback; the
-  system's own UI font; or OpenDyslexic). Default Figtree also prefers the
+  light or dark). Interface font applies to the whole interface. Choose
+  Figtree (the default), Figtree with a Simplified Chinese fallback,
+  Segoe UI, the system font or OpenDyslexic. The Segoe UI option uses the
+  system font if the device lacks Segoe UI. Default Figtree prefers the
   Simplified Chinese fallback when the browser's primary language uses
   Simplified Chinese. Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a
@@ -1628,7 +1630,7 @@ Two things only matter for the desktop build, not the browser one:
 
 Building/running the desktop app needs its own toolchain (Node only, no
 Rust) and its own PyInstaller-frozen copy of `coscribe-web` (**onedir**,
-never onefile -- see `coscribe/packaging/coscribe-server.spec`'s
+never onefile -- see `office-agent/packaging/coscribe-server.spec`'s
 own docstring for the measured startup-latency reason, directly
 continuing this project's own import-time work above). See
 `office-agent-desktop/`'s own docs for the exact build steps; the short
@@ -1655,5 +1657,7 @@ with a fake LLM client). The actual LLM round-trip needs a real key and is
 not covered by automated tests; run it manually to verify end-to-end
 behavior.
 
-CI (`.github/workflows/office-agent-ci.yml`) runs all three on every push/PR
-touching `coscribe/`.
+Before pushing, run `bash scripts/check.sh --fast` (and the tests for what you touched);
+`bash scripts/check.sh` is what CI runs. CI (`.github/workflows/office-agent-ci.yml`) starts on
+every push and pull request; a pull request runs only the tests its change can reach
+(decision 0059, `scripts/ci_scope.py`) and `main` runs them all.

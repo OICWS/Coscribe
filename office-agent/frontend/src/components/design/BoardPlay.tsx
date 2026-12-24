@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEffect, useRef, useState } from "react";
 import { designFileUrl } from "../../lib/artifacts";
 import type { CanvasBoard } from "../../lib/designCanvas";
@@ -14,7 +15,7 @@ export function BoardPlayButton({ live, onPlay, onEdit }: { live: boolean; onPla
   if (live) {
     return (
       <button type="button" className={`${pill} bg-[var(--accent)] font-medium text-white hover:opacity-90`} onPointerDown={(e) => e.stopPropagation()} onClick={onEdit}>
-        Edit
+        {copy("edit")}
       </button>
     );
   }
@@ -28,14 +29,14 @@ export function BoardPlayButton({ live, onPlay, onEdit }: { live: boolean; onPla
         onClick={() => setOpen((o) => !o)}
       >
         <PlayIcon className="h-2.5 w-2.5" />
-        Play
+        {copy("play")}
       </button>
       {open && (
         <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-36 rounded-lg border border-[var(--border)] bg-[var(--panel-bg)] p-1 normal-case shadow-[var(--shadow)]">
           {(
             [
-              ["canvas", "Play on canvas"],
-              ["full", "Play full screen"],
+              ["canvas", copy("playOnCanvas")],
+              ["full", copy("playFullScreen")],
             ] as const
           ).map(([mode, label]) => (
             <button
@@ -116,19 +117,19 @@ export function FullScreenPlayer({
         <span className="min-w-0 flex-1 truncate text-sm text-[var(--muted)]">{board.title}</span>
         {at.count > 1 && (
           <>
-            <button type="button" aria-label="Previous board" title="Previous board (Left)" className={STEP} disabled={at.index <= 0} onClick={() => onStep(-1)}>
+            <button type="button" aria-label={copy("previousBoard")} title={copy("previousBoardLeft")} className={STEP} disabled={at.index <= 0} onClick={() => onStep(-1)}>
               <ChevronRightIcon className="h-4 w-4 rotate-180" />
             </button>
             <span className="min-w-10 text-center text-xs tabular-nums text-[var(--muted)]" data-testid="board-position">
               {at.index + 1} / {at.count}
             </span>
-            <button type="button" aria-label="Next board" title="Next board (Right)" className={STEP} disabled={at.index >= at.count - 1} onClick={() => onStep(1)}>
+            <button type="button" aria-label={copy("nextBoard")} title={copy("nextBoardRight")} className={STEP} disabled={at.index >= at.count - 1} onClick={() => onStep(1)}>
               <ChevronRightIcon className="h-4 w-4" />
             </button>
           </>
         )}
         <button type="button" className="h-7 rounded-md border border-[var(--border)] bg-[var(--panel-bg)] px-2.5 text-xs font-medium hover:bg-[var(--card-bg)]" onClick={onClose}>
-          Edit
+          {copy("edit")}
         </button>
       </div>
       <div ref={area} className="relative min-h-0 flex-1 overflow-hidden">

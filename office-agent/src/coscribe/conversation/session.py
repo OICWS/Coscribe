@@ -258,14 +258,13 @@ class ChatSessionLG(PermissionModes):
         # nothing can resolve its Future) block every later turn on this thread_id, a
         # reconnect's redelivery of that same approval included (abandon_orphaned_turn).
         self._current_turn_task: asyncio.Task[None] | None = None
-        self._checkpoint_upkeep = CheckpointUpkeep(checkpointer, thread_id)
-        # None = no /create-skill curation in progress; otherwise awaiting the
-        # user's answer to a clarifying question or confirmation of a
-        # proposed save -- see _handle_pending_skill_save_proposal.
+        # None = no /create-skill curation in progress; otherwise awaiting the user's answer
+        # to a question or a proposed save -- see _handle_pending_skill_save_proposal.
         self.pending_save_skill_proposal: dict[str, Any] | None = None
 
         self.enabled_skill_names: set[str] = set(enabled_skill_names or ())
         self._checkpointer = checkpointer
+        self._checkpoint_upkeep = CheckpointUpkeep(self)
         agent = self._build_agent()
         # Unrestricted by enabled_skill_names deliberately -- a /<slug>
         # slash command is an explicit, one-off user request to follow
@@ -1037,6 +1036,8 @@ class ChatSessionLG(PermissionModes):
             await websocket.send_json(
                 {"type": "error", "message": "Add a model in Settings > Providers first."}
             )
+            return
+        if await self._checkpoint_upkeep.refuses_turn(websocket):
             return
         meta = ThreadMetaStore(self.settings.state_dir)
         if meta.get(self.thread_id)["archived"]:

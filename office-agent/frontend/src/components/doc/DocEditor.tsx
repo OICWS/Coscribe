@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { useEditor } from "@tiptap/react";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -19,13 +20,13 @@ import { useDocCommentFlow } from "./useDocCommentFlow";
 import { useAddPicture } from "./useAddPicture";
 import { useDocSave, type SaveState } from "./useDocSave";
 
-const SAVE_LABELS: Record<SaveState["kind"], string> = {
-  saved: "Saved",
-  unsaved: "Unsaved changes",
-  saving: "Saving…",
+const saveLabels = (): Record<SaveState["kind"], string> => ({
+  saved: copy("saved"),
+  unsaved: copy("unsavedChanges"),
+  saving: copy("saving"),
   conflict: "",
   error: "",
-};
+});
 
 export function DocEditor({
   threadId,
@@ -70,7 +71,7 @@ export function DocEditor({
   const editor = useEditor({
     extensions,
     content,
-    editorProps: { attributes: { class: "doc-editor", "aria-label": "Document" } },
+    editorProps: { attributes: { class: "doc-editor", "aria-label": copy("document") } },
   });
   const initial = useMemo(() => (editor ? loadedOf(editor.state.doc, doc.blocks) : new Map()), [editor, doc]);
   const { state, loaded, flush, recovery, forExport } = useDocSave(editor, threadId, path, version, initial, onReload);
@@ -95,11 +96,11 @@ export function DocEditor({
 
   return (
     <>
-      {slot && createPortal(SAVE_LABELS[state.kind], slot)}
+      {slot && createPortal(saveLabels()[state.kind], slot)}
       <CommentsToggle shown={comments.show} dot={comments.open.length > 0} onToggle={() => comments.setShow((now) => !now)} />
       {editor && <div inert={previewing || state.kind === "conflict"}><DocToolbar editor={editor} look={look} onLook={changeLook} onPicture={() => choosePicture((file) => addPicture.current(file))} /></div>}
       {editor && !previewing && state.kind !== "conflict" && (
-        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={(text, send) => void comments.add(text, send)} />
+        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={comments.add} />
       )}
       <DocNotices
         problem={comments.problem ?? store.failed}
@@ -116,8 +117,8 @@ export function DocEditor({
             hintFor={comments.hintFor}
             onSendUnsent={onAsk && comments.sendUnsent}
             onResolve={(id, resolved) => void store.act(resolveDocComment(threadId, path, id, resolved))}
-            onReply={(id, text) => void store.act(replyToDocComment(threadId, path, id, text))}
-            onEdit={(id, text) => void store.act(editDocComment(threadId, path, id, text))}
+            onReply={(id, text) => store.act(replyToDocComment(threadId, path, id, text))}
+            onEdit={(id, text) => store.act(editDocComment(threadId, path, id, text))}
             onDelete={(id) => void store.act(deleteDocComment(threadId, path, id))}
             onClose={() => comments.setShow(false)}
           />, frame)}

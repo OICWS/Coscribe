@@ -3,7 +3,7 @@
 This file records *why* coscribe is built the way it is. How each piece was
 verified, and the bugs found on the way, live elsewhere:
 `docs/decisions/` (the load-bearing decisions, one short record each),
-`docs/log/` and `office-agent/ROADMAP.md` (what shipped; the full old history is
+`docs/log/` (what shipped; `docs/plan.md` holds what is open, and the full old history is
 in `docs/history/`),
 `office-agent/PPTX_DESIGN.md` (presentation decisions) and
 `office-agent/src/coscribe/runtime_lg/README.md` (the runtime's history).
@@ -51,7 +51,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   model metadata and a conservative estimate when needed, so it can render offline.
 - **Persistence.** Plain files under `state_dir` (JSON records, previews,
   tasks, memory) and a SQLite checkpointer for conversation state. No
-  database server.
+  database server. The records go through `coscribe/state_files.py`: one that can't be read is
+  never written over, and a damaged one is kept beside the new one.
 - **Two modes in the nav rail.** Chat, and Scheduled (tasks and workflows); the sidebar also
   opens the Artifacts page and, from "View all", the Sessions page of every conversation.
 - **Workspaces.** A workspace is a folder the person picks (decision 0048): its conversations and
@@ -66,8 +67,8 @@ tools, and repeat work on a schedule. It needs only a model API key.
   An imported presentation keeps its OOXML as the source. The Slides panel can patch supported
   native objects under a package revision check (decision 0072).
 - **Package layers**, top to bottom: `cli`, `web`, `conversation`, `coordinator | runtime_lg`,
-  `workflows | code_runtime`, `tools`, `runtime | config`. A package
-  imports only from below; the rule is checked in CI (`lint-imports`).
+  `workflows | code_runtime`, `tools`, `runtime | config | needs_permission | workflow_spec`,
+  `tool_titles`. A package imports only from below; the rule is checked in CI (`lint-imports`).
 - **Office engines** in `office-agent/packages/` import neither the app nor a transport.
   The app and the `coscribe-mcp` adapter share all three: `coscribe-pdf` reads PDFs;
   `coscribe-pptx`, also a command of its own, does page discovery, compilation, slide checks and
@@ -89,6 +90,8 @@ standing roster of agents.
   large task outside Plan mode is also put to the user as a plan first, and the
   model can turn Plan mode on itself (`EnterPlanMode`). A
   turn that worked on the list and stops with tasks open gets them back once.
+  A turn that wrote a Word, Excel, PowerPoint or PDF file for a request of many
+  parts gets the request and what the saved file holds back once, to compare.
   A read repeated in a turn gets a note on its result.
 - **Reflection** needs someone who didn't do the work: `ReviewWork` runs a
   fresh reviewer with read-only tools, the rendered pages, and a log of what
@@ -141,7 +144,10 @@ that. The server stages scripts, wrappers and guard configuration under
 `script-inputs` with read access limited to the folder for that run. Only temporary files and
 output receipts go under the writable `script-scratch` (decision 0056).
 To let a script read another place, the person adds it as a read-only folder. coscribe's own process and its
-trusted tools stay outside. Where the self-test failed, scripts are refused
+trusted tools stay outside. In isolation a script without an edit target can create files but
+opens existing workspace Word, Excel, PowerPoint and PDF files read-only. To edit one, the call
+names its `path` and `scope`: the script works offline on a private copy, and the host checks
+the requested values and the rest of the file before it publishes the copy (decision 0084). Where the self-test failed, scripts are refused
 unless the person lets that one conversation run them without isolation
 (audited). Then, and off Windows, only a folder guard
 remains (Codex's code module runs no commands); it refuses writes outside the folders and is not a security boundary.
@@ -195,9 +201,16 @@ to compare the revision its own edit used under the final reservation. The forma
 validates a candidate. The host supplies current authority. The document layer coordinates
 files, companions and recovery. The user's unacknowledged edits stay with their draft.
 
-This is the migration target. The Doc editor checks blocks and a file version, Slides has
-separate paths for managed pages and imported packages, and one approved PDF insertion
-can already reconcile an interrupted save. Their existing limits and the order for
+Single-file writers now share `SingleFileCommit` (`tools/_document_commit.py`). Under
+[decision 0084](docs/decisions/0084-verified-office-edits.md) the Excel, Word, PowerPoint and PDF
+tools and scoped RunPython and RunNode edits stage a private candidate, compare it with the
+original object by object and field by field, and refuse to publish a collateral change among
+the fields the format engine models. What it cannot model is listed as unverified in the
+receipt, not checked: a PDF edit can publish with page order or other running-text content
+unverified. The tool result carries the receipt. The Slides panel binds
+its staged pages to the deck and returns receipts too. A receipt lasts for the call: only the
+one approved PDF insertion (decision 0074) can reconcile an interrupted save after a restart.
+The Doc editor checks blocks and a file version. Their remaining limits and the order for
 bringing them together are in the [document lifecycle](docs/document-lifecycle.md).
 
 ### Repeated work becomes fixed steps; autonomy is chosen per step
@@ -370,5 +383,5 @@ Not built, on purpose:
   `.coscribe/settings.json`.
 - Personas: memory and instructions cover the same need.
 
-Known limits: schedules use the machine's time zone; the code module has
-not yet been run on real Windows.
+Known limit: schedules use the machine's time zone. The code module's Windows tests run on the
+CI runner (`tests/test_windows_real.py`).

@@ -5,13 +5,13 @@ server, so it comes in as a `ConnectorDirectory`; the card the person answers is
 
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from ..runtime import tool_metadata
+from ..state_files import read_state, write_state
 
 CONNECTED_NOTE_PREFIX = "[Connector connected]"
 _MAX_FOUND = 3
@@ -45,12 +45,8 @@ class OfferLog:
     def __init__(self, state_dir: str | Path) -> None:
         self.path = Path(state_dir) / "connector_offers.json"
 
-    def _load(self) -> dict[str, dict[str, str]]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def _load(self, *, changing: bool = False) -> dict[str, dict[str, str]]:
+        return read_state(self.path, dict, changing=changing)
 
     def state(self, thread_id: str, name: str) -> str | None:
         return self._load().get(thread_id, {}).get(name)
@@ -69,16 +65,15 @@ class OfferLog:
         self, thread_id: str, name: str, state: Literal["offered", "declined", "connected"]
     ) -> None:
         with self._lock:
-            data = self._load()
+            data = self._load(changing=True)
             data.setdefault(thread_id, {})[name] = state
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(data), encoding="utf-8")
+            write_state(self.path, data)
 
     def forget(self, thread_id: str) -> None:
         with self._lock:
-            data = self._load()
+            data = self._load(changing=True)
             if data.pop(thread_id, None) is not None:
-                self.path.write_text(json.dumps(data), encoding="utf-8")
+                write_state(self.path, data)
 
 
 def connected_note(title: str) -> str:

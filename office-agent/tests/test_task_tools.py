@@ -137,9 +137,9 @@ def test_different_threads_have_independent_task_lists(tmp_path: Path) -> None:
 
 
 def test_save_retries_a_replace_that_windows_refuses_for_a_moment(tmp_path, monkeypatch):
-    from coscribe.tools import _file_locks
+    from coscribe import state_files
 
-    real_replace = _file_locks.os.replace
+    real_replace = state_files.os.replace
     calls = {"n": 0}
 
     def flaky(src, dst):
@@ -148,12 +148,12 @@ def test_save_retries_a_replace_that_windows_refuses_for_a_moment(tmp_path, monk
             raise PermissionError("access denied")
         real_replace(src, dst)
 
-    monkeypatch.setattr(_file_locks.sys, "platform", "win32")
-    monkeypatch.setattr(_file_locks.time, "sleep", lambda _s: None)
-    monkeypatch.setattr(_file_locks.os, "replace", flaky)
+    monkeypatch.setattr(state_files.sys, "platform", "win32")
+    monkeypatch.setattr(state_files.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(state_files.os, "replace", flaky)
     src = tmp_path / "a.tmp"
     src.write_text("x")
-    _file_locks.replace_with_retry(src, tmp_path / "a.json")
+    state_files.replace_with_retry(src, tmp_path / "a.json")
     assert calls["n"] == 3
     assert (tmp_path / "a.json").read_text() == "x"
 
@@ -161,7 +161,7 @@ def test_save_retries_a_replace_that_windows_refuses_for_a_moment(tmp_path, monk
 def test_a_read_waits_out_a_replace_that_windows_refuses_for_a_moment(tmp_path, monkeypatch):
     from pathlib import Path
 
-    from coscribe.tools import _file_locks
+    from coscribe import state_files
 
     real_read = Path.read_text
     calls = {"n": 0}
@@ -172,26 +172,26 @@ def test_a_read_waits_out_a_replace_that_windows_refuses_for_a_moment(tmp_path, 
             raise PermissionError("being replaced")
         return real_read(self, *args, **kwargs)
 
-    monkeypatch.setattr(_file_locks.sys, "platform", "win32")
-    monkeypatch.setattr(_file_locks.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(state_files.sys, "platform", "win32")
+    monkeypatch.setattr(state_files.time, "sleep", lambda _s: None)
     monkeypatch.setattr(Path, "read_text", flaky)
     (tmp_path / "a.json").write_bytes(b"x")
-    assert _file_locks.read_text_with_retry(tmp_path / "a.json") == "x"
+    assert state_files.read_text_with_retry(tmp_path / "a.json") == "x"
     assert calls["n"] == 3
 
 
 def test_a_permission_error_off_windows_is_not_retried(tmp_path, monkeypatch):
     import pytest
 
-    from coscribe.tools import _file_locks
+    from coscribe import state_files
 
     def refuse(src, dst):
         raise PermissionError("access denied")
 
-    monkeypatch.setattr(_file_locks.sys, "platform", "linux")
-    monkeypatch.setattr(_file_locks.os, "replace", refuse)
+    monkeypatch.setattr(state_files.sys, "platform", "linux")
+    monkeypatch.setattr(state_files.os, "replace", refuse)
     with pytest.raises(PermissionError):
-        _file_locks.replace_with_retry(tmp_path / "a.tmp", tmp_path / "a.json")
+        state_files.replace_with_retry(tmp_path / "a.tmp", tmp_path / "a.json")
 
 
 def test_replace_keeps_ids_and_statuses_in_the_given_order(tmp_path: Path) -> None:

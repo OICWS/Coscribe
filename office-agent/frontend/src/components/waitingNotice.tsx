@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useState } from "react";
 import { summarizeItem } from "../lib/transcriptGrouping";
 import type { LogItem } from "../state/reducer";
@@ -43,11 +44,11 @@ export function useWaitingNotice(items: LogItem[]): Notice | null {
   return {
     id: `waiting:${item.id}`,
     icon: approval ? <HandIcon className="h-4 w-4" /> : <MessageCircleIcon className="h-4 w-4" />,
-    title: approval ? "Waiting for your approval" : "A plan waits for your answer",
+    title: approval ? chat("waitingApproval") : chat("waitingPlan"),
     plainTitle: true,
     detail: approval ? summarizeItem(item) : undefined,
     onOpen: show,
-    openTitle: "Show it in the conversation",
-    actions: [{ label: "Show", onClick: show }],
+    openTitle: chat("showChat"),
+    actions: [{ label: chat("show"), onClick: show }],
   };
 }

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import re
-import shutil
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -15,6 +15,7 @@ from coscribe_pptx.theme import (
     read_scheme_color,
 )
 
+from ..._document_commit import publish_group
 from ..._file_locks import locked_by_path
 from ..._pptx_text import replace_text
 from ..._revisions import WholeFileWrite
@@ -392,7 +393,8 @@ class TemplateToolsMixin(ToolkitBase):
             )
 
         file_path = self._check_readable(source_path)
-        prs = Presentation(str(file_path))
+        deck = file_path.read_bytes()
+        prs = Presentation(BytesIO(deck))
         slide_count = len(prs.slides)
         if slide_count == 0:
             raise ValueError(f"{source_path!r} has no slides -- nothing to extract.")
@@ -429,8 +431,6 @@ class TemplateToolsMixin(ToolkitBase):
             if clr_scheme is not None:
                 accent = read_scheme_color(clr_scheme, "accent1") or accent
 
-        template_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy(str(file_path), str(template_dir / "template.pptx"))
         manifest = {
             "id": template_id,
             "name": name,
@@ -439,9 +439,8 @@ class TemplateToolsMixin(ToolkitBase):
             "slide_count": slide_count,
             "slide_roles": slide_roles,
         }
-        (template_dir / "template.yaml").write_text(
-            yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8"
-        )
+        text = yaml.safe_dump(manifest, sort_keys=False).encode()
+        publish_group({template_dir / "template.pptx": deck, template_dir / "template.yaml": text})
 
         return {
             "template_id": template_id,

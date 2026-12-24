@@ -7,6 +7,7 @@ from xml.etree import ElementTree
 import pytest
 from openpyxl import Workbook, load_workbook
 
+from coscribe.tools.office.xlsx import build_spreadsheet_tools
 from coscribe.tools.office.xlsx.build import modify_workbook
 
 _CHART = {"op": "chart", "sheet": "Charts", "kind": "column", "at": "G2"}
@@ -82,3 +83,87 @@ def test_chart_series_in_saved_file(
         root = ElementTree.fromstring(archive.read("xl/charts/chart1.xml"))
     refs = root.findall(".//{*}ser/{*}val/{*}numRef/{*}f")
     assert [ref.text for ref in refs] == expected
+
+
+def _chart_ids(root: Path, ids: list[str]) -> Path:
+    path = root / "orders.xlsx"
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "Data"
+    sheet.append(["Category", "Count", "Code", "Share", "Check"])
+    for n, code in enumerate(ids):
+        sheet.append([code, ("430", "2,175", "-2")[n], code, "12.5%"])
+    sheet["E2"] = "=EXACT(C2,C3)"
+    sheet["E3"] = "=LEN(C4)"
+    book.create_sheet("Charts")
+    book.save(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "90418026098765371",
+        "00004172",
+        "00",
+        "-007",
+        "+000",
+        "84,723,650,192,846,571",
+        "００１２０",
+        "+００,１２０",
+        "123,456,789,012,345,000",
+    ],
+)
+@pytest.mark.parametrize("selected", [False, True])
+def test_chart_refuses_to_retype_a_lossy_series_cell(
+    tmp_path: Path, code: str, selected: bool
+) -> None:
+    path = _chart_ids(tmp_path, ["46", code, "0"])
+    original = path.read_bytes()
+    edit = next(t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "EditSpreadsheet")
+    op = {**_CHART, "source": "Data!A1:D4"}
+    with pytest.raises(ValueError, match=r"Data!C3.*columns"):
+        edit(path=path.name, ops=[{**op, "columns": ["B", "C"]} if selected else op])
+    assert path.read_bytes() == original
+    assert list(tmp_path.glob("*.xlsx")) == [path]
+
+
+def test_chart_leaves_identifiers_outside_selected_values_alone(tmp_path: Path) -> None:
+    ids = ["90418026098765371", "90418026098765372", "00004172"]
+    path = _chart_ids(tmp_path, ids)
+    book = load_workbook(path)
+    for row, count in ((2, 430), (3, 2175), (4, -2)):
+        book["Data"][f"B{row}"], book["Data"][f"D{row}"] = count, 0.125
+    book.save(path)
+    edit = next(t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "EditSpreadsheet")
+    report = edit(path=path.name, ops=[{**_CHART, "source": "Data!A1:D4", "columns": ["B", "D"]}])
+    receipt = report["receipt"]
+    assert "chart Charts!G2" in receipt["requested"] and receipt["collateral"] == []
+    assert not [s for s in receipt["allowed_consequences"] if s.startswith("cell ")]
+    book = load_workbook(path)
+    sheet = book["Data"]
+    with zipfile.ZipFile(path) as archive:
+        chart = ElementTree.fromstring(archive.read("xl/charts/chart1.xml"))
+    assert len(chart.findall(".//{*}ser")) == 2
+    assert [sheet[f"A{r}"].value for r in range(2, 5)] == ids
+    assert [sheet[f"C{r}"].value for r in range(2, 5)] == ids
+    assert [sheet[f"B{r}"].value for r in range(2, 5)] == [430, 2175, -2]
+    assert [sheet[f"D{r}"].value for r in range(2, 5)] == [0.125] * 3
+    assert sheet["E2"].value == "=EXACT(C2,C3)" and sheet["E3"].value == "=LEN(C4)"
+    cached = load_workbook(path, data_only=True)["Data"]
+    assert cached["E2"].value is False and cached["E3"].value == 8
+
+
+@pytest.mark.parametrize(
+    "values", [["0", "-15", "+5"], ["０", "１,２４０", "-２,１７５"], ["12.5%", "0.5", "1,240"]]
+)
+def test_chart_names_counts_written_as_text_and_changes_none(
+    tmp_path: Path, values: list[str]
+) -> None:
+    path = _chart_ids(tmp_path, values)
+    original = path.read_bytes()
+    edit = next(t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "EditSpreadsheet")
+    with pytest.raises(ValueError, match="Data!C2, Data!C3, Data!C4: numbers written as text"):
+        edit(path=path.name, ops=[{**_CHART, "source": "Data!A1:C4", "columns": ["C"]}])
+    assert path.read_bytes() == original

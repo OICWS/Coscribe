@@ -43,6 +43,7 @@ export default function CodeView({ text, name, wrap }: { text: string; name: str
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const language = useRef(new Compartment());
+  const wrapping = useRef(new Compartment());
 
   useEffect(() => {
     const editor = new EditorView({
@@ -58,7 +59,7 @@ export default function CodeView({ text, name, wrap }: { text: string; name: str
           highlightSelectionMatches(),
           search({ top: true }),
           keymap.of([...defaultKeymap, ...searchKeymap, ...foldKeymap]),
-          wrap ? EditorView.lineWrapping : [],
+          wrapping.current.of([]),
           indentUnit.of("  "),
           syntaxHighlighting(highlight),
           theme,
@@ -68,6 +69,11 @@ export default function CodeView({ text, name, wrap }: { text: string; name: str
     });
     view.current = editor;
     return () => editor.destroy();
+  }, [text]);
+
+  // A display preference must not replace the editor's viewport or language state.
+  useEffect(() => {
+    view.current?.dispatch({ effects: wrapping.current.reconfigure(wrap ? EditorView.lineWrapping : []) });
   }, [text, wrap]);
 
   useEffect(() => {

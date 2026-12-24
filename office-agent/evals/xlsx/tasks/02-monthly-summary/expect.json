@@ -143,5 +143,6 @@
     "value": 5493.55
    }
   ]
- }
+ },
+ "edit_checks": ["facts", "sheets", "cells", "formulas", "used_range", "probe", "recalc"]
 }

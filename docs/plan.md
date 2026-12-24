@@ -180,6 +180,9 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **Inline "Loading…" left after the loading skeletons** (`docs/log/2026-12-21-loading-skeletons.md`):
+  earlier messages at the top of a chat, a folder opening in the file tree, Settings Activity, a
+  skill's or plugin's detail and the workbook preview could use `components/Skeleton.tsx` too.
 - **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
   For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
@@ -541,8 +544,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
 
 ## For the maintainer (settings and decisions)
 
-- The [merge candidate check](log/2026-12-15-merge-candidate.md) is advisory (#1395).
-  Collins decides whether to require a fresh base or introduce a queue.
+- The merge candidate runs the full checks before each merge
+  ([decision 0092](decisions/0092-full-checks-once-before-the-merge.md)). GitHub still accepts its
+  result after `main` moves. Collins decides whether to require a fresh base or introduce a queue.
 - Review the advisory PR checks after at least two weeks of live evidence (#1378,
   [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 
