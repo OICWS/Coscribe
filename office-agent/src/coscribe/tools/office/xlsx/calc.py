@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import tempfile
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -252,6 +252,18 @@ def _parts_with(path: Path, texts: dict[Cell, str], limits: Limits) -> dict[str,
     return changed
 
 
+def _filled(model: Any, index: int, cells: Iterable[Cell]) -> dict[str, Any]:
+    import ironcalc
+
+    results = {}
+    for cell in cells:
+        value = model.get_cell_value(index, *cell[1:])
+        if model.get_cell_type(index, *cell[1:]) == ironcalc.CellType.ErrorValue:
+            value = CellError(value)
+        results[_address(cell)] = _stored_result(value)
+    return results
+
+
 def evaluate(
     path: Path, dynamic: set[Cell] | None = None
 ) -> tuple[dict[str, dict[str, Any]], list[str], str | None]:
@@ -320,12 +332,7 @@ def evaluate(
                 value = CellError(value)
             values.setdefault(sheet, {})[address] = _stored_result(value)
             if array := limits.arrays.get((sheet, row, col)):
-                for filled in array.cells(sheet):
-                    result = value_at(filled)
-                    kind = model.get_cell_type(index, *filled[1:])
-                    if kind == ironcalc.CellType.ErrorValue:
-                        result = CellError(result)
-                    values[sheet][_address(filled)] = _stored_result(result)
+                values[sheet].update(_filled(model, index, array.cells(sheet)))
     return values, unchecked, problem
 
 
