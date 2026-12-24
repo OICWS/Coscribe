@@ -161,7 +161,14 @@ _DIALOGS = {
     "table": ("table description", ("altText", "altTextSummary", "comment")),
     "hyperlink": ("tip of a link", ("tooltip",)),
     "hlinkClick": ("tip of a link", ("tooltip",)),
-    "scenario": ("scenario", ("name", "comment", "user")),
+    "scenario": ("scenario", ("name", "comment", "user", "val")),
+    "textpath": ("watermark", ("string",)),
+    "signatureline": (
+        "signature line",
+        ("suggestedsigner", "suggestedsigner2", "suggestedsigneremail"),
+    ),
+    "connectString": ("mail merge source", ("val",)),
+    "query": ("mail merge source", ("val",)),
     "connection": ("data connection", ("name", "description")),
     "customWorkbookView": ("saved view", ("name",)),
     "section": ("section of slides", ("name",)),
@@ -303,6 +310,17 @@ def _in_part(name: str, root: Any) -> Iterator[str]:
             yield line
 
 
+def _given_names(root: Any) -> Iterator[str]:
+    """What the user called a bookmark or a protected range. Names of shapes, styles and layouts
+    stay out: a program gives nearly all of them, thousands in our real files."""
+    for node in root.iter():
+        if _local(node) in ("bookmarkStart", "protectedRange"):
+            name = _attribute(node, ("name",))
+            # Word's own bookmarks start with a line.
+            if name and name[0] != "_":
+                yield name
+
+
 def _signers(root: Any) -> Iterator[str]:
     """Who made the changes that have no words, such as one of a format."""
     names = (_attribute(node, ("author",)) for node in root.iter() if _local(node) != "comment")
@@ -313,10 +331,16 @@ def _not_shown(
     text: Sequence[str], hidden: Sequence[tuple[str, str]], parts: Sequence[tuple[str, Any]]
 ) -> Iterator[tuple[str, str]]:
     """The texts of the parts that the reader does not open, such as a drawing on a sheet, a chart
-    or a layout, unless they were read elsewhere."""
-    told = _spaced("\n".join([*text, *(line for _, line in hidden)]))
+    or a layout. That a page says the same words tells nobody that they stand here too."""
+    # The reader opens a chart on a slide, and a chart shows most of the workbook behind it.
+    shown = _spaced("\n".join(text))
+    labelled = [line for line in text if line.startswith("[") and not line.startswith("[page ")]
     for name, root in parts:
-        if root is None or _local(root) in _BODY:
+        own = [line for part, line in hidden if part == name]
+        told = _spaced("\n".join(own if name else [*labelled, *own]))
+        if name.startswith("ppt/charts/") or " > " in name:
+            told += shown
+        if root is None or (_local(root) in _BODY and " > " not in name):
             continue
         if not hasattr(root, "iter"):
             unread: dict[str, dict[str, None]] = {}
@@ -329,7 +353,7 @@ def _not_shown(
         said: dict[str, None] = {}
         for node in root.iter():
             if words := _said_by(node):
-                if _spaced(words) not in told and not _NUMBER.fullmatch(words):
+                if _spaced(words) not in told and (" > " in name or not _NUMBER.fullmatch(words)):
                     said[words] = None
         if said:
             yield name, f"[text in {name}] {' | '.join(said)}"
@@ -342,7 +366,9 @@ def _said_by(node: Any) -> str:
     if kind == "p":
         return "" if _is_prompt(node) else _words(node)
     if kind == "v":
-        return _words(node) if _local(node.getparent()) in ("pt", "cell") else ""
+        up = node.getparent()
+        kept = _local(up) in ("pt", "cell") or (_local(up) == "c" and up.get("t") != "s")
+        return _words(node) if kept else ""
     return node.get("v", "") if kind == "s" else ""
 
 
@@ -388,7 +414,10 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
 
 
 def _from_dialog(node: Any, fields: Sequence[str]) -> Iterator[str]:
-    held = [node, *(n for n in node if _local(n) in ("listItem", "listEntry", "default"))]
+    held = [
+        node,
+        *(n for n in node if _local(n) in ("listItem", "listEntry", "default", "inputCells")),
+    ]
     texts = (_attribute(entry, (field,)) for entry in held for field in fields)
     yield from dict.fromkeys(filter(None, texts))
     if _local(node) in ("dataValidation", "definedName"):
@@ -681,6 +710,8 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
     for name, root in parts:
         if root is not None and _local(root) in _BODY:
             hidden += [(name, f"[name kept with the tracked changes] {w}") for w in _signers(root)]
+        if root is not None and (given := dict.fromkeys(_given_names(root))):
+            hidden.append((name, f"[names of bookmarks or protected ranges] {' | '.join(given)}"))
     names = [name for name, _ in parts]
     for name, root in parts:
         opened = any(other.startswith(name + " > ") for other in names)

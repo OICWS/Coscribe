@@ -280,6 +280,7 @@ def test_a_short_request_ends_when_the_model_stops(tmp_path: Path) -> None:
     assert not any(is_plan_check(m) for m in result["messages"])
 
 
+_ALL = "Remove all client names."
 _REMOVE = "Remove the client name `Hollis Bay` from this file before it goes out."
 
 
@@ -409,8 +410,8 @@ def _deck_with(place: str, path: Path) -> None:
         chart = slide.shapes.add_chart(XL_CHART_TYPE.PIE, 0, 0, 900000, 900000, data)
         # The chart's own copy is cleaned; the workbook behind it is not.
         for node in chart.chart.part._element.iter():
-            if node.text == "Hollis Bay":
-                node.text = "Client A"
+            if new := {"Hollis Bay": "Client A", "3": "8"}.get(node.text or ""):
+                node.text = new
     deck.save(str(path))
 
 
@@ -492,6 +493,7 @@ def test_a_word_is_found_wherever_it_stays(tmp_path: Path, suffix: str, place: s
     _MAKERS[suffix](place, path)
     assert f'"Hollis Bay" in out{suffix}: ' in (_note(path, _REMOVE) or "")
 
+    assert place != "chart data" or "sheet1.xml] 3\n" in f"{_note(path, _ALL)}\n"
     _MAKERS[suffix]("nowhere", path)
     assert "that the request quotes" not in (_note(path, _REMOVE) or "")
 
@@ -507,8 +509,7 @@ def test_a_word_found_out_of_sight_is_not_called_absent(tmp_path: Path, place: s
 
 
 def test_what_a_reader_does_not_see_is_listed_without_a_word_to_look_for(tmp_path: Path) -> None:
-    path = tmp_path / "out.docx"
-    _word_with("comment", path)
+    _word_with("comment", path := tmp_path / "out.docx")
     note = _note(path, "Take out all personal notes, please.") or ""
     assert "[comment by Rae] Ask Hollis Bay" in note and "must not say what was taken" in note
     assert "that the request quotes" not in note
@@ -613,7 +614,7 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     book.save(tmp_path / "out.xlsx")
     note = _note(tmp_path / "out.xlsx", _REMOVE) or ""
     assert 'Raw: "1: Hollis Bay"; ' in note and 'sheet2.xml: ""Hollis Bay""' in note
-    listed = _note(tmp_path / "out.xlsx", "Remove all client names.")
+    listed = str(_note(tmp_path / "out.xlsx", _ALL))
     assert '[choices or message of a cell] Ask Rae | "Hollis Bay"' in str(listed)
     assert str(listed).count('[text kept under a name] Our lead | "Rae Lund"') == 1
 
@@ -671,8 +672,7 @@ def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
 
 def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     """The reader leaves out a note that nothing refers to, and the name of an empty field."""
-    path = tmp_path / "out.docx"
-    _word_with("body", path)
+    _word_with("body", path := tmp_path / "out.docx")
     main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
     said = "<w:p><w:r><w:t>Hollis Bay</w:t></w:r></w:p>"
     _repack(
@@ -705,16 +705,15 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     _pdf_with("property", path := tmp_path / "out.pdf")
     assert "; stored in PDF /Subject (1)" in (_note(path, _REMOVE) or "")
     _pdf_with("empty field", path)
-    assert "[text under PDF /T] Hollis Bay" in str(_note(path, "Remove all client names."))
     kept = str(removal_check.left_behind(_REMOVE, [("out.pdf", path, ["[page 1]", "Hollis Bay"])]))
     assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
+    assert "[text under PDF /T] Hollis Bay" in kept
     _pdf_with("picture description", path)
-    listed = str(_note(path, "Remove all client names from this PDF."))
+    listed = str(_note(path, _ALL))
     assert "[picture description] H" in listed and "[choice of a form field] H" in listed
-    _pdf_with("damaged script", path)
-    assert "could not be decoded] PDF /JS" in str(_note(path, "Remove all client names."))
-    _pdf_with("stamp", path)
-    assert "stamp draws] Hollis Bay" in str(_note(path, "Remove all client names."))
+    for place, said in (("damaged script", "decoded] PDF /JS"), ("stamp", "stamp draws] H")):
+        _pdf_with(place, path)
+        assert said in str(_note(path, _ALL))
 
 
 @pytest.mark.parametrize(
@@ -736,13 +735,14 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
         parse_xml(
             f'<w:sdt {nsdecls("w")}><w:sdtPr><w:tag w:val="Q"/><w:dropDownList><w:listItem '
             'w:value="1" w:displayText="Hollis Bay"/></w:dropDownList></w:sdtPr>'
-            '<w:rPrChange w:author="Rae Lund"/></w:sdt>'
+            '<w:rPrChange w:author="Rae Lund"/><w:bookmarkStart w:name="Hollis_Bay"/></w:sdt>'
         )
     )
     document.save(str(path))
     assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
-    note = str(_note(path, "Remove all client names."))
+    note = str(_note(path, _ALL))
     assert "[choices of a form field] Hollis Bay | 1" in note and "[tag] Q" in note
+    assert "protected ranges] Hollis_Bay" in note
     assert "[name kept with the tracked changes] Rae Lund" in note
 
 
@@ -779,16 +779,16 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     said += f'<property name="Clients">{vector}</property></Properties>'
     box = f'<wsDr xmlns:a="{kind}"><a:p><a:r><a:t>Rae </a:t></a:r><a:r><a:t>Lund</a:t></a:r></a:p>'
     box += "<a:p>1.5</a:p></wsDr>"
-    parts = {"xl__drawings__drawing9.xml": box, "xl__pivot.xml": "<a><s v='Li'/><s v='A'/></a>"}
-    _repack(path, **parts, **{"docProps__custom.xml": said})
+    saved = "<a><s v='Li'/><s v='A&amp;B'/><scenario name='x'><inputCells val='Q'/></scenario></a>"
+    _repack(path, **{"docProps__custom.xml": said, "xl__draw.xml": box, "xl__pivot.xml": saved})
     note = str(_note(path, "Remove the client name “A&B Bay”."))
-    assert "[text in xl/drawings/drawing9.xml] Rae Lund\n" in note and "pivot.xml] Li" in note
+    assert "[text in xl/draw.xml] Rae Lund\n" in note and "pivot.xml] Li | A&B" in note
+    assert "[scenario] x | Q" in note
     assert "[link] https://example.com/A&B%20Bay_2.xlsx" in note
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note
-    assert "stored in xl/worksheets/sheet4.xml (1), " in str(
-        _note(path, "Delete client “A&B%20Bay”")
-    )
+    note = str(_note(path, "Delete client “A&B%20Bay”"))
+    assert "stored in xl/worksheets/sheet4.xml (1), " in note
 
 
 def test_a_hidden_sheet_with_a_large_empty_area_is_scanned_fast(tmp_path: Path) -> None:

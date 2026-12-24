@@ -16,7 +16,8 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 - Every text in a part that the reader does not open (a drawing on a sheet, a chart, SmartArt, a
   layout) is listed unless it was read elsewhere, and so is everyone who signed a tracked change.
   In a PDF the same holds for field names, field looks and other texts the reader leaves out.
-  In 1,401 real files this adds a line to 15, all of them texts of a chart.
+  A page that says the same words hides no such place. In 1,401 real files this adds one to three
+  lines to 34, from charts and the workbooks behind them.
 - A place that keeps the word hides no other: every part of the file that stores it is named with
   its count, and a text or attribute that the page's text and that list don't show is quoted. In a
   PDF these are note authors, picture descriptions, field defaults, scripts, form data and any
@@ -41,3 +42,5 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 - Pictures are not read, and files inside an Office file that are not Office files are only listed.
 - A name stored in a form that the scan does not know is not named.
 - An earlier version that a PDF saved in steps still carries is not looked at.
+- Names of shapes, styles and layouts are found only when the request quotes them: a program gives
+  nearly all of them, and listing them would add thousands of lines to our real files.
