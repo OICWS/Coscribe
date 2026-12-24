@@ -248,6 +248,11 @@ class _Writer:
             for leaf in (item for item in group.iter() if item in flat):
                 self._emit(leaf, flat[leaf])
             return
+        covered = _covered_text(paints)
+        if covered is not None:
+            self.kept.append(f"{_label(group)}: {_label(covered)} lies between its drawings")
+            self._drawing(group)
+            return
         # Leading text belongs below the composite, even when it overlaps a later path.
         prefix = next((i for i, (e, _) in enumerate(paints) if _local(e) != "text"), len(boxes))
         for text, markup in boxes[:prefix]:
@@ -280,7 +285,7 @@ class _Writer:
         self._emit(
             elem if source is None else source,
             f'<svg xmlns="{SVG_NS}"{ident} viewBox="{" ".join(f"{v:g}" for v in view)}" '
-            f'style="{style}">{body}</svg>'
+            f'style="{style}">{body}</svg>',
         )
 
 
@@ -749,6 +754,33 @@ def _paint_in(group: ET.Element, ctx: ConvertContext) -> list[tuple[ET.Element, 
         elif tag not in _NON_VISUAL:
             found.append((child, inner))
     return found
+
+
+def _covered_text(paints: list[tuple[ET.Element, ConvertContext]]) -> ET.Element | None:
+    """The first text that lies over one graphic and under a later one. The graphics become one
+    drawing, so as a box of its own this text would come out above or below both."""
+    graphics = [i for i, (elem, _) in enumerate(paints) if _local(elem) != "text"]
+    boxes: dict[int, tuple[float, float, float, float] | None] = {}
+    for i, (text, ctx) in enumerate(paints):
+        later = [g for g in graphics if g > i]
+        if _local(text) != "text" or not later or len(later) == len(graphics):
+            continue
+        own = _bounds(text, ctx)
+        for g in later:
+            if g not in boxes:
+                boxes[g] = _bounds(*paints[g])
+            if _touch(own, boxes[g]):
+                return text
+    return None
+
+
+def _touch(
+    a: tuple[float, float, float, float] | None, b: tuple[float, float, float, float] | None
+) -> bool:
+    if a is None or b is None:
+        return False
+    m = _DRAWING_MARGIN
+    return all(a[i] < b[i] + b[i + 2] + m and b[i] < a[i] + a[i + 2] + m for i in (0, 1))
 
 
 def _remove_texts(group: ET.Element) -> None:

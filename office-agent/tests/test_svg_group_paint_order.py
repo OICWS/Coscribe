@@ -14,6 +14,7 @@ from .test_svg_to_section import _A, _P, _shapes, _slides, _texts
 LABEL = '<text id="label" x="344" y="350" font-size="32">LABEL</text>'
 PATCH = '<rect id="patch" x="300" y="260" width="300" height="130" fill="#FFA000"/>'
 PATH = '<path id="patch" d="M300 260h300v130h-300Z" fill="#FFA000"/>'
+BACK = '<path id="back" d="M280 240h340v170h-340Z" fill="#00AA55"/>'
 CIRCLE = '<circle cx="800" cy="500" r="20" fill="#112233"/>'
 
 
@@ -42,6 +43,14 @@ def _order(deck: Path) -> list[str]:
             ["112233", "LABEL", "FFA000"],
             True,
         ),
+        # Between two drawings: the group stays one drawing where the later one covers the text.
+        (BACK + LABEL + PATH, ["00AA55", "LABEL", "FFA000"], False),
+        (
+            '<g transform="translate(6 4)">' + BACK + LABEL + "</g>" + PATH,
+            ["00AA55", "LABEL", "FFA000"],
+            False,
+        ),
+        (BACK + LABEL + PATH.replace("300 260", "300 460"), ["00AA55", "FFA000", "LABEL"], True),
     ],
 )
 def test_editing_unrelated_title_preserves_group_order(
@@ -57,7 +66,9 @@ def test_editing_unrelated_title_preserves_group_order(
     (pages / "01.svg").write_text(original)
     deck = tmp_path / "presentation.pptx"
     assert build_deck(pages, deck).ok
-    assert _order(deck) == ["A title", *expected]
+    # The page itself always has the authored order, also where the first save moves a free text.
+    apart = ["00AA55", "LABEL", "FFA000"] if BACK in group else expected
+    assert _order(deck) == ["A title", *apart]
     before_shapes, before_text = _shapes(deck), _texts(deck)[0]
     panel = slide_parts(deck, 0, tmp_path, bind_objects=True, include_selection=True)
     parsed = ET.fromstring(panel["source"])
@@ -77,6 +88,6 @@ def test_editing_unrelated_title_preserves_group_order(
     assert _texts(deck)[0] == [(t.replace("A title", "B title"), *p) for t, *p in before_text]
     step_history(deck, -1, resource_root=tmp_path)
     assert (pages / "01.svg").read_text() == original
-    assert _order(deck) == ["A title", *expected]
+    assert _order(deck) == ["A title", *apart]
     step_history(deck, 1, resource_root=tmp_path)
     assert _order(deck) == ["B title", *expected]

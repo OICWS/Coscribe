@@ -9,5 +9,13 @@ the editable text. Plain text remains editable.
 
 Tests build and save real presentations, reopen, undo, and redo while
 checking both relative paint orders, disjoint content, and shape and
-text geometry. The case with text between separate complex drawings
-is still outside this correction; keep Bug 53 open for that case.
+text geometry.
+
+A text that lies over one drawing and under a later one can't become a
+text box of its own, because the drawings around it become one object.
+Its group now stays a drawing, and the conversion names it among the
+parts it kept.
+
+## Not verified
+
+The saved slides in PowerPoint on Windows.
