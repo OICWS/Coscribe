@@ -39,7 +39,13 @@ REPAIRED = re.compile("repaired|修复|修復", re.IGNORECASE)
 # A part that breaks the file for the program, though the package itself is whole.
 BREAKS = {
     "docx": ("word/document.xml", b"<w:body>", b"<w:body><w:tbl><w:tr/></w:tbl><w:p><w:p/></w:p>"),
-    "xlsx": ("xl/worksheets/sheet1.xml", b"<sheetData>", b"<sheetData><c r='A1'/>"),
+    # Excel says nothing about a stray cell, but refuses merged areas that overlap.
+    "xlsx": (
+        "xl/worksheets/sheet1.xml",
+        b"</sheetData>",
+        b"</sheetData><mergeCells count='2'><mergeCell ref='A6:B7'/><mergeCell ref='B7:C8'/>"
+        b"</mergeCells>",
+    ),
     "pptx": ("ppt/slides/slide1.xml", b"<p:nvPr/>", b""),
 }
 
