@@ -134,7 +134,7 @@ def _errors(body: str, data: dict[str, Any]) -> list[str]:
 
 
 def _write_new(output: Path, page: bytes) -> None:
-    """A new file with the whole page, or none: what a full disk cut short would refuse the retry."""
+    """A new file with the whole page, or none: a half one would refuse the next try."""
     stream = output.open("xb")
     try:
         with stream:
