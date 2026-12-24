@@ -4,12 +4,15 @@ workbook had before it is only named, since nobody asked for that to change."""
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from coscribe_xlsx.columns import explicit_width_starts, sheet_spans
 
+from .calc import recalculate
 from .column_layout import column_width, sheet_default_width
 from .column_widths import PADDING, needed_width
 
@@ -268,7 +271,7 @@ def check(workbook: Any, shown: Any, path: Path, written: Written) -> dict[str, 
     for name in written.cells:
         if name in workbook.sheetnames:
             found += _sheet_findings(workbook[name], shown[name], path)
-    before = _before(written.before, shown, found) if written.before and found else {}
+    before = _before(written.before, found) if written.before and found else {}
     older = [f for f in found if f.over <= before.get(f.problem(), -1.0)]
     caused = [f for f in found if f not in older] + _unstyled_edits(workbook, written)
     report: dict[str, Any] = {"findings": [f.line() for f in caused[:_LIMIT]]}
@@ -277,22 +280,31 @@ def check(workbook: Any, shown: Any, path: Path, written: Written) -> dict[str, 
     return report
 
 
-def _before(path: Path, shown: Any, found: list[Found]) -> dict[tuple[str, str, str], float]:
+def _before(path: Path, found: list[Found]) -> dict[tuple[str, str, str], float]:
     """The problems the sheets of `found` had before the write, with how far over each was."""
     from openpyxl import load_workbook
 
-    workbook, values = load_workbook(str(path)), load_workbook(str(path), data_only=True)
-    problems = {}
-    for name in {f.sheet for f in found} & set(workbook.sheetnames):
-        for row in workbook[name].iter_rows():
-            for cell in row:
-                # Many programs save formulas without their results. The new result stands in, so
-                # a formula nobody touched is not taken for a new problem.
-                if _is_formula(cell.value) and values[name][cell.coordinate].value is None:
-                    values[name][cell.coordinate].value = shown[name][cell.coordinate].value
-        for finding in _sheet_findings(workbook[name], values[name], path):
-            problems[finding.problem()] = finding.over
-    return problems
+    workbook = load_workbook(str(path))
+    names = {f.sheet for f in found} & set(workbook.sheetnames)
+    shown = load_workbook(str(path), data_only=True)
+    if any(
+        _is_formula(cell.value) and shown[name][cell.coordinate].value is None
+        for name in names
+        for row in workbook[name].iter_rows()
+        for cell in row
+    ):
+        # Many programs save formulas without their results. The results after the write are no
+        # stand-in: the write may have changed what a formula reads.
+        with tempfile.TemporaryDirectory(prefix="coscribe_xlsx_") as folder:
+            copy = Path(folder) / path.name
+            shutil.copyfile(path, copy)
+            recalculate(copy)
+            shown = load_workbook(str(copy), data_only=True)
+    return {
+        finding.problem(): finding.over
+        for name in names
+        for finding in _sheet_findings(workbook[name], shown[name], path)
+    }
 
 
 def _named(older: list[Found]) -> str:

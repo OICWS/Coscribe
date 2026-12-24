@@ -32,7 +32,7 @@ def test_problems_the_workbook_had_are_named_but_not_given_to_fix(tmp_path: Path
     report = _write(_narrow(tmp_path / "user.xlsx"), "D1", [["Note"]])
 
     assert report["findings"] == []
-    # B4 has no saved result in the file, so only its unchanged formula says it is older.
+    # B4 has no saved result in the file: it is computed for the comparison.
     for cell in ("S!B2", "S!A3", "S!B4"):
         assert cell in report["older_problems"]
     assert "widen" not in report["older_problems"]
@@ -46,6 +46,23 @@ def test_a_problem_the_edit_causes_is_still_given_to_fix(tmp_path: Path) -> None
     assert any(f.startswith("S!B2 prints as ###") for f in narrowed["findings"])  # made worse
     assert not any("A3" in f for f in narrowed["findings"])
     assert "S!A3" in narrowed["older_problems"]
+
+
+def test_a_formula_result_the_edit_made_too_long_is_a_new_problem(tmp_path: Path) -> None:
+    """The file has no saved result for B1, so the comparison must not borrow the new one."""
+    path = tmp_path / "user.xlsx"
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "S"
+    sheet.append(["ok", "=A1", "next"])
+    sheet.column_dimensions["B"].width = 5
+    book.save(path)
+
+    report = _write(path, "A1", [["a much longer text than before"]], overwrite=True)
+
+    assert any(f.startswith("S!B1 text is cut off") for f in report["findings"])
+    assert "older_problems" not in report
 
 
 def test_older_problems_are_known_on_a_renamed_sheet(tmp_path: Path) -> None:
