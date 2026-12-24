@@ -8,20 +8,17 @@ from typing import TYPE_CHECKING, Any
 from coscribe_pptx.slide_removal import forget_last_save, remove_slides
 
 from ..markdown_blocks import Block, parse_inline_runs
+from .slide_layouts import (
+    TITLE_AND_CONTENT_LAYOUT,
+    TITLE_IDX,
+    TITLE_ONLY_LAYOUT,
+    TWO_CONTENT_LAYOUT,
+    body_placeholders,
+    layout_for,
+)
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
-
-# What a layout says it is for (`p:sldLayout/@type`).
-TITLE_AND_CONTENT_LAYOUT = "obj"
-TITLE_ONLY_LAYOUT = "titleOnly"
-TWO_CONTENT_LAYOUT = "twoObj"
-
-# The share of the slide that a placeholder needs to hold a slide's text or one of two columns.
-_LEAST_ROOM = 0.1
-
-# PowerPoint keeps this index for the title, on every layout.
-_TITLE_IDX = 0
 
 # WritePresentation's prefab layout library (see builtin_skills/pptx/SKILL.md) --
 # a slide chunk's first non-blank line, if it matches this, selects a
@@ -184,63 +181,15 @@ def set_title(slide: Any, title: str) -> None:
     add_inline_runs(text_frame.paragraphs[0], title)
 
 
-def _layout_for(prs: PresentationType, kind: str, title: str, contents: int) -> Any:
-    """The template's layout of this kind that the slide fits on, else the one that fits best: a
-    company's template has layouts and an order of its own, and may not say their kind."""
-    from pptx.enum.shapes import PP_PLACEHOLDER
-
-    slide_height = prs.slide_height or 1
-    slide_area = (prs.slide_width or 1) * slide_height
-
-    def rank(layout: Any) -> tuple[bool, bool, bool, int, int] | None:
-        said = layout.element.get("type")
-        placeholders = list(layout.placeholders)
-        heading = next((p for p in placeholders if p.placeholder_format.idx == _TITLE_IDX), None)
-        bodies = body_placeholders(layout)[:contents]
-        if len(bodies) < contents or (title and heading is None):
-            return None
-        room = min(((body.width or 0) * (body.height or 0) for body in bodies), default=0)
-        if said != kind and (
-            # A line for a caption or a date is no place for a slide's text.
-            (contents and room < slide_area * _LEAST_ROOM)
-            # A centred title belongs to an opening slide, vertical text to a language written so.
-            or any(
-                p.placeholder_format.type == PP_PLACEHOLDER.CENTER_TITLE
-                or p.element.ph.get("orient") == "vert"
-                for p in placeholders
-            )
-        ):
-            return None
-        low = heading is not None and (heading.top or 0) + (heading.height or 0) > slide_height / 2
-        prompts = len(list(layout.iter_cloneable_placeholders()))
-        return said != kind, said in ("title", "secHead"), low, -room, prompts
-
-    layouts = [layout for master in prs.slide_masters for layout in master.slide_layouts]
-    ranked = [(place, index) for index, layout in enumerate(layouts) if (place := rank(layout))]
-    if ranked:
-        return layouts[min(ranked)[1]]
-    needs = " and ".join(
-        ["a title placeholder"] * bool(title)
-        + [f"{contents} large text placeholder{'s' * (contents > 1)}"] * bool(contents)
-    )
-    names = ", ".join(repr(layout.name) for layout in layouts[:12]) or "none"
-    instead = "Leave out layout: two-column for it, use" if contents > 1 else "Use"
-    raise ValueError(
-        f"The slide {title!r} needs a slide layout with {needs}, and the template has none for "
-        f"content. Its layouts: {names}. Nothing was written. {instead} another template, or add "
-        "such a layout to this one in PowerPoint."
-    )
-
-
 def add_titled_slide(prs: PresentationType, kind: str, title: str, contents: int = 0) -> Any:
     """A new slide with its title written and `contents` placeholders to fill. The layout's other
     placeholders are taken off, or they would show as empty prompts under the content."""
-    slide = prs.slides.add_slide(_layout_for(prs, kind, title, contents))
+    slide = prs.slides.add_slide(layout_for(prs, kind, title, contents))
     if slide.shapes.title is not None:
         set_title(slide, title)
     filled = [body.shape_id for body in body_placeholders(slide)[:contents]]
     for prompt in list(slide.placeholders):
-        if prompt.placeholder_format.idx != _TITLE_IDX and prompt.shape_id not in filled:
+        if prompt.placeholder_format.idx != TITLE_IDX and prompt.shape_id not in filled:
             prompt.element.getparent().remove(prompt.element)
     return slide
 
@@ -759,20 +708,6 @@ def suppress_bullet_for_paragraph(paragraph: Any, block: Block) -> None:
 
     p_pr = paragraph._p.get_or_add_pPr()
     etree.SubElement(p_pr, qn("a:buNone"))
-
-
-def body_placeholders(slide: Any) -> list[Any]:
-    """Every placeholder `find_body_placeholder` chooses from, of a slide or of a layout."""
-    from pptx.enum.shapes import PP_PLACEHOLDER
-
-    eligible = {PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT, PP_PLACEHOLDER.SUBTITLE}
-    return [
-        placeholder
-        for placeholder in slide.placeholders
-        if placeholder.placeholder_format.idx != _TITLE_IDX
-        and placeholder.placeholder_format.type in eligible
-        and placeholder.has_text_frame
-    ]
 
 
 def find_body_placeholder(slide: Any, index: int = 0) -> Any | None:

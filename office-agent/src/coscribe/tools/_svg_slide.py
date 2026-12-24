@@ -649,13 +649,16 @@ def _add_path(
     _apply_fill(shape, element, gradients)
 
 
-def _emptiest_layout(prs: PresentationType) -> Any:
-    """The blank layout, wherever the template keeps it, or the one with the least on it."""
+def _blank_slide(prs: PresentationType) -> Any:
+    """On the blank layout, wherever the template keeps it, or on the one with the least on it."""
 
     def order(layout: Any) -> tuple[bool, int]:
         return layout.element.get("type") != "blank", len(list(layout.shapes))
 
-    return min(prs.slide_layouts, key=order)
+    slide = prs.slides.add_slide(min(prs.slide_layouts, key=order))
+    for prompt in list(slide.placeholders):
+        prompt.element.getparent().remove(prompt.element)
+    return slide
 
 
 def add_svg_slide(prs: PresentationType, svg_markup: str) -> None:
@@ -700,9 +703,7 @@ def add_svg_slide(prs: PresentationType, svg_markup: str) -> None:
     def to_pt(length: float) -> float:
         return length * scale / _EMU_PER_POINT
 
-    slide = prs.slides.add_slide(_emptiest_layout(prs))
-    for prompt in list(slide.placeholders):
-        prompt.element.getparent().remove(prompt.element)
+    slide = _blank_slide(prs)
 
     children = list(root)
     background_index = None
