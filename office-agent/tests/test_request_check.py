@@ -620,7 +620,8 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     "cell",
     [
-        '<c r="A1" t="str"><f>"Hollis "&amp;"Bay"</f><v>Hollis Bay</v></c>',
+        '<c r="A1" t="str"><f>"Hollis "&amp;"Bay"</f><v>Hollis Bay</v></c>'
+        '<c r="A2"><f>A3</f><v>2125551234</v></c>',
         '<c r="A1"/></row></sheetData><dataValidations><dataValidation type="list" sqref="B1" '
         'prompt="_x0048_ollis Bay"/></dataValidations><sheetData><row>',
     ],
@@ -636,9 +637,7 @@ def test_a_kept_word_hides_no_stored_result_and_no_coded_text(tmp_path: Path, ce
     _repack(path, **{"xl__worksheets__sheet2.xml": sheet})
     note = _note(path, _REMOVE) or ""
     assert "xl/worksheets/sheet1 to 2.xml (1 each)" in note
-    assert ("saved results of formulas in xl/worksheets/sheet2.xml] Hollis" in note) == (
-        "<f>" in cell
-    )
+    assert ("formulas in xl/worksheets/sheet2.xml] Hollis Bay | 212" in note) == ("<f>" in cell)
 
 
 def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
@@ -779,11 +778,12 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     said += f'<property name="Clients">{vector}</property></Properties>'
     box = f'<wsDr xmlns:a="{kind}"><a:p><a:r><a:t>Rae </a:t></a:r><a:r><a:t>Lund</a:t></a:r></a:p>'
     box += "<a:p>1.5</a:p></wsDr>"
-    saved = "<a><s v='Li'/><s v='A&amp;B'/><scenario name='x'><inputCells val='Q'/></scenario></a>"
+    saved = "<a><s v='Li'/><s v='A&amp;B'/><scenario name='x'><inputCells val='Q'/></scenario>"
+    saved += "<connection name='c'><dbPr connection='PWD=1' command='SELECT 2'/></connection></a>"
     _repack(path, **{"docProps__custom.xml": said, "xl__draw.xml": box, "xl__pivot.xml": saved})
     note = str(_note(path, "Remove the client name “A&B Bay”."))
     assert "[text in xl/draw.xml] Rae Lund\n" in note and "pivot.xml] Li | A&B" in note
-    assert "[scenario] x | Q" in note
+    assert "[scenario] x | Q" in note and "[data connection] c | PWD=1 | SELECT 2" in note
     assert "[link] https://example.com/A&B%20Bay_2.xlsx" in note
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note

@@ -19,6 +19,18 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+from .removal_office import (
+    DIALOGS,
+    attribute,
+    field_codes,
+    formula_results,
+    from_dialog,
+    given_names,
+    links,
+    local_name,
+    signers,
+    words_in,
+)
 from .removal_pdf import JOINT, LISTED, NEW, READ_TEXT, in_pdf, pdf_pieces, read_elsewhere
 
 REMOVAL = (
@@ -138,51 +150,8 @@ _INSIDE = f"[{JOINT}\u00ad\u200b-\u200d\u2060\ufeff]"
 _GAP = r"[\s_\u2010-\u2015-]"
 _HOLDERS = frozenset({"p", "si", "is", "comment", "text", "rPh", "rt"})
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
-_AREA = r"\$?[A-Z]{1,3}\$?\d*(?::\$?[A-Z]{1,3}\$?\d*)?"
-_CELLS = rf"(?:(?:'(?:[^']|'')+'|[\w.]+)!(?:{_AREA}|\$?\d+:\$?\d+|#REF!)|{_AREA}|#REF!)"
-_REFERENCE = re.compile(rf"=?{_CELLS}(?:,{_CELLS})*")
-_PLAIN_FIELD = re.compile(
-    r"(?:TOC|TOA|INDEX|PAGE|NUMPAGES|SECTION|SECTIONPAGES|SEQ|REF|PAGEREF|NOTEREF|STYLEREF|DATE"
-    r"|TIME|CREATEDATE|SAVEDATE|PRINTDATE|EDITTIME|NUMWORDS|NUMCHARS|FORM\w+|SYMBOL|EQ|LISTNUM"
-    r"|HYPERLINK \\l)\b|=",
-    re.IGNORECASE,
-)
 _NUMBER = re.compile(r"[-+\d.,%eE\s]+")
 _WHO = ("name", "displayName", "author")
-# What is typed into a dialog and no page, sheet or slide shows: its label and its attributes.
-_CHOICES = ("choices of a form field", ("displayText", "value", "val"))
-_DIALOGS = {
-    "dataValidation": (
-        "choices or message of a cell",
-        ("promptTitle", "prompt", "errorTitle", "error"),
-    ),
-    "definedName": ("text kept under a name", ("comment", "description")),
-    "dropDownList": _CHOICES,
-    "comboBox": _CHOICES,
-    "ddList": _CHOICES,
-    "textInput": ("default text of a form field", ("val",)),
-    "helpText": ("help of a form field", ("val",)),
-    "statusText": ("help of a form field", ("val",)),
-    "alias": ("title of a form field", ("val",)),
-    "tag": ("tag", ("val",)),
-    "tblCaption": ("table description", ("val",)),
-    "tblDescription": ("table description", ("val",)),
-    "table": ("table description", ("altText", "altTextSummary", "comment")),
-    "hyperlink": ("tip of a link", ("tooltip",)),
-    "hlinkClick": ("tip of a link", ("tooltip",)),
-    "scenario": ("scenario", ("name", "comment", "user", "val")),
-    "textpath": ("watermark", ("string",)),
-    "signatureline": (
-        "signature line",
-        ("suggestedsigner", "suggestedsigner2", "suggestedsigneremail"),
-    ),
-    "connectString": ("mail merge source", ("val",)),
-    "query": ("mail merge source", ("val",)),
-    "connection": ("data connection", ("name", "description")),
-    "customWorkbookView": ("saved view", ("name",)),
-    "section": ("section of slides", ("name",)),
-    "custShow": ("custom slide show", ("name",)),
-}
 _SIGNED = ("comment", "tracked change")
 
 
@@ -242,19 +211,6 @@ def asks_for_removal(request: str) -> bool:
     return any(True for _ in _clauses(request))
 
 
-def _local(node: Any) -> str:
-    tag = getattr(node, "tag", None)
-    return tag.rpartition("}")[2] if isinstance(tag, str) else ""
-
-
-def _attribute(node: Any, names: Sequence[str]) -> str:
-    return next((v for k, v in node.items() if k.rpartition("}")[2] in names and v.strip()), "")
-
-
-def _words(node: Any) -> str:
-    return " ".join("".join(node.itertext()).split())
-
-
 def _parts(data: bytes, inside: str = "") -> Iterator[tuple[str, Any]]:
     """Every part of an Office file and of the Office files in it: its root, or None for one that
     is not XML."""
@@ -283,9 +239,9 @@ def _decoded(root: Any) -> Any:
     other programs' files have no such codes."""
     from coscribe_xlsx import shown_text
 
-    if "spreadsheetml" in root.tag or _local(root) in _PROPERTIES:
+    if "spreadsheetml" in root.tag or local_name(root) in _PROPERTIES:
         for node in root.iter():
-            if "_x" in (node.text or "") and _local(node) != "f":
+            if "_x" in (node.text or "") and local_name(node) != "f":
                 node.text = _CONTROL.sub(" ", shown_text(node.text))
             for key, value in node.items():
                 if "_x" in value:
@@ -295,53 +251,28 @@ def _decoded(root: Any) -> Any:
 
 def _in_part(name: str, root: Any) -> Iterator[str]:
     """What one part holds that no page, sheet or slide shows."""
-    kind = _local(root)
+    kind = local_name(root)
     if kind in _PROPERTIES:
         for node in root:
-            if _local(node) not in _PLAIN_PROPERTIES and (said := _words(node)):
-                yield f"[property] {_attribute(node, ('name',)) or _local(node)}: {said}"
+            if local_name(node) not in _PLAIN_PROPERTIES and (said := words_in(node)):
+                yield f"[property] {attribute(node, ('name',)) or local_name(node)}: {said}"
         return
     if kind == "sst" and " > " in name:
-        yield f"[text in {name.partition(' > ')[0]}] {' | '.join(map(_words, root))}"
+        yield f"[text in {name.partition(' > ')[0]}] {' | '.join(map(words_in, root))}"
     elif kind == "pivotCacheRecords":
         yield f"[pivot table copy of its source data] {len(root)} rows in {name}"
     elif kind == "externalLink":
-        sheets = [_attribute(n, ("val",)) for n in root.iter() if _local(n) == "sheetName"]
+        sheets = [attribute(n, ("val",)) for n in root.iter() if local_name(n) == "sheetName"]
         yield f"[saved values of another workbook] {', '.join(sheets)} in {name}"
     elif kind == "notes" or (kind == "sld" and root.get("show") in ("0", "false")):
-        said = " / ".join(filter(None, (_words(n) for n in root.iter() if _local(n) == "p")))
+        said = " / ".join(filter(None, (words_in(n) for n in root.iter() if local_name(n) == "p")))
         if said:
             yield f"[{'notes' if kind == 'notes' else 'hidden slide'}] {said}"
-    elif name.startswith("customXml/item") and (said := _words(root)):
+    elif name.startswith("customXml/item") and (said := words_in(root)):
         yield f"[custom data] {said}"
     for node in root.iter():
         if line := _out_of_sight(node, kind in _BODY):
             yield line
-
-
-def _given_names(root: Any) -> Iterator[str]:
-    """What the user called a bookmark or a protected range. Names of shapes, styles and layouts
-    stay out: a program gives nearly all of them, thousands in our real files."""
-    for node in root.iter():
-        if _local(node) in ("bookmarkStart", "protectedRange"):
-            name = _attribute(node, ("name",))
-            # Word's own bookmarks start with a line.
-            if name and name[0] != "_":
-                yield name
-
-
-def _signers(root: Any) -> Iterator[str]:
-    """Who made the changes that have no words, such as one of a format."""
-    names = (_attribute(node, ("author",)) for node in root.iter() if _local(node) != "comment")
-    yield from dict.fromkeys(filter(None, names))
-
-
-def _results(sheet: Any) -> Iterator[str]:
-    """The texts that formulas last gave: the reader gives the formula, and a workbook that is not
-    calculated again keeps the old ones."""
-    for cell in sheet.iter("{*}c"):
-        if cell.get("t") == "str":
-            yield from (_words(n) for n in cell if _local(n) == "v" and _words(n))
 
 
 def _not_shown(
@@ -357,9 +288,9 @@ def _not_shown(
         told = _spaced("\n".join(own if name else [*labelled, *own]))
         if name.startswith("ppt/charts/") or " > " in name:
             told += shown
-        if _local(root) == "worksheet" and (results := dict.fromkeys(_results(root))):
+        if local_name(root) == "worksheet" and (results := dict.fromkeys(formula_results(root))):
             yield name, f"[saved results of formulas in {name}] {' | '.join(results)}"
-        if root is None or (_local(root) in _BODY and " > " not in name):
+        if root is None or (local_name(root) in _BODY and " > " not in name):
             continue
         if not hasattr(root, "iter"):
             unread: dict[str, dict[str, None]] = {}
@@ -381,88 +312,55 @@ def _not_shown(
 def _said_by(node: Any) -> str:
     """The text of a paragraph, or one that a chart, a pivot table or a link to another workbook
     saved from its source."""
-    kind = _local(node)
+    kind = local_name(node)
     if kind == "p":
-        return "" if _is_prompt(node) else _words(node)
+        return "" if _is_prompt(node) else words_in(node)
     if kind in ("v", "f"):
         up = node.getparent()
-        kept = _local(up) in ("pt", "cell") or (
-            _local(up) == "c" and (kind == "f" or up.get("t") != "s")
+        kept = local_name(up) in ("pt", "cell") or (
+            local_name(up) == "c" and (kind == "f" or up.get("t") != "s")
         )
-        return _words(node) if kept else ""
+        return words_in(node) if kept else ""
     return node.get("v", "") if kind == "s" else ""
 
 
 def _is_prompt(node: Any) -> bool:
     """Whether a text only tells what to type into an empty place of a layout. The words in a
     layout's header and footer are printed as they are."""
-    shape = next((up for up in node.iterancestors() if _local(up) == "sp"), None)
+    shape = next((up for up in node.iterancestors() if local_name(up) == "sp"), None)
     # Looking only where the place is named keeps a shape of many paragraphs fast.
     about = (inner for part in ([] if shape is None else shape[:1]) for inner in part)
-    places = (n for inner in about if _local(inner) == "nvPr" for n in inner if _local(n) == "ph")
+    places = (
+        n for inner in about if local_name(inner) == "nvPr" for n in inner if local_name(n) == "ph"
+    )
     return any(place.get("type") not in ("ftr", "hdr") for place in places)
 
 
-def _links(root: Any) -> Iterator[str]:
-    for node in root.iter():
-        if _local(node) == "Relationship" and node.get("TargetMode") == "External":
-            yield node.get("Target", "")
-
-
-def _field_codes(root: Any) -> Iterator[str]:
-    """What Word's fields hold behind the result they show, such as a file's path or an entry of
-    the index, without the fields that only count, date or point into the document."""
-    codes, code = [], ""
-    for node in root.iter():
-        kind = _local(node)
-        if kind == "instrText":
-            code += node.text or ""
-        elif kind in ("fldChar", "fldSimple"):
-            codes += [code, _attribute(node, ("instr",))]
-            code = ""
-    for said in (" ".join(code.split()) for code in [*codes, code]):
-        if said and not _PLAIN_FIELD.match(said):
-            yield said
-
-
 def _out_of_sight(node: Any, in_body: bool) -> str:
-    kind, said = _local(node), ""
+    kind, said = local_name(node), ""
     if kind in ("comment", "cm", "threadedComment"):
-        kind, said = "comment", _words(node)
+        kind, said = "comment", words_in(node)
     elif kind in ("author", "cmAuthor", "person"):
-        return f"[name kept with the comments] {_attribute(node, _WHO) or _words(node)}"
+        return f"[name kept with the comments] {attribute(node, _WHO) or words_in(node)}"
     elif kind == "docVar":
         return f"[document variable] {' '.join(node.values())}"
     elif kind in ("docPr", "cNvPr"):
-        texts = (_attribute(node, (name,)) for name in ("title", "descr"))
+        texts = (attribute(node, (name,)) for name in ("title", "descr"))
         kind, said = "picture description", " | ".join(dict.fromkeys(filter(None, texts)))
-    elif kind in _DIALOGS and not (kind == "tag" and node.get("name")):
+    elif kind in DIALOGS and not (kind == "tag" and node.get("name")):
         # PowerPoint's add-ins number every shape with tags that have a name.
-        kind, said = _DIALOGS[kind][0], " | ".join(_from_dialog(node, _DIALOGS[kind][1]))
+        kind, said = DIALOGS[kind][0], " | ".join(from_dialog(node, DIALOGS[kind][1]))
     elif in_body and kind in ("del", "ins", "moveFrom", "moveTo"):
-        kind, said = "tracked change", _words(node)
+        kind, said = "tracked change", words_in(node)
     elif kind in _PRINTED:
         kind, said = "printed header or footer", _printed(node.text or "", " ").strip()
-    elif kind == "vanish" and _attribute(node, ("val",)) not in ("0", "false", "off"):
+    elif kind == "vanish" and attribute(node, ("val",)) not in ("0", "false", "off"):
         run = node.getparent().getparent()
-        kind, said = "hidden text", _words(run) if _local(run) == "r" else ""
+        kind, said = "hidden text", words_in(run) if local_name(run) == "r" else ""
     if not said:
         return ""
-    who = _attribute(node, _WHO)
+    who = attribute(node, _WHO)
     return f"[{kind}{' by ' + who if who and kind in _SIGNED else ''}] {said}"
-
-
-def _from_dialog(node: Any, fields: Sequence[str]) -> Iterator[str]:
-    held = [
-        node,
-        *(n for n in node if _local(n) in ("listItem", "listEntry", "default", "inputCells")),
-    ]
-    texts = (_attribute(entry, (field,)) for entry in held for field in fields)
-    yield from dict.fromkeys(filter(None, texts))
-    if _local(node) in ("dataValidation", "definedName"):
-        # A formula that only points to cells says nothing: they are read themselves.
-        rules = (_words(rule) for rule in [*node] or [node])
-        yield from (said for said in rules if said and not _REFERENCE.fullmatch(said))
 
 
 def _printed(text: str, mark: str) -> str:
@@ -501,16 +399,20 @@ def _unused_texts(parts: Sequence[tuple[str, Any]]) -> Iterator[tuple[str, str]]
     """The texts a workbook still stores although no cell shows them any more."""
     own = [(name, root) for name, root in parts if root is not None and " > " not in name]
     used = {
-        _words(cell)
+        words_in(cell)
         for _, root in own
-        if _local(root) == "worksheet"
+        if local_name(root) == "worksheet"
         for cell in root.iter()
-        if _local(cell) == "c" and cell.get("t") == "s"
+        if local_name(cell) == "c" and cell.get("t") == "s"
     }
     for name, root in own:
-        if _local(root) == "sst":
+        if local_name(root) == "sst":
             for number, text in enumerate(root):
-                if str(number) not in used and _local(text) == "si" and (said := _words(text)):
+                if (
+                    str(number) not in used
+                    and local_name(text) == "si"
+                    and (said := words_in(text))
+                ):
                     yield name, f"[text that no cell shows any more] {said}"
 
 
@@ -580,7 +482,7 @@ def _hits(word: re.Pattern[str], text: Sequence[str]) -> list[str]:
 def _holder(node: Any) -> Any:
     """The paragraph or cell a piece of text belongs to: a word can be split over its runs. A
     reading printed above the characters is a text of its own."""
-    return next((up for up in node.iterancestors() if _local(up) in _HOLDERS), node)
+    return next((up for up in node.iterancestors() if local_name(up) in _HOLDERS), node)
 
 
 def _is_free(root: Any) -> bool:
@@ -602,8 +504,8 @@ def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]
         texts = [text for text in root.itertext() if text]
         yield "", JOINT.join(texts), LISTED if all(text in listed for text in texts) else NEW
     for node in root.iter():
-        kind = _local(node)
-        line = _out_of_sight(node, _local(root) in _BODY)
+        kind = local_name(node)
+        line = _out_of_sight(node, local_name(root) in _BODY)
         for value in node.values():
             yield "", value, LISTED if value in line else READ_TEXT if kind == "sheet" else NEW
         if free and isinstance(node.tag, str):
@@ -614,9 +516,9 @@ def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]
             runs.setdefault((_holder(node), "t"), []).append(" ")
         elif not len(node) and node.text:
             up = node.getparent()
-            parent = _local(up) if up is not None else ""
+            parent = local_name(up) if up is not None else ""
             # The reader gives a cell's formula, not the result that is stored beside it.
-            result = kind == "v" and up is not None and any(_local(n) == "f" for n in up)
+            result = kind == "v" and up is not None and any(local_name(n) == "f" for n in up)
             shown = kind in ("v", "f") and parent == "c" and not result or kind == "lpstr"
             # A program's own labels for its counts, such as "Slide Titles", say nothing.
             label = kind == "lpstr" and parent == "variant"
@@ -642,7 +544,7 @@ class _Rest:
 
     def __init__(self, name: str, root: Any, own: list[str], read: str) -> None:
         custom = "customXml/" in name
-        listed = _local(root) in _PROPERTIES or custom
+        listed = local_name(root) in _PROPERTIES or custom
         free = hasattr(root, "iter") and (custom or _is_free(root))
         self._name = name
         pieces = _pieces(root, "\n".join(own) if listed else "", free)
@@ -684,7 +586,7 @@ def _rest(
     rest = []
     for name, root in parts:
         if root is not None:
-            shows = not name or (" > " not in name and _local(root) in _READ)
+            shows = not name or (" > " not in name and local_name(root) in _READ)
             own = [line for part, line in hidden if part == name]
             rest.append(_Rest(name, root, own, read if shows else ""))
     return rest
@@ -748,12 +650,12 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
     # A file can have so many links that they come last, after what is rarer.
     for name, root in parts:
         if root is not None:
-            hidden += [(name, f"[link] {to}") for to in _links(root)]
-            hidden += [(name, f"[field code] {code}") for code in _field_codes(root)]
+            hidden += [(name, f"[link] {to}") for to in links(root)]
+            hidden += [(name, f"[field code] {code}") for code in field_codes(root)]
     for name, root in parts:
-        if root is not None and _local(root) in _BODY:
-            hidden += [(name, f"[name kept with the tracked changes] {w}") for w in _signers(root)]
-        if root is not None and (given := dict.fromkeys(_given_names(root))):
+        if root is not None and local_name(root) in _BODY:
+            hidden += [(name, f"[name kept with the tracked changes] {w}") for w in signers(root)]
+        if root is not None and (given := dict.fromkeys(given_names(root))):
             hidden.append((name, f"[names of bookmarks or protected ranges] {' | '.join(given)}"))
     names = [name for name, _ in parts]
     for name, root in parts:

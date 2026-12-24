@@ -1,0 +1,136 @@
+"""What an Office file's XML keeps beside the words on its pages, for `removal_check`: what was
+typed into a dialog, a field's code, a link's target, who signed a change."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator, Sequence
+from typing import Any
+
+_AREA = r"\$?[A-Z]{1,3}\$?\d*(?::\$?[A-Z]{1,3}\$?\d*)?"
+_CELLS = rf"(?:(?:'(?:[^']|'')+'|[\w.]+)!(?:{_AREA}|\$?\d+:\$?\d+|#REF!)|{_AREA}|#REF!)"
+_REFERENCE = re.compile(rf"=?{_CELLS}(?:,{_CELLS})*")
+_PLAIN_FIELD = re.compile(
+    r"(?:TOC|TOA|INDEX|PAGE|NUMPAGES|SECTION|SECTIONPAGES|SEQ|REF|PAGEREF|NOTEREF|STYLEREF|DATE"
+    r"|TIME|CREATEDATE|SAVEDATE|PRINTDATE|EDITTIME|NUMWORDS|NUMCHARS|FORM\w+|SYMBOL|EQ|LISTNUM"
+    r"|HYPERLINK \\l)\b|=",
+    re.IGNORECASE,
+)
+# What is typed into a dialog and no page, sheet or slide shows: its label and its attributes.
+_CHOICES = ("choices of a form field", ("displayText", "value", "val"))
+DIALOGS = {
+    "dataValidation": (
+        "choices or message of a cell",
+        ("promptTitle", "prompt", "errorTitle", "error"),
+    ),
+    "definedName": ("text kept under a name", ("comment", "description")),
+    "dropDownList": _CHOICES,
+    "comboBox": _CHOICES,
+    "ddList": _CHOICES,
+    "textInput": ("default text of a form field", ("val",)),
+    "helpText": ("help of a form field", ("val",)),
+    "statusText": ("help of a form field", ("val",)),
+    "alias": ("title of a form field", ("val",)),
+    "tag": ("tag", ("val",)),
+    "tblCaption": ("table description", ("val",)),
+    "tblDescription": ("table description", ("val",)),
+    "table": ("table description", ("altText", "altTextSummary", "comment")),
+    "hyperlink": ("tip of a link", ("tooltip",)),
+    "hlinkClick": ("tip of a link", ("tooltip",)),
+    "scenario": ("scenario", ("name", "comment", "user", "val")),
+    "textpath": ("watermark", ("string",)),
+    "signatureline": (
+        "signature line",
+        ("suggestedsigner", "suggestedsigner2", "suggestedsigneremail"),
+    ),
+    "connectString": ("mail merge source", ("val",)),
+    "query": ("mail merge source", ("val",)),
+    "connection": (
+        "data connection",
+        (
+            *("name", "description", "sourceFile", "connection", "command", "serverCommand"),
+            *("url", "post", "string"),
+        ),
+    ),
+    "customWorkbookView": ("saved view", ("name",)),
+    "section": ("section of slides", ("name",)),
+    "custShow": ("custom slide show", ("name",)),
+}
+
+
+def local_name(node: Any) -> str:
+    tag = getattr(node, "tag", None)
+    return tag.rpartition("}")[2] if isinstance(tag, str) else ""
+
+
+def attribute(node: Any, names: Sequence[str]) -> str:
+    return next((v for k, v in node.items() if k.rpartition("}")[2] in names and v.strip()), "")
+
+
+def words_in(node: Any) -> str:
+    return " ".join("".join(node.itertext()).split())
+
+
+def given_names(root: Any) -> Iterator[str]:
+    """What the user called a bookmark or a protected range. Names of shapes, styles and layouts
+    stay out: a program gives nearly all of them, thousands in our real files."""
+    for node in root.iter():
+        if local_name(node) in ("bookmarkStart", "protectedRange"):
+            name = attribute(node, ("name",))
+            # Word's own bookmarks start with a line.
+            if name and name[0] != "_":
+                yield name
+
+
+def signers(root: Any) -> Iterator[str]:
+    """Who made the changes that have no words, such as one of a format."""
+    names = (attribute(node, ("author",)) for node in root.iter() if local_name(node) != "comment")
+    yield from dict.fromkeys(filter(None, names))
+
+
+def formula_results(sheet: Any) -> Iterator[str]:
+    """What formulas last gave: the reader gives the formula, and a workbook that is not calculated
+    again keeps the old result. Of the numbers only those as long as a phone number or an ID."""
+    for cell in sheet.iter("{*}c"):
+        held = {local_name(n): words_in(n) for n in cell}
+        said = held.get("v", "")
+        if said and (cell.get("t") == "str" or ("f" in held and re.fullmatch(r"\d{7,}", said))):
+            yield said
+
+
+def links(root: Any) -> Iterator[str]:
+    for node in root.iter():
+        if local_name(node) == "Relationship" and node.get("TargetMode") == "External":
+            yield node.get("Target", "")
+
+
+def field_codes(root: Any) -> Iterator[str]:
+    """What Word's fields hold behind the result they show, such as a file's path or an entry of
+    the index, without the fields that only count, date or point into the document."""
+    codes, code = [], ""
+    for node in root.iter():
+        kind = local_name(node)
+        if kind == "instrText":
+            code += node.text or ""
+        elif kind in ("fldChar", "fldSimple"):
+            codes += [code, attribute(node, ("instr",))]
+            code = ""
+    for said in (" ".join(code.split()) for code in [*codes, code]):
+        if said and not _PLAIN_FIELD.match(said):
+            yield said
+
+
+# The elements that hold a part of what the dialog has.
+_INSIDE = frozenset(
+    "listItem listEntry default inputCells dbPr olapPr webPr textPr parameter".split()
+)
+
+
+def from_dialog(node: Any, fields: Sequence[str]) -> Iterator[str]:
+    held = [node, *(n for n in node.iter() if local_name(n) in _INSIDE)]
+    texts = (attribute(entry, (field,)) for entry in held for field in fields)
+    yield from dict.fromkeys(filter(None, texts))
+    if local_name(node) in ("dataValidation", "definedName"):
+        # A formula that only points to cells says nothing: they are read themselves.
+        rules = (words_in(rule) for rule in [*node] or [node])
+        yield from (said for said in rules if said and not _REFERENCE.fullmatch(said))
