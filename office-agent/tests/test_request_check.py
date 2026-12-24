@@ -24,6 +24,7 @@ from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
 from pypdf import PdfWriter
 from pypdf.annotations import Text
+from pypdf.generic import DictionaryObject, NameObject, TextStringObject
 from reportlab.pdfgen import canvas
 
 from coscribe.runtime import tool_metadata
@@ -431,6 +432,14 @@ def _pdf_with(place: str, path: Path) -> None:
         writer.add_metadata({"/Subject": "Hollis Bay"})
     if place == "note":
         writer.add_annotation(0, Text(rect=(1, 1, 9, 9), text="Call Hollis Bay"))
+    if place in ("note author", "note subject"):
+        note = Text(rect=(1, 1, 9, 9), text="Reviewed", title_bar="Rae")
+        key = "/T" if place == "note author" else "/Subj"
+        note[NameObject(key)] = TextStringObject("Hollis Bay")
+        writer.add_annotation(0, note)
+    if place == "picture description":
+        tree = DictionaryObject({NameObject("/Alt"): TextStringObject("Hollis Bay pier")})
+        writer.root_object[NameObject("/StructTreeRoot")] = tree
     if place == "attached file":
         writer.add_attachment("Hollis Bay.txt", b"x")
     writer.write(path)
@@ -451,7 +460,10 @@ _MAKERS = {".docx": _word_with, ".xlsx": _book_with, ".pptx": _deck_with, ".pdf"
             "defined name", "property", "header", "list choice",
         )),
         *((".pptx", place) for place in ("body", "hidden slide", "notes", "layout", "chart data")),
-        *((".pdf", place) for place in ("property", "note", "attached file")),
+        *((".pdf", place) for place in (
+            "property", "note", "note author", "note subject", "picture description",
+            "attached file",
+        )),
     ],
 )  # fmt: skip
 def test_a_word_to_remove_is_found_wherever_it_stays(
@@ -549,3 +561,52 @@ def test_each_sheet_that_holds_the_word_is_named(tmp_path: Path) -> None:
     (still, named) = (line for line in note.splitlines() if 'in out.xlsx: Raw: "' in line)
     assert still.startswith('- "Hollis Bay"') and named.startswith('- "internal notes"')
     assert '; Release: "' in still and '; Release: "' in named
+
+
+def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> None:
+    book = Workbook()
+    book.active.title = "Raw"
+    book.active["A1"] = "Hollis Bay"
+    book.save(tmp_path / "kept.xlsx")
+    still = 'still in the files:\n- "Hollis Bay" in kept.xlsx: Raw: "1: Hollis Bay"\n'
+    assert still in (_note(tmp_path / "kept.xlsx", _REMOVE) or "") + "\n"
+
+    release = book.create_sheet("Release")
+    rule = DataValidation(type="list", formula1='"Hollis Bay"')
+    rule.add("D1")
+    release.add_data_validation(rule)
+    book.save(tmp_path / "out.xlsx")
+    note = _note(tmp_path / "out.xlsx", _REMOVE) or ""
+    assert 'Raw: "1: Hollis Bay"; xl/worksheets/sheet2.xml: ""Hollis Bay""' in note
+
+
+def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> None:
+    path = tmp_path / "out.docx"
+    _word_with("split", path)
+    assert "word/document.xml" not in (_note(path, _REMOVE) or "")
+    document = Document(str(path))
+    document.element.body.append(
+        parse_xml(f'<w:sdt {nsdecls("w")}><w:sdtPr><w:alias w:val="Hollis Bay"/></w:sdtPr></w:sdt>')
+    )
+    document.save(str(path))
+    assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
+
+
+@pytest.mark.parametrize(
+    ("request_text", "goes"),
+    [
+        ('Remove private names from "Release", but keep the sheet named "Release".', False),
+        ('Remove the client names in the sheets "Raw" and "Release".', False),
+        ("删除“Release”工作表中的客户姓名。", False),
+        ('Remove the client names "Raw" and "Release" from the file.', True),
+        ('Remove the client name "Release" from "Raw".', True),
+        ("删除客户姓名“Release”。", True),
+    ],
+)
+def test_a_quoted_place_is_not_a_word_to_remove(
+    tmp_path: Path, request_text: str, goes: bool
+) -> None:
+    book = Workbook()
+    book.active.title = "Release"
+    book.save(tmp_path / "out.xlsx")
+    assert ('"Release" in out.xlsx' in (_note(tmp_path / "out.xlsx", request_text) or "")) is goes

@@ -67,6 +67,15 @@ _QUOTED = re.compile(
     r"`([^`\n]{2,120})`|“([^”\n]{2,120})”|「([^」\n]{2,120})」|\"([^\"\n]{2,120})\""
 )
 
+# A quotation can say where to clean instead of what goes: from the sheet "Release".
+_PLACE_BEFORE = re.compile(
+    r"\b(?:from|in|on|inside|within|under)\s+(?:(?:the|its|named|called|titled|(?:work)?sheets?|tabs?"
+    r"|tables?|columns?|rows?|sections?|headings?|pages?|slides?|files?|documents?|workbooks?)\s+)*$",
+    re.IGNORECASE,
+)
+_PLACE_AFTER = re.compile(r"^\s*(?:工作表|表格?|页面?|幻灯片|文件|文档|列|栏|章节?)?\s*[中里内上]")
+_AND = re.compile(r"\s*(?:and|or|&|、|和|及|与|或)\s*", re.IGNORECASE)
+
 _ITEM_END = re.compile(r"[,，、;:：()（）/]|\b(?:and|or)\b|和|及|与|或", re.IGNORECASE)
 _BEFORE_A_KIND = re.compile(
     r"^(?:(?:all|any|the|every|each|visible|hidden|remaining|other|of|its|their|our)\s+)+"
@@ -92,11 +101,16 @@ _PLAIN_PROPERTIES = frozenset(
 )
 _TAG = re.compile(r"<[^>]*>")
 _BODY = frozenset({"document", "hdr", "ftr", "footnotes", "endnotes", "worksheet", "sst", "sld"})
+_PROPERTIES = frozenset({"coreProperties", "Properties"})
+# The parts whose text the request check reads or that repeat it, such as the sheets' names.
+_READ = _BODY | {"workbook", "Properties"}
 _PRINTED = frozenset(
     f"{pages}{edge}" for pages in ("odd", "even", "first") for edge in ("Header", "Footer")
 )
 # Excel's codes in a printed header: the side, a font, a color, a size, the page number.
 _CODE = re.compile(r'&(?:"[^"]*"|K[0-9A-Fa-f]{6}|\d+|[A-Z])')
+# The keys of a PDF whose texts are among those already read: bookmarks, form fields, notes.
+_PDF_READ = frozenset({"/Title", "/T", "/V", "/Contents"})
 _WHO = ("name", "displayName", "author")
 _SIGNED = ("comment", "tracked change")
 
@@ -119,8 +133,20 @@ def _clauses(request: str) -> Iterator[str]:
 
 
 def _quoted(clause: str) -> list[str]:
-    said = ("".join(groups).strip() for groups in _QUOTED.findall(clause))
-    return [word for word in said if word]
+    """The quoted words that go, without the quoted places they go from."""
+    words = []
+    end, place = 0, False
+    for quote in _QUOTED.finditer(clause):
+        between = clause[end : quote.start()]
+        end = quote.end()
+        place = bool(
+            _PLACE_BEFORE.search(between)
+            or _PLACE_AFTER.search(clause[end:])
+            or (place and _AND.fullmatch(between))
+        )
+        if not place and (word := "".join(filter(None, quote.groups())).strip()):
+            words.append(word)
+    return words
 
 
 def _kinds(clause: str) -> Iterator[str]:
@@ -144,7 +170,8 @@ def asks_for_removal(request: str) -> bool:
 
 
 def _local(node: Any) -> str:
-    return node.tag.rpartition("}")[2] if isinstance(node.tag, str) else ""
+    tag = getattr(node, "tag", None)
+    return tag.rpartition("}")[2] if isinstance(tag, str) else ""
 
 
 def _attribute(node: Any, names: Sequence[str]) -> str:
@@ -181,7 +208,7 @@ def _parts(data: bytes, inside: str = "") -> Iterator[tuple[str, Any]]:
 def _in_part(name: str, root: Any) -> Iterator[str]:
     """What one part holds that no page, sheet or slide shows."""
     kind = _local(root)
-    if kind in ("coreProperties", "Properties"):
+    if kind in _PROPERTIES:
         for node in root:
             if _local(node) not in _PLAIN_PROPERTIES and (said := _words(node)):
                 yield f"[property] {_attribute(node, ('name',)) or _local(node)}: {said}"
@@ -257,10 +284,7 @@ def _xmp(reader: Any) -> str:
     return held.get_object().get_data().decode("utf-8", "replace") if held is not None else ""
 
 
-def _in_pdf(path: Path) -> Iterator[str]:
-    from pypdf import PdfReader
-
-    reader = PdfReader(str(path))
+def _in_pdf(reader: Any) -> Iterator[str]:
     for key, value in (reader.metadata or {}).items():
         yield f"[property] {key.lstrip('/')}: {value}"
     if (xmp := _xmp(reader)) and (said := " ".join(_TAG.sub(" ", xmp).split())):
@@ -269,8 +293,37 @@ def _in_pdf(path: Path) -> Iterator[str]:
         yield f"[attached file, not read] {name}"
     for number, page in enumerate(reader.pages, 1):
         for note in page.get("/Annots") or []:
-            if said := note.get_object().get("/Contents"):
-                yield f"[note on page {number}] {said}"
+            held = note.get_object()
+            # A form field keeps its name where a note keeps its author.
+            who = held.get("/T") if held.get("/Subtype") != "/Widget" else None
+            if (said := held.get("/Contents")) or who:
+                yield f"[note on page {number}{f' by {who}' if who else ''}] {said or ''}".rstrip()
+
+
+def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, bool]]:
+    """Every text a PDF holds outside what its pages draw, with the key it stands under."""
+    from pypdf.generic import IndirectObject, StreamObject, TextStringObject
+
+    root = reader.trailer["/Root"].get_object()
+    # `_in_pdf` gives the document's own properties.
+    stack: list[tuple[str, Any]] = [(k, v) for k, v in root.items() if k != "/Metadata"]
+    seen: set[int] = set()
+    while stack:
+        key, held = stack.pop()
+        if isinstance(held, IndirectObject):
+            if held.idnum in seen:
+                continue
+            seen.add(held.idnum)
+            held = held.get_object()
+        if isinstance(held, TextStringObject):
+            yield f"PDF {key}", str(held), key in _PDF_READ
+        elif isinstance(held, dict):
+            stack += held.items()
+            if key == "/Metadata" and isinstance(held, StreamObject):
+                xmp = held.get_data().decode("utf-8", "replace")
+                yield "PDF /Metadata", " ".join(_TAG.sub(" ", xmp).split()), False
+        elif isinstance(held, list):
+            stack += [(key, item) for item in held]
 
 
 def _holds(word: str, plural: bool = False) -> re.Pattern[str]:
@@ -307,17 +360,62 @@ def _hits(word: re.Pattern[str], text: Sequence[str]) -> list[str]:
     return [*first.values(), *more]
 
 
-def _raw(root: Any) -> str:
-    """A part's words and attributes. A word can be split over runs, so only a paragraph or a cell
-    parts two."""
-    said = []
+def _holder(node: Any) -> Any:
+    """The paragraph or cell a piece of text belongs to: a word can be split over its runs."""
+    return next(
+        (up for up in node.iterancestors() if _local(up) in ("p", "si", "is", "comment", "text")),
+        node,
+    )
+
+
+def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, bool]]:
+    """Every text and attribute of a part: where it stands, what it says, and whether it is of the
+    kind that a page, a sheet or a slide shows. `listed` is what is already told word for word."""
+    if not hasattr(root, "iter"):
+        yield from _pdf_pieces(root)
+        return
+    runs: dict[tuple[Any, str], list[str]] = {}
     for node in root.iter():
-        said += node.values()
-        if _local(node) in ("p", "c", "si", "v", "f", "comment", "text"):
-            said.append(_words(node))
-        elif not len(node) and node.text and _local(node) not in ("t", "delText", "instrText"):
-            said.append(node.text)
-    return "\n".join(said)
+        kind = _local(node)
+        line = _out_of_sight(node, _local(root) in _BODY)
+        for value in node.values():
+            if value not in line:
+                yield "", value, kind == "sheet"
+        if kind in ("t", "delText", "instrText"):
+            runs.setdefault((_holder(node), kind), []).append(node.text or "")
+        elif kind in ("tab", "br", "cr"):
+            runs.setdefault((_holder(node), "t"), []).append(" ")
+        elif not len(node) and node.text and not line and node.text not in listed:
+            parent = _local(node.getparent()) if node is not root else ""
+            # A program's own labels for its counts, such as "Slide Titles".
+            if kind != "lpstr" or parent != "variant":
+                shown = kind in ("v", "f") and parent == "c" or kind == "lpstr"
+                yield "", node.text, shown
+    for said in runs.values():
+        yield "", "".join(said), True
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[\W_]+", "", text).casefold()
+
+
+def _unnamed(
+    word: re.Pattern[str], pieces: Iterator[tuple[str, str, bool]], told: Sequence[str]
+) -> list[str]:
+    """The word where neither the page's text nor the list of what is out of sight has it. Another
+    place that keeps the word, as the request may want, must not hide such a one."""
+    found: dict[str, str] = {}
+    held: str | None = None
+    for where, piece, shown in pieces:
+        for hit in word.finditer(piece) if where not in found else ():
+            if shown:
+                held = _plain("\n".join(told)) if held is None else held
+                # The reader puts marks of its own between the words, so only the nearest count.
+                if _plain(piece[max(0, hit.start() - 12) : hit.end() + 12]) in held:
+                    continue
+            found[where] = _around(where, piece, hit.start())
+            break
+    return list(found.values())
 
 
 def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) -> str | None:
@@ -358,9 +456,13 @@ def _listed(lines: list[str]) -> str:
 
 
 def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
-    """What the file holds out of sight, each line with its part, and all its parts."""
+    """What the file holds out of sight, each line with its part, and all its parts, of which a PDF
+    is one."""
     if path.suffix.lower() == ".pdf":
-        return [("", line) for line in _in_pdf(path)], []
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(path))
+        return [("", line) for line in _in_pdf(reader)], [("", reader)]
     parts = list(_parts(path.read_bytes()))
     hidden = [(n, line) for n, root in parts if root is not None for line in _in_part(n, root)]
     if path.suffix.lower() == ".xlsx":
@@ -384,11 +486,15 @@ def _places(
     places = [*seen[:_HITS], *out_of_sight[:_HITS]]
     if (more := len(seen) + len(out_of_sight) - len(places)) > 0:
         places.append(f"{more} more")
-    told = {part for part, line in hidden if word.search(line)}
+    # What was not read may hold the word beside a place that was.
+    partly = any(line.startswith("[") and "not read" in line for line in text)
+    read = [*([] if partly else text), *(line for part, line in hidden if not part)]
     for name, root in parts:
-        # The lines of `text` are from the parts a page shows.
-        if root is None or name in told or (seen and _local(root) in _BODY and " > " not in name):
+        if root is None:
             continue
-        if word.search(_raw(root)):
-            places.append(name)
+        own = [line for part, line in hidden if part == name]
+        shows = not name or (" > " not in name and _local(root) in _READ)
+        listed = "\n".join(own) if _local(root) in _PROPERTIES or "customXml/" in name else ""
+        for place in _unnamed(word, _pieces(root, listed), [*own, *read] if shows else own):
+            places.append(f"{name}: {place}" if name else place)
     return places
