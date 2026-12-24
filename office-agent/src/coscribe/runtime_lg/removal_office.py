@@ -191,6 +191,27 @@ def other_version(paragraph: Any) -> Any:
     return None
 
 
+def unused_texts(parts: Sequence[tuple[str, Any]]) -> Iterator[tuple[str, str]]:
+    """The texts a workbook still stores although no cell shows them any more."""
+    own = [(name, root) for name, root in parts if root is not None and " > " not in name]
+    used = {
+        words_in(cell)
+        for _, root in own
+        if local_name(root) == "worksheet"
+        for cell in root.iter()
+        if local_name(cell) == "c" and cell.get("t") == "s"
+    }
+    for name, root in own:
+        if local_name(root) == "sst":
+            for number, text in enumerate(root):
+                if (
+                    str(number) not in used
+                    and local_name(text) == "si"
+                    and (said := words_in(text))
+                ):
+                    yield name, f"[text that no cell shows any more] {said}"
+
+
 def readings(root: Any) -> Iterator[str]:
     """What is printed small above Chinese or Japanese characters to say how they are read."""
     for node in root.iter():

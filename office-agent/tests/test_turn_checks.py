@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
@@ -502,3 +503,26 @@ def test_a_name_for_the_cells_of_one_sheet_is_listed(tmp_path: Path) -> None:
     note = _removal_note(tmp_path, ["a.xlsx"])
     assert "[names of bookmarks, cells or protected ranges] Hollis_Bay\n" in note + "\n"
     assert "_xlnm" not in note
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        '<div style="text-align:center"><font face="Calibri" size="220">Hollis Bay</font></div>',
+        '<div><font face="Calibri">Hollis</font></div><div><font face="Calibri">Bay</font></div>',
+        '<div><font>Hol</font><font color="#FF0000">lis<br>Bay</font></div>',
+    ],
+)
+def test_the_caption_of_a_button_on_a_sheet_is_listed(tmp_path: Path, caption: str) -> None:
+    Workbook().save(tmp_path / "a.xlsx")
+    with ZipFile(tmp_path / "a.xlsx", "a") as package:
+        package.writestr(
+            "xl/drawings/vmlDrawing1.vml",
+            '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:x="urn:schemas-microsoft-com:'
+            f'office:excel"><v:shape id="b"><v:textbox>{caption}</v:textbox>'
+            '<x:ClientData ObjectType="Button"/></v:shape></xml>',
+        )
+    note = _removal_note(tmp_path, ["a.xlsx"])
+    assert "[text in xl/drawings/vmlDrawing1.vml] Hollis Bay" in note
+    note = _removal_note(tmp_path, ["a.xlsx"], 'Remove the client name "Hollis Bay".')
+    assert "stored in xl/drawings/vmlDrawing1.vml (1)" in note

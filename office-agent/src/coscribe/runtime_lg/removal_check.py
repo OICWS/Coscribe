@@ -34,6 +34,7 @@ from .removal_office import (
     paragraphs,
     readings,
     signers,
+    unused_texts,
     words_in,
 )
 from .removal_pdf import JOINT, LISTED, NEW, READ_TEXT, in_pdf, pdf_pieces, read_elsewhere
@@ -233,8 +234,12 @@ def _parts(data: bytes, inside: str = "") -> Iterator[tuple[str, Any]]:
         for part in package.infolist():
             name = inside + part.filename
             if part.filename.endswith((".xml", ".rels", ".vml")):
+                xml = package.read(part)
+                if part.filename.endswith(".vml"):
+                    # Excel writes the breaks and spaces of a caption as HTML, which is no XML.
+                    xml = re.sub(rb"<br\s*/?>|&nbsp;", b" ", xml)
                 try:
-                    yield name, _decoded(etree.fromstring(package.read(part), parser))
+                    yield name, _decoded(etree.fromstring(xml, parser))
                 except etree.XMLSyntaxError:
                     yield name, None
             elif not inside and zipfile.is_zipfile(io.BytesIO(held := package.read(part))):
@@ -351,8 +356,8 @@ def _unread(root: Any, told: Sequence[_Told], page: str) -> Iterator[str]:
 
 
 def _said_by(node: Any) -> str:
-    """The text of a paragraph, or one that a chart, a pivot table or a link to another workbook
-    saved from its source."""
+    """The text of a paragraph or of a control on a sheet, or one that a chart, a pivot table or a
+    link to another workbook saved from its source."""
     kind = local_name(node)
     if kind == "p":
         return "" if _is_prompt(node) else words_in(node)
@@ -362,6 +367,10 @@ def _said_by(node: Any) -> str:
             local_name(up) == "c" and (kind == "f" or up.get("t") != "s")
         )
         return words_in(node) if kept else ""
+    if kind == "textbox":
+        # The caption of a button or a check box on a sheet, one element for each line.
+        lines = [line for line in node if local_name(line) != "txbxContent"]
+        return " ".join(filter(None, map(words_in, lines)))
     return node.get("v", "") if kind in ("s", "n") else ""
 
 
@@ -442,27 +451,6 @@ def _in_workbook(path: Path) -> Iterator[str]:
                 for cells in (by_column[n] for n in sorted(by_column) if look.min <= n <= look.max):
                     if line := shown(cells):
                         yield f"[hidden column] {sheet.title}!{cells[0].column_letter}: {line}"
-
-
-def _unused_texts(parts: Sequence[tuple[str, Any]]) -> Iterator[tuple[str, str]]:
-    """The texts a workbook still stores although no cell shows them any more."""
-    own = [(name, root) for name, root in parts if root is not None and " > " not in name]
-    used = {
-        words_in(cell)
-        for _, root in own
-        if local_name(root) == "worksheet"
-        for cell in root.iter()
-        if local_name(cell) == "c" and cell.get("t") == "s"
-    }
-    for name, root in own:
-        if local_name(root) == "sst":
-            for number, text in enumerate(root):
-                if (
-                    str(number) not in used
-                    and local_name(text) == "si"
-                    and (said := words_in(text))
-                ):
-                    yield name, f"[text that no cell shows any more] {said}"
 
 
 def _first(lines: Iterator[str], count: int = 5) -> list[str]:
@@ -735,7 +723,7 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
     hidden = [(n, line) for n, root in parts if root is not None for line in _in_part(n, root)]
     if path.suffix.lower() == ".xlsx":
         hidden += [("", line) for line in _in_workbook(path)]
-        hidden += _unused_texts(parts)
+        hidden += unused_texts(parts)
     # A file can have so many links that they come last, after what is rarer.
     for name, root in parts:
         if root is not None:
