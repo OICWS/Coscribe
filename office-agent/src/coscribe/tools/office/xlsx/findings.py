@@ -272,8 +272,12 @@ def check(workbook: Any, shown: Any, path: Path, written: Written) -> dict[str, 
         if name in workbook.sheetnames:
             found += _sheet_findings(workbook[name], shown[name], path)
     before = _before(written.before, found) if written.before and found else {}
-    older = [f for f in found if f.over <= before.get(f.problem(), -1.0)]
-    caused = [f for f in found if f not in older] + _unstyled_edits(workbook, written)
+    older: list[Found] = []
+    caused: list[Found] = []
+    for finding in found:
+        known = before.get(finding.problem())
+        (caused if known is None or finding.over > known else older).append(finding)
+    caused += _unstyled_edits(workbook, written)
     report: dict[str, Any] = {"findings": [f.line() for f in caused[:_LIMIT]]}
     if older:
         report["older_problems"] = _named(older)
