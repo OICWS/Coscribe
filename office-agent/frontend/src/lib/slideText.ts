@@ -72,7 +72,7 @@ export function textValues(el: Element): TextValues {
     letterSpacing: px(styleOf(el, "letter-spacing")) ?? 0,
     colour: hexColour(styleOf(el, "color") ?? styleOf(section, "color") ?? "") ?? "#000000",
     italic: styleOf(el, "font-style") === "italic",
-    underline: holders(el).every((h) => h.children.length === 1 && h.firstElementChild?.localName === "u"),
+    underline: isUnderlined(el),
     list: tag === "ul" ? "bullet" : tag === "ol" ? "numbered" : "none",
     align: align === "center" || align === "right" || align === "justify" ? align : "left",
     padding: px(styleOf(el, "padding")) ?? 0,
@@ -137,12 +137,22 @@ export function setList(el: Element, list: ListKind): Element {
   return next;
 }
 
+/** The `<u>` around all of the holder's text. One around a few of its words is not it. */
+const wholeUnderline = (holder: Element): Element | null => {
+  const only = holder.children.length === 1 ? holder.firstElementChild : null;
+  return only?.localName === "u" && only.textContent?.trim() === holder.textContent?.trim() ? only : null;
+};
+
+/** Whether all of the element's text is underlined, in a list every item's. */
+export const isUnderlined = (el: Element) => holders(el).length > 0 && holders(el).every(wholeUnderline);
+
 /** Underlines all of the element's text, or takes its underline off; a list item by item. */
 export function setUnderline(el: Element, on: boolean) {
   for (const holder of holders(el)) {
-    const only = holder.children.length === 1 && holder.firstElementChild?.localName === "u" ? holder.firstElementChild : null;
+    const only = wholeUnderline(holder);
     if (!on && only) only.replaceWith(...Array.from(only.childNodes));
     if (on && !only) {
+      for (const part of Array.from(holder.querySelectorAll("u"))) part.replaceWith(...Array.from(part.childNodes));
       const u = el.ownerDocument.createElement("u");
       u.append(...Array.from(holder.childNodes));
       holder.append(u);

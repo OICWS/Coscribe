@@ -13,6 +13,7 @@ from coscribe_pptx.appearance import (
     set_text_colour,
     uncoloured_objects,
 )
+from coscribe_pptx.references import remove_shape
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
     read_scheme_color,
@@ -26,7 +27,7 @@ from coscribe_pptx.xmlns import (
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._file_locks import locked_by_path
-from ..._pptx_shapes import describe_members, inherits_frame, set_slide_box, slide_box
+from ..._pptx_shapes import describe_members, inherits_frame, set_slide_box, slide_box, walk
 from ..._thumbnail import render_thumbnail
 from . import slide_builders as sb
 from . import toolkit_helpers as th
@@ -260,15 +261,21 @@ class ShapeToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         edit.scope.request(slide, shape.shape_id, "delete")
-        element = shape._element  # noqa: SLF001
-        element.getparent().remove(element)
-        result = edit.commit(edit.files)
-        return {
-            **result,
+        names = {s.shape_id: s.name for _, s in walk(target_slide.shapes)}
+        removed = remove_shape(target_slide._element, shape._element)  # noqa: SLF001
+        assert_ooxml_valid(target_slide.element, "DeleteShape")
+        edit.scope.removes(slide, removed)
+        result: dict[str, object] = {
+            **edit.commit(edit.files),
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
         }
+        if removed.connectors:
+            result["released_connectors"] = [names[number] for number in removed.connectors]
+        if removed.animations:
+            result["removed_animations"] = removed.animations
+        return result
 
     def list_pptx_shape_types(self) -> list[str]:
         """Every `shape_type` name `AddShape` accepts, sorted -- a

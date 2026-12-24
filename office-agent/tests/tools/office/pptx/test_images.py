@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -263,3 +264,83 @@ def test_add_pptx_scrim_survives_libreoffice_conversion(tmp_path: Path) -> None:
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
     assert (tmp_path / "deck.pdf").stat().st_size > 0
+
+
+def _pictures(path: Path) -> list[Any]:
+    from pptx import Presentation
+
+    return [s for s in Presentation(path).slides[0].shapes if s._element.tag.endswith("}pic")]
+
+
+def _colour_png(path: Path, colour: str, size: tuple[int, int] = (400, 100)) -> bytes:
+    from PIL import Image
+
+    Image.new("RGB", size, color=colour).save(path)
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize("scrim", [False, True])
+def test_a_second_background_replaces_the_first(tmp_path: Path, scrim: bool) -> None:
+    tools: Any = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    _colour_png(tmp_path / "one.png", "orange")
+    second = _colour_png(tmp_path / "two.png", "teal", (100, 400))
+    tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="one.png")
+    if scrim:
+        tools["AddTextBackdrop"](path="deck.pptx", slide=1)
+
+    receipt = tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="two.png")[
+        "receipt"
+    ]
+
+    [picture] = _pictures(tmp_path / "deck.pptx")
+    assert picture.image.blob == second
+    assert picture.crop_left == 0 and picture.crop_top > 0.3
+    assert receipt["collateral"] == []
+
+
+@pytest.mark.parametrize("cover", ["border", "faded", "ellipse"])
+def test_a_background_goes_behind_what_lets_it_through(tmp_path: Path, cover: str) -> None:
+    from lxml import etree
+    from PIL import Image
+    from pptx import Presentation
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = (0, 0, prs.slide_width, prs.slide_height)
+    if cover == "ellipse":
+        slide.shapes.add_shape(9, *box)
+    else:
+        image = Image.new("RGBA", (80, 60), "black")
+        if cover == "border":
+            image.paste((0, 0, 0, 0), (5, 5, 75, 55))
+        image.save(tmp_path / "over.png")
+        picture = slide.shapes.add_picture(str(tmp_path / "over.png"), *box)
+        if cover == "faded":
+            blip = picture._element.blipFill.blip
+            etree.SubElement(blip, blip.tag.replace("blip", "alphaModFix"), amt="30000")
+    prs.save(tmp_path / "deck.pptx")
+    _colour_png(tmp_path / "one.png", "orange")
+    _tools_by_name(tmp_path)["SetSlideBackground"](path="deck.pptx", slide=1, image_path="one.png")
+    shapes = Presentation(tmp_path / "deck.pptx").slides[0].shapes
+    assert len(shapes) == 2 and shapes[0].name == "Slide background"
+
+
+@pytest.mark.parametrize("cover", ["picture", "shape"])
+def test_a_background_nobody_would_see_is_refused(tmp_path: Path, cover: str) -> None:
+    from pptx import Presentation
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    _colour_png(tmp_path / "one.png", "orange")
+    box = (0, 0, prs.slide_width, prs.slide_height)
+    if cover == "picture":
+        slide.shapes.add_picture(str(tmp_path / "one.png"), *box).name = "Harbour photo"
+    else:
+        slide.shapes.add_shape(1, *box).name = "Harbour photo"
+    prs.save(tmp_path / "deck.pptx")
+    before = (tmp_path / "deck.pptx").read_bytes()
+    tools: Any = _tools_by_name(tmp_path)
+    with pytest.raises(ValueError, match="'Harbour photo' already covers slide 1"):
+        tools["SetSlideBackground"](path="deck.pptx", slide=1, image_path="one.png")
+    assert (tmp_path / "deck.pptx").read_bytes() == before

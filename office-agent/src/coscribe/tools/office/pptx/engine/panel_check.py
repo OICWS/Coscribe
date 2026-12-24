@@ -190,7 +190,7 @@ def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
 
 def _presentation_settings(
     prs: Any, *, resize: bool, notes_changed: bool
-) -> tuple[bytes, dict[str, tuple[str, bool, str]]]:
+) -> tuple[bytes, list[tuple[str, bool, str]]]:
     """Remove only the structural fields already checked against the operation."""
     root = deepcopy(prs.element)
     order = root.sldIdLst
@@ -211,20 +211,24 @@ def _presentation_settings(
         for size in root.xpath("./p:sldSz"):
             for field in ("cx", "cy"):
                 size.attrib.pop(field, None)
-    links = {}
+    links = []
     for rel in prs.part.rels.values():
         if rel.reltype == RT.SLIDE:
             continue
         if rel.reltype == RT.NOTES_MASTER and not rel.is_external:
-            # The first note allocates this rId among the slide relationships.
-            # A later insertion may move the same master to another rId.
+            # The first note adds this master and the last one retires it.
             if notes_changed and rel.target_ref == "notesMasters/notesMaster1.xml":
                 continue
-            key = rel.target_ref
-        else:
-            key = rel.rId
-        links[key] = (rel.reltype, rel.is_external, rel.target_ref)
-    return etree.tostring(root, method="c14n"), links
+        links.append((rel.reltype, rel.is_external, rel.target_ref))
+    # The build numbers relationships in the order it needs them, so compare what they lead to.
+    link = qn("r:id")
+    for node in root.iter():
+        rid = node.get(link)
+        if rid is not None:
+            if rid not in prs.part.rels:
+                raise VerificationError("Missing presentation relationship")
+            node.set(link, prs.part.rels[rid].target_ref)
+    return etree.tostring(root, method="c14n"), sorted(links)
 
 
 def _same_slide(old: bytes, new: bytes, scale: float) -> bool:
@@ -455,7 +459,15 @@ class PanelCheck:
         notes_changed = any(s.has_notes_slide for s in originals) != any(
             s.has_notes_slide for s in slides
         )
-        structure_changed = len(slides) != len(originals) or scale != 1 or notes_changed
+        structure_changed = (
+            len(slides) != len(originals)
+            or scale != 1
+            or notes_changed
+            # Notes on an earlier slide than before move the notes master among the
+            # relationships, and with it the numbers that the presentation names.
+            or prs.part.blob != self.prs.part.blob
+            or prs.part.rels.xml != self.prs.part.rels.xml
+        )
         if structure_changed and _presentation_settings(
             self.prs, resize=scale != 1, notes_changed=notes_changed
         ) != _presentation_settings(prs, resize=scale != 1, notes_changed=notes_changed):
