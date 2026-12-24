@@ -1,6 +1,6 @@
 """The checker run after every block write, on the recalculated copy: what a reader would see
-wrong, by cell, so the model can fix it in the next call. Only findings the model can act on
-are reported."""
+wrong, by cell. What the write caused is for the model to fix in the next call; what the
+workbook had before it is only named, since nobody asked for that to change."""
 
 from __future__ import annotations
 
@@ -11,9 +11,13 @@ from typing import Any
 from coscribe_xlsx.columns import explicit_width_starts, sheet_spans
 
 from .column_layout import column_width, sheet_default_width
-from .column_widths import needed_width
+from .column_widths import PADDING, needed_width
 
 _LIMIT = 25
+_OLDER_NAMED = 5
+# The margins Excel keeps inside a column, 5 pixels of 7 to a character. `needed_width` asks for
+# more, which is right for sizing a column but calls a value that fits cut off.
+_MARGIN = 0.71
 # A column of width w shows about 7w + 5 pixels; a default row is 20 pixels.
 _PX_PER_CM = 96 / 2.54
 _EMU_PER_CM = 360000
@@ -32,6 +36,12 @@ class Found:
     on_sheet: bool = False
     severity: str = "error"
     fix: str = ""
+    # How far the value is over its column, to tell whether a write made an older problem worse.
+    over: float = 0.0
+
+    def problem(self) -> tuple[str, str, str]:
+        """What makes it the same problem before and after a write, without the widths in it."""
+        return self.sheet, self.cell, self.text.partition(" (needs width")[0]
 
     def line(self) -> str:
         if self.on_sheet or not self.cell:
@@ -45,6 +55,8 @@ class Written:
 
     cells: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
     sheets_with_content: set[str] = field(default_factory=set)
+    # The workbook as it was, under its new sheet names; None for a new one.
+    before: Path | None = None
 
     def add(self, sheet: str, coordinate: str, looked: bool) -> None:
         self.cells.setdefault(sheet, []).append((coordinate, looked))
@@ -77,7 +89,7 @@ def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[Found]:
             width = column_width(spans, cell.column, default)
             if width == 0:  # Hidden spans and deliberately closed columns do not print.
                 continue
-            need = needed_width(value, cell.number_format)
+            need = needed_width(value, cell.number_format) - PADDING + _MARGIN
             if need <= width or cell.alignment.wrap_text:
                 continue
             letter = get_column_letter(cell.column)
@@ -85,9 +97,10 @@ def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[Found]:
                 found.append(
                     Found(
                         sheet.title,
-                        f"prints as ### (needs width {need:.0f}, has {width:.0f})",
+                        f"prints as ### (needs width {need:.1f}, has {width:.1f})",
                         cell.coordinate,
                         fix=f"widen column {letter}",
+                        over=need - width,
                     )
                 )
             elif sheet.cell(cell.row, cell.column + 1).value not in (None, ""):
@@ -96,6 +109,7 @@ def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[Found]:
                         sheet.title,
                         f"text is cut off; widen column {letter} or wrap it",
                         cell.coordinate,
+                        over=need - width,
                     )
                 )
     return found
@@ -248,14 +262,46 @@ def _unstyled_edits(workbook: Any, written: Written) -> list[Found]:
     return found
 
 
-def check(workbook: Any, shown: Any, path: Path, written: Written) -> list[str]:
+def check(workbook: Any, shown: Any, path: Path, written: Written) -> dict[str, Any]:
     """`workbook` holds the formulas, `shown` the recalculated values of the same file."""
     found = []
     for name in written.cells:
         if name in workbook.sheetnames:
             found += _sheet_findings(workbook[name], shown[name], path)
-    found += _unstyled_edits(workbook, written)
-    return [f.line() for f in found[:_LIMIT]]
+    before = _before(written.before, shown, found) if written.before and found else {}
+    older = [f for f in found if f.over <= before.get(f.problem(), -1.0)]
+    caused = [f for f in found if f not in older] + _unstyled_edits(workbook, written)
+    report: dict[str, Any] = {"findings": [f.line() for f in caused[:_LIMIT]]}
+    if older:
+        report["older_problems"] = _named(older)
+    return report
+
+
+def _before(path: Path, shown: Any, found: list[Found]) -> dict[tuple[str, str, str], float]:
+    """The problems the sheets of `found` had before the write, with how far over each was."""
+    from openpyxl import load_workbook
+
+    workbook, values = load_workbook(str(path)), load_workbook(str(path), data_only=True)
+    problems = {}
+    for name in {f.sheet for f in found} & set(workbook.sheetnames):
+        for row in workbook[name].iter_rows():
+            for cell in row:
+                # Many programs save formulas without their results. The new result stands in, so
+                # a formula nobody touched is not taken for a new problem.
+                if _is_formula(cell.value) and values[name][cell.coordinate].value is None:
+                    values[name][cell.coordinate].value = shown[name][cell.coordinate].value
+        for finding in _sheet_findings(workbook[name], values[name], path):
+            problems[finding.problem()] = finding.over
+    return problems
+
+
+def _named(older: list[Found]) -> str:
+    places = [f"{f.sheet}!{f.cell}" for f in older[:_OLDER_NAMED]]
+    more = f" and {len(older) - len(places)} more" if len(older) > len(places) else ""
+    return (
+        f"The workbook had these layout problems before this edit: {', '.join(places)}{more}. "
+        "Leave them as they are unless you made this workbook or the user asked for them."
+    )
 
 
 def sheet_findings(workbook: Any, shown: Any, path: Path) -> list[Found]:
