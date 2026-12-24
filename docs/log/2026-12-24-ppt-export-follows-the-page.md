@@ -8,7 +8,8 @@ Part of #1341 (batch 47, V6, export half). Ten defects where the page and the .p
   corners go around the outline in order, so a crossed one and a triangle closed by repeating its
   first corner keep their shape (217). An open `<polyline>` or `<path>` keeps its fill (228).
 - **Sections.** A `<br/>` inside bold, italic or a span is a line break in a table cell, and a new
-  line in the source is a space, as in HTML (151). Text outside every element that could show it
+  line in the source is a space, as in HTML (151), and the file has a real line break where
+  it had a line feed inside the text, also in a chart's title. Text outside every element that could show it
   is an error that names the text; before, the build dropped it and reported success (193).
 - **Pictures.** The alternative text of a section's picture, and an `aria-label` or `<title>` on a
   page's picture, is in the deck, and survives turning a page into a section (366).

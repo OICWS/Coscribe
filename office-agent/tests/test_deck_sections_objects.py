@@ -211,8 +211,26 @@ def test_a_break_at_any_depth_is_a_line_of_its_cell(tmp_path: Path) -> None:  # 
 
     assert report.ok, report.errors()
     table = _shape(prs.slides[0], "t").table
+    # python-pptx reads an `a:br` as \v, and a line feed inside a run as \n.
     texts = [row.cells[0].text_frame.text for row in table.rows]
-    assert texts == ["10\n20", "10\n20", "a 10\n20 z", "10\n20", "10 20", "10\n\n20"]
+    assert texts == ["10\v20", "10\v20", "a 10\v20 z", "10\v20", "10 20", "10\v\v20"]
+
+
+def test_a_chart_title_of_two_lines_has_a_line_break(tmp_path: Path) -> None:
+    chart = {
+        "type": "column",
+        "title": "Sales\nby month",
+        "categories": ["Jan"],
+        "series": [{"name": "A", "values": [1]}],
+    }
+    box = "left:100px;top:200px;width:900px;height:600px"
+    section = f'<section>{_TITLE}<x-chart style="{box}">{json.dumps(chart)}</x-chart></section>'
+
+    report, prs = _compile(tmp_path, section)
+
+    assert report.ok, report.errors()
+    [title] = [s.chart.chart_title for s in prs.slides[0].shapes if s.has_chart]
+    assert title.text_frame.text == "Sales\vby month"
 
 
 _STACK = '<x-stack style="left:9px;top:200px;width:900px;height:300px">{}</x-stack>'

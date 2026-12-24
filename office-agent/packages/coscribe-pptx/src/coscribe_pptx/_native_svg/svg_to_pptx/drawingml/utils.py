@@ -3805,6 +3805,23 @@ def estimate_text_width(text: str, font_size: float, font_weight: str = '400') -
     return sum(estimate_text_cluster_widths(text, font_size, font_weight))
 
 
+def text_runs_xml(run_properties: str, text: str) -> str:
+    """Build the runs of ``text``, with an ``a:br`` where a line ends.
+
+    A line feed inside ``a:t`` is a character of the text, not a line break.
+    ``run_properties`` is the whole ``a:rPr`` element.
+    """
+    lines = text.replace('\r\n', '\n').split('\n')
+    runs = []
+    for index, line in enumerate(lines):
+        if index:
+            runs.append(f'<a:br>{run_properties}</a:br>')
+        if line or len(lines) == 1:
+            space = ' xml:space="preserve"' if line != line.strip() else ''
+            runs.append(f'<a:r>{run_properties}<a:t{space}>{_xml_escape(line)}</a:t></a:r>')
+    return ''.join(runs)
+
+
 def _xml_escape(text: str) -> str:
     """Escape XML special characters."""
     return (text.replace('&', '&amp;')

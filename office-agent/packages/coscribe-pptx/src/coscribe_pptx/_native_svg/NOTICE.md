@@ -55,13 +55,14 @@ The app also imports the conversion helpers for viewing and editing.
    observe the original bytes before optimization. The deck engine checks them on
    panel edits and undo (#1406). `ProjectImageSource` now lives beside `ShapeResult`
    in `context.py`. The image resolver is unchanged.
-9. Four conversions in `elements.py`, `styles.py` and `utils.py` follow the SVG where upstream's
+9. Conversions in `elements.py`, `styles.py`, `utils.py` and `native_objects/` follow the SVG where upstream's
    did not. A circle with one dash is an arc at any thickness, starts at three o'clock, turns
    about the point its `rotate()` names, honours an offset (`_drawn_dash`) and has the ends its
    `stroke-linecap` names (`_arc_end`). A linear
    gradient's stops are placed across the whole box, solid beyond its two ends
    (`_stops_across_box`). A `<polyline>` keeps its fill. A picture carries its `aria-label` or
-   `<title>` as `descr` (`picture_description`).
+   `<title>` as `descr` (`picture_description`). A line feed in a table cell or a chart's title
+   is an `a:br` (`text_runs_xml`).
 10. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
 
 The upstream project checks its own attribution (SKILL.md metadata, LICENSE, SPONSORS) at its
