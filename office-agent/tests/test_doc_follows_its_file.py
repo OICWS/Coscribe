@@ -7,9 +7,11 @@ import io
 import os
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from coscribe_dashboard import dashboard_folder, is_dashboard
 from docx import Document
 from PIL import Image
 
@@ -184,3 +186,69 @@ def test_a_doc_does_not_take_over_a_folder_another_doc_left(tmp_path: Path) -> N
     with pytest.raises(FileExistsError):
         move_document(new, old)
     assert new.is_file()
+
+
+def _nested_with_pictures(folder: Path) -> tuple[Path, Path]:
+    outer = _with_history(folder, "plan", "Printer repair")
+    return _doc(outer.with_suffix(".doc"), "nested", "in brackets", "Notes"), outer
+
+
+def _over_a_word_file(folder: Path) -> tuple[Path, Path]:
+    (folder / "plan.md").write_text("Notes\n")
+    (folder / "plan.doc").write_bytes(b"\xd0\xcf\x11\xe0 an old Word document")
+    return _doc(folder, "orders", "in brackets"), folder / "plan.md"
+
+
+def _over_a_folder_of_other_files(folder: Path) -> tuple[Path, Path]:
+    (folder / "plan.md").write_text("Notes\n")
+    (folder / "plan.doc").mkdir()
+    (folder / "plan.doc" / "budget.xlsx").write_bytes(b"budget")
+    return _doc(folder, "orders", "in brackets"), folder / "plan.md"
+
+
+def _into_its_own_folder(folder: Path) -> tuple[Path, Path]:
+    doc = _with_history(folder, "plan", "Printer repair")
+    return doc, doc.with_suffix(".doc") / "copy.md"
+
+
+def _beside_a_folder_left_behind(folder: Path) -> tuple[Path, Path]:
+    _with_history(folder, "plan", "Printer repair").unlink()
+    (folder / "orders.md").write_text(HEAD + "Forklifts\n")
+    return folder / "orders.md", folder / "plan.md"
+
+
+@pytest.mark.parametrize("how", ["move", "copy"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        _nested_with_pictures,
+        _over_a_word_file,
+        _over_a_folder_of_other_files,
+        _into_its_own_folder,
+        _beside_a_folder_left_behind,
+    ],
+)
+def test_replacing_a_document_takes_nothing_but_its_own_folder(
+    tmp_path: Path, case: Callable[[Path], tuple[Path, Path]], how: str
+) -> None:
+    source, target = case(tmp_path)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    with pytest.raises((ValueError, FileExistsError)):
+        if how == "move":
+            move_document(source, target, overwrite=True)
+        else:
+            copy_document(source, target, None)
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+def test_a_report_copied_to_a_name_that_shares_its_folder_keeps_the_folder(tmp_path: Path) -> None:
+    source, target = tmp_path / "sales.html", tmp_path / "sales.htm"
+    for path in (source, target):
+        path.write_text('<head><meta name="coscribe" content="dashboard"></head>')
+    assert is_dashboard(source.read_bytes())
+    folder = dashboard_folder(source)
+    folder.mkdir()
+    (folder / "data.json").write_text("{}")
+    with contextlib.suppress(ValueError, OSError):
+        copy_document(source, target, None)
+    assert (folder / "data.json").is_file()

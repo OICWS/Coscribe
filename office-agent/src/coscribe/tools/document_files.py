@@ -111,15 +111,31 @@ def _replaced_sides(
     source: Path, target: Path, sides: tuple[Path, Path] | None
 ) -> Path | None:
     """The folder a replaced document leaves behind: its pictures, comments and history describe
-    the old content, so the document that takes its name must not inherit them."""
-    if not target.is_file() or _same_file(source, target):
+    the old content, so the document that takes its name must not inherit them. Refuses to take
+    or remove anything but that folder: replacing a document allows nothing else to go."""
+    if _same_file(source, target):
         return None
-    folder = _sides(target, target)
-    if folder is None or (sides and folder[0] in sides):
-        return None
-    if source.resolve().is_relative_to(folder[0].resolve()):
-        raise ValueError(f"{source.name} is in the folder of the document it would replace")
-    return folder[0]
+    replaced = _sides(target, target) if target.is_file() else None
+    own = replaced[0] if replaced else None
+    old, new = sides or (None, None)
+    if new is None and target.suffix.lower() == ".md" and _is_doc_file(source):
+        # Another Doc's comments and history would show as this one's.
+        orphan = target.with_suffix(".doc")
+        new = orphan if orphan.is_dir() else None
+    if new and new not in (old, own) and new.exists():
+        raise FileExistsError(f"Destination already exists: {new.name}")
+    mine = sides or _sides(source, target)
+    kept = [source, *(mine[:1] if mine else ())]
+    for folder in {new, own} - {old, None}:
+        if folder and any(_inside(path, folder) for path in kept):
+            raise ValueError(f"{source.name} is in the folder of the document it would replace")
+    if any(_inside(target, folder) for folder in sides or ()):
+        raise ValueError(f"{target.name} would be in the document's own folder")
+    return None if own in (sides or ()) else own
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    return path.resolve().is_relative_to(folder.resolve())
 
 
 def _same_file(source: Path, target: Path) -> bool:
@@ -146,8 +162,8 @@ def copy_document(
         before = {p: _snapshot(p) for p in paths}
         if known is not None and (before[target] or {}).get(".") != known:
             raise ValueError(_CHANGED)
-        if sides and sides[1].exists() and not target.exists():
-            raise FileExistsError(f"Destination already exists: {sides[1].name}")
+        if _replaced_sides(source, target, sides) != left:
+            raise OSError(_CHANGED)
         for path in {target, *folders} - set((sides or ())[:1]):
             if scope and scope.resolve(str(path), write=True, delete=path == left) != path:
                 raise OSError(_CHANGED)
@@ -213,21 +229,10 @@ def move_document(
             sides = _sides(source, target)
         paths = {source, target}
         if sides:
-            old, new = sides
-            if old != new and new.exists() and (
-                not overwrite or not target.exists() or deck or not new.is_dir()
-            ):
-                raise FileExistsError(f"Destination already exists: {new.name}")
-            if old in target.parents or new in source.parents or new == target:
-                raise OSError("The move overlaps the document's own files")
             paths.update(sides)
         if replaced and replaced != folder:
             paths.add(replaced / MANIFEST)
         left = _replaced_sides(source, target, sides)
-        orphan = target.with_suffix(".doc")
-        if not sides and not target.exists() and orphan.is_dir() and _is_doc_file(source):
-            # Another Doc's comments and history would show as this one's.
-            raise FileExistsError(f"Destination already exists: {orphan.name}")
         if left:
             paths.add(left)
         folders = [*(sides or ()), *([left] if left else [])]
