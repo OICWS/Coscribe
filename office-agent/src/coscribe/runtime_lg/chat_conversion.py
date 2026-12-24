@@ -131,8 +131,7 @@ def _convert(db: sqlite3.Connection, src: Path, log: MessageLog) -> None:
 
 
 def _prepare(saver: ChatSaver, src: Path) -> None:
-    folder = saver.database.parent / "chats"
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = saver.database.parent
     saver.log = MessageLog(folder, saver.serde)
     with closing(sqlite3.connect(saver.database)) as db:
         db.executescript(SCHEMA)
@@ -153,11 +152,17 @@ def _prepare(saver: ChatSaver, src: Path) -> None:
 
 @asynccontextmanager
 async def open_chat_store(original: Path) -> AsyncIterator[ChatSaver]:
-    path = original.with_name("chat_state.sqlite")
+    """Open the store beside its logs. Every host passes the original path on every start."""
+    path = original.parent / "chats" / "runtime_lg_checkpoints.sqlite"
+    if path.resolve() != original.parent.resolve() / "chats" / path.name or (
+        path.exists() and original.exists() and path.samefile(original)
+    ):
+        raise ValueError("Linked chat database or directory")
     if not path.exists() and original.exists():
         needed = store.START_RESERVE + original.stat().st_size
         if store.free_space(original) < needed:
             raise OSError(f"Chat conversion needs {needed:,} bytes free on {original.parent}")
+    path.parent.mkdir(mode=0o700, exist_ok=True)
     async with ChatSaver.from_conn_string(str(path)) as opened:
         saver = cast(ChatSaver, opened)
         saver.path = saver.database = path

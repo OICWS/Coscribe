@@ -1650,7 +1650,7 @@ def test_scheduled_retry_and_approval_across_two_restarts(tmp_path, monkeypatch)
         task_url = f"/api/scheduled-tasks/{tid}"
         rid = client.post(f"{task_url}/run", json={}).json()["run"]["run_id"]
         assert _wait_for_run_status(client, tid, rid)["status"] == "failed"
-    assert (tmp_path / "state" / "chat_state.sqlite").is_file()
+    assert (tmp_path / "state" / "chats" / "runtime_lg_checkpoints.sqlite").is_file()
     assert not (tmp_path / "state" / "runtime_lg_checkpoints.sqlite").exists()
     url = f"{task_url}/runs/{rid}"
     with _client_lg(tmp_path, monkeypatch, model) as client:

@@ -52,7 +52,7 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
     src = tmp_path / "old.db"
     async with open_chat_store(src) as s:
         await put(s, [])
-        assert not list((tmp_path / "chats").iterdir())
+        assert not list((tmp_path / "chats").glob("*.jsonl"))
         with patch.object(chat_store, "_encode", wraps=chat_store._encode) as pack:
             first = await put(s, [photo, answer])
             second = await put(s, [photo, answer, result, text], first)
@@ -92,7 +92,7 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
 async def test_never_reads_a_prefix(tmp_path, damage):
     async with open_chat_store(tmp_path / "old.db") as s:
         await put(s, [HumanMessage("first"), HumanMessage("last")])
-        path = next((tmp_path / "chats").iterdir())
+        path = next((tmp_path / "chats").glob("*.jsonl"))
         if damage == "file":
             path.unlink()
         elif damage == "header":
@@ -120,7 +120,7 @@ async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
     async with open_chat_store(src) as s:
         await put(s, [HumanMessage("one")], cfg)
         folder = tmp_path / "chats"
-        stale = next(folder.iterdir())
+        stale = next(folder.glob("*.jsonl"))
         orphan = folder / "unknown.jsonl"
         orphan.write_bytes(b"unpublished")
         with patch.object(Path, "unlink", side_effect=PermissionError):
@@ -128,7 +128,7 @@ async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
         assert stale.exists() and await s.aget_tuple(cfg) is None
         await put(s, [HumanMessage("two")], cfg)
         await put(s, [HumanMessage("three")], config("../con:test"))
-        assert len(list(folder.iterdir())) == 4
+        assert len(list(folder.glob("*.jsonl"))) == 4
     async with open_chat_store(src) as s:
         assert not stale.exists()
         assert orphan.read_bytes() == b"unpublished" and orphan.name in caplog.text
@@ -144,7 +144,7 @@ async def test_reserves_apply_before_append(tmp_path, monkeypatch):
             if amount < 512:
                 with pytest.raises(checkpoint_store.LowDiskSpace):
                     await put(s, [HumanMessage("no")])
-        assert not list((tmp_path / "chats").iterdir())
+        assert not list((tmp_path / "chats").glob("*.jsonl"))
 
 
 class Full(sqlite3.Connection):
@@ -257,7 +257,7 @@ async def test_process_death(tmp_path, stage):
         await put(s, [*expected, c])
         assert await messages(s) == [*expected, c]
         if stage == "middle":
-            raw = next((tmp_path / "chats").iterdir()).read_bytes().splitlines()
+            raw = next((tmp_path / "chats").glob("*.jsonl")).read_bytes().splitlines()
             assert len(raw[2]) == 10 and json.loads(raw[3])["n"] == 2
 
 
@@ -308,7 +308,7 @@ async def test_windows_lock(tmp_path):
     ready, done = ctx.Event(), ctx.Event()
     async with open_chat_store(src) as s:
         await put(s, [HumanMessage("a")])
-        path = next((tmp_path / "chats").iterdir())
+        path = next((tmp_path / "chats").glob("*.jsonl"))
         proc = child(_lock, path, ready, done)
         try:
             assert ready.wait(30)

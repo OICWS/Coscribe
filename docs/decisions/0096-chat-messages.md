@@ -17,11 +17,13 @@ packed representation when JSON would lose information. A changed list is record
 half-open ranges, so edits, clears and rewinds preserve earlier messages.
 
 Take the SQLite write lock before appending. Sync the file before publishing the line
-index and checkpoint together in `chat_state.sqlite`. Only committed references count.
+index and checkpoint together in `chats/runtime_lg_checkpoints.sqlite`. Only committed
+references count.
 Pending writes, including tool results and approvals, stay in SQLite. Missing or damaged
 references fail the read. A deletion records the file for cleanup in the same commit.
 
-On first startup, lock the original `runtime_lg_checkpoints.sqlite` against writers.
+On first startup, lock the original `runtime_lg_checkpoints.sqlite` in the state directory
+against writers. It stays outside `chats/`.
 Copy the retained checkpoints and verify each one with its pending writes before advancing
 a durable cursor. Log unreadable threads and leave them in the original. Keep that database
 in place until its owner removes it. The conversion never runs again after completion.

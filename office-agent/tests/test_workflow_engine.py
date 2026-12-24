@@ -839,7 +839,7 @@ async def test_restart_retry_and_approval_from_disk(tmp_path, converted, thread)
             r.checkpoint["id"] async for r in saver.alist({"configurable": {"thread_id": thread}})
         ]
     async with CheckpointConversations.open(path) as saver:
-        assert saver.path == tmp_path / "chat_state.sqlite"
+        assert saver.path == tmp_path / "chats" / "runtime_lg_checkpoints.sqlite"
         await CheckpointConversations(saver).prune_stored()
         assert [
             r.checkpoint["id"] async for r in saver.alist({"configurable": {"thread_id": thread}})
@@ -851,4 +851,4 @@ async def test_restart_retry_and_approval_from_disk(tmp_path, converted, thread)
         assert done.status == "completed"
     assert len(h.scripts) == 1 and h.model.i == 2
     assert _tool_names(h) == ["Grep", "Grep", "Write"]
-    assert not list((tmp_path / "chats").iterdir())
+    assert not list((tmp_path / "chats").glob("*.jsonl"))
