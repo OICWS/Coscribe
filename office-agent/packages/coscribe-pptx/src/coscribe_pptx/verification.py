@@ -255,6 +255,9 @@ def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) 
     _style_fields(shape, at, fields, asked)
 
 
+_SLIDE_NAMES = {"slide sections": "{*}sectionLst", "custom shows": _P + "custShowLst"}
+
+
 def _fields(
     name: str,
     data: bytes | None,
@@ -281,6 +284,9 @@ def _fields(
         order = root.find(_P + "sldIdLst")
         if order is not None:
             fields["slide list"] = _take(order)
+        for at, tag in _SLIDE_NAMES.items():
+            if at in whole and (listed := next(root.iter(tag), None)) is not None:
+                fields[at] = _take(listed)
     elif number is not None:
         at = f"transition slide {number}"
         if at in whole and (found := find_transition(root)) is not None:
@@ -395,6 +401,17 @@ class EditScope:
     def slide_list(self) -> None:
         self.whole.add("slide list")
         self.requested.add("slide list")
+
+    def slide_names(self) -> None:
+        """A removed slide leaves the sections and custom shows that listed it."""
+        self.whole.update(_SLIDE_NAMES)
+        self.consequences.update(_SLIDE_NAMES)
+
+    def unlinks(self, slide: int, shape: int) -> None:
+        """An object that opened a removed slide opens nothing now."""
+        at = f"slide {slide} shape {shape}"
+        self.whole.add(at)
+        self.consequences.add(at)
 
     def slide_field(self, slide: int, field: str) -> None:
         at = f"{field} slide {slide}"

@@ -186,8 +186,6 @@ def _deck(path: Path) -> tuple[list[str], list[str]]:
         shown = next((line for line in body if line.strip()), "")
         outline.append(f"[slide {number}] {shown.lstrip('# ')[:200]}")
         text += [f"[slide {number}]", *body]
-        if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
-            text.append(f"[notes] {slide.notes_slide.notes_text_frame.text}")
     return outline, text
 
 

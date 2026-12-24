@@ -13,6 +13,7 @@ from ..drawingml.utils import (
     detect_text_lang,
     text_has_rtl_characters,
     text_uses_rtl,
+    text_runs_xml,
 )
 from .chart_data import (
     _DEFAULT_CHART_COLORS,
@@ -625,12 +626,13 @@ def _chart_title_paragraph_xml(
         else ''
     )
     run_rtl = '<a:rtl val="1"/>' if text_has_rtl_characters(text) else ''
-    return (
-        f'<a:p><a:pPr{rtl_attr}/><a:r><a:rPr lang="{lang}" '
+    runs = text_runs_xml(
+        f'<a:rPr lang="{lang}" '
         f'sz="{font_size}">{fill_xml}{_font_face_xml(font_face, primary_language)}'
-        f'{run_rtl}</a:rPr>'
-        f"<a:t>{_xml_escape(text)}</a:t></a:r></a:p>"
+        f'{run_rtl}</a:rPr>',
+        text,
     )
+    return f'<a:p><a:pPr{rtl_attr}/>{runs}</a:p>'
 
 
 def _chart_title_xml(

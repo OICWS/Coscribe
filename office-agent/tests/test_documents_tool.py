@@ -284,6 +284,11 @@ def _language(path: Path) -> tuple[str | None, str | None, str | None]:
         ("", "# 報告\n\nこれはテストです。", ("en-US", "ja-JP", "游ゴシック")),
         ("", "# 보고서\n\n본문입니다.", ("en-US", "ko-KR", "맑은 고딕")),
         ("zh-Hant", "# 報告\n\n正文。", ("en-US", "zh-TW", "微軟正黑體")),
+        ("zh-Hant-TW", "# 報告\n\n正文。", ("en-US", "zh-TW", "微軟正黑體")),
+        ("zh-Hant-CN", "# 報告\n\n正文。", ("en-US", "zh-TW", "微軟正黑體")),
+        ("zh-Hans-CN", "# 报告\n\n正文。", ("en-US", "zh-CN", "微软雅黑")),
+        ("cmn-Hans-CN", "# 报告\n\n正文。", ("en-US", "zh-CN", "微软雅黑")),
+        ("ja-Jpan-JP", "# 報告\n\n本文。", ("en-US", "ja-JP", "游ゴシック")),
         ("en-gb", "# Report\n\nPlain text.", ("en-GB", None, "微软雅黑")),
     ],
 )

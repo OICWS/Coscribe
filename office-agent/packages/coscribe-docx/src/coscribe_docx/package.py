@@ -103,6 +103,17 @@ class Package:
                 target = posixpath.join("/", folder, rel.get("Target", ""))
                 yield posixpath.normpath(target).lstrip("/")
 
+    def types(self, kind: str) -> Iterator[tuple[str, str]]:
+        """Each part the document links to as this kind, with the content type it is given."""
+        root = self.xml("[Content_Types].xml")
+        types = {
+            (node.get("PartName") or f".{node.get('Extension')}").lower(): node.get("ContentType")
+            for node in (root if root is not None else ())
+        }
+        for name in dict.fromkeys(self._linked(self.main, f"{LINKS}/{kind}")):
+            named = types.get(f"/{name}".lower())
+            yield name, named or types.get(posixpath.splitext(name)[1].lower()) or ""
+
     def stories(self) -> list[tuple[str, Any]]:
         """The body, then each header, footer and note part, once."""
         first = [self.main] if self._body else []
