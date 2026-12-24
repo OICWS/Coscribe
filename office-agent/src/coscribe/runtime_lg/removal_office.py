@@ -80,12 +80,19 @@ _WORDS = re.compile(r"[^\W\d_]{2,}[ ,].*[^\W\d_]{2,}|@|[\u4e00-\u9fff]")
 # codes, which are read elsewhere.
 _GIVEN = frozenset(
     "theme themeFamily clrScheme fontScheme fmtScheme extraClrScheme custClr font latin ea cs sym"
-    " buFont rFonts mathFont lsdException tblStyle cellStyle tableStyle numFmt cSld sheet fldSimple"
+    " buFont rFonts mathFont lsdException tblStyle cellStyle tableStyle cSld sheet fldSimple"
     " Relationship Override Default".split()
 )
-# The same for one attribute: a shape's name, a style's, the code of an old drawing's look.
+# The words in the pattern of a number or of a numbered list: "Client "0 or Client %1.
+_IN_PATTERN = {"formatCode": re.compile(r'"([^"]*)"'), "lvlText": re.compile(r"([^%]+)(?:%\d)?")}
+# The same as `_GIVEN` for one attribute: a shape's name, a style's.
 _GIVEN_HERE = frozenset({("cNvPr", "name"), ("docPr", "name"), ("name", "val")})
-_CODE = frozenset({"style", "gfxdata", "formatCode", "path", "eqn", "Ignorable", "Requires"})
+# The elements whose text the reader or the rest of the scan gives, and references to cells.
+_TEXTS = frozenset(
+    "t v f delText instrText lpstr formula formula1 formula2 definedName sheetName".split()
+)
+# How an old drawing looks.
+_CODE = frozenset({"style", "gfxdata", "path", "eqn", "Ignorable", "Requires"})
 
 
 def local_name(node: Any) -> str:
@@ -98,14 +105,19 @@ def attribute(node: Any, names: Sequence[str]) -> str:
 
 
 def loose_words(root: Any) -> Iterator[str]:
-    """The attributes that read like words and are not known to be a program's own, so that a
-    place no table here names is still listed."""
-    for node in root.iter():
+    """The attributes and texts that read like words and are not known to be read elsewhere or to
+    be a program's own, so that a place no table here names is still listed."""
+    for node in () if local_name(root) in ("Properties", "coreProperties") else root.iter():
         kind = local_name(node)
         if not kind or kind in _GIVEN or (kind == "tag" and node.get("name")):
             continue
-        for key, value in node.items():
+        text = [] if len(node) or kind in _TEXTS else [(kind, node.text or "")]
+        for key, value in [*node.items(), *text]:
             name = key.rpartition("}")[2]
+            if pattern := _IN_PATTERN.get(kind if kind == "lvlText" else name):
+                texts = (" ".join(text.split()) for text in pattern.findall(value))
+                yield from (text for text in texts if re.search(r"[^\W\d_]{3}", text))
+                continue
             own = name in _CODE or (kind, name) in _GIVEN_HERE
             if not own and _WORDS.search(value):
                 yield " ".join(value.split())
