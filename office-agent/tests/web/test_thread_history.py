@@ -514,6 +514,8 @@ def test_export_holds_what_each_compaction_folded_away(
             "/api/threads/t_all/side-chat",
             json={"messages": [{"role": "user", "text": "What was last?"}]},
         )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        assert client.get("/api/threads/t_all/export").text == exported
 
     said = [line for line in exported.splitlines() if line and not line.startswith("#")][1:]
     assert said == ["q1", "one", "q2", "two", "q3", "three", "q4", "four", "q5", "five"]
