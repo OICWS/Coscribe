@@ -20,11 +20,12 @@ REMOVAL = (
     "\n\nThe request speaks of taking something out. If it asks for that, it has to be gone from "
     "the whole file, not only from the page, and the file must not say what was taken out. A "
     "note, a table or a checklist that lists the kinds of private details describes them too: "
-    "where the request wants one, word those in general terms, and tell the user the rest in your "
-    "reply. It can say that comments, tracked changes or properties were cleaned.\n\nA sheet, a "
-    "table or a text that the request says to keep unchanged stays exactly as it is, also when it holds such words: "
-    "don't edit it, and tell the user what is still in it. If the request asks to take nothing "
-    "out, take nothing out: the places below are then for your information.{found}"
+    "where the request wants one, word those in general terms, and tell the user the rest in "
+    "your reply. It can say that comments, tracked changes or properties were cleaned.\n\nA "
+    "sheet, a table or a text that the request says to keep unchanged stays exactly as it is, "
+    "also when it holds such words: don't edit it, and tell the user what is still in it. If the "
+    "request asks to take nothing out, take nothing out: the places below are then for your "
+    "information.{found}"
 )
 QUOTED = (
     "\n\nWhere the files hold the words that the request quotes. Every place of a word it wants "
