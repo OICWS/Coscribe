@@ -1,0 +1,175 @@
+"""A Word file as its zip parts, found by the links between them rather than by name.
+
+For what python-docx does not know: comment threads, single tracked changes, and the text of
+headers, footers and notes. A Strict Open XML file is read as if it were an ordinary one, but
+never written: nothing here can turn it back."""
+
+from __future__ import annotations
+
+import io
+import posixpath
+import zipfile
+from collections.abc import Iterator
+from typing import Any
+
+from lxml import etree
+
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
+W15_NS = "http://schemas.microsoft.com/office/word/2012/wordml"
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
+_CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
+_LINKS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+W = f"{{{W_NS}}}"
+W14 = f"{{{W14_NS}}}"
+W15 = f"{{{W15_NS}}}"
+
+COMMENTS = (
+    "comments.xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml",
+    f"{_LINKS}/comments",
+)
+COMMENTS_EX = (
+    "commentsExtended.xml",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml",
+    "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
+)
+# The parts besides the body that hold text a reader sees.
+_STORIES = {f"{_LINKS}/{kind}" for kind in ("header", "footer", "footnotes", "endnotes")}
+_STRICT = (
+    ("http://purl.oclc.org/ooxml/wordprocessingml/main", W_NS),
+    ("http://purl.oclc.org/ooxml/officeDocument/relationships", _LINKS),
+)
+
+
+def _parse(data: bytes) -> Any:
+    parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
+    root = etree.fromstring(data, parser=parser)
+    if root.getroottree().docinfo.doctype:
+        raise ValueError("Unexpected DOCTYPE in a Word package")
+    return root
+
+
+def serialized(root: Any) -> bytes:
+    return bytes(etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True))
+
+
+def _is_strict(root: Any) -> bool:
+    return any(uri == strict for uri in root.nsmap.values() for strict, _ in _STRICT)
+
+
+class Package:
+    """The .docx zip as named parts, with the XML ones parsed on demand. Without `body`, only the
+    headers, footers and notes are read: a long body takes many times its size in memory."""
+
+    def __init__(self, data: bytes, *, body: bool = True) -> None:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            self._entries = {name: z.read(name) for name in z.namelist()}
+        self._parsed: dict[str, Any] = {}
+        self._read: dict[str, bytes] = {}
+        self.strict = False
+        links = self._linked("", f"{_LINKS}/officeDocument")
+        self.main = next(links, "word/document.xml")
+        self._body = body
+        self.document: Any = self.xml(self.main) if body else None
+        if self.document is None and (body or self.main not in self._entries):
+            raise ValueError(f"not a Word document: {self.main} is missing")
+        self._folder, name = posixpath.split(self.main)
+        self.rels = posixpath.join(self._folder, "_rels", f"{name}.rels")
+
+    def xml(self, name: str) -> Any:
+        if name not in self._parsed:
+            raw = self._entries.get(name)
+            root = None if raw is None else _parse(raw)
+            if root is not None:
+                text = etree.tostring(root)
+                # The links of a Strict file name it only in the kind of each link.
+                if _is_strict(root) or (name.endswith(".rels") and _STRICT[1][0].encode() in text):
+                    self.strict = True
+                    for strict, ordinary in _STRICT:
+                        text = text.replace(strict.encode(), ordinary.encode())
+                    root = _parse(text)
+                self._read[name] = text
+            self._parsed[name] = root
+        return self._parsed[name]
+
+    def _linked(self, source: str, *kinds: str) -> Iterator[str]:
+        """The parts of these kinds that a part links to, in the order of its links."""
+        folder, name = posixpath.split(source)
+        rels = self.xml(posixpath.join(folder, "_rels", f"{name}.rels"))
+        for rel in rels if rels is not None else ():
+            if rel.get("Type") in kinds and rel.get("TargetMode") != "External":
+                target = posixpath.join("/", folder, rel.get("Target", ""))
+                yield posixpath.normpath(target).lstrip("/")
+
+    def stories(self) -> list[tuple[str, Any]]:
+        """The body, then each header, footer and note part, once."""
+        first = [self.main] if self._body else []
+        names = dict.fromkeys([*first, *self._linked(self.main, *_STORIES)])
+        return [(name, root) for name in names if (root := self.xml(name)) is not None]
+
+    def existing(self, spec: tuple[str, str, str]) -> Any:
+        """The document's part of this kind, or None."""
+        found = (self.xml(name) for name in self._linked(self.main, spec[2]))
+        return next((root for root in found if root is not None), None)
+
+    def part(self, spec: tuple[str, str, str], root_tag: str, nsmap: dict[str, str]) -> Any:
+        """The document's part of this kind, created when missing."""
+        found = self.existing(spec)
+        if found is not None:
+            return found
+        name, content_type, rel_type = spec
+        stem = name.removesuffix(".xml")
+        names = (posixpath.join(self._folder, f"{stem}{n or ''}.xml") for n in range(1000))
+        path = next(n for n in names if n not in self._entries and self._parsed.get(n) is None)
+        root = etree.Element(root_tag, nsmap=nsmap)
+        self._parsed[path] = root
+        rels = self.xml(self.rels)
+        if rels is None:
+            rels = self._parsed[self.rels] = etree.Element(
+                f"{{{_REL_NS}}}Relationships", nsmap={None: _REL_NS}
+            )
+        used = {rel.get("Id") for rel in rels}
+        rel_id = next(f"rId{n}" for n in range(1, len(used) + 2) if f"rId{n}" not in used)
+        etree.SubElement(
+            rels,
+            f"{{{_REL_NS}}}Relationship",
+            Id=rel_id,
+            Type=rel_type,
+            Target=posixpath.basename(path),
+        )
+        etree.SubElement(
+            self.xml("[Content_Types].xml"),
+            f"{{{_CT_NS}}}Override",
+            PartName=f"/{path}",
+            ContentType=content_type,
+        )
+        return root
+
+    def replace(self, old: Any, new: Any) -> Any:
+        """Put another root in a part's place: lxml declares no namespace on an existing one."""
+        for name, tree in self._parsed.items():
+            if tree is old:
+                self._parsed[name] = new
+        return new
+
+    def changed(self) -> dict[str, bytes]:
+        """The parts that are new or no longer say what was read, as they will be saved."""
+        return {
+            name: serialized(root)
+            for name, root in self._parsed.items()
+            if root is not None and etree.tostring(root) != self._read.get(name)
+        }
+
+    def to_bytes(self) -> bytes:
+        if self.strict:
+            raise ValueError(
+                "this file is saved as Strict Open XML, which can be read here but not edited: "
+                "save it as an ordinary Word document (.docx) first"
+            )
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data in (self._entries | self.changed()).items():
+                z.writestr(name, data)
+        return out.getvalue()

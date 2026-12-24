@@ -18,6 +18,7 @@ from ._xml import (
     _fill_toc,
     _mark_paragraph_deleted,
     _mark_paragraph_inserted,
+    _section_at,
     _toc_result_paragraphs,
 )
 
@@ -60,9 +61,12 @@ def add_blocks(
     content: str,
     change_author: str | None,
     change_ids: _ChangeIdCounter,
+    *,
+    section: Any = None,
 ) -> Written:
     """Append `content` (the markdown subset) to the end of the body, as `WriteDocument` writes it.
-    With `change_author`, every paragraph is a tracked insertion; tables never are."""
+    With `change_author`, every paragraph is a tracked insertion; tables never are. `section` is
+    the one a table has to fit into, when the blocks are moved into another than the last."""
     from docx.shared import Pt
 
     body = document.element.body
@@ -94,7 +98,7 @@ def add_blocks(
                 spacer = document.add_paragraph()
                 if change_author is not None:
                     _mark_paragraph_inserted(spacer._p, change_author, change_ids)
-            _fill_docx_table(document, block)
+            _fill_docx_table(document, block, section or _section_at(document))
         else:
             paragraph = document.add_paragraph()
             _add_inline_runs(paragraph, block.text)
@@ -247,7 +251,30 @@ def _check_delete_bookmarks(section: list[Any], what: str) -> None:
         raise ValueError(f"{what}: deleting this section would split a bookmark; no file was saved")
 
 
-def _place(document: Any, operation: dict[str, str], what: str, elements: list[Any]) -> None:
+def _check_moved_ranges(section: list[Any], what: str) -> None:
+    """A bookmark, a comment's words or a field that is partly in the section would end before it
+    begins, or cover other text, once the section stands elsewhere."""
+    from docx.oxml.ns import qn
+
+    for kind, start, end in (
+        ("a bookmark", "bookmarkStart", "bookmarkEnd"),
+        ("the words of a comment", "commentRangeStart", "commentRangeEnd"),
+    ):
+        ids = [
+            Counter(node.get(qn("w:id")) for block in section for node in block.iter(qn(tag)))
+            for tag in (f"w:{start}", f"w:{end}")
+        ]
+        if ids[0] != ids[1]:
+            raise ValueError(f"{what}: {kind} is only partly in this section; no file was saved")
+    marks = Counter(
+        node.get(qn("w:fldCharType")) for block in section for node in block.iter(qn("w:fldChar"))
+    )
+    if marks["begin"] != marks["end"]:
+        raise ValueError(f"{what}: a field is only partly in this section; no file was saved")
+
+
+def _anchor(document: Any, operation: dict[str, str], what: str) -> tuple[Any, bool]:
+    """The body element named as the place, and whether the place is before it."""
     given = [key for key in _PLACES if operation.get(key)]
     if len(given) != 1:
         raise ValueError(f"{what}: give exactly one of {', '.join(_PLACES)}")
@@ -256,15 +283,32 @@ def _place(document: Any, operation: dict[str, str], what: str, elements: list[A
         anchor = _section(document, operation[key], what)[-1]
     else:
         anchor = _find(document, operation[key], what)
+    return anchor, key == "before"
+
+
+def _place(anchor: Any, before: bool, what: str, elements: list[Any]) -> None:
     if anchor in elements:
         raise ValueError(f"{what}: the place named is inside what is being moved")
-    if key == "before":
+    if before:
         for element in elements:
             anchor.addprevious(element)
         return
     for element in elements:
         anchor.addnext(element)
         anchor = element
+
+
+def _part_tables(elements: list[Any]) -> None:
+    """An empty paragraph where a new table meets an existing one: Word joins them otherwise."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    table = qn("w:tbl")
+    above, below = elements[0].getprevious(), elements[-1].getnext()
+    if elements[0].tag == table and above is not None and above.tag == table:
+        elements[0].addprevious(OxmlElement("w:p"))
+    if elements[-1].tag == table and below is not None and below.tag == table:
+        elements[-1].addnext(OxmlElement("w:p"))
 
 
 def _match_table_style(document: Any, new_elements: list[Any]) -> None:
@@ -415,6 +459,30 @@ def describe(document: Any) -> str:
     return "\n".join(lines)
 
 
+def _insert(
+    document: Any,
+    operation: dict[str, str],
+    what: str,
+    change_author: str | None,
+    change_ids: _ChangeIdCounter,
+) -> Written:
+    content = operation.get("content", "")
+    if not content.strip():
+        raise ValueError(f"{what}: content is empty")
+    if "{{comment:" in content:
+        raise ValueError(f"{what}: comments are not supported here; use WriteDocument")
+    # Found first: once written, the new blocks are part of the document's last section.
+    anchor, before = _anchor(document, operation, what)
+    section = _section_at(document, anchor, before=before)
+    written = add_blocks(document, content, change_author, change_ids, section=section)
+    _match_table_style(document, written.elements)
+    _title_tocs(document, written)
+    _place(anchor, before, what, written.elements)
+    if written.elements:
+        _part_tables(written.elements)
+    return written
+
+
 def apply_operations(
     document: Any,
     operations: list[dict[str, str]],
@@ -430,15 +498,7 @@ def apply_operations(
         if op not in OPERATIONS:
             raise ValueError(f"{what}: op must be one of {', '.join(OPERATIONS)}")
         if op == "insert":
-            content = operation.get("content", "")
-            if not content.strip():
-                raise ValueError(f"{what}: content is empty")
-            if "{{comment:" in content:
-                raise ValueError(f"{what}: comments are not supported here; use WriteDocument")
-            written = add_blocks(document, content, change_author, change_ids)
-            _match_table_style(document, written.elements)
-            _title_tocs(document, written)
-            _place(document, operation, what, written.elements)
+            written = _insert(document, operation, what, change_author, change_ids)
             tocs += written.tocs
             done.append(f"{what}: inserted {len(written.elements)} block(s)")
         elif op == "join_tables":
@@ -454,7 +514,8 @@ def apply_operations(
                     "which this tool doesn't write); move without track_changes"
                 )
             section = _section(document, operation.get("section", ""), what)
-            _place(document, operation, what, section)
+            _check_moved_ranges(section, what)
+            _place(*_anchor(document, operation, what), what, section)
             done.append(f"{what}: moved {len(section)} block(s)")
         else:
             section = _section(document, operation.get("section", ""), what)
