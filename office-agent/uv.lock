@@ -3863,11 +3863,11 @@ wheels = [
 
 [[package]]
 name = "types-send2trash"
-version = "2.2.0.20261114"
+version = "2.2.0.20261216"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ec/f1/e70ff3684fb87f682aff64a8df49ee0ff4bcee161196653b904b65ec6a6a/types_send2trash-2.2.0.20261114.tar.gz", hash = "sha256:175e7bbb72543b03e3d76c3f6dac96027e9b443d78b4770e1eddd13c5b7f60f8", size = 7847, upload-time = "2026-11-14T08:13:32.427Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8b/20/66a27c3ed643266dbc04ba26a4b75393351c847bb2c163be97fb222b636e/types_send2trash-2.2.0.20261216.tar.gz", hash = "sha256:02bac9e2cdb66d828e0b48adf27a164e56d76330ee19d8ca8c037f9fb440c363", size = 7853, upload-time = "2026-12-16T12:57:06.14Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ae/61/b69ea1675194976a80de6ace450ab98faea5062f88f6b677bc9909d6c35c/types_send2trash-2.2.0.20261114-py3-none-any.whl", hash = "sha256:71165f6eea4cf57d8c0181429e3f86e3bdbf2224635dcf5f6f9715b60607ad9f", size = 8323, upload-time = "2026-11-14T08:13:31.678Z" },
+    { url = "https://files.pythonhosted.org/packages/32/14/cb6aed8a3b7048cccdc94282f45f84a92647d0fde638ed1df770c6272fa4/types_send2trash-2.2.0.20261216-py3-none-any.whl", hash = "sha256:d11c7fbb0257adec0cb0421c61a6b2102724f048afd4e981ecf24d0b8eaee6eb", size = 8283, upload-time = "2026-12-16T12:57:05.195Z" },
 ]
 
 [[package]]
