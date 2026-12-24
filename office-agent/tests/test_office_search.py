@@ -427,6 +427,7 @@ _ART = '<w:pict><v:textpath xmlns:v="urn:schemas-microsoft-com:vml" string="7849
         ),
         ("<w:pgNum/><w:dayLong/>", ["a date", "a page number"]),
         ('<w:commentReference w:id="1"/>', ["comments"]),
+        ("<w:ruby><w:rt/><w:rubyBase/></w:ruby>", ["the small text above a word"]),
         ("<w:new><w:t>7849</w:t></w:new>", ["an unknown element (new)"]),
         ('<x:new xmlns:x="urn:x"/>', ["an unknown element (new)"]),
         ("<w:tab/><w:br/><w:lastRenderedPageBreak/><w:footnoteRef/>", None),

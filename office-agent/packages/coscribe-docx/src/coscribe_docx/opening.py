@@ -26,13 +26,14 @@ def _w(names: str) -> set[str]:
 _HOLDS_TEXT = HOLDERS | _w(
     "body hdr ftr footnote endnote p r tbl tr tc sdt sdtContent hyperlink fldSimple txbxContent"
 )
-_READ = _w("t sym ruby") | set(SYMBOLS)
+_READ = _w("t sym") | set(SYMBOLS)
 _PICTURES = _w("drawing pict")
 _NAMED = ELSEWHERE | {
     W + "object": "an embedded object",
     W + "contentPart": "a drawing by hand",
     W + "commentReference": "comments",
     W + "pgNum": "a page number",
+    W + "ruby": "the small text above a word",
     M + "oMath": "the signs and layout of an equation",
     M + "oMathPara": "the signs and layout of an equation",
 }
