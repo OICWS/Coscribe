@@ -29,6 +29,8 @@ from .removal_office import (
     links,
     local_name,
     loose_words,
+    other_version,
+    paragraphs,
     readings,
     signers,
     words_in,
@@ -295,7 +297,7 @@ def _not_shown(
     """The texts of the parts that the reader does not open, such as a drawing on a sheet, a chart
     or a layout. That a page says the same words tells nobody that they stand here too."""
     # The reader opens a chart on a slide, and a chart shows most of the workbook behind it.
-    shown = _Told(text)
+    shown, page = _Told(text), _plain("\n".join(text))
     labelled = [line for line in text if line.startswith("[") and not line.startswith("[page ")]
     by_part = _by_part(hidden)
     for name, root in parts:
@@ -319,12 +321,32 @@ def _not_shown(
         seen = [*told, shown] if name.startswith("xl/tables/") else told
         said = {words: None for words in loose_words(root) if not _in_any(words, seen)}
         read = local_name(root) in _BODY and " > " not in name
+        if read:
+            said |= dict.fromkeys(_unread(root, [*told, shown], page))
         for words in () if read else filter(None, map(_said_by, root.iter())):
             plain = " > " not in name and _is_amount(words)
             if not plain and not _in_any(words, told):
                 said[words] = None
         if said:
             yield name, f"[text in {name}] {' | '.join(said)}"
+
+
+def _unread(root: Any, told: Sequence[_Told], page: str) -> Iterator[str]:
+    """The paragraphs of a page or slide that the reader left out, and what is kept for older
+    programs where it says something else than the version that is shown."""
+    versions: dict[Any, _Told] = {}
+    for paragraph, texts in paragraphs(root):
+        words = " ".join("".join(texts).split())
+        if not words or _is_amount(words):
+            continue
+        if (shown := other_version(paragraph)) is not None:
+            if shown not in versions:
+                versions[shown] = _Told(["".join(held) for _, held in paragraphs(shown)])
+            if not versions[shown].has(_spaced(words)):
+                yield words
+        # The reader can put a mark or a line's end between two pieces of a paragraph.
+        elif not _in_any(words, told) and not (len(texts) > 1 and _plain(words) in page):
+            yield words
 
 
 def _said_by(node: Any) -> str:
@@ -571,16 +593,21 @@ class _Told:
 
     def __init__(self, texts: Sequence[str]) -> None:
         self._text = _spaced("\n".join(texts))
+        self._whole = {_spaced(text) for text in texts}
         self._runs: dict[int, set[tuple[str, ...]]] = {}
 
     def has(self, spaced: str) -> bool:
         words = spaced.split()
+        if spaced in self._whole:
+            return True
         length = min(len(words), 3)
         if length not in self._runs:
             told = self._text.split()
             self._runs[length] = set(zip(*(told[n:] for n in range(length)), strict=False))
         first = tuple(words[:length])
-        return not words or first in self._runs[length] and (length < 3 or spaced in self._text)
+        return (
+            not words or first in self._runs[length] and (len(words) <= 3 or spaced in self._text)
+        )
 
 
 def _in_any(words: str, told: Sequence[_Told]) -> bool:
@@ -670,10 +697,13 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
         lines = dict.fromkeys(
             line[:_LINE_CHARS] + "..." * (len(line) > _LINE_CHARS) for _, line in hidden
         )
-        unseen += [f"{name}: {line}" for line in lines]
+        most = max(_LINES // len(files), 5)
+        unseen += [f"{name}: {line}" for line in [*lines][:most]]
+        if len(lines) > most:
+            unseen.append(f"{name}: ... {len(lines) - most} more")
     found = QUOTED.format(lines=_listed(still, len(still))) if still else ""
     found += NAMED.format(lines=_listed(named)) if named else ""
-    found += UNSEEN.format(lines=_listed(unseen)) if unseen else ""
+    found += UNSEEN.format(lines=_listed(unseen, len(unseen))) if unseen else ""
     return REMOVAL.format(found=found) if found else None
 
 

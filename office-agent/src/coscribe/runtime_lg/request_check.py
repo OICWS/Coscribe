@@ -280,7 +280,8 @@ def request_note(
         return None
     request = request_of(messages, turn)
     many = has_many_parts(request)
-    if not many and not asks_for_removal(request):
+    removes = asks_for_removal(request)
+    if not many and not removes:
         return None
     shown: list[str] = []
     read: list[tuple[str, Path, list[str]]] = []
@@ -291,7 +292,9 @@ def request_note(
     for name in reversed(names):
         if len(shown) == _FILES:
             all_read = False
-            break
+            # What was taken out has to be gone from every file, also one that isn't shown.
+            if not removes:
+                break
         try:
             path = resolve_file(name)
             if path in seen or not path.is_file():
@@ -304,6 +307,8 @@ def request_note(
             all_read = False
             continue
         read.append((name, path, text))
+        if len(shown) == _FILES:
+            continue
         whole = "\n".join(text)
         everything.append(words or "")
         partly = _NOT_READ in text

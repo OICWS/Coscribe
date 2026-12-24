@@ -146,6 +146,26 @@ def given_names(root: Any) -> Iterator[str]:
                 yield name
 
 
+def paragraphs(root: Any) -> Iterator[tuple[Any, list[str]]]:
+    """Each paragraph with its own texts, without those of a text box anchored in it."""
+    texts: dict[Any, list[str]] = {}
+    for node in root.iter():
+        if local_name(node) == "t" and node.text:
+            up = next((up for up in node.iterancestors() if local_name(up) == "p"), None)
+            if up is not None:
+                texts.setdefault(up, []).append(node.text)
+    yield from texts.items()
+
+
+def other_version(paragraph: Any) -> Any:
+    """What Word and PowerPoint show in place of a text that they keep for older programs, or None
+    for one that is shown itself."""
+    for up in paragraph.iterancestors():
+        if local_name(up) == "Fallback":
+            return next((n for n in up.getparent() if local_name(n) == "Choice"), None)
+    return None
+
+
 def readings(root: Any) -> Iterator[str]:
     """What is printed small above Chinese or Japanese characters to say how they are read."""
     for node in root.iter():

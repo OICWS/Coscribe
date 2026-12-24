@@ -8,6 +8,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docx import Document
+from docx.oxml import parse_xml
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
@@ -21,6 +23,7 @@ from coscribe.runtime_lg.messages import (
     serialize_history_for_ws_lg,
     starts_a_turn,
 )
+from coscribe.runtime_lg.request_check import request_note
 from coscribe.runtime_lg.turn_checks import EMPTY_END, REPEAT_NOTE, repeats_earlier_call
 
 
@@ -206,9 +209,7 @@ def test_an_answer_in_words_closes_the_card_only_with_an_answer_for_every_questi
     from coscribe.tools.bookkeeping import build_interaction_tools
 
     tools = [
-        t
-        for t in build_interaction_tools()
-        if t.__name__ in ("AskUserQuestion", "AnswerQuestion")
+        t for t in build_interaction_tools() if t.__name__ in ("AskUserQuestion", "AnswerQuestion")
     ]
     options = [{"label": "A"}, {"label": "B"}]
     two = {
@@ -369,3 +370,48 @@ async def test_only_a_verified_script_receipt_gets_the_clean_line(
     assert shown[0] == raw[0] + "\n" + _SCOPED
     assert shown[1] == raw[1] + '\nStill needs checking — "Summary!C1 cache", "B3".'
     assert shown[2:] == raw[2:]
+
+
+def _removal_note(folder: Path, names: list[str]) -> str:
+    turn = [_call(str(n), "Save", path=name) for n, name in enumerate(names)]
+    messages = [HumanMessage("Remove all client names."), *turn]
+    return request_note(messages, turn, {"Save"}, lambda name: folder / name, None) or ""
+
+
+def test_every_file_of_a_turn_is_looked_through_after_a_removal(tmp_path: Path) -> None:
+    names = [f"{n}.docx" for n in range(12)]
+    for name in names:
+        document = Document()
+        document.core_properties.keywords = f"Client of {name}"
+        document.save(str(tmp_path / name))
+    note = _removal_note(tmp_path, names)
+    assert note.count("<file path=") == 3
+    assert all(f"{name}: [property] keywords: Client of {name}" in note for name in names)
+
+
+@pytest.mark.parametrize(
+    ("kept", "listed"), [("Hollis Bay", True), ("Approved Harbor", False), ("Harbor", False)]
+)
+def test_a_text_kept_for_older_programs_is_listed_when_it_differs(
+    tmp_path: Path, kept: str, listed: bool
+) -> None:
+    def box(text: str) -> str:
+        return f"<w:txbxContent><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:txbxContent>"
+
+    main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    office = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    shape = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+    document = Document()
+    # That the page says the name elsewhere does not show that it is gone from here.
+    document.add_paragraph("Hollis Bay")
+    document.element.body.insert(
+        0,
+        parse_xml(
+            f'<w:p xmlns:w="{main}" xmlns:mc="{office}" xmlns:wps="{shape}"><w:r>'
+            f'<mc:AlternateContent><mc:Choice Requires="wps">{box("Approved Harbor")}</mc:Choice>'
+            f"<mc:Fallback>{box(kept)}</mc:Fallback></mc:AlternateContent></w:r></w:p>"
+        ),
+    )
+    document.save(str(tmp_path / "a.docx"))
+    note = _removal_note(tmp_path, ["a.docx"])
+    assert (f"[text in word/document.xml] {kept}" in note) == listed

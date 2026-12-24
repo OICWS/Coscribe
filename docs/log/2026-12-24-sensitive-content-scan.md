@@ -28,6 +28,9 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
   stands, unless its name is on a short list of what programs write, such as fonts and styles
   (`loose_words`). So are the words in the
   pattern of a number or of a numbered list, and saved numbers as long as a phone number.
+- Every file of a turn is looked through, although the note shows only the last three. A text that
+  Word keeps for older programs is listed when it differs from the one that is shown, and so is a
+  paragraph that the reader left out.
 - The note says that its list can be incomplete, and names what could not be read or decoded.
 - It says of no quoted word that it has to go. Three reviews each found another sentence that a
   rule for this misread ("do not remove", "other than", the word before the verb), so the model,
