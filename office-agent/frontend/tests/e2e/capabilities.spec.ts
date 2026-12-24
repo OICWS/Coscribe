@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
@@ -56,9 +56,9 @@ test("Settings > Storage: shows what takes space and clears the script output", 
   test.skip(!process.env.COSCRIBE_E2E_WORKSPACE, "writes a file into the server's own folder");
   await page.goto(freshThreadPath("storage"));
   await waitForConnected(page);
-  // The database of the conversations is in the state folder itself.
+  // The conversations have a folder of their own in the state folder.
   const { places } = await (await page.request.get("/api/storage")).json();
-  const state: string = places.find((place: { id: string }) => place.id === "chat_database").folder;
+  const state = dirname(places.find((place: { id: string }) => place.id === "chat_database").folder);
   const output = join(state, "script-output", `e2e-${Math.random().toString(36).slice(2, 8)}.txt`);
   mkdirSync(join(state, "script-output"), { recursive: true });
   writeFileSync(output, "x".repeat(3 * 1024 * 1024));
