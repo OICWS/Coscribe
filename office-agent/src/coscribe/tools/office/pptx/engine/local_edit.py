@@ -27,6 +27,7 @@ from coscribe_pptx.manifest import (
 from coscribe_pptx.section_format import CANVAS, UnsafeRebuild
 from coscribe_pptx.verification import VerificationError
 from lxml import etree
+from pptx import Presentation
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
 from . import retained_png
@@ -56,10 +57,12 @@ _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 @dataclass(frozen=True)
 class Edit:
     """The new source, and the same change on the slide as it is saved. `apply` takes the
-    measured values from the compiled page, and nothing else of it."""
+    measured values from the compiled page, and nothing else of it. `allow` names the change
+    in the save check."""
 
     svg: str
     apply: Callable[[Any, Any], None]
+    allow: Callable[[], None]
 
 
 def _inputs(
@@ -142,7 +145,67 @@ def plan(
     if inputs is None:
         return None
     check_pictures(manifest, inputs, restoring=True)
+    groups = _trial(page, index, check, edit, root)
+    if groups is None:
+        return None
+    edit.allow()
+    for group in groups:
+        inner = f"slide {index + 1} shape {group}"
+        check.scope.consequences.update(f"{edge} {inner}" for edge in (*EDGES, "members"))
     return edit
+
+
+def _compile(page: Path, svg: str, root: Path) -> Any:
+    slides: list[Any] = []
+    with TemporaryDirectory() as scratch:
+        compile_sources(
+            [(page.name, svg)],
+            Path(scratch) / "slide.pptx",
+            sections=False,
+            assets=page.parent,
+            resource_root=root,
+            before_save=lambda prs: slides.append(prs.slides[0]),
+        )
+    return slides[0]
+
+
+def _trial(page: Path, index: int, check: PanelCheck, edit: Edit, root: Path) -> list[str] | None:
+    """The groups that get a new frame, or None when the edited page differs from the saved
+    slide in more than the edit names. A full build can still save that one."""
+    saved = Presentation(BytesIO(check.original)).slides[index]
+    built = _compile(page, edit.svg, root)
+    try:
+        groups = _project(saved, built, edit)
+    except VerificationError:
+        return None
+    return groups if saved.part.blob == built.part.blob else None
+
+
+def _project(saved: Any, built: Any, edit: Edit) -> list[str]:
+    edit.apply(saved, built)
+    return _regroup(saved, built)
+
+
+def _regroup(saved: Any, built: Any) -> list[str]:
+    """Take the new frames of the groups. A frame is measured from everything the page's source
+    has in the group, also from a title, which the slide keeps outside it. With the same
+    numbers outside and inside, no member moves."""
+    changed = []
+    groups = [list(slide.element.iter(_P + "grpSp")) for slide in (saved, built)]
+    if len(groups[0]) != len(groups[1]):
+        raise VerificationError("PowerPoint save refused, unexpected group.")
+    for group, projected in zip(*groups, strict=True):
+        old, new = _transform(group), _transform(projected)
+        if etree.tostring(old, with_tail=False) == etree.tostring(new, with_tail=False):
+            continue
+        for frame in (old, new):
+            if dict(frame.attrib) or _numbers(frame, "off", "ext") != _numbers(
+                frame, "chOff", "chExt"
+            ):
+                raise VerificationError("PowerPoint save refused, unexpected group.")
+        old.getparent().replace(old, deepcopy(new))
+        changed.append(group.find(f"./*/{_P}cNvPr").get("id"))
+    return changed
 
 
 def _title(page: Path, index: int, check: PanelCheck, original: str, source: str) -> Edit | None:
@@ -168,9 +231,11 @@ def _title(page: Path, index: int, check: PanelCheck, original: str, source: str
         shape._element.xpath("./p:txBody/a:p/a:r/a:t")[0].text = text
         shape.width = projected.width
 
-    check.scope.request(index + 1, title.shape_id, "text")
-    check.scope.consequences.add(f"width slide {index + 1} shape {title.shape_id}")
-    return Edit(svg, apply)
+    def allow() -> None:
+        check.scope.request(index + 1, title.shape_id, "text")
+        check.scope.consequences.add(f"width slide {index + 1} shape {title.shape_id}")
+
+    return Edit(svg, apply, allow)
 
 
 def _named(slide: Any) -> dict[str, list[Any]]:
@@ -242,31 +307,20 @@ def _frames(
     if moved is None:
         return None
 
-    def built(svg: str) -> Any:
-        slides: list[Any] = []
-        with TemporaryDirectory() as scratch:
-            compile_sources(
-                [(page.name, svg)],
-                Path(scratch) / "slide.pptx",
-                sections=False,
-                assets=page.parent,
-                resource_root=root,
-                before_save=lambda prs: slides.append(prs.slides[0]),
-            )
-        return slides[0]
-
-    ids = _shape_ids(slide, moved, built)
+    ids = _shape_ids(slide, moved, lambda svg: _compile(page, svg, root))
     if ids is None:
         return None
     px = check.prs.slide_width / CANVAS[0]
-    for move in moved.moves:
-        _allow_frame(check, index + 1, slide, ids[move.key], move)
+
+    def allow() -> None:
+        for move in moved.moves:
+            _allow_frame(check, index + 1, slide, ids[move.key], move)
 
     def apply(saved: Any, built: Any) -> None:
         for move in moved.moves:
             _apply_frame(saved, built, ids[move.key], move, px, moved.scale)
 
-    return Edit(moved.svg, apply)
+    return Edit(moved.svg, apply, allow)
 
 
 def _shape(slide: Any, ident: str) -> Any:
@@ -274,10 +328,6 @@ def _shape(slide: Any, ident: str) -> Any:
     if len(found) != 1:
         raise VerificationError("PowerPoint save refused, ambiguous object.")
     return found[0].getparent().getparent()
-
-
-def _groups(shape: Any) -> list[Any]:
-    return list(shape.iterancestors(_P + "grpSp"))
 
 
 def _allow_frame(check: PanelCheck, number: int, slide: Any, ident: str, move: Move) -> None:
@@ -293,10 +343,6 @@ def _allow_frame(check: PanelCheck, number: int, slide: Any, ident: str, move: M
         allowed.update((f"geometry {at}", f"crop {at}"))
         # A picture that keeps its proportions sits in the middle of its frame.
         allowed.update(f"{edge} {at}" for edge in EDGES)
-    for group in _groups(shape):
-        # A group's frame is what its members fill. They stay where they are.
-        inner = f"slide {number} shape {group.find(f'./*/{_P}cNvPr').get('id')}"
-        allowed.update(f"{edge} {inner}" for edge in (*EDGES, "members"))
 
 
 def _transform(shape: Any) -> Any:
@@ -347,11 +393,6 @@ def _apply_frame(saved: Any, built: Any, ident: str, move: Move, px: float, page
         _replace(shape, projected, f"{_P}spPr/{_A}custGeom")
         if shape.tag == _P + "pic":
             _replace(shape, projected, f"{_P}blipFill/{_A}srcRect")
-    for group, member in zip(_groups(shape), _groups(projected), strict=True):
-        outer, inner = _transform(group), _transform(member)
-        if _numbers(inner, "off", "ext") != _numbers(inner, "chOff", "chExt"):
-            raise VerificationError("PowerPoint save refused, unexpected group.")
-        outer.getparent().replace(outer, deepcopy(inner))
 
 
 def stage(
@@ -469,7 +510,7 @@ def _verify_revision(
 def _verify_projection(prs: Any, slide: Any, rebuilt: Any, edit: Edit) -> None:
     # Everything except what the edit names must match the original XML, siblings included.
     projected = rebuilt.slides[0]
-    edit.apply(slide, projected)
+    _project(slide, projected, edit)
     if slide.part.blob != projected.part.blob or (prs.slide_width, prs.slide_height) != (
         rebuilt.slide_width,
         rebuilt.slide_height,
