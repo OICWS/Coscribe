@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
+
+from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, texts
 
 from ..markdown_blocks import Block, parse_blocks
 from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
@@ -20,6 +23,7 @@ from ._xml import (
     _mark_paragraph_inserted,
     _section_at,
     _toc_result_paragraphs,
+    _toc_starts,
 )
 
 OPERATIONS = ("insert", "move_section", "delete_section", "join_tables")
@@ -359,6 +363,12 @@ def _title_tocs(document: Any, written: Written, *, named: bool = False) -> None
                 written.headings.remove(entry)
 
 
+def _said(story: Iterable[Any]) -> str:
+    """All its text on one line, also that in tables, content controls and text boxes."""
+    lines = (line.strip() for text in texts(story) for line in text.text.splitlines())
+    return " / ".join(filter(None, lines))
+
+
 def summary(document: Any) -> dict[str, object]:
     """What the edited document holds, so the caller can check the result without opening it:
     its headings in order, its tables and pictures, its header and footer, its contents list."""
@@ -375,17 +385,18 @@ def summary(document: Any) -> dict[str, object]:
         ],
         "tables": len(list(body.iterchildren(qn("w:tbl")))),
         "pictures": len(list(body.iter(qn("w:drawing")))),
-        "contents_list": any("TOC" in (t.text or "") for t in body.iter(qn("w:instrText"))),
-        "header": " / ".join(p.text for p in section.header.paragraphs if p.text),
-        "footer": " / ".join(p.text for p in section.footer.paragraphs if p.text),
+        "contents_list": bool(_toc_starts(body)),
+        "header": _said(blocks(section.header._element)),
+        "footer": _said(blocks(section.footer._element)),
     }
 
 
-def describe(document: Any) -> str:
+def describe(document: Any, data: bytes) -> str:
     """The document's structure as text: one line per top-level block in order (a paragraph's
     style and the start of its text, a table's size, style and first row, a picture's size, a
-    contents list, a section break), then each section's page, header and footer. What the
-    markdown view leaves out, for checking a document before and after an edit."""
+    contents list, a section break), then each section's page, header and footer, and the notes.
+    What the markdown view leaves out, for checking a document before and after an edit. First
+    what the document (`data`) shows that is not read here."""
     from docx.oxml.ns import qn
 
     from ._tables import is_blank
@@ -396,18 +407,19 @@ def describe(document: Any) -> str:
     body = document.element.body
     names = {style.style_id: style.name or "" for style in document.styles}
     default = document.styles.default(1).name
-    toc_entries = _toc_result_paragraphs(body)
+    toc_starts, toc_entries = _toc_starts(body), _toc_result_paragraphs(body)
     lines: list[str] = []
-    for child in body.iterchildren():
-        if child.tag == qn("w:tbl"):
-            rows = child.findall(qn("w:tr"))
-            columns = max((len(r.findall(qn("w:tc"))) for r in rows), default=0)
+    for block in blocks(body):
+        child = block.element
+        if isinstance(block, Unread):
+            lines.append(f"{block.what} (not read)")
+            continue
+        if isinstance(block, Table):
+            rows = block.rows
+            columns = max((len(row) for row in rows), default=0)
             style = child.find(f"{qn('w:tblPr')}/{qn('w:tblStyle')}")
             name = names.get(style.get(qn("w:val")), "") if style is not None else "no style"
-            first = " | ".join(
-                "".join(t.text or "" for t in cell.iter(qn("w:t"))).strip()
-                for cell in (rows[0].findall(qn("w:tc")) if rows else [])
-            )
+            first = " | ".join(_said(cell.blocks) for cell in (rows[0] if rows else []))
             line = f"table {len(rows)}x{columns} [{name}]: {cut(first)}"
             if child.find(f"{qn('w:tblPr')}/{qn('w:tblpPr')}") is not None:
                 line += " (floats beside the text)"
@@ -421,18 +433,16 @@ def describe(document: Any) -> str:
                 )
             lines.append(line)
             continue
-        if child.tag != qn("w:p"):
-            continue
         # The field's first paragraph is also its first entry, so it is looked at first.
-        if any("TOC" in (t.text or "") for t in child.iter(qn("w:instrText"))):
-            count = sum(1 for e in toc_entries if e.getparent() is body)
+        if child in toc_starts:
+            count = sum(1 for e in toc_entries if e.getparent() is child.getparent())
             lines.append(f"contents list ({count} entries)")
             continue
         if child in toc_entries:
             continue
         style = child.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
         name = names.get(style.get(qn("w:val")), "") if style is not None else default
-        text = "".join(t.text or "" for t in child.iter(qn("w:t"))).strip()
+        text = _said([block])
         line = f"[{name}] {cut(text)}" if text else f"[{name}] (empty)"
         for extent in child.iter(
             "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}extent"
@@ -450,12 +460,16 @@ def describe(document: Any) -> str:
     for number, section in enumerate(document.sections, start=1):
         width = (section.page_width or 0) / 360000
         height = (section.page_height or 0) / 360000
-        header = " / ".join(p.text for p in section.header.paragraphs if p.text) or "(none)"
-        footer = " / ".join(p.text for p in section.footer.paragraphs if p.text) or "(none)"
         lines.append(
-            f"section {number}: page {width:.1f}x{height:.1f} cm; header: {header}; "
-            f"footer: {footer}"
+            f"section {number}: page {width:.1f}x{height:.1f} cm; "
+            f"header: {_said(blocks(section.header._element)) or '(none)'}; "
+            f"footer: {_said(blocks(section.footer._element)) or '(none)'}"
         )
+    opened = open_document(data)
+    notes = [(name, story) for name, story in opened.stories if "note" in name]
+    lines += [f"{name}: {cut(_said(blocks(story)))}" for name, story in notes]
+    if unread := [name for name in opened.unread() if name != LIST_MARKERS]:
+        lines.insert(0, f"not read: {', '.join(unread)}")
     return "\n".join(lines)
 
 

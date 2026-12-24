@@ -8,11 +8,12 @@ from typing import Any
 import PIL.Image
 import pytest
 from docx import Document
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
+from docx.oxml import OxmlElement, parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches
 
 from coscribe.tools.office.document_tools import build_document_tools
+from coscribe.tools.office.docx._structure import summary
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -439,3 +440,95 @@ def test_a_new_comment_keeps_those_the_template_still_shows(tmp_path: Path, trac
             ("Count 81?", "Crates"),
             ("Which bay?", "Bay"),
         ]
+
+
+def _field(instruction: list[str], shown: str) -> str:
+    begin, split, end = (
+        f'<w:r><w:fldChar w:fldCharType="{kind}"/></w:r>' for kind in ("begin", "separate", "end")
+    )
+    said = "".join(f"<w:r><w:instrText>{part}</w:instrText></w:r>" for part in instruction)
+    return f"{begin}{said}{split}<w:r><w:t>{shown}</w:t></w:r>{end}"
+
+
+@pytest.mark.parametrize(
+    ("field", "contents"),
+    [
+        (_field([" REF STOCK "], "37"), False),
+        (_field([' HYPERLINK "https://a.example/TOC" '], "37"), False),
+        (_field([" PAGEREF _Toc12 "], "37"), False),
+        (_field([" TOC \\o "], "37"), True),
+        (_field(["TO", "C \\o"], "37"), True),
+        ('<w:fldSimple w:instr=" toc \\o "><w:r><w:t>37</w:t></w:r></w:fldSimple>', True),
+        ('<w:fldSimple w:instr=" REF STOCK "><w:r><w:t>37</w:t></w:r></w:fldSimple>', False),
+    ],
+)
+def test_only_a_contents_field_is_a_contents_list(
+    tmp_path: Path, field: str, contents: bool
+) -> None:
+    tools = _tools(tmp_path)
+    document = Document(str(tmp_path / "h.docx"))
+    paragraph = document.add_paragraph("Available: ")._p
+    for child in parse_xml(f"<w:p {nsdecls('w')}>{field}</w:p>"):
+        paragraph.append(child)
+    document.save(str(tmp_path / "h.docx"))
+
+    view = tools["ReadDocument"](path="h.docx", view="structure")
+    assert ("contents list" in view) == contents
+    assert ("Available: 37" in view) == (not contents)
+    assert summary(Document(str(tmp_path / "h.docx")))["contents_list"] == contents
+
+
+@pytest.mark.parametrize("kind", ["paragraph", "table", "control", "inner table", "none"])
+def test_the_structure_shows_what_a_header_and_a_footer_say(tmp_path: Path, kind: str) -> None:
+    tools = _tools(tmp_path)
+    document = Document()
+    for part, text in (
+        (document.sections[0].header, "Dept 7"),
+        (document.sections[0].footer, "R2"),
+    ):
+        if kind == "paragraph":
+            part.paragraphs[0].text = text
+        elif kind == "control":
+            part.paragraphs[0].text = text
+            wrapped = parse_xml(f"<w:sdt {nsdecls('w')}><w:sdtPr/><w:sdtContent/></w:sdt>")
+            part.paragraphs[0]._p.addprevious(wrapped)
+            wrapped[1].append(part.paragraphs[0]._p)
+        elif kind != "none":
+            cell = part.add_table(1, 1, Inches(3)).cell(0, 0)
+            if kind == "inner table":
+                cell = cell.add_table(1, 1).cell(0, 0)
+            cell.text = text
+    document.save(str(tmp_path / "h.docx"))
+
+    expected = ("", "") if kind == "none" else ("Dept 7", "R2")
+    view = tools["ReadDocument"](path="h.docx", view="structure").splitlines()
+    (last,) = [line for line in view if line.startswith("section 1:")]
+    assert last.endswith("header: {}; footer: {}".format(*(e or "(none)" for e in expected)))
+    said = summary(Document(str(tmp_path / "h.docx")))
+    assert (said["header"], said["footer"]) == expected
+
+
+def test_the_structure_lists_what_stands_in_a_content_control(tmp_path: Path) -> None:
+    tools = _tools(tmp_path)
+    document = Document(str(tmp_path / "h.docx"))
+    held = (document.add_paragraph("Approved: 900")._p, document.add_table(2, 3)._tbl)
+    wrapped = parse_xml(f"<w:sdt {nsdecls('w')}><w:sdtPr/><w:sdtContent/></w:sdt>")
+    held[0].addprevious(wrapped)
+    for element in held:
+        wrapped[1].append(element)
+    document.save(str(tmp_path / "h.docx"))
+    view = tools["ReadDocument"](path="h.docx", view="structure")
+    assert "Approved: 900" in view and "table 2x3" in view
+
+
+def test_each_block_of_the_structure_stays_on_its_line(tmp_path: Path) -> None:
+    tools = _tools(tmp_path)
+    document = Document()
+    document.add_paragraph("Line 1\nLine 2")
+    cells = document.add_table(1, 2).rows[0].cells
+    cells[0].text = "Left"
+    cells[1].add_table(1, 1).cell(0, 0).text = "Signed\n2026"
+    document.save(str(tmp_path / "h.docx"))
+    view = tools["ReadDocument"](path="h.docx", view="structure").splitlines()
+    assert "[Normal] Line 1 / Line 2" in view
+    assert any(line.endswith("Left | Signed / 2026") for line in view)

@@ -8,6 +8,7 @@ from typing import Any
 from zipfile import ZipFile
 
 import pytest
+from coscribe_docx.package import Package
 from docx import Document
 from docx.document import Document as WordDocument
 from docx.oxml import OxmlElement
@@ -15,7 +16,6 @@ from docx.oxml.ns import qn
 from PIL import Image
 
 from coscribe.tools.office.docx import DocxToolkit, _designs, build_docx_tools
-from coscribe.tools.office.docx._package import Package
 
 _CASES = {
     "EditDocumentStructure": {

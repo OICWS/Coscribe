@@ -106,7 +106,7 @@ def read_chat_chart(
     top: int = 0,
     rest_label: str = "Other",
 ) -> dict[str, object]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     if path.suffix.lower() != ".xlsx":
         raise ValueError("Chat charts use an .xlsx workbook.")
@@ -123,7 +123,7 @@ def read_chat_chart(
             "Use 1 to 120 characters for a title, up to 40 for a unit and 1 to 40 for rest_label."
         )
     most = _MAX_LINE_POINTS if kind == "line" else _MAX_GROUPED if top else shown
-    workbook = load_workbook(path, read_only=True, data_only=True)
+    workbook = open_workbook(path, read_only=True, data_only=True)
     try:
         if sheet_name not in workbook.sheetnames:
             raise ValueError(f"Sheet {sheet_name!r} was not found in the workbook.")
