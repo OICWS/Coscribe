@@ -26,6 +26,7 @@ const CHANGES: [RegExp, Key][] = [
 
 const LIMITS: [RegExp, Key][] = [
   [/^Visual fidelity of slide (?<slide>\d+) after SVG conversion$/, "receiptSvgFidelity"],
+  [/^Visual fidelity of slide (?<slide>\d+) after SVG conversion for text with mixed formats$/, "receiptMixedFidelity"],
   [/^Visual fidelity after full-HD conversion$/, "receiptSizeFidelity"],
 ];
 

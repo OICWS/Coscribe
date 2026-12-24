@@ -77,6 +77,8 @@ def test_editing_unrelated_title_preserves_group_order(
     assert build_deck(pages, deck).ok
     # The page itself always has the authored order, also where the first save moves a free text.
     apart = ["00AA55", "LABEL", "FFA000"] if BACK in group else expected
+    # The card moves a text that stands free between two drawings, so that page is converted.
+    converts = converts or (BACK in group and editable)
     if not converts:
         expected = apart
     assert _order(deck) == ["A title", *apart]
