@@ -98,8 +98,12 @@ def add_doc_comment(
     return comment
 
 
-def reply_to_doc_comment(path: Path, comment_id: str, *, text: str, author: str) -> dict[str, Any]:
-    reply = {"author": author[:80], "text": _text(text), "created": _now()}
+def reply_to_doc_comment(
+    path: Path, comment_id: str, *, text: str, author: str, by: str
+) -> dict[str, Any]:
+    """`by` is "coscribe" for the assistant's answer and "person" for anyone else's. A reply stored
+    before that has none."""
+    reply = {"author": author[:80], "by": by, "text": _text(text), "created": _now()}
     _change(path, lambda comments: _find(comments, comment_id)["replies"].append(reply))
     return reply
 

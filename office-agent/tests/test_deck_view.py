@@ -241,7 +241,7 @@ def test_comments_are_kept_beside_the_pages(tmp_path: Path) -> None:
     second = add_comment(
         deck, slide="02", x=0.5, y=0.5, element="Shape", text="ok", author="ana", sent=False
     )
-    reply_to_comment(deck, first["id"], text="Changed it.", author="coscribe")
+    reply_to_comment(deck, first["id"], text="Changed it.", author="coscribe", by="coscribe")
     after = read_deck(deck)
     assert after["version"] != before["version"]
     assert after["slides"][0]["version"] == before["slides"][0]["version"]

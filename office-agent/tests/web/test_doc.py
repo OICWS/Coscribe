@@ -168,9 +168,11 @@ def test_a_change_made_behind_the_editor_can_be_undone_and_done_again_lg(
 def test_a_comment_is_added_answered_resolved_and_deleted_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.chdir(tmp_path)  # The name is kept in .env.
     _workspace(tmp_path)
     base = "/api/threads/t_one/doc/comments"
     with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        client.post("/api/config", json={"updates": {"COSCRIBE_USER_NAME": "Coscribe"}})
         made = client.post(
             base, json={"path": "plan.md", "block": 1, "text": "Is this right?", "sent": True}
         ).json()
@@ -187,8 +189,12 @@ def test_a_comment_is_added_answered_resolved_and_deleted_lg(
         after = client.get(base, params={"path": "plan.md"}).json()
 
     assert made["anchor"]["text"] == "First paragraph." and made["sent"] is True
-    assert answered.status_code == 200 and answered.json()["author"] == "coscribe"
-    assert mine.status_code == 200 and mine.json()["author"] != "coscribe"
+    assert made["author"] == "Coscribe"  # The name this person set.
+    assert answered.status_code == mine.status_code == 200
+    assert [(r["author"], r["by"]) for r in listed[0]["replies"]] == [
+        ("Coscribe", "coscribe"),
+        ("Coscribe", "person"),
+    ]
     assert resolved.json() == {"resolved": True, "sent": None}
     assert listed[0]["resolved"] is True and listed[0]["block"] == 1
     assert [r["text"] for r in listed[0]["replies"]] == ["Yes, checked.", "Thanks."]
