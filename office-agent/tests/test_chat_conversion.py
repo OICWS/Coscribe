@@ -189,3 +189,42 @@ async def test_resumes_within_thread(tmp_path):
             assert copy.call_count == 4
             assert [r async for r in s.alist(config("run~one"))] == expected
     assert snapshot(src) == before
+
+
+@pytest.mark.parametrize("change", ["delete", "rewrite", "write", "missing"])
+async def test_resuming_never_publishes_stale_checkpoints_or_effects(tmp_path, change):
+    src = tmp_path / "old.db"
+    cfg = config("scheduled-a")
+    other = config("scheduled-b")
+    async with AsyncSqliteSaver.from_conn_string(str(src)) as old:
+        first = await put(old, [HumanMessage("before")], cfg)
+        await old.aput_writes(first, [("effect", "before")], "task")
+        await put(old, [HumanMessage("later")], first)
+        await put(old, [HumanMessage("sibling")], other)
+    finished(child(_die_in_conversion, src), 34)
+    if change == "missing":
+        src.rename(tmp_path / "away.db")
+        with pytest.raises(OSError, match="original"):
+            async with open_chat_store(src):
+                pytest.fail("must not publish partial conversion")
+        return
+    async with AsyncSqliteSaver.from_conn_string(str(src)) as old:
+        if change == "delete":
+            await old.adelete_thread("scheduled-a")
+        elif change == "rewrite":
+            await old.adelete_thread("scheduled-a")
+            await put(old, [HumanMessage("replacement")], cfg)
+        else:
+            await old.aput_writes(first, [("effect", "added")], "another-task")
+        expected = [r async for r in old.alist(cfg)]
+        sibling = await old.aget_tuple(other)
+    before = snapshot(src)
+    async with open_chat_store(src) as saver:
+        assert [r async for r in saver.alist(cfg)] == expected
+        assert await saver.aget_tuple(other) == sibling
+        if change == "delete":
+            assert await saver.aget_tuple(cfg) is None
+            assert not await saver.conn.execute_fetchall(
+                "SELECT * FROM writes WHERE thread_id='scheduled-a'"
+            )
+    assert snapshot(src) == before

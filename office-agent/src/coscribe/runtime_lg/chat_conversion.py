@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import marshal
 import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, closing
@@ -26,32 +28,22 @@ def _copy(
     path_column: str,
 ) -> None:
     where = " WHERE thread_id=? AND checkpoint_ns=? AND checkpoint_id=?"
-    parent, kind, blob, meta = old.execute(
-        "SELECT parent_checkpoint_id,type,checkpoint,metadata FROM checkpoints" + where, key
-    ).fetchone()
+    checkpoint = "SELECT parent_checkpoint_id,type,checkpoint,metadata FROM checkpoints" + where
+    pending = (
+        "SELECT task_id,{},idx,channel,type,value FROM writes" + where + " ORDER BY task_id,idx"
+    )
+    parent, kind, blob, meta = old.execute(checkpoint, key).fetchone()
     cp = log.serde.loads_typed((kind, blob))
     if meta is not None:
         json.loads(meta)
-    writes = old.execute(
-        f"SELECT task_id,{path_column},idx,channel,type,value FROM writes"
-        + where
-        + " ORDER BY task_id,idx",
-        key,
-    ).fetchall()
+    writes = old.execute(pending.format(path_column), key).fetchall()
     for w in writes:
         log.serde.loads_typed(w[-2:])
     packed = log.store(db, key[0], cp)
     db.execute("INSERT INTO checkpoints VALUES(?,?,?,?,?,?,?)", (*key, parent, *packed, meta))
     db.executemany("INSERT INTO writes VALUES(?,?,?,?,?,?,?,?,?)", [(*key, *w) for w in writes])
-    saved = db.execute(
-        "SELECT parent_checkpoint_id,type,checkpoint,metadata FROM checkpoints" + where, key
-    ).fetchone()
-    copied = db.execute(
-        "SELECT task_id,task_path,idx,channel,type,value FROM writes"
-        + where
-        + " ORDER BY task_id,idx",
-        key,
-    ).fetchall()
+    saved = db.execute(checkpoint, key).fetchone()
+    copied = db.execute(pending.format("task_path"), key).fetchall()
     reread = restore(db, log.folder, log.serde, key[0], log.serde.loads_typed(saved[1:3]))
     if (reread, saved[0], saved[3], copied) != (cp, parent, meta, writes):
         raise ValueError("Checkpoint did not round-trip")
@@ -60,12 +52,24 @@ def _copy(
 def _thread(
     old: sqlite3.Connection, db: sqlite3.Connection, log: MessageLog, thread: str, path_column: str
 ) -> None:
-    cursor = db.execute("SELECT ns,id FROM progress WHERE thread=?", (thread,)).fetchone()
+    # A legacy writer can change even a pending effect while the converter is stopped.
+    digest = hashlib.sha256()
+    for table in ("checkpoints", "writes"):
+        query = f"SELECT * FROM {table} WHERE thread_id=? ORDER BY checkpoint_ns,checkpoint_id"
+        for row in old.execute(query, (thread,)):
+            digest.update(marshal.dumps(row, 2))
+    version = digest.digest()
+    cursor = db.execute("SELECT ns,id,version FROM progress WHERE thread=?", (thread,)).fetchone()
+    if cursor and cursor[2] != version:
+        with db:
+            discard(db, thread)
+            db.execute("DELETE FROM progress WHERE thread=?", (thread,))
+        cursor = None
     keys = old.execute(
         "SELECT checkpoint_ns,checkpoint_id FROM checkpoints WHERE thread_id=? "
         "AND (? IS NULL OR (checkpoint_ns,checkpoint_id)> (?,?)) "
         "ORDER BY checkpoint_ns,checkpoint_id",
-        (thread, cursor and cursor[0], *(cursor or ("", ""))),
+        (thread, cursor and cursor[0], *(cursor[:2] if cursor else ("", ""))),
     ).fetchall()
     chat = not thread.startswith("scheduled-") and "~" not in thread
 
@@ -78,8 +82,7 @@ def _thread(
         return store._ids_of(log.serde.loads_typed(row))
 
     for i, (ns, cid) in enumerate(keys):
-        free = store.free_space(log.folder)
-        if free < store.START_RESERVE:
+        if store.free_space(log.folder) < store.START_RESERVE:
             raise OSError(f"Chat conversion needs at least {store.START_RESERVE:,} bytes free")
         # Never trim the last two roots or a workflow retry point.
         trim = chat and not ns and i + 2 < len(keys) and not keys[i + 2][0]
@@ -87,7 +90,7 @@ def _thread(
             db.execute("BEGIN IMMEDIATE")
             if not trim or not store._contained(ids(cid), ids(keys[i + 1][1])):
                 _copy(old, db, log, (thread, ns, cid), path_column)
-            db.execute("INSERT OR REPLACE INTO progress VALUES(?,?,?)", (thread, ns, cid))
+            db.execute("REPLACE INTO progress VALUES(?,?,?,?)", (thread, ns, cid, version))
 
 
 def _ready(db: sqlite3.Connection) -> bool:
@@ -105,15 +108,12 @@ def _convert(db: sqlite3.Connection, src: Path, log: MessageLog) -> None:
         old.execute("PRAGMA query_only=ON")
         if _ready(db):
             return
-        logger.warning(
-            "Keeping %s (%d bytes) unchanged, including later deleted chats",
-            src,
-            src.stat().st_size,
-        )
-        db.execute("CREATE TABLE IF NOT EXISTS progress(thread TEXT PRIMARY KEY,ns TEXT,id TEXT)")
+        logger.warning("Keeping %s (%d bytes) including deleted chats", src, src.stat().st_size)
+        db.execute("CREATE TABLE IF NOT EXISTS progress(thread PRIMARY KEY,ns,id,version)")
         fields = {r[1] for r in old.execute("PRAGMA table_info(writes)")}
         path_column = "task_path" if "task_path" in fields else "''"
-        for (thread,) in old.execute("SELECT DISTINCT thread_id FROM checkpoints"):
+        threads = set(old.execute("SELECT DISTINCT thread_id FROM checkpoints"))
+        for (thread,) in sorted(threads.union(db.execute("SELECT thread FROM progress"))):
             try:
                 _thread(old, db, log, thread, path_column)
             except (OSError, sqlite3.Error):
@@ -138,6 +138,8 @@ def _prepare(saver: ChatSaver, src: Path) -> None:
         if not _ready(db):
             if src.exists() and src.stat().st_size:
                 _convert(db, src, saver.log)
+            elif db.execute("PRAGMA table_info(progress)").fetchone():
+                raise OSError(f"Cannot resume without the original database at {src}")
             else:
                 db.execute("PRAGMA user_version=1")
         with db:
