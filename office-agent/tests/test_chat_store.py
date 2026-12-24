@@ -322,3 +322,35 @@ async def test_windows_lock(tmp_path):
             finished(proc)
     async with open_chat_store(src):
         assert not path.exists()
+
+
+async def test_alternating_threads_reuse_bounded_independent_snapshots(tmp_path):
+    async with open_chat_store(tmp_path / "old.db") as saver:
+        a, b = HumanMessage("a", id="same"), HumanMessage("b", id="same")
+        with patch.object(chat_store, "_encode", wraps=chat_store._encode) as pack:
+            for _ in range(3):
+                await put(saver, [a], config("a"))
+                await put(saver, [b], config("b"))
+            assert pack.call_count == 2
+            a.content = "edited"
+            await put(saver, [a], config("a"))
+            assert pack.call_count == 3
+            for i in range(6):
+                await put(saver, [b], config(str(i)))
+            assert len(saver.log.cache) <= 4
+            await put(saver, [a], config("a"))
+            assert pack.call_count == 10
+        assert await messages(saver, config("a")) == [a]
+        assert await messages(saver, config("b")) == [b]
+
+
+def test_nan_does_not_mask_other_round_trip_changes():
+    assert not chat_store.same({"items": [float("nan"), 1]}, {"items": [float("nan"), 2]})
+    assert not chat_store.same([float("nan")], (float("nan"),))
+
+
+async def test_an_oversized_chat_is_not_cached(tmp_path):
+    async with open_chat_store(tmp_path / "old.db") as saver:
+        await put(saver, [HumanMessage("x" * (8 * 1024**2))])
+        assert not saver.log.cache
+        assert len((await messages(saver))[0].content) == 8 * 1024**2

@@ -7,6 +7,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, cast
 from uuid import uuid4
 
-from langchain_core.messages import message_to_dict, messages_from_dict
+from langchain_core.messages import BaseMessage, message_to_dict, messages_from_dict
 from langgraph.checkpoint.base import get_checkpoint_metadata
 from langgraph.checkpoint.serde.base import SerializerProtocol
 
@@ -42,10 +43,6 @@ def _ranges(numbers: list[int]) -> Ranges:
         else:
             spans.append([n, n + 1])
     return spans
-
-
-def numbers(spans: Ranges) -> list[int]:
-    return [n for a, b in spans for n in range(a, b)]
 
 
 def _file(folder: Path, name: str) -> Path:
@@ -78,6 +75,23 @@ def _decode(serde: Any, record: Any) -> Any:
     return serde.loads_typed((record["type"], base64.b64decode(record["packed"])))
 
 
+def same(a: Any, b: Any) -> bool:
+    """Compare round trips structurally when a nested NaN defeats ordinary equality."""
+    if type(a) is not type(b):
+        return False
+    if a == b:
+        return True
+    if isinstance(a, float):
+        return math.isnan(a) and math.isnan(b)
+    if isinstance(a, BaseMessage):
+        return same(message_to_dict(a), message_to_dict(b))
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(same(v, b[k]) for k, v in a.items())
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(same(x, y) for x, y in zip(a, b, strict=True))
+    return False
+
+
 def _encode(serde: Any, msg: Any) -> bytes:
     try:
         body = json.dumps({"message": message_to_dict(msg)}, ensure_ascii=False, allow_nan=False)
@@ -87,7 +101,7 @@ def _encode(serde: Any, msg: Any) -> bytes:
     except (AttributeError, TypeError, ValueError):
         pass
     kind, raw = serde.dumps_typed(msg)
-    if serde.loads_typed((kind, raw)) != msg:
+    if not same(serde.loads_typed((kind, raw)), msg):
         raise ValueError("Cannot store a chat message losslessly")
     return json.dumps({"type": kind, "packed": base64.b64encode(raw).decode()}).encode()
 
@@ -137,8 +151,7 @@ def restore(db: sqlite3.Connection, folder: Path, serde: Any, thread: str, cp: A
 class MessageLog:
     def __init__(self, folder: Path, serde: SerializerProtocol):
         self.folder, self.serde = folder, serde
-        self.cache: tuple[str, list[tuple[Any, int]]] = ("", [])
-        self.index: dict[bytes, int] = {}
+        self.cache: dict[str, tuple[list[tuple[Any, int]], dict[bytes, int]]] = {}
 
     def _append(
         self,
@@ -151,31 +164,26 @@ class MessageLog:
         tail: bool,
     ) -> Ranges:
         # Cache independent values, never live graph objects. An ID alone survives edits.
-        cache = self.cache[1] if name == self.cache[0] else []
+        cache, index = self.cache.pop(name, ([], {}))
         current: list[tuple[Any, int]] = []
         pending: dict[bytes, tuple[int, int, int]] = {}
-        if name != self.cache[0]:
-            self.index.clear()
         # Pick up lines committed by other processes since the last successful append.
-        self.index.update(
-            db.execute(
-                "SELECT digest,n FROM lines WHERE thread=? AND n>?", (thread, len(self.index))
-            )
+        index.update(
+            db.execute("SELECT digest,n FROM lines WHERE thread=? AND n>?", (thread, len(index)))
         )
-        last = len(self.index)
         for i, msg in enumerate(messages):
-            if i < len(cache) and msg == cache[i][0]:
+            if i < len(cache) and same(msg, cache[i][0]):
                 current.append(cache[i])
                 continue
             body = _encode(self.serde, msg)
             digest = hashlib.sha256(body).digest()
-            if digest not in self.index:
-                line = f'{{"n":{last + 1},'.encode() + body[1:] + b"\n"
-                pending[digest] = (last + 1, stream.tell(), len(line))
+            if digest not in index:
+                number = len(index) + 1
+                line = f'{{"n":{number},'.encode() + body[1:] + b"\n"
+                pending[digest] = (number, stream.tell(), len(line))
                 stream.write(line)
-                last += 1
-                self.index[digest] = last
-            current.append((deepcopy(msg), self.index[digest]))
+                index[digest] = number
+            current.append((deepcopy(msg), index[digest]))
         refs = [n for _, n in current]
         spans = _ranges(refs)
         if tail or refs != previous + [x[0] for x in pending.values()]:
@@ -186,7 +194,11 @@ class MessageLog:
             "INSERT INTO lines VALUES(?,?,?,?,?)",
             [(thread, *value, key) for key, value in pending.items()],
         )
-        self.cache = name, current
+        # Bound both the payload and object count per entry. File names never survive ID reuse.
+        if stream.tell() <= 8 * 1024**2 and len(current) + len(index) <= 16384:
+            self.cache[name] = current, index
+            if len(self.cache) > 4:
+                del self.cache[next(iter(self.cache))]
         return spans
 
     def store(self, db: sqlite3.Connection, thread: str, cp: Any) -> tuple[str, bytes]:
@@ -209,30 +221,23 @@ class MessageLog:
                     f.seek(-1, 2)
                     if f.read() != b"\n":
                         f.write(b"\n")
-                spans = self._append(db, thread, name, msgs, f, numbers(json.loads(prev)), tail)
+                previous = [n for a, b in json.loads(prev) for n in range(a, b)]
+                spans = self._append(db, thread, name, msgs, f, previous, tail)
                 db.execute(
                     "INSERT OR REPLACE INTO files VALUES(?,?,?,?)",
                     (thread, name, f.tell(), json.dumps(spans)),
                 )
-        return self.serde.dumps_typed(
-            dict(
-                cp,
-                channel_values=values,
-                message_ranges=spans,
-                message_file=name if spans else None,
-            )
-        )
+        packed = dict(cp, channel_values=values, message_ranges=spans)
+        packed["message_file"] = name if spans else None
+        return self.serde.dumps_typed(packed)
 
 
 def discard(db: sqlite3.Connection, thread: str) -> None:
     db.execute("INSERT INTO garbage SELECT name FROM files WHERE thread=?", (thread,))
-    for table, column in (
-        ("lines", "thread"),
-        ("files", "thread"),
-        ("writes", "thread_id"),
-        ("checkpoints", "thread_id"),
-    ):
-        db.execute(f"DELETE FROM {table} WHERE {column}=?", (thread,))
+    db.execute("DELETE FROM lines WHERE thread=?", (thread,))
+    db.execute("DELETE FROM files WHERE thread=?", (thread,))
+    db.execute("DELETE FROM writes WHERE thread_id=?", (thread,))
+    db.execute("DELETE FROM checkpoints WHERE thread_id=?", (thread,))
 
 
 def cleanup(db: sqlite3.Connection, folder: Path) -> None:
@@ -260,9 +265,7 @@ class ChatSaver(BoundedSqliteSaver):
                 "INSERT OR REPLACE INTO checkpoints VALUES(?,?,?,?,?,?,?)",
                 (thread, ns, cp["id"], c.get("checkpoint_id"), *packed, meta),
             )
-        return {
-            "configurable": {"thread_id": thread, "checkpoint_ns": ns, "checkpoint_id": cp["id"]}
-        }
+        return {"configurable": dict(thread_id=thread, checkpoint_ns=ns, checkpoint_id=cp["id"])}
 
     async def _save(self, config: Any, checkpoint: Any, metadata: Any, versions: Any) -> Any:
         async with self.lock:
@@ -275,7 +278,7 @@ class ChatSaver(BoundedSqliteSaver):
                 try:
                     await task
                 finally:
-                    self.log.cache = ("", [])
+                    self.log.cache.clear()
                 raise
 
     def _load(self, result: Any) -> Any:
