@@ -107,38 +107,25 @@ class Opened:
 
     def unread(self) -> list[str]:
         found = {name for _, story in self.stories for name in _unread(story)}
-        if any(self._marked(story) for _, story in self.stories):
+        if self._may_have_markers():
             found.add(LIST_MARKERS)
         return sorted(found)
 
-    def _marked(self, story: Any) -> bool:
-        """Whether a paragraph has a number or a bullet, of its own or from its style."""
+    def _may_have_markers(self) -> bool:
+        """Whether a list is set anywhere that a paragraph can take one from: itself, a style in
+        use or one it is based on, the document's defaults. One that is switched off again further
+        down counts too: named without need is better than left out."""
         root = self.package.existing(("", "", f"{LINKS}/styles"))
-        styles = {s.get(W + "styleId"): s for s in (root if root is not None else ())}
-        usual = next(
-            (i for i, s in styles.items() if s.get(W + "default") in ("1", "true", "on")
-             and s.get(W + "type") == "paragraph"), None
-        )  # fmt: skip
-        known: dict[str | None, bool] = {}
-
-        def listed(holder: Any) -> bool | None:
-            number = holder.find(f"{W}pPr/{W}numPr/{W}numId")
-            return None if number is None else number.get(W + "val") != "0"
-
-        def by_style(name: str | None) -> bool:
-            if name not in known:
-                known[name] = False  # A style based on itself ends here.
-                if (style := styles.get(name)) is not None:
-                    own, base = listed(style), style.find(W + "basedOn")
-                    above = base is not None and by_style(base.get(W + "val"))
-                    known[name] = above if own is None else own
-            return known[name]
-
-        for paragraph in story.iter(W + "p"):
-            own, style = listed(paragraph), paragraph.find(f"{W}pPr/{W}pStyle")
-            if own or own is None and by_style(usual if style is None else style.get(W + "val")):
-                return True
-        return False
+        styles = {s.get(W + "styleId", s.tag): s for s in (root if root is not None else ())}
+        names = {i for i, s in styles.items() if s.get(W + "default") or i == s.tag}
+        for _, story in self.stories:
+            names |= {node.get(W + "val") for node in story.iter(W + "pStyle", W + "tblStyle")}
+        found = [story for _, story in self.stories]
+        while names:
+            used = [styles.pop(name) for name in names if name in styles]
+            names = {base.get(W + "val") for s in used for base in s.iterfind(W + "basedOn")}
+            found += used
+        return any(n.get(W + "val") != "0" for part in found for n in part.iter(W + "numId"))
 
 
 def open_document(data: bytes) -> Opened:

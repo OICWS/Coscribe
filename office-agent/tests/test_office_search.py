@@ -384,6 +384,8 @@ def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> Non
 
 def test_list_markers_are_named_by_compare_but_make_no_search_partial(tmp_path: Path) -> None:
     from docx import Document
+    from docx.oxml.ns import qn
+    from lxml import etree
 
     from coscribe.tools._compare_documents import compare_files
 
@@ -396,9 +398,19 @@ def test_list_markers_are_named_by_compare_but_make_no_search_partial(tmp_path: 
     direct = _docx(tmp_path / "direct.docx", f"<w:p>{own(1)}{_RUN('Total')}</w:p>")
     off = _docx(tmp_path / "off.docx", f"<w:p>{own(0)}{_RUN('Total')}</w:p>")
 
+    document = Document()
+    document.add_paragraph("Total")
+    properties = document.styles.element.find(f".//{qn('w:pPrDefault')}/{qn('w:pPr')}")
+    etree.SubElement(etree.SubElement(properties, qn("w:numPr")), qn("w:numId")).set(
+        qn("w:val"), "1"
+    )
+    document.save(str(tmp_path / "default.docx"))
+    by_default = tmp_path / "default.docx"
+
     named = ["list numbers and bullets"]
-    found = [compare_files(p, p).get("not_compared") for p in (plain, listed, direct, off)]
-    assert found == [None, named, named, None]
+    files = (plain, listed, direct, off, by_default)
+    found = [compare_files(p, p).get("not_compared") for p in files]
+    assert found == [None, named, named, None, named]
     assert "partly_searched" not in _search(tmp_path)(query="Total")
 
 
