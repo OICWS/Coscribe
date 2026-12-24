@@ -133,6 +133,17 @@ def _errors(body: str, data: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _write_new(output: Path, page: bytes) -> None:
+    """A new file with the whole page, or none: what a full disk cut short would refuse the retry."""
+    stream = output.open("xb")
+    try:
+        with stream:
+            stream.write(page)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+
+
 def _run(page: Path, output: Path | None) -> dict[str, Any]:
     try:
         if page.stat().st_size > MAX_DATA_BYTES:
@@ -152,8 +163,7 @@ def _run(page: Path, output: Path | None) -> dict[str, Any]:
             if output.suffix.lower() != ".html":
                 raise DashboardDataError("Choose an .html output file")
             result = _render(body, data, _OFFLINE)
-            with output.open("xb") as stream:
-                stream.write(result)
+            _write_new(output, result)
             report["path"] = str(output)
         return report
     except DashboardDataError as exc:

@@ -88,27 +88,19 @@ AUDIO_TRIGGERS = frozenset({"auto", "on-click"})
 AUDIO_MARKER_SIZE_EMU = 457200
 
 
-def register_audio_media_part_class() -> None:
-    """Register `MediaPart` for every audio content type AddAudio
-    uses -- python-pptx's own `PartFactory.part_type_for` dict is a real,
-    documented extension point ("Client code can register a subclass of
-    |Part| to be used for a package blob based on its content type," per
-    its own docstring), but ships with nothing registered for *any*
-    media content type, audio or video. Without this, reopening a .pptx
-    that already has one audio/video part loads it back as a plain
-    |Part| (no `.sha1`), and `Package.get_or_add_media_part`'s own
-    dedup-by-sha1 lookup crashes with `AttributeError: 'Part' object has
-    no attribute 'sha1'` on every subsequent AddAudio call in the
-    same process -- confirmed by hitting exactly that crash on a second
-    call before adding this registration, not assumed. A one-time,
-    idempotent process-wide side effect, matching how the module-level
-    docstring already documents this file lazily importing `pptx`/`lxml`
-    inside functions rather than at module scope."""
-    from pptx.opc.package import PartFactory
-    from pptx.parts.media import MediaPart
+def let_media_be_compared(package: Any) -> None:
+    """python-pptx finds a sound or video that the deck already has by its hash, which only the
+    media types it registers can give. A sound read back from a file is a plain part without one,
+    so adding any media to such a deck failed."""
+    from hashlib import sha1
 
-    for content_type in AUDIO_CONTENT_TYPES.values():
-        PartFactory.part_type_for[content_type] = MediaPart
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    for rel in package.iter_rels():
+        if not rel.is_external and rel.reltype in (RT.MEDIA, RT.VIDEO):
+            part = rel.target_part
+            if not hasattr(part, "sha1"):
+                part.sha1 = sha1(part.blob, usedforsecurity=False).hexdigest()
 
 
 def _ctn_numeric_delay(ctn: Any) -> int:

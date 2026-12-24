@@ -15,8 +15,8 @@ from coscribe_pptx.animation import (
     build_audio_pic_element,
     build_audio_timing_node,
     ensure_paragraph_build,
+    let_media_be_compared,
     next_timing_id,
-    register_audio_media_part_class,
     resolve_animation_preset,
     timing_root_child_list,
     verify_animation_readback,
@@ -332,9 +332,9 @@ class XmlAnimationMixin(ToolkitBase):
 
         # Video also carries audio bytes. Bypass add_movie's hardcoded RT.VIDEO
         # relationship so the legacy audioFile and modern media nodes both work.
-        register_audio_media_part_class()
         video = Video.from_path_or_file_like(str(audio_file), AUDIO_CONTENT_TYPES[ext])
         slide_part = target_slide.part
+        let_media_be_compared(slide_part.package)
         with edit.related_parts(target_slide.part):
             media_part = slide_part.package.get_or_add_media_part(video)
             audio_rid = slide_part.relate_to(media_part, RT.AUDIO)

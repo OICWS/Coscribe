@@ -29,6 +29,10 @@ GRACE_SECONDS = 1.0
 # A verdict of "nothing reachable" is reused this long, so the model's next reworded query fails
 # at once instead of after another deadline.
 UNREACHABLE_MEMORY_SECONDS = 30.0
+# An engine that refused a request is left alone for as long as it asks, or this long; asking
+# again at once is what gets a network refused for longer.
+REFUSAL_MEMORY_SECONDS = 60.0
+MAX_REFUSAL_MEMORY_SECONDS = 600.0
 
 _CONNECTION_WORDS = (
     "timed out",
@@ -53,10 +57,25 @@ class SearchUnreachableError(ConnectionError):
 
 
 class SearchEmptyError(LookupError):
-    """The engines answered, and none had results for the query."""
+    """No engine gave a result. `refused` when each one that was reached refused the request, so
+    neither other words nor asking again now can help."""
+
+    def __init__(self, message: str, refused: bool = False) -> None:
+        super().__init__(message)
+        self.refused = refused
+
+
+class _RefusedError(Exception):
+    """An engine answered with an HTTP status other than 200, and no results."""
+
+    def __init__(self, status: int, wait: float) -> None:
+        super().__init__(f"HTTP {status}")
+        self.status = status
+        self.until = time.monotonic() + wait
 
 
 _memory_lock = threading.Lock()
+_refusals: dict[tuple[str | None, str], _RefusedError] = {}
 _unreachable: dict[str | None, tuple[float, str]] = {}
 
 
@@ -66,13 +85,60 @@ def engine_names() -> list[str]:
 
 
 def _is_connection_failure(exc: BaseException) -> bool:
+    if isinstance(exc, _RefusedError):
+        return False
     text = f"{type(exc).__name__} {exc}".lower()
     return any(word in text for word in _CONNECTION_WORDS)
 
 
 def _ask(name: str, query: str, max_results: int, proxy: str | None) -> list[dict[str, Any]]:
+    with _memory_lock:
+        earlier = _refusals.get((proxy, name))
+    if earlier and time.monotonic() < earlier.until:
+        raise _RefusedError(earlier.status, earlier.until - time.monotonic())
     engine = DDGS(proxy=proxy, timeout=ENGINE_TIMEOUT_SECONDS)
-    return engine.text(query, backend=name, max_results=max_results)
+    refusals = _watch(engine, name)
+    try:
+        results = engine.text(query, backend=name, max_results=max_results)
+    except Exception:
+        results = []
+        if not refusals:
+            raise
+    if results or not refusals:
+        return results
+    with _memory_lock:
+        _refusals[proxy, name] = refusals[-1]
+    raise refusals[-1]
+
+
+def _watch(engine: DDGS, name: str) -> list[_RefusedError]:
+    """The refusals of this engine's requests, filled in as it makes them. ddgs reads a page that
+    is not a 200 as a page without results, and says nothing of the status."""
+    refusals: list[_RefusedError] = []
+
+    def watched(request: Any) -> Any:
+        def ask(*args: Any, **kwargs: Any) -> Any:
+            response = request(*args, **kwargs)
+            if response.status_code != 200:
+                refusals.append(_RefusedError(response.status_code, _asked_wait(response)))
+            return response
+
+        return ask
+
+    # Not public in ddgs: a version without them leaves the status unknown, as it was.
+    engines = getattr(engine, "_get_engines", None)
+    for asked in engines("text", name) if engines and hasattr(engine, "_engines_cache") else ():
+        client = getattr(asked, "http_client", None)
+        if client is not None:
+            client.request = watched(client.request)
+    return refusals
+
+
+def _asked_wait(response: Any) -> float:
+    headers = getattr(getattr(response, "_resp", None), "headers", None) or {}
+    said = str(headers.get("retry-after") or "")
+    seconds = float(said) if said.isdecimal() else REFUSAL_MEMORY_SECONDS
+    return min(seconds, MAX_REFUSAL_MEMORY_SECONDS)
 
 
 def _unreachable_message(proxy: str | None, tried: int) -> str:
@@ -141,7 +207,19 @@ def search(query: str, max_results: int, proxy: str | None) -> list[dict[str, An
         with _memory_lock:
             _unreachable[proxy] = (time.monotonic(), message)
         raise SearchUnreachableError(message)
+    refused = [exc for exc in failures.values() if isinstance(exc, _RefusedError)]
+    statuses = ", ".join(sorted({str(exc) for exc in refused}))
+    unread = len(reached) - len(refused)
+    if not unread:
+        raise SearchEmptyError(
+            f"Couldn't search for {query!r}: {len(refused)} search engine(s) refused the request "
+            f"({statuses}). That says nothing about what there is to find, and searching again "
+            "right away, in other words too, won't help.",
+            refused=True,
+        )
     raise SearchEmptyError(
-        f"No results for {query!r}: {len(reached)} search engine(s) answered with none "
-        "(they also do this when they take a query for automated traffic). Try other words."
+        f"No results for {query!r}: {unread} search engine(s) sent a page without results. That "
+        "is a query with no match or a check for automated traffic, which look the same here."
+        + (f" {len(refused)} more refused the request ({statuses})." if refused else "")
+        + " Try other words."
     )

@@ -60,10 +60,11 @@ def open_workbook(
     keep_vba: bool = False,
     keep_links: bool = True,
 ) -> Any:
-    """`openpyxl.load_workbook` without two losses. It drops every `x005F_` from the shared
+    """`openpyxl.load_workbook` without three mistakes. It drops every `x005F_` from the shared
     texts, which makes another identifier of one that holds those characters. And it drops a
     sheet's reserved names it has no setting for, such as a print area worked out by a formula:
-    these stay among the sheet's defined names, to be compared and saved. It takes no `rich_text`:
+    these stay among the sheet's defined names, to be compared and saved. And it puts a link's
+    address into the empty cell that holds it, where Excel shows nothing. It takes no `rich_text`:
     openpyxl's rich texts drop those characters too."""
     from openpyxl.cell.text import Text
     from openpyxl.reader.excel import ExcelReader
@@ -88,6 +89,16 @@ def open_workbook(
 
         def read_worksheets(self) -> None:
             super().read_worksheets()
+            for sheet in self.wb.worksheets if not self.read_only else ():
+                for cell in sheet._cells.values():
+                    link = cell.hyperlink
+                    # A text the file holds is another object, also when it reads the same.
+                    if (
+                        link
+                        and cell.value is not None
+                        and cell.value is (link.target or link.location)
+                    ):
+                        cell._value, cell.data_type = None, "n"
             read = []
             for name in self.parser.defined_names.definedName:
                 known = _READ_BY_OPENPYXL.get(name.is_reserved)

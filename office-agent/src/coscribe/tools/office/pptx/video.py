@@ -10,7 +10,12 @@ from pathlib import Path
 from typing import Any, cast
 
 from coscribe_ooxml import assert_ooxml_valid
-from coscribe_pptx.animation import TRIGGERS, add_animation_step, next_timing_id
+from coscribe_pptx.animation import (
+    TRIGGERS,
+    add_animation_step,
+    let_media_be_compared,
+    next_timing_id,
+)
 from coscribe_pptx.xmlns import P_NS
 
 from ..._file_locks import locked_by_path
@@ -44,19 +49,72 @@ def _boxes(data: bytes, start: int, end: int) -> list[tuple[bytes, int, int]]:
     return found
 
 
-def mp4_duration_ms(data: bytes) -> int | None:
-    """Playing time from the movie header (`moov/mvhd`), or None for a file that has none."""
-    for kind, body, end in _boxes(data, 0, len(data)):
-        if kind != b"moov":
+def _inside(data: bytes, start: int, end: int, *kinds: bytes) -> list[tuple[int, int]]:
+    """The (body start, end) of every box at this path of box types."""
+    found = [(start, end)]
+    for kind in kinds:
+        found = [
+            (body, stop)
+            for at, limit in found
+            for name, body, stop in _boxes(data, at, limit)
+            if name == kind
+        ]
+    return found
+
+
+def _length(data: bytes, at: int) -> tuple[int, int]:
+    """(units a second, length in them) of a movie or media header."""
+    if data[at] == 1:
+        scale, length = struct.unpack(">IQ", data[at + 20 : at + 32])
+        return scale, 0 if length == 2**64 - 1 else length
+    scale, length = struct.unpack(">II", data[at + 12 : at + 20])
+    return scale, 0 if length == 2**32 - 1 else length  # All ones means unknown.
+
+
+def _fragment_length(data: bytes, start: int, end: int, usual: int) -> int:
+    """The length of one track's samples in a movie fragment (`traf`). `usual` is the track's."""
+    at, _ = _inside(data, start, end, b"tfhd")[0]
+    flags = int.from_bytes(data[at + 1 : at + 4], "big")
+    if flags & 0x8:
+        skipped = 8 * bool(flags & 0x1) + 4 * bool(flags & 0x2)
+        usual = struct.unpack(">I", data[at + 8 + skipped : at + 12 + skipped])[0]
+    total = 0
+    for at, _ in _inside(data, start, end, b"trun"):
+        flags, count = struct.unpack(">II", data[at : at + 8])
+        if not flags & 0x100:
+            total += count * usual
             continue
-        for inner, at, _ in _boxes(data, body, end):
-            if inner != b"mvhd":
-                continue
-            if data[at] == 1:
-                scale, length = struct.unpack(">IQ", data[at + 20 : at + 32])
-            else:
-                scale, length = struct.unpack(">II", data[at + 12 : at + 20])
-            return round(length * 1000 / scale) if scale else None
+        first = at + 8 + 4 * bool(flags & 0x1) + 4 * bool(flags & 0x4)
+        size = 4 * sum(bool(flags & bit) for bit in (0x100, 0x200, 0x400, 0x800))
+        # A sample's length is the first of its fields.
+        total += sum(struct.unpack_from(">I", data, first + n * size)[0] for n in range(count))
+    return total
+
+
+def mp4_duration_ms(data: bytes) -> int | None:
+    """Playing time, or None for a file that does not say it. A fragmented file, which phones and
+    screen recorders write, has only its beginning in the movie header: the rest of each track is
+    in the fragments after it."""
+    try:
+        for start, end in _inside(data, 0, len(data), b"moov"):
+            lengths = [_length(data, at) for at, _ in _inside(data, start, end, b"mvhd")]
+            usual = {}
+            for at, _ in _inside(data, start, end, b"mvex", b"trex"):
+                track, _, usual[track] = struct.unpack(">III", data[at + 4 : at + 16])
+            for at, stop in _inside(data, start, end, b"trak") if usual else ():
+                head, _ = _inside(data, at, stop, b"tkhd")[0]
+                track = struct.unpack_from(">I", data, head + (20 if data[head] == 1 else 12))[0]
+                scale, length = _length(data, _inside(data, at, stop, b"mdia", b"mdhd")[0][0])
+                for part, limit in _inside(data, 0, len(data), b"moof", b"traf"):
+                    owner = _inside(data, part, limit, b"tfhd")[0][0]
+                    if struct.unpack_from(">I", data, owner + 4)[0] == track:
+                        length += _fragment_length(data, part, limit, usual.get(track, 0))
+                lengths.append((scale, length))
+            return (
+                max((round(n * 1000 / scale) for scale, n in lengths if scale), default=0) or None
+            )
+    except (struct.error, IndexError):
+        pass  # Cut short or damaged.
     return None
 
 
@@ -202,6 +260,7 @@ class VideoMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         from pptx.util import Inches
 
+        let_media_be_compared(target_slide.part.package)
         with edit.related_parts(target_slide.part):
             movie = target_slide.shapes.add_movie(
                 str(video_file),
