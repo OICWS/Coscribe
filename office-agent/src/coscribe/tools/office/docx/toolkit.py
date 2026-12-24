@@ -12,9 +12,10 @@ from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
 from ..._revisions import WholeFileWrite
 from ..._thumbnail import render_thumbnail
+from ..doc_body import DocBody
 from ..toolkit import WorkspaceToolkit
+from ._doc_body import DocWriter
 from ._edit_text import edit_paragraph_text
-from ._markers import apply_markers, apply_pictures
 from ._package import Package
 from ._review import add_comments, edit_review, read_review, unused_comment_ids
 from ._structure import (
@@ -76,27 +77,18 @@ def _story_text(story: Any) -> str:
     )
 
 
-def docx_from_markdown(
-    content: str, *, pictures: dict[str, tuple[bytes, str]] | None = None
-) -> bytes:
-    """A Word file made of `content` (the markdown subset `WriteDocument` takes) in the house
-    style, as bytes and without touching the workspace: for an export."""
+def docx_from_doc(body: DocBody) -> bytes:
+    """A Word file of a Doc's content in the house style, as bytes and without touching the
+    workspace: for an export."""
     import io
 
     from docx import Document
 
     document = Document()
-    apply_house_style(document, language=document_language("", content))
-    change_ids = _ChangeIdCounter()
-    written = add_blocks(document, content, None, change_ids, export=True)
-    _title_first_heading(document, written)
-    _title_tocs(document, written, named=True)
-    finish_tocs(document, written.tocs, written.headings, None, change_ids)
-    apply_markers(document)
-    if pictures:
-        apply_pictures(document, pictures)
+    apply_house_style(document, language=document_language("", body.words))
+    DocWriter(document).write(body)
     match_doc_digits(document)
-    assert_wml_valid(document.element, "docx_from_markdown")
+    assert_wml_valid(document.element, "docx_from_doc")
     out = io.BytesIO()
     document.save(out)
     return out.getvalue()

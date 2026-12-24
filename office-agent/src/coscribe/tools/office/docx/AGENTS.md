@@ -11,13 +11,13 @@ implementation in `toolkit.py`; a changed signature also changes the tool's file
 layout (`tools/office/`), or an editor for a Word file: the app has none (decision 0027).
 
 ## Public interface
-`DocxToolkit`, `build_docx_tools`, `docx_from_markdown`, a Word file made from markdown and optional in-memory pictures for an export, `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument, and `changes_outside_the_body`, the tracked changes by header, footer and note part, and `REVISION_KINDS`, the names of every tracked-change element; the Word preview uses both. Import them from `coscribe.tools.office.docx`; the coordinator
+`DocxToolkit`, `build_docx_tools`, `docx_from_doc`, a Word file made from a Doc's parsed blocks (`office/doc_body.py`) for an export, `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument, and `changes_outside_the_body`, the tracked changes by header, footer and note part, and `REVISION_KINDS`, the names of every tracked-change element; the Word preview uses both. Import them from `coscribe.tools.office.docx`; the coordinator
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._document_commit`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`, `coscribe.tools._edit_every_format`,
 `coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_ooxml`,
-`coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.markdown_blocks`,
+`coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.doc_body`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
 ## Invariants
@@ -34,7 +34,7 @@ reaches them through `coscribe.tools.office.document_tools`.
   breaks and fields. `ParagraphEdit` compares the saved paragraph with the text the request asks
   for and with everything beside it, and for a tracked edit rejects it on a copy to see the
   original come back.
-- An export may leave marker paragraphs (`§callout:…§`, `§chart:…§`) in the markdown it hands `docx_from_markdown`; `_markers.py` turns them into a framed callout and a native chart, and a `☐ `/`☑ ` list item into a box without a bullet. `WriteDocument` does not run it.
+- A Doc's export writes its parsed blocks (`_doc_body.py`: callout frames, native charts, list start numbers, task boxes); it does not read markdown, and `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
   raises instead of producing a file Word repairs (`coscribe_ooxml`).
 - Heavy libraries (`mammoth`, `python-docx`, `markdownify`) are imported inside the method that

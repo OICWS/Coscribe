@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from itertools import count
 from typing import Any
@@ -54,7 +54,14 @@ def _house_table_style(document: Any) -> Any:
     return None
 
 
-def _fill_docx_table(document: Any, block: Block, section: Any) -> None:
+def _fill_docx_table(
+    document: Any,
+    block: Block,
+    section: Any,
+    fill: Callable[[Any, int, int, int], None] | None = None,
+) -> None:
+    """`fill` writes a cell's own content, given its paragraph, row, column and width in EMU; the
+    words in `block` then only size and align the columns."""
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml import OxmlElement
     from docx.shared import Pt
@@ -87,7 +94,10 @@ def _fill_docx_table(document: Any, block: Block, section: Any) -> None:
             # from the grid's; both are set so the two agree.
             cell.width = Pt(widths[col_index])
             paragraph = cell.paragraphs[0]
-            _add_inline_runs(paragraph, cell_text)
+            if fill is not None:
+                fill(paragraph, row_index, col_index, int(cell.width))
+            else:
+                _add_inline_runs(paragraph, cell_text)
             for run in paragraph.runs:
                 if is_header:
                     run.bold = True

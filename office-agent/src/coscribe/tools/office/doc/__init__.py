@@ -31,7 +31,7 @@ from .comments import (
     reply_to_doc_comment,
     resolve_doc_comment,
 )
-from .export import docx_markdown
+from .export import doc_body
 from .files import DocFileChanged, read_doc_file, save_doc_edits
 from .files import side_folder as doc_side_folder
 from .history import VersionGone as DocVersionGone
@@ -61,7 +61,7 @@ __all__ = [
     "apply_edits",
     "delete_doc_comment",
     "doc_side_folder",
-    "docx_markdown",
+    "doc_body",
     "edit_doc_comment",
     "doc_edits_since_told",
     "is_doc",
