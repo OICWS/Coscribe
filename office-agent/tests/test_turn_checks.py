@@ -14,6 +14,14 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
+from pypdf import PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    NameObject,
+    TextStringObject,
+)
 
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.agent import build_langgraph_agent
@@ -415,3 +423,39 @@ def test_a_text_kept_for_older_programs_is_listed_when_it_differs(
     document.save(str(tmp_path / "a.docx"))
     note = _removal_note(tmp_path, ["a.docx"])
     assert (f"[text in word/document.xml] {kept}" in note) == listed
+
+
+@pytest.mark.parametrize("beside", [[], ["a.docx"]])
+def test_a_file_that_cannot_be_read_is_named(tmp_path: Path, beside: list[str]) -> None:
+    Document().save(str(tmp_path / "a.docx"))
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    writer.encrypt("opens")
+    writer.write(tmp_path / "locked.pdf")
+    note = _removal_note(tmp_path, ["locked.pdf", *beside])
+    assert "locked.pdf could not be read" in note
+    assert note.count("<file path=") == len(beside)
+
+
+@pytest.mark.parametrize("pieces", [1, 4])
+def test_the_data_and_labels_of_an_xfa_form_are_listed(tmp_path: Path, pieces: int) -> None:
+    form = (
+        b'<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><config><a>pdf</a></config>'
+        b"<template><text>Client of record</text></template><datasets><data><name>Hollis Bay</name>"
+        b"<town>Rae</town></data></datasets></xdp:xdp>"
+    )
+    size = -(-len(form) // pieces)
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    held = ArrayObject()
+    for start in range(0, len(form), size):
+        stream = DecodedStreamObject()
+        stream.set_data(form[start : start + size])
+        held += [TextStringObject("datasets"), writer._add_object(stream)]
+    fields = DictionaryObject({NameObject("/XFA"): held if pieces > 1 else held[1]})
+    writer.root_object[NameObject("/AcroForm")] = fields
+    writer.write(tmp_path / "form.pdf")
+    note = _removal_note(tmp_path, ["form.pdf"])
+    data, labels = "[data of an XFA form] Hollis Bay | Rae", "[text of an XFA form] Client of"
+    assert 0 < note.find(data) < note.find(labels)
+    assert "| pdf" not in note and "under PDF /XFA" not in note

@@ -667,10 +667,12 @@ def _rest(
     return rest
 
 
-def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) -> str | None:
+def left_behind(
+    request: str, files: Sequence[tuple[str, Path, Sequence[str] | None]]
+) -> str | None:
     """The part of the turn-end note on a removal: `files` are the saved ones, each with its name
-    and the text the note's reader found in it. None when the request asks for no removal or the
-    files hold nothing to look at."""
+    and the text the note's reader found in it, or None for one it could not read. The answer is
+    None when the request asks for no removal or the files hold nothing to look at."""
     clauses = list(_clauses(request))
     if not clauses:
         return None
@@ -680,6 +682,9 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
     named: list[str] = []
     unseen: list[str] = []
     for name, path, lines_read in files:
+        if lines_read is None:
+            unseen.append(f"{name} could not be read, so nobody looked for what is left in it")
+            continue
         text = _paged(lines_read) if path.suffix.lower() == ".pdf" else lines_read
         try:
             hidden, parts = _scan(path)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import textwrap
 from collections.abc import Iterator
 from typing import Any
 
@@ -32,6 +33,9 @@ _PDF_DRAWING = frozenset(
     " /Sound /F /UF".split()
 )
 _PDF_BINARY = frozenset({"/Image", "/EmbeddedFile"})
+# The packets of an XFA form that say how a program shows it, not what it says.
+_XFA_OWN = frozenset("config localeSet connectionSet sourceSet stylesheet xmpmeta".split())
+_XFA_LINE = 150
 # Stands between the elements a text is written over: a name can go on across it or end there.
 JOINT = "\x1f"
 NEW, LISTED, READ_TEXT, UNREAD = "new", "listed", "read", "unread"
@@ -75,6 +79,33 @@ def _xmp(held: Any, joint: str = " ") -> str:
     return re.sub(rf"[^\S{JOINT}]+", " ", said).strip()
 
 
+def _xfa_lines(reader: Any) -> Iterator[str]:
+    """What an XFA form says, which the PDF's own fields need not repeat: its data first, then its
+    labels. The form is one XML document, cut into pieces at any place."""
+    from lxml import etree
+    from pypdf.generic import StreamObject
+
+    held = (reader.trailer["/Root"].get("/AcroForm") or {}).get("/XFA")
+    held = held.get_object() if held is not None else []
+    pieces = [piece.get_object() for piece in (held if isinstance(held, list) else [held])]
+    data = b"".join(piece.get_data() for piece in pieces if isinstance(piece, StreamObject))
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
+    root = etree.fromstring(data, parser) if data.strip() else None
+    if root is None:
+        return
+    packets = [*root] if etree.QName(root).localname == "xdp" else [root]
+    said: dict[str, dict[str, None]] = {"data": {}, "text": {}}
+    for packet in packets:
+        name = etree.QName(packet).localname if isinstance(packet.tag, str) else "config"
+        if name not in _XFA_OWN:
+            texts = (" ".join(text.split()) for text in packet.itertext())
+            kind = "data" if name == "datasets" else "text"
+            said[kind] |= dict.fromkeys(text for text in texts if text)
+    for kind, found in said.items():
+        for line in textwrap.wrap(" | ".join(found), _XFA_LINE):
+            yield f"[{kind} of an XFA form] {line}"
+
+
 def in_pdf(reader: Any) -> Iterator[str]:
     for key, value in (reader.metadata or {}).items():
         yield f"[property] {key.lstrip('/')}: {value}"
@@ -87,10 +118,16 @@ def in_pdf(reader: Any) -> Iterator[str]:
     for key, said, told in pdf_pieces(reader):
         if told == UNREAD:
             yield f"[not looked into, could not be decoded] {key}"
+        elif key == "PDF /XFA":
+            continue
         elif (told == LISTED or key == "PDF /JS") and key != "PDF /Metadata" and said.strip():
             kept.setdefault(key, {})[" ".join(said.split())] = None
     for key, texts in kept.items():
         yield f"[{_PDF_KEPT.get(key, 'text under ' + key)}] {' | '.join(texts)}"
+    try:
+        yield from _xfa_lines(reader)
+    except Exception:
+        yield "[not looked into, could not be decoded] XFA form"
     for number, page in enumerate(reader.pages, 1):
         for note in page.get("/Annots") or []:
             held = note.get_object()

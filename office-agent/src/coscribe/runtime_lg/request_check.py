@@ -284,7 +284,7 @@ def request_note(
     if not many and not removes:
         return None
     shown: list[str] = []
-    read: list[tuple[str, Path, list[str]]] = []
+    read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []
     all_read = True
     seen: set[Path] = set()
@@ -295,6 +295,7 @@ def request_note(
             # What was taken out has to be gone from every file, also one that isn't shown.
             if not removes:
                 break
+        path = None
         try:
             path = resolve_file(name)
             if path in seen or not path.is_file():
@@ -303,8 +304,11 @@ def request_note(
             outline, text = _READERS[path.suffix.lower()](path)
             words = _all_words(path, text)
         except Exception:
-            # A file these libraries can't read is the delivery check's to report.
+            # The delivery check reports a damaged Office file. That nobody looked for what was to
+            # be taken out is said for every kind, such as a PDF behind a password.
             all_read = False
+            if removes and path is not None:
+                read.append((name, path, None))
             continue
         read.append((name, path, text))
         if len(shown) == _FILES:
@@ -322,7 +326,7 @@ def request_note(
         body = "\n".join(line[:300] for line in lines)
         shown.append(f'<file path="{name}" shown="outline only">\n{body}\n</file>')
     removal = left_behind(request, read)
-    if not shown or not (many or removal):
+    if not removal and not (many and shown):
         return None
     held = _plain("\n".join(everything))
     # What was not read can hold the words.
