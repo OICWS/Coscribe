@@ -626,7 +626,10 @@ def is_thick_circle_shorthand(
     stroke_width: float,
     radius: float,
 ) -> bool:
-    """Return whether one circle uses the converter's thick-arc shorthand."""
+    """Return whether one circle uses the converter's arc shorthand, of any thickness.
+
+    A dashed PowerPoint ellipse starts its dashes at nine o'clock and SVG at three, so one
+    dash that is an arc is drawn as that arc."""
     if (
         not dasharray
         or not stroke
@@ -636,8 +639,6 @@ def is_thick_circle_shorthand(
     if not fill or fill.strip().lower() != 'none':
         return False
     if stroke_width <= 0 or radius <= 0 or stroke_width >= 2 * radius:
-        return False
-    if stroke_width / radius < 0.15:
         return False
     try:
         parsed = parse_project_stroke_dasharray(

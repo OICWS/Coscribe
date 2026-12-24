@@ -482,6 +482,21 @@ def shape_display_name(elem: ET.Element, fallback: str) -> str:
     return fallback
 
 
+def picture_description(elem: ET.Element) -> str:
+    """Return a picture's alternative text, from ``aria-label`` or its title."""
+    text = elem.get('aria-label') or next(
+        (''.join(child.itertext()) for child in elem
+         if str(child.tag).rsplit('}', 1)[-1] in ('title', 'desc')),
+        '',
+    )
+    return ' '.join(text.split())
+
+
+def _description_attribute(elem: ET.Element) -> str:
+    text = picture_description(elem)
+    return f' descr="{_xml_escape(text)}"' if text else ''
+
+
 def _wrap_shape(
     shape_id: int, name: str,
     off_x: int, off_y: int,
@@ -1380,18 +1395,41 @@ def convert_rect(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 # circle (including donut-chart arc segments)
 # ---------------------------------------------------------------------------
 
+def _arc_end(
+    linecap: str | None, r: float, half_sw: float, gap_len: float,
+) -> list[tuple[float, float]]:
+    """Return the outline of one stroke end, from the outer edge to the inner.
+
+    Each point is a radius and a distance beyond the end. The two ends of an
+    almost closed ring meet halfway: an outline that crosses itself would show
+    a hole in renderers that fill by the even-odd rule.
+    """
+    reach = min(half_sw, gap_len / 2 * (r - half_sw) / r)
+    if reach <= 0:
+        return []
+    if linecap == 'square':
+        return [(r + half_sw, reach), (r - half_sw, reach)]
+    if linecap == 'round':
+        turns = [math.pi * i / 16 for i in range(1, 16)]
+        return [(r + half_sw * math.cos(t), reach * math.sin(t)) for t in turns]
+    return []
+
+
 def _build_arc_ring_path(
     cx: float, cy: float, r: float,
     stroke_width: float,
-    dash_len: float, dash_offset: float,
+    start_len: float, end_len: float,
     rotate_deg: float,
     sx: float, sy: float,
+    linecap: str | None = None,
 ) -> tuple[str, int, int, int, int]:
     """Build a filled annular-sector (donut segment) as DrawingML custGeom.
 
     SVG donut charts use stroke-dasharray on a circle to draw arc segments.
     DrawingML cannot reproduce this, so we convert each arc segment into a
-    filled ring shape (outer arc -> line -> inner arc -> close).
+    filled ring shape (outer arc -> line -> inner arc -> close). ``start_len``
+    and ``end_len`` are lengths along the circle, which SVG draws clockwise
+    from three o'clock.
 
     Returns:
         (geom_xml, min_x_emu, min_y_emu, w_emu, h_emu).
@@ -1400,11 +1438,8 @@ def _build_arc_ring_path(
     if circumference <= 0:
         return '', 0, 0, 0, 0
 
-    start_frac = -dash_offset / circumference
-    end_frac = start_frac + dash_len / circumference
-
-    start_angle = start_frac * 2 * math.pi + math.radians(rotate_deg)
-    end_angle = end_frac * 2 * math.pi + math.radians(rotate_deg)
+    start_angle = start_len / r + math.radians(rotate_deg)
+    end_angle = end_len / r + math.radians(rotate_deg)
 
     half_sw = stroke_width / 2
     r_outer = r + half_sw
@@ -1416,10 +1451,23 @@ def _build_arc_ring_path(
         for i in range(num_segments + 1)
     ]
 
-    outer_pts = [(cx + r_outer * math.sin(a), cy - r_outer * math.cos(a)) for a in angles]
-    inner_pts = [(cx + r_inner * math.sin(a), cy - r_inner * math.cos(a)) for a in reversed(angles)]
+    outer_pts = [(cx + r_outer * math.cos(a), cy + r_outer * math.sin(a)) for a in angles]
+    inner_pts = [(cx + r_inner * math.cos(a), cy + r_inner * math.sin(a)) for a in reversed(angles)]
 
-    all_pts = [(px * sx, py * sy) for px, py in outer_pts + inner_pts]
+    cap = _arc_end(linecap, r, half_sw, circumference - (end_len - start_len))
+
+    def beyond(angle: float, radius: float, along: float) -> tuple[float, float]:
+        return (
+            cx + radius * math.cos(angle) - along * math.sin(angle),
+            cy + radius * math.sin(angle) + along * math.cos(angle),
+        )
+
+    end_pts = [beyond(end_angle, radius, along) for radius, along in cap]
+    start_pts = [beyond(start_angle, radius, -along) for radius, along in reversed(cap)]
+
+    all_pts = [
+        (px * sx, py * sy) for px, py in outer_pts + end_pts + inner_pts + start_pts
+    ]
 
     xs = [p[0] for p in all_pts]
     ys = [p[1] for p in all_pts]
@@ -1456,6 +1504,27 @@ def _build_arc_ring_path(
     return geom, px_to_emu(min_x), px_to_emu(min_y), w_emu, h_emu
 
 
+def _drawn_dash(
+    dash: float, gap: float, offset: float, circumference: float,
+) -> tuple[float, float] | None:
+    """Return the ends of the one dash a circle shows, as lengths along it.
+
+    The pattern repeats every ``dash + gap``, at least once around. A dash cut
+    by the start of the circle continues at its end, so the two pieces are one
+    arc whose start is negative.
+    """
+    period = max(dash + gap, circumference)
+    first = -offset % period - period
+    pieces = [
+        (max(0.0, start), min(circumference, start + dash))
+        for start in (first, first + period)
+    ]
+    drawn = [(start, end) for start, end in pieces if end > start]
+    if len(drawn) == 2:
+        return drawn[1][0] - circumference, drawn[0][1]
+    return drawn[0] if drawn else None
+
+
 def _is_donut_circle(elem: ET.Element, ctx: ConvertContext) -> bool:
     """Detect if a circle uses stroke-dasharray to simulate an arc segment."""
     dasharray = _get_attr(elem, 'stroke-dasharray', ctx)
@@ -1486,7 +1555,6 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         if parsed_dasharray is None:
             raise ValueError('Thick-circle arc requires one dash/gap pair')
         _preset, dash_values = parsed_dasharray
-        dash_len = dash_values[0]
         raw_dash_offset = elem.get('stroke-dashoffset')
         dash_offset = (
             parse_project_geometry_length(
@@ -1498,6 +1566,7 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         stroke_width = svg_length_size(_get_attr(elem, 'stroke-width', ctx), ctx, 1)
 
         rotate_deg = 0.0
+        centre_x, centre_y = cx_, cy_
         transform = elem.get('transform', '')
         if transform:
             operations = parse_transform_operations(transform)
@@ -1506,12 +1575,19 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
                     'Thick-circle arc transform must be one rotate operation'
                 )
             rotate_deg = operations[0][1][0]
+            centre_x, centre_y = transform_point(
+                parse_transform_matrix(transform), cx_, cy_
+            )
 
+        drawn = _drawn_dash(*dash_values, dash_offset, 2 * math.pi * r)
+        if drawn is None:
+            return None
         geom, min_x, min_y, w_emu, h_emu = _build_arc_ring_path(
-            ctx_x(cx_, ctx) / ctx.scale_x,
-            ctx_y(cy_, ctx) / ctx.scale_y,
-            r, stroke_width, dash_len, dash_offset, rotate_deg,
+            ctx_x(centre_x, ctx) / ctx.scale_x,
+            ctx_y(centre_y, ctx) / ctx.scale_y,
+            r, stroke_width, *drawn, rotate_deg,
             ctx.scale_x, ctx.scale_y,
+            _get_attr(elem, 'stroke-linecap', ctx),
         )
         if not geom:
             return None
@@ -2021,7 +2097,7 @@ def convert_polyline(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | Non
             ctx,
             shape_id, f'Polyline {shape_id}',
             off_x, off_y, w_emu, h_emu,
-            geom, '<a:noFill/>', stroke, xfrm_attr=xfrm_attr,
+            geom, fill, stroke, xfrm_attr=xfrm_attr,
         ),
         bounds_emu=bounds_emu,
     )
@@ -5074,7 +5150,7 @@ def convert_image(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
     return ShapeResult(xml=f'''<p:pic>
 <p:nvPicPr>
-<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"/>
+<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"{_description_attribute(elem)}/>
 <p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>
 <p:nvPr/>
 </p:nvPicPr>
@@ -5653,7 +5729,7 @@ def convert_nested_svg(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | N
 
     return ShapeResult(xml=f'''<p:pic>
 <p:nvPicPr>
-<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"/>
+<p:cNvPr id="{shape_id}" name="{_xml_escape(shape_display_name(elem, f'Image {shape_id}'))}"{_description_attribute(elem)}/>
 <p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr>
 <p:nvPr/>
 </p:nvPicPr>
