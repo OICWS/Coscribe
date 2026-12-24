@@ -16,7 +16,7 @@ from pptx.chart.data import CategoryChartData
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen.canvas import Canvas
 
-from evals.agentic import replay, routing, run, tasks
+from evals.agentic import replay, routing, routing_cases, run, tasks
 from evals.agentic.routing import Observation
 
 
@@ -279,6 +279,32 @@ async def test_correct_pdf_footer_must_remain_visible(tmp_path: Path, cover_left
     writer.write(sample.output)
     assert PdfReader(sample.output).pages[1].extract_text().splitlines()[-1] == "Page 11"
     assert not sample.valid()
+
+
+def test_the_print_route_accepts_reordered_font_settings_and_no_other_font(
+    tmp_path: Path,
+) -> None:
+    routing_cases._print(tmp_path)
+    original = (tmp_path / "shipping.xlsx").read_bytes()
+
+    def saved(old: bytes, new: bytes) -> bytes:
+        out = BytesIO()
+        with ZipFile(BytesIO(original)) as source, ZipFile(out, "w") as target:
+            for name in source.namelist():
+                data = source.read(name)
+                if name == "xl/workbook.xml":
+                    data = data.replace(b"$E$12", b"$E$14", 1)
+                if name == "xl/styles.xml":
+                    assert old in data
+                    data = data.replace(old, new, 1)
+                target.writestr(name, data)
+        return out.getvalue()
+
+    name, size = b'<name val="Calibri"/>', b'<sz val="11"/>'
+    between = b'<family val="2"/><color theme="1"/>'
+    reordered = saved(name + between + size, size + between + name)
+    assert routing_cases._print_ok(original, reordered)
+    assert not routing_cases._print_ok(original, saved(size, b'<sz val="12"/>'))
 
 
 def test_correct_pdf_footer_accepts_a_different_font_and_position(tmp_path: Path) -> None:
