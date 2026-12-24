@@ -253,6 +253,15 @@ def _ordered(abstract: Any) -> bool | None:
     return True if plain and _val(level, "numFmt") in ("", "decimal") else None
 
 
+def _is_heading(document: Any, style: Any) -> bool:
+    """Whether text in this style is a heading, which a list item must not become."""
+    item = _parse(f'<w:p><w:pPr><w:pStyle w:val="{style.style_id}"/></w:pPr></w:p>')
+    try:
+        return paragraph_levels(document)(item) is not None
+    except UnclearOutline:
+        return True
+
+
 def _style_number(style: Any) -> tuple[str, str]:
     """The list number and level a paragraph takes from its style."""
     for each in _chain(style):
@@ -280,6 +289,8 @@ class ListStyles:
             abstract = _abstract(self._document, number) if number and depth == "0" else None
             ordered = None if abstract is None else _ordered(abstract)
             if ordered is None or ordered in found:
+                continue
+            if _is_heading(self._document, paragraph.style):
                 continue
             try:
                 if level_of(paragraph._p) is not None:
@@ -312,7 +323,7 @@ class ListStyles:
             abstract = _abstract(self._document, number) if number and depth == "0" else None
             if abstract is None or _ordered(abstract) is not ordered:
                 continue
-            if not _DEEPER.search(style.name or ""):
+            if not _DEEPER.search(style.name or "") and not _is_heading(self._document, style):
                 named.append(ListStyle(style, int(number), False))
         return max(named, key=lambda s: self._used[s.style.style_id], default=None)
 

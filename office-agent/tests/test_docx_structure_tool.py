@@ -705,6 +705,22 @@ def test_a_numbered_heading_is_not_taken_for_a_list(tmp_path: Path) -> None:
     assert _marker(document, "order")[2] == ("360", "360")
 
 
+@pytest.mark.parametrize("based", [False, True])
+def test_a_numbered_heading_style_is_not_taken_for_a_list_style(
+    tmp_path: Path, based: bool
+) -> None:
+    outline = '<w:outlineLvl w:val="0"/>'
+    styles = _style("h", "Numbered Heading", _IN_LIST + outline)
+    if based:
+        styles = _style("base", "Titles", outline) + _style(
+            "h", "Numbered Heading", _IN_LIST
+        ).replace('w:basedOn w:val="a"', 'w:basedOn w:val="base"')
+    path = _file_without_styles(tmp_path / "a.docx", styles=styles, numbering=_numbering("%1."))
+    document = _write(path, _LISTS)
+
+    assert next(p for p in document.paragraphs if p.text == "order").style.name == "List Number"
+
+
 def test_a_list_style_without_a_marker_gets_one(tmp_path: Path) -> None:
     styles = _style("b", "List Bullet", "") + _style("n", "List Number", "")
     document = _write(_file_without_styles(tmp_path / "a.docx", styles=styles), _LISTS)
