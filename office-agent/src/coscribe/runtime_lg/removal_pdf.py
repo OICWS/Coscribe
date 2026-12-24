@@ -17,11 +17,14 @@ _PDF_KEPT = {
     "PDF /Alt": "picture description",
     "PDF /JS": "script",
     "PDF /AP": "text that a note or stamp draws",
+    "PDF export value": "export value of a check box",
 }
 # Dates, fonts and numbers that a program writes for itself.
 _PDF_OWN = frozenset(
     "/DA /M /CreationDate /ModDate /NM /ID /Lang /Registry /Ordering /CharSet /Panose".split()
 )
+# What a check box is called by the program that made it.
+_PDF_CHECKED = frozenset({"/Off", "/Yes", "/On"})
 # The streams with no words but a page's own, which were read.
 _PDF_DRAWING = frozenset("/Contents /FontFile /FontFile2 /FontFile3 /ToUnicode /ColorSpace".split())
 # Stands between the elements a text is written over: a name can go on across it or end there.
@@ -94,7 +97,16 @@ def in_pdf(reader: Any) -> Iterator[str]:
 
 def _named(key: str, held: Any) -> Iterator[tuple[str, Any]]:
     """The entries of a PDF's dictionary. All that a note draws goes by the key of its look, while
-    the look of a form field repeats a value that was read."""
+    the look of a form field repeats a value that was read. A check box has one look for each of
+    its values, under the name of the value."""
+    from pypdf.generic import StreamObject, TextStringObject
+
+    if held.get("/Subtype") == "/Widget" and "/AP" in held:
+        look = held["/AP"]
+        looks = look["/N"] if "/N" in look else {}
+        if not isinstance(looks, StreamObject):
+            values = (value[1:] for value in looks if value not in _PDF_CHECKED)
+            yield from (("export value", TextStringObject(v)) for v in values if not v.isdigit())
     for name, entry in held.items():
         if key == "/AP" and name not in _PDF_DRAWING and name not in _PDF_OWN:
             name = key

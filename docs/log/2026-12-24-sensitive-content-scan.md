@@ -24,6 +24,9 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
   its count, and a text or attribute that the page's text and that list don't show is quoted. In a
   PDF these are note authors, picture descriptions, field defaults, scripts, form data and any
   other text outside the pages' drawing.
+- An attribute that reads like words (two words, an address, Chinese) is listed wherever it stands,
+  unless its name is on a short list of what programs write, such as fonts and styles
+  (`loose_words`).
 - The note says that its list can be incomplete, and names what could not be read or decoded.
 - It says of no quoted word that it has to go. Three reviews each found another sentence that a
   rule for this misread ("do not remove", "other than", the word before the verb), so the model,

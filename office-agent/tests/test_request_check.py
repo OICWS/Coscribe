@@ -25,7 +25,6 @@ from pptx.enum.chart import XL_CHART_TYPE
 from pypdf import PdfWriter
 from pypdf.annotations import Text
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, TextStringObject
-from reportlab.pdfgen import canvas
 from reportlab.pdfgen.canvas import Canvas
 
 from coscribe.runtime import tool_metadata
@@ -124,7 +123,7 @@ def test_no_word_is_called_missing_from_a_pdf_with_a_page_without_text(tmp_path:
 
 
 def test_a_filled_pdf_form_shows_its_values_and_has_no_word_called_missing(tmp_path: Path) -> None:
-    page = canvas.Canvas(str(tmp_path / "f.pdf"))
+    page = Canvas(str(tmp_path / "f.pdf"))
     page.drawString(72, 720, "Status")
     page.acroForm.textfield(name="status", value="Final", x=130, y=712)
     page.save()
@@ -439,6 +438,8 @@ def _pdf_with(place: str, path: Path) -> None:
         field = writer.pages[0]["/Annots"][0].get_object()
         field[NameObject("/Subtype")] = NameObject("/Widget")
         field[NameObject("/T")] = TextStringObject("Hollis Bay")
+        looks = DictionaryObject({NameObject("/Rae Lund"): DictionaryObject()})
+        field[NameObject("/AP")] = DictionaryObject({NameObject("/N"): looks})
     if place == "picture description":
         said = TextStringObject("Hollis Bay pier")
         tree = DictionaryObject({NameObject("/Alt"): said, NameObject("/Opt"): said})
@@ -598,9 +599,8 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     book.active.title = "Raw"
     book.active["A1"] = "Hollis Bay"
     book.save(tmp_path / "kept.xlsx")
-    lines = (_note(tmp_path / "kept.xlsx", _REMOVE) or "").splitlines()
     kept = 'kept.xlsx: Raw: "1: Hollis Bay"; stored in xl/worksheets/sheet1.xml (1)'
-    assert f'- "Hollis Bay" in {kept}' in lines
+    assert f'- "Hollis Bay" in {kept}' in str(_note(tmp_path / "kept.xlsx", _REMOVE)).splitlines()
 
     release = book.create_sheet("Release")
     rule = DataValidation(type="list", formula1='"Hollis Bay"', sqref="D1", prompt="Ask Rae")
@@ -705,7 +705,7 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     _pdf_with("empty field", path)
     kept = str(removal_check.left_behind(_REMOVE, [("out.pdf", path, ["[page 1]", "Hollis Bay"])]))
     assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
-    assert "[text under PDF /T] Hollis Bay" in kept
+    assert "[text under PDF /T] Hollis Bay" in kept and "of a check box] Rae Lund" in kept
     _pdf_with("picture description", path)
     listed = str(_note(path, _ALL))
     assert "[picture description] H" in listed and "[choice of a form field] H" in listed
@@ -747,8 +747,7 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("name", ["李", "Q", "12 Long Harbour Road, " * 8 + "Leith"])
 def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) -> None:
-    path = tmp_path / "out.docx"
-    _word_saying(f"Call {name} now, {list(range(100, 145))}", path)
+    _word_saying(f"Call {name} now, {list(range(100, 145))}", path := tmp_path / "out.docx")
     names = "".join(f"“{number}”" for number in range(100, 145))
     note = str(_note(path, f"Remove the private names “{name}”{names}. Keep the “-” and “–”."))
     assert all(f'"{said}" in out.docx' in note for said in (name, 144))
@@ -779,16 +778,17 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     box = f'<wsDr xmlns:a="{kind}"><a:p><a:r><a:t>Rae </a:t></a:r><a:r><a:t>Lund</a:t></a:r></a:p>'
     box += "<a:p>1.5</a:p></wsDr>"
     saved = "<a><s v='Li'/><s v='A&amp;B'/><scenario name='x'><inputCells val='Q'/></scenario>"
+    saved += "<filter val='Ann'/><z who='Rae Lund'/><person displayName='c' userId='r@x.org'/>"
     saved += "<connection name='c'><dbPr connection='PWD=1' command='SELECT 2'/></connection></a>"
     _repack(path, **{"docProps__custom.xml": said, "xl__draw.xml": box, "xl__pivot.xml": saved})
     note = str(_note(path, "Remove the client name “A&B Bay”."))
-    assert "[text in xl/draw.xml] Rae Lund\n" in note and "pivot.xml] Li | A&B" in note
-    assert "[scenario] x | Q" in note and "[data connection] c | PWD=1 | SELECT 2" in note
+    assert "[text in xl/draw.xml] Rae Lund\n" in note and "pivot.xml] Rae Lund | Li | A&B" in note
+    told = ("] x | Q", "] c | PWD=1 | SELECT 2", "filter] Ann", "c | r@x.org")
+    assert all(said in note for said in told)
     assert "[link] https://example.com/A&B%20Bay_2.xlsx" in note
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note
-    note = str(_note(path, "Delete client “A&B%20Bay”"))
-    assert "stored in xl/worksheets/sheet4.xml (1), " in note
+    assert "in xl/worksheets/sheet4.xml (1), " in str(_note(path, "Delete client “A&B%20Bay”"))
 
 
 def test_a_hidden_sheet_with_a_large_empty_area_is_scanned_fast(tmp_path: Path) -> None:

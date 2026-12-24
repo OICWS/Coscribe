@@ -55,7 +55,37 @@ DIALOGS = {
     "customWorkbookView": ("saved view", ("name",)),
     "section": ("section of slides", ("name",)),
     "custShow": ("custom slide show", ("name",)),
+    "filter": ("saved filter", ("val",)),
+    "customFilter": ("saved filter", ("val",)),
+    "sortCondition": ("saved sort order", ("customList",)),
+    "cfRule": ("rule for a cell's look", ("text",)),
+    "calculatedItem": ("formula of a pivot table", ("formula",)),
+    "cacheField": ("formula of a pivot table", ("caption", "formula")),
+    "dataField": ("caption of a pivot table", ("name",)),
+    "pivotTableDefinition": (
+        "caption of a pivot table",
+        (
+            *("dataCaption", "rowHeaderCaption", "colHeaderCaption", "grandTotalCaption"),
+            *("missingCaption", "errorCaption"),
+        ),
+    ),
+    "slicer": ("caption of a slicer", ("caption",)),
+    "timeline": ("caption of a timeline", ("caption",)),
+    "fileSharing": ("who protected the file", ("userName",)),
+    "mailSubject": ("subject of a mail merge", ("val",)),
 }
+# Two words, an address or Chinese: what a person writes and a program's own values are not.
+_WORDS = re.compile(r"[^\W\d_]{2,}[ ,].*[^\W\d_]{2,}|@|[\u4e00-\u9fff]")
+# Fonts, styles, themes, layouts and formats, whose names a program gives, and sheets and field
+# codes, which are read elsewhere.
+_GIVEN = frozenset(
+    "theme themeFamily clrScheme fontScheme fmtScheme extraClrScheme custClr font latin ea cs sym"
+    " buFont rFonts mathFont lsdException tblStyle cellStyle tableStyle numFmt cSld sheet fldSimple"
+    " Relationship Override Default".split()
+)
+# The same for one attribute: a shape's name, a style's, the code of an old drawing's look.
+_GIVEN_HERE = frozenset({("cNvPr", "name"), ("docPr", "name"), ("name", "val")})
+_CODE = frozenset({"style", "gfxdata", "formatCode", "path", "eqn", "Ignorable", "Requires"})
 
 
 def local_name(node: Any) -> str:
@@ -65,6 +95,20 @@ def local_name(node: Any) -> str:
 
 def attribute(node: Any, names: Sequence[str]) -> str:
     return next((v for k, v in node.items() if k.rpartition("}")[2] in names and v.strip()), "")
+
+
+def loose_words(root: Any) -> Iterator[str]:
+    """The attributes that read like words and are not known to be a program's own, so that a
+    place no table here names is still listed."""
+    for node in root.iter():
+        kind = local_name(node)
+        if not kind or kind in _GIVEN or (kind == "tag" and node.get("name")):
+            continue
+        for key, value in node.items():
+            name = key.rpartition("}")[2]
+            own = name in _CODE or (kind, name) in _GIVEN_HERE
+            if not own and _WORDS.search(value):
+                yield " ".join(value.split())
 
 
 def words_in(node: Any) -> str:
@@ -134,3 +178,6 @@ def from_dialog(node: Any, fields: Sequence[str]) -> Iterator[str]:
         # A formula that only points to cells says nothing: they are read themselves.
         rules = (words_in(rule) for rule in [*node] or [node])
         yield from (said for said in rules if said and not _REFERENCE.fullmatch(said))
+    elif local_name(node) == "cfRule":
+        # Most rules only compare cells and small numbers.
+        yield from filter(re.compile(r'"|\d{7}').search, map(words_in, node))

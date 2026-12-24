@@ -28,6 +28,7 @@ from .removal_office import (
     given_names,
     links,
     local_name,
+    loose_words,
     signers,
     words_in,
 )
@@ -290,7 +291,7 @@ def _not_shown(
             told += shown
         if local_name(root) == "worksheet" and (results := dict.fromkeys(formula_results(root))):
             yield name, f"[saved results of formulas in {name}] {' | '.join(results)}"
-        if root is None or (local_name(root) in _BODY and " > " not in name):
+        if root is None:
             continue
         if not hasattr(root, "iter"):
             unread: dict[str, dict[str, None]] = {}
@@ -300,11 +301,13 @@ def _not_shown(
                     unread.setdefault(key, {})[line] = None
             yield from ((name, f"[text under {key}] {' | '.join(s)}") for key, s in unread.items())
             continue
-        said: dict[str, None] = {}
-        for node in root.iter():
-            if words := _said_by(node):
-                if _spaced(words) not in told and (" > " in name or not _NUMBER.fullmatch(words)):
-                    said[words] = None
+        # A table repeats the words that head its columns.
+        seen = told + shown if name.startswith("xl/tables/") else told
+        said = {words: None for words in loose_words(root) if _spaced(words) not in seen}
+        read = local_name(root) in _BODY and " > " not in name
+        for words in () if read else filter(None, map(_said_by, root.iter())):
+            if _spaced(words) not in told and (" > " in name or not _NUMBER.fullmatch(words)):
+                said[words] = None
         if said:
             yield name, f"[text in {name}] {' | '.join(said)}"
 
@@ -341,7 +344,8 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
     if kind in ("comment", "cm", "threadedComment"):
         kind, said = "comment", words_in(node)
     elif kind in ("author", "cmAuthor", "person"):
-        return f"[name kept with the comments] {attribute(node, _WHO) or words_in(node)}"
+        names = [attribute(node, _WHO) or words_in(node), attribute(node, ("userId",))]
+        return f"[name kept with the comments] {' | '.join(dict.fromkeys(filter(None, names)))}"
     elif kind == "docVar":
         return f"[document variable] {' '.join(node.values())}"
     elif kind in ("docPr", "cNvPr"):
