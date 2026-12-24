@@ -57,7 +57,9 @@ class ThreadMetaStore:
 
     def _read(self, thread_id: str, *, changing: bool = False) -> dict[str, Any]:
         data = read_state(self._path(thread_id), dict, changing=changing)
+        value = data.get("compact_percent")
         return {
+            **({"compact_percent": value} if type(value) is int and 30 <= value <= 99 else {}),
             "closed_outputs": data.get("closed_outputs", {}),
             "group": data.get("group") or None,
             "archived": bool(data.get("archived", False)),
@@ -71,6 +73,8 @@ class ThreadMetaStore:
             return self._store(thread_id, {**self._read(thread_id, changing=True), **fields})
 
     def _store(self, thread_id: str, meta: dict[str, Any]) -> dict[str, Any]:
+        if meta.get("compact_percent") is None:
+            meta.pop("compact_percent", None)
         if meta == {
             "group": None,
             "archived": False,

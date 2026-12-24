@@ -142,6 +142,7 @@
               </c:strCache>
             </c:strRef>
           </c:tx>
+          <c:invertIfNegative val="0"/>
           <c:cat>
             <c:strRef>
               <c:f>Sheet1!$A$2:$A$3</c:f>
@@ -186,6 +187,7 @@
               </c:strCache>
             </c:strRef>
           </c:tx>
+          <c:invertIfNegative val="0"/>
           <c:cat>
             <c:strRef>
               <c:f>Sheet1!$A$2:$A$3</c:f>
@@ -230,6 +232,7 @@
               </c:strCache>
             </c:strRef>
           </c:tx>
+          <c:invertIfNegative val="0"/>
           <c:cat>
             <c:strRef>
               <c:f>Sheet1!$A$2:$A$3</c:f>

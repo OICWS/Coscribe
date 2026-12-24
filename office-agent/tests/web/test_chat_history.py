@@ -503,12 +503,23 @@ def test_an_edit_of_the_words_keeps_the_pictures(
 def test_the_context_figure_is_not_left_at_what_it_was_before(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
-    usage = UsageMetadata(input_tokens=49_000, output_tokens=1_000, total_tokens=50_000)
+    usage = UsageMetadata(
+        input_tokens=49_000,
+        output_tokens=1_000,
+        total_tokens=50_000,
+        input_token_details={"cache_read": 20_000},
+    )
     fake_model = FakeToolCallingChatModel(
         responses=[
             AIMessage(content="one " * 500, usage_metadata=usage),
             AIMessage(content="two " * 500, usage_metadata=usage),
             AIMessage(content="short summary"),
+            AIMessage(
+                content="next",
+                usage_metadata=UsageMetadata(
+                    input_tokens=14_000, output_tokens=10, total_tokens=14_010
+                ),
+            ),
         ]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
@@ -519,7 +530,8 @@ def test_the_context_figure_is_not_left_at_what_it_was_before(
                 ws.send_json({"type": "user_message", "text": text})
                 _receive_until(ws, "tasks_changed")
             url = "/api/threads/t_usage/context-breakdown"
-            assert client.get(url).json()["total_tokens"] == 50_000
+            before = client.get(url).json()
+            assert before["total_tokens"] == 50_000 and before["cache_read_tokens"] == 20_000
             ws.send_json({"type": "user_message", "text": command})
             if command == "/compact":
                 saved = _receive_until(ws, "compacted")[-1]["tokens_saved"]
@@ -530,6 +542,36 @@ def test_the_context_figure_is_not_left_at_what_it_was_before(
             else:
                 _receive_until(ws, "cleared")
             after = client.get(url).json()
+            assert not after["has_usage"] and "cache_read_tokens" not in after
+            if command == "/compact":
+                assert after["total_tokens"] == reported["total_tokens"]
+                ws.send_json({"type": "user_message", "text": "continue"})
+                _receive_until(ws, "tasks_changed")
+                fresh = client.get(url).json()
+                assert fresh["total_tokens"] == 14_010 and fresh["has_usage"]
+                assert not fresh["total_is_estimated"]
 
     assert after["total_tokens"] < 50_000
     assert after["total_is_estimated"] is True
+
+
+@pytest.mark.parametrize("command", ["/compact", "/clear"])
+def test_context_forgets_old_memory_even_without_reported_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    (tmp_path / "MEMORY.md").write_text("Use a short title.")
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="ok") for _ in range(3)])
+    url = "/api/threads/notes/context-breakdown"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/notes") as ws:
+            _receive_until(ws, "history")
+            for text in ("one", "two"):
+                ws.send_json({"type": "user_message", "text": text})
+                _receive_until(ws, "tasks_changed")
+            before = client.get(url).json()
+            assert not before["has_usage"]
+            assert any(g["key"] == "memory_files" for g in before["groups"])
+            ws.send_json({"type": "user_message", "text": command})
+            _receive_until(ws, "compacted" if command == "/compact" else "cleared")
+            after = client.get(url).json()
+            assert all(g["key"] != "memory_files" for g in after["groups"])

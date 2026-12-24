@@ -91,6 +91,8 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
         self._recent: dict[str, list[tuple[str, Ids]]] = {}
 
     def bound(self, thread_id: str, on_low_space: Callable[[int], None]) -> None:
+        if thread_id.startswith("scheduled-") or "~" in thread_id:
+            return
         if hasattr(on_low_space, "__func__"):
             self._bounded[thread_id] = weakref.WeakMethod(on_low_space)
         else:
@@ -173,6 +175,8 @@ def bound_thread(saver: Any, thread_id: str, on_low_space: Callable[[int], None]
 async def prune_superseded_checkpoints(saver: Any, thread_id: str) -> int:
     """Delete what a bounded thread no longer needs (see the module docstring), including
     what was written before this process bounded it. Returns how many checkpoints went."""
+    if thread_id.startswith("scheduled-") or "~" in thread_id:
+        return 0
     if not isinstance(saver, AsyncSqliteSaver):
         return 0
     await saver.setup()

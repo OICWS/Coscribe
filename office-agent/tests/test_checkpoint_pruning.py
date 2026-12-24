@@ -74,7 +74,7 @@ async def _texts(agent: Any, thread: str) -> list[Any]:
 async def test_storage_stays_within_a_fixed_multiple_of_the_latest_checkpoint(
     tmp_path: Path,
 ) -> None:
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
         agent = _agent(saver)
         await _turns(agent, "kept", 16, prune=False)
         await _turns(agent, "pruned", 16, prune=True)
@@ -85,14 +85,17 @@ async def test_storage_stays_within_a_fixed_multiple_of_the_latest_checkpoint(
         latest = (await saver.aget_tuple({"configurable": {"thread_id": "pruned"}})).checkpoint
         latest_bytes = len(saver.serde.dumps_typed(latest)[1])
 
-    # Without pruning, 16 turns of 8 KiB results keep ~1 MB; the history itself is ~134 KB.
-    assert unpruned > 6 * latest_bytes
+    # Even with every step retained, each 8 KiB result lives in its chat file once.
+    logs = list((tmp_path / "chats").glob("*.jsonl"))
+    assert len(logs) == 2
+    assert all(path.read_bytes().count(PAYLOAD.encode()) == 16 for path in logs)
+    assert pruned < unpruned < latest_bytes
     assert pruned < 3 * latest_bytes
     assert pruned_texts == kept_texts
 
 
 async def test_paging_back_still_finds_each_compacted_epoch(tmp_path: Path) -> None:
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
         agent = _agent(saver)
         config = {"configurable": {"thread_id": "t"}}
         await _turns(agent, "t", 3, prune=True)
@@ -119,16 +122,16 @@ async def test_paging_back_still_finds_each_compacted_epoch(tmp_path: Path) -> N
 
 
 async def test_an_open_approval_resumes_after_a_restart(tmp_path: Path) -> None:
-    path = str(tmp_path / "cp.db")
+    path = tmp_path / "cp.db"
     config = {"configurable": {"thread_id": "t"}}
-    async with AsyncSqliteSaver.from_conn_string(path) as saver:
+    async with CheckpointConversations.open(path) as saver:
         await _turns(_agent(saver), "t", 2, prune=True)
         asking = _agent(saver, ask=True)
         await asking.ainvoke({"messages": [HumanMessage(content="write it")]}, config)
         await CheckpointConversations.prune(saver, "t")
         assert (await asking.aget_state(config)).next == ("tool",)
 
-    async with AsyncSqliteSaver.from_conn_string(path) as reopened:
+    async with CheckpointConversations.open(path) as reopened:
         resumed = _agent(reopened, ask=True)
         state = await resumed.aget_state(config)
         assert state.tasks[0].interrupts[0].value == {"approve": "Write"}
@@ -140,7 +143,7 @@ async def test_an_open_approval_resumes_after_a_restart(tmp_path: Path) -> None:
 
 
 async def test_other_threads_and_namespaces_are_untouched(tmp_path: Path) -> None:
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
         agent = _agent(saver)
         await _turns(agent, "mine", 3, prune=False)
         await _turns(agent, "other", 3, prune=False)
@@ -246,7 +249,7 @@ async def test_a_released_or_deleted_chat_is_not_kept_by_the_saver(tmp_path: Pat
 
 
 async def test_the_latest_checkpoint_and_its_parent_survive_a_prune(tmp_path: Path) -> None:
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
         agent = _agent(saver)
         await _turns(agent, "t", 3, prune=True)
         latest = await saver.aget_tuple({"configurable": {"thread_id": "t"}})
@@ -499,11 +502,16 @@ async def test_a_run_refused_on_low_space_keeps_its_finished_results(
 
 
 async def test_stored_chats_are_trimmed_but_runs_are_not(tmp_path: Path) -> None:
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as saver:
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
         agent = _agent(saver)
         for thread in ("chat", "scheduled-t-1", "run~step~1"):
+            if thread != "chat":
+                CheckpointConversations.bound(saver, thread, lambda free: None)
             await _turns(agent, thread, 3, prune=False)
         before = {t: await _rows(saver, t) for t in ("chat", "scheduled-t-1", "run~step~1")}
+        assert len(set(before.values())) == 1
+        assert await CheckpointConversations.prune(saver, "run~step~1") == 0
+        assert await CheckpointConversations.prune(saver, "scheduled-t-1") == 0
         removed = await CheckpointConversations(saver).prune_stored()
         after = {t: await _rows(saver, t) for t in before}
 

@@ -152,7 +152,9 @@ def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any
             splitPos=split,
             dLbls=shown,
         )
-    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart, "scatter": ScatterChart}
+    if kind == "scatter":
+        return ScatterChart(scatterStyle="lineMarker", dLbls=shown)
+    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart}
     return kinds[kind](dLbls=shown)
 
 
@@ -360,6 +362,9 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
             series.graphicalProperties.line.solidFill = color
         else:
             series.graphicalProperties.solidFill = color
+            if kind in ("column", "bar"):
+                # Excel draws a negative bar white when the file doesn't say.
+                _set(series, invertIfNegative=False)
 
 
 def _rich(text: str | None, font: dict[str, Any] | None, bold: bool = False) -> Any:

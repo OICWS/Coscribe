@@ -305,37 +305,56 @@ def _contrast_ratio(rgb_a: Any, rgb_b: Any) -> float:
     return (lighter + 0.05) / (darker + 0.05)
 
 
-def _solid_rgb(fill: Any) -> Any | None:
-    """`fill`'s own explicit solid RGB color, or None if it isn't one --
-    no fill at all, a gradient/picture/pattern fill, or a theme/scheme
-    color. A scheme color's actual rendered value lives in the theme XML,
-    which this deliberately doesn't chase -- a shape using one is skipped
-    by check_low_contrast below rather than guessed at."""
-    from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL_TYPE
-
-    try:
-        if fill.type != MSO_FILL_TYPE.SOLID:
-            return None
-        color = fill.fore_color
-        return color.rgb if color.type == MSO_COLOR_TYPE.RGB else None
-    except (AttributeError, TypeError, ValueError):
-        return None
+# What a shape or background says about its own colour, when that is no single known colour.
+_INHERITED, _UNKNOWN = "inherited", "unknown"
 
 
-def _slide_background_rgb(slide: Any) -> Any | None:
-    """The nearest explicit solid background color for `slide` -- its
-    own, else its layout's, else its master's (PowerPoint's own
-    inheritance order for an unset background) -- or None if none of the
-    three sets one explicitly (an inherited theme color, a gradient/
-    picture background, or genuinely no background set anywhere)."""
-    rgb = _solid_rgb(slide.background.fill)
-    if rgb is not None:
-        return rgb
-    layout = slide.slide_layout
-    rgb = _solid_rgb(layout.background.fill)
-    if rgb is not None:
-        return rgb
-    return _solid_rgb(layout.slide_master.background.fill)
+def _own_backing(properties: Any) -> str:
+    """The six digits of the solid colour `properties` (a `p:spPr` or `p:bgPr`) paints,
+    _INHERITED where it paints nothing, or _UNKNOWN for a gradient, a picture, a pattern, a theme
+    colour or one that is changed or see-through: that is painted, but in no colour known here."""
+    from pptx.oxml.ns import qn
+
+    fills = [qn(f"a:{kind}Fill") for kind in ("solid", "grad", "blip", "patt", "grp")]
+    fill = next((child for child in properties if child.tag in fills), None)
+    if fill is None:
+        return _INHERITED
+    colour = fill.find(qn("a:srgbClr"))
+    return str(colour.get("val")) if colour is not None and not len(colour) else _UNKNOWN
+
+
+def _slide_backing(slide: Any) -> str:
+    """The nearest background set on the slide, its layout or its master, PowerPoint's own order.
+    The first one that is set decides, also when its colour is not known."""
+    from pptx.oxml.ns import qn
+
+    for part in (slide, slide.slide_layout, slide.slide_layout.slide_master):
+        background = part._element.find(f"{qn('p:cSld')}/{qn('p:bg')}")
+        if background is not None:
+            own = background.find(qn("p:bgPr"))
+            backing = _UNKNOWN if own is None else _own_backing(own)
+            return _UNKNOWN if backing == _INHERITED else backing
+    return _UNKNOWN
+
+
+def _shape_backing(shape: Any) -> str:
+    """The shape's own fill, else the one its placeholder on the layout or master gives it, else
+    the one its style names."""
+    from pptx.oxml.ns import qn
+
+    source = shape
+    while source is not None:
+        properties = source._element.spPr
+        if properties.find(qn("a:noFill")) is not None:
+            return _INHERITED
+        backing = _own_backing(properties)
+        if backing != _INHERITED:
+            return backing
+        style = source._element.find(f"{qn('p:style')}/{qn('a:fillRef')}")
+        if style is not None and style.get("idx") != "0":
+            return _UNKNOWN
+        source = getattr(source, "_base_placeholder", None)
+    return _INHERITED
 
 
 def check_low_contrast(prs: Any) -> list[dict[str, object]]:
@@ -355,7 +374,7 @@ def check_low_contrast(prs: Any) -> list[dict[str, object]]:
     OWN font color is an explicit RGB (never a theme/scheme color, which
     would need the theme XML to resolve to its real rendered value)
     against a background resolved the same way (the shape's own solid
-    fill, else the slide's/layout's/master's -- see _slide_background_rgb).
+    fill, else the slide's/layout's/master's -- see _shape_backing and _slide_backing).
     A run or background that can't resolve this way -- a gradient/picture
     fill, a scheme color, text sitting on top of a photo or another shape
     purely by z-order -- is silently skipped rather than guessed at; the
@@ -368,12 +387,14 @@ def check_low_contrast(prs: Any) -> list[dict[str, object]]:
 
     warnings: list[dict[str, object]] = []
     for slide_index, slide in enumerate(prs.slides, start=1):
-        slide_bg = _slide_background_rgb(slide)
+        slide_bg = _slide_backing(slide)
         for shape in slide.shapes:
             if not shape.has_text_frame:
                 continue
-            bg = _solid_rgb(shape.fill) or slide_bg
-            if bg is None:
+            backing = _shape_backing(shape)
+            if backing == _INHERITED:
+                backing = slide_bg
+            if backing == _UNKNOWN:
                 continue
             for paragraph in shape.text_frame.paragraphs:
                 for run in paragraph.runs:
@@ -395,14 +416,14 @@ def check_low_contrast(prs: Any) -> list[dict[str, object]]:
                         if is_large
                         else _LOW_CONTRAST_RATIO_SMALL_TEXT
                     )
-                    ratio = _contrast_ratio(fg, bg)
+                    ratio = _contrast_ratio(fg, bytes.fromhex(backing))
                     if ratio < threshold:
                         warnings.append(
                             {
                                 "slide": slide_index,
                                 "text": text[:60],
                                 "text_color": str(fg),
-                                "background_color": str(bg),
+                                "background_color": backing,
                                 "contrast_ratio": round(ratio, 2),
                                 "required_ratio": threshold,
                             }
