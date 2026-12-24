@@ -452,7 +452,7 @@ def _pdf_with(place: str, path: Path) -> None:
         look = DictionaryObject({NameObject(key): writer._add_object(stream)})
         writer.root_object.update({NameObject("/AP"): look} if place == "stamp" else look)
     if place == "attached file":
-        writer.add_attachment("Hollis Bay.txt", b"x")
+        writer.add_attachment("Hollis Bay.txt", b"Rae Lund")
     writer.write(path)
 
 
@@ -651,13 +651,13 @@ def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
         types = package.read("[Content_Types].xml").decode()
     kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
     link = f'<Relationship Id="rId99" Type="{kind}" Target="sharedStrings.xml"/></Relationships>'
-    cell = '<c r="A1" t="s"><v>0</v></c>'
+    cell, above = '<c r="A1" t="s"><v>0</v></c>', '<rPh sb="0" eb="6"><t>Rae</t></rPh>'
     kind = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
     part = f'<Override PartName="/xl/sharedStrings.xml" ContentType="{kind}"/></Types>'
     _repack(
         path,
         **{
-            "xl__sharedStrings.xml": f'<sst xmlns="{_MAIN}"><si><t>Crates</t></si>'
+            "xl__sharedStrings.xml": f'<sst xmlns="{_MAIN}"><si><t>Crates</t>{above}</si>'
             '<si><t>Hollis Bay</t><rPh sb="0" eb="10"><t>ホリス</t></rPh></si></sst>',
             "xl__worksheets__sheet1.xml": sheet.replace("<c ", cell + "<c "),
             "xl___rels__workbook.xml.rels": links.replace("</Relationships>", link),
@@ -667,7 +667,7 @@ def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
     note = _note(path, _REMOVE) or ""
     assert 'Sheet: "1: Crates | Hollis Bay"' in note
     assert "[text that no cell shows any more] Hollis Bay" in note
-    assert "shows any more] Crates" not in note
+    assert "shows any more] Crates" not in note and "above characters] Rae | ホリス" in note
 
 
 def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:

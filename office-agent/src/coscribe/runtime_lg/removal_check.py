@@ -29,6 +29,7 @@ from .removal_office import (
     links,
     local_name,
     loose_words,
+    readings,
     signers,
     words_in,
 )
@@ -669,6 +670,8 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
             hidden += [(name, f"[name kept with the tracked changes] {w}") for w in signers(root)]
         if root is not None and (given := dict.fromkeys(given_names(root))):
             hidden.append((name, f"[names of bookmarks or protected ranges] {' | '.join(given)}"))
+        if root is not None and (above := dict.fromkeys(readings(root))):
+            hidden.append((name, f"[readings above characters] {' | '.join(above)}"))
     names = [name for name, _ in parts]
     for name, root in parts:
         opened = any(other.startswith(name + " > ") for other in names)

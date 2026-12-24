@@ -25,8 +25,13 @@ _PDF_OWN = frozenset(
 )
 # What a check box is called by the program that made it.
 _PDF_CHECKED = frozenset({"/Off", "/Yes", "/On"})
-# The streams with no words but a page's own, which were read.
-_PDF_DRAWING = frozenset("/Contents /FontFile /FontFile2 /FontFile3 /ToUnicode /ColorSpace".split())
+# The streams with no words but a page's own, which were read, and attached files, whose size has
+# no limit and whose names are listed as not read.
+_PDF_DRAWING = frozenset(
+    "/Contents /FontFile /FontFile2 /FontFile3 /ToUnicode /ColorSpace /DestOutputProfile /Thumb"
+    " /Sound /F /UF".split()
+)
+_PDF_BINARY = frozenset({"/Image", "/EmbeddedFile"})
 # Stands between the elements a text is written over: a name can go on across it or end there.
 JOINT = "\x1f"
 NEW, LISTED, READ_TEXT, UNREAD = "new", "listed", "read", "unread"
@@ -143,7 +148,8 @@ def pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
         elif isinstance(held, dict):
             stack += _named(key, held)
             # The pages' own contents were read, and a picture or a font has no words.
-            drawn = key in _PDF_DRAWING or held.get("/Subtype") == "/Image"
+            kinds = {held.get("/Subtype"), held.get("/Type")}
+            drawn = key in _PDF_DRAWING or not kinds.isdisjoint(_PDF_BINARY)
             if isinstance(held, StreamObject) and not drawn:
                 own = key == "/AP" or held is root.get("/Metadata")
                 try:

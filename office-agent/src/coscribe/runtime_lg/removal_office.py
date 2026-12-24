@@ -138,6 +138,13 @@ def given_names(root: Any) -> Iterator[str]:
                 yield name
 
 
+def readings(root: Any) -> Iterator[str]:
+    """What is printed small above Chinese or Japanese characters to say how they are read."""
+    for node in root.iter():
+        if local_name(node) in ("rPh", "rt") and (said := words_in(node)):
+            yield said
+
+
 def signers(root: Any) -> Iterator[str]:
     """Who made the changes that have no words, such as one of a format."""
     names = (attribute(node, ("author",)) for node in root.iter() if local_name(node) != "comment")
