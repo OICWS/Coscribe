@@ -1,40 +1,5 @@
 [
  {
-  "kind": "docx",
-  "part": "/word/charts/chart.xml",
-  "id": "Sch_AttributeValueDataTypeDetailed",
-  "node": "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:axId",
-  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
- },
- {
-  "kind": "docx",
-  "part": "/word/charts/chart.xml",
-  "id": "Sch_AttributeValueDataTypeDetailed",
-  "node": "/c:chartSpace/c:chart/c:plotArea/c:catAx/c:axId",
-  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
- },
- {
-  "kind": "docx",
-  "part": "/word/charts/chart.xml",
-  "id": "Sch_AttributeValueDataTypeDetailed",
-  "node": "/c:chartSpace/c:chart/c:plotArea/c:catAx/c:crossAx",
-  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
- },
- {
-  "kind": "docx",
-  "part": "/word/charts/chart.xml",
-  "id": "Sch_AttributeValueDataTypeDetailed",
-  "node": "/c:chartSpace/c:chart/c:plotArea/c:valAx/c:axId",
-  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
- },
- {
-  "kind": "docx",
-  "part": "/word/charts/chart.xml",
-  "id": "Sch_AttributeValueDataTypeDetailed",
-  "node": "/c:chartSpace/c:chart/c:plotArea/c:valAx/c:crossAx",
-  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
- },
- {
   "kind": "pptx",
   "part": "/ppt/slides/slide.xml",
   "id": "Sch_InvalidChildinLeafElement",

@@ -43,7 +43,8 @@ def _same_value(known: tuple[str, Any], sheet: str, address: str, after: Fields)
 
     kind, value = known
     cell = after.get((sheet, "cell", address), ("n", None))
-    if cell[0] == "f":
+    # An array formula fills cells that have a result and no formula of their own.
+    if cell[0] == "f" or (sheet, "cell", address) not in after:
         cell = after.get((sheet, "recalculated", address), ("n", None))
     current = cell[1]
     if kind == "m" or current in (None, ""):

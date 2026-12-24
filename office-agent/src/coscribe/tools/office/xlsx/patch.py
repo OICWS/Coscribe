@@ -90,6 +90,7 @@ class CellPatch:
     Made before the cells are written to the openpyxl workbook, and bound to it after."""
 
     def __init__(self, path: Path, workbook: Any, blocks: list[Block], before: Fields) -> None:
+        self.path = path
         self.before = before
         self.workbook = workbook
         self.was = {
@@ -152,11 +153,8 @@ class CellPatch:
         if self.affected:
             root = etree.fromstring(self.entries["xl/workbook.xml"])
             rules = root.find(NAMESPACE + "calcPr")
-            if rules is not None and (
-                rules.get("iterate") in ("1", "true")
-                or rules.get("fullPrecision") in ("0", "false")
-            ):
-                raise Unsupported("iterative or rounded calculation")
+            if rules is not None and (rules.get("iterate") in ("1", "true")):
+                raise Unsupported("iterative calculation")
         owners = {
             resolve_part(part, rel.get("Target")): sheet
             for sheet, part in self.parts.items()
@@ -307,7 +305,7 @@ class CellPatch:
                 for info in self.infos:
                     name = info.filename
                     archive.writestr(name, changed.get(name) or self.entries[name])
-            results, unchecked, problem = evaluate(copy)
+            results, unchecked, problem = evaluate(copy, original=self.path)
         if problem or unchecked:
             raise Unsupported("a formula the calculator cannot check")
         for cell in self.affected:

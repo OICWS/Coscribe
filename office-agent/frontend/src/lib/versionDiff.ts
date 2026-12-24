@@ -1,11 +1,12 @@
 import type { Workflow, WorkflowStep } from "../types/workflow";
-import { allSteps } from "./workflowTree";
+import { AFTER_FAILURE, listKey, placeSteps, type ListRef, type PlacedStep } from "./workflowTree";
 
 /** How a step differs between two versions of a task's workflow (decision 0035), by its id. */
 interface StepChange {
   id: string;
   title: string;
-  change: "added" | "removed" | "changed";
+  /** "moved": it runs at another point, or on another path. */
+  change: "added" | "removed" | "changed" | "moved";
 }
 
 export interface VersionDiff {
@@ -23,18 +24,76 @@ function ownPart(step: WorkflowStep): string {
   return JSON.stringify(step, (key, value: unknown) => (HELD.has(key) && Array.isArray(value) ? undefined : value));
 }
 
+/** The longest run of `items` in rising order: the fewest others were moved. */
+function inOrder<T>(items: T[], position: (item: T) => number): Set<T> {
+  const best: T[][] = [];
+  for (const item of items) {
+    const before = best.filter((run) => position(run[run.length - 1]) < position(item));
+    const longest = before.reduce<T[]>((most, run) => (run.length > most.length ? run : most), []);
+    best.push([...longest, item]);
+  }
+  return new Set(best.reduce<T[]>((most, run) => (run.length > most.length ? run : most), []));
+}
+
+/** Every step with its place, the steps after a failure in a list of their own. */
+function placed(workflow: Workflow): PlacedStep[] {
+  const after = placeSteps(workflow.after_failure ?? []);
+  return [
+    ...placeSteps(workflow.steps),
+    ...after.map((step) => (step.list.parent === null ? { ...step, list: AFTER_FAILURE } : step)),
+  ];
+}
+
+/** The labels of a block's numbered paths, one string to compare. */
+function pathLabels(block: WorkflowStep | undefined): string {
+  if (block?.kind === "choice") return JSON.stringify(block.cases.map((path) => path.is));
+  return block?.kind === "parallel" ? JSON.stringify(block.lanes.map((path) => path.label)) : "";
+}
+
+const isNumbered = (list: ListRef) => list.arm?.includes(":") ?? false;
+
+/** The steps both versions have that are on another path now, or in another order on theirs. When a
+ * block's own paths were added, removed or relabelled, which old path a new one was is a guess: the
+ * block is told as changed, and a step that stayed on its numbered paths isn't told as moved. */
+function movedSteps(before: Map<string, PlacedStep>, after: PlacedStep[]): Set<string> {
+  const moved = new Set<string>();
+  const lists = new Map<string, PlacedStep[]>();
+  const blocks = new Map(after.map(({ step }) => [step.id, step]));
+  for (const entry of after) {
+    const was = before.get(entry.step.id);
+    if (!was) continue;
+    const block = entry.list.parent;
+    const repathed =
+      block !== null &&
+      block === was.list.parent &&
+      isNumbered(entry.list) &&
+      isNumbered(was.list) &&
+      pathLabels(before.get(block)?.step) !== pathLabels(blocks.get(block));
+    const list = `${listKey(was.list)} ${listKey(entry.list)}`;
+    if (!repathed && listKey(was.list) !== listKey(entry.list)) moved.add(entry.step.id);
+    else lists.set(list, [...(lists.get(list) ?? []), entry]);
+  }
+  for (const steps of lists.values()) {
+    const kept = inOrder(steps, (entry) => before.get(entry.step.id)!.index);
+    for (const entry of steps) if (!kept.has(entry)) moved.add(entry.step.id);
+  }
+  return moved;
+}
+
 /** What changed from `older` to `newer`, in `newer`'s order, then what `older` had that is gone. */
 export function compareVersions(older: Workflow, newer: Workflow): VersionDiff {
-  const before = new Map(allSteps(older).map((step) => [step.id, step]));
-  const after = allSteps(newer);
+  const before = new Map(placed(older).map((entry) => [entry.step.id, entry]));
+  const after = placed(newer);
+  const moved = movedSteps(before, after);
   const steps: StepChange[] = [];
-  for (const step of after) {
+  for (const { step } of after) {
     const was = before.get(step.id);
     if (!was) steps.push({ id: step.id, title: step.title, change: "added" });
-    else if (ownPart(was) !== ownPart(step)) steps.push({ id: step.id, title: step.title, change: "changed" });
+    else if (ownPart(was.step) !== ownPart(step)) steps.push({ id: step.id, title: step.title, change: "changed" });
+    if (moved.has(step.id)) steps.push({ id: step.id, title: step.title, change: "moved" });
   }
-  const kept = new Set(after.map((step) => step.id));
-  for (const [id, step] of before) if (!kept.has(id)) steps.push({ id, title: step.title, change: "removed" });
+  const kept = new Set(after.map(({ step }) => step.id));
+  for (const [id, { step }] of before) if (!kept.has(id)) steps.push({ id, title: step.title, change: "removed" });
   const inputsBefore = new Map(older.inputs.map((input) => [input.name, JSON.stringify(input)]));
   const inputsAfter = new Map(newer.inputs.map((input) => [input.name, JSON.stringify(input)]));
   const inputs = [...new Set([...inputsBefore.keys(), ...inputsAfter.keys()])]

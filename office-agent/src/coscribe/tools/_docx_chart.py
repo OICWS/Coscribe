@@ -82,6 +82,9 @@ def _chart_xml(
         "pie": XL_CHART_TYPE.PIE,
     }[chart_type]
     root = etree.fromstring(ChartXmlWriter(xl_type, chart_data).xml.encode("utf-8"))  # type: ignore[no-untyped-call]
+    for number in root.iter(f"{{{_C}}}axId", f"{{{_C}}}crossAx"):
+        # The writer's bar chart has negative axis numbers, which the schema doesn't allow.
+        number.set("val", number.get("val", "").lstrip("-"))
     ns = {"c": _C, "a": _A}
 
     chart = root.find("c:chart", ns)

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { CheckStep, RememberStep, Workflow } from "../../types/workflow";
+import type { ToolStep, CheckStep, RememberStep, Workflow } from "../../types/workflow";
 import { memoryFromText, memoryPreview, memoryText } from "./memoryWords";
 import { plainDetail, plainKind } from "./plainSteps";
 import { applyQuick, quickFields } from "./quickEdit";
 import { describeSchedule } from "../../lib/scheduleLabels";
 import { fileInputs, initialSchedule, schedulePayload } from "../../lib/scheduleForm";
-import { newStep, renameValue } from "../../lib/workflowEdit";
+import { newStep, renameValues } from "../../lib/workflowEdit";
 import { ROOT, scopeAt, scopes } from "../../lib/workflowTree";
 
 const remember: RememberStep = { id: "keep", kind: "remember", title: "Keep", name: "seen", value: "{{found.ids}}" };
@@ -73,10 +73,9 @@ describe("what a task remembers, as a person reads and edits it", () => {
   it("offers memory and the run's time to the steps, and renames a memory value everywhere", () => {
     const names = scopeAt(scopes(workflow), ROOT, 0);
     expect(names).toEqual(expect.arrayContaining(["memory.seen", "run.started_at", "run.date"]));
-    const renamed = renameValue(
+    const renamed = renameValues(
       { ...workflow, memory: [{ ...workflow.memory![0], name: "done" }] },
-      "memory.seen",
-      "memory.done",
+      [["memory.seen", "memory.done"]],
       null,
     );
     expect(renamed.steps[0]).toMatchObject({ conditions: [{ left: { ref: "memory.done" } }] });
@@ -86,6 +85,29 @@ describe("what a task remembers, as a person reads and edits it", () => {
       name: "seen",
       value: "{{found}}",
     });
+  });
+});
+
+describe("renaming several values in one save", () => {
+  const reads: Workflow = {
+    version: 1,
+    inputs: [],
+    steps: [
+      {
+        kind: "tool", id: "t", title: "t", tool: "note", save_as: null, irreversible: false,
+        args: { text: "{{a}} {{b.name}} {{memory.seen}} {{memory.done}}" },
+      },
+      { kind: "remember", id: "r", title: "r", name: "seen", value: "{{a}}" },
+    ],
+  };
+  const text = (workflow: Workflow) => (workflow.steps[0] as ToolStep).args.text;
+
+  it("keeps each read on its own value when names are handed on or swapped", () => {
+    const chain = renameValues(reads, [["a", "b"], ["b", "c"]], null);
+    expect(text(chain)).toBe("{{b}} {{c.name}} {{memory.seen}} {{memory.done}}");
+    const swap = renameValues(reads, [["memory.seen", "memory.done"], ["memory.done", "memory.seen"]], null);
+    expect(text(swap)).toBe("{{a}} {{b.name}} {{memory.done}} {{memory.seen}}");
+    expect(swap.steps[1]).toMatchObject({ name: "done" });
   });
 });
 
