@@ -158,3 +158,13 @@ def test_a_large_cmyk_photo_keeps_its_colours() -> None:
     with Image.open(BytesIO(upright_picture(out.getvalue()))) as image:
         assert (image.format, image.size) == ("JPEG", (1200, 3600))
         assert image.convert("RGB").getpixel((600, 400))[0] > 200
+
+
+@pytest.mark.parametrize("size", [(300, 150), (1800, 900)])
+def test_a_photo_keeps_its_print_resolution(size: tuple[int, int]) -> None:
+    exif = Image.Exif()
+    exif[274] = 6
+    out = BytesIO()
+    Image.new("RGB", size).save(out, "JPEG", exif=exif, dpi=(300, 150))
+    with Image.open(BytesIO(upright_picture(out.getvalue()))) as image:
+        assert image.info["dpi"] == pytest.approx((150, 300), abs=0.1)

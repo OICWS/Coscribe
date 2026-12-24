@@ -18,9 +18,8 @@ def upright_picture(data: bytes) -> bytes:
     a note, or one Pillow can't read, comes back as the bytes given."""
     try:
         with Image.open(io.BytesIO(data)) as image:
-            if image.format not in _ONE_PICTURE or image.getexif().get(_ORIENTATION) not in range(
-                2, 9
-            ):
+            way = image.getexif().get(_ORIENTATION, 1)
+            if image.format not in _ONE_PICTURE or way not in range(2, 9):
                 return data
             # Every MPO photo has more frames; only the first one is the picture.
             if image.format != "MPO" and getattr(image, "is_animated", False):
@@ -31,6 +30,10 @@ def upright_picture(data: bytes) -> bytes:
             tables = getattr(image, "quantization", None)
             turned = ImageOps.exif_transpose(image)
             icc = image.info.get("icc_profile")
+            # Office takes a picture's size on the page from its resolution.
+            keep = {}
+            if dpi := image.info.get("dpi"):
+                keep["dpi"] = dpi[::-1] if way >= 5 else dpi
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         return data
     if turned.mode == "CMYK":
@@ -40,7 +43,7 @@ def upright_picture(data: bytes) -> bytes:
     if photo:
         # The photo's own tables keep its size and quality through the second encoding.
         quality = {"qtables": tables} if tables else {"quality": 95}
-        turned.save(out, "JPEG", icc_profile=icc, subsampling=0, **quality)
+        turned.save(out, "JPEG", icc_profile=icc, subsampling=0, **quality, **keep)
     else:
-        turned.save(out, "PNG", icc_profile=icc)
+        turned.save(out, "PNG", icc_profile=icc, **keep)
     return out.getvalue()

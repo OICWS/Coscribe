@@ -141,7 +141,20 @@ def test_a_show_left_empty_goes_with_what_opens_it(tmp_path: Path) -> None:
     link = button._element.nvSpPr.cNvPr.find("{*}hlinkClick")
     link.set("action", "ppaction://customshow?id=0&return=true")
     link.set(f"{{{_R}}}id", "")
+    # python-pptx keeps a diagram's data only as bytes.
+    from pptx.opc.package import Part
+    from pptx.opc.packuri import PackURI
+
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    kind = "application/vnd.openxmlformats-officedocument.drawingml.diagramData+xml"
+    data = (
+        f'<d xmlns:a="{a}"><a:hlinkClick action="ppaction://customshow?id=0"/>'
+        '<a:hlinkClick action="ppaction://customshow?id=1"/></d>'
+    ).encode()
+    diagram = Part(PackURI("/ppt/diagrams/data1.xml"), kind, prs.part.package, data)
+    prs.slides[0].part.relate_to(diagram, RT.DIAGRAM_DATA)
     remove_slides(prs, [1])
+    assert b"id=0" not in diagram.blob and b"id=1" in diagram.blob
     out = BytesIO()
     prs.save(out)
     after = Presentation(out)

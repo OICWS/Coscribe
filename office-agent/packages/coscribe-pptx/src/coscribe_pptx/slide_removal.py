@@ -126,7 +126,7 @@ def _drop_show_uses(parts: Iterable[Any], shows: set[str], retired: Retired) -> 
             for node in chosen:
                 node.tag = _P + "sldAll"
                 node.attrib.clear()
-        elif part.content_type.endswith("+xml") and hasattr(part, "_element"):
+        elif part.content_type.endswith("+xml") and b"customshow" in part.blob:
             root = _Root(part)
             chosen = [
                 link
