@@ -660,3 +660,30 @@ async def test_only_committed_lines_protect_files_even_after_a_clear(tmp_path):
         assert await named_elsewhere(saver, "other", names) == set()
         path.unlink()
         assert await named_elsewhere(saver, "mine", names) == names
+
+
+@pytest.mark.parametrize("damaged", [True, False])
+async def test_an_unconverted_chat_withholds_all_file_offers_after_restart(tmp_path, damaged):
+    from langgraph.checkpoint.base import empty_checkpoint
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
+
+    original = tmp_path / "runtime_lg_checkpoints.sqlite"
+    cfg = {"configurable": {"thread_id": "other", "checkpoint_ns": ""}}
+    async with AsyncSqliteSaver.from_conn_string(str(original)) as old:
+        cp = empty_checkpoint()
+        cp["channel_values"]["messages"] = [AIMessage("keep shared.txt")]
+        await old.aput(cfg, cp, {}, {})
+        if damaged:
+            await old.conn.execute("UPDATE checkpoints SET metadata = 'invalid json'")
+            await old.conn.commit()
+
+    names = {"shared.txt", "mine.txt"}
+    for _ in range(2):
+        async with CheckpointConversations.open(original) as saver:
+            assert (await saver.aget_tuple(cfg) is None) == damaged
+            assert await named_elsewhere(saver, "mine", names) == (
+                names if damaged else {"shared.txt"}
+            )

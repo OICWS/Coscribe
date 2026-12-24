@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS files(thread TEXT PRIMARY KEY,name TEXT,end INT,range
 CREATE TABLE IF NOT EXISTS lines(thread TEXT,n INT,pos INT,size INT,digest BLOB,
     PRIMARY KEY(thread,n)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS garbage(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS unconverted(thread TEXT PRIMARY KEY);
 """
 Ranges = list[list[int]]
 
@@ -329,6 +330,9 @@ class ChatSaver(BoundedSqliteSaver):
 
         with closing(sqlite3.connect(self.database)) as db:
             db.execute("BEGIN")
+            # A chat left in the original can name any of these files.
+            if db.execute("SELECT 1 FROM unconverted LIMIT 1").fetchone():
+                return names
             # A completed tool may still have only a pending write.
             for (value,) in db.execute(
                 "SELECT value FROM writes WHERE thread_id != ? AND channel='messages'", (thread,)

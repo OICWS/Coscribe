@@ -113,6 +113,7 @@ def _convert(db: sqlite3.Connection, src: Path, log: MessageLog) -> None:
         db.execute("CREATE TABLE IF NOT EXISTS progress(thread PRIMARY KEY,ns,id,version)")
         fields = {r[1] for r in old.execute("PRAGMA table_info(writes)")}
         path_column = "task_path" if "task_path" in fields else "''"
+        unconverted: list[tuple[str]] = []
         threads = set(old.execute("SELECT DISTINCT thread_id FROM checkpoints"))
         for (thread,) in sorted(threads.union(db.execute("SELECT thread FROM progress"))):
             try:
@@ -120,12 +121,14 @@ def _convert(db: sqlite3.Connection, src: Path, log: MessageLog) -> None:
             except (OSError, sqlite3.Error):
                 raise
             except Exception:  # noqa: BLE001 -- isolate an unreadable original, never show a prefix
+                unconverted.append((thread,))
                 logger.exception("Cannot convert %s. Kept in %s", thread, src)
                 with db:
                     discard(db, thread)
                     db.execute("DELETE FROM progress WHERE thread=?", (thread,))
         with db:
             db.execute("BEGIN IMMEDIATE")
+            db.executemany("INSERT INTO unconverted VALUES(?)", unconverted)
             db.execute("DROP TABLE progress")
             db.execute("PRAGMA user_version=1")
 
