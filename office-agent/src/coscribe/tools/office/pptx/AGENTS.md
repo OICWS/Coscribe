@@ -3,7 +3,7 @@
 ## Purpose
 Owns PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx` builder, checks, inspection, native patching, SVG conversion and manifest.
 The app owns source reads, object and XML edits, review, QA (`qa.py`), locks, revision checks, publication and history.
-Word, Excel, PDF and the viewer's rendering belong elsewhere.
+Word, Excel, PDF and the viewer's rendering belong elsewhere. `coscribe_pptx.slide_text` is the one reader of what a slide says (Read, Grep, the comparison and the checks): add a kind of content there, never a second walk.
 For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`,
 `picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
 
