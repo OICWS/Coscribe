@@ -6,7 +6,7 @@ last two rounds says "not verified in Word or PowerPoint". Item V1 of batch 47 (
 ## Shipped
 - `tests/test_openxml_schema.py` runs every Word, Excel and PowerPoint tool that writes a file, with
   each operation of EditSpreadsheet and each chart and rule kind, on a clean file and on the 60 real
-  ones of the fidelity evaluation. About 1,900 results go through Microsoft's Open XML SDK 3.5.1.
+  ones of the fidelity evaluation. About 2,050 results go through Microsoft's Open XML SDK 3.5.1.
 - Only what an edit adds counts: each result is compared with the file it started from.
 - Three deliberate breaks, one per format, are caught, and so is the part declared twice of #1890.
 - A new tool, operation or chart kind without an edit here fails the test, on every platform.
