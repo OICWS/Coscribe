@@ -323,6 +323,8 @@ def request_note(
     held = _plain("\n".join(everything))
     # What was not read can hold the words.
     absent = [q for q in _quoted(request) if _plain(q) not in held] if all_read else []
+    # The removal check reads places that `held` lacks, such as a PDF's attachments.
+    absent = [q for q in absent if f'- "{q}" in ' not in (removal or "")]
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
     note = REQUEST_CHECK.format(

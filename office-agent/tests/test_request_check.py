@@ -26,6 +26,7 @@ from pypdf import PdfWriter
 from pypdf.annotations import Text
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, TextStringObject
 from reportlab.pdfgen import canvas
+from reportlab.pdfgen.canvas import Canvas
 
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg import removal_check
@@ -320,7 +321,10 @@ _REMOVE = "Remove the client name `Hollis Bay` from this file before it goes out
         ("Do not remove the private name “Hollis Bay”.", False),
         ("Fix the title without removing or changing the comments.", False),
         ("Don't delete or strip the client names.", False),
+        ("Do not remove the client name “Hollis Bay” or delete comments.", False),
         ("不要删除客户姓名。", False),
+        ("不要删除客户姓名或清除批注。", False),
+        ("Do not delete comments or notes; remove the client name.", True),
         ("Do not delete the notes, but remove the client names.", True),
         ("Remove the empty rows. Keep the notes.", False),
         ("Add a slide titled `Remove private data`.", False),
@@ -431,8 +435,10 @@ def _deck_with(place: str, path: Path) -> None:
 
 
 def _pdf_with(place: str, path: Path) -> None:
-    writer = PdfWriter()
-    writer.add_blank_page(200, 200)
+    page = Canvas(str(path), pagesize=(200, 200))
+    page.drawString(20, 90, "Terms")
+    page.save()
+    writer = PdfWriter(clone_from=str(path))
     if place == "property":
         writer.add_metadata({"/Subject": "Hollis Bay"})
     if place == "note":
@@ -484,6 +490,16 @@ def test_a_word_to_remove_is_found_wherever_it_stays(
 
     _MAKERS[suffix]("nowhere", path)
     assert "that the request quotes" not in (_note(path, _REMOVE) or "")
+
+
+@pytest.mark.parametrize("place", ["attached file", "XML property"])
+def test_a_word_found_out_of_sight_is_not_called_absent(tmp_path: Path, place: str) -> None:
+    _pdf_with(place, tmp_path / "out.pdf")
+    note = _note(tmp_path / "out.pdf", "Remove the names “Hollis Bay” and “Rae Lund”.") or ""
+    lines = note.splitlines()
+    absent = next((line for line in lines if "not found in these files" in line), "")
+    assert "Rae Lund" in absent and "Hollis Bay" not in absent
+    assert '- "Hollis Bay" in out.pdf' in note
 
 
 def test_what_a_reader_does_not_see_is_listed_without_a_word_to_look_for(tmp_path: Path) -> None:
@@ -609,6 +625,27 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     book.save(tmp_path / "out.xlsx")
     note = _note(tmp_path / "out.xlsx", _REMOVE) or ""
     assert 'Raw: "1: Hollis Bay"; xl/worksheets/sheet2.xml: ""Hollis Bay""' in note
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        '<c r="A1" t="str"><f>"Hollis "&amp;"Bay"</f><v>Hollis Bay</v></c>',
+        '<c r="A1"/></row></sheetData><dataValidations><dataValidation type="list" sqref="B1" '
+        'prompt="_x0048_ollis Bay"/></dataValidations><sheetData><row>',
+    ],
+    ids=["stored result", "coded character"],
+)
+def test_a_kept_word_hides_no_stored_result_and_no_coded_text(tmp_path: Path, cell: str) -> None:
+    path = tmp_path / "out.xlsx"
+    book = Workbook()
+    book.active["A1"] = "Hollis Bay"
+    book.create_sheet("Release")
+    book.save(path)
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    sheet = f'<worksheet xmlns="{main}"><sheetData><row r="1">{cell}</row></sheetData></worksheet>'
+    _repack(path, **{"xl__worksheets__sheet2.xml": sheet})
+    assert 'xl/worksheets/sheet2.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
 
 
 def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> None:

@@ -17,13 +17,14 @@ from pathlib import Path
 from typing import Any
 
 REMOVAL = (
-    "\n\nThe request asks to take something out. It has to be gone from the whole file, not only "
-    "from the page, and the file must not say what was taken out. A note, a table or a checklist "
-    "that lists the kinds of private details describes them too: where the request wants one, "
-    "word those in general terms, and tell the user the rest in your reply. It can say that "
-    "comments, tracked changes or properties were cleaned.\n\nA sheet, a table or a text that the "
-    "request says to keep unchanged stays exactly as it is, also when it holds such words: "
-    "don't edit it, and tell the user what is still in it.{found}"
+    "\n\nThe request speaks of taking something out. If it asks for that, it has to be gone from "
+    "the whole file, not only from the page, and the file must not say what was taken out. A "
+    "note, a table or a checklist that lists the kinds of private details describes them too: "
+    "where the request wants one, word those in general terms, and tell the user the rest in your "
+    "reply. It can say that comments, tracked changes or properties were cleaned.\n\nA sheet, a "
+    "table or a text that the request says to keep unchanged stays exactly as it is, also when it holds such words: "
+    "don't edit it, and tell the user what is still in it. If the request asks to take nothing "
+    "out, take nothing out: the places below are then for your information.{found}"
 )
 QUOTED = (
     "\n\nWhere the files hold the words that the request quotes. Every place of a word it wants "
@@ -32,8 +33,8 @@ QUOTED = (
 )
 NAMED = "\n\nPlaces where the files name a kind of detail that the request speaks of:\n{lines}"
 UNSEEN = (
-    "\n\nWhat the files hold where a reader doesn't look. Take out what the request covers and "
-    "keep the rest:\n{lines}"
+    "\n\nWhat the files hold where a reader doesn't look. Take out only what the "
+    "request asks to take out:\n{lines}"
 )
 
 _LINES = 40
@@ -63,7 +64,7 @@ _PRIVATE = re.compile(
     re.IGNORECASE,
 )
 _CLAUSE_END = re.compile(r"[\n;；。]|[.!?！？](?=\s|$)")
-# "Do not remove" asks for the opposite, and so does the verb joined to it: "or delete".
+# "Do not remove" asks for the opposite, and so does a verb joined to it: "or delete".
 _NOT = re.compile(
     r"(?:\b(?:not|never|without|avoid|cannot|(?:instead|rather than|no need) ?(?:of|to)?)|n['’]t"
     r"|不要|不得|不能|不可|不用|不必|不应|不该|无需|无须|请?勿|别|不)"
@@ -71,7 +72,7 @@ _NOT = re.compile(
     r"|under any circumstances|再|随意|直接|擅自)\s*)*$",
     re.IGNORECASE,
 )
-_OR = re.compile(r"[\s,/、]*(?:or|and|nor|或|或者|和)?\s*", re.IGNORECASE)
+_OR = re.compile(r"^[\s,/、]*(?:and|和)?\s*$|\b(?:n?or)\s*$|或者?\s*$", re.IGNORECASE)
 # From here on, a clause that removes one thing speaks of another it wants in the file.
 _TURNS = re.compile(
     r"\b(?:but|keep|except|instead|replace|set|use|add|write|insert|then)\b|但|保留|改为|改成|换成|除了",
@@ -120,6 +121,7 @@ _PRINTED = frozenset(
 _CODE = re.compile(r'&(?:"[^"]*"|K[0-9A-Fa-f]{6}|\d+|[A-Z])')
 # The keys of a PDF whose texts are among those already read: bookmarks, form fields, notes.
 _PDF_READ = frozenset({"/Title", "/T", "/V", "/Contents"})
+_CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
 _WHO = ("name", "displayName", "author")
 _SIGNED = ("comment", "tracked change")
 
@@ -145,7 +147,7 @@ def _going(clause: str, said: str, verbs: list[re.Match[str]]) -> Iterator[str]:
         lead = clause[before : verb.start()]
         turn = max((m.end() for m in _TURNS.finditer(lead)), default=0)
         about = said[before + turn : verb.start()]
-        kept = bool(_NOT.search(lead)) or (kept and bool(_OR.fullmatch(lead)))
+        kept = bool(_NOT.search(lead)) or (kept and bool(_OR.search(lead)))
         before = verb.end()
         if kept:
             continue
@@ -206,7 +208,7 @@ def _parts(data: bytes, inside: str = "") -> Iterator[tuple[str, Any]]:
             name = inside + part.filename
             if part.filename.endswith((".xml", ".rels", ".vml")):
                 try:
-                    yield name, etree.fromstring(package.read(part), parser)
+                    yield name, _decoded(etree.fromstring(package.read(part), parser))
                 except etree.XMLSyntaxError:
                     yield name, None
             elif not inside and zipfile.is_zipfile(io.BytesIO(held := package.read(part))):
@@ -214,6 +216,21 @@ def _parts(data: bytes, inside: str = "") -> Iterator[tuple[str, Any]]:
                 yield from _parts(held, name + " > ")
             elif not part.is_dir():
                 yield name, None
+
+
+def _decoded(root: Any) -> Any:
+    """`root`, with the characters that Excel writes as codes such as `_x0048_`. A formula and the
+    other programs' files have no such codes."""
+    from coscribe_xlsx import shown_text
+
+    if "spreadsheetml" in root.tag or _local(root) in _PROPERTIES:
+        for node in root.iter():
+            if "_x" in (node.text or "") and _local(node) != "f":
+                node.text = _CONTROL.sub(" ", shown_text(node.text))
+            for key, value in node.items():
+                if "_x" in value:
+                    node.set(key, _CONTROL.sub(" ", shown_text(value)))
+    return root
 
 
 def _in_part(name: str, root: Any) -> Iterator[str]:
@@ -409,10 +426,13 @@ def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, bool]]:
         elif kind in ("tab", "br", "cr"):
             runs.setdefault((_holder(node), "t"), []).append(" ")
         elif not len(node) and node.text and not line and node.text not in listed:
-            parent = _local(node.getparent()) if node is not root else ""
+            up = node.getparent()
+            parent = _local(up) if up is not None else ""
+            # The reader gives a cell's formula, not the result that is stored beside it.
+            result = kind == "v" and up is not None and any(_local(n) == "f" for n in up)
             # A program's own labels for its counts, such as "Slide Titles".
             if kind != "lpstr" or parent != "variant":
-                shown = kind in ("v", "f") and parent == "c" or kind == "lpstr"
+                shown = kind in ("v", "f") and parent == "c" and not result or kind == "lpstr"
                 yield "", node.text, shown
     for said in runs.values():
         yield "", "".join(said), True
