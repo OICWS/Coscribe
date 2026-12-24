@@ -148,7 +148,9 @@ def _carried(body: Any) -> tuple[Any, ...]:
 
 def _text_fields(text: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
     if f"text_color {at}" in asked:
-        looks = [look for tag in ("r", "fld") for look in text.iterfind(f"{_A}p/{_A}{tag}/{_A}rPr")]
+        looks = [
+            look for tag in ("r", "br", "fld") for look in text.iterfind(f"{_A}p/{_A}{tag}/{_A}rPr")
+        ]
         fills = [(look, child) for look in looks for child in look if child.tag in _FILL]
         fields[f"text_color {at}"] = [_take(child) for _, child in fills]
         _drop_empty_looks(text)
@@ -184,6 +186,8 @@ def _style_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) 
 
 
 def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
+    if f"name {at}" in asked:
+        fields[f"name {at}"] = shape.find(f"./*/{_P}cNvPr").attrib.pop("name", None)
     if f"connection {at}" in asked:
         glue = shape.findall(f"{_P}nvCxnSpPr/{_P}cNvCxnSpPr/*")
         fields[f"connection {at}"] = [_take(end) for end in glue if end.tag in _GLUE]
@@ -232,6 +236,10 @@ def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) 
     if transform is not None:
         if "rot" in transform.attrib:
             fields["rotation " + at] = transform.attrib.pop("rot")
+        if f"members {at}" in asked:
+            # The coordinates a group gives its members. They follow its frame.
+            inner = [transform.find(_A + tag) for tag in ("chOff", "chExt")]
+            fields[f"members {at}"] = [_take(node) for node in inner if node is not None]
         for tag, names in (("off", ("left", "top")), ("ext", ("width", "height"))):
             pair = transform.find(_A + tag)
             if pair is not None:
@@ -434,9 +442,7 @@ class EditScope:
         at = f"slide {slide} shape {shape}"
         self.consequences.update(f"{edge} {at}" for edge in ("left", "top", "width", "height"))
 
-    def drops_links(
-        self, slide: int, shape: int, address: tuple[int, int] | None = None
-    ) -> None:
+    def drops_links(self, slide: int, shape: int, address: tuple[int, int] | None = None) -> None:
         """The words that carried a link, field or equation were taken away on request."""
         at = f"slide {slide} shape {shape}"
         if address is not None:
@@ -510,9 +516,7 @@ class EditScope:
                 named = self.requested | self.consequences
                 try:
                     prior = _read(name, old, number, self.whole, named, old, both)
-                    saved = _read(
-                        name, new, number, self.whole, named, old, both, saved_shapes
-                    )
+                    saved = _read(name, new, number, self.whole, named, old, both, saved_shapes)
                 except _AmbiguousShape as exc:
                     if planned is not None:
                         raise

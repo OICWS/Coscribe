@@ -213,6 +213,23 @@ test("a delayed Doc picture paste stays at its original block while typing conti
   await expect(heading).toHaveText("Guide revised again");
 });
 
+test("a picture dropped on a paragraph goes there and leaves the selected words alone", async ({ page }) => {
+  await openDoc(page, `doc-drop-${Date.now()}`);
+  const kept = page.locator(".doc-editor > p").nth(1);
+  await kept.click({ clickCount: 3 });
+  const under = page.locator(".doc-editor > p").nth(3);
+  await under.evaluate(async (node) => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+    const data = new DataTransfer();
+    data.items.add(new File([png], "bin.png", { type: "image/png" }));
+    const box = node.getBoundingClientRect();
+    node.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: box.right - 2, clientY: box.bottom - 6, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('.doc-editor > p:has-text("Paragraph 3 ") + p img[alt="bin"]')).toBeVisible();
+  await expect(kept).toHaveText(/^Paragraph 1 of filler text/);
+});
+
 async function typeInTitle(page: Page, text: string) {
   await page.locator(".doc-editor h1").click();
   await page.keyboard.press("End");
