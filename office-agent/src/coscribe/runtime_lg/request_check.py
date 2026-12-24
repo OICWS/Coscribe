@@ -18,6 +18,7 @@ from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
+from .removal_check import asks_for_removal, left_behind
 
 REQUEST_CHECK = (
     "Before you end your turn, hold the request against what the saved files contain now, one "
@@ -32,9 +33,10 @@ REQUEST_CHECK = (
     "already told the user."
 )
 ABSENT = (
-    "\n\nQuoted in the request and not found in these files, which is right only for what it "
-    "asked to remove or replace, a number or date stored in another "
-    "form, or words in a picture: {quotes}"
+    "\n\nQuoted in the request and not found in what was read of these files. A part or an "
+    "attached file that was not read can still hold them. Otherwise that is right only for what "
+    "it asked to remove or replace, a number or date stored in another form, or words in a "
+    "picture: {quotes}"
 )
 
 # A request with fewer parts than this is held in mind whole; one more step would only cost.
@@ -158,7 +160,8 @@ def _workbook(path: Path) -> tuple[list[str], list[str]]:
         for row in sheet.iter_rows():
             cells += len(row)
             if cells > _MAX_CELLS:
-                text.append(_NOT_READ)
+                left = f"[not read: sheet {sheet.title}, row {row[0].row} and below]"
+                text += [_NOT_READ, left]
                 break
             values = [
                 value_text(cell.value, cell.data_type == "f")
@@ -270,15 +273,19 @@ def request_note(
     redact: Callable[[str], str] | None,
 ) -> str | None:
     """The note that sends the request and the written files back; None when the request has few
-    parts or the turn wrote no file that can be read. The files' words reach the model here
-    without a tool result, so a stored secret in them is blanked here too."""
+    parts and removes nothing private, or the turn wrote no file that can be read. The files'
+    words reach the model here without a tool result, so a stored secret in them is blanked
+    here too."""
     names = written_files(turn, writers, (*OFFICE_SUFFIXES, ".pdf"))
     if not names:
         return None
     request = request_of(messages, turn)
-    if not has_many_parts(request):
+    many = has_many_parts(request)
+    removes = asks_for_removal(request)
+    if not many and not removes:
         return None
     shown: list[str] = []
+    read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []
     all_read = True
     seen: set[Path] = set()
@@ -286,7 +293,10 @@ def request_note(
     for name in reversed(names):
         if len(shown) == _FILES:
             all_read = False
-            break
+            # What was taken out has to be gone from every file, also one that isn't shown.
+            if not removes:
+                break
+        path = None
         try:
             path = resolve_file(name)
             if path in seen or not path.is_file():
@@ -295,8 +305,14 @@ def request_note(
             outline, text = _READERS[path.suffix.lower()](path)
             words = _all_words(path, text)
         except Exception:
-            # A file these libraries can't read is the delivery check's to report.
+            # The delivery check reports a damaged Office file. That nobody looked for what was to
+            # be taken out is said for every kind, such as a PDF behind a password.
             all_read = False
+            if removes and path is not None:
+                read.append((name, path, None))
+            continue
+        read.append((name, path, text))
+        if len(shown) == _FILES:
             continue
         whole = "\n".join(text)
         everything.append(words or "")
@@ -310,11 +326,14 @@ def request_note(
             lines.append(f"... {len(outline) - len(lines)} more")
         body = "\n".join(line[:300] for line in lines)
         shown.append(f'<file path="{name}" shown="outline only">\n{body}\n</file>')
-    if not shown:
+    removal = left_behind(request, read)
+    if not removal and not (many and shown):
         return None
     held = _plain("\n".join(everything))
     # What was not read can hold the words.
     absent = [q for q in _quoted(request) if _plain(q) not in held] if all_read else []
+    # The removal check reads places that `held` lacks, such as a PDF's attachments.
+    absent = [q for q in absent if f'- "{q}" in ' not in (removal or "")]
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
     note = REQUEST_CHECK.format(
@@ -322,4 +341,5 @@ def request_note(
         files="\n\n".join(reversed(shown)),
         absent=ABSENT.format(quotes="; ".join(absent)) if absent else "",
     )
+    note += removal or ""
     return redact(note) if redact is not None else note

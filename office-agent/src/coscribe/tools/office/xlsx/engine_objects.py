@@ -152,7 +152,9 @@ def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any
             splitPos=split,
             dLbls=shown,
         )
-    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart, "scatter": ScatterChart}
+    if kind == "scatter":
+        return ScatterChart(scatterStyle="lineMarker", dLbls=shown)
+    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart}
     return kinds[kind](dLbls=shown)
 
 
