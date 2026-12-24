@@ -31,6 +31,8 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 - Every file of a turn is looked through, although the note shows only the last three. A text that
   Word keeps for older programs is listed when it differs from the one that is shown, and so is a
   paragraph that the reader left out.
+- Text that a Word style hides, the caption of a control on a sheet, words in a number format and
+  what a user wrote into an empty place of a slide layout are listed too.
 - The note says that its list can be incomplete, and names what could not be read or decoded,
   such as the rows of a workbook past the reader's limit,
   also a file behind a password. The data and labels of an XFA form in a PDF are listed; no real

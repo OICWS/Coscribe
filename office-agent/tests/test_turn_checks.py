@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.enum.style import WD_STYLE_TYPE
 from docx.oxml import parse_xml
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -17,6 +18,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from openpyxl import Workbook
 from openpyxl.workbook.defined_name import DefinedName
+from pptx import Presentation
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -526,3 +528,35 @@ def test_the_caption_of_a_button_on_a_sheet_is_listed(tmp_path: Path, caption: s
     assert "[text in xl/drawings/vmlDrawing1.vml] Hollis Bay" in note
     note = _removal_note(tmp_path, ["a.xlsx"], 'Remove the client name "Hollis Bay".')
     assert "stored in xl/drawings/vmlDrawing1.vml (1)" in note
+
+
+@pytest.mark.parametrize("place", ["paragraph", "character", "based on", "standard", "shown"])
+def test_text_that_a_style_hides_is_listed(tmp_path: Path, place: str) -> None:
+    document = Document()
+    kind = WD_STYLE_TYPE.CHARACTER if place in ("character", "shown") else WD_STYLE_TYPE.PARAGRAPH
+    style = document.styles.add_style("Inside", kind)
+    (document.styles["Normal"] if place == "standard" else style).font.hidden = True
+    if place == "based on":
+        style = document.styles.add_style("Deeper", kind)
+        style.base_style = document.styles["Inside"]
+    paragraph = document.add_paragraph("Terms ")
+    run = paragraph.add_run("Hollis Bay")
+    if kind == WD_STYLE_TYPE.CHARACTER:
+        run.style = style
+    elif place != "standard":
+        paragraph.style = style
+    run.font.hidden = False if place == "shown" else None
+    document.save(str(tmp_path / "a.docx"))
+    note = _removal_note(tmp_path, ["a.docx"])
+    said = "Hollis Bay" if place == "character" else "Terms Hollis Bay"
+    assert (f"[hidden text] {said}" in note) == (place != "shown")
+
+
+def test_what_a_user_wrote_into_a_layout_is_listed_and_the_prompts_are_not(tmp_path: Path) -> None:
+    deck = Presentation()
+    deck.slide_master.placeholders[0].text = "Hollis Bay"
+    deck.slide_layouts[0].placeholders[1].text = "Prepared for Rae"
+    deck.save(str(tmp_path / "a.pptx"))
+    note = _removal_note(tmp_path, ["a.pptx"])
+    listed = next(line for line in note.splitlines() if "[prompts of" in line)
+    assert sorted(listed.partition("] ")[2].split(" | ")) == ["Hollis Bay", "Prepared for Rae"]

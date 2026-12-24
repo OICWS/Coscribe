@@ -4,6 +4,7 @@ typed into a dialog, a field's code, a link's target, who signed a change."""
 from __future__ import annotations
 
 import re
+import textwrap
 from collections.abc import Iterator, Sequence
 from typing import Any
 
@@ -100,6 +101,18 @@ _TEXTS = frozenset(
 )
 # How an old drawing looks.
 _CODE = frozenset({"style", "gfxdata", "path", "eqn", "Ignorable", "Requires"})
+
+
+_LAYOUT = re.compile(r"ppt/(?:slideLayouts|(?:slide|notes|handout)Masters)/")
+# PowerPoint's own words for an empty place, in English and Chinese.
+_OWN_PROMPT = re.compile(
+    r"(?:Click (?:here |icon )?to (?:edit|add) |Edit )?(?:the )?(?:Master )?"
+    r"(?:sub)?(?:title|text|picture|content|notes)(?: styles?)?"
+    r"|(?:Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth) level"
+    r"|(?:(?:单击|点击)(?:此处|图标)?)?(?:编辑|添加)?(?:母版)?(?:副标题|标题|文本|图片|内容)(?:样式)?"
+    r"|(?:第)?[二三四五六七八九]级|署名|编号",
+    re.IGNORECASE,
+)
 
 
 def local_name(node: Any) -> str:
@@ -210,6 +223,85 @@ def unused_texts(parts: Sequence[tuple[str, Any]]) -> Iterator[tuple[str, str]]:
                     and (said := words_in(text))
                 ):
                     yield name, f"[text that no cell shows any more] {said}"
+
+
+def is_prompt(node: Any) -> bool:
+    """Whether a text only tells what to type into an empty place of a layout. The words in a
+    layout's header and footer are printed as they are."""
+    shape = next((up for up in node.iterancestors() if local_name(up) == "sp"), None)
+    # Looking only where the place is named keeps a shape of many paragraphs fast.
+    about = (inner for part in ([] if shape is None else shape[:1]) for inner in part)
+    places = (
+        n for inner in about if local_name(inner) == "nvPr" for n in inner if local_name(n) == "ph"
+    )
+    return any(place.get("type") not in ("ftr", "hdr") for place in places)
+
+
+def prompts(parts: Sequence[tuple[str, Any]]) -> list[str]:
+    """What the empty places of the layouts say, all but PowerPoint's own words for them. Each text
+    comes once, since every layout repeats those of its master."""
+    said = (
+        words_in(node)
+        for name, root in parts
+        if root is not None and _LAYOUT.search(name)
+        for node in root.iter()
+        if local_name(node) == "p" and is_prompt(node)
+    )
+    own = [w for w in dict.fromkeys(said) if re.search(r"[^\W\d_]|\d{7}", w)]
+    return textwrap.wrap(" | ".join(w for w in own if not _OWN_PROMPT.fullmatch(w)), 150)
+
+
+def _hides(look: Any) -> bool | None:
+    """Whether a run or a style says that its text is hidden, or None where it says nothing."""
+    said = next((n for n in look if local_name(n) == "rPr"), ())
+    hides = next((n for n in said if local_name(n) == "vanish"), None)
+    return None if hides is None else attribute(hides, ("val",)) not in ("0", "false", "off")
+
+
+def _hiding_styles(root: Any) -> set[str]:
+    """The styles that hide their text, also through the style they are based on. The standard
+    paragraph style goes by an empty name too."""
+    styles = {attribute(n, ("styleId",)): n for n in root if local_name(n) == "style"}
+    hiding: set[str] = set()
+    for name, style in styles.items():
+        seen: set[str] = set()
+        up = name
+        while up in styles and up not in seen and (hides := _hides(styles[up])) is None:
+            seen.add(up)
+            based = next((n for n in styles[up] if local_name(n) == "basedOn"), None)
+            up = "" if based is None else attribute(based, ("val",))
+        if up in styles and up not in seen and hides:
+            hiding.add(name)
+            if attribute(style, ("type",)) == "paragraph" and attribute(style, ("default",)):
+                hiding.add("")
+    return hiding
+
+
+def hidden_by_style(parts: Sequence[tuple[str, Any]]) -> Iterator[tuple[str, str]]:
+    """The text of a Word file that the style of its table, paragraph or characters hides."""
+    styles = dict(parts).get("word/styles.xml")
+    hiding = set() if styles is None else _hiding_styles(styles)
+    for name, root in parts if hiding else ():
+        for paragraph in () if root is None else root.iter("{*}p"):
+            table = next((up for up in paragraph.iterancestors() if local_name(up) == "tbl"), ())
+            around = {
+                _style(paragraph, "pPr", "pStyle"),
+                _style(table, "tblPr", "tblStyle") or None,
+            }
+            said = ""
+            for run in paragraph.iter("{*}r"):
+                styled = {*around, _style(run, "rPr", "rStyle") or None}
+                if _hides(run) is None and not hiding.isdisjoint(styled):
+                    said += "".join(run.itertext())
+            if said := " ".join(said.split()):
+                yield name, said
+
+
+def _style(node: Any, look: str, style: str) -> str:
+    """The style that a table, a paragraph or a run names in its look, or an empty name."""
+    looks = next((n for n in node if local_name(n) == look), ())
+    named = next((n for n in looks if local_name(n) == style), None)
+    return "" if named is None else attribute(named, ("val",))
 
 
 def readings(root: Any) -> Iterator[str]:

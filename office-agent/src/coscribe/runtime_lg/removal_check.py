@@ -27,11 +27,14 @@ from .removal_office import (
     formula_results,
     from_dialog,
     given_names,
+    hidden_by_style,
+    is_prompt,
     links,
     local_name,
     loose_words,
     other_version,
     paragraphs,
+    prompts,
     readings,
     signers,
     unused_texts,
@@ -360,7 +363,7 @@ def _said_by(node: Any) -> str:
     link to another workbook saved from its source."""
     kind = local_name(node)
     if kind == "p":
-        return "" if _is_prompt(node) else words_in(node)
+        return "" if is_prompt(node) else words_in(node)
     if kind in ("v", "f"):
         up = node.getparent()
         kept = local_name(up) in ("pt", "cell") or (
@@ -379,18 +382,6 @@ def _is_amount(words: str) -> bool:
     neither a fraction nor commas."""
     long = len(re.sub(r"\D", "", words)) >= 7 and not re.search(r"^[^.]*\.[^.]*$|[,eE%]", words)
     return bool(_NUMBER.fullmatch(words)) and not long
-
-
-def _is_prompt(node: Any) -> bool:
-    """Whether a text only tells what to type into an empty place of a layout. The words in a
-    layout's header and footer are printed as they are."""
-    shape = next((up for up in node.iterancestors() if local_name(up) == "sp"), None)
-    # Looking only where the place is named keeps a shape of many paragraphs fast.
-    about = (inner for part in ([] if shape is None else shape[:1]) for inner in part)
-    places = (
-        n for inner in about if local_name(inner) == "nvPr" for n in inner if local_name(n) == "ph"
-    )
-    return any(place.get("type") not in ("ftr", "hdr") for place in places)
 
 
 def _out_of_sight(node: Any, in_body: bool) -> str:
@@ -724,6 +715,8 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
     if path.suffix.lower() == ".xlsx":
         hidden += [("", line) for line in _in_workbook(path)]
         hidden += unused_texts(parts)
+    hidden += [(name, f"[hidden text] {line}") for name, line in hidden_by_style(parts)]
+    hidden += [("", f"[prompts of the slide layouts] {line}") for line in prompts(parts)]
     # A file can have so many links that they come last, after what is rarer.
     for name, root in parts:
         if root is not None:
