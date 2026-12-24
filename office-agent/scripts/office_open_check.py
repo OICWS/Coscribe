@@ -8,9 +8,10 @@ run from `office-agent/`:
     python scripts/office_open_check.py open DIR   # Windows with Office; writes DIR/result.json
 
 DIR is best inside the repository's `.cache`. Each file is opened from there, read-only, and
-nothing else is opened. `open` starts only when no Office program runs, stops when one is opened
-meanwhile, and ends only a program that it started itself. One broken file of each kind goes
-along: a run that does not report those three proves nothing, and fails.
+nothing else is opened. `open` starts only when no Office program runs, and stops as soon as one
+stays open after a file: it never ends one, since the user may have opened a file of their own in
+it. Close the program and start `open` again; it goes on with the next file. One broken file of
+each kind goes along: a run that does not report those three proves nothing, and fails.
 """
 
 from __future__ import annotations
@@ -130,35 +131,22 @@ def _broken(kind: str, source: Path, target: Path) -> None:
             out.writestr(name, data)
 
 
-def _running() -> dict[int, tuple[str, bool]]:
-    """The Office programs by process number, and whether a script started them."""
-    names = " or ".join(f"Name='{name}.EXE'" for name in PROCESSES.values())
-    by_script = "$_.CommandLine -match '(?i)[-/](automation|embedding)'"
-    row = f'"$($_.ProcessId)|$($_.Name)|$({by_script})"'
-    code = f'Get-CimInstance Win32_Process -Filter "{names}" | ForEach-Object {{ {row} }}'
-    run = subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", code],
-        capture_output=True,
-        text=True,
-        check=True,
+def _running() -> list[str]:
+    """The Office programs that run now."""
+    listing = subprocess.run(
+        ["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, check=True
     )
-    rows = [line.strip().split("|") for line in run.stdout.splitlines() if line.strip()]
-    return {int(number): (name, ours == "True") for number, name, ours in rows}
+    found = {line.split(",")[0].strip('"').upper() for line in listing.stdout.splitlines()}
+    return [name for name in PROCESSES.values() if f"{name}.EXE" in found]
 
 
 def _wait_until_closed() -> None:
-    """Office takes a moment to exit. One that stays is ended if a script started it; one that
-    the user opened stops the run."""
-    for _ in range(10):
-        if not _running():
+    """Office takes a moment to exit."""
+    for _ in range(15):
+        if not (left := _running()):
             return
         time.sleep(1)
-    for number, (_, ours) in _running().items():
-        if ours:
-            subprocess.run(["taskkill", "/F", "/PID", str(number)], capture_output=True)
-    time.sleep(2)
-    if left := _running():
-        raise SystemExit(f"Close this, then start again: {sorted({n for n, _ in left.values()})}")
+    raise SystemExit(f"Still open: {', '.join(left)}. Close it, then start `open` again.")
 
 
 def is_repaired(title: str, name: str) -> bool:
@@ -203,7 +191,7 @@ def open_all(folder: Path) -> int:
     if sys.platform != "win32":
         raise SystemExit("`open` needs Windows with Microsoft Office")
     if running := _running():
-        raise SystemExit(f"Close these first: {sorted({name for name, _ in running.values()})}")
+        raise SystemExit(f"Close these first: {', '.join(running)}")
     folder = folder.resolve()
     scratch = folder / "exported"
     scratch.mkdir(exist_ok=True)
@@ -211,18 +199,21 @@ def open_all(folder: Path) -> int:
     for kind in PROCESSES:
         edits.update(json.loads((folder / f"{kind}.json").read_text(encoding="utf-8")))
         edits[f"{kind}-broken.{kind}"] = "broken on purpose"
-    rows, wrong = [], 0
+    result = folder / "result.json"
+    rows = json.loads(result.read_text(encoding="utf-8")) if result.exists() else []
+    done = {row["file"] for row in rows}
     for name, edit in edits.items():
+        if name in done:
+            continue
         found = _open_one(folder / name, scratch)
-        _wait_until_closed()
         problem = _problem(found)
-        broken = "-broken." in name
-        wrong += bool(problem) != broken
         rows.append({"file": name, "edit": edit, "problem": problem, **found})
         print(f"{name:20} {'ok' if not problem else 'PROBLEM'}  {edit}  {problem}", flush=True)
         # Written after each file, so a run that is cut off still says what it saw.
         text = json.dumps(rows, indent=1, ensure_ascii=False)
-        (folder / "result.json").write_text(text, encoding="utf-8")
+        result.write_text(text, encoding="utf-8")
+        _wait_until_closed()
+    wrong = sum(bool(row["problem"]) != ("-broken." in row["file"]) for row in rows)
     print(f"{len(rows)} files, {wrong} not as they should be")
     return 1 if wrong else 0
 
