@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import * as rest from "../lib/rest";
-import type { BackgroundScriptTask } from "../types/session";
+import { setLocale } from "../lib/i18n";
+import type { BackgroundScriptTask, SubAgentTask } from "../types/session";
 window.matchMedia ??= (query) => ({
   matches: false,
   media: query,
@@ -60,5 +61,57 @@ it("keeps the recorded duration fixed while another task keeps running", async (
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  }
+});
+
+// Bug 384: the card said "Searching the web" until the whole task ended.
+it("names a search only while the search has no result", async () => {
+  const search = { tool_name: "WebSearch", arguments: { query: "Mount Everest" } };
+  const task: SubAgentTask = {
+    task_id: "agent",
+    thread_id: "thread",
+    instructions: "",
+    prompt: "Look it up",
+    tool_names: "",
+    description: "Look it up",
+    status: "running",
+    started_at: new Date().toISOString(),
+    finished_at: null,
+    result: null,
+    error: null,
+    model: "fake:model",
+    tokens: 0,
+    tool_uses: 1,
+    last_tool: search,
+    current_tool: search,
+    pending_approval: null,
+    background: true,
+  };
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(rest, "getBackgroundScripts").mockResolvedValue([]);
+  const tasks = vi.spyOn(rest, "getSubAgentTasks").mockResolvedValue([task]);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const draw = (refreshKey: number) => act(async () => root.render(
+    <BackgroundTasksPanel threadId="thread" refreshKey={refreshKey} focusTaskId={null} onApprove={() => {}} />,
+  ));
+  const doing = () => container.querySelector(".shimmer-text")?.textContent;
+  try {
+    await draw(0);
+    expect(doing()).toBe("Searching the web");
+    tasks.mockResolvedValue([{ ...task, current_tool: null }]);
+    await draw(1);
+    expect(doing()).toBe("Thinking");
+    setLocale("zh-CN");
+    await draw(2);
+    expect(doing()).toBe("思考中");
+    tasks.mockResolvedValue([{ ...task, status: "succeeded", current_tool: null, finished_at: task.started_at }]);
+    await draw(3);
+    expect(doing()).toBeUndefined();
+  } finally {
+    setLocale("en");
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   }
 });

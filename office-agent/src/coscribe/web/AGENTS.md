@@ -12,7 +12,7 @@ wakes and scheduled tasks and starts the daily removal of unused previews (`sche
 the browser panel (`browser_panel.py`, `browser_detect.py`) and the `Host`/`Origin` guard on every request and socket (`local_guard.py`). Does not own a conversation's turns
 or approvals (`conversation/`), the agent (`runtime_lg/`) or the UI (`frontend/`, built into `static/`).
 
-`doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope.
+`doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope. `storage.py` lists every place Coscribe writes, with its size and what may be cleared, for Settings › Storage (`routes/settings/storage.py`): a new name in the state folder needs a place there, or `tests/test_storage_places.py` fails.
 
 ## Public interface
 None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` in `app.py`

@@ -9,7 +9,7 @@ import pytest
 from docx import Document
 from docx.oxml.ns import qn
 
-from coscribe.tools import docx_from_markdown, docx_markdown
+from coscribe.tools import doc_body, docx_from_doc
 
 DOC = """---
 coscribe: doc
@@ -49,21 +49,8 @@ code line
 """
 
 
-def test_a_doc_becomes_the_markdown_subset_word_takes() -> None:
-    out = docx_markdown(DOC)
-
-    assert out.startswith("# Launch plan\n\nWe ship *first* in **May**.")
-    assert "§callout:WARNING:Warning§\n\nBudget is not final.\n\nAsk finance.\n\n§/callout§" in out
-    assert "- one\n- two" in out
-    assert "[Picture: the chart]" in out and "plan.doc/assets" not in out
-    assert "§chart:bar:Sales§\n\n| q | n |\n| --- | --- |\n| Q1 | 3 |" in out
-    assert "- ☐ book the room\n- ☑ send the invite" in out
-    assert "<div>" not in out and "```" not in out and "code line" in out
-    assert "coscribe: doc" not in out
-
-
 def test_the_export_is_a_word_file_with_the_doc_in_it() -> None:
-    data = docx_from_markdown(docx_markdown(DOC))
+    data = docx_from_doc(doc_body(DOC))
 
     texts = [p.text for p in Document(io.BytesIO(data)).paragraphs]
     assert "Launch plan" in texts and any("Budget is not final." in t for t in texts)
@@ -71,7 +58,7 @@ def test_the_export_is_a_word_file_with_the_doc_in_it() -> None:
 
 
 def _word_file() -> Document:
-    return Document(io.BytesIO(docx_from_markdown(docx_markdown(DOC))))
+    return Document(io.BytesIO(docx_from_doc(doc_body(DOC))))
 
 
 def test_a_callout_is_framed_in_its_colour_with_its_label_and_no_marker_is_left() -> None:
@@ -102,7 +89,7 @@ def test_a_task_item_has_its_box_and_no_bullet() -> None:
 
 def test_plus_bullets_and_paren_numbers_stay_lists() -> None:
     source = "---\ncoscribe: doc\n---\n\n+ one\n+ two\n\nThen\n\n1) first\n2) second\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
 
     paragraphs = {p.text: p for p in document.paragraphs}
     assert set(paragraphs) == {"one", "two", "Then", "first", "second"}
@@ -113,7 +100,7 @@ def test_plus_bullets_and_paren_numbers_stay_lists() -> None:
 
 def test_a_table_without_outer_pipes_stays_a_table() -> None:
     source = "---\ncoscribe: doc\n---\n\nName | Value\n--- | ---\nA | B\nC | D\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
 
     (table,) = document.tables
     assert [[cell.text for cell in row.cells] for row in table.rows] == [
@@ -130,7 +117,7 @@ def test_a_table_without_outer_pipes_stays_a_table() -> None:
 )
 def test_a_chart_without_outer_pipes_is_still_a_chart(rows: str) -> None:
     source = f"---\ncoscribe: doc\n---\n\n```chart\nbar Sales\n{rows}\n```\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
 
     parts = {str(part.partname) for part in document.part.package.iter_parts()}
     assert "/word/charts/chart1.xml" in parts
@@ -139,14 +126,14 @@ def test_a_chart_without_outer_pipes_is_still_a_chart(rows: str) -> None:
 
 def test_a_chart_without_data_keeps_its_title_over_the_table() -> None:
     source = "---\ncoscribe: doc\n---\n\n```chart\nbar Empty\n| q |\n| --- |\n```\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
 
     assert [p.text for p in document.paragraphs] == ["Empty"]
 
 
 def test_a_horizontal_rule_is_a_hairline_not_dashes() -> None:
     source = "---\ncoscribe: doc\n---\n\nAbove\n\n---\n\nBelow\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
 
     rule = next(p for p in document.paragraphs if "w:bottom" in p._p.xml)
     assert rule.text == "" and not any("---" in p.text for p in document.paragraphs)
@@ -164,7 +151,7 @@ def test_chinese_italic_inline_code_and_links_are_formatting_not_markers() -> No
         "---\ncoscribe: doc\n---\n\n"
         "语气轻一点用*斜体*，字段名用 `order_id`，引用加 [国家统计局](https://www.stats.gov.cn)。\n"
     )
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     (paragraph,) = document.paragraphs
     xml = paragraph._p.xml
 
@@ -187,7 +174,7 @@ See [details][REPORT], [report][] and [report]. Keep `[report]` literal.
 
 [report]: https://example.org/annual?y=2026&amp;m=6 "Annual report"
 """
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     paragraph, html = document.paragraphs
     links = paragraph._p.findall(qn("w:hyperlink"))
     assert [link.text for link in links] == ["details", "report", "report"]
@@ -203,7 +190,7 @@ def test_a_paragraph_ending_in_a_colon_keeps_with_the_chart_it_introduces() -> N
         "---\ncoscribe: doc\n---\n\nAbove.\n\n构成比例用饼图：\n\n"
         "```chart\npie Sources\n| s | n |\n| --- | --- |\n| A | 3 |\n| B | 5 |\n```\n"
     )
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     paragraphs = {p.text: p for p in document.paragraphs}
 
     assert "w:keepNext" in paragraphs["构成比例用饼图："]._p.xml
@@ -215,7 +202,7 @@ def test_a_chart_takes_the_doc_panels_colours_and_one_series_has_no_legend() -> 
         "---\ncoscribe: doc\n---\n\n"
         "```chart\nline Orders\n| w | n |\n| --- | --- |\n| W1 | 3 |\n| W2 | 5 |\n```\n"
     )
-    data = docx_from_markdown(docx_markdown(source))
+    data = docx_from_doc(doc_body(source))
     with zipfile.ZipFile(io.BytesIO(data)) as package:
         chart = package.read("word/charts/chart1.xml").decode()
 
@@ -229,7 +216,7 @@ def test_word_keeps_fenced_code_and_hard_breaks_but_joins_soft_wraps() -> None:
         "```python\nif ready:\n    run()\n\n# **literal**\n```\n\n"
         "To: **Dana**  \nFrom: Lee\\\nOne soft\nwrap.\n"
     )
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     assert [p.text for p in document.paragraphs] == [
         "if ready:\n    run()\n\n# **literal**",
         "To: Dana\nFrom: Lee\nOne soft wrap.",
@@ -239,7 +226,7 @@ def test_word_keeps_fenced_code_and_hard_breaks_but_joins_soft_wraps() -> None:
 
 def test_bold_across_a_hard_break_stays_bold_in_word() -> None:
     source = "---\ncoscribe: doc\n---\n\n**First line  \nsecond line**\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
 
     (paragraph,) = document.paragraphs
     assert paragraph.text == "First line\nsecond line"
@@ -249,14 +236,14 @@ def test_bold_across_a_hard_break_stays_bold_in_word() -> None:
 
 def test_a_link_crossing_a_hard_break_keeps_the_break_inside_the_link() -> None:
     source = "---\ncoscribe: doc\n---\n\n[Link  \ntext](https://example.org)\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     (link,) = document.paragraphs[0]._p.findall(qn("w:hyperlink"))
     assert len(link.findall(".//" + qn("w:br"))) == 1
 
 
 def test_only_breaks_outside_inline_code_become_word_breaks() -> None:
     source = "---\ncoscribe: doc\n---\n\nSee `C:\\\nUsers`  \nNext line\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     (paragraph,) = document.paragraphs
     assert paragraph.text == "See C:\\ Users\nNext line"
     assert next(r for r in paragraph.runs if r.text == "C:\\ Users").font.name == "Consolas"
@@ -297,7 +284,7 @@ Details
   >
   > - Inside
 """
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     paragraphs = {p.text: p for p in document.paragraphs}
     for level, text in [(1, "Section"), (2, "Details"), (4, "Four"), (5, "Five"), (6, "Six")]:
         assert paragraphs[text].style.name == f"Heading {level}"
@@ -323,7 +310,7 @@ coscribe: doc
 >
 > After
 """
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     (table,) = document.tables
     assert [[cell.text for cell in row.cells] for row in table.rows] == [
         ["City", "Count"],
@@ -334,7 +321,7 @@ coscribe: doc
 
 def test_headings_in_quotes_and_list_items_keep_both_levels() -> None:
     source = "---\ncoscribe: doc\n---\n\n> ## Section\n\n- Parent\n  - #### Detail\n"
-    document = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    document = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     section, parent, detail = document.paragraphs
     assert (section.text, section.style.name) == ("Section", "Heading 2")
     assert section.paragraph_format.left_indent.pt == 18
@@ -349,9 +336,11 @@ def test_a_wide_picture_in_a_table_fits_its_cell_and_keeps_its_proportions() -> 
 
     picture = io.BytesIO()
     Image.new("RGB", (1200, 300), "blue").save(picture, "PNG")
-    marker = "§picture:" + "0" * 32 + "§"
-    table = f"| Chart | Explanation |\n| --- | --- |\n| {marker} | Details |\n"
-    data = docx_from_markdown(table, pictures={marker: (picture.getvalue(), "Sales")})
+    source = (
+        "---\ncoscribe: doc\n---\n\n| Chart | Explanation |\n| --- | --- |\n"
+        "| ![Sales](plan.doc/assets/plot.png) | Details |\n"
+    )
+    data = docx_from_doc(doc_body(source, picture=lambda src: picture.getvalue()))
     doc = Document(io.BytesIO(data))
     (image,) = doc.inline_shapes
     cell = doc.tables[0].cell(1, 0)
@@ -365,12 +354,9 @@ def test_a_quoted_picture_leaves_room_for_the_paragraph_indent() -> None:
 
     picture = io.BytesIO()
     Image.new("RGB", (1200, 300), "blue").save(picture, "PNG")
-    marker = "§picture:" + "1" * 32 + "§"
     source = "---\ncoscribe: doc\n---\n\n> > ![Sales](plan.doc/assets/plot.png)\n"
-    text = docx_markdown(source, picture=lambda src, alt: marker)
-    doc = Document(
-        io.BytesIO(docx_from_markdown(text, pictures={marker: (picture.getvalue(), "Sales")}))
-    )
+    body = doc_body(source, picture=lambda src: picture.getvalue())
+    doc = Document(io.BytesIO(docx_from_doc(body)))
     section = doc.sections[0]
     available = section.page_width - section.left_margin - section.right_margin
     (image,) = doc.inline_shapes
@@ -380,7 +366,7 @@ def test_a_quoted_picture_leaves_room_for_the_paragraph_indent() -> None:
 
 def _doc_faces(body: str) -> list[tuple[str, str, str]]:
     source = f"---\ncoscribe: doc\n---\n\n{body}\n"
-    doc = Document(io.BytesIO(docx_from_markdown(docx_markdown(source))))
+    doc = Document(io.BytesIO(docx_from_doc(doc_body(source))))
     defaults = doc.styles.element.find(qn("w:docDefaults")).find(qn("w:rPrDefault"))
     styles = [
         defaults,
