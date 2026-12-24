@@ -343,6 +343,19 @@ def _first(lines: Iterator[str], count: int = 5) -> list[str]:
     return [line for _, line in zip(range(count), lines, strict=False)]
 
 
+def _stream(held: Any) -> str:
+    """What a stream of a PDF says: a script, a form or the text a field is drawn with."""
+    data = held.get_data()
+    if data.lstrip()[:1] == b"<":
+        return _xmp(held)
+    if data[:2] in (b"\xfe\xff", b"\xff\xfe"):
+        return str(data, "utf-16", "replace")
+    try:
+        return str(data, "utf-8")
+    except UnicodeDecodeError:
+        return str(data, "latin-1")
+
+
 def _xmp(held: Any) -> str:
     """The texts of a PDF's XML properties, which can stand in an attribute too."""
     from lxml import etree
@@ -383,6 +396,7 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
 
     root = reader.trailer["/Root"].get_object()
     stack: list[tuple[str, Any]] = [*root.items(), ("/Info", reader.trailer.get("/Info"))]
+    drawing = {"/Contents", "/FontFile", "/FontFile2", "/FontFile3", "/ToUnicode", "/ColorSpace"}
     seen: set[int] = set()
     while stack:
         key, held = stack.pop()
@@ -395,9 +409,11 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
             yield f"PDF {key}", str(held), _READ_TEXT if key in _PDF_READ else _NEW
         elif isinstance(held, dict):
             stack += held.items()
-            if key == "/Metadata" and isinstance(held, StreamObject):
+            # The pages' own contents were read, and a picture or a font has no words.
+            drawn = key in drawing or held.get("/Subtype") == "/Image"
+            if isinstance(held, StreamObject) and not drawn:
                 own = held is root.get("/Metadata")
-                yield "PDF /Metadata", _xmp(held), _LISTED if own else _NEW
+                yield f"PDF {key}", _stream(held), _LISTED if own else _READ_TEXT
         elif isinstance(held, list):
             stack += [(key, item) for item in held]
 
@@ -593,15 +609,15 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
                 named.append(f'"{kind}" in {name}: {"; ".join(places)}')
         lines = dict.fromkeys(line[:_LINE_CHARS] for _, line in hidden)
         unseen += [f"{name}: {line}" for line in lines]
-    found = QUOTED.format(lines=_listed(still)) if still else ""
+    found = QUOTED.format(lines=_listed(still, len(still))) if still else ""
     found += NAMED.format(lines=_listed(named)) if named else ""
     found += UNSEEN.format(lines=_listed(unseen)) if unseen else ""
     return REMOVAL.format(found=found) if found else None
 
 
-def _listed(lines: list[str]) -> str:
-    more = [f"- ... {len(lines) - _LINES} more"] if len(lines) > _LINES else []
-    return "\n".join([*(f"- {line}" for line in lines[:_LINES]), *more])
+def _listed(lines: list[str], most: int = _LINES) -> str:
+    more = [f"- ... {len(lines) - most} more"] if len(lines) > most else []
+    return "\n".join([*(f"- {line}" for line in lines[:most]), *more])
 
 
 def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:

@@ -459,10 +459,11 @@ def _pdf_with(place: str, path: Path) -> None:
     if place == "picture description":
         tree = DictionaryObject({NameObject("/Alt"): TextStringObject("Hollis Bay pier")})
         writer.root_object[NameObject("/StructTreeRoot")] = tree
-    if place == "XML property":
-        xmp = DecodedStreamObject()
-        xmp.set_data(b'<x:xmpmeta xmlns:x="x"><a xmlns:p="p" p:Author="Hollis Bay"/></x:xmpmeta>')
-        writer.root_object[NameObject("/Metadata")] = writer._add_object(xmp)
+    if place in ("XML property", "script"):
+        stream = DecodedStreamObject()
+        stream.set_data(b'<x a="Hollis Bay"/>' if place == "XML property" else b"Hollis Bay")
+        key = NameObject("/Metadata" if place == "XML property" else "/JS")
+        writer.root_object[key] = writer._add_object(stream)
     if place == "attached file":
         writer.add_attachment("Hollis Bay.txt", b"x")
     writer.write(path)
@@ -485,7 +486,7 @@ _MAKERS = {".docx": _word_with, ".xlsx": _book_with, ".pptx": _deck_with, ".pdf"
         *((".pptx", place) for place in ("body", "hidden slide", "notes", "layout", "chart data")),
         *((".pdf", place) for place in (
             "property", "XML property", "note", "note author", "note subject",
-            "picture description", "attached file", "empty field",
+            "picture description", "attached file", "empty field", "script",
         )),
     ],
 )  # fmt: skip
@@ -575,10 +576,7 @@ def test_a_long_list_of_hidden_places_is_cut_with_its_count(tmp_path: Path) -> N
 @pytest.mark.parametrize(
     ("request_text", "said"),
     [
-        (
-            "Remove personal phone numbers, home addresses, and claimant names.",
-            "Home address: done",
-        ),
+        ("Remove phone numbers, home addresses, and claimant names.", "Home address: done"),
         ("Remove all legal-strategy notes from the report.", "One legal strategy note withheld"),
         ("删除所有客户联系方式和内部备注说明。", "客户联系方式已移除"),
         ("请将客户联系方式删除。", "客户联系方式已移除"),
@@ -765,11 +763,12 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
 def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) -> None:
     path = tmp_path / "out.docx"
     document = Document()
-    document.add_paragraph(f"Call {name} now")
+    document.add_paragraph(f"Call {name} now, {list(range(100, 145))}")
     document.save(str(path))
-    note = _note(path, f"Remove the private name “{name}”. Keep the “-” and “–” signs.") or ""
+    names = "".join(f"“{number}”" for number in range(100, 145))
+    note = str(_note(path, f"Remove the private names “{name}”{names}. Keep the “-” and “–”."))
     assert f'"{name}" in out.docx' in note and '"-" in' not in note and '"–" in' not in note
-    assert "word/document.xml (1)" in note
+    assert '"144" in out.docx' in note
 
 
 def test_marks_that_nobody_sees_do_not_hide_a_name(tmp_path: Path) -> None:
