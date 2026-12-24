@@ -177,6 +177,9 @@ def test_mcp_child_can_resolve_the_adapter_in_the_mutant_tree(
     config = tomllib.loads((tmp_path / "pyproject.toml").read_text(encoding="utf-8"))
     assert "packages" in config["tool"]["mutmut"]["also_copy"]
     assert (tmp_path / "packages/coscribe-mcp/src/coscribe_mcp/decks.py").is_file()
+    # tests/test_openxml_schema.py reads its budget there.
+    assert "quality" in config["tool"]["mutmut"]["also_copy"]
+    assert (tmp_path / "quality/budgets.json").is_file()
 
 
 def test_a_mutant_can_read_the_command_sandboxs_codex_tag(
