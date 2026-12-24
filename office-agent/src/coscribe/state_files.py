@@ -28,6 +28,10 @@ class StateUnreadable(OSError):
     """A state file is there but can't be read now, so nothing was written over it."""
 
 
+class UnreadableChat(ValueError):
+    """One chat's message file is missing or damaged. Never use a partial history."""
+
+
 def _unreadable(path: Path) -> StateUnreadable:
     return StateUnreadable(
         f"Coscribe couldn't read {path.name} just now, so it left it as it is. Try again."

@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 
 from ..config import Settings
 from ..runtime import Environments
+from ..state_files import UnreadableChat
 from ..thread_paths import script_output_dir
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -22,7 +23,6 @@ from ..tools import (
     load_builtin_skills,
     load_skills,
 )
-from .chat_store import UnreadableChat
 from .checkpoints import (
     bound_thread,
     open_checkpointer,
