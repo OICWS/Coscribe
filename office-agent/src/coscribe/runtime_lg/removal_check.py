@@ -1,0 +1,394 @@
+"""What a saved file still holds after a request to take something private out of it.
+
+Text goes from the page and stays in the file: in its properties, a comment, a hidden sheet, the
+notes, the data behind a chart. Or the file itself says what was taken out. When the request asks
+for such a removal, the turn-end note (request_check.py) names the quoted words that are still
+there, with their place, and lists what the file holds where a reader doesn't look, so the model
+compares that with what it was asked to remove. Nothing here decides that a word is private."""
+
+from __future__ import annotations
+
+import io
+import re
+import zipfile
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+from typing import Any
+
+REMOVAL = (
+    "\n\nThe request asks to take something out. It has to be gone from the whole file, not only "
+    "from the page, and the file must not say what was taken out. A note, a table or a checklist "
+    "that lists the kinds of private details describes them too: where the request wants one, "
+    "word those in general terms, and tell the user the rest in your reply. It can say that "
+    "comments, tracked changes or properties were cleaned.\n\nA sheet, a table or a text that the "
+    "request says to keep unchanged stays exactly as it is, also when it holds such words: "
+    "don't edit it, and tell the user what is still in it.{found}"
+)
+STILL_THERE = "\n\nWords the request asks to remove that are still in the files:\n{lines}"
+NAMED = "\n\nPlaces where the files name what the request asks to take out:\n{lines}"
+UNSEEN = (
+    "\n\nWhat the files hold where a reader doesn't look. Take out what the request covers and "
+    "keep the rest:\n{lines}"
+)
+
+_LINES = 40
+_LINE_CHARS = 200
+_HITS = 3
+_PACKAGE_BYTES = 50_000_000
+
+_TAKES_OUT = re.compile(
+    r"\b(?:remov|delet|strip|suppress|eras|clear|omit|purg)\w*"
+    r"|\bclean(?:ed|ing)? (?:up|out|of|the|all|any)\b"
+    r"|\b(?:leave|take|taking|cut) out\b|\bget rid of\b"
+    r"|(?:\bnot|\bnever|n't) (?:\w+ )?(?:contain|include|show|mention|leave|reveal|expose|appear"
+    r"|remain|keep)\w*"
+    r"|删(?:除|掉|去)?|去掉|去除|移除|清除|清理|抹去|(?:不要|不能|不得|不可|别)(?:再)?(?:出现|包含|保留|显示|留)",
+    re.IGNORECASE,
+)
+_ALWAYS_PRIVATE = re.compile(
+    r"\b(?:redact|anonymi[sz]|de-?identif|saniti[sz]|scrub)\w*|脱敏|匿名|打码|隐去|去标识",
+    re.IGNORECASE,
+)
+_PRIVATE = re.compile(
+    r"\b(?:private|personal|confidential|sensitive|internal|secret|metadata|propert(?:y|ies)"
+    r"|comments?|tracked|revisions?|pii|names?|phones?|address(?:es)?|e-?mails?|staff|clients?"
+    r"|customers?|salar(?:y|ies)|hidden|drafts?|authors?|notes?)\b"
+    r"|隐私|个人|机密|保密|敏感|内部|元数据|属性|批注|修订|姓名|名字|电话|手机|地址|邮箱|身份证|客户"
+    r"|工资|薪|隐藏|草稿|作者|备注",
+    re.IGNORECASE,
+)
+_CLAUSE_END = re.compile(r"[\n;；。]|[.!?！？](?=\s|$)")
+# From here on, a clause that removes one thing speaks of another it wants in the file.
+_TURNS = re.compile(
+    r"\b(?:but|keep|except|instead|replace|set|use|add|write|insert|then)\b|但|保留|改为|改成|换成|除了",
+    re.IGNORECASE,
+)
+_QUOTED = re.compile(
+    r"`([^`\n]{2,120})`|“([^”\n]{2,120})”|「([^」\n]{2,120})」|\"([^\"\n]{2,120})\""
+)
+
+_ITEM_END = re.compile(r"[,，、;:：()（）/]|\b(?:and|or)\b|和|及|与|或", re.IGNORECASE)
+_BEFORE_A_KIND = re.compile(
+    r"^(?:(?:all|any|the|every|each|visible|hidden|remaining|other|of|its|their|our)\s+)+"
+    r"|^(?:所有|全部|任何|文件中的|文档中的|里面的)+",
+    re.IGNORECASE,
+)
+_AFTER_A_KIND = re.compile(r"\s(?:from|in|on|of|before|for|that|which|so|when)\s", re.IGNORECASE)
+
+# Saying that these were cleaned gives nothing away.
+_TECHNICAL = re.compile(
+    r"\b(?:comment|track|change|revision|metadata|propert|xml|relationship)|批注|修订|元数据|属性",
+    re.IGNORECASE,
+)
+
+_HEAD = re.compile(r"\[(?:sheet\] (.+) \(|((?:slide|page) \d+)\])")
+
+# Facts a program writes about the file's size and itself.
+_PLAIN_PROPERTIES = frozenset(
+    "TotalTime Pages Words Characters CharactersWithSpaces Lines Paragraphs Application AppVersion "
+    "Template DocSecurity ScaleCrop LinksUpToDate SharedDoc HyperlinksChanged HeadingPairs "
+    "TitlesOfParts Slides Notes HiddenSlides MMClips PresentationFormat created modified revision "
+    "lastPrinted".split()
+)
+_TAG = re.compile(r"<[^>]*>")
+_BODY = frozenset({"document", "hdr", "ftr", "footnotes", "endnotes", "worksheet", "sst", "sld"})
+_PRINTED = frozenset(
+    f"{pages}{edge}" for pages in ("odd", "even", "first") for edge in ("Header", "Footer")
+)
+# Excel's codes in a printed header: the side, a font, a color, a size, the page number.
+_CODE = re.compile(r'&(?:"[^"]*"|K[0-9A-Fa-f]{6}|\d+|[A-Z])')
+_WHO = ("name", "displayName", "author")
+_SIGNED = ("comment", "tracked change")
+
+
+def _clauses(request: str) -> Iterator[str]:
+    """From each clause that asks for such a removal, the part that says what goes."""
+    # A full stop or a word such as "keep" inside a quotation ends nothing.
+    bare = _QUOTED.sub(lambda quote: "_" * len(quote[0]), request)
+    start = 0
+    for end in [*(m.start() for m in _CLAUSE_END.finditer(bare)), len(bare)]:
+        clause, said = bare[start:end], request[start:end]
+        start = end
+        verb = _ALWAYS_PRIVATE.search(clause) or (
+            _PRIVATE.search(said) and _TAKES_OUT.search(clause)
+        )
+        if not verb:
+            continue
+        turn = _TURNS.search(clause, verb.end())
+        yield said[verb.end() : turn.start() if turn else None]
+
+
+def _quoted(clause: str) -> list[str]:
+    said = ("".join(groups).strip() for groups in _QUOTED.findall(clause))
+    return [word for word in said if word]
+
+
+def _kinds(clause: str) -> Iterator[str]:
+    """What the clause calls the things that go, such as "home addresses"."""
+    for item in _ITEM_END.split(_QUOTED.sub(" ", clause)):
+        words = " ".join(_AFTER_A_KIND.split(item, maxsplit=1)[0].split())
+        words = _BEFORE_A_KIND.sub("", words)
+        if _TECHNICAL.search(words):
+            continue
+        # One word ("notes") stands in too many files for another reason.
+        if (
+            2 <= len(re.split(r"[\s-]+", words)) <= 4
+            or 4 <= len(words) <= 8
+            and words[0] > "\u2e80"
+        ):
+            yield words
+
+
+def asks_for_removal(request: str) -> bool:
+    return any(True for _ in _clauses(request))
+
+
+def _local(node: Any) -> str:
+    return node.tag.rpartition("}")[2] if isinstance(node.tag, str) else ""
+
+
+def _attribute(node: Any, names: Sequence[str]) -> str:
+    return next((v for k, v in node.items() if k.rpartition("}")[2] in names and v.strip()), "")
+
+
+def _words(node: Any) -> str:
+    return " ".join("".join(node.itertext()).split())
+
+
+def _parts(data: bytes, inside: str = "") -> Iterator[tuple[str, Any]]:
+    """Every part of an Office file and of the Office files in it: its root, or None for one that
+    is not XML."""
+    from lxml import etree
+
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        if sum(part.file_size for part in package.infolist()) > _PACKAGE_BYTES:
+            raise ValueError("too large to scan")
+        for part in package.infolist():
+            name = inside + part.filename
+            if part.filename.endswith((".xml", ".rels", ".vml")):
+                try:
+                    yield name, etree.fromstring(package.read(part), parser)
+                except etree.XMLSyntaxError:
+                    yield name, None
+            elif not inside and zipfile.is_zipfile(io.BytesIO(held := package.read(part))):
+                yield name, None
+                yield from _parts(held, name + " > ")
+            elif not part.is_dir():
+                yield name, None
+
+
+def _in_part(name: str, root: Any) -> Iterator[str]:
+    """What one part holds that no page, sheet or slide shows."""
+    kind = _local(root)
+    if kind in ("coreProperties", "Properties"):
+        for node in root:
+            if _local(node) not in _PLAIN_PROPERTIES and (said := _words(node)):
+                yield f"[property] {_attribute(node, ('name',)) or _local(node)}: {said}"
+        return
+    if kind == "sst" and " > " in name:
+        yield f"[text in {name.partition(' > ')[0]}] {' | '.join(map(_words, root))}"
+    elif kind == "pivotCacheRecords":
+        yield f"[pivot table copy of its source data] {len(root)} rows in {name}"
+    elif kind == "externalLink":
+        sheets = [_attribute(n, ("val",)) for n in root.iter() if _local(n) == "sheetName"]
+        yield f"[saved values of another workbook] {', '.join(sheets)} in {name}"
+    elif kind == "notes" or (kind == "sld" and root.get("show") in ("0", "false")):
+        said = " / ".join(filter(None, (_words(n) for n in root.iter() if _local(n) == "p")))
+        if said:
+            yield f"[{'notes' if kind == 'notes' else 'hidden slide'}] {said}"
+    elif name.startswith("customXml/item") and (said := _words(root)):
+        yield f"[custom data] {said}"
+    for node in root.iter():
+        if line := _out_of_sight(node, kind in _BODY):
+            yield line
+
+
+def _out_of_sight(node: Any, in_body: bool) -> str:
+    kind, said = _local(node), ""
+    if kind in ("comment", "cm", "threadedComment"):
+        kind, said = "comment", _words(node)
+    elif kind in ("author", "cmAuthor", "person"):
+        return f"[name kept with the comments] {_attribute(node, _WHO) or _words(node)}"
+    elif kind == "docVar":
+        return f"[document variable] {' '.join(node.values())}"
+    elif kind in ("docPr", "cNvPr"):
+        kind, said = "picture description", _attribute(node, ("descr", "title"))
+    elif in_body and kind in ("del", "ins", "moveFrom", "moveTo"):
+        kind, said = "tracked change", _words(node)
+    elif kind in _PRINTED:
+        kind, said = "printed header or footer", _CODE.sub(" ", node.text or "").strip()
+    elif kind == "vanish" and _attribute(node, ("val",)) not in ("0", "false", "off"):
+        run = node.getparent().getparent()
+        kind, said = "hidden text", _words(run) if _local(run) == "r" else ""
+    if not said:
+        return ""
+    who = _attribute(node, _WHO)
+    return f"[{kind}{' by ' + who if who and kind in _SIGNED else ''}] {said}"
+
+
+def _in_workbook(path: Path) -> Iterator[str]:
+    from coscribe_xlsx import open_workbook, value_text
+
+    def shown(cells: Any) -> str:
+        return " | ".join(value_text(cell.value) for cell in cells if cell.value is not None)
+
+    for sheet in open_workbook(path).worksheets:
+        if sheet.sheet_state != "visible":
+            rows = (line for row in sheet.iter_rows() if (line := shown(row)))
+            yield f"[hidden sheet] {sheet.title}: {' / '.join(_first(rows))}"
+            continue
+        for number, look in sheet.row_dimensions.items():
+            if look.hidden and (line := shown(sheet[number])):
+                yield f"[hidden row] {sheet.title}!{number}: {line}"
+        for look in sheet.column_dimensions.values():
+            if look.hidden and look.min and look.max:
+                for cells in sheet.iter_cols(look.min, min(look.max, sheet.max_column)):
+                    if line := shown(cells):
+                        yield f"[hidden column] {sheet.title}!{cells[0].column_letter}: {line}"
+
+
+def _first(lines: Iterator[str], count: int = 5) -> list[str]:
+    return [line for _, line in zip(range(count), lines, strict=False)]
+
+
+def _xmp(reader: Any) -> str:
+    held = reader.trailer["/Root"].get("/Metadata")
+    return held.get_object().get_data().decode("utf-8", "replace") if held is not None else ""
+
+
+def _in_pdf(path: Path) -> Iterator[str]:
+    from pypdf import PdfReader
+
+    reader = PdfReader(str(path))
+    for key, value in (reader.metadata or {}).items():
+        yield f"[property] {key.lstrip('/')}: {value}"
+    if (xmp := _xmp(reader)) and (said := " ".join(_TAG.sub(" ", xmp).split())):
+        yield f"[property] XMP: {said}"
+    for name in reader.attachments:
+        yield f"[attached file, not read] {name}"
+    for number, page in enumerate(reader.pages, 1):
+        for note in page.get("/Annots") or []:
+            if said := note.get_object().get("/Contents"):
+                yield f"[note on page {number}] {said}"
+
+
+def _holds(word: str, plural: bool = False) -> re.Pattern[str]:
+    if plural:
+        word = re.sub(r"(?<=ss)es$|(?<=[^\Ws])s$", "", word)
+    said = r"[\s-]+".join(map(re.escape, re.split(r"[\s-]+", word))) + "(?:es|s)?" * plural
+    # "Draft" is not in "drafting"; Chinese puts no spaces around a word.
+    first, last = (
+        (r"(?<![^\W_])" if word[0] < "\u2e80" else ""),
+        (r"(?![^\W_])" if word[-1] < "\u2e80" else ""),
+    )
+    return re.compile(first + said + last, re.IGNORECASE)
+
+
+def _around(where: str, line: str, at: int) -> str:
+    start = max(0, at - 60)
+    said = ("..." if start else "") + line[start : at + 100].strip()
+    return f'{where}: "{said}"' if where else f'"{said}"'
+
+
+def _hits(word: re.Pattern[str], text: Sequence[str]) -> list[str]:
+    """The lines with the word, each with its sheet, slide or page. The first of every one comes
+    before a second of the same, so that a sheet that keeps the word hides no other."""
+    where, first, more = "", {}, []
+    for line in text:
+        if head := _HEAD.match(line):
+            where = head[1] or head[2]
+        if hit := word.search(line):
+            said = _around("" if head else where, line, hit.start())
+            if where in first:
+                more.append(said)
+            else:
+                first[where] = said
+    return [*first.values(), *more]
+
+
+def _raw(root: Any) -> str:
+    """A part's words and attributes. A word can be split over runs, so only a paragraph or a cell
+    parts two."""
+    said = []
+    for node in root.iter():
+        said += node.values()
+        if _local(node) in ("p", "c", "si", "v", "f", "comment", "text"):
+            said.append(_words(node))
+        elif not len(node) and node.text and _local(node) not in ("t", "delText", "instrText"):
+            said.append(node.text)
+    return "\n".join(said)
+
+
+def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) -> str | None:
+    """The part of the turn-end note on a removal: `files` are the saved ones, each with its name
+    and the text the note's reader found in it. None when the request asks for no removal or the
+    files hold nothing to look at."""
+    clauses = list(_clauses(request))
+    if not clauses:
+        return None
+    words = list(dict.fromkeys(word for clause in clauses for word in _quoted(clause)))
+    kinds = list(dict.fromkeys(kind.lower() for clause in clauses for kind in _kinds(clause)))
+    still: list[str] = []
+    named: list[str] = []
+    unseen: list[str] = []
+    for name, path, text in files:
+        try:
+            hidden, parts = _scan(path)
+        except Exception as error:
+            unseen.append(f"{name} could not be scanned ({type(error).__name__})")
+            continue
+        for word in words:
+            if places := _places(_holds(word), text, hidden, parts):
+                still.append(f'"{word}" in {name}: {"; ".join(places)}')
+        for kind in kinds:
+            if places := _places(_holds(kind, plural=True), text, hidden, ()):
+                named.append(f'"{kind}" in {name}: {"; ".join(places)}')
+        lines = dict.fromkeys(line[:_LINE_CHARS] for _, line in hidden)
+        unseen += [f"{name}: {line}" for line in lines]
+    found = STILL_THERE.format(lines=_listed(still)) if still else ""
+    found += NAMED.format(lines=_listed(named)) if named else ""
+    found += UNSEEN.format(lines=_listed(unseen)) if unseen else ""
+    return REMOVAL.format(found=found) if found else None
+
+
+def _listed(lines: list[str]) -> str:
+    more = [f"- ... {len(lines) - _LINES} more"] if len(lines) > _LINES else []
+    return "\n".join([*(f"- {line}" for line in lines[:_LINES]), *more])
+
+
+def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
+    """What the file holds out of sight, each line with its part, and all its parts."""
+    if path.suffix.lower() == ".pdf":
+        return [("", line) for line in _in_pdf(path)], []
+    parts = list(_parts(path.read_bytes()))
+    hidden = [(n, line) for n, root in parts if root is not None for line in _in_part(n, root)]
+    if path.suffix.lower() == ".xlsx":
+        hidden += [("", line) for line in _in_workbook(path)]
+    names = [name for name, _ in parts]
+    for name, root in parts:
+        opened = any(other.startswith(name + " > ") for other in names)
+        if root is None and not opened and "/media/" not in name:
+            hidden.append((name, f"[file inside, not read] {name}"))
+    return hidden, parts
+
+
+def _places(
+    word: re.Pattern[str],
+    text: Sequence[str],
+    hidden: Sequence[tuple[str, str]],
+    parts: Sequence[tuple[str, Any]],
+) -> list[str]:
+    seen = _hits(word, text)
+    out_of_sight = _hits(word, [line for _, line in hidden])
+    places = [*seen[:_HITS], *out_of_sight[:_HITS]]
+    if (more := len(seen) + len(out_of_sight) - len(places)) > 0:
+        places.append(f"{more} more")
+    told = {part for part, line in hidden if word.search(line)}
+    for name, root in parts:
+        # The lines of `text` are from the parts a page shows.
+        if root is None or name in told or (seen and _local(root) in _BODY and " > " not in name):
+            continue
+        if word.search(_raw(root)):
+            places.append(name)
+    return places

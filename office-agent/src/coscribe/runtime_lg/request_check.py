@@ -18,6 +18,7 @@ from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
+from .removal_check import asks_for_removal, left_behind
 
 REQUEST_CHECK = (
     "Before you end your turn, hold the request against what the saved files contain now, one "
@@ -272,15 +273,18 @@ def request_note(
     redact: Callable[[str], str] | None,
 ) -> str | None:
     """The note that sends the request and the written files back; None when the request has few
-    parts or the turn wrote no file that can be read. The files' words reach the model here
-    without a tool result, so a stored secret in them is blanked here too."""
+    parts and removes nothing private, or the turn wrote no file that can be read. The files'
+    words reach the model here without a tool result, so a stored secret in them is blanked
+    here too."""
     names = written_files(turn, writers, (*OFFICE_SUFFIXES, ".pdf"))
     if not names:
         return None
     request = request_of(messages, turn)
-    if not has_many_parts(request):
+    many = has_many_parts(request)
+    if not many and not asks_for_removal(request):
         return None
     shown: list[str] = []
+    read: list[tuple[str, Path, list[str]]] = []
     everything: list[str] = []
     all_read = True
     seen: set[Path] = set()
@@ -300,6 +304,7 @@ def request_note(
             # A file these libraries can't read is the delivery check's to report.
             all_read = False
             continue
+        read.append((name, path, text))
         whole = "\n".join(text)
         everything.append(words or "")
         partly = _NOT_READ in text
@@ -312,7 +317,8 @@ def request_note(
             lines.append(f"... {len(outline) - len(lines)} more")
         body = "\n".join(line[:300] for line in lines)
         shown.append(f'<file path="{name}" shown="outline only">\n{body}\n</file>')
-    if not shown:
+    removal = left_behind(request, read)
+    if not shown or not (many or removal):
         return None
     held = _plain("\n".join(everything))
     # What was not read can hold the words.
@@ -324,4 +330,5 @@ def request_note(
         files="\n\n".join(reversed(shown)),
         absent=ABSENT.format(quotes="; ".join(absent)) if absent else "",
     )
+    note += removal or ""
     return redact(note) if redact is not None else note

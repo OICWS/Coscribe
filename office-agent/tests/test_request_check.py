@@ -4,21 +4,33 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls, qn
 from docx.shared import Inches
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from openpyxl import Workbook
+from openpyxl.comments import Comment
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
+from PIL import Image
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE
 from pypdf import PdfWriter
+from pypdf.annotations import Text
 from reportlab.pdfgen import canvas
 
 from coscribe.runtime import tool_metadata
+from coscribe.runtime_lg import removal_check
 from coscribe.runtime_lg.agent import build_langgraph_agent
 from coscribe.runtime_lg.messages import is_plan_check, plan_check_message, steer_message
+from coscribe.runtime_lg.removal_check import asks_for_removal
 from coscribe.runtime_lg.request_check import has_many_parts, request_note, request_of
 
 from .test_turn_checks import _call, _Model
@@ -288,3 +300,252 @@ def test_a_short_request_ends_when_the_model_stops(tmp_path: Path) -> None:
 
     assert model.i == 2
     assert not any(is_plan_check(m) for m in result["messages"])
+
+
+_REMOVE = "Remove the client name `Hollis Bay` from this file before it goes out."
+
+
+@pytest.mark.parametrize(
+    ("request_text", "asks"),
+    [
+        (_REMOVE, True),
+        ("Redact the report.", True),
+        ("The copy must not contain private notes.", True),
+        ("删除文件中的客户姓名和批注。", True),
+        ("请把这份合同脱敏后发给我。", True),
+        ("Delete slide 3.", False),
+        ("Clean customer totals into one table.", False),
+        ("Do not change the comments.", False),
+        ("Remove the empty rows. Keep the notes.", False),
+        ("Add a slide titled `Remove private data`.", False),
+        ("删除第三页。", False),
+    ],
+)
+def test_a_request_to_take_something_private_out_is_known(request_text: str, asks: bool) -> None:
+    assert asks_for_removal(request_text) is asks
+
+
+def _repack(path: Path, **parts: str) -> None:
+    with ZipFile(path) as package:
+        held = {name: package.read(name) for name in package.namelist()}
+    held |= {name.replace("__", "/"): text.encode() for name, text in parts.items()}
+    with ZipFile(path, "w") as package:
+        for name, data in held.items():
+            package.writestr(name, data)
+
+
+def _word_with(place: str, path: Path) -> None:
+    document = Document()
+    paragraph = document.add_paragraph("Terms for the buyer")
+    run = paragraph.add_run(" Hollis Bay" if place in ("body", "hidden text", "split") else "")
+    if place == "split":
+        run.text = " Hollis"
+        paragraph.add_run(" B").bold = True
+        paragraph.add_run("ay")
+    run.font.hidden = place == "hidden text" or None
+    if place == "header":
+        document.sections[0].header.paragraphs[0].text = "Hollis Bay"
+    if place == "property":
+        document.core_properties.keywords = "hollis  bay"
+    if place == "comment":
+        document.add_comment(run, text="Ask Hollis Bay", author="Rae")
+    if place == "comment author":
+        document.add_comment(run, text="Check", author="Hollis Bay")
+    if place == "tracked deletion":
+        paragraph._p.append(
+            parse_xml(
+                f'<w:del {nsdecls("w")} w:id="9" w:author="Rae"><w:r><w:delText>Hollis Bay'
+                "</w:delText></w:r></w:del>"
+            )
+        )
+    if place == "picture description":
+        image = path.with_suffix(".png")
+        Image.new("RGB", (4, 4)).save(image)
+        document.add_picture(str(image))
+        document.element.body.find(f".//{qn('wp:docPr')}").set("descr", "Hollis Bay pier")
+    document.save(str(path))
+    if place == "custom data":
+        _repack(path, **{"customXml__item9.xml": "<a><b>Hollis Bay</b></a>"})
+    if place == "custom property":
+        _repack(
+            path,
+            **{"docProps__custom.xml": '<Properties><property name="Client">Hollis Bay</property>'
+               "</Properties>"},
+        )  # fmt: skip
+
+
+def _book_with(place: str, path: Path) -> None:
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Item", "Total"])
+    sheet.append(["Crates", 7])
+    if place in ("body", "hidden row", "hidden column"):
+        sheet["C3"] = "Hollis Bay"
+    sheet.row_dimensions[3].hidden = place == "hidden row"
+    sheet.column_dimensions["C"].hidden = place == "hidden column"
+    if place in ("hidden sheet", "very hidden sheet"):
+        other = book.create_sheet("Old")
+        other["B7"] = "Hollis Bay"
+        other.sheet_state = "hidden" if place == "hidden sheet" else "veryHidden"
+    if place == "comment":
+        sheet["A1"].comment = Comment("Hollis Bay asked", "Rae")
+    if place == "defined name":
+        book.defined_names["x"] = DefinedName("x", attr_text='"Hollis Bay"')
+    if place == "property":
+        book.properties.title = "Hollis Bay"
+    if place == "header":
+        sheet.oddHeader.center.text = "Hollis Bay"
+    if place == "list choice":
+        rule = DataValidation(type="list", formula1='"Hollis Bay,Other"')
+        rule.add("D1")
+        sheet.add_data_validation(rule)
+    book.save(path)
+
+
+def _deck_with(place: str, path: Path) -> None:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[5])
+    slide.shapes.title.text = "Hollis Bay" if place in ("body", "hidden slide") else "Plan"
+    if place == "hidden slide":
+        slide._element.set("show", "0")
+    if place == "notes":
+        slide.notes_slide.notes_text_frame.text = "Thank Hollis Bay"
+    if place == "layout":
+        slide.slide_layout.placeholders[0].text = "Hollis Bay"
+    if place == "chart data":
+        data = CategoryChartData()
+        data.categories = ["Hollis Bay"]
+        data.add_series("Sales", (3,))
+        chart = slide.shapes.add_chart(XL_CHART_TYPE.PIE, 0, 0, 900000, 900000, data)
+        # The chart's own copy is cleaned; the workbook behind it is not.
+        for node in chart.chart.part._element.iter():
+            if node.text == "Hollis Bay":
+                node.text = "Client A"
+    deck.save(str(path))
+
+
+def _pdf_with(place: str, path: Path) -> None:
+    writer = PdfWriter()
+    writer.add_blank_page(200, 200)
+    if place == "property":
+        writer.add_metadata({"/Subject": "Hollis Bay"})
+    if place == "note":
+        writer.add_annotation(0, Text(rect=(1, 1, 9, 9), text="Call Hollis Bay"))
+    if place == "attached file":
+        writer.add_attachment("Hollis Bay.txt", b"x")
+    writer.write(path)
+
+
+_MAKERS = {".docx": _word_with, ".xlsx": _book_with, ".pptx": _deck_with, ".pdf": _pdf_with}
+
+
+@pytest.mark.parametrize(
+    ("suffix", "place"),
+    [
+        *((".docx", place) for place in (
+            "body", "split", "header", "hidden text", "property", "custom property", "comment",
+            "comment author", "tracked deletion", "picture description", "custom data",
+        )),
+        *((".xlsx", place) for place in (
+            "body", "hidden row", "hidden column", "hidden sheet", "very hidden sheet", "comment",
+            "defined name", "property", "header", "list choice",
+        )),
+        *((".pptx", place) for place in ("body", "hidden slide", "notes", "layout", "chart data")),
+        *((".pdf", place) for place in ("property", "note", "attached file")),
+    ],
+)  # fmt: skip
+def test_a_word_to_remove_is_found_wherever_it_stays(
+    tmp_path: Path, suffix: str, place: str
+) -> None:
+    path = tmp_path / f"out{suffix}"
+    _MAKERS[suffix](place, path)
+    assert f'"Hollis Bay" in out{suffix}: ' in (_note(path, _REMOVE) or "")
+
+    _MAKERS[suffix]("nowhere", path)
+    assert "still in the files" not in (_note(path, _REMOVE) or "")
+
+
+def test_what_a_reader_does_not_see_is_listed_without_a_word_to_look_for(tmp_path: Path) -> None:
+    path = tmp_path / "out.docx"
+    _word_with("comment", path)
+    note = _note(path, "Take out all personal notes, please.") or ""
+    assert "[comment by Rae] Ask Hollis Bay" in note and "must not say what was taken" in note
+    assert "still in the files" not in note
+    assert _note(path, "Fix the typo in the title, please.") is None
+
+
+def test_only_the_words_of_the_removal_are_looked_for(tmp_path: Path) -> None:
+    path = tmp_path / "out.docx"
+    document = Document()
+    document.add_paragraph("Hollis Bay, Client A, Rate 7, drafting")
+    document.save(str(path))
+    note = _note(
+        path,
+        "Delete the private names “Hollis Bay” and `Draft`, but keep `Client A`.\n"
+        "Set the title to `Rate 7`.",
+    )
+    assert note is not None and '"Hollis Bay" in out.docx' in note
+    for kept in ("Client A", "Rate 7", "Draft"):
+        assert f'"{kept}" in' not in note
+
+
+def test_a_file_that_cannot_be_scanned_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(removal_check, "_PACKAGE_BYTES", 10)
+    _word_with("body", tmp_path / "out.docx")
+    assert "out.docx could not be scanned" in (_note(tmp_path / "out.docx", _REMOVE) or "")
+
+
+def test_a_long_list_of_hidden_places_is_cut_with_its_count(tmp_path: Path) -> None:
+    document = Document()
+    for number in range(60):
+        run = document.add_paragraph("x").add_run()
+        document.add_comment(run, text=f"note {number}", author="Rae")
+    document.save(str(tmp_path / "out.docx"))
+    note = _note(tmp_path / "out.docx", "Delete all comments and notes.") or ""
+    assert "note 30" in note and "note 59" not in note and " more" in note.splitlines()[-1]
+
+
+@pytest.mark.parametrize(
+    ("request_text", "said"),
+    [
+        (
+            "Remove personal phone numbers, home addresses, and claimant names.",
+            "Home address: done",
+        ),
+        ("Remove all legal-strategy notes from the report.", "One legal strategy note withheld"),
+        ("删除所有客户联系方式和内部备注说明。", "客户联系方式已移除"),
+    ],
+)
+def test_a_file_that_says_what_was_taken_out_is_shown(
+    tmp_path: Path, request_text: str, said: str
+) -> None:
+    for text, shown in ((said, True), ("Private details were checked", False)):
+        document = Document()
+        document.add_paragraph(text)
+        document.save(str(tmp_path / "out.docx"))
+        note = _note(tmp_path / "out.docx", request_text) or ""
+        assert ("name what the request asks to take out" in note) is shown
+        assert not shown or text in note
+
+
+def test_a_cleaned_kind_of_markup_may_be_named(tmp_path: Path) -> None:
+    document = Document()
+    document.add_paragraph("Word comments and private metadata: cleaned")
+    document.save(str(tmp_path / "out.docx"))
+    note = _note(tmp_path / "out.docx", "Remove Word comments and private metadata.") or ""
+    assert "name what the request asks to take out" not in note
+
+
+def test_each_sheet_that_holds_the_word_is_named(tmp_path: Path) -> None:
+    book = Workbook()
+    for title in ("Raw", "Release"):
+        sheet = book.create_sheet(title)
+        for row in range(5):
+            sheet.append([row, "Internal Note", "Hollis Bay"])
+    book.save(tmp_path / "out.xlsx")
+    note = _note(tmp_path / "out.xlsx", 'Remove any internal "Hollis Bay" notes.') or ""
+    (still, named) = (line for line in note.splitlines() if 'in out.xlsx: Raw: "' in line)
+    assert still.startswith('- "Hollis Bay"') and named.startswith('- "internal notes"')
+    assert '; Release: "' in still and '; Release: "' in named
