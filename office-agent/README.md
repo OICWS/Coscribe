@@ -423,6 +423,10 @@ to reopen the conversation. **Open the file** downloads the original
 `audit.jsonl` from the state directory. It can contain private text and file paths.
 Review it before sharing.
 
+**Settings › Storage** lists every place Coscribe writes on this computer with its size, clears page
+previews no conversation shows, script output, temporary files and old logs, and moves uploads to the
+Recycle Bin.
+
 ### Workflows -- fixed steps instead of a prompt
 
 A scheduled task can hold a **workflow** instead of a prompt: named

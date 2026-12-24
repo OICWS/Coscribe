@@ -164,6 +164,20 @@ class PreviewCleanup:
                 # Also when the app closes part way.
                 self._put_back()
 
+    async def stored_conversations(self) -> AsyncIterator[tuple[str, bytes]]:
+        """Each conversation's ID with everything one of its stored checkpoints holds, packed:
+        text in it is plain UTF-8."""
+        saver = self._checkpointer()
+        await saver.setup()
+        cursor = await saver.conn.execute("SELECT DISTINCT thread_id FROM checkpoints")
+        for (thread_id,) in await cursor.fetchall():
+            async for data in _checkpoints(saver, str(thread_id)):
+                yield str(thread_id), data
+
+    def turn_running(self) -> bool:
+        """Whether a conversation is at work, or waits for the person part way."""
+        return any(session._turn_lock.locked() for session in self._sessions.values())
+
     async def _removed(self) -> Removed:
         await asyncio.to_thread(self._put_back)
         names = await asyncio.to_thread(self._old_pictures)
@@ -254,10 +268,8 @@ class PreviewCleanup:
         if first.exists() and (at is None or Path(at).resolve() != first.resolve()):
             raise _CannotTell("some conversations may still be only in the earlier store")
         named = self._on_screen() | await asyncio.to_thread(self._in_files)
-        cursor = await saver.conn.execute("SELECT DISTINCT thread_id FROM checkpoints")
-        for (thread_id,) in await cursor.fetchall():
-            async for data in _checkpoints(saver, str(thread_id)):
-                named |= await asyncio.to_thread(_names, data)
+        async for _, data in self.stored_conversations():
+            named |= await asyncio.to_thread(_names, data)
         return named
 
     async def _versions(self, saver: Any) -> tuple[dict[Path, tuple[int, int, int]], int, int]:
