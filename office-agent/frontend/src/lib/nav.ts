@@ -22,6 +22,10 @@ export function readPage(): { view: View; task: string | null } {
   return { view, task: view === "scheduled" ? params.get("task") : null };
 }
 
+// The address alone can't tell a person who stayed from one who left and came back.
+let pagesOpened = 0;
+if (typeof window !== "undefined") window.addEventListener("popstate", () => (pagesOpened += 1));
+
 /** The URL is the single source of truth for which page is open, so
  * reload, Back/Forward and a pasted link all keep working. Always fires
  * the event, even when the URL didn't change, so e.g. Run now from the
@@ -30,17 +34,18 @@ function navigate(change: (params: URLSearchParams) => void, { replace = false }
   const url = new URL(window.location.href);
   change(url.searchParams);
   if (url.toString() !== window.location.href) {
+    pagesOpened += 1;
     if (replace) window.history.replaceState(null, "", url.toString());
     else window.history.pushState(null, "", url.toString());
   }
   window.dispatchEvent(new Event(THREAD_CHANGE_EVENT));
 }
 
-/** Taken before a request that ends by opening a page: whether the person is still where they asked
- * for it. Gone elsewhere, they stay there. */
+/** Taken before a request that ends by opening a page: whether the person stayed where they asked
+ * for it. Gone elsewhere, even if they came back since, nothing moves them. */
 export function markPage(): () => boolean {
-  const asked = window.location.search;
-  return () => window.location.search === asked;
+  const asked = pagesOpened;
+  return () => pagesOpened === asked;
 }
 
 export function goToThread(threadId: string): void {

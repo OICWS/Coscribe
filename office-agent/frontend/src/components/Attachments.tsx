@@ -1,8 +1,9 @@
 import { chat } from "../lib/chatCopy";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnnotateEntry } from "./ImageAnnotator";
 import { ChevronDownIcon, CloseIcon } from "./icons";
+import { ModalDialog } from "./ModalDialog";
 
 import { type AttachmentView } from "../lib/attachments";
 import { copyImage } from "../lib/copyImage";
@@ -220,38 +221,6 @@ function usePdfPages(view: AttachmentView, threadId: string, initialPage?: numbe
   return { pages, start, error, failed };
 }
 
-function PdfModal({ children, className, ...props }: React.ComponentPropsWithoutRef<"dialog">) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    // Let the browser make the background inert and restore the opener before unmount.
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-
-  const cycleFocus = (event: React.KeyboardEvent<HTMLDialogElement>) => {
-    if (event.key !== "Tab") return;
-    const stops = event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, [tabindex='0']");
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    if (document.activeElement === (event.shiftKey ? first : last)) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus({ preventScroll: true });
-    }
-  };
-
-  return (
-    <dialog
-      {...props}
-      ref={ref}
-      className={`${className} m-0 h-full w-full max-h-none max-w-none border-0 text-inherit backdrop:bg-transparent`}
-      onKeyDown={cycleFocus}
-    >
-      {children}
-    </dialog>
-  );
-}
-
 /** A file shown on its own: the picture or the pages when it has them, and a
  * plain line when it can't be shown here. */
 export function AttachmentDialog({
@@ -273,7 +242,7 @@ export function AttachmentDialog({
   const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
 
   const pdf = view.kind === "pdf";
-  const Frame = pdf ? PdfModal : "div";
+  const Frame = pdf ? ModalDialog : "div";
   useEffect(() => {
     if (pdf) return;
     const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
