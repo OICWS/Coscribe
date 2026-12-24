@@ -230,7 +230,13 @@ class WorkspaceFolders:
         if was_trusted or was_empty:
             self.trust.accept(folder)
 
-    def context(self, described: str, folders: Sequence[Path]) -> str:
+    def context(
+        self,
+        described: str,
+        folders: Sequence[Path],
+        *,
+        on_notes: Callable[[Path, str], None] | None = None,
+    ) -> str:
         """`described` with each folder's accepted notes and skills, and a line for any it has
         that the person hasn't accepted, so the model doesn't act on them when it comes across
         them."""
@@ -248,6 +254,8 @@ class WorkspaceFolders:
                 continue
             notes = read_notes(folder)
             if notes:
+                if on_notes is not None:
+                    on_notes(folder, notes)
                 parts.append(
                     f"Notes for work in {folder} (from {notes_path(folder)}; for that folder "
                     f"they come before the global instructions):\n{notes}"

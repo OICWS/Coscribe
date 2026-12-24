@@ -142,6 +142,18 @@ export interface ContextBreakdown {
   total_tokens: number;
   total_is_estimated: boolean;
   categories: ContextBreakdownCategory[];
+  has_usage: boolean;
+  compact_at: number;
+  compact_auto: number;
+  compact_percent: number | null;
+  cache_read_tokens?: number;
+  input_tokens?: number;
+  cache_hit_rate?: number;
+  groups: {
+    key: string;
+    deferred: boolean;
+    items: { name: string; tokens: number; file?: string; revision?: string }[];
+  }[];
 }
 
 // -- Side panel (GET /api/threads/{id}/activity) ------------------------------
