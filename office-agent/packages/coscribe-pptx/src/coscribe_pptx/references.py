@@ -81,6 +81,16 @@ def _drop_own_triggers(timing: Any, ids: set[str]) -> int:
     return count
 
 
+def _plays_nothing(timing: Any) -> bool:
+    """Whether only the root is left. Media can stand beside the root or in its place."""
+    nodes = [node for node in timing.iter() if node.tag in _NODES]
+    timers = [node.find(_P + "cTn") for node in nodes]
+    return len(timing) == 1 and all(
+        node.tag == _P + "par" and timer is not None and timer.get("nodeType") == "tmRoot"
+        for node, timer in zip(nodes, timers, strict=True)
+    )
+
+
 def _remove_animations(slide: Any, ids: set[str]) -> int:
     timing = slide.find(_P + "timing")
     if timing is None:
@@ -115,7 +125,7 @@ def _remove_animations(slide: Any, ids: set[str]) -> int:
             builds.remove(build)
     if builds is not None and not len(builds):
         timing.remove(builds)
-    if next(timing.iter(_P + "childTnLst"), None) is None:
+    if count and _plays_nothing(timing):
         slide.remove(timing)
     return count
 

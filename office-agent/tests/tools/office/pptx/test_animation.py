@@ -224,9 +224,7 @@ def test_add_pptx_animation_after_previous_starts_once_previous_duration_elapses
 
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
-    tools["AddAnimation"](
-        path="deck.pptx", slide=1, shape_index=0, animation="fade", duration=0.4
-    )
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index=0, animation="fade", duration=0.4)
     tools["AddAnimation"](
         path="deck.pptx",
         slide=1,
@@ -798,6 +796,47 @@ def test_deleting_media_drops_what_plays_it(tmp_path: Path, tool: str) -> None:
     assert {t.get("spid") for t in _timing(path).iter(f"{{{_P_NS}}}spTgt")} == {
         str(_named(path)["Done"].shape_id)
     }
+
+
+@pytest.mark.parametrize("tag", ["audio", "video"])
+@pytest.mark.parametrize("animated", [True, False])
+def test_media_outside_the_root_of_the_timing_survives_a_deletion(
+    tmp_path: Path, tag: str, animated: bool
+) -> None:
+    from lxml import etree
+    from pptx import Presentation
+
+    path = _flow(tmp_path)
+    tools: Any = _tools_by_name(tmp_path)
+    (tmp_path / "a.mp4").write_bytes(b"video")
+    box = dict(left_in=1, top_in=1, width_in=2, height_in=1, start="on-click")
+    tools["AddVideo"](path="deck.pptx", slide=1, video_path="a.mp4", **box)
+    tools["AddAnimation"](path="deck.pptx", slide=1, shape_index="Done", animation="fade")
+    prs = Presentation(path)
+    timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
+    media = next(timing.iter(f"{{{_P_NS}}}video"))
+    media.attrib.clear()
+    media.tag = f"{{{_P_NS}}}{tag}"
+    nodes = timing.find(f"{{{_P_NS}}}tnLst")
+    nodes.append(media)
+    for sequence in list(timing.iter(f"{{{_P_NS}}}seq")):
+        if sequence.find(f"{{{_P_NS}}}cTn").get("nodeType") == "interactiveSeq":
+            sequence.getparent().remove(sequence)
+    if not animated:
+        nodes.remove(nodes[0])
+        for builds in timing.findall(f"{{{_P_NS}}}bldLst"):
+            timing.remove(builds)
+    kept = etree.tostring(media, method="c14n", with_tail=False)
+    prs.save(path)
+
+    for shape in ("Review", "Done"):
+        receipt = tools["DeleteShape"](path="deck.pptx", slide=1, shape_index=shape)["receipt"]
+        assert receipt["collateral"] == [] and _dangling(path) == set()
+        (left,) = _timing(path).iter(f"{{{_P_NS}}}{tag}")
+        assert etree.tostring(left, method="c14n", with_tail=False) == kept
+    name = Presentation(path).slides[0].shapes[-1].name
+    tools["DeleteShape"](path="deck.pptx", slide=1, shape_index=name)
+    assert _timing(path) is None
 
 
 def test_a_shape_that_starts_another_ones_animation_is_not_deleted(tmp_path: Path) -> None:
