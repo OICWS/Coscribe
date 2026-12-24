@@ -161,19 +161,25 @@ test("General tab: the interface font changes the whole interface, not only the 
   await waitForConnected(page);
   const fontOf = (selector: string) =>
     page.evaluate((s) => getComputedStyle(document.querySelector(s) as Element).fontFamily, selector);
-  const original = await page.evaluate(() => document.documentElement.dataset.interfaceFont ?? "default");
-  const restore = { default: "Figtree", system: "The system's own font", dyslexic: "OpenDyslexic" }[original] ?? "Figtree";
-
+  const fontMenu = page.getByRole("button", { name: "Interface font" });
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Interface font" }).click();
+  const restore = await fontMenu.innerText();
+  await fontMenu.click();
   await page.getByRole("menuitemradio", { name: "OpenDyslexic" }).click();
   await page.getByRole("button", { name: "Close settings" }).click();
   try {
     expect(await fontOf("textarea")).toContain("OpenDyslexic");
     expect(await fontOf("body")).toContain("OpenDyslexic");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await fontMenu.click();
+    await page.getByRole("menuitemradio", { name: "Segoe UI" }).click();
+    await expect(page.getByText(/Uses Segoe UI if installed/)).toBeVisible();
+    await page.getByRole("button", { name: "Close settings" }).click();
+    expect(await fontOf("textarea")).toMatch(/^"Segoe UI", system-ui/);
+    expect(await fontOf("body")).toMatch(/^"Segoe UI", system-ui/);
   } finally {
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Interface font" }).click();
+    await fontMenu.click();
     await page.getByRole("menuitemradio", { name: restore, exact: true }).click();
   }
 });

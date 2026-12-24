@@ -169,7 +169,7 @@ Nothing is pushed to `main` directly.
   reviews).
 - A PR that loosens a limit only the maintainer raises (decision 0009: the ratchet baseline, the
   size budgets in `quality/budgets.json`, import exceptions, the coverage floor, checks turned off
-  in `pyproject.toml`) says why on a `Loosened:` line and waits for the maintainer's
+  in `pyproject.toml`, a browser spec that stops running before a merge) says why on a `Loosened:` line and waits for the maintainer's
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.

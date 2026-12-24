@@ -20,7 +20,6 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-MAX_OPEN = 5
 MAX_WAITING = 100
 STEP = "Room for this pull request in the queue"
 # Pull requests opened before the limit existed finish as they are and take no agent's room.
@@ -65,7 +64,7 @@ def ahead(number: int, pulls: list[dict[str, Any]], owners: list[str]) -> tuple[
         and owner(pull, owners) == name
         and (pull["created_at"] >= LIMIT_STARTS or name in OLD_ONES_COUNT)
     )
-    return name or "no agent's label", older if len(older) >= MAX_OPEN else []
+    return name or "no agent's label", older if len(older) >= _max_open(name) else []
 
 
 def open_pulls() -> list[dict[str, Any]]:
@@ -79,10 +78,18 @@ def open_pulls() -> list[dict[str, Any]]:
         page += 1
 
 
+def _policy() -> dict[str, Any]:
+    return tomllib.loads(Path(__file__).with_name("pr_labels.toml").read_text(encoding="utf-8"))
+
+
 def _owners() -> list[str]:
-    policy = Path(__file__).with_name("pr_labels.toml").read_text(encoding="utf-8")
-    owners: list[str] = tomllib.loads(policy)["owners"]
+    owners: list[str] = _policy()["owners"]
     return owners
+
+
+def _max_open(name: str) -> int:
+    limits = _policy()["max_open"]
+    return int(limits.get(name, limits["default"]))
 
 
 def rerun() -> int:
@@ -124,9 +131,9 @@ def main(argv: list[str]) -> int:
         if older:
             failed = True
             print(
-                f"{len(older)} older pull requests with {name} are open, and an agent may have "
-                f"{MAX_OPEN}: {', '.join(f'#{n}' for n in older)}. Finish or close one of them, "
-                "then it starts again by itself."
+                f"{len(older)} older pull requests with {name} are open, and it may have "
+                f"{_max_open(name)}: {', '.join(f'#{n}' for n in older)}. Finish or close one of "
+                "them, then it starts again by itself."
             )
     count = waiting()
     # Someone chose to run it again, such as the merger for an accepted pull request: merging is
