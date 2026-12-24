@@ -33,10 +33,10 @@ REQUEST_CHECK = (
     "already told the user."
 )
 ABSENT = (
-    "\n\nQuoted in the request and not found in what was read of these files. That is right "
-    "only for what it asked to remove or replace, a number or date stored in another form, or "
-    "words in a picture. It doesn't show that a part or an attached file that was not read is "
-    "free of them: {quotes}"
+    "\n\nQuoted in the request and not found in what was read of these files. A part or an "
+    "attached file that was not read can still hold them. Otherwise that is right only for what "
+    "it asked to remove or replace, a number or date stored in another form, or words in a "
+    "picture: {quotes}"
 )
 
 # A request with fewer parts than this is held in mind whole; one more step would only cost.
