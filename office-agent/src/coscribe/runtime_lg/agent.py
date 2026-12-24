@@ -30,6 +30,7 @@ from langgraph.errors import GraphBubbleUp
 
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
 from .call_order import CallOrderMiddleware
+from .certain_arguments import two_meanings
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .conversation_source import CheckpointConversations
 from .dsml_calls import repair_model_response
@@ -143,6 +144,12 @@ class _ApprovalMiddleware(HumanInTheLoopMiddleware):
     # Paused conversations resume at the node named in their checkpoint.
     name = "HumanInTheLoopMiddleware"
 
+    def _should_interrupt(self, tool_call: ToolCall, *args: Any) -> bool:
+        # Refused when it is dispatched (`_CatchToolErrorsMiddleware`), so there is nothing to ask.
+        if two_meanings(tool_call["name"], tool_call["args"]):
+            return False
+        return super()._should_interrupt(tool_call, *args)
+
     @staticmethod
     def _process_decision(
         decision: Any, tool_call: ToolCall, config: Any
@@ -220,8 +227,14 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
         # What a successful result goes through on its way back (turn_checks.repeat_note).
         self.after = after or (lambda request, result: result)
 
+    def _refuse_two_meanings(self, request: Any) -> None:
+        call = request.tool_call
+        if problem := two_meanings(call["name"], call["args"]):
+            raise ValueError(problem)
+
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
+            self._refuse_two_meanings(request)
             return self.after(request, handler(request))
         except GraphBubbleUp:
             raise
@@ -231,6 +244,7 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
+            self._refuse_two_meanings(request)
             return self.after(request, await handler(request))
         except GraphBubbleUp:
             raise
@@ -541,7 +555,8 @@ def _dispatch(
     middleware: list[Any] = [CallOrderMiddleware()]
     if state is not None or redact is not None:
         effects = {
-            tool_name(t): meta for t in tools
+            tool_name(t): meta
+            for t in tools
             if (meta := get_tool_metadata(cast(Callable[..., Any], t))).risk_category != "READ"
         }
         receipts = RecordedEffects(state, effects) if state is not None and effects else None
