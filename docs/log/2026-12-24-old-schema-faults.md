@@ -13,8 +13,8 @@ budget template could not be edited at all.
 
 ## Seen
 19 real files from public sources that no test had used: about 30 kinds of edit on each of 5 Word
-files and 45 on each of 14 decks. None is refused for its schema any more; on `main`, every edit of
-the budget template is.
+files and 45 on each of 14 decks. None is refused for its schema any more; `main` refuses 26 of
+the 30 on the budget template.
 
 ## Not verified
 An old misplaced element hides a new one behind it in the same parent: the schema stops at the first.
