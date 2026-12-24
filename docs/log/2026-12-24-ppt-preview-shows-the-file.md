@@ -6,7 +6,7 @@ check said something else than the .pptx.
 - **Charts.** Stacked bars grow away from zero on both sides, so a negative value is below the
   axis (162). Shares of the whole are fractions, as the chart's own axis counts them: 100%, not
   10000% (187). Two more of the same kind: a stacked area no longer covers the one below it, and
-  a bar beyond the axis's own maximum is cut off there. The panel's Legend setting reads the
+  a shape beyond the axis's own ends is cut off there. The panel's Legend setting reads the
   chart's style too, as the export does (308).
 - **Text.** A line break in a table cell or a chart's title is one in the preview and the
   downloaded page (246). A line does not end at a no-break space, so "20 kg" stays together (224).

@@ -12,6 +12,7 @@ import math
 import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 from xml.sax.saxutils import escape
 
@@ -35,6 +36,8 @@ _DRAWN = {"barChart", "lineChart", "areaChart", "pieChart", "doughnutChart"}
 
 # The start and the end of each value of a series on the value axis, None where it has none.
 _Row = list[tuple[float, float] | None]
+# A place across the chart, in pixels, and a value on its axis.
+_Point = tuple[float, float]
 
 
 @dataclass
@@ -404,7 +407,7 @@ def _axes_chart(
     span = high - low or 1.0
 
     def at(value: float) -> float:
-        # A chart with ends of its own cuts off what lies beyond them.
+        # A chart with ends of its own cuts a bar off there; _lines cuts its own shapes.
         share = (min(max(value, low), high) - low) / span
         return left + share * (right - left) if horizontal else bottom - share * (bottom - top)
 
@@ -429,7 +432,7 @@ def _axes_chart(
         stacked = grouping in {"stacked", "percentStacked"}
         out.extend(_bars(series, spans, stacked, band, horizontal, at, (left, top)))
     else:
-        out.extend(_lines(series, spans, kind, band, at, left))
+        out.extend(_lines(series, spans, kind, band, at, left, (low, high)))
     zero = at(0.0)
     out.append(
         _line(zero, top, zero, bottom, "BFBFBF")
@@ -503,18 +506,64 @@ def _lines(
     band: float,
     at: Any,
     left: float,
+    ends: tuple[float, float],
 ) -> Iterator[str]:
+    def drawn(points: list[_Point]) -> str:
+        return " ".join(f"{px:.2f},{at(value):.2f}" for px, value in points)
+
     for s, row in zip(series, spans, strict=True):
         points = [(left + band * (i + 0.5), span) for i, span in enumerate(row) if span]
-        if not points:
-            continue
-        path = " ".join(f"{px:.2f},{at(end):.2f}" for px, (_start, end) in points)
+        line = [(px, end) for px, (_start, end) in points]
         if kind == "areaChart":
             # Down to what the series stands on, so that it does not cover the one below.
-            foot = " ".join(f"{px:.2f},{at(start):.2f}" for px, (start, _end) in reversed(points))
-            yield f'<polygon points="{path} {foot}" fill="#{s.colour}" fill-opacity="0.85"/>'
+            foot = [(px, start) for px, (start, _end) in reversed(points)]
+            if area := _cut_area(line + foot, ends):
+                yield f'<polygon points="{drawn(area)}" fill="#{s.colour}" fill-opacity="0.85"/>'
+            continue
+        for piece in _cut_line(line, ends):
+            yield (
+                f'<polyline points="{drawn(piece)}" fill="none" stroke="#{s.colour}" '
+                'stroke-width="2.5"/>'
+            )
+
+
+def _crossing(a: _Point, b: _Point, value: float) -> _Point:
+    """Where the line from a to b reaches the value."""
+    return a[0] + (b[0] - a[0]) * (value - a[1]) / (b[1] - a[1]), value
+
+
+def _cut_line(points: list[_Point], ends: tuple[float, float]) -> list[list[_Point]]:
+    """The pieces of a line that lie between the axis's ends, at the slope it has."""
+    low, high = ends
+    pieces: list[list[_Point]] = []
+    for a, b in pairwise(points):
+        if max(a[1], b[1]) < low or min(a[1], b[1]) > high:
+            continue
+        start, end = (
+            p if low <= p[1] <= high else _crossing(a, b, low if p[1] < low else high)
+            for p in (a, b)
+        )
+        if start == end:
+            continue  # it only touches the end of the axis
+        if pieces and pieces[-1][-1] == start:
+            pieces[-1].append(end)
         else:
-            yield f'<polyline points="{path}" fill="none" stroke="#{s.colour}" stroke-width="2.5"/>'
+            pieces.append([start, end])
+    return pieces
+
+
+def _cut_area(points: list[_Point], ends: tuple[float, float]) -> list[_Point]:
+    """The part of a closed outline that lies between the axis's ends."""
+    for limit, side in zip(ends, (1, -1), strict=True):
+        kept: list[_Point] = []
+        for a, b in zip(points[-1:] + points, points, strict=False):
+            inside = [(p[1] - limit) * side >= 0 for p in (a, b)]
+            if inside[0] != inside[1]:
+                kept.append(_crossing(a, b, limit))
+            if inside[1]:
+                kept.append(b)
+        points = kept
+    return points
 
 
 def _pie(series: list[_Series], box: tuple[float, float, float, float], hole: float) -> str:

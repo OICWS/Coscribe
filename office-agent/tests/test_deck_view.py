@@ -453,13 +453,50 @@ def test_a_bar_beyond_the_end_of_its_axis_is_cut_off_there(tmp_path: Path) -> No
     assert below[0] == below[1]
 
 
+def _outlines(drawing: Any, tag: str) -> list[list[tuple[float, float]]]:
+    return [
+        [(float(x), float(y)) for x, y in (p.split(",") for p in shape.get("points").split())]
+        for shape in drawing.iter(f"{{*}}{tag}")
+    ]
+
+
+def test_a_line_beyond_the_end_of_its_axis_keeps_its_slope(tmp_path: Path) -> None:
+    drawing = _chart(
+        tmp_path,
+        type="line",
+        categories=["x", "y", "z", "w"],
+        series=[[100, 0, -50, 25], [0, 50, 50, 0]],
+        axes={"value": {"minimum": 0, "maximum": 50}},
+    )
+
+    first, last, inside = _outlines(drawing, "polyline")
+    (x, bottom), (y, top), (z, _top), (w, _bottom) = inside
+    # From 100 to 0 it comes in halfway; from -50 to 25 two thirds of the way.
+    assert first == [pytest.approx(p, abs=0.02) for p in [((x + y) / 2, top), (y, bottom)]]
+    entry = (z + (w - z) * 2 / 3, bottom)
+    assert last == [pytest.approx(p, abs=0.02) for p in [entry, (w, (top + bottom) / 2)]]
+
+
+def test_an_area_beyond_the_end_of_its_axis_keeps_its_slope(tmp_path: Path) -> None:
+    axes = {"value": {"minimum": 0, "maximum": 50}}
+    drawing = _chart(tmp_path, type="area", series=[[100, 0], [50, 50]], axes=axes)
+
+    cut, whole = _outlines(drawing, "polygon")
+    (x, top), (y, _top), (_x, bottom), _corner = sorted(whole, key=lambda p: (p[1], p[0]))
+    corners = {(round(px), round(py)) for px, py in cut}
+    middle = round((x + y) / 2)
+    assert corners == {
+        (round(x), round(top)),
+        (middle, round(top)),
+        (round(y), round(bottom)),
+        (round(x), round(bottom)),
+    }
+
+
 def test_a_stacked_area_stands_on_the_one_below(tmp_path: Path) -> None:
     drawing = _chart(tmp_path, type="area", grouping="stacked", series=[[10, 20], [30, 10]])
 
-    lower, upper = (
-        [tuple(map(float, point.split(","))) for point in shape.get("points", "").split()]
-        for shape in drawing.iter("{*}polygon")
-    )
+    lower, upper = _outlines(drawing, "polygon")
     assert upper[2:] == lower[1::-1]
 
 
