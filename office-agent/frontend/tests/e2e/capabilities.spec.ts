@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
@@ -48,4 +50,34 @@ test("Settings > Capabilities: files and artifacts are on, and Artifacts goes wi
   await files.click();
   await expect(artifacts).toHaveAttribute("aria-checked", "true");
   expect(await stored()).toMatchObject({ files: true, artifacts: true });
+});
+
+test("Settings > Storage: shows what takes space and clears the script output", async ({ page }) => {
+  test.skip(!process.env.COSCRIBE_E2E_WORKSPACE, "writes a file into the server's own folder");
+  await page.goto(freshThreadPath("storage"));
+  await waitForConnected(page);
+  // The database of the conversations is in the state folder itself.
+  const { places } = await (await page.request.get("/api/storage")).json();
+  const state: string = places.find((place: { id: string }) => place.id === "chat_database").folder;
+  const output = join(state, "script-output", `e2e-${Math.random().toString(36).slice(2, 8)}.txt`);
+  mkdirSync(join(state, "script-output"), { recursive: true });
+  writeFileSync(output, "x".repeat(3 * 1024 * 1024));
+
+  await page.getByTitle("Settings").click();
+  await page.getByRole("button", { name: "Storage", exact: true }).click();
+  const row = page.locator('[data-setting-label="Script output"]');
+  await expect(page.getByTestId("size-script_output")).toContainText("MB");
+  await expect(page.getByTestId("storage-total")).toContainText("MB");
+
+  await row.getByRole("button", { name: "Clear · Script output" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  expect(existsSync(output)).toBe(true);
+  await row.getByRole("button", { name: "Clear · Script output" }).click();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(row.getByRole("status")).toContainText("freed");
+  await expect(page.getByTestId("size-script_output")).toHaveText("Empty");
+  expect(existsSync(output)).toBe(false);
+
+  await page.getByRole("button", { name: "Manage · LibreOffice" }).or(page.getByRole("button", { name: "Manage · Plugins" })).first().click();
+  await expect(page.getByTestId("storage-total")).toHaveCount(0);
 });

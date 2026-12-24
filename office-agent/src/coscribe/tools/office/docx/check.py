@@ -3,23 +3,16 @@ which a reader sees in the margin and the file's author rarely means to send."""
 
 from __future__ import annotations
 
-import re
-import zipfile
 from pathlib import Path
 from typing import Any
 
-from lxml import etree
-
-from ._review import _OTHER_CHANGES, W, read_review
+from ._package import Package
+from ._review import read_review
+from ._tracked import OTHER_CHANGES, TEXT, other_changes, revisions
 
 _EXAMPLES = 3
-# The parts besides the body that hold text a reader sees, and so can hold tracked changes.
-_STORIES = re.compile(r"word/(header\d*|footer\d*|footnotes|endnotes)\.xml")
 # Every kind of tracked change by local name: text insertions and deletions, then the rest.
-REVISION_KINDS = ("ins", "del", *_OTHER_CHANGES)
-# A Strict OOXML file names the same elements in its own namespace.
-_STRICT_W = "{http://purl.oclc.org/ooxml/wordprocessingml/main}"
-_CHANGE_TAGS = tuple(f"{ns}{name}" for ns in (W, _STRICT_W) for name in REVISION_KINDS)
+REVISION_KINDS = ("ins", "del", *OTHER_CHANGES)
 
 
 def review_findings(path: Path) -> list[dict[str, Any]]:
@@ -27,13 +20,17 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
     review = read_review(path.read_bytes())
     findings = []
     changes = review["changes"]
-    elsewhere = changes_outside_the_body(path)
-    count = len(changes) + review["other_changes"] + sum(elsewhere.values())
+    count = len(changes) + review["other_changes"]
     if count:
+        elsewhere = changes_outside_the_body(path)
+        # A change of text says more than the end of the paragraph it stands in.
+        body = sorted((c for c in changes if "part" not in c), key=lambda c: "of" in c)
         examples = [
-            f"{'inserted' if c['kind'] == 'insert' else 'deleted'} {c['text']!r}"
+            f"{'inserted' if c['kind'] == 'insert' else 'deleted'} "
+            + (f"{c['of']} " if c.get("of", TEXT) != TEXT else "")
+            + repr(c["text"])
             + (f" under {c['under']!r}" if c["under"] else "")
-            for c in changes[:_EXAMPLES]
+            for c in body[:_EXAMPLES]
         ] + [f"{n} in {part}" for part, n in elsewhere.items()]
         findings.append(
             {
@@ -41,8 +38,8 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
                 "where": {"part": "tracked changes"},
                 "problem": f"{count} tracked changes are still in the document",
                 **({"evidence": "; ".join(examples)} if examples else {}),
-                "fix": "accept or reject them (AcceptTrackedChanges, RejectTrackedChanges), "
-                "unless the reader is meant to review them",
+                "fix": "accept or reject them (AcceptTrackedChanges, RejectTrackedChanges, which "
+                "name those that only Word can settle), unless the reader is meant to review them",
             }
         )
     open_comments = [c for c in review["comments"] if not c["done"]]
@@ -64,14 +61,11 @@ def review_findings(path: Path) -> list[dict[str, Any]]:
 
 def changes_outside_the_body(path: Path) -> dict[str, int]:
     """Tracked changes by part, for each header, footer and note part that has any."""
-    found = {}
-    with zipfile.ZipFile(path) as archive:
-        for name in archive.namelist():
-            story = _STORIES.fullmatch(name)
-            if story is None:
-                continue
-            root = etree.fromstring(archive.read(name))
-            count = sum(1 for _ in root.iter(*_CHANGE_TAGS))
-            if count:
-                found[story.group(1)] = count
+    package = Package(path.read_bytes(), body=False)
+    found: dict[str, int] = {}
+    for revision in revisions(package):
+        if revision.original is None:
+            found[revision.part] = found.get(revision.part, 0) + 1
+    for (part, _), count in other_changes(package).items():
+        found[part] = found.get(part, 0) + count
     return found

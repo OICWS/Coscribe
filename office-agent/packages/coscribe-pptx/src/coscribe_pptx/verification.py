@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import posixpath
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
@@ -11,11 +12,22 @@ from zipfile import ZipFile
 
 from lxml import etree
 
-from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS
+from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS, R_NS
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_TYPES = "[Content_Types].xml"
 _MODIFIED = "modified docProps/core.xml"
+_LINKS = {_A + "hlinkClick", _A + "hlinkMouseOver"}
+_PARTS = {
+    _A + "prstGeom": "geometry",
+    _A + "custGeom": "geometry",
+    _A + "ln": "line",
+    _A + "effectLst": "effect",
+}
+# Where a picture keeps the SVG that PowerPoint shows instead of the embedded raster.
+SVG_EXTENSION = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}"
 _FILL = {_A + tag for tag in ("solidFill", "noFill", "gradFill", "blipFill", "pattFill", "grpFill")}
 
 
@@ -45,21 +57,158 @@ def _xml(node: Any) -> bytes:
     return bytes(etree.tostring(node, method="c14n", with_tail=False))
 
 
+def _parse(name: str, data: bytes) -> Any:
+    try:
+        root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
+    except etree.XMLSyntaxError as exc:
+        raise VerificationError(f"PowerPoint save refused, invalid XML in {name}") from exc
+    # Custom XML can hold prose, where a space between two elements is content.
+    if not name.startswith("customXml/"):
+        _drop_layout(root)
+    return root
+
+
+def _drop_layout(root: Any) -> None:
+    """Writers indent or join XML elements as they like. A space somebody typed is the text of
+    an element without children, so it stays."""
+    for node in root.iter():
+        if node.get(_SPACE) == "preserve":
+            continue
+        if len(node) and not (node.text or "").strip():
+            node.text = None
+        for child in node:
+            if not (child.tail or "").strip():
+                child.tail = None
+
+
+def _links(name: str, root: Any) -> list[bytes]:
+    """A part names its neighbours relative to itself or from the root, in any order."""
+    folder = posixpath.dirname(posixpath.dirname("/" + name))
+    for link in root:
+        if link.get("TargetMode", "Internal") == "Internal":
+            link.attrib.pop("TargetMode", None)
+            link.set("Target", posixpath.normpath(posixpath.join(folder, link.get("Target", ""))))
+    return sorted(_xml(link) for link in root)
+
+
+def _declared(
+    name: str, data: bytes | None, original: bytes | None, parts: Collection[str]
+) -> dict[str, Any]:
+    """The type each part resolves to. A declaration that no part uses says nothing, so only
+    one that the original did not have counts."""
+    if data is None:
+        return {}
+    root = _parse(name, data)
+    known = {_xml(node) for node in _parse(name, original)} if original is not None else set()
+    exact = {n.get("PartName", "").lower(): n for n in root if n.get("PartName")}
+    by_extension = {n.get("Extension", "").lower(): n for n in root if n.get("Extension")}
+    types, used = {}, set()
+    for part in parts:
+        node = exact.get(f"/{part}".lower())
+        if node is None:
+            node = by_extension.get(part.rpartition(".")[2].lower())
+        if node is not None:
+            types[part] = node.get("ContentType")
+            used.add(node)
+    return {name: (types, {_xml(node) for node in root if node not in used} - known)}
+
+
 def _take(node: Any) -> bytes:
     value = _xml(node)
     node.getparent().remove(node)
     return value
 
 
-def _shape_fields(shape: Any, at: str, fields: dict[str, Any]) -> None:
+def _drop_empty_looks(root: Any) -> None:
+    for look in list(root.iter(_A + "rPr")):
+        if not len(look) and not look.attrib:
+            look.getparent().remove(look)
+
+
+def _carried(body: Any) -> tuple[Any, ...]:
+    """What a change of words has to carry along: links with their tooltips, fields and
+    equations, in order. One link over several runs is one link."""
+    found: list[Any] = []
+    for node in body.iter():
+        if not isinstance(node.tag, str):
+            continue
+        if node.tag in _LINKS or etree.QName(node).localname in ("oMath", "oMathPara"):
+            item: Any = _xml(node)
+        elif node.tag == _A + "fld":
+            item = (node.get("type"), node.get("id"))
+        else:
+            continue
+        if not found or found[-1] != item:
+            found.append(item)
+    return tuple(found)
+
+
+def _text_fields(text: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
+    if f"text_color {at}" in asked:
+        looks = [look for tag in ("r", "fld") for look in text.iterfind(f"{_A}p/{_A}{tag}/{_A}rPr")]
+        fills = [(look, child) for look in looks for child in look if child.tag in _FILL]
+        fields[f"text_color {at}"] = [_take(child) for _, child in fills]
+        _drop_empty_looks(text)
+    if f"text_format {at}" in asked:
+        fields[f"words {at}"] = [
+            [node.text for node in line.iter(_A + "t")] for line in text.iterfind(_A + "p")
+        ]
+        fields[f"links {at}"] = _carried(text)
+        fields[f"text_format {at}"] = _take(text)
+        return
+    if f"text {at}" in asked:
+        fields[f"links {at}"] = _carried(text)
+    fields["text " + at] = _take(text)
+
+
+def _style_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
+    """A style is one reference each for line, fill, effect and font. Without a style, or with
+    index 0, the shape draws nothing of its own accord."""
+    style = shape.find(_P + "style")
+    names = {"lnRef": "line", "fillRef": "fill", "effectRef": "effect", "fontRef": "text_format"}
+    if not any(f"{field} {at}" in asked for field in names.values()):
+        return
+    for tag, field in names.items():
+        node = style.find(_A + tag) if style is not None else None
+        # An unused font reference can still give the text its colour.
+        drawn = node is not None and (
+            node.get("idx") not in ("0", "none") or (tag == "fontRef" and len(node))
+        )
+        if drawn:
+            fields[f"{field} {at}"] = [fields.get(f"{field} {at}"), _xml(node)]
+    if style is not None:
+        shape.remove(style)
+
+
+def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
+    if f"link {at}" in asked:
+        links = [node for node in shape.iter() if node.tag in _LINKS]
+        fields[f"link {at}"] = [_take(node) for node in links]
+        _drop_empty_looks(shape)
+    if f"image {at}" in asked:
+        blip = shape.find(f"{_P}blipFill/{_A}blip")
+        if blip is not None:
+            fields[f"image {at}"] = [
+                blip.attrib.pop(f"{{{R_NS}}}embed", None),
+                *(_take(ext) for ext in blip.xpath("./*/*[@uri=$uri]", uri=SVG_EXTENSION)),
+            ]
+            for extensions in blip.findall(_A + "extLst"):
+                if not len(extensions):
+                    blip.remove(extensions)
+    if f"crop {at}" in asked:
+        for crop in shape.findall(f"{_P}blipFill/{_A}srcRect"):
+            fields[f"crop {at}"] = _take(crop)
     text = shape.find(_P + "txBody")
     if text is not None:
-        fields["text " + at] = _take(text)
+        _text_fields(text, at, fields, asked)
     for row, tr in enumerate(shape.iterfind(f".//{_A}tbl/{_A}tr")):
         for col, cell in enumerate(tr.iterfind(_A + "tc")):
             body = cell.find(_A + "txBody")
             if body is not None:
-                fields[f"cell {at} row {row} col {col}"] = _take(body)
+                key = f"cell {at} row {row} col {col}"
+                if key in asked:
+                    fields[f"links {key}"] = _carried(body)
+                fields[key] = _take(body)
 
     props = shape.find(_P + "spPr")
     if props is None:
@@ -70,6 +219,10 @@ def _shape_fields(shape: Any, at: str, fields: dict[str, Any]) -> None:
         for child in list(props):
             if child.tag in _FILL:
                 fields["fill " + at] = _take(child)
+                continue
+            field = _PARTS.get(child.tag)
+            if field is not None and f"{field} {at}" in asked:
+                fields[f"{field} {at}"] = _take(child)
     if transform is not None:
         if "rot" in transform.attrib:
             fields["rotation " + at] = transform.attrib.pop("rot")
@@ -85,6 +238,7 @@ def _shape_fields(shape: Any, at: str, fields: dict[str, Any]) -> None:
                     transform.remove(pair)
         if not transform.attrib and not len(transform):
             transform.getparent().remove(transform)
+    _style_fields(shape, at, fields, asked)
 
 
 def _fields(
@@ -92,6 +246,7 @@ def _fields(
     data: bytes | None,
     number: int | None,
     whole: set[str],
+    asked: set[str],
     *,
     shapes: set[str] | None = None,
 ) -> dict[str, Any]:
@@ -99,19 +254,15 @@ def _fields(
         return {}
     if not name.endswith((".xml", ".rels")):
         return {name: data}
-    try:
-        root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
-    except etree.XMLSyntaxError as exc:
-        raise VerificationError(f"PowerPoint save refused, invalid XML in {name}") from exc
+    root = _parse(name, data)
     fields: dict[str, Any] = {}
     if name == "docProps/core.xml":
         modified = root.find("{http://purl.org/dc/terms/}modified")
         if modified is not None:
             fields[_MODIFIED] = modified.text
             modified.text = None
-    elif name.endswith(".rels") or name == "[Content_Types].xml":
-        # OPC relationships and type declarations are unordered.
-        root[:] = sorted(root, key=_xml)
+    elif name.endswith(".rels"):
+        return {name: _links(name, root)}
     elif name == "ppt/presentation.xml" and "slide list" in whole:
         order = root.find(_P + "sldIdLst")
         if order is not None:
@@ -166,7 +317,7 @@ def _fields(
                 else:
                     if shape.tag == _P + "grpSp":
                         extract(shape)
-                    _shape_fields(shape, at, fields)
+                    _shape_fields(shape, at, fields, asked)
 
         for tree in root.iter(_P + "spTree"):
             extract(tree)
@@ -174,6 +325,21 @@ def _fields(
             shapes.update(seen)
     fields[name] = _xml(root)
     return fields
+
+
+def _read(
+    name: str,
+    data: bytes | None,
+    number: int | None,
+    whole: set[str],
+    asked: set[str],
+    original: bytes | None,
+    parts: Collection[str],
+    shapes: set[str] | None = None,
+) -> dict[str, Any]:
+    if name == _TYPES:
+        return _declared(name, data, original, parts)
+    return _fields(name, data, number, whole, asked, shapes=shapes)
 
 
 def _slide_parts(presentation: Any) -> list[tuple[int, str]]:
@@ -222,8 +388,8 @@ class EditScope:
         self.consequences.add(compat)
 
     def link(self, slide: int, shape: int, relationships: str) -> None:
-        self.request(slide, shape, "shape")
-        self.link_targets[relationships] = f"slide {slide} shape {shape}"
+        self.request(slide, shape, "link")
+        self.link_targets[relationships] = f"link slide {slide} shape {shape}"
 
     def request(self, slide: int, shape: int, field: str) -> None:
         at = f"slide {slide} shape {shape}"
@@ -238,6 +404,20 @@ class EditScope:
             self.request(slide, shape, "text")
         else:
             self.cell(slide, shape, *address)
+
+    def frames(self, slide: int, shape: int) -> None:
+        """Moving or resizing an object that had its frame from the layout writes all of it."""
+        at = f"slide {slide} shape {shape}"
+        self.consequences.update(f"{edge} {at}" for edge in ("left", "top", "width", "height"))
+
+    def drops_links(
+        self, slide: int, shape: int, address: tuple[int, int] | None = None
+    ) -> None:
+        """The words that carried a link, field or equation were taken away on request."""
+        at = f"slide {slide} shape {shape}"
+        if address is not None:
+            at = f"cell {at} row {address[0]} col {address[1]}"
+        self.consequences.add(f"links {at}")
 
     def cell(self, slide: int, shape: int, row: int, col: int) -> None:
         self.requested.add(f"cell slide {slide} shape {shape} row {row} col {col}")
@@ -260,7 +440,14 @@ class EditScope:
             for archive in (before, after):
                 if len(archive.namelist()) != len(set(archive.namelist())):
                     raise VerificationError("PowerPoint save refused: duplicate package member")
-            names = before.NameToInfo.keys() | after.NameToInfo.keys() | (planned or {}).keys()
+            present, kept = (
+                # Folder entries hold nothing. Some writers add them and others don't.
+                {i.filename for i in archive.infolist() if i.file_size or not i.is_dir()}
+                for archive in (before, after)
+            )
+            # An added or lost part is reported under its own name, not again under its type.
+            both = present & kept
+            names = present | kept | (planned or {}).keys()
             matched: dict[str, str] = {}
             if planned is None:
                 from pptx import Presentation
@@ -297,8 +484,10 @@ class EditScope:
                     # Removed slides include all their fields, unlike edits of surviving slides.
                     number = None
                 try:
-                    prior = _fields(name, old, number, self.whole)
-                    saved = _fields(name, new, number, self.whole, shapes=saved_shapes)
+                    prior = _read(name, old, number, self.whole, self.requested, old, both)
+                    saved = _read(
+                        name, new, number, self.whole, self.requested, old, both, saved_shapes
+                    )
                 except _AmbiguousShape as exc:
                     if planned is not None:
                         raise
@@ -308,8 +497,14 @@ class EditScope:
                 intent = None
                 if planned is not None:
                     intent = (
-                        saved if expected == new else _fields(name, expected, number, self.whole)
+                        saved
+                        if expected == new
+                        else _read(name, expected, number, self.whole, self.requested, old, both)
                     )
+                    if name == _TYPES and _declared(name, expected, old, kept) != _declared(
+                        name, new, old, kept
+                    ):
+                        intent = {}
                 for key in prior.keys() | saved.keys() | (intent or {}).keys():
                     changed = prior.get(key) != saved.get(key)
                     if key == _MODIFIED:

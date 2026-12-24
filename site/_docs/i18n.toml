@@ -78,7 +78,7 @@ description = "Have Coscribe do a job on its own, on a schedule or when somethin
 
 [en.groups.customize]
 title = "Customize"
-description = "Instructions, skills, connectors and design systems."
+description = "Instructions, skills, connectors, Coscribe MCP and design systems."
 
 [en.groups.reference]
 title = "Settings & help"
@@ -165,7 +165,7 @@ description = "让 Coscribe 自己按时间或在某件事发生时完成工作�
 
 [zh.groups.customize]
 title = "个性设置"
-description = "指令、技能、连接器和设计系统。"
+description = "指令、技能、连接器、Coscribe MCP 和设计系统。"
 
 [zh.groups.reference]
 title = "设置与帮助"

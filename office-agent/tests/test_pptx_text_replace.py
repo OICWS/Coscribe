@@ -62,14 +62,15 @@ def test_a_phrase_in_a_group_member_is_replaced_keeping_its_format(tmp_path: Pat
     assert {(r["shape"], r["count"]) for r in result["replaced"]} == {("0", 1), ("1/0", 1)}
 
 
-def test_a_phrase_across_runs_takes_the_format_it_starts_in(tmp_path: Path) -> None:
+def test_each_new_word_takes_the_format_of_the_word_it_replaces(tmp_path: Path) -> None:
     _deck(tmp_path)
 
     _edit(tmp_path, slide=1, find="售价 399", replace="现价 349")
 
     label, price, unit = _runs(tmp_path)
-    assert (label.text, price.text, unit.text) == ("现价 349", "", " 元")
+    assert (label.text, price.text, unit.text) == ("现价 ", "349", " 元")
     assert label.font.bold is None
+    assert price.font.bold and str(price.font.color.rgb) == "C2410C"
 
 
 def test_replace_records_only_the_matching_cell_and_text_box(tmp_path: Path) -> None:

@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
+from coscribe_pptx.text_edit import Line, rewrite_text
 from coscribe_pptx.theme import (
     apply_cjk_font_fix,
     apply_theme,
@@ -23,7 +24,7 @@ from ..._svg_slide import add_svg_slide
 from ..._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf, render_thumbnail
 from ...pptx_templates import load_builtin_templates as _load_builtin_templates
 from ...pptx_templates import load_pptx_templates as _load_pptx_templates
-from ..markdown_blocks import parse_blocks
+from ..markdown_blocks import parse_blocks, parse_inline_runs
 from . import slide_builders as sb
 from .qa import (
     check_overflow,
@@ -149,9 +150,7 @@ class TemplateToolsMixin(ToolkitBase):
                 left_text, right_text = sb.split_two_column(remaining_chunk)
                 left_blocks = parse_blocks(left_text)
                 right_blocks = parse_blocks(right_text)
-                left_headings = [b for b in left_blocks if b.kind == "heading"]
-                title = left_headings[0].text if left_headings else ""
-                left_body = [b for b in left_blocks if b.kind != "heading"]
+                title, left_body = sb.title_and_body(left_blocks)
                 if any(b.kind == "table" for b in left_body) or any(
                     b.kind == "table" for b in right_blocks
                 ):
@@ -174,10 +173,9 @@ class TemplateToolsMixin(ToolkitBase):
                 continue
 
             blocks = parse_blocks(remaining_chunk)
-            headings = [block for block in blocks if block.kind == "heading"]
-            title = headings[0].text if headings else ""
-            table_blocks = [block for block in blocks if block.kind == "table"]
-            other_blocks = [block for block in blocks if block.kind not in ("heading", "table")]
+            title, body = sb.title_and_body(blocks)
+            table_blocks = [block for block in body if block.kind == "table"]
+            other_blocks = [block for block in body if block.kind != "table"]
 
             if layout_id == "icon-list":
                 if table_blocks:
@@ -206,7 +204,7 @@ class TemplateToolsMixin(ToolkitBase):
                 self._require_single_table(table_blocks)
                 sb.add_table_slide(prs, title, table_blocks[0].rows)
             else:
-                sb.add_bullet_slide(prs, title, blocks)
+                sb.add_bullet_slide(prs, title, body)
         prs.save(write.package)
         report = write.commit(write.files)
 
@@ -289,9 +287,7 @@ class TemplateToolsMixin(ToolkitBase):
                     f"chunk {index} has one) -- use WritePresentation for a table "
                     f"slide."
                 )
-            headings = [block for block in blocks if block.kind == "heading"]
-            title = headings[0].text if headings else ""
-            body_blocks = [block for block in blocks if block.kind != "heading"]
+            title, body_blocks = sb.title_and_body(blocks)
             if title:
                 if slide.shapes.title is None:
                     raise ValueError(
@@ -489,6 +485,12 @@ class TemplateToolsMixin(ToolkitBase):
             "placeholder_warnings": leftover_placeholder_warnings(prs),
         }
 
+    @staticmethod
+    def _rewrite(edit: Any, slide: int, shape: Any, lines: list[Line], what: str) -> None:
+        edit.scope.text(slide, shape.shape_id, None)
+        if rewrite_text(shape.text_frame._txBody, lines, f"{what} of slide {slide}"):
+            edit.scope.drops_links(slide, shape.shape_id)
+
     def _change_text(
         self,
         edit: Any,
@@ -508,7 +510,15 @@ class TemplateToolsMixin(ToolkitBase):
         prs = edit.prs
         target_slide = self._slide_in(prs, slide or int(bool(find)))
         replaced = (
-            replace_text(prs, slide, find, replace, remove, record=edit.scope.text)
+            replace_text(
+                prs,
+                slide,
+                find,
+                replace,
+                remove,
+                record=edit.scope.text,
+                drops_links=edit.scope.drops_links,
+            )
             if find else None
         )
         written = {"replace": _echo(replace)} if find else {}
@@ -519,8 +529,8 @@ class TemplateToolsMixin(ToolkitBase):
                     f"new title text -- Read the slide first to see what's "
                     f"actually there."
                 )
-            edit.scope.request(slide, target_slide.shapes.title.shape_id, "text")
-            sb.set_title(target_slide, title)
+            lines = [Line(parse_inline_runs(line)) for line in title.split("\n")]
+            self._rewrite(edit, slide, target_slide.shapes.title, lines, "The title")
             written["title"] = _echo(target_slide.shapes.title.text)
         if content is not None:
             blocks = parse_blocks(content)
@@ -537,7 +547,7 @@ class TemplateToolsMixin(ToolkitBase):
                     f"text -- Read the slide first to see what's actually "
                     f"there, or try a different placeholder_index."
                 )
-            edit.scope.request(slide, body_placeholder.shape_id, "text")
-            sb.fill_content_placeholder(body_placeholder, blocks)
+            lines = [Line(parse_inline_runs(b.text), b.kind != "paragraph") for b in blocks]
+            self._rewrite(edit, slide, body_placeholder, lines, "The body text")
             written["content"] = _echo(body_placeholder.text)
         return {"slide": slide, "replaced": replaced, "written": written}

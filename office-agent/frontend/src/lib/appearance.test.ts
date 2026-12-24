@@ -38,6 +38,12 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
   expect(root.dataset.interfaceFont).toBe("system");
   expect(root.hasAttribute("data-default-font")).toBe(false);
   expect(root.lang).toBe("zh-CN");
+
+  await setAppearance("interfaceFont", "segoe-ui");
+  expect(updateConfig).toHaveBeenLastCalledWith({ COSCRIBE_INTERFACE_FONT: "segoe-ui" });
+  expect(root.dataset.interfaceFont).toBe("segoe-ui");
+  expect(root.hasAttribute("data-default-font")).toBe(false);
+  expect(JSON.parse(localStorage.getItem("coscribe-appearance")!).interfaceFont).toBe("segoe-ui");
   localStorage.setItem("coscribe-appearance", JSON.stringify({ uiLanguage: "en" }));
   window.dispatchEvent(new StorageEvent("storage", { key: "coscribe-appearance" }));
   expect(root.lang).toBe("en");
