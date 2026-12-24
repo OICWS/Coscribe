@@ -76,7 +76,7 @@ describe("compareVersions", () => {
     expect(compareVersions(older, edited).steps).toEqual([{ id: "b", title: "b", change: "changed" }, moved("b")]);
   });
 
-  it("follows a path by its label when the paths beside it change", () => {
+  it("follows a path when the paths beside it or their labels change", () => {
     const lanes = (...made: [string, ...string[]][]): Workflow => ({
       version: 1,
       inputs: [],
@@ -88,5 +88,9 @@ describe("compareVersions", () => {
     expect(changes(older, lanes(["B", "b"], ["C", "c"]))).toEqual(["changed p", "removed a"]);
     expect(changes(older, lanes(["A2", "a"], ["B", "b"], ["C", "c"]))).toEqual(["changed p"]);
     expect(changes(older, lanes(["B", "b", "a"], ["C", "c"]))).toEqual(["changed p", "moved a"]);
+    expect(changes(older, lanes(["B", "a"], ["A", "b"], ["C", "c"]))).toEqual(["changed p"]);
+    expect(changes(older, lanes(["B", "a"], ["C", "b"], ["D", "c"]))).toEqual(["changed p"]);
+    expect(changes(older, lanes(["X", "b"], ["C", "c"]))).toEqual(["changed p", "removed a"]);
+    expect(changes(older, lanes(["A", "b"], ["B", "a"], ["C", "c"]))).toEqual(["moved b", "moved a"]);
   });
 });

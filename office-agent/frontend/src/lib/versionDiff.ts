@@ -44,21 +44,48 @@ function placed(workflow: Workflow): PlacedStep[] {
   ];
 }
 
-function pathLabels(block: WorkflowStep | undefined): string[] {
-  if (block?.kind === "choice") return block.cases.map((path) => path.is);
-  return block?.kind === "parallel" ? block.lanes.map((path) => path.label) : [];
+interface Path {
+  label: string;
+  steps: string[];
 }
 
-/** The key `list` had before, when it is a numbered path: its number changes as paths beside it are
- * added, removed or reordered, so it goes by its label, and by its number only when relabelled. */
+function pathsOf(block: WorkflowStep | undefined): Path[] {
+  const ids = (steps: WorkflowStep[]) => steps.map((step) => step.id);
+  if (block?.kind === "choice") return block.cases.map((path) => ({ label: path.is, steps: ids(path.steps) }));
+  if (block?.kind === "parallel") return block.lanes.map((path) => ({ label: path.label, steps: ids(path.steps) }));
+  return [];
+}
+
+/** For each numbered path of a block, the number it had before. Labels and numbers can both change
+ * in one save, so beyond a path that kept both, the paths that share the most steps are the same. */
+function pathsBefore(older: Path[], newer: Path[]): Map<number, number> {
+  const same = new Map<number, number>();
+  newer.forEach((path, now) => {
+    if (older[now]?.label === path.label) same.set(now, now);
+  });
+  const pairs = newer.flatMap((path, now) =>
+    older.map((old, was) => ({
+      now,
+      was,
+      shared: path.steps.filter((id) => old.steps.includes(id)).length,
+      likeness: (old.label === path.label ? 2 : 0) + (now === was ? 1 : 0),
+    })),
+  );
+  pairs.sort((a, b) => b.shared - a.shared || b.likeness - a.likeness);
+  const taken = new Set(same.values());
+  for (const { now, was, shared } of pairs) {
+    if (shared === 0 || same.has(now) || taken.has(was)) continue;
+    same.set(now, was);
+    taken.add(was);
+  }
+  return same;
+}
+
+/** The key `list` had before: only a numbered path's can differ. */
 function keyBefore(list: ListRef, older?: WorkflowStep, newer?: WorkflowStep): string {
   const [kind, number] = (list.arm ?? "").split(":");
   if (number === undefined) return listKey(list);
-  const was = pathLabels(older);
-  const now = pathLabels(newer);
-  const same = was.indexOf(now[Number(number)]);
-  if (same >= 0) return `${list.parent}:${kind}:${same}`;
-  return now.includes(was[Number(number)]) ? "a new path" : listKey(list);
+  return `${list.parent}:${kind}:${pathsBefore(pathsOf(older), pathsOf(newer)).get(Number(number)) ?? "new"}`;
 }
 
 /** The steps both versions have that are on another path now, or in another order on theirs. */
