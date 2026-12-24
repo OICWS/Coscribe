@@ -67,9 +67,7 @@ class CheckpointUpkeep:
         self._host = host
         self._task: asyncio.Task[None] | None = None
         self._stopped = False
-        self._chat = "~" not in host.thread_id and not host.thread_id.startswith(
-            SCHEDULED_THREAD_PREFIX
-        )
+        self._chat = not host.thread_id.startswith(SCHEDULED_THREAD_PREFIX)
         if self._chat:
             CheckpointConversations.bound(host.checkpointer, host.thread_id, self._low_space)
 
