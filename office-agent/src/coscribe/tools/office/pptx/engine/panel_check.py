@@ -26,7 +26,7 @@ from .history import slide_id
 Receipt = dict[str, list[str]]
 
 
-def _images(part: Any) -> dict[str, bytes]:
+def pictures_of(part: Any) -> dict[str, bytes]:
     # The media filenames are numbered by first use, so compare resolved content.
     return {
         rel.rId: rel.target_part.blob
@@ -43,11 +43,11 @@ def _inherited_pictures(parts: list[Any]) -> dict[tuple[str, str], bytes]:
         (str(part.partname), rid): data
         for part in parts
         if part.content_type in layers
-        for rid, data in _images(part).items()
+        for rid, data in pictures_of(part).items()
     }
 
 
-def _links(part: Any) -> dict[str, tuple[str, bool, str]]:
+def links_of(part: Any) -> dict[str, tuple[str, bool, str]]:
     """Bind the destinations behind the drawing's relationship IDs.
 
     Images, charts and notes have content checks that survive renumbering.
@@ -80,7 +80,7 @@ def _picture_bindings(slide: Any, template_shapes: int) -> tuple[list[bytes], li
     The compiler may share one image part across several objects or allocate
     fresh relationship IDs. Compare bytes in drawing order, not part names.
     """
-    images = _images(slide.part)
+    images = pictures_of(slide.part)
     embed = qn("r:embed")
     used = set()
 
@@ -158,7 +158,7 @@ def _bindings(part: Any) -> dict[str, Any]:
     return bound
 
 
-def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
+def dependencies_of(part: Any, scale: float) -> dict[tuple[str, str], Any]:
     found = {}
     for slot, rel in _bindings(part).items():
         if rel.is_external:
@@ -343,7 +343,7 @@ class PanelCheck:
             or original.notes != section.notes
             or _chart_specs(original) != _chart_specs(section)
         ):
-            self.submitted_dependencies = _dependencies(projected.part, 1)
+            self.submitted_dependencies = dependencies_of(projected.part, 1)
         if original is None or _picture_sources(original) != _picture_sources(section):
             _, self.submitted_pictures = _picture_bindings(projected, template_shapes)
 
@@ -437,14 +437,14 @@ class PanelCheck:
             reference = (
                 self.projection if prior is None and self.projection is not None else original
             )
-            if _links(reference.part) != _links(slide.part):
+            if links_of(reference.part) != links_of(slide.part):
                 self.collateral.append(f"link target slide {number}")
             if prior is None and self.submitted_dependencies is not None:
                 expected = self.submitted_dependencies
-                actual = _dependencies(slide.part, 1)
+                actual = dependencies_of(slide.part, 1)
             else:
-                expected = _dependencies(original.part, min(1, scale))
-                actual = _dependencies(slide.part, min(1, 1 / scale))
+                expected = dependencies_of(original.part, min(1, scale))
+                actual = dependencies_of(slide.part, min(1, 1 / scale))
             if expected != actual:
                 self.collateral.append(f"chart or notes slide {number}")
             if prior is None and self.projection is not None:
@@ -477,7 +477,7 @@ class PanelCheck:
 
     def _check_retained_pictures(self, old: Any, new: Any, number: int) -> None:
         """Only an undo or redo may restore a recorded image on a retained slide."""
-        images, saved = _images(old), _images(new)
+        images, saved = pictures_of(old), pictures_of(new)
         if images != saved:
             if images.keys() == saved.keys() and all(
                 images[key] == data or sha256(data).hexdigest() in self.restored_pictures
