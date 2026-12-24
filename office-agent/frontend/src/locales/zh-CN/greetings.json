@@ -134,6 +134,7 @@
   "handoffFailure": "未能将问题交给助手处理",
   "handoff": "正在交给助手处理…",
   "investigate": "准备查找本次执行失败的原因",
+  "stillLoading": "对话还在加载，加载完会自动显示。",
   "retryHelp": "对话还没加载好。你可以重试，也可以先查看设置或其他页面。",
   "connecting": "正在加载对话…",
   "retryChat": "重新加载对话",

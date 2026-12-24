@@ -132,13 +132,15 @@ def test_chart_refuses_to_retype_a_lossy_series_cell(
 def test_chart_leaves_identifiers_outside_selected_values_alone(tmp_path: Path) -> None:
     ids = ["90418026098765371", "90418026098765372", "00004172"]
     path = _chart_ids(tmp_path, ids)
+    book = load_workbook(path)
+    for row, count in ((2, 430), (3, 2175), (4, -2)):
+        book["Data"][f"B{row}"], book["Data"][f"D{row}"] = count, 0.125
+    book.save(path)
     edit = next(t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "EditSpreadsheet")
     report = edit(path=path.name, ops=[{**_CHART, "source": "Data!A1:D4", "columns": ["B", "D"]}])
     receipt = report["receipt"]
     assert "chart Charts!G2" in receipt["requested"] and receipt["collateral"] == []
-    assert {s for s in receipt["allowed_consequences"] if s.startswith("cell ")} == {
-        f"cell Data!{col}{row}" for col in ("B", "D") for row in (2, 3, 4)
-    }
+    assert not [s for s in receipt["allowed_consequences"] if s.startswith("cell ")]
     book = load_workbook(path)
     sheet = book["Data"]
     with zipfile.ZipFile(path) as archive:
@@ -154,25 +156,14 @@ def test_chart_leaves_identifiers_outside_selected_values_alone(tmp_path: Path) 
 
 
 @pytest.mark.parametrize(
-    "values,numbers",
-    [
-        (["0", "-15", "+5"], [0, -15, 5]),
-        (["０", "１,２４０", "-２,１７５"], [0, 1240, -2175]),
-        (
-            ["123,456,789,012,345", "123,456,789,012,340,000", "-１２００"],
-            [123456789012345, 123456789012340000, -1200],
-        ),
-        (
-            ["123456789012345", "1234567890123450", "-123456789012345"],
-            [123456789012345, 1234567890123450, -123456789012345],
-        ),
-    ],
+    "values", [["0", "-15", "+5"], ["０", "１,２４０", "-２,１７５"], ["12.5%", "0.5", "1,240"]]
 )
-def test_chart_still_converts_ordinary_exact_integers(
-    tmp_path: Path, values: list[str], numbers: list[int]
+def test_chart_names_counts_written_as_text_and_changes_none(
+    tmp_path: Path, values: list[str]
 ) -> None:
     path = _chart_ids(tmp_path, values)
+    original = path.read_bytes()
     edit = next(t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "EditSpreadsheet")
-    edit(path=path.name, ops=[{**_CHART, "source": "Data!A1:C4", "columns": ["C"]}])
-    sheet = load_workbook(path)["Data"]
-    assert [sheet[f"C{r}"].value for r in range(2, 5)] == numbers
+    with pytest.raises(ValueError, match="Data!C2, Data!C3, Data!C4: numbers written as text"):
+        edit(path=path.name, ops=[{**_CHART, "source": "Data!A1:C4", "columns": ["C"]}])
+    assert path.read_bytes() == original

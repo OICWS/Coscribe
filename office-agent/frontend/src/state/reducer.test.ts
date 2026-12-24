@@ -65,9 +65,9 @@ describe("state", () => {
   };
 
   it("keeps usage on state refresh but forgets the old model’s cache and usage on switch", () => {
-    const state = stateWith({ model: "m1", totalTokens: 1234, cacheStats: { cacheReadTokens: 1100, inputTokens: 1200, hitRate: 0.92 } });
+    const state = stateWith({ model: "m1", totalTokens: 1234, usageEstimated: true, cacheStats: { cacheReadTokens: 1100, inputTokens: 1200, hitRate: 0.92 } });
     expect(run(state, event).totalTokens).toBe(1234);
-    expect(run(state, { ...event, model: "m2" })).toMatchObject({ totalTokens: 0, cacheStats: null });
+    expect(run(state, { ...event, model: "m2" })).toMatchObject({ totalTokens: 0, usageEstimated: false, cacheStats: null });
   });
 
   it("replaces every thread setting at once", () => {

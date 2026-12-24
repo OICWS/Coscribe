@@ -5,6 +5,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from coscribe_docx import shown_text
+
+from ..._native_docx_tracks.tracks import _norm
+
 # Column edges closer than this (in twentieths of a point) are one edge: two halves of a split
 # table rarely end at exactly the same width.
 _SNAP = 40
@@ -18,6 +22,10 @@ def _w(name: str) -> str:
 
 def _text(element: Any) -> str:
     return "".join(t.text or "" for t in element.iter(_w("t")))
+
+
+def _in_a_cell(table: Any, wanted: str) -> bool:
+    return any(_norm(wanted)[0] in _norm(shown_text(cell))[0] for cell in table.iter(_w("tc")))
 
 
 def _empty_part(element: Any) -> bool:
@@ -173,7 +181,7 @@ def join_tables(document: Any, text: str, what: str) -> str:
     if not wanted:
         raise ValueError(f"{what}: table is empty")
     body = document.element.body
-    tables = [t for t in body.iterchildren(_w("tbl")) if wanted in _text(t)]
+    tables = [t for t in body.iterchildren(_w("tbl")) if _in_a_cell(t, wanted)]
     if not tables:
         raise ValueError(f"{what}: no table holds {text!r}")
     if len(tables) > 1:

@@ -134,6 +134,7 @@
   "handoffFailure": "Couldn't hand off to AI",
   "handoff": "Handing off to AI…",
   "investigate": "Preparing to investigate the failed run",
+  "stillLoading": "Still loading this conversation. It appears here by itself.",
   "retryHelp": "The conversation hasn’t loaded. Settings and other pages are available.",
   "connecting": "Loading conversation…",
   "retryChat": "Retry conversation",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +32,21 @@ class DelegateUsage:
     tokens: int = 0
     tool_uses: int = 0
     last_tool: dict[str, Any] | None = None
+    # Calls that have no result yet, by id: parallel ones finish in any order.
+    _unfinished: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def started(self, call_id: str, name: str, args: dict[str, Any]) -> None:
+        self.tool_uses += 1
+        self.last_tool = {"tool_name": name, "arguments": args}
+        self._unfinished[call_id] = self.last_tool
+
+    def finished(self, call_id: str) -> dict[str, Any] | None:
+        """The call this id started, or None if it isn't one still running."""
+        return self._unfinished.pop(call_id, None)
+
+    @property
+    def current_tool(self) -> dict[str, Any] | None:
+        return next(reversed(self._unfinished.values()), None)
 
 
 @dataclass
@@ -53,6 +68,7 @@ class DelegateRun:
         self.record.tokens = usage.tokens
         self.record.tool_uses = usage.tool_uses
         self.record.last_tool = usage.last_tool
+        self.record.current_tool = usage.current_tool
         await self.save()
 
     async def decide(self, pause: AgentReply) -> Any:
@@ -106,5 +122,6 @@ class DelegateRun:
             task.error = (str(exc) or type(exc).__name__)[:2000]
         finally:
             task.pending_approval = None
+            task.current_tool = None
             task.finished_at = datetime.now(UTC).isoformat()
             await self.save()

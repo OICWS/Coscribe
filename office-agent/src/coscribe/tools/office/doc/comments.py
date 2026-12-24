@@ -26,8 +26,8 @@ class DocCommentNotFound(KeyError):
 
 
 class DocCommentRefused(ValueError):
-    """A comment this module will not make. `code` says why (`no_block`, `empty` or `too_long`);
-    the caller shows its own text for it, never this exception's."""
+    """A comment this module will not make. `code` says why (`no_block`, `moved`, `empty` or
+    `too_long`); the caller shows its own text for it, never this exception's."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -56,12 +56,26 @@ def _where(anchor: Any, blocks: list[str]) -> dict[str, Any]:
 
 
 def add_doc_comment(
-    path: Path, *, block: int, text: str, author: str, sent: bool, quote: str = ""
+    path: Path,
+    *,
+    block: int,
+    text: str,
+    author: str,
+    sent: bool,
+    quote: str = "",
+    seen: str | None = None,
 ) -> dict[str, Any]:
     """A new comment on block `block` of the Doc. `sent` says it went to coscribe as a message;
     `quote` is the words of the block it was made on, when it was made on some. `DocCommentRefused`
-    (a code, not a text) for a block that does not exist or an empty or too long text."""
+    (a code, not a text) for a block that does not exist or an empty or too long text. `seen` is the
+    block as the person's page showed it: when the file changed since and that text is not at
+    `block` any more, the comment goes to the one block that still has it, or is refused."""
     blocks = read_doc(path.read_text(encoding="utf-8")).blocks
+    if seen is not None and not (block < len(blocks) and blocks[block].text == seen):
+        same = [i for i, other in enumerate(blocks) if other.text == seen]
+        if len(same) != 1:
+            raise DocCommentRefused("moved")
+        block = same[0]
     if not 0 <= block < len(blocks):
         raise DocCommentRefused("no_block")
     comment = {

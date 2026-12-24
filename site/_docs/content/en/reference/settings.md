@@ -63,6 +63,19 @@ Add a key or token once, give it to the workspaces that need it and specify whic
 > [!IMPORTANT]
 > The model cannot read the value through these records. A program running with your Windows permissions could still read the credential store directly. Check the source before running local programs.
 
+## Storage · See and free space {#storage}
+
+**Storage** lists what Coscribe keeps on your computer, where it is and how much space it takes. Documents in your own folders aren't counted. The sizes are added up when you open the page, so a large folder can take a moment.
+
+| Group | What you can do |
+|---|---|
+| **Can be cleared** | Choose **Clear…** to delete unused page previews, the full text of long script results, temporary files or old logs. Previews that a conversation still shows are kept. |
+| **In your folders** | **Uploaded files** are copies of what you attached. Choose **Choose files…** to see which conversations use each one and move some to the Recycle Bin. |
+| **Can be removed and installed again**, **Managed elsewhere** | **Manage** opens the page where you remove them. |
+| **Needed by Coscribe** | Shown so you know what takes space. Key files are listed by size only. |
+
+Nothing is cleared while Coscribe is working or waiting for your answer. Clearing can't be undone, except for files moved to the Recycle Bin.
+
 ## Skills, Connectors, Design systems
 
 See [Skills and plugins](../customize/skills.md), [Connectors](../customize/connectors.md) and [Design systems](../customize/design-systems.md).

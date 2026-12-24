@@ -522,7 +522,7 @@ class DocxToolkit(WorkspaceToolkit):
         """Edit and MultiEdit on a Word file: plain replacements inside paragraphs, saved once
         and only when every edit applies."""
         edit = ParagraphEdit(self._check_editable(path), "Edit" if len(edits) == 1 else "MultiEdit")
-        replacements, plain = edit_paragraph_text(edit.document.element, edits, edit.targets)
+        replacements, plain = edit_paragraph_text(edit.document.element, edits, edit.plans)
         result: dict[str, object] = {"replacements": replacements}
         if plain:
             result["note"] = "old_text matched once Read's markdown marks were left out."
