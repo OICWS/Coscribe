@@ -12,6 +12,8 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from coscribe_docx import Fields, body_fields, compare_fields, differences, unlinked, untyped
+from coscribe_docx.package import COMMENTS, Package
+from coscribe_ooxml import assert_wml_valid
 from lxml import etree
 
 from ....runtime import current_agent
@@ -19,7 +21,7 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W14, W
 from ..._native_docx_tracks.spans import Plan
 from ._locate import _locate_paragraph, _locate_replacement
-from ._review import _changes
+from ._tracked import Revision, own_text, revisions
 from ._xml import _TrackedDocxHost
 
 _ASSETS = ("word/media/", "word/embeddings/", "word/charts/")
@@ -29,6 +31,8 @@ _RELATIONS = {
     "AddDocumentImage": {"image"},
     "EmbedDocumentFile": {"image", "oleObject"},
     "EditDocumentReview": {"comments", "commentsExtended"},
+    "AcceptTrackedChanges": set(),
+    "RejectTrackedChanges": set(),
 }
 _BODY = ("paragraph ", "body structure")
 
@@ -40,27 +44,39 @@ class _Revision(NamedTuple):
     markup: bytes
 
 
-def _revision_key(node: Any) -> str:
-    return f"revision {node.tag[len(W) :]} {node.get(W + 'id')}"
+class _Keys:
+    """The name of each revision in the comparison. Where the original file gives one ID to
+    changes of several authors, the author is part of the name."""
 
+    def __init__(self, found: list[Revision]) -> None:
+        authors: dict[tuple[str, str], set[str]] = {}
+        for revision in found:
+            authors.setdefault((revision.element.tag, revision.id), set()).add(revision.author)
+        self.shared = {key for key, names in authors.items() if len(names) > 1}
 
-def _revisions(root: Any) -> Fields:
-    changes: Fields = {}
-    for node in root.iter(W + "ins", W + "del"):
-        changes.setdefault(_revision_key(node), []).append(
-            _Revision(
-                dict(node.attrib),
-                "".join(t.text or "" for t in node.iter(W + "t", W + "delText")),
-                frozenset(
-                    (mark.tag, mark.get(W + "id", ""))
-                    for mark in node.iter(
-                        W + "commentRangeStart", W + "commentRangeEnd", W + "commentReference"
-                    )
-                ),
-                etree.tostring(node, method="c14n", exclusive=True),
+    def __call__(self, revision: Revision) -> str:
+        tag = revision.element.tag
+        by = f" by {revision.author}" if (tag, revision.id) in self.shared else ""
+        return f"revision {tag[len(W) :]} {revision.id}{by}"
+
+    def fields(self, found: list[Revision]) -> Fields:
+        changes: Fields = {}
+        for revision in found:
+            node = revision.element
+            changes.setdefault(self(revision), []).append(
+                _Revision(
+                    dict(node.attrib),
+                    own_text(node),
+                    frozenset(
+                        (mark.tag, mark.get(W + "id", ""))
+                        for mark in node.iter(
+                            W + "commentRangeStart", W + "commentRangeEnd", W + "commentReference"
+                        )
+                    ),
+                    etree.tostring(node, method="c14n", exclusive=True, with_tail=False),
+                )
             )
-        )
-    return changes
+        return changes
 
 
 def _design_scope(
@@ -128,6 +144,7 @@ class WordEdit(SingleFileCommit):
         self.design: tuple[str, str] | None = None
         self.revisions: Fields = {}
         self.selected: set[str] = set()
+        self.around: set[str] = set()
         self.planned: Fields = {}
         self.parts: dict[str, bytes] = {}
         self.definitions: set[str] = set()
@@ -145,48 +162,61 @@ class WordEdit(SingleFileCommit):
     def select_revisions(
         self, *, author: str = "", operations: list[dict[str, Any]] | None = None
     ) -> None:
-        self.revisions = _revisions(self.document.element)
-        if operations is not None:
-            # Review only settles listed text changes. Keep paragraph marks in
-            # the snapshot so any attempt to settle them is still caught.
-            all_ids = any(op.get("op") in ("accept_all", "reject_all") for op in operations)
+        """Bind the call to the changes it names, read from the file before any is settled."""
+        found = revisions(Package(self.original))
+        self.keys = _Keys(found)
+        self.revisions = self.keys.fields(found)
+        if operations is None:
+            chosen = [r for r in found if author in ("", r.author)]
+        else:
+            every = any(op.get("op") in ("accept_all", "reject_all") for op in operations)
             ids = {
                 str(op.get("change")) for op in operations if op.get("op") in ("accept", "reject")
             }
-            self.selected = {
-                _revision_key(node)
-                for node in _changes(self.document.element)
-                if all_ids or node.get(W + "id") in ids
-            }
-            return
-        for key, edits in self.revisions.items():
-            if not author or all(change.attributes.get(W + "author") == author for change in edits):
-                self.selected.add(key)
+            chosen = [r for r in found if every or r.id in ids]
+        self.selected = {self.keys(revision) for revision in chosen}
+        inner = {revision.element for revision in chosen}
+        self.around = {
+            self.keys(revision)
+            for revision in found
+            if any(e is not revision.element and e in inner for e in revision.element.iter())
+        } - self.selected
 
-    def plan_review(self, body: bytes, comments: dict[str, bytes], links: Any) -> None:
-        self.planned = body_fields(body)
-        # A comment can split a run inside a pending insertion. Only the exact
-        # planned markup is eligible, with its original text and revision intact.
-        if self.revisions:
-            planned = _revisions(
-                etree.fromstring(body, parser=etree.XMLParser(resolve_entities=False))
+    def plan_review(self, package: Package, left: list[tuple[Revision, str]]) -> None:
+        """Take the edited parts as the plan, except for changes nobody asked to settle."""
+        self.candidate = package.to_bytes()
+        self.parts = {
+            name: data
+            for name, data in package.changed().items()
+            if name not in (package.main, package.rels, "[Content_Types].xml")
+        }
+        for name, root in package.stories():
+            if name == package.main or name in self.parts:
+                assert_wml_valid(root, self.action)
+        if (comments := package.existing(COMMENTS)) is not None:
+            assert_wml_valid(comments, f"{self.action} comments")
+        self.planned = body_fields(etree.tostring(package.document))
+        kept = {self.keys(revision) for revision, _ in left}
+        for key, edited in self.keys.fields(revisions(package)).items():
+            original = self.revisions.get(key)
+            if original is None:
+                continue
+            # A comment can split a run inside a pending insertion. Only the exact planned
+            # markup is eligible, with its original text and revision intact. An insertion
+            # another one parted has two halves with one id.
+            commented = (
+                key.startswith("revision ins ")
+                and len(original) == len(edited)
+                and all(
+                    old.attributes == new.attributes
+                    and old.text == new.text
+                    and old.anchors <= new.anchors
+                    for old, new in zip(original, edited, strict=True)
+                )
             )
-            for key in (planned.keys() & self.revisions.keys()) - self.selected:
-                original, edited = self.revisions[key], planned[key]
-                # An insertion another one parted has two halves with one id.
-                if (
-                    key.startswith("revision ins ")
-                    and len(original) == len(edited)
-                    and all(
-                        old.attributes == new.attributes
-                        and old.text == new.text
-                        and old.anchors <= new.anchors
-                        for old, new in zip(original, edited, strict=True)
-                    )
-                ):
-                    self.planned[key] = edited
-        self.parts = comments
-        self._plan_links(links)
+            if key in kept or key in self.around or (key not in self.selected and commented):
+                self.planned[key] = edited
+        self._plan_links(package.xml(package.rels))
 
     def _plan_links(self, links: Any) -> None:
         # A new image of the expected type can still point to a different file.
@@ -195,8 +225,6 @@ class WordEdit(SingleFileCommit):
                 self.planned[f"relationship {rel.get('Id')}"] = dict(rel.attrib)
 
     def _plan_document(self) -> None:
-        from coscribe_ooxml import assert_wml_valid
-
         doc = self.document
         assert_wml_valid(doc.element, self.action)
         self.planned = body_fields(doc.part.blob)
@@ -238,14 +266,7 @@ class WordEdit(SingleFileCommit):
         before, after = compare_fields(self.original, data, main)
         if self.revisions:
             before.update(self.revisions)
-            with ZipFile(BytesIO(data)) as saved:
-                after.update(
-                    _revisions(
-                        etree.fromstring(
-                            saved.read(main), parser=etree.XMLParser(resolve_entities=False)
-                        )
-                    )
-                )
+            after.update(self.keys.fields(revisions(Package(data))))
         if self.parts:
             with ZipFile(BytesIO(self.original)) as original, ZipFile(BytesIO(data)) as saved:
                 for part, value in self.parts.items():
@@ -292,17 +313,22 @@ class WordEdit(SingleFileCommit):
         allowed = {k for k in self.planned.keys() - before.keys() if k.startswith("relationship ")}
         allowed.update(self.definitions & (after.keys() - before.keys()))
         if self.action in ("AcceptTrackedChanges", "RejectTrackedChanges", "EditDocumentReview"):
-            allowed.update(self.revisions.keys() & self.planned.keys())
-            comments = {k for k in self.parts if k not in before or before[k] != self.parts[k]}
-            if self.selected:
-                allowed.update(
-                    k
-                    for k in comments
-                    if k not in before and not len(etree.fromstring(self.parts[k]))
-                )
-            return self.selected | (comments - allowed), allowed | changed
+            allowed.update(self.revisions.keys() & self.planned.keys() | self.around)
+            # A header is compared with the section that shows it. Its own part is in the plan.
+            for key in before.keys() & after.keys():
+                if key.startswith(("header section ", "footer section ")):
+                    (link, (_, linked)), (new_link, (_, new_linked)) = before[key], after[key]
+                    if link == new_link and linked == new_linked and self._is_planned(link):
+                        self.planned[key] = after[key]
+                        allowed.add(key)
+            parts = {k for k in self.parts if before.get(k) != self.parts[k]}
+            return self.selected | parts, allowed | changed
         allowed.update(k for k in self.parts if k not in before)
         return changed, allowed
+
+    def _is_planned(self, link: str) -> bool:
+        part = self.document.part.rels[link].target_part.partname
+        return str(part).lstrip("/") in self.parts
 
     def valid(self, data: BytesIO, report: dict[str, Any]) -> bool:
         return hashlib.sha256(data.getbuffer()).digest() == self.checked

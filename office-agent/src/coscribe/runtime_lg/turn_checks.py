@@ -322,7 +322,7 @@ def _receipt_line(content: str, *, script: bool) -> str:
         return f"Verified that the saved bytes match the whole file replacement. {_VISUAL}"
     return (
         "The comparison found only requested edits and allowed consequences "
-        f"in the fields it checked. {_VISUAL}"
+        f"in the fields it checked. Don't check this edit again with a script. {_VISUAL}"
     )
 
 

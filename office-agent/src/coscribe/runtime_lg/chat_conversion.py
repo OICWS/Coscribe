@@ -12,27 +12,22 @@ from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from sqlite3 import Connection
 from typing import cast
 
 from . import checkpoint_store as store
-from .chat_store import SCHEMA, ChatSaver, MessageLog, cleanup, discard, restore
+from .chat_store import SCHEMA, ChatSaver, MessageLog, cleanup, discard, restore, same
 
 logger = logging.getLogger(__name__)
 __all__ = ["open_chat_store"]
 
 
 def _copy(
-    old: sqlite3.Connection,
-    db: sqlite3.Connection,
-    log: MessageLog,
-    key: tuple[str, str, str],
-    path_column: str,
+    old: Connection, db: Connection, log: MessageLog, key: tuple[str, str, str], path_column: str
 ) -> None:
     where = " WHERE thread_id=? AND checkpoint_ns=? AND checkpoint_id=?"
     checkpoint = "SELECT parent_checkpoint_id,type,checkpoint,metadata FROM checkpoints" + where
-    pending = (
-        "SELECT task_id,{},idx,channel,type,value FROM writes" + where + " ORDER BY task_id,idx"
-    )
+    pending = f"SELECT task_id,{{}},idx,channel,type,value FROM writes{where} ORDER BY task_id,idx"
     parent, kind, blob, meta = old.execute(checkpoint, key).fetchone()
     cp = log.serde.loads_typed((kind, blob))
     if meta is not None:
@@ -46,12 +41,12 @@ def _copy(
     saved = db.execute(checkpoint, key).fetchone()
     copied = db.execute(pending.format("task_path"), key).fetchall()
     reread = restore(db, log.folder, log.serde, key[0], log.serde.loads_typed(saved[1:3]))
-    if (reread, saved[0], saved[3], copied) != (cp, parent, meta, writes):
+    if not same(reread, cp) or (saved[0], saved[3], copied) != (parent, meta, writes):
         raise ValueError("Checkpoint did not round-trip")
 
 
 def _thread(
-    old: sqlite3.Connection, db: sqlite3.Connection, log: MessageLog, thread: str, path_column: str
+    old: Connection, db: Connection, log: MessageLog, thread: str, path_column: str
 ) -> None:
     # A legacy writer can change even a pending effect while the converter is stopped.
     digest = hashlib.sha256()
@@ -94,11 +89,11 @@ def _thread(
             db.execute("REPLACE INTO progress VALUES(?,?,?,?)", (thread, ns, cid, version))
 
 
-def _ready(db: sqlite3.Connection) -> bool:
+def _ready(db: Connection) -> bool:
     return bool(db.execute("PRAGMA user_version").fetchone()[0])
 
 
-def _convert(db: sqlite3.Connection, src: Path, log: MessageLog) -> None:
+def _convert(db: Connection, src: Path, log: MessageLog) -> None:
     with closing(sqlite3.connect(src.resolve().as_uri() + "?mode=rw", uri=True)) as old:
         # A reserved lock excludes old writers and serializes competing converters.
         # No DDL, VACUUM or saver setup may run against this connection.
@@ -164,7 +159,11 @@ async def open_chat_store(original: Path) -> AsyncIterator[ChatSaver]:
     ):
         raise ValueError("Linked chat database or directory")
     if not path.exists() and original.exists():
-        needed = store.START_RESERVE + original.stat().st_size
+        with closing(sqlite3.connect(original.resolve().as_uri() + "?mode=ro", uri=True)) as old:
+            pages, free, size = old.execute(
+                "SELECT * FROM pragma_page_count, pragma_freelist_count, pragma_page_size"
+            ).fetchone()
+        needed = store.START_RESERVE + (pages - free) * size
         if store.free_space(original) < needed:
             raise OSError(f"Chat conversion needs {needed:,} bytes free on {original.parent}")
     path.parent.mkdir(mode=0o700, exist_ok=True)

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from zipfile import ZipFile
 
-from openpyxl import load_workbook
+from coscribe_xlsx import open_workbook, value_text
 from openpyxl.utils.cell import column_index_from_string, coordinate_to_tuple, range_boundaries
 from openpyxl.xml.functions import iterparse
 
@@ -254,7 +254,9 @@ def _cells(sheet: Any, cached: dict[tuple[int, int], Any]) -> tuple[list[Any], d
         value = cached.get((cell.row, cell.column)) if cell.data_type == "f" else raw
         shown = _display(value, cell.number_format)[:32_767]
         # Keep formatted durations in the value bar unless a formula takes precedence.
-        raw_text = shown if value is None or isinstance(value, timedelta) else str(value)[:32_767]
+        raw_text = (
+            shown if value is None or isinstance(value, timedelta) else value_text(value)[:32_767]
+        )
         text_left -= len(shown) + len(formula or raw_text)
         if text_left < 0:
             raise WorkbookTooLarge
@@ -312,7 +314,7 @@ def _dimensions(sheet: Any) -> dict[str, Any]:
 def read_spreadsheet(path: Path, name: str | None) -> dict[str, Any]:
     with path.open("rb") as stream:
         _check_size(stream)
-        workbook = load_workbook(stream, keep_links=False)
+        workbook = open_workbook(stream, keep_links=False)
         try:
             sheets = [ws.title for ws in workbook.worksheets if ws.sheet_state == "visible"]
             if not sheets or (name is not None and name not in sheets):
@@ -320,7 +322,7 @@ def read_spreadsheet(path: Path, name: str | None) -> dict[str, Any]:
             active = getattr(workbook.active, "title", None)
             sheet = workbook[name or (active if active in sheets else sheets[0])]
             stream.seek(0)
-            values = load_workbook(stream, data_only=True, keep_links=False)
+            values = open_workbook(stream, data_only=True, keep_links=False)
             try:
                 cached = {
                     key: {

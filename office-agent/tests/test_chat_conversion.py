@@ -253,3 +253,52 @@ async def test_resuming_never_publishes_stale_checkpoints_or_effects(tmp_path, c
                 "SELECT * FROM writes WHERE thread_id='scheduled-a'"
             )
     assert snapshot(src) == before
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_nan_in_artifact_and_metadata_survives_reopen(tmp_path, legacy):
+    import math
+
+    from langchain_core.messages import ToolMessage
+
+    src = tmp_path / "old.db"
+    first = AsyncSqliteSaver.from_conn_string(str(src)) if legacy else open_chat_store(src)
+    chat = [HumanMessage(str(i), id=str(i)) for i in range(100)]
+    chat.append(
+        ToolMessage(
+            "value",
+            tool_call_id="call",
+            id="result",
+            artifact={"v": float("nan")},
+            response_metadata={"nested": [float("nan")]},
+        )
+    )
+    async with first as saver:
+        await put(saver, chat)
+    before = snapshot(src) if legacy else None
+    async with open_chat_store(src) as saver:
+        restored = await messages(saver)
+        assert restored[:-1] == chat[:-1]
+        assert restored[-1].id == "result"
+        assert math.isnan(restored[-1].artifact["v"])
+        assert math.isnan(restored[-1].response_metadata["nested"][0])
+    if legacy:
+        assert snapshot(src) == before
+
+
+async def test_only_live_pages_count_towards_conversion_space(tmp_path, monkeypatch):
+    src = tmp_path / "old.db"
+    async with AsyncSqliteSaver.from_conn_string(str(src)) as old:
+        await put(old, [HumanMessage("kept")])
+        await put(old, [HumanMessage("x" * 1_000_000)], config("removed"))
+        await old.adelete_thread("removed")
+    with closing(sqlite3.connect(src)) as db:
+        pages = db.execute("PRAGMA freelist_count").fetchone()[0]
+        size = db.execute("PRAGMA page_size").fetchone()[0]
+    assert pages > 100
+    before = snapshot(src)
+    available = checkpoint_store.START_RESERVE + src.stat().st_size - pages * size
+    monkeypatch.setattr(checkpoint_store, "free_space", lambda _: available)
+    async with open_chat_store(src) as saver:
+        assert (await messages(saver))[0].content == "kept"
+    assert snapshot(src) == before

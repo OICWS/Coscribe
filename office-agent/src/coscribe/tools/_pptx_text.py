@@ -4,14 +4,17 @@ cells), keeping how it looks.
 A paragraph's text is split into runs, each with its own font, size and colour, and a phrase can
 cross runs ("399" bold, " 元" plain). The match is found in the text of the runs between two line
 breaks (or fields, such as a slide number), never across one, so text never moves to another
-line; the replacement goes into the run the match starts in, and the matched characters leave
-the others, so every character that stays keeps its run's formatting.
+line. Only the words that differ change, and they look like the ones they replace
+(`coscribe_pptx.text_edit`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
+
+from coscribe_pptx.text_edit import replace_range
+from coscribe_pptx.text_edit import segments as _segments
 
 from ._pptx_shapes import walk
 
@@ -27,6 +30,7 @@ def replace_text(
     remove: bool = False,
     *,
     record: Callable[[int, int, tuple[int, int] | None], None] | None = None,
+    drops_links: Callable[[int, int, tuple[int, int] | None], None] | None = None,
 ) -> list[dict[str, object]]:
     """Replace every `find` on slide `slide` (0: every slide); where it was, by slide and shape.
     An empty `replace` deletes only with `remove`: a forgotten argument must not wipe a phrase
@@ -50,7 +54,8 @@ def replace_text(
                 continue
             count = 0
             for paragraph in shape.element.iter(f"{_A}p"):
-                hits = sum(_replace_in_runs(runs, find, replace) for runs in _segments(paragraph))
+                where = f"{shape.name!r} on slide {number}"
+                hits = _replace_in_paragraph(paragraph, find, replace, where)
                 if hits and record:
                     cell = next(paragraph.iterancestors(f"{_A}tc"), None)
                     address = None
@@ -59,6 +64,8 @@ def replace_text(
                         rows = row.getparent().findall(f"{_A}tr")
                         address = rows.index(row), row.findall(f"{_A}tc").index(cell)
                     record(number, shape.shape_id, address)
+                    if remove and drops_links:
+                        drops_links(number, shape.shape_id, address)
                 count += hits
             if count:
                 found.append({"slide": number, "shape": path, "name": shape.name, "count": count})
@@ -71,39 +78,16 @@ def replace_text(
     return found
 
 
-def _segments(paragraph: Any) -> list[list[Any]]:
-    """The paragraph's text runs, split at every line break and field."""
-    segments: list[list[Any]] = [[]]
-    for child in paragraph:
-        if child.tag == f"{_A}r" and child.find(f"{_A}t") is not None:
-            segments[-1].append(child.find(f"{_A}t"))
-        elif child.tag in (f"{_A}br", f"{_A}fld"):
-            segments.append([])
-    return [segment for segment in segments if segment]
-
-
-def _replace_in_runs(runs: list[Any], find: str, replace: str) -> int:
-    texts = [run.text or "" for run in runs]
-    text = "".join(texts)
-    starts = []
-    at = text.find(find)
-    while at != -1:
-        starts.append(at)
-        at = text.find(find, at + len(find))
-    if not starts:
-        return 0
-    owner = [index for index, part in enumerate(texts) for _ in part]
-    rebuilt = [""] * len(runs)
-    position, pending = 0, iter(starts)
-    next_match = next(pending, None)
-    while position < len(text):
-        if position == next_match:
-            rebuilt[owner[position]] += replace
-            position += len(find)
-            next_match = next(pending, None)
-        else:
-            rebuilt[owner[position]] += text[position]
-            position += 1
-    for run, new_text in zip(runs, rebuilt, strict=True):
-        run.text = new_text
+def _replace_in_paragraph(paragraph: Any, find: str, replace: str, where: str) -> int:
+    starts: list[int] = []
+    at = 0
+    for text in _segments(paragraph):
+        found = text.find(find)
+        while found != -1:
+            starts.append(at + found)
+            found = text.find(find, found + len(find))
+        at += len(text)
+    # From the end, so that a replacement does not move the matches before it.
+    for start in reversed(starts):
+        replace_range(paragraph, start, start + len(find), replace, where)
     return len(starts)
