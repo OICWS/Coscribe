@@ -18,6 +18,7 @@ from typing import Any
 from .affected import Area, Cell, Reached, References, Unsupported, formulas, spread
 
 _SUBTOTAL = re.compile(r"\bSUBTOTAL\s*\(", re.IGNORECASE)
+_WORD = re.compile(r"[\w.\\?]+")
 _SECTION = re.compile(r';(?=(?:[^"]*"[^"]*")*[^"]*$)')
 _CONDITION = re.compile(r"\[(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d*)?)\]")
 _COMPARE: dict[str, Callable[[float, float], bool]] = {
@@ -127,11 +128,12 @@ class Limits:
             name.casefold()
             for scope in names
             for name, defined in scope.items()
-            if _SUBTOTAL.search(defined.attr_text or "")
+            if _SUBTOTAL.search(text := defined.attr_text or "")
+            and _leaving_out_hidden(text) != text
         }
         rewritten = {}
         for cell, text, _ in formulas(self.book):
-            if any(name in text.casefold() for name in total_names):
+            if total_names.intersection(_WORD.findall(text.casefold())):
                 self.unsure.add(cell)
             if not _SUBTOTAL.search(text):
                 continue
@@ -143,12 +145,12 @@ class Limits:
                     reads.unknown or any(rows.touch(*area) for area in areas)
                 )
 
-            if not hit(filtered):
+            replaced = _leaving_out_hidden(text)
+            if replaced == text or not hit(filtered):
                 continue
-            replaced = None if hit(by_hand) else _leaving_out_hidden(text)
-            if replaced is None:
+            if replaced is None or hit(by_hand):
                 self.unsure.add(cell)
-            elif replaced != text:
+            else:
                 rewritten[cell] = replaced
         return rewritten
 

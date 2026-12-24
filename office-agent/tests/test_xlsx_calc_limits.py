@@ -259,6 +259,17 @@ def test_a_filtered_row_stays_out_when_its_value_changes_to_match(tmp_path: Path
     assert _shown(path, "D1", "D2", "D3") == [30, 30, 130]
 
 
+def test_a_subtotal_that_leaves_out_every_hidden_row_is_never_in_doubt(tmp_path: Path) -> None:
+    path = _filtered(tmp_path / "f.xlsx", hidden=(3, 6))
+    book = load_workbook(path)
+    book["S"]["D4"] = "=SUBTOTAL(109,B2:B6)"
+    _saved(book, path)
+
+    _write(path, "B2", [40])
+
+    assert _shown(path, "D4") == [60]
+
+
 def test_a_filter_in_a_table_and_a_repeated_formula(tmp_path: Path) -> None:
     book = _book([["State", "N", "M"], ["READY", 10, 1], ["HOLD", 100, 2], ["READY", 20, 3]])
     sheet = book["S"]
