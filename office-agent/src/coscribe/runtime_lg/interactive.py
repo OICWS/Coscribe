@@ -63,6 +63,7 @@ class ChatInput:
     root: Path
     sent_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
     open_file: Mapping[str, Any] | None = None
+    memory: tuple[tuple[str, int, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -314,6 +315,7 @@ class ChatPass:
                 additional_kwargs={"notice": request.notice, "sent_at": request.sent_at},
                 response_metadata={
                     "coscribe_root": str(request.root.resolve()),
+                    **({"coscribe_memory": request.memory} if request.memory else {}),
                     **({"coscribe_open_file": request.open_file} if request.open_file else {}),
                 },
             )

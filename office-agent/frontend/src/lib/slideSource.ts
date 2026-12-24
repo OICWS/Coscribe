@@ -197,12 +197,30 @@ export function retag(el: Element, tag: string): Element {
 
 /** A paragraph's content split at its line breaks. */
 function lines(el: Element): Node[][] {
+  return split(el).filter((line) => line.some((node) => (node.textContent ?? "").trim()));
+}
+
+/** A break inside bold or coloured words ends the line for those too, so each side of it gets
+ * a copy of what it stands in. */
+function split(el: Element): Node[][] {
   const found: Node[][] = [[]];
   for (const node of Array.from(el.childNodes)) {
-    if (node instanceof Element && node.localName === "br") found.push([]);
-    else found[found.length - 1].push(node);
+    if (!(node instanceof Element) || !(node.localName === "br" || node.querySelector("br"))) {
+      found[found.length - 1].push(node);
+      continue;
+    }
+    const [first, ...rest] = node.localName === "br" ? [[], []] : split(node).map((line) => wrapped(node, line));
+    found[found.length - 1].push(...first);
+    found.push(...rest);
   }
-  return found.filter((line) => line.some((node) => (node.textContent ?? "").trim()));
+  return found;
+}
+
+function wrapped(el: Element, nodes: Node[]): Node[] {
+  if (!nodes.length) return [];
+  const copy = el.cloneNode(false) as Element;
+  copy.append(...nodes);
+  return [copy];
 }
 
 function item(doc: Document, nodes: Node[]): Element {

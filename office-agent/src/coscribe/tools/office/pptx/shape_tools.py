@@ -600,6 +600,7 @@ class ShapeToolsMixin(ToolkitBase):
         self, path: str, slide: int, chart_type: str, data: str, title: str = ""
     ) -> dict[str, object]:
         from pptx.chart.data import CategoryChartData
+        from pptx.chart.plot import BarPlot
         from pptx.enum.chart import XL_CHART_TYPE
         from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
@@ -684,6 +685,11 @@ class ShapeToolsMixin(ToolkitBase):
                 chart_xl_type, left, top, width, height, chart_data
             )
             chart = graphic_frame.chart
+            for plot in chart.plots:
+                if isinstance(plot, BarPlot):
+                    for series in plot.series:
+                        # PowerPoint draws a negative bar white when the file doesn't say.
+                        series._element.get_or_add_invertIfNegative().val = False
             if title:
                 chart.has_title = True
                 chart.chart_title.text_frame.text = title

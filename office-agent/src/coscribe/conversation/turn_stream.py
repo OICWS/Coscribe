@@ -17,7 +17,7 @@ from .doc_drafts import DocDrafts
 from .events import EventSink
 from .stopped_turn import keep_stopped_turn
 from .turn_record import TurnRecorder
-from .turn_text import format_reply, usage_after_compaction, usage_event
+from .turn_text import format_reply, usage_event
 
 
 class TurnStreamHost(Protocol):
@@ -34,6 +34,8 @@ class TurnStreamHost(Protocol):
     # Per tool name: (call id, arguments) of each call whose result hasn't come back yet.
     _pending_tool_args: dict[str, list[tuple[str, dict[str, Any]]]]
     _last_usage_metadata: chat_turn.UsageMetadata | None
+
+    def reset_context_usage(self, tokens_saved: int | None = None) -> None: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -137,6 +139,7 @@ class TurnStreamer:
                     )
                 if isinstance(event, chat_turn.ChatUpdate):
                     if info := event.compacted:
+                        host.reset_context_usage(info["tokens_saved"])
                         await websocket.send_json(
                             {
                                 "type": "compacted",
@@ -147,9 +150,6 @@ class TurnStreamer:
                                 "automatic": True,
                                 "retained_user_turns": info["retained_user_turns"],
                             }
-                        )
-                        host._last_usage_metadata = usage_after_compaction(
-                            host._last_usage_metadata, info["tokens_saved"]
                         )
                         if host._last_usage_metadata is not None:
                             await websocket.send_json(usage_event(host._last_usage_metadata))

@@ -59,7 +59,6 @@ import type { ProxySettings, ProxyTestResult, ProxyUpdate } from "../types/proxy
 import type {
   CommandsResponse,
   DoctorCheck,
-  ContextBreakdown,
   BackgroundScriptLog,
   FolderBrief,
   WorkspaceNotes,
@@ -688,11 +687,6 @@ export const stopBackgroundScript = (taskId: string) =>
   );
 export const clearFinishedBackgroundScripts = (threadId: string) =>
   del<{ removed: number }>(`/api/threads/${encodeURIComponent(threadId)}/background-tasks`);
-
-// -- Context-window breakdown -------------------------------------------
-
-export const getContextBreakdown = (threadId: string) =>
-  getJson<ContextBreakdown>(`/api/threads/${encodeURIComponent(threadId)}/context-breakdown`);
 
 // -- Slash commands -----------------------------------------------------
 

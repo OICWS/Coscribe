@@ -1,93 +1,97 @@
-"""Context-window breakdown: where a turn's token budget actually goes --
-the data behind ContextRing.tsx's expanded panel (click the ring in the
-composer). Real, previously-recorded research (runtime_lg/README.md's
-"Tool-loading context cost" section) already measured this once with an
-ad-hoc throwaway script (90 built-in tools ~27k tokens of JSON schema,
-INSTRUCTIONS ~7.4k tokens); this module ships the same kind of
-measurement as a real, on-demand feature instead, so the next
-architecture discussion about deferred tool loading has a live picture
-to point at instead of a stale one-time number.
+"""The last completed model call, with its provider total and estimated contributions.
 
-**Why tiktoken, not each provider's own tokenizer.** cl100k_base is a
-proxy -- Claude/Gemini/DeepSeek/Kimi/GLM/Ollama each have their own real
-tokenizer, none of them shipped as an installable Python package the
-same lightweight way tiktoken is. Same "right order of magnitude, not
-exact" trade-off the earlier ad-hoc investigation already accepted. The
-one number in this breakdown that actually matters for correctness --
-`total_tokens` -- comes from the provider's own last real usage report
-(ChatSessionLG._last_usage_metadata) when one exists, not this estimate;
-`messages` is the residual between that real total and the
-independently-measured static categories, so the reported total never
-drifts from what the provider actually charged for, and any tiktoken/
-real-tokenizer discrepancy is absorbed by the one category (messages)
-that's largest and most variable anyway, rather than distorting every
-category's own number with an artificial rescale.
+Diagnostics retain counts and references to the agent's fixed configuration, never
+a transcript or tool results. Expensive schema estimates run only on opening the panel.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
-from functools import lru_cache
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Any
 
+from ..runtime_lg import build_search_tools_tool, build_use_tool_tool, chat_turn, tool_name
+from ..tools import format_skill_listing
+from .turn_text import usage_event, usage_is_estimated
 
-@lru_cache(maxsize=1)
+
 def _encoder() -> Any:
-    import tiktoken
+    from tiktoken.registry import ENCODINGS
 
-    return tiktoken.get_encoding("cl100k_base")
+    # get_encoding may download a vocabulary. Opening the panel must work offline.
+    return ENCODINGS.get("cl100k_base")
 
 
 def count_text_tokens(text: str) -> int:
-    """Best-effort token count for a plain string. Falls back to a rough
-    chars-per-token estimate (never a crash, never 0 for non-empty text) if
-    tiktoken's encoding data can't be loaded -- it downloads
-    `cl100k_base.tiktoken` from a remote CDN on first use and caches it
-    locally, so a genuinely offline deployment (or a proxy that doesn't
-    cover that one host) fails every call, not just the first. A real,
-    live-reported bug: this used to return 0 on that failure, which -- since
-    every one of build_context_breakdown's static categories (system
-    prompt/skills/system tools/MCP tools) routes through this function --
-    silently zeroed out four of its seven categories at once with no error
-    shown, while `messages` (computed from the provider's own real usage
-    report, not this estimate) kept reporting correctly and absorbed the
-    entire total. That looked exactly like "tools/prompt cost nothing,"
-    the opposite of the real problem, on a screen whose whole purpose is
-    showing where the budget actually goes."""
     if not text:
         return 0
     try:
-        return len(_encoder().encode(text))
+        if encoder := _encoder():
+            return len(encoder.encode_ordinary(text))
     except Exception:
-        return _fallback_token_estimate(text)
+        pass
+    return max(1, len(text.encode("utf-8", errors="replace")) // 4)
 
 
-def _fallback_token_estimate(text: str) -> int:
-    """~4 chars/token is the standard rough English-text heuristic (the same
-    order of magnitude OpenAI's own tokenizer docs quote) -- not accurate,
-    but "roughly right order of magnitude" is what this module's own
-    docstring already promises for tiktoken's cl100k_base proxy itself, so
-    this fallback only has to clear that same bar, not be exact."""
-    return max(1, len(text) // 4)
+def memory_reference(name: str, text: str, revision: str | None = None) -> tuple[str, int, str]:
+    return (
+        name,
+        count_text_tokens(text),
+        revision or hashlib.sha256(text.encode(errors="replace")).hexdigest(),
+    )
 
 
-def count_tool_schema_tokens(tools: list[Any]) -> int:
-    """Sum of each tool's JSON schema, as actually sent to a provider --
-    via the same `convert_to_openai_tool` every provider integration in
-    this codebase already goes through, so this measures the real
-    payload shape, not a guess at it. One bad tool (a schema that fails
-    to convert) is skipped, not fatal to the whole count -- a diagnostic
-    panel degrading gracefully beats it crashing over one odd tool."""
+def tool_schema_items(tools: Sequence[Any]) -> list[dict[str, Any]]:
     from langchain_core.utils.function_calling import convert_to_openai_tool
 
-    total = 0
+    items = []
     for tool in tools:
         try:
-            schema = convert_to_openai_tool(tool)
+            size = count_text_tokens(json.dumps(convert_to_openai_tool(tool)))
         except Exception:
+            # A diagnostic must not prevent the rest of the panel from opening.
             continue
-        total += count_text_tokens(json.dumps(schema))
-    return total
+        items.append({"name": tool_name(tool), "tokens": size})
+    return items
+
+
+def _memory_items(memory: Sequence[tuple[str, int, str]]) -> list[dict[str, Any]]:
+    # Changed notes can appear several times in a request. Each copy costs tokens.
+    items: dict[tuple[str, str], dict[str, Any]] = {}
+    for name, tokens, revision in memory:
+        item = items.setdefault((name, revision), {"name": name, "revision": revision, "tokens": 0})
+        item["tokens"] += tokens
+        if name.startswith(".coscribe/memory/"):
+            item["file"] = name.removeprefix(".coscribe/memory/")
+    return list(items.values())
+
+
+def _skill_items(listing: str) -> list[dict[str, Any]]:
+    return [
+        {"name": line.partition(": ")[0], "tokens": count_text_tokens("- " + line)}
+        for line in listing.split("\n- ")[1:]
+    ]
+
+
+def _category(key: str, label: str, tokens: int) -> dict[str, Any]:
+    return {"key": key, "label": label, "tokens": tokens}
+
+
+def _fit_budget(rows: list[dict[str, Any]], budget: int) -> None:
+    # Providers use different tokenizers. Cumulative rounding keeps every expanded
+    # group consistent with its row, even when the provider total is much lower.
+    estimated = sum(row["tokens"] for row in rows)
+    if not estimated or estimated == budget:
+        return
+    cumulative = allocated = 0
+    for row in rows:
+        cumulative += row["tokens"]
+        target = cumulative * budget // estimated
+        row["tokens"] = target - allocated
+        allocated = target
 
 
 def build_context_breakdown(
@@ -100,65 +104,125 @@ def build_context_breakdown(
     auto_compact_threshold: float,
     last_total_tokens: int | None,
     last_total_estimated: bool = False,
+    memory: Sequence[tuple[str, int, str]] = (),
+    deferred_base: Sequence[Any] = (),
+    deferred_mcp: Sequence[Any] = (),
 ) -> dict[str, Any]:
-    """Assemble the full breakdown dict the GET /api/threads/{id}/
-    context-breakdown endpoint returns. `instructions` is
-    ChatSessionLG._instructions (the full, already-assembled system
-    prompt string); `skills_listing` is the exact substring
-    format_skill_listing(...) produced for the currently-enabled skills
-    (recomputed fresh here, not re-derived from the concatenated
-    instructions string, since splitting a string back into its own
-    parts is fragile where independently re-running the same formatter
-    that produced it in the first place is not) -- subtracted out of
-    `instructions` before counting so "system prompt" and "skills" don't
-    double-count the same text. `base_tools` excludes MCP-sourced tools
-    (ChatSessionLG._base_tools); `mcp_tools` is exactly those
-    (ChatSessionLG._extra_tools).
-    """
-    system_prompt_text = (
-        instructions.replace(skills_listing, "") if skills_listing else instructions
-    )
-    system_prompt_tokens = count_text_tokens(system_prompt_text)
-    skills_tokens = count_text_tokens(skills_listing)
-    system_tools_tokens = count_tool_schema_tokens(base_tools)
-    mcp_tools_tokens = count_tool_schema_tokens(mcp_tools)
-    static_tokens = system_prompt_tokens + skills_tokens + system_tools_tokens + mcp_tools_tokens
+    prompt = instructions.replace(skills_listing, "", 1) if skills_listing else instructions
+    loaded = {
+        "system_tools": tool_schema_items(base_tools),
+        "mcp_tools": tool_schema_items(mcp_tools),
+        "memory_files": _memory_items(memory),
+        "skills": _skill_items(skills_listing),
+    }
+    groups = [
+        {"key": key, "items": items, "deferred": False} for key, items in loaded.items() if items
+    ]
+    for key, tools in (
+        ("system_tools_deferred", deferred_base),
+        ("mcp_tools_deferred", deferred_mcp),
+    ):
+        if tools:
+            groups.append({"key": key, "items": tool_schema_items(tools), "deferred": True})
 
-    if last_total_tokens is not None and last_total_tokens > static_tokens:
-        total_tokens = last_total_tokens
-        messages_tokens = last_total_tokens - static_tokens
-        total_is_estimated = last_total_estimated
-    else:
-        # No real usage yet (a brand-new thread), or the real total came
-        # back smaller than this estimate's own static portion (the
-        # tiktoken proxy overcounting relative to the real provider
-        # tokenizer) -- either way, there's no trustworthy real number
-        # to anchor "messages" against, so report the static estimate
-        # as the whole total instead of showing a nonsensical negative
-        # messages count.
-        total_tokens = static_tokens
-        messages_tokens = 0
-        total_is_estimated = True
+    def cost(key: str) -> int:
+        return sum(item["tokens"] for item in loaded[key])
 
-    usable_before_compact = context_window * auto_compact_threshold
-    autocompact_buffer_tokens = max(0, context_window - int(usable_before_compact))
-    free_space_tokens = max(0, int(usable_before_compact) - total_tokens)
-
+    categories = [
+        _category("system_tools", "System tools", cost("system_tools")),
+        _category("mcp_tools", "MCP tools", cost("mcp_tools")),
+        _category("system_prompt", "System prompt", count_text_tokens(prompt)),
+        _category("skills", "Skills", count_text_tokens(skills_listing)),
+        _category("memory_files", "Memory files", cost("memory_files")),
+    ]
+    estimated = sum(c["tokens"] for c in categories)
+    total_tokens = last_total_tokens or estimated
+    total_is_estimated = not last_total_tokens or last_total_estimated
+    if estimated > total_tokens:
+        _fit_budget(categories, total_tokens)
+    for category in categories:
+        _fit_budget(loaded.get(category["key"], []), category["tokens"])
     return {
         "context_window": context_window,
         "total_tokens": total_tokens,
         "total_is_estimated": total_is_estimated,
+        "has_usage": not total_is_estimated,
+        "compact_auto": max(1, int(context_window * auto_compact_threshold)),
+        "groups": groups,
         "categories": [
-            {"key": "messages", "label": "Messages", "tokens": messages_tokens},
-            {"key": "system_tools", "label": "System tools", "tokens": system_tools_tokens},
-            {"key": "mcp_tools", "label": "MCP tools", "tokens": mcp_tools_tokens},
-            {"key": "system_prompt", "label": "System prompt", "tokens": system_prompt_tokens},
-            {"key": "skills", "label": "Skills", "tokens": skills_tokens},
-            {
-                "key": "autocompact_buffer",
-                "label": "Autocompact buffer",
-                "tokens": autocompact_buffer_tokens,
-            },
-            {"key": "free_space", "label": "Free space", "tokens": free_space_tokens},
+            _category("messages", "Messages and other", max(0, total_tokens - estimated)),
+            *categories,
+            _category("free_space", "Free space", max(0, context_window - total_tokens)),
         ],
     }
+
+
+@dataclass(frozen=True)
+class ContextSnapshot:
+    model: str
+    root: str
+    window: int
+    instructions: str
+    tools: Sequence[Any]
+    connector_names: frozenset[str]
+    bound_names: frozenset[str]
+    threshold: float
+    usage: chat_turn.UsageMetadata | None = None
+    memory: tuple[tuple[str, int, str], ...] = ()
+
+    def observed(self, request: Any, response: Any) -> ContextSnapshot:
+        """Capture the usage alongside the post-deferral tools and post-compaction
+        memory references of this call, before another response can replace it."""
+        replies = getattr(response, "result", [response])
+        usage = next(
+            (r.usage_metadata for r in replies if getattr(r, "usage_metadata", None)), None
+        )
+        memory = tuple(
+            reference
+            for message in request.messages
+            if chat_turn.is_human(message)
+            and message.response_metadata.get("coscribe_root") == self.root
+            for reference in message.response_metadata.get("coscribe_memory", ())
+        )
+        return replace(
+            self,
+            bound_names=frozenset(tool_name(t) for t in request.tools),
+            usage=usage,
+            memory=memory,
+        )
+
+    @cached_property
+    def breakdown(self) -> dict[str, Any]:
+        # Use the listing bound in this request, even if skills on disk changed since.
+        start = self.instructions.find(format_skill_listing([]))
+        listing = self.instructions[start:].split("\n\n", 1)[0] if start >= 0 else ""
+        base: list[Any] = []
+        mcp: list[Any] = []
+        held_base: list[Any] = []
+        held_mcp: list[Any] = []
+        for tool in self.tools:
+            name = tool_name(tool)
+            sent, held = (mcp, held_mcp) if name in self.connector_names else (base, held_base)
+            (sent if name in self.bound_names else held).append(tool)
+        if held_base or held_mcp:
+            base.extend([build_search_tools_tool([*held_base, *held_mcp]), build_use_tool_tool()])
+        result = build_context_breakdown(
+            instructions=self.instructions,
+            skills_listing=listing,
+            base_tools=base,
+            mcp_tools=mcp,
+            deferred_base=held_base,
+            deferred_mcp=held_mcp,
+            context_window=self.window,
+            auto_compact_threshold=self.threshold,
+            last_total_tokens=self.usage["total_tokens"] if self.usage else None,
+            last_total_estimated=self.usage is not None and usage_is_estimated(self.usage),
+            memory=self.memory,
+        )
+        if self.usage:
+            result.update(
+                (k, v)
+                for k, v in usage_event(self.usage).items()
+                if k not in {"type", "total_tokens"}
+            )
+        return dict(result, model=self.model)

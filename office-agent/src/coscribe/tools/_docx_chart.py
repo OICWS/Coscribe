@@ -128,6 +128,9 @@ def _chart_xml(
         )
         value_axis.find("c:majorTickMark", ns).addprevious(number_format)
 
+    for name in root.iterfind(".//c:barChart/c:ser/c:tx", ns):
+        # Word draws a negative bar white when the file doesn't say.
+        name.addnext(etree.Element(f"{{{_C}}}invertIfNegative", val="0"))
     if colors:
         _paint_series(root, chart_type, len(categories), colors)
 

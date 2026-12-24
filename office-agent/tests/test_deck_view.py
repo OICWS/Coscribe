@@ -4,10 +4,13 @@ wrote them."""
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+from lxml import etree
 from PIL import Image
 
 from coscribe.tools.files import FileToolkit
@@ -30,7 +33,8 @@ def _deck(tmp_path: Path, *pages: str) -> Path:
     folder.mkdir()
     Image.new("RGB", (96, 44), (30, 120, 200)).save(folder / "photo.png")
     for i, page in enumerate(pages, start=1):
-        (folder / f"{i:02d}.svg").write_text(page, encoding="utf-8")
+        kind = "html" if page.startswith("<section") else "svg"
+        (folder / f"{i:02d}.{kind}").write_text(page, encoding="utf-8")
     assert build_deck(folder, tmp_path / "deck.pptx", resource_root=tmp_path).ok
     return tmp_path / "deck.pptx"
 
@@ -371,3 +375,217 @@ def test_native_wrap_uses_only_the_matching_rendered_box(
     assert styles[0]["previewLines"] == ["Quarterly results and", "annual forecasts"]
     assert styles[1]["previewLines"] == ["Quarterly results and annual", "forecasts"]
     assert "previewLines" not in styles[2]
+
+
+_CHART_BOX = "left:100px;top:100px;width:1500px;height:900px"
+
+
+def _native(tmp_path: Path, body: str) -> Any:
+    """The drawing of the one chart or table of a slide."""
+    svg = etree.fromstring(slide_svg(_deck(tmp_path, f"<section>{body}</section>"), 0, tmp_path))
+    [drawing] = [g for g in svg.iter("{*}g") if g.get("data-native")]
+    return drawing
+
+
+def _chart(tmp_path: Path, **spec: Any) -> Any:
+    spec = {"type": "column", "categories": ["x", "y"], **spec}
+    spec["series"] = [
+        {"name": name, "values": values} for name, values in zip("AB", spec["series"], strict=False)
+    ]
+    return _native(tmp_path, f'<x-chart style="{_CHART_BOX}">{json.dumps(spec)}</x-chart>')
+
+
+def _bars(drawing: Any, vertical: bool) -> dict[str, list[tuple[float, float]]]:
+    """The two ends of each bar by its colour, along the value axis."""
+    found: dict[str, list[tuple[float, float]]] = {"4472C4": [], "ED7D31": []}
+    at, size = ("y", "height") if vertical else ("x", "width")
+    for rect in drawing.iter("{*}rect"):
+        colour = rect.get("fill", "").lstrip("#")
+        if colour in found:
+            start = float(rect.get(at, ""))
+            found[colour].append((start, start + float(rect.get(size, ""))))
+    return found
+
+
+@pytest.mark.parametrize("kind", ["column", "bar"])
+@pytest.mark.parametrize("grouping", ["stacked", "percentStacked"])
+def test_stacked_bars_grow_away_from_zero_on_both_sides(  # Bug 162
+    tmp_path: Path, kind: str, grouping: str
+) -> None:
+    drawing = _chart(tmp_path, type=kind, grouping=grouping, series=[[80, 40], [-20, 60]])
+
+    bars = _bars(drawing, kind == "column")
+    (up, down), (first, second) = zip(bars["4472C4"], bars["ED7D31"], strict=True)
+    if kind == "column":  # y grows downwards
+        assert up[1] == pytest.approx(down[0], abs=0.02)
+        assert first[0] == pytest.approx(second[1], abs=0.02)
+    else:
+        assert up[0] == pytest.approx(down[1], abs=0.02)
+        assert first[1] == pytest.approx(second[0], abs=0.02)
+    lengths = [b - a for a, b in (up, down, first, second)]
+    assert [round(n / lengths[1], 2) for n in lengths] == [4, 1, 2, 3]
+
+
+@pytest.mark.parametrize("axis", [{}, {"minimum": 0, "maximum": 1}, {"number_format": "0%"}])
+def test_shares_of_the_whole_end_at_100_percent(  # Bug 187
+    tmp_path: Path, axis: dict[str, Any]
+) -> None:
+    drawing = _chart(
+        tmp_path, grouping="percentStacked", series=[[50, 1], [50, 3]], axes={"value": axis}
+    )
+
+    labels = ["".join(text.itertext()) for text in drawing.iter("{*}text")]
+    assert [label for label in labels if "%" in label] == ["0%", "20%", "40%", "60%", "80%", "100%"]
+    bars = _bars(drawing, vertical=True)
+    halves, quarters = zip(bars["4472C4"], bars["ED7D31"], strict=True)
+    assert halves[0][1] - halves[1][0] == pytest.approx(quarters[0][1] - quarters[1][0], abs=0.05)
+    assert 100 <= halves[1][0] < halves[0][1] <= 1000
+
+
+def test_a_bar_beyond_the_end_of_its_axis_is_cut_off_there(tmp_path: Path) -> None:
+    axis = {"minimum": 20, "maximum": 60}
+    drawing = _chart(tmp_path, series=[[90, 40], [10, 60]], axes={"value": axis})
+
+    bars = _bars(drawing, vertical=True)
+    full, half = bars["4472C4"]
+    below, _top = bars["ED7D31"]
+    assert full[1] - full[0] == pytest.approx(2 * (half[1] - half[0]), abs=0.05)
+    assert below[0] == below[1]
+
+
+def _outlines(drawing: Any, tag: str) -> list[list[tuple[float, float]]]:
+    return [
+        [(float(x), float(y)) for x, y in (p.split(",") for p in shape.get("points").split())]
+        for shape in drawing.iter(f"{{*}}{tag}")
+    ]
+
+
+def test_a_line_beyond_the_end_of_its_axis_keeps_its_slope(tmp_path: Path) -> None:
+    drawing = _chart(
+        tmp_path,
+        type="line",
+        categories=["x", "y", "z", "w"],
+        series=[[100, 0, -50, 25], [0, 50, 50, 0]],
+        axes={"value": {"minimum": 0, "maximum": 50}},
+    )
+
+    first, last, inside = _outlines(drawing, "polyline")
+    (x, bottom), (y, top), (z, _top), (w, _bottom) = inside
+    # From 100 to 0 it comes in halfway; from -50 to 25 two thirds of the way.
+    assert first == [pytest.approx(p, abs=0.02) for p in [((x + y) / 2, top), (y, bottom)]]
+    entry = (z + (w - z) * 2 / 3, bottom)
+    assert last == [pytest.approx(p, abs=0.02) for p in [entry, (w, (top + bottom) / 2)]]
+
+
+def test_an_area_beyond_the_end_of_its_axis_keeps_its_slope(tmp_path: Path) -> None:
+    axes = {"value": {"minimum": 0, "maximum": 50}}
+    drawing = _chart(tmp_path, type="area", series=[[100, 0], [50, 50]], axes=axes)
+
+    cut, whole = _outlines(drawing, "polygon")
+    (x, top), (y, _top), (_x, bottom), _corner = sorted(whole, key=lambda p: (p[1], p[0]))
+    corners = {(round(px), round(py)) for px, py in cut}
+    middle = round((x + y) / 2)
+    assert corners == {
+        (round(x), round(top)),
+        (middle, round(top)),
+        (round(y), round(bottom)),
+        (round(x), round(bottom)),
+    }
+
+
+def test_a_stacked_area_stands_on_the_one_below(tmp_path: Path) -> None:
+    drawing = _chart(tmp_path, type="area", grouping="stacked", series=[[10, 20], [30, 10]])
+
+    lower, upper = _outlines(drawing, "polygon")
+    assert upper[2:] == lower[1::-1]
+
+
+@pytest.mark.parametrize(
+    ("cell", "lines"),
+    [
+        ("10<br/>20", ["10", "20"]),
+        ("10 20", ["10 20"]),
+        ("10<br/><br/>20", ["10", "", "20"]),
+        ("one<br/>two words", ["one", "two words"]),
+    ],
+)
+def test_a_table_cell_keeps_its_line_breaks(  # Bug 246
+    tmp_path: Path, cell: str, lines: list[str]
+) -> None:
+    box = "left:100px;top:100px;width:900px;height:600px"
+    drawing = _native(tmp_path, f'<table style="{box}"><tr><td>{cell}</td></tr></table>')
+
+    texts = list(drawing.iter("{*}text"))
+    assert ["".join(text.itertext()).strip() for text in texts] == lines
+    heights = [float(text.get("y", "")) for text in texts]
+    assert heights == sorted(set(heights))
+
+
+def _imported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prs: Any) -> list[dict[str, Any]]:
+    from coscribe.tools.office.pptx import foreign_deck
+    from coscribe.tools.office.pptx.engine import view_foreign
+
+    prs.save(str(tmp_path / "in.pptx"))
+    monkeypatch.setattr(view_foreign, "_pdf", lambda *_: None)
+    elements: list[dict[str, Any]] = foreign_deck(tmp_path / "in.pptx", tmp_path)["slides"][0][
+        "elements"
+    ]
+    return elements
+
+
+@pytest.mark.parametrize("part", ["off", "ext"])
+def test_a_title_can_take_only_its_place_or_its_size_from_the_layout(  # Bug 281
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, part: str
+) -> None:
+    from pptx import Presentation
+
+    prs = Presentation()
+    title = prs.slides.add_slide(prs.slide_layouts[5]).shapes.title
+    title.text = "Report"
+    x, y, w, h = title.left, title.top, title.width, title.height
+    title.left, title.top, title.width, title.height = 100, 200, 3000000, 400000
+    xfrm = title._element.spPr.find("{*}xfrm")
+    xfrm.remove(xfrm.find(f"{{*}}{part}"))
+    wide, high = prs.slide_width, prs.slide_height
+
+    [element] = _imported(tmp_path, monkeypatch, prs)
+
+    place, size = ((x, y), (3000000, 400000)) if part == "off" else ((100, 200), (w, h))
+    assert element["box"] == [place[0] / wide, place[1] / high, size[0] / wide, size[1] / high]
+
+
+@pytest.mark.parametrize(
+    ("turn", "boxes"),
+    [
+        ({}, [(1, 2, 2, 1), (4, 3, 1, 1)]),
+        ({"flipH": "1"}, [(3, 2, 2, 1), (1, 3, 1, 1)]),
+        ({"flipV": "1"}, [(1, 3, 2, 1), (4, 2, 1, 1)]),
+        ({"rot": "10800000"}, [(3, 3, 2, 1), (1, 2, 1, 1)]),
+        ({"rot": "5400000"}, [(3, 1, 1, 2), (2, 4, 1, 1)]),
+        ({"rot": "5400000", "flipH": "1"}, [(3, 3, 1, 2), (2, 1, 1, 1)]),
+    ],
+)
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_shape_is_hit_where_its_turned_group_shows_it(  # Bug 215
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    turn: dict[str, str],
+    boxes: list[tuple[int, int, int, int]],
+    nested: bool,
+) -> None:
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = Inches(10), Inches(10)
+    group = prs.slides.add_slide(prs.slide_layouts[6]).shapes.add_group_shape()
+    inner = group.shapes.add_group_shape() if nested else group
+    for place in ((1, 2, 2, 1), (4, 3, 1, 1)):
+        inner.shapes.add_textbox(*(Inches(n) for n in place))
+    for name, value in turn.items():
+        group._element.grpSpPr.find("{*}xfrm").set(name, value)
+
+    elements = _imported(tmp_path, monkeypatch, prs)
+
+    found = [[round(share * 10, 3) for share in element["box"]] for element in elements]
+    assert found == [[float(n) for n in box] for box in boxes]

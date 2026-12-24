@@ -10,7 +10,7 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from lxml import etree
 from openpyxl import load_workbook
 
-from coscribe.tools._docx_chart import add_chart_paragraph
+from coscribe.tools._docx_chart import _chart_xml, add_chart_paragraph
 from coscribe.tools.office.document_tools import build_document_tools
 
 _C = {"c": "http://schemas.openxmlformats.org/drawingml/2006/chart"}
@@ -91,3 +91,18 @@ def test_distinct_series_stay_with_their_categories_and_existing_chart_is_untouc
             ("North", 10, 50),
             ("South", 20, 60),
         ]
+
+
+@pytest.mark.parametrize("kind", ["bar", "line", "pie"])
+def test_a_negative_bar_keeps_the_colour_of_its_series(kind: str) -> None:
+    # Bug 389: with the element left out, Word fills the bar white.
+    series = {"Change": [10.0, -20.0]}
+    for colors in ((), ("4472C4",)):
+        xml, _book = _chart_xml(kind, ["North", "South"], series, "", colors=colors)
+        [found] = etree.fromstring(xml).xpath("//c:ser", namespaces=_C)
+        tags = [etree.QName(child).localname for child in found]
+        assert ("invertIfNegative" in tags) == (kind == "bar")
+        if kind == "bar":
+            before = ["idx", "order", "tx", *(["spPr"] if colors else [])]
+            assert tags[: len(before) + 1] == [*before, "invertIfNegative"]
+            assert found.xpath("string(c:invertIfNegative/@val)", namespaces=_C) == "0"

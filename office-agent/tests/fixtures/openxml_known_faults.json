@@ -40,33 +40,5 @@
   "id": "Sch_InvalidChildinLeafElement",
   "node": "/p:sld/p:cSld/p:spTree/p:sp/p:txBody/a:p/a14:m",
   "why": "An equation. The SDK does not know that a14:m holds one, which is how PowerPoint writes it. Nothing to fix."
- },
- {
-  "kind": "xlsx",
-  "part": "/xl/styles.xml",
-  "id": "Sch_UnexpectedElementContentExpectingComplex",
-  "node": "/x:styleSheet/x:fonts/x:font",
-  "why": "openpyxl writes a font's settings in another order than the schema's (#1895)."
- },
- {
-  "kind": "xlsx",
-  "part": "/xl/charts/chart.xml",
-  "id": "Sch_UnexpectedElementContentExpectingComplex",
-  "node": "/c:chartSpace/c:chart/c:plotArea/c:ofPieChart",
-  "why": "A pie of pie chart lacks its required type where the schema wants it. To fix in V2 of batch 47 (#1341)."
- },
- {
-  "kind": "xlsx",
-  "part": "/xl/charts/chart.xml",
-  "id": "Sch_UnexpectedElementContentExpectingComplex",
-  "node": "/c:chartSpace/c:chart/c:plotArea/c:scatterChart",
-  "why": "A scatter chart lacks the required scatterStyle. To fix in V2 of batch 47 (#1341)."
- },
- {
-  "kind": "xlsx",
-  "part": "/xl/pivotTables/pivotTable.xml",
-  "id": "Sch_UndeclaredAttribute",
-  "node": "/x:pivotTableDefinition",
-  "why": "openpyxl writes a relationship id that the schema has no place for. To fix or list in V2 of batch 47 (#1341)."
  }
 ]

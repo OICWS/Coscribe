@@ -801,8 +801,8 @@ function App() {
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}
       effortPicker={<EffortPicker effort={state.effort} runsAs={state.effortRunsAs} levels={state.effortLevels} onChange={onSetEffort} />}
       usageRing={
-        onHome || conversationView === "simple" ? null : (
-          <ContextRing
+        conversationView === "simple" ? null : (
+          <ContextRing key={`${threadId}:${state.model}`}
             threadId={threadId}
             totalTokens={state.totalTokens}
             contextWindow={state.contextWindow}

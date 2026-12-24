@@ -1,4 +1,4 @@
-"""Tests for web/context_usage.py -- the context-window breakdown panel's
+"""Tests for conversation/context_usage.py -- the context-window breakdown panel's
 backend (see that module's own docstring for the measurement approach).
 """
 
@@ -9,7 +9,7 @@ from coscribe.conversation import context_usage
 from coscribe.conversation.context_usage import (
     build_context_breakdown,
     count_text_tokens,
-    count_tool_schema_tokens,
+    tool_schema_items,
 )
 
 
@@ -48,16 +48,16 @@ def _sample_tool(text: str) -> str:
     return text
 
 
-def test_count_tool_schema_tokens_is_positive_for_a_real_tool() -> None:
-    tokens = count_tool_schema_tokens([_sample_tool])
-    assert tokens > 0
+def test_tool_schema_items_is_positive_for_a_real_tool() -> None:
+    items = tool_schema_items([_sample_tool])
+    assert items[0]["tokens"] > 0
 
 
-def test_count_tool_schema_tokens_skips_an_unconvertible_entry() -> None:
+def test_tool_schema_items_skips_an_unconvertible_entry() -> None:
     # A plain object with no callable/BaseTool shape -- convert_to_openai_tool
     # should raise on it; the whole count must not blow up over one bad entry.
-    tokens = count_tool_schema_tokens([_sample_tool, object()])
-    assert tokens == count_tool_schema_tokens([_sample_tool])
+    items = tool_schema_items([_sample_tool, object()])
+    assert items == tool_schema_items([_sample_tool])
 
 
 def test_breakdown_categories_sum_to_the_real_reported_total() -> None:
@@ -94,7 +94,7 @@ def test_breakdown_categories_sum_to_the_real_reported_total() -> None:
     )
 
 
-def test_autocompact_buffer_and_free_space_use_the_real_threshold() -> None:
+def test_free_space_is_independent_of_the_compaction_trigger() -> None:
     result = build_context_breakdown(
         instructions="short",
         skills_listing="",
@@ -105,10 +105,9 @@ def test_autocompact_buffer_and_free_space_use_the_real_threshold() -> None:
         last_total_tokens=100_000,
     )
     by_key = {c["key"]: c["tokens"] for c in result["categories"]}
-    # 1M * (1 - 0.8) = 200k reserved as buffer, regardless of usage.
-    assert by_key["autocompact_buffer"] == 200_000
-    # 1M * 0.8 - 100k used = 700k of genuinely free space before compaction.
-    assert by_key["free_space"] == 700_000
+    assert result["compact_auto"] == 800_000
+    assert by_key["free_space"] == 900_000
+    assert sum(by_key.values()) == 1_000_000
 
 
 def test_no_real_usage_yet_falls_back_to_the_static_estimate() -> None:
@@ -167,7 +166,38 @@ def test_real_total_smaller_than_static_estimate_does_not_go_negative() -> None:
         auto_compact_threshold=0.8,
         last_total_tokens=1,  # implausibly small on purpose
     )
-    assert result["total_is_estimated"] is True
+    assert result["total_tokens"] == 1
+    assert result["total_is_estimated"] is False
+    assert sum(c["tokens"] for c in result["categories"]) == 1_000_000
     by_key = {c["key"]: c["tokens"] for c in result["categories"]}
     assert by_key["messages"] == 0
     assert all(c["tokens"] >= 0 for c in result["categories"])
+    for group in result["groups"]:
+        assert sum(item["tokens"] for item in group["items"]) == by_key[group["key"]]
+
+
+def test_deferred_connectors_cost_no_context_and_memory_is_not_counted_twice() -> None:
+    note = context_usage.memory_reference(".coscribe/memory/MEMORY.md", "project context", "v1")
+    result = build_context_breakdown(
+        instructions="prompt\n- Editing: Edit text",
+        skills_listing="\n- Editing: Edit text",
+        base_tools=[],
+        mcp_tools=[],
+        deferred_mcp=[_sample_tool],
+        context_window=400_000,
+        auto_compact_threshold=0.8,
+        last_total_tokens=96_400,
+        memory=(note, note),
+    )
+    groups = {g["key"]: g for g in result["groups"]}
+    deferred = groups["mcp_tools_deferred"]
+    assert deferred["deferred"] and deferred["items"][0]["tokens"] > 0
+    assert groups["skills"]["items"][0]["name"] == "Editing"
+    assert groups["memory_files"]["items"] == [
+        {"name": note[0], "file": "MEMORY.md", "revision": "v1", "tokens": 2 * note[1]}
+    ]
+    by_key = {c["key"]: c["tokens"] for c in result["categories"]}
+    assert by_key["memory_files"] == 2 * note[1] and by_key["mcp_tools"] == 0
+    assert by_key["free_space"] == 303_600
+    assert result["compact_auto"] - result["total_tokens"] == 223_600
+    assert sum(by_key.values()) == 400_000
