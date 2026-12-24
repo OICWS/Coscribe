@@ -50,9 +50,9 @@ function modelLabel(model: string): string {
 /** What it's doing now, in a word or two: "Writing", "Searching the web". */
 function activity(task: SubAgentTask): string | null {
   if (task.status === "needs_approval") return null;
-  if (!task.last_tool) return chat("thinkingNow");
+  if (!task.current_tool) return chat("thinkingNow");
   const parts = summarizeItemParts(
-    { id: task.task_id, kind: "tool", toolName: task.last_tool.tool_name, arguments: task.last_tool.arguments },
+    { id: task.task_id, kind: "tool", toolName: task.current_tool.tool_name, arguments: task.current_tool.arguments },
     true,
   );
   return parts.verb;

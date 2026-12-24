@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,6 +27,14 @@ def delete_effects(state: Path, thread: str) -> None:
     if path.exists():
         with closing(_open(path)) as db, db:
             db.execute("DELETE FROM effects WHERE thread=?", (thread,))
+
+
+def recorded_replies(state: Path) -> Iterator[str]:
+    path = state / "effects.sqlite"
+    if path.exists():
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+            for (reply,) in db.execute("SELECT result FROM effects WHERE result IS NOT NULL"):
+                yield reply
 
 
 @dataclass(frozen=True)

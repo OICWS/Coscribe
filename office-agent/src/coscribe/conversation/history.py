@@ -26,6 +26,7 @@ from ..tools import SCHEDULED_THREAD_PREFIX, TaskToolkit, WorkspaceScope
 from .activity import FORKED_ACTIVITY
 from .events import EventSink
 from .export_text import conversation_markdown
+from .preview_cleanup import copies
 from .side_chat import answer_side_question
 from .turn_lock import TurnLock
 from .turn_text import reject_stale_file, usage_after_compaction, usage_event
@@ -546,15 +547,16 @@ class ConversationHistory:
         for the person, or None once copied."""
         if self._host._turn_lock.locked():
             return "Wait for this reply to finish before forking."
-        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
-        if state.paused:
-            return "Resolve the pending approval before forking."
-        messages = state.transcript.messages
-        if not messages:
-            return "There is nothing to fork yet."
-        # A call stopped mid-run has no answer; the copy must not start with a broken history.
-        inherited = CheckpointConversations.fork_outputs(
-            messages, self._host.settings.state_dir, self._host.thread_id
-        )
-        await chat_turn.fork_history(self._host.lg_agent, thread_id, inherited, FORKED_ACTIVITY)
+        with copies.one():
+            state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+            if state.paused:
+                return "Resolve the pending approval before forking."
+            messages = state.transcript.messages
+            if not messages:
+                return "There is nothing to fork yet."
+            # A call stopped mid-run has no answer; the copy must not start with a broken history.
+            inherited = CheckpointConversations.fork_outputs(
+                messages, self._host.settings.state_dir, self._host.thread_id
+            )
+            await chat_turn.fork_history(self._host.lg_agent, thread_id, inherited, FORKED_ACTIVITY)
         return None

@@ -1,5 +1,6 @@
 """The loop that fires due wakes and scheduled tasks while the web process runs, announces
-how each run ended, and removes the conversations of runs no task lists any more. Reads
+how each run ended, and removes the conversations of runs no task lists any more and, once a
+day, the page previews nothing shows any more. Reads
 settings and the state dir, nothing from FastAPI, so it runs without building the app."""
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from ..config import Settings
+from ..conversation import PreviewCleanup
 from ..runtime_lg import execute_run, start_investigation
 from ..tools import (
     SCHEDULED_THREAD_PREFIX,
@@ -53,9 +55,11 @@ class Scheduler:
         # the process runs: after a restart a run is reminded once more at most.
         self._reminded: dict[str, int] = {}
         self.webhooks = WebhookListener(settings, self.event_started)
+        self.previews = PreviewCleanup(settings.state_dir, checkpointer, sessions)
 
     async def start(self) -> None:
         self._wake_poll_task = asyncio.create_task(self.wake_poll_loop())
+        self.track_background(asyncio.create_task(self.previews.repeat()))
         await self.webhooks.sync()
 
     async def stop(self) -> None:

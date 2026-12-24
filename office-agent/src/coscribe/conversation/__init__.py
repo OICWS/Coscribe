@@ -37,6 +37,7 @@ from .folder_access import add_allowed_folder, join_library
 from .open_file import viewer_file
 from .page_shot import NoBrowser, PageShotError, find_browser
 from .page_tools import NotSquare, export_board, served_page
+from .preview_cleanup import PreviewCleanup
 from .session import ChatSessionLG
 from .thread_meta import ThreadMetaStore, ThreadModelStore
 from .turn_export import eval_candidate, failed_turns, find_turn
@@ -59,6 +60,7 @@ __all__ = [
     "trash_file",
     "describe_artifact",
     "ChatFiles",
+    "PreviewCleanup",
     "viewer_file",
     "BoardEditError",
     "BoardElementChanged",
