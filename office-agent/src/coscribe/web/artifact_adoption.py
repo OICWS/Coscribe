@@ -8,7 +8,7 @@ from typing import Any
 
 from ..config import Settings
 from ..conversation import ArtifactRegistry, ChatSessionLG, adopt_thread
-from ..runtime_lg import UnreadableChat
+from ..state_files import UnreadableChat
 from ..tools import SCHEDULED_THREAD_PREFIX
 from .thread_files import ThreadFiles
 

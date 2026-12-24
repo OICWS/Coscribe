@@ -50,11 +50,11 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 from weakref import WeakValueDictionary
 
 from dotenv import dotenv_values, load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, WebSocketException
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketException
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
@@ -86,12 +86,11 @@ from ..runtime_lg import (
     CheckpointConversations,
     LoopbackCallback,
     McpOAuth,
-    UnreadableChat,
     poll_due_scheduled_tasks,
     poll_due_wakes,
     reconcile_interrupted_runs,
 )
-from ..state_files import StateUnreadable
+from ..state_files import StateUnreadable, UnreadableChat
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import (
     SkillInfo,
@@ -416,7 +415,19 @@ def _startup_configuration(
     return hooks_config, custom_providers
 
 
-async def _state_unreadable(_request: Request, error: Exception) -> JSONResponse:
+@overload
+async def _state_unreadable(connection: Request, error: Exception) -> JSONResponse: ...
+
+
+@overload
+async def _state_unreadable(connection: WebSocket, error: Exception) -> None: ...
+
+
+async def _state_unreadable(connection: HTTPConnection, error: Exception) -> JSONResponse | None:
+    if isinstance(connection, WebSocket):
+        await connection.send_json({"type": "error", "message": str(error)})
+        await connection.close(code=1008)
+        return None
     return JSONResponse({"error": str(error)}, status_code=503)
 
 

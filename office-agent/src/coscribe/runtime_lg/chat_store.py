@@ -24,6 +24,7 @@ from langchain_core.messages import BaseMessage, message_to_dict, messages_from_
 from langgraph.checkpoint.base import get_checkpoint_metadata
 from langgraph.checkpoint.serde.base import SerializerProtocol
 
+from ..state_files import UnreadableChat
 from .checkpoint_store import BoundedSqliteSaver
 
 logger = logging.getLogger(__name__)
@@ -272,10 +273,6 @@ def cleanup(db: sqlite3.Connection, folder: Path) -> None:
             logger.warning("Will retry deleting %s at startup", name)
         else:
             db.execute("DELETE FROM garbage WHERE name=?", (name,))
-
-
-class UnreadableChat(ValueError):
-    """The referenced messages cannot be restored. Never continue from a partial history."""
 
 
 class ChatSaver(BoundedSqliteSaver):
