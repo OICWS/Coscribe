@@ -456,6 +456,47 @@ def test_tags_of_an_inserted_page_join_the_documents_own_in_page_order(tmp_path:
     ]
 
 
+def test_inserted_pages_moved_apart_are_each_read_in_their_place(tmp_path: Path):
+    _tagged(tmp_path / "plan.pdf", "Plan")
+    _tagged(tmp_path / "book.pdf", "Book")
+
+    _edit(
+        tmp_path,
+        {"op": "insert", "from": "plan.pdf", "at": 2},
+        {"op": "move", "pages": "3", "to": 4},
+    )
+
+    assert _read_tags(_out(tmp_path)) == [
+        *_page("Book 1", "/H1"),
+        *_page("Plan 1"),
+        *_page("Book 2", "/H1"),
+        *_page("Plan 2"),
+    ]
+
+
+@pytest.mark.parametrize("role", ["Div", "Table"])
+def test_a_page_inside_a_group_is_read_among_its_parts(tmp_path: Path, role: str):
+    """A group is opened for the page; a table that runs on past it is read whole."""
+    _tagged(tmp_path / "plan.pdf", "Plan", pages=1)
+    _tagged(tmp_path / "book.pdf", "Book")
+    writer = PdfWriter(clone_from=tmp_path / "book.pdf")
+    tree = writer.root_object["/StructTreeRoot"]
+    body = tree.raw_get("/K")
+    group = writer._add_object(_dict(S=NameObject("/Chapter"), P=body, K=body.get_object()["/K"]))
+    for kid in list.__iter__(group.get_object()["/K"]):
+        kid.get_object()[NameObject("/P")] = group
+    tree["/RoleMap"][NameObject("/Chapter")] = NameObject(f"/{role}")
+    body.get_object()[NameObject("/K")] = ArrayObject([group])
+    writer.root_object[NameObject("/StructTreeRoot")] = tree  # allowed, though rarely written
+    writer.write(tmp_path / "book.pdf")
+
+    _edit(tmp_path, {"op": "insert", "from": "plan.pdf", "at": 2})
+
+    first, plan, second = _page("Book 1", "/H1"), _page("Plan 1"), _page("Book 2", "/H1")
+    expected = first + plan + second if role == "Div" else first + second + plan
+    assert _read_tags(_out(tmp_path)) == expected
+
+
 def test_a_moved_page_is_read_where_it_now_is(tmp_path: Path):
     _tagged(tmp_path / "book.pdf", "Book", pages=3)
 
@@ -515,6 +556,19 @@ def test_text_tagged_inside_a_form_the_page_draws_stays_tagged(tmp_path: Path):
     assert owner["/ActualText"] == "Approved"
 
 
+def test_a_header_name_without_a_header_does_not_find_one_here(tmp_path: Path):
+    _tagged(tmp_path / "plan.pdf", "Plan", pages=1)
+    _tagged(tmp_path / "book.pdf", "Book", pages=2)
+    writer = PdfWriter(clone_from=tmp_path / "plan.pdf")
+    _cross_header(writer)
+    writer.write(tmp_path / "plan.pdf")
+
+    _edit(tmp_path, {"op": "insert", "from": "plan.pdf"})
+
+    inserted = _out(tmp_path).root_object["/StructTreeRoot"]["/K"]["/K"][-1]
+    assert inserted["/K"][2]["/K"][0]["/K"][1]["/A"][0]["/Headers"] == []
+
+
 def _break_loop(writer: PdfWriter) -> None:
     body = writer.root_object["/StructTreeRoot"].raw_get("/K")
     body.get_object()["/K"].append(body)
@@ -530,6 +584,17 @@ def _break_target(writer: PdfWriter) -> None:
     kids[3].get_object()["/K"][0][NameObject("/Obj")] = writer._add_object(_dict())
 
 
+def _cross_header(writer: PdfWriter) -> None:
+    kids = writer.root_object["/StructTreeRoot"]["/K"]["/K"]
+    cell = kids[2]["/K"][0]["/K"][1]
+    cell["/A"][NameObject("/Headers")] = ArrayObject([TextStringObject("cell2")])
+
+
+def _cross_reference(writer: PdfWriter) -> None:
+    kids = writer.root_object["/StructTreeRoot"]["/K"]["/K"]
+    kids[0].get_object()[NameObject("/Ref")] = ArrayObject([list.__getitem__(kids, 4)])
+
+
 def _break_kid(writer: PdfWriter) -> None:
     writer.root_object["/StructTreeRoot"]["/K"]["/K"].append(NullObject())
 
@@ -541,6 +606,8 @@ def _break_kid(writer: PdfWriter) -> None:
         (_break_owner, "two tags claim one part"),
         (_break_target, "an object that is not on the page"),
         (_break_kid, "structure tree is damaged"),
+        (_cross_header, "a table cell's header is on a page that does not go with it"),
+        (_cross_reference, "a part refers to one on a page that does not go with it"),
         (None, "they use /AF"),
     ],
 )

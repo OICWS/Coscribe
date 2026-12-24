@@ -15,6 +15,8 @@ _REFUSED = (
     "descriptions) can't be kept with them: "
 )
 _COPIED = ("/T", "/Lang", "/Alt", "/E", "/ActualText", "/R")
+# Roles that only group what is in them, so another page's branch can stand among it.
+_GROUPS = {"/Document", "/DocumentFragment", "/Part", "/Art", "/Sect", "/Div", "/NonStruct"}
 _KNOWN = {*_COPIED, "/Type", "/S", "/P", "/Pg", "/K", "/A", "/C", "/ID", "/Ref"}
 
 
@@ -68,7 +70,7 @@ class _Tree:
     """This document's structure tree, made when it has none."""
 
     def __init__(self, writer: Any) -> None:
-        from pypdf.generic import DictionaryObject, NameObject
+        from pypdf.generic import DictionaryObject, IndirectObject, NameObject
 
         self.writer = writer
         root = writer.root_object
@@ -78,6 +80,8 @@ class _Tree:
             self.ref = writer._add_object(tree)
         else:
             self.ref = root.raw_get("/StructTreeRoot")
+            if not isinstance(self.ref, IndirectObject):
+                self.ref = root[NameObject("/StructTreeRoot")] = writer._add_object(self.ref)
         self.tree = self.ref.get_object()
         self.parents = dict(_pairs(value(self.tree, "/ParentTree", DictionaryObject()), "/Nums"))
         self.ids = dict(_pairs(value(self.tree, "/IDTree", DictionaryObject()), "/Names"))
@@ -154,6 +158,7 @@ class _Branches:
         self.parts: dict[int, tuple[Any, dict[int, Any]]] = {}
         self.copies: dict[int, Any] = {}
         self.ids: dict[Any, Any] = {}
+        self.their_ids: set[Any] = set()
         self.attributes: list[Any] = []
         self.references: list[tuple[Any, list[Any]]] = []
         self.active: set[int] = set()
@@ -170,17 +175,16 @@ class _Branches:
                 element[NameObject("/Lang")] = language
         for attribute in self.attributes:
             if "/Headers" in attribute:
-                attribute[NameObject("/Headers")] = ArrayObject(
-                    self.ids.get(name, name) for name in attribute["/Headers"]
-                )
+                # A name that meant nothing there must not start to mean something here.
+                names = [name for name in attribute["/Headers"] if name in self.their_ids]
+                if not self.ids.keys() >= set(names):
+                    raise ValueError("a table cell's header is on a page that does not go with it")
+                attribute[NameObject("/Headers")] = ArrayObject(self.ids[name] for name in names)
         for element, targets in self.references:
-            kept = [
-                self.copies[id(t.get_object())]
-                for t in targets
-                if id(t.get_object()) in self.copies
-            ]
-            if kept:
-                element[NameObject("/Ref")] = ArrayObject(kept)
+            theirs = [id(target.get_object()) for target in targets]
+            if not self.copies.keys() >= set(theirs):
+                raise ValueError("a part refers to one on a page that does not go with it")
+            element[NameObject("/Ref")] = ArrayObject(self.copies[target] for target in theirs)
         for holder, parts in self.parts.values():
             entries = ArrayObject(parts.get(i, NullObject()) for i in range(max(parts) + 1))
             self._own_object(holder, self.here.writer._add_object(entries), "/StructParents")
@@ -195,6 +199,8 @@ class _Branches:
         if not _is_element(node) or id(node) in self.active:
             raise ValueError("the structure tree is damaged")
         self.active.add(id(node))
+        if "/ID" in node:
+            self.their_ids.add(node["/ID"])
         page = _page_ref(node, page)
         kids, owners = ArrayObject(), []
         for kid in _kids(node):
@@ -330,12 +336,13 @@ class _Branches:
 
 
 class _ReadingOrder:
-    """Puts the branches of the tree in the order of the pages they are on."""
+    """Puts the tree in the order of its pages, and new branches where their pages are."""
 
-    def __init__(self, before: dict[Any, int], after: dict[Any, int], new: list[Any]) -> None:
+    def __init__(self, before: dict[Any, int], after: dict[Any, int]) -> None:
         self.before, self.after = before, after
-        self.new = {id(ref.get_object()) for ref in new}
         self.active: set[int] = set()
+        # The first and last page each element is on after the change.
+        self.spans: dict[int, tuple[int, int]] = {}
 
     def settle(self, node: Any, page: Any = None) -> tuple[int | None, int | None]:
         """The first page of the node before and after the change, once its kids are in order."""
@@ -346,50 +353,60 @@ class _ReadingOrder:
         self.active.add(id(node))
         page = _page_ref(node, page)
         places: list[tuple[int | None, int | None]] = []
+        spans: list[tuple[int, int]] = []
         kids = _kids(node)
         for ref in kids:
             kid = ref.get_object()
             if _is_element(kid):
                 places.append(self.settle(kid, page))
+                spans.extend(self._span(kid))
             else:
                 on = _page_ref(kid, page) if isinstance(kid, DictionaryObject) else page
                 places.append((self.before.get(on), self.after.get(on)))
-        if len(kids) > 1:
-            ordered = self._ordered(kids, places)
-            if ordered != kids:
-                node[NameObject("/K")] = ArrayObject(ordered)
         if not kids:
-            return self.before.get(page), self.after.get(page)
+            places.append((self.before.get(page), self.after.get(page)))
         old = [b for b, _ in places if b is not None]
         now = [a for _, a in places if a is not None]
+        spans.extend((a, a) for a in now)
+        if spans:
+            self.spans[id(node)] = min(a for a, _ in spans), max(b for _, b in spans)
+        # A tree that did not follow the pages had its own reason; its order is left alone.
+        if len(kids) > 1 and old == sorted(old):
+            last, keyed = -1, []
+            for kid, (_, now_on) in zip(kids, places, strict=True):
+                # What is on no page stays with what it follows.
+                last = last if now_on is None else now_on
+                keyed.append((last, kid))
+            ordered = [kid for _, kid in sorted(keyed, key=lambda item: item[0])]
+            if ordered != kids:
+                node[NameObject("/K")] = ArrayObject(ordered)
         return min(old, default=None), min(now, default=None)
 
-    def _ordered(self, kids: list[Any], places: list[tuple[int | None, int | None]]) -> list[Any]:
-        own = [
-            (kid, place)
-            for kid, place in zip(kids, places, strict=True)
-            if id(kid.get_object()) not in self.new
-        ]
-        added = [
-            (kid, place)
-            for kid, place in zip(kids, places, strict=True)
-            if id(kid.get_object()) in self.new
-        ]
-        old = [b for _, (b, _) in own if b is not None]
-        keyed: list[tuple[int, Any]] = []
-        last = -1
-        for kid, (_, now) in own:
-            # What is on no page stays with what it follows.
-            last = last if now is None else now
-            keyed.append((last, kid))
-        # A tree that did not follow the pages had its own reason; its order is left alone.
-        if old == sorted(old):
-            keyed.sort(key=lambda item: item[0])
-        for kid, (_, now) in added:
-            now = -1 if now is None else now
-            at = next((i for i, (k, _) in enumerate(keyed) if k > now), len(keyed))
-            keyed.insert(at, (now, kid))
-        return [kid for _, kid in keyed]
+    def _span(self, node: Any) -> list[tuple[int, int]]:
+        return [self.spans[id(node)]] if id(node) in self.spans else []
+
+    def place(self, node: Any, branch: Any, roles: Any) -> None:
+        """Puts a new branch under `node`, or under the group in it that its pages divide."""
+        from pypdf.generic import ArrayObject, NameObject
+
+        new = branch.get_object()
+        self.settle(new)
+        [(first, _)] = self._span(new) or [(-1, -1)]
+        while True:
+            kids = _kids(node)
+            spans = [self._span(kid.get_object()) for kid in kids]
+            at = next((i for i, span in enumerate(spans) if span and span[0][0] > first), len(kids))
+            around = [
+                kid.get_object()
+                for kid, span in zip(kids[:at], spans[:at], strict=True)
+                if span and span[0][1] > first
+            ]
+            group = around[-1] if around else None
+            if group is None or _standard_role(group, roles) not in _GROUPS:
+                break
+            node = group
+        new[NameObject("/P")] = node.indirect_reference
+        node[NameObject("/K")] = ArrayObject([*kids[:at], branch, *kids[at:]])
 
 
 def _forget_owners(page: Any) -> None:
@@ -401,46 +418,56 @@ def _forget_owners(page: Any) -> None:
                 del item[key]
 
 
+def _standard_role(node: Any, roles: Any) -> Any:
+    role, seen = node["/S"], set()
+    while role in roles and role not in seen:
+        seen.add(role)
+        role = roles[role]
+    return role
+
+
 def _host(tree: Any, roles: Any) -> Any:
     """Where the new branches go: under the document element when the tree has just that."""
     kids = _kids(tree)
     if len(kids) == 1 and _is_element(only := kids[0].get_object()):
-        role = only["/S"]
-        if value(roles, role, role) == "/Document":
+        if _standard_role(only, roles) == "/Document":
             return only
     return tree
 
 
-def _carry(writer: Any, order: list[Any], pages: list[Any]) -> list[Any]:
-    from pypdf.generic import ArrayObject, NameObject
-
-    # One source page may go in twice, and each copy needs tags of its own.
-    batches: dict[tuple[int, int], tuple[Any, dict[Any, Any]]] = {}
-    times: dict[int, int] = {}
+def _carry(writer: Any, order: list[Any], pages: list[Any], reading: _ReadingOrder) -> bool:
+    """Copies the tags of the inserted pages into the tree, whose own order is settled."""
+    # Pages that other pages part are read apart, so each run of pages gets branches of its own.
+    # One source page may also go in twice, and each copy needs its own tags too.
+    batches: dict[tuple[int, int, int], tuple[Any, dict[Any, Any]]] = {}
+    times: dict[tuple[int, int], int] = {}
+    run, last = 0, None
     for page, inserted in zip(order, pages, strict=True):
+        run += page.pdf is not last
+        last = page.pdf
         if page.pdf is writer:
             continue
         _forget_owners(inserted)
         if "/StructTreeRoot" not in page.pdf.trailer["/Root"]:
             continue
-        times[id(page)] = times.get(id(page), 0) + 1
-        batch = batches.setdefault((id(page.pdf), times[id(page)]), (page.pdf, {}))
+        time = times[run, id(page)] = times.get((run, id(page)), 0) + 1
+        batch = batches.setdefault((id(page.pdf), run, time), (page.pdf, {}))
         batch[1][page.indirect_reference] = inserted
-    new: list[Any] = []
     if not any("/K" in s.trailer["/Root"]["/StructTreeRoot"] for s, _ in batches.values()):
-        return new
+        return False
     owned: set[int] = set()
     here = _Tree(writer)
-    for source, chosen in batches.values():
-        new.extend(_Branches(here, chosen, source, owned).copy())
+    new = [
+        branch
+        for source, chosen in batches.values()
+        for branch in _Branches(here, chosen, source, owned).copy()
+    ]
     if new:
         host = _host(here.tree, here.roles)
-        if host is not here.tree:
-            for ref in new:
-                ref.get_object()[NameObject("/P")] = host.indirect_reference
-        host[NameObject("/K")] = ArrayObject([*_kids(host), *new])
+        for branch in new:
+            reading.place(host, branch, here.roles)
         here.save()
-    return new
+    return bool(new)
 
 
 def carry_tags(writer: Any, order: list[Any], before: list[Any]) -> bool:
@@ -449,14 +476,14 @@ def carry_tags(writer: Any, order: list[Any], before: list[Any]) -> bool:
     from pypdf.errors import PyPdfError
 
     pages = list(writer.pages)
+    reading = _ReadingOrder(
+        {ref: i for i, ref in enumerate(before)},
+        {page.indirect_reference: i for i, page in enumerate(pages)},
+    )
     try:
-        new = _carry(writer, order, pages)
-        if "/StructTreeRoot" not in writer.root_object:
-            return False
-        after = {page.indirect_reference: i for i, page in enumerate(pages)}
-        old = {ref: i for i, ref in enumerate(before)}
-        _ReadingOrder(old, after, new).settle(writer.root_object["/StructTreeRoot"])
+        if "/StructTreeRoot" in writer.root_object:
+            reading.settle(writer.root_object["/StructTreeRoot"])
+        return _carry(writer, order, pages, reading)
     except (AttributeError, LookupError, TypeError, ValueError, RecursionError, PyPdfError) as exc:
         reason = str(exc) if type(exc) is ValueError else "the structure tree is damaged"
         raise ValueError(f"{_REFUSED}{reason}") from exc
-    return bool(new)
