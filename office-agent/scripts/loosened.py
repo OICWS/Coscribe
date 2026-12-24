@@ -5,9 +5,9 @@
 Compares the two commits and prints one line per loosening: a number in
 `quality/baseline.json` that got worse or a name that is new there, a budget in
 `quality/budgets.json` that grew, a component no longer counted as core, an `ignore_imports`
-entry added in `components.toml` or `pyproject.toml`, the coverage floor lowered, or a new
-ruff, mypy or exclusion setting that turns a check off for some code. Exit 1 when there is one
-and the pull request does not carry both a `Loosened: <why>` line in its description
+entry added in `components.toml` or `pyproject.toml`, the coverage floor lowered, a browser spec
+that no longer runs before a merge, or a new ruff, mypy or exclusion setting that turns a check
+off for some code. Exit 1 when there is one and the pull request does not carry both a `Loosened: <why>` line in its description
 (`PR_BODY`) and the `loosening-approved` label (`PR_LABELS`, comma-separated), which only the
 maintainer adds. Sessions share the maintainer's GitHub account, so the label marks a decision
 the maintainer made, not an identity GitHub checks.
@@ -153,6 +153,13 @@ def pyproject(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     return found
 
 
+def browser_specs(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    gone = set(before.get("run", [])) - set(after.get("run", []))
+    return [
+        f"e2e/specs.json: {name}.spec.ts no longer runs before a merge" for name in sorted(gone)
+    ]
+
+
 def loosenings(base: str, head: str) -> list[str]:
     def pair(path: str) -> tuple[str | None, str | None]:
         return _show(base, path), _show(head, path)
@@ -165,6 +172,8 @@ def loosenings(base: str, head: str) -> list[str]:
     found += components(_toml(b), _toml(h))
     b, h = pair("office-agent/pyproject.toml")
     found += pyproject(_toml(b), _toml(h))
+    b, h = pair("office-agent/frontend/tests/e2e/specs.json")
+    found += browser_specs(_json(b), _json(h))
     return found
 
 

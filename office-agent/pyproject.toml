@@ -376,13 +376,13 @@ layers = [
     "document_tools",
     "docx | doc | pdf | pptx | xlsx",
     "table_layout",
-    "markdown_blocks | toolkit",
+    "doc_body | markdown_blocks | toolkit",
 ]
 exhaustive = true
 ignore_imports = [
     "coscribe.tools._thumbnail -> coscribe.tools.office.pptx.engine.build",
 ]
-broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
+broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, doc_body, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
 
 [[tool.importlinter.contracts]]
 name = "Only the PowerPoint engine imports its implementation modules"

@@ -135,7 +135,7 @@ def test_browser_host_is_closed_when_not_started_by_the_desktop_app(
         assert client.get("/internal/browser-host", headers=headers).status_code == 403
 
 
-@pytest.mark.parametrize("font", ["dyslexic", "simplified-chinese"])
+@pytest.mark.parametrize("font", ["segoe-ui", "dyslexic", "simplified-chinese"])
 def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str
 ) -> None:

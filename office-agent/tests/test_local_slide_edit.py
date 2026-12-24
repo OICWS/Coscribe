@@ -53,6 +53,11 @@ def _change(deck: Path) -> dict:
     )
 
 
+def _writes(*args) -> bool:
+    """Whether this compile makes the file. The ones before it only plan the edit."""
+    return args[0].name != "slide.pptx"
+
+
 def test_one_svg_title_reopens_rebuilds_and_round_trips(tmp_path: Path) -> None:
     deck = _deck(tmp_path, ("01.svg", _TITLE), ("02.svg", _OTHER))
     before = _parts(deck)
@@ -138,7 +143,7 @@ def test_compiler_cannot_change_the_neighbouring_rectangle(tmp_path: Path) -> No
 
     def unexpected_fill(texts, *args, **kwargs):
         name, svg = texts[0]
-        if "Bravo" in svg:
+        if _writes(*args):
             svg = svg.replace("#ffaa00", "#0000ff")
         return compile_page([(name, svg)], *args, **kwargs)
 
@@ -428,6 +433,27 @@ def test_a_move_beside_a_chart_a_shadow_and_an_arrow_keeps_them(tmp_path: Path) 
     assert [name for name in before if before[name] != after[name]] == ["ppt/slides/slide1.xml"]
 
 
+@pytest.mark.parametrize("wrap", ["{}", '<g id="outer">{}</g>'])
+def test_a_title_written_inside_a_group_moves_in_its_slide(tmp_path: Path, wrap: str) -> None:
+    # The slide keeps the title outside the group, whose frame is still measured with it.
+    group = wrap.format(
+        '<g id="header"><rect id="bar" x="40" y="70" width="6" height="90" fill="#ffaa00"/>'
+        '<text id="title" x="80" y="120" font-size="44">Alpha</text></g>'
+    )
+    page = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{group}</svg>'
+    deck = _deck(tmp_path, ("01.svg", page), ("02.svg", _OTHER))
+    before, frames = _parts(deck), _frames(deck)
+    result = _save_drag(deck, {"title": (160, 100, 0, 0)})
+    assert result["name"] == "01.svg"
+    assert not result["receipt"]["unverified"]
+    after = _parts(deck)
+    assert [name for name in before if before[name] != after[name]] == ["ppt/slides/slide1.xml"]
+    bar = next(name for name in frames if name.endswith(" bar"))
+    assert _frames(deck)[bar] == frames[bar]
+    assert build_deck(tmp_path / "pages", deck, resource_root=tmp_path).ok
+    assert _parts(deck) == after
+
+
 def test_the_members_of_a_card_move_together(tmp_path: Path) -> None:
     deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
     old = _frames(deck)
@@ -465,15 +491,18 @@ def test_a_move_with_another_change_uses_the_full_save(tmp_path: Path) -> None:
     assert result["name"] == "01.html"
 
 
+@pytest.mark.parametrize("planned", [True, False])
 @pytest.mark.parametrize("wrong", ["neighbour", "distance", "fill"])
-def test_a_move_the_compiler_draws_otherwise_is_refused(tmp_path: Path, wrong: str) -> None:
+def test_a_move_the_compiler_draws_otherwise_is_never_written(
+    tmp_path: Path, wrong: str, planned: bool
+) -> None:
     deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
     before = _snapshot(tmp_path)
     compile_page = local_edit.compile_sources
 
     def changed(texts, *args, **kwargs):
         name, svg = texts[0]
-        if 'x="110"' in svg:
+        if 'x="110"' in svg and (planned or _writes(*args)):
             swap = {
                 "neighbour": ('cx="430"', 'cx="431"'),
                 "distance": ('x="110"', 'x="111"'),
@@ -484,6 +513,10 @@ def test_a_move_the_compiler_draws_otherwise_is_refused(tmp_path: Path, wrong: s
         return compile_page([(name, svg)], *args, **kwargs)
 
     with patch.object(local_edit, "compile_sources", side_effect=changed):
+        if planned:
+            # Known before anything is written, so the full build saves the edit instead.
+            assert _save_drag(deck, {"ring": (30, 0, 0, 0)})["name"] == "01.html"
+            return
         with pytest.raises(UnexpectedChange):
             _save_drag(deck, {"ring": (30, 0, 0, 0)})
     assert _snapshot(tmp_path) == before
@@ -627,7 +660,10 @@ def test_a_look_the_compiler_writes_otherwise_is_refused(tmp_path: Path, wrong: 
     old, new = ("terms", "tests") if wrong == "words" else ("#0a0b0c", "#0a0b0d")
 
     def changed(texts, *args, **kwargs):
-        return compile_page([(n, svg.replace(old, new)) for n, svg in texts], *args, **kwargs)
+        name, svg = texts[0]
+        if _writes(*args):
+            svg = svg.replace(old, new)
+        return compile_page([(name, svg)], *args, **kwargs)
 
     paint = lambda e: _paint(e["ring"], "background", old)  # noqa: E731
     change = _LOOKS["body words"][0] if wrong == "words" else paint
