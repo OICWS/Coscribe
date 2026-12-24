@@ -37,8 +37,10 @@ def upright_picture(data: bytes) -> bytes:
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError):
         return data
     if turned.mode == "CMYK":
-        turned, icc = turned.convert("RGB"), None  # a CMYK profile is not an RGB profile
-        tables = None
+        if icc:
+            photo = True  # only the JPEG can keep the inks that the profile describes
+        else:
+            turned, tables = turned.convert("RGB"), None
     out = io.BytesIO()
     if photo:
         # The photo's own tables keep its size and quality through the second encoding.

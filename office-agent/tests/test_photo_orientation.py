@@ -168,3 +168,15 @@ def test_a_photo_keeps_its_print_resolution(size: tuple[int, int]) -> None:
     Image.new("RGB", size).save(out, "JPEG", exif=exif, dpi=(300, 150))
     with Image.open(BytesIO(upright_picture(out.getvalue()))) as image:
         assert image.info["dpi"] == pytest.approx((150, 300), abs=0.1)
+
+
+def test_a_cmyk_photo_keeps_its_inks_with_its_profile() -> None:
+    exif = Image.Exif()
+    exif[274] = 6
+    out = BytesIO()
+    inks = (200, 40, 10, 30)
+    Image.new("CMYK", (360, 120), inks).save(out, "JPEG", exif=exif, icc_profile=b"press")
+    with Image.open(BytesIO(upright_picture(out.getvalue()))) as image:
+        assert (image.mode, image.size) == ("CMYK", (120, 360))
+        assert image.info["icc_profile"] == b"press"
+        assert image.getpixel((60, 180)) == pytest.approx(inks, abs=3)
