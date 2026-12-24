@@ -592,6 +592,17 @@ def _validate_table_lengths(payload: dict[str, Any], table_rows: list[list[Any]]
     return col_count
 
 
+def _reject_structured_text(cell: Any, row: int, column: int) -> None:
+    """An object or list here would be shown as its source code."""
+    text = cell.get("text") if isinstance(cell, dict) else cell
+    if isinstance(text, (dict, list)):
+        raise RuntimeError(
+            f"Native PPTX table cell in row {row} (counted from the header), column {column} has "
+            f"{'an object' if isinstance(text, dict) else 'a list'} where its text belongs; put "
+            'the text and its settings in one flat cell, such as {"text": "154", "bold": true}'
+        )
+
+
 def _validate_table_cell_formatting(payload: dict[str, Any], table_rows: list[list[Any]]) -> None:
     style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     _table_bool(style.get("band_row"), "style.band_row", default=True)
@@ -599,8 +610,9 @@ def _validate_table_cell_formatting(payload: dict[str, Any], table_rows: list[li
         raise RuntimeError(
             "Native PPTX table per-side borders are supported on cells only"
         )
-    for row in table_rows:
-        for cell in row:
+    for row_number, row in enumerate(table_rows, start=1):
+        for column_number, cell in enumerate(row, start=1):
+            _reject_structured_text(cell, row_number, column_number)
             cell_data = _cell_payload(cell)
             if "merge_continuation" in cell_data and not isinstance(
                 cell_data["merge_continuation"],

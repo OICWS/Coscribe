@@ -10,6 +10,7 @@ from typing import Any
 
 from coscribe_pdf import readable
 
+from ..._known_fields import refuse_unknown_fields
 from .inserted_tags import carry_tags
 from .layers import carry_layers
 from .navigation import keep_navigation, pin_inserted_links
@@ -122,6 +123,17 @@ def repair_text(writer: Any, meant: Meant) -> int:
             stream.set_data(fixed)
             changed += 1
     return changed
+
+
+_FIELDS: dict[str, tuple[str, ...]] = {
+    "insert": ("from", "pages", "at", "renumber"),
+    "keep": ("pages", "renumber"),
+    "delete": ("pages", "renumber"),
+    "move": ("pages", "to", "renumber"),
+    "properties": tuple(_PROPERTIES),
+    "copy_header": (),
+    "running_text": ("text", "first", "pages"),
+}
 
 
 def _reordered(order: list[Any], op: dict[str, Any], resolve: Any) -> list[Any]:
@@ -381,21 +393,17 @@ def apply_edits(
     for index, op in enumerate(ops):
         kind = op.get("op")
         try:
+            if str(kind) in _FIELDS:
+                refuse_unknown_fields(op, {"op", *_FIELDS[str(kind)]}, "op")
             if kind in ("insert", "delete", "keep", "move"):
                 order = _reordered(order, op, resolve)
             elif kind == "properties":
-                unknown = set(op) - {"op", *_PROPERTIES}
-                if unknown:
-                    raise ValueError(f"unknown fields {sorted(unknown)}; use {sorted(_PROPERTIES)}")
                 writer.add_metadata({_PROPERTIES[k]: str(v) for k, v in op.items() if k != "op"})
-            elif kind == "copy_header":
-                if set(op) != {"op"}:
-                    raise ValueError("copy_header takes no arguments")
             elif kind == "running_text":
                 if not str(op["text"]).strip():
                     raise ValueError("text is empty")
                 running.append((index, op))
-            else:
+            elif kind != "copy_header":
                 raise ValueError(
                     "op must be keep, copy_header, insert, delete, move, properties or running_text"
                 )

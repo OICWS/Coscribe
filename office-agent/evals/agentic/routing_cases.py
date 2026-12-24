@@ -184,7 +184,12 @@ def _print_ok(original: bytes, result: bytes) -> bool:
         with ZipFile(BytesIO(data)) as package:
             return etree.fromstring(package.read(member), etree.XMLParser(resolve_entities=False))
 
-    members = ("xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml")
+    members = (
+        "xl/workbook.xml",
+        "xl/worksheets/sheet1.xml",
+        "xl/worksheets/sheet2.xml",
+        "xl/styles.xml",
+    )
     for name in members:
         before, after = xml(original, name), xml(result, name)
         if name == "xl/workbook.xml":
@@ -192,6 +197,10 @@ def _print_ok(original: bytes, result: bytes) -> bool:
             if area.text != "'本月'!$A$1:$E$14":
                 return False
             area.text = "'本月'!$A$1:$E$12"
+        elif name == "xl/styles.xml":
+            # The fixture's fonts are in openpyxl's order; a writer may use the schema's.
+            for font in (*before.iterfind(".//{*}font"), *after.iterfind(".//{*}font")):
+                font[:] = sorted(font, key=lambda part: str(part.tag))
         else:
             # A writer may fill the empty formula caches with the known line total.
             for value in after.findall(".//{*}c[{*}f]/{*}v"):

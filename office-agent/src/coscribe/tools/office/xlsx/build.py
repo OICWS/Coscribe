@@ -18,7 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from coscribe_xlsx import full_calc_on_load, snapshot
+from coscribe_xlsx import full_calc_on_load, snapshot, write_in_schema_order
 from coscribe_xlsx.columns import explicit_width_starts
 from coscribe_xlsx.parts import sheet_parts
 
@@ -141,6 +141,7 @@ def _save(workbook: Any, path: Path, *, empty_text: tuple[Any, ...] = ()) -> Pat
         workbook.calculation = CalcProperties()
     if workbook.calculation is not None:
         workbook.calculation.fullCalcOnLoad = on_load
+    write_in_schema_order()
     refresh_chart_caches(workbook)
     link_pivot_records(workbook)
     path.parent.mkdir(parents=True, exist_ok=True)

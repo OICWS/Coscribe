@@ -8,7 +8,6 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from coscribe_ooxml import assert_ooxml_valid
 from pptx.oxml.xmlchemy import OxmlElement
 
 from ..._file_locks import locked_by_path
@@ -214,7 +213,7 @@ class FormatMatchMixin(ToolkitBase):
             if "size" in chosen and inherits_frame(shape):
                 edit.scope.frames(slide, shape.shape_id)
             match_format(model, shape, chosen)
-        assert_ooxml_valid(target_slide.element, "CopyShapeFormat")
+        edit.check_schema(target_slide.part, "CopyShapeFormat")
         return {
             **edit.commit(edit.files),
             "path": self._scope.relative(file_path),

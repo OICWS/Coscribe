@@ -12,7 +12,7 @@ or PowerPoint, or how the viewer draws a workbook.
 `SpreadsheetToolkit` (including `drafts` for chat-scoped WriteCells conflicts), `build_spreadsheet_tools`, `displayed_text`, the one reading of number formats, `sheet_default_width`, and `workbook_findings`, a finished workbook's findings by cell for CheckDocument (computed on a copy). Import them from `coscribe.tools.office.xlsx`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools._output_truncation`,
+`coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools._known_fields`, `coscribe.tools._output_truncation`,
 `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.office.markdown_blocks`.
 
 ## Invariants

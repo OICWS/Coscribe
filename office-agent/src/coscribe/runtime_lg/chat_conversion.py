@@ -9,6 +9,7 @@ import logging
 import marshal
 import sqlite3
 from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from sqlite3 import Connection
@@ -107,6 +108,7 @@ def _convert(db: Connection, src: Path, log: MessageLog) -> None:
         db.execute("CREATE TABLE IF NOT EXISTS progress(thread PRIMARY KEY,ns,id,version)")
         fields = {r[1] for r in old.execute("PRAGMA table_info(writes)")}
         path_column = "task_path" if "task_path" in fields else "''"
+        unconverted: list[tuple[str]] = []
         threads = set(old.execute("SELECT DISTINCT thread_id FROM checkpoints"))
         for (thread,) in sorted(threads.union(db.execute("SELECT thread FROM progress"))):
             try:
@@ -114,19 +116,20 @@ def _convert(db: Connection, src: Path, log: MessageLog) -> None:
             except (OSError, sqlite3.Error):
                 raise
             except Exception:  # noqa: BLE001 -- isolate an unreadable original, never show a prefix
+                unconverted.append((thread,))
                 logger.exception("Cannot convert %s. Kept in %s", thread, src)
                 with db:
                     discard(db, thread)
                     db.execute("DELETE FROM progress WHERE thread=?", (thread,))
         with db:
             db.execute("BEGIN IMMEDIATE")
+            db.executemany("INSERT INTO unconverted VALUES(?)", unconverted)
             db.execute("DROP TABLE progress")
             db.execute("PRAGMA user_version=1")
 
 
 def _prepare(saver: ChatSaver, src: Path) -> None:
-    folder = saver.database.parent / "chats"
-    folder.mkdir(mode=0o700, exist_ok=True)
+    folder = saver.database.parent
     saver.log = MessageLog(folder, saver.serde)
     with closing(sqlite3.connect(saver.database)) as db:
         db.executescript(SCHEMA)
@@ -149,7 +152,12 @@ def _prepare(saver: ChatSaver, src: Path) -> None:
 
 @asynccontextmanager
 async def open_chat_store(original: Path) -> AsyncIterator[ChatSaver]:
-    path = original.with_name("chat_state.sqlite")
+    """Open the store beside its logs. Every host passes the original path on every start."""
+    path = original.parent / "chats" / "runtime_lg_checkpoints.sqlite"
+    if path.resolve() != original.parent.resolve() / "chats" / path.name or (
+        path.exists() and original.exists() and path.samefile(original)
+    ):
+        raise ValueError("Linked chat database or directory")
     if not path.exists() and original.exists():
         with closing(sqlite3.connect(original.resolve().as_uri() + "?mode=ro", uri=True)) as old:
             pages, free, size = old.execute(
@@ -158,10 +166,18 @@ async def open_chat_store(original: Path) -> AsyncIterator[ChatSaver]:
         needed = store.START_RESERVE + (pages - free) * size
         if store.free_space(original) < needed:
             raise OSError(f"Chat conversion needs {needed:,} bytes free on {original.parent}")
+    path.parent.mkdir(mode=0o700, exist_ok=True)
     async with ChatSaver.from_conn_string(str(path)) as opened:
         saver = cast(ChatSaver, opened)
         saver.path = saver.database = path
         await saver.setup()
         await saver.conn.execute(f"PRAGMA journal_size_limit = {store.WAL_LIMIT}")
         await asyncio.to_thread(_prepare, saver, original)
-        yield saver
+        # Reuse one reader across the sidebar's short lookups. On cancellation finish
+        # outstanding reads before closing their connection.
+        with (
+            closing(sqlite3.connect(path, check_same_thread=False)) as reader,
+            ThreadPoolExecutor(max_workers=1) as reads,
+        ):
+            saver.reader, saver.reads = reader, reads
+            yield saver

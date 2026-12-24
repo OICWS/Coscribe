@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.appearance import (
     set_fill,
     set_gradient,
@@ -264,7 +263,7 @@ class ShapeToolsMixin(ToolkitBase):
         edit.scope.request(slide, shape.shape_id, "delete")
         names = {s.shape_id: s.name for _, s in walk(target_slide.shapes)}
         removed = remove_shape(target_slide._element, shape._element)  # noqa: SLF001
-        assert_ooxml_valid(target_slide.element, "DeleteShape")
+        edit.check_schema(target_slide.part, "DeleteShape")
         edit.scope.removes(slide, removed)
         result: dict[str, object] = {
             **edit.commit(edit.files),
@@ -439,7 +438,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         edit.scope.formula(slide, shape.shape_id)
         mark_mce_ignorable(target_slide.element, "a14")
-        assert_ooxml_valid(target_slide.element, "AddFormula")
+        edit.check_schema(target_slide.part, "AddFormula")
         result = edit.commit(edit.files)
 
         shape_index = len(target_slide.shapes) - 1
@@ -600,6 +599,7 @@ class ShapeToolsMixin(ToolkitBase):
         self, path: str, slide: int, chart_type: str, data: str, title: str = ""
     ) -> dict[str, object]:
         from pptx.chart.data import CategoryChartData
+        from pptx.chart.plot import BarPlot
         from pptx.enum.chart import XL_CHART_TYPE
         from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
@@ -684,6 +684,14 @@ class ShapeToolsMixin(ToolkitBase):
                 chart_xl_type, left, top, width, height, chart_data
             )
             chart = graphic_frame.chart
+            for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
+                # python-pptx gives a bar chart negative axis numbers, against the schema.
+                number.set("val", number.get("val").lstrip("-"))
+            for plot in chart.plots:
+                if isinstance(plot, BarPlot):
+                    for series in plot.series:
+                        # PowerPoint draws a negative bar white when the file doesn't say.
+                        series._element.get_or_add_invertIfNegative().val = False
             if title:
                 chart.has_title = True
                 chart.chart_title.text_frame.text = title

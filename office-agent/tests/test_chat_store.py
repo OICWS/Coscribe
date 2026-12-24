@@ -52,7 +52,7 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
     src = tmp_path / "old.db"
     async with open_chat_store(src) as s:
         await put(s, [])
-        assert not list((tmp_path / "chats").iterdir())
+        assert not list((tmp_path / "chats").glob("*.jsonl"))
         with patch.object(chat_store, "_encode", wraps=chat_store._encode) as pack:
             first = await put(s, [photo, answer])
             second = await put(s, [photo, answer, result, text], first)
@@ -92,7 +92,7 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
 async def test_never_reads_a_prefix(tmp_path, damage):
     async with open_chat_store(tmp_path / "old.db") as s:
         await put(s, [HumanMessage("first"), HumanMessage("last")])
-        path = next((tmp_path / "chats").iterdir())
+        path = next((tmp_path / "chats").glob("*.jsonl"))
         if damage == "file":
             path.unlink()
         elif damage == "header":
@@ -120,7 +120,7 @@ async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
     async with open_chat_store(src) as s:
         await put(s, [HumanMessage("one")], cfg)
         folder = tmp_path / "chats"
-        stale = next(folder.iterdir())
+        stale = next(folder.glob("*.jsonl"))
         orphan = folder / "unknown.jsonl"
         orphan.write_bytes(b"unpublished")
         with patch.object(Path, "unlink", side_effect=PermissionError):
@@ -128,7 +128,7 @@ async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
         assert stale.exists() and await s.aget_tuple(cfg) is None
         await put(s, [HumanMessage("two")], cfg)
         await put(s, [HumanMessage("three")], config("../con:test"))
-        assert len(list(folder.iterdir())) == 4
+        assert len(list(folder.glob("*.jsonl"))) == 4
     async with open_chat_store(src) as s:
         assert not stale.exists()
         assert orphan.read_bytes() == b"unpublished" and orphan.name in caplog.text
@@ -144,7 +144,7 @@ async def test_reserves_apply_before_append(tmp_path, monkeypatch):
             if amount < 512:
                 with pytest.raises(checkpoint_store.LowDiskSpace):
                     await put(s, [HumanMessage("no")])
-        assert not list((tmp_path / "chats").iterdir())
+        assert not list((tmp_path / "chats").glob("*.jsonl"))
 
 
 class Full(sqlite3.Connection):
@@ -257,7 +257,7 @@ async def test_process_death(tmp_path, stage):
         await put(s, [*expected, c])
         assert await messages(s) == [*expected, c]
         if stage == "middle":
-            raw = next((tmp_path / "chats").iterdir()).read_bytes().splitlines()
+            raw = next((tmp_path / "chats").glob("*.jsonl")).read_bytes().splitlines()
             assert len(raw[2]) == 10 and json.loads(raw[3])["n"] == 2
 
 
@@ -308,7 +308,7 @@ async def test_windows_lock(tmp_path):
     ready, done = ctx.Event(), ctx.Event()
     async with open_chat_store(src) as s:
         await put(s, [HumanMessage("a")])
-        path = next((tmp_path / "chats").iterdir())
+        path = next((tmp_path / "chats").glob("*.jsonl"))
         proc = child(_lock, path, ready, done)
         try:
             assert ready.wait(30)
@@ -322,6 +322,23 @@ async def test_windows_lock(tmp_path):
             finished(proc)
     async with open_chat_store(src):
         assert not path.exists()
+
+
+async def test_compaction_metadata_keeps_tuples_on_disk(tmp_path):
+    src = tmp_path / "original.sqlite"
+    summary = HumanMessage(
+        "summary",
+        additional_kwargs={"lc_source": "summarization"},
+        response_metadata={
+            "coscribe_summary_inputs": [("workspace", "big.txt", None), None],
+            "nested": [(1, (2, 3))],
+        },
+    )
+    async with open_chat_store(src) as saver:
+        await put(saver, [summary])
+    async with open_chat_store(src) as saver:
+        assert await messages(saver) == [summary]
+        assert "packed" in lines(tmp_path)[1]
 
 
 async def test_alternating_threads_reuse_bounded_independent_snapshots(tmp_path):
@@ -354,3 +371,20 @@ async def test_an_oversized_chat_is_not_cached(tmp_path):
         await put(saver, [HumanMessage("x" * (8 * 1024**2))])
         assert not saver.log.cache
         assert len((await messages(saver))[0].content) == 8 * 1024**2
+
+
+async def test_list_conversations_skips_only_the_unreadable_transcript(tmp_path):
+    from coscribe.runtime_lg import CheckpointConversations
+    from coscribe.tools import build_conversation_tools
+
+    async with open_chat_store(tmp_path / "old.db") as saver:
+        for thread in ("bad", "good"):
+            await put(saver, [HumanMessage("hello")], config(thread))
+        path = next((tmp_path / "chats").glob("bad-*.jsonl"))
+        intact = path.read_bytes()
+        path.unlink()
+        tools = build_conversation_tools("current", tmp_path, CheckpointConversations(saver))
+        listing = next(t for t in tools if t.__name__ == "ListConversations")
+        assert [item["id"] for item in await listing()] == ["good"]
+        path.write_bytes(intact)
+        assert {item["id"] for item in await listing()} == {"bad", "good"}

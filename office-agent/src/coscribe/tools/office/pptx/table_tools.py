@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.text_edit import Line, rewrite_text
 
 from ..._file_locks import locked_by_path
+from ..._known_fields import refuse_unknown_fields
 from ..markdown_blocks import parse_inline_runs
 from . import toolkit_helpers as th
 from .edit_commit import DeckEdit
@@ -75,6 +75,7 @@ def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
                 f"EditTableCells: edits[{position}] must be an object with an integer "
                 "row, an integer col and a string text."
             )
+        refuse_unknown_fields(entry, {"row", "col", "text"}, f"EditTableCells: edits[{position}]")
         table_cell(table, row, col)
         if (row, col) in seen:
             raise ValueError(
@@ -100,7 +101,7 @@ class TableToolsMixin(ToolkitBase):
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
         _write_cell(edit, slide, shape, row, col, text)
-        assert_ooxml_valid(target_slide.element, "EditTableCell")
+        edit.check_schema(target_slide.part, "EditTableCell")
 
         return {
             **edit.commit(edit.files),
@@ -127,7 +128,7 @@ class TableToolsMixin(ToolkitBase):
         planned = _planned_edits(edits, shape.table)
         for row, col, text in planned:
             _write_cell(edit, slide, shape, row, col, text)
-        assert_ooxml_valid(target_slide.element, "EditTableCells")
+        edit.check_schema(target_slide.part, "EditTableCells")
         return {
             **edit.commit(edit.files),
             "path": self._scope.relative(edit.files.target),

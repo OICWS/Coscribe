@@ -10,6 +10,8 @@ import re
 from types import FunctionType
 from typing import Any
 
+from .schema_order import write_in_schema_order
+
 _ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
 _LOOKS_ESCAPED = re.compile(r"_(?=x[0-9A-Fa-f]{4}_)")
 _SHEET = r"(?:'(?:[^']|'')+'|[^'!,()]+)!"
@@ -125,5 +127,7 @@ def open_workbook(
         keep_vba=keep_vba,
         keep_links=keep_links,
     )
+    # Before anything reads the workbook's fonts to compare them later.
+    write_in_schema_order()
     reader.read()
     return reader.wb

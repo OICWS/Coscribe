@@ -16,7 +16,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._document_commit`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`, `coscribe.tools._edit_every_format`,
-`coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_ooxml`,
+`coscribe.tools._file_locks`, `coscribe.tools._known_fields`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_ooxml`,
 `coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.doc_body`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
@@ -36,9 +36,9 @@ reaches them through `coscribe.tools.office.document_tools`.
   original come back.
 - A Doc's export writes its parsed blocks (`_doc_body.py`: callout frames, native charts, list start numbers, task boxes); it does not read markdown, and `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
-  raises instead of producing a file Word repairs (`coscribe_ooxml`).
-- Heavy libraries (`mammoth`, `python-docx`, `markdownify`) are imported inside the method that
-  needs them, not at module level (startup time); tool signatures name no library type.
+  raises instead of producing a file Word repairs. A fault the file already had passes: give
+  `assert_wml_valid` the part as it was (`before`).
+- Heavy libraries (`mammoth`, `python-docx`, `markdownify`) are imported inside the method that needs them (startup time); tool signatures name no library type.
 - A Word document gains a document style, not a script route
   (`docs/decisions/0013-word-documents-gain-a-document-style-not-a-script-route.md`).
 - Every list of tracked changes comes from `_tracked.py`. One it can't settle stays as it was and is named in `not_settled`, never counted as done.
