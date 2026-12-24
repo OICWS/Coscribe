@@ -16,9 +16,8 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._revisions import WholeFileWrite
 from ..._workspace import WorkspaceScope
 from . import edit
-from .navigation import keep_navigation, pin_inserted_links
+from .radicals import meant
 from .running_text import page_label, running_header
-from .tags import prune_tags
 
 
 def _check_inserted_widgets(order: list[Any], original_pages: set[int]) -> None:
@@ -59,7 +58,6 @@ def _layout(
     header = running_header(writer) if any(op["op"] == "copy_header" for op in ops) else None
     for op in page_ops:
         order = edit._reordered(order, op, resolve)
-    pin_inserted_links(writer, order)
     if any(op["op"] == "insert" for op in page_ops):
         _check_inserted_widgets(order, set(original))
     requested = []
@@ -67,22 +65,15 @@ def _layout(
     reordered = list(map(id, order)) != original
     if reordered:
         requested.append("page order (" + ", ".join(op["op"] for op in page_ops) + ")")
+    radicals = meant(writer, order)
     if reordered or running:
-        extract = any(op["op"] == "keep" for op in page_ops)
-        if extract or any(op["op"] == "delete" for op in page_ops):
-            edit._prune_deleted_widgets(writer, order)
-            keep_navigation(writer, order, extract=extract)
-        prune_tags(writer, order)
-        kept = set(map(id, order))
-        for i in reversed(range(len(writer.pages))):
-            writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
-        for page in order:
-            writer.add_page(page)
+        _, effects = edit.arrange(writer, order, ops)
+        allowed.extend(effects)
         # Predict generated labels and headers from the inputs. A renderer's
         # report of extra pages changed cannot enlarge an explicit scope.
         for text in edit._running_edits(writer, running, order, original, label, header):
             allowed.extend(f"running text on page {n}" for n in text["changed"] + text["copied_to"])
-    if repair and edit.repair_text(writer):
+    if repair and edit.repair_text(writer, radicals):
         allowed.append("repaired font maps")
     planned = BytesIO()
     writer.write(planned)

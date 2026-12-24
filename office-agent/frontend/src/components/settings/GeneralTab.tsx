@@ -52,6 +52,7 @@ const THEMES = [
 const INTERFACE_FONTS = [
   { value: "default", label: "defaultFont" },
   { value: "simplified-chinese", label: "chineseFont" },
+  { value: "segoe-ui", label: "segoeUi" },
   { value: "system", label: "system" },
   { value: "dyslexic", label: "dyslexic" },
 ] as const;
@@ -102,7 +103,7 @@ function AppearanceSection({ onStatus }: Pick<GeneralTabProps, "onStatus">) {
         />
         <SettingRow
           label={t("font")}
-          description={t("fontInfo")}
+          description={t(appearance.interfaceFont === "segoe-ui" ? "segoeUiInfo" : "fontInfo")}
           control={<SelectMenu ariaLabel={t("font")} value={appearance.interfaceFont} options={choices(INTERFACE_FONTS)} onChange={(v) => void setAppearance("interfaceFont", v)} />}
         />
         <SettingRow

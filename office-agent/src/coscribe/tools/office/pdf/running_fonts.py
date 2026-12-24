@@ -31,8 +31,8 @@ def _resolved(value: Any) -> Any:
 
 
 def _standard_width(base: str) -> float:
-    """A digit's width in one of the standard fonts, which a PDF may name without widths; every
-    digit of each is equally wide, so only how many there are changes a label's width."""
+    """A digit's width in one of the standard fonts, which a PDF may name without widths. It stands
+    for a character whose own width is unknown."""
     if "Courier" in base:
         return 600.0
     if "Times" in base:
@@ -64,6 +64,11 @@ class _Font:
                 self.width[bytes([first + offset])] = float(width)
             if "/Widths" not in font:
                 self.default_width = _standard_width(str(font.get("/BaseFont", "")))
+                if font.get("/BaseFont") in _STANDARD_ROMAN:
+                    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+                    face = str(font["/BaseFont"])[1:]
+                    self.width = {c: stringWidth(t, face, 1000) for c, t in self.text.items()}
         self.code = {text: code for code, text in self.text.items() if len(text) == 1}
 
     def _read_cmap(self, data: bytes) -> None:

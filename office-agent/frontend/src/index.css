@@ -516,6 +516,9 @@ body {
     flex-basis: 19rem;
   }
 }
+:root[data-interface-font="segoe-ui"] {
+  --font-sans: "Segoe UI", system-ui, "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", sans-serif;
+}
 :root[data-interface-font="system"] {
   --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
 }
