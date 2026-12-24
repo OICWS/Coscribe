@@ -36,6 +36,7 @@ from .qa import (
 )
 from .shape_description import describe_shape as _describe_shape
 from .shape_description import emu_to_inches
+from .slide_layouts import MARGIN_FRACTION, content_area
 from .template_slides import duplicate_slide_part
 from .toolkit_base import ToolkitBase
 
@@ -630,7 +631,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         # A fixed box overlaps existing captions and ignores custom slide sizes.
         prs = edit.prs
-        left, top, width, height = sb.content_area(prs)
+        left, top, width, height = content_area(prs, target_slide)
         slide_height = prs.slide_height or 6858000
         body_placeholder = sb.find_body_placeholder(target_slide)
         if (
@@ -666,7 +667,7 @@ class ShapeToolsMixin(ToolkitBase):
                     )
                 gap = int(slide_height * 0.03)
                 new_top = b_top + intro_height + gap
-                usable_bottom = slide_height - int(slide_height * sb.MARGIN_FRACTION)
+                usable_bottom = slide_height - int(slide_height * MARGIN_FRACTION)
                 remaining = usable_bottom - new_top
                 min_chart_height = int(slide_height * 0.35)
                 if remaining < min_chart_height:
