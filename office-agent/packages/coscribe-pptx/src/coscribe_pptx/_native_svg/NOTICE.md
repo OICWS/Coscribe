@@ -55,7 +55,10 @@ The app also imports the conversion helpers for viewing and editing.
    observe the original bytes before optimization. The deck engine checks them on
    panel edits and undo (#1406). `ProjectImageSource` now lives beside `ShapeResult`
    in `context.py`. The image resolver is unchanged.
-9. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
+9. `svg_to_pptx/native_objects/table.py` refuses an object or a list where a cell's text belongs
+   and names the cell (`_reject_structured_text`); upstream showed its Python source as the text.
+   `semantic_table.py` hands such a list on instead of turning it into text.
+10. Nothing else. Docstrings still show upstream's usage examples with top-level imports.
 
 The upstream project checks its own attribution (SKILL.md metadata, LICENSE, SPONSORS) at its
 script entry points; none of those entry points is in this copy. The MIT licence below is kept

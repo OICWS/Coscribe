@@ -688,6 +688,9 @@ class ShapeToolsMixin(ToolkitBase):
                 chart_xl_type, left, top, width, height, chart_data
             )
             chart = graphic_frame.chart
+            for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
+                # python-pptx gives a bar chart negative axis numbers, against the schema.
+                number.set("val", number.get("val").lstrip("-"))
             if title:
                 chart.has_title = True
                 chart.chart_title.text_frame.text = title
