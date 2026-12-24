@@ -688,8 +688,14 @@ def test_a_header_that_would_lie_outside_a_smaller_page_is_not_copied(tmp_path: 
     for case in [(40, 820, (350, 842)), (500, 820, (900, 900)), (530, 820, (585, 842))]:
         assert copied(*case)["copied_to"] == [2]
     # Moving on after the last letter, or up to the first, draws nothing there.
-    for x, shown in [(40, "[(Field manual) -50000] TJ"), (400, "[40000 (Field manual)] TJ")]:
-        assert copied(x, 820, (350, 842), shown)["copied_to"] == [2]
+    for x, shown in [
+        (40, "[(Field manual) -50000] TJ"),
+        (400, "[40000 (Field manual)] TJ"),
+        (40, "24 Tc (Field manual) Tj"),
+        (40, "100 Tw (Field manual  ) Tj"),
+    ]:
+        assert copied(x, 820, (360, 842), shown)["copied_to"] == [2]
+    assert copied(40, 820, (360, 842), "300 Tw (Field manual) Tj")["copied_to"] == []
 
 
 @pytest.mark.parametrize("pieces", ["two ops", "one op"])

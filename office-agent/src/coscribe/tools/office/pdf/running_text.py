@@ -8,6 +8,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from .drawn_bounds import fits, visible_box
 from .running_fonts import _Font, _FontPool, _fonts_of, _resources
 
 _SHOW = {b"Tj", b"TJ", b"'", b'"'}
@@ -552,32 +553,10 @@ def _copy_resources(block: list[Any], source: Any, target: Any) -> list[Any]:
     return out
 
 
-def _visible_box(page: Any) -> tuple[float, float, float, float]:
-    """The left, bottom, right and top of what a reader shows of the page."""
-    media = page.mediabox
-    crop = page["/CropBox"] if "/CropBox" in page else media
-    left, bottom = (max(float(media[i]), float(crop[i])) for i in (0, 1))
-    right, top = (min(float(media[i]), float(crop[i])) for i in (2, 3))
-    return left, bottom, right, top
-
-
-def _fits(found: _Found, source: Any, target: Any) -> bool:
-    """Whether a label drawn at the same place of the target page shows there whole."""
-    left, bottom, right, top = _visible_box(source)
-    low_x, low_y, high_x, high_y = _visible_box(target)
-    for run in found.runs:
-        for x, y in (run.start, run.end):
-            # The end is an estimate when the font gives no widths, never past the source's edge.
-            x, y = min(max(x, left), right), min(max(y, bottom), top)
-            if not (low_x - 1 <= x <= high_x + 1 and low_y - 1 <= y <= high_y + 1):
-                return False
-    return True
-
-
 def _visible_runs(runs: list[_Run], page: Any) -> tuple[list[_Run], float]:
     # Margin fractions are relative to the visible page, not the PDF coordinate origin.
     # Leave the drawing transformations intact: only the positions used to select text move.
-    _, bottom, _, top = _visible_box(page)
+    _, bottom, _, top = visible_box(page)
     visible = [run for run in runs if bottom <= run.y <= top]
     for run in visible:
         run.y -= bottom
@@ -619,13 +598,13 @@ class _Pages:
         assert s_found is not None
         if not s_found.alone:
             return False, f"page {source + 1} draws it in one piece with other text"
-        if not _fits(s_found, self.pages[source], self.pages[index]):
-            return False, (
-                f"this page is smaller than page {source + 1}, and the copy would lie outside it"
-            )
         block = _block(self.streams[source].operations, s_found, s_ctms)
         if block is None:
             return False, f"page {source + 1} draws it in pieces"
+        if not fits(block, self.pages[source], self.pages[index]):
+            return False, (
+                f"this page is smaller than page {source + 1}, and the copy would lie outside it"
+            )
         block = _copy_resources(block, self.pages[source], self.pages[index])
         if self.streams[index] is None:
             self.streams[index] = ContentStream(None, self.writer)
