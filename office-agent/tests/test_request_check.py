@@ -426,6 +426,7 @@ _STREAMS = {
     "script": ("/JS", "", b"Hollis Bay"),
     "XML form": ("/XFA", "", b"<x><a>Hol</a><b>lis Bay</b></x>"),
     "field drawing": ("/N", "/Subtype", rb"BT [(Hollis\040) -9 (Bay)] TJ ET"),
+    "stamp": ("/N", "/Subtype", b"BT (Hollis Bay) Tj ET"),
     "damaged script": ("/JS", "/Filter", b"x"),
 }
 
@@ -458,7 +459,8 @@ def _pdf_with(place: str, path: Path) -> None:
         key, kind, said = _STREAMS[place]
         stream.update({NameObject(kind): NameObject("/Form")} if kind else {})
         stream.set_data(said)
-        writer.root_object[NameObject(key)] = writer._add_object(stream)
+        look = DictionaryObject({NameObject(key): writer._add_object(stream)})
+        writer.root_object.update({NameObject("/AP"): look} if place == "stamp" else look)
     if place == "attached file":
         writer.add_attachment("Hollis Bay.txt", b"x")
     writer.write(path)
@@ -707,8 +709,7 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     stored = "customXml/item1 to 6.xml (1 each), word/header7 to 39.xml (1 each)"
     assert f"word/document.xml (1), {stored}, customXml/item9.xml (2)" in note
 
-    path = tmp_path / "out.pdf"
-    _pdf_with("property", path)
+    _pdf_with("property", path := tmp_path / "out.pdf")
     assert "; stored in PDF /Subject (1)" in (_note(path, _REMOVE) or "")
     _pdf_with("empty field", path)
     kept = str(removal_check.left_behind(_REMOVE, [("out.pdf", path, ["[page 1]", "Hollis Bay"])]))
@@ -718,6 +719,8 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     assert "[picture description] H" in listed and "[choice of a form field] H" in listed
     _pdf_with("damaged script", path)
     assert "could not be decoded] PDF /JS" in str(_note(path, "Remove all client names."))
+    _pdf_with("stamp", path)
+    assert "stamp draws] Hollis Bay" in str(_note(path, "Remove all client names."))
 
 
 @pytest.mark.parametrize(
@@ -780,6 +783,7 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     said += f'<property name="Clients">{vector}</property></Properties>'
     _repack(path, **{"docProps__custom.xml": said})
     note = str(_note(path, "Remove the client name “A&B Bay”."))
+    assert "[link] https://example.com/A&B%20Bay_2.xlsx" in note
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note
     assert "stored in xl/worksheets/sheet4.xml (1), " in str(

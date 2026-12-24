@@ -135,11 +135,14 @@ _PDF_KEPT = {
     "PDF /Opt": "choice of a form field",
     "PDF /Alt": "picture description",
     "PDF /JS": "script",
+    "PDF /AP": "text that a note or stamp draws",
 }
 # Dates, fonts and numbers that a program writes for itself.
 _PDF_OWN = frozenset(
     "/DA /M /CreationDate /ModDate /NM /ID /Lang /Registry /Ordering /CharSet /Panose".split()
 )
+# The streams with no words but a page's own, which were read.
+_PDF_DRAWING = frozenset("/Contents /FontFile /FontFile2 /FontFile3 /ToUnicode /ColorSpace".split())
 _ADDRESS = re.compile(r"\b(?:https?|ftp|file)://|\bmailto:", re.IGNORECASE)
 # Stands between the elements a text is written over: a name can go on across it or end there.
 _JOINT = "\x1f"
@@ -313,6 +316,14 @@ def _in_part(name: str, root: Any) -> Iterator[str]:
             yield line
 
 
+def _links(root: Any) -> Iterator[str]:
+    for node in root.iter():
+        if _local(node) == "Relationship" and node.get("TargetMode") == "External":
+            yield node.get("Target", "")
+        elif _local(node) == "instrText" and _ADDRESS.search(node.text or ""):
+            yield " ".join(node.text.split())
+
+
 def _out_of_sight(node: Any, in_body: bool) -> str:
     kind, said = _local(node), ""
     if kind in ("comment", "cm", "threadedComment"):
@@ -465,13 +476,23 @@ def _in_pdf(reader: Any) -> Iterator[str]:
                 yield f"[note on page {number}{f' by {who}' if who else ''}] {said or ''}".rstrip()
 
 
+def _named(key: str, held: Any) -> Iterator[tuple[str, Any]]:
+    """The entries of a PDF's dictionary. All that a note draws goes by the key of its look, while
+    the look of a form field repeats a value that was read."""
+    for name, entry in held.items():
+        if key == "/AP" and name not in _PDF_DRAWING and name not in _PDF_OWN:
+            name = key
+        elif name == "/AP" and held.get("/Subtype") == "/Widget":
+            name = "/N"
+        yield name, entry
+
+
 def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
     """Every text a PDF holds outside what its pages draw, with the key it stands under."""
     from pypdf.generic import IndirectObject, StreamObject, TextStringObject
 
     root = reader.trailer["/Root"].get_object()
     stack: list[tuple[str, Any]] = [*root.items(), ("/Info", reader.trailer.get("/Info"))]
-    drawing = {"/Contents", "/FontFile", "/FontFile2", "/FontFile3", "/ToUnicode", "/ColorSpace"}
     seen: set[int] = set()
     while stack:
         key, held = stack.pop()
@@ -484,11 +505,11 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
             told = _NEW if key in _PDF_OWN else _LISTED
             yield f"PDF {key}", str(held), _READ_TEXT if key in _PDF_READ else told
         elif isinstance(held, dict):
-            stack += held.items()
+            stack += _named(key, held)
             # The pages' own contents were read, and a picture or a font has no words.
-            drawn = key in drawing or held.get("/Subtype") == "/Image"
+            drawn = key in _PDF_DRAWING or held.get("/Subtype") == "/Image"
             if isinstance(held, StreamObject) and not drawn:
-                own = held is root.get("/Metadata")
+                own = key == "/AP" or held is root.get("/Metadata")
                 try:
                     yield f"PDF {key}", _stream(held, reader), _LISTED if own else _READ_TEXT
                 except Exception:
@@ -689,7 +710,9 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
         for kind in kinds:
             if places := _places(_holds(kind, plural=True), text, hidden, ()):
                 named.append(f'"{kind}" in {name}: {"; ".join(places)}')
-        lines = dict.fromkeys(line[:_LINE_CHARS] for _, line in hidden)
+        lines = dict.fromkeys(
+            line[:_LINE_CHARS] + "..." * (len(line) > _LINE_CHARS) for _, line in hidden
+        )
         unseen += [f"{name}: {line}" for line in lines]
     found = QUOTED.format(lines=_listed(still, len(still))) if still else ""
     found += NAMED.format(lines=_listed(named)) if named else ""
@@ -715,6 +738,8 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
     if path.suffix.lower() == ".xlsx":
         hidden += [("", line) for line in _in_workbook(path)]
         hidden += _unused_texts(parts)
+    # A file can have so many links that they come last, after what is rarer.
+    hidden += [(n, f"[link] {to}") for n, root in parts if root is not None for to in _links(root)]
     names = [name for name, _ in parts]
     for name, root in parts:
         opened = any(other.startswith(name + " > ") for other in names)
