@@ -3,7 +3,7 @@
 ## Purpose
 Owns the Word tools and their toolkit: reading a document as markdown, writing one from the
 shared markdown subset, structure edits (headings, tables, styles, TOC; `_structure.py`,
-`_style.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits and the review tools (`_review.py`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), the paragraph a tracked-change edit names (`_locate.py`), a file embedded as an
+`_style.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits, the review tools (`_review.py`), every tracked change and settling it (`_tracked.py`), the file's parts found by their links (`_package.py`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), the paragraph a tracked-change edit names (`_locate.py`), a file embedded as an
 icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`), Word's
 own gallery designs inserted by the installed Word (`_designs.py`, decision 0068),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
@@ -41,7 +41,8 @@ reaches them through `coscribe.tools.office.document_tools`.
   needs them, not at module level (startup time); tool signatures name no library type.
 - A Word document gains a document style, not a script route
   (`docs/decisions/0013-word-documents-gain-a-document-style-not-a-script-route.md`).
-- `_review.py` and the review tools are being changed by #343.
+- Every list of tracked changes comes from `_tracked.py`. One it can't settle stays as it was and is named in `not_settled`, never counted as done.
+- Find a part by its link (`Package`), never by its name. A Strict Open XML file is read, and refused before an edit is saved. A new tracked change takes an unused ID (`_ChangeIdCounter.after`, `_next_markup_id`): two with one ID are settled together.
 
 ## Tests
 `tests/test_verified_whole_file_writers.py`,
@@ -56,4 +57,4 @@ accepted there; an embedded file's icon double-clicked there opens the file; a g
 inserted by `InsertWordDesign` matches the one Word's Insert menu adds.
 
 ## Reviewed
-2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits).
+2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits, then for tracked changes).

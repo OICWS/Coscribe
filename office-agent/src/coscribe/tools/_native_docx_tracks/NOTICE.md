@@ -20,7 +20,7 @@ own (`python-docx`'s own open/mutate-in-memory/`save()`, which
 `tracks.py` (the `TracksMixin` class) is the one piece worth taking as-is:
 real, hard-won track-changes logic --- cascading context-anchored fuzzy
 text matching (exact → context_before → context_after → doc-global
-uniqueness) and accept/reject scoped by author.
+uniqueness).
 Reading its actual import graph, it depends on exactly three names from
 `base.py` (the `W` namespace constant, `_now_iso`, `_preserve`) -- not the
 lifecycle machinery -- so those three are extracted into `_constants.py`
@@ -28,10 +28,8 @@ lifecycle machinery -- so those three are extracted into `_constants.py`
 
 What `TracksMixin` uses on `self` (`_require`, `_find_para`, `_mark`, `plans`) is coscribe's own small adapter (`office/docx/_xml.py`'s
 `_TrackedDocxHost`), wrapping an already-open `python-docx` `Document` instead
-of docx-mcp's unzip/repack lifecycle. `_find_para` and `_next_markup_id` (which
-checks six different markup-id namespaces, not just ins/del, to stay safe if
-the document already has comment anchors) never read `self` in the original, so
-they are plain functions in `_constants.py`.
+of docx-mcp's unzip/repack lifecycle. `_find_para` and `_next_markup_id` never
+read `self` in the original, so they are plain functions in `_constants.py`.
 
 ## What was changed
 
@@ -46,4 +44,8 @@ they are plain functions in `_constants.py`.
 - `_find_in_norm` lets a match and its context share the whitespace between them. A match
   in text an edit can change goes before one in a field's value (`_is_fixed`).
 - `_constants.py` holds `W`, `W14`, `_now_iso`, `_preserve`, `_find_para` and `_next_markup_id`
-  from `docx_mcp/document/base.py` at the same pinned commit, with the same bodies.
+  from `docx_mcp/document/base.py` at the same pinned commit. `unused_ids` is ours: it looks
+  at every ID in the document, not at six kinds of markup.
+- `accept_changes` and `reject_changes` are gone. They removed the mark on a table row or a
+  paragraph end and left what it marked, and saw only the body: `office/docx/_tracked.py`
+  settles changes instead.
