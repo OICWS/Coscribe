@@ -500,7 +500,7 @@ def test_a_word_found_out_of_sight_is_not_called_absent(tmp_path: Path, place: s
     _pdf_with(place, tmp_path / "out.pdf")
     note = _note(tmp_path / "out.pdf", "Remove the names “Hollis Bay” and “Rae Lund”.") or ""
     lines = note.splitlines()
-    absent = next((line for line in lines if "not found in these files" in line), "")
+    absent = next((line for line in lines if "attached file that was not read" in line), "")
     assert "Rae Lund" in absent and "Hollis Bay" not in absent
     assert '- "Hollis Bay" in out.pdf' in note
 
