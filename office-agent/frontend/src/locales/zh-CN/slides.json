@@ -215,6 +215,7 @@
   "receiptSlideMoved": "第 {from} 张幻灯片移到了第 {to} 张",
   "receiptSlideOrder": "幻灯片顺序",
   "receiptSvgFidelity": "第 {slide} 张幻灯片从 SVG 图片转换后，外观是否一致",
+  "receiptMixedFidelity": "第 {slide} 张幻灯片因所改文字含多种格式而转换后，外观是否一致",
   "receiptSizeFidelity": "转换为全高清尺寸后，外观是否一致",
   "sourcePagesUnavailable": "仅供查看：找不到这份演示文稿的源页面。你可以让 Coscribe 修改，或用 PowerPoint 打开。",
   "fileChangedSinceBuild": "Coscribe 生成这份文件后，内容有过更改。请先查看更改，再继续编辑。",
