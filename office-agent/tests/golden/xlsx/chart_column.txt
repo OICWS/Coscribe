@@ -92,6 +92,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               <a:prstDash val="solid"/>
             </a:ln>
           </spPr>
+          <invertIfNegative val="0"/>
           <cat>
             <strRef>
               <f>'Sales'!$A$2:$A$3</f>
