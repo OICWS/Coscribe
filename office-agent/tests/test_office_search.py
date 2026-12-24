@@ -309,6 +309,61 @@ def test_only_the_shown_branch_of_alternate_text_is_read_in_its_place(tmp_path: 
     assert match["text"] == "Total 7849 EUR"
 
 
+def _with_note(path: Path, note: str, kind: str = "footnote") -> Path:
+    """A body with two notes, the first of them deleted, and a third that nothing refers to."""
+    from zipfile import ZipFile
+
+    mark = f'<w:r><w:{kind}Reference w:id="{{}}"/></w:r>'.format
+    gone = f'<w:del w:id="9" w:author="A">{mark(1)}</w:del>'
+    _docx(path, f"<w:p>{_RUN('Total')}{gone}{mark(2)}</w:p>")
+    with ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    held = "".join(
+        f'<w:{kind} w:id="{n}">{_p(text)}</w:{kind}>' for n, text in ((1, "7849"), (2, note))
+    )
+    parts[f"word/{kind}s.xml"] = (
+        f'<w:{kind}s {_NAMES}>{held}<w:{kind} w:id="3">{_p("7849")}</w:{kind}></w:{kind}s>'
+    ).encode()
+    links = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    link = f'<Relationship Id="n1" Type="{links}/{kind}s" Target="{kind}s.xml"/>'.encode()
+    rels, end = "word/_rels/document.xml.rels", b"</Relationships>"
+    parts[rels] = parts[rels].replace(end, link + end)
+    with ZipFile(path, "w") as target:
+        for name, data in parts.items():
+            target.writestr(name, data)
+    return path
+
+
+def _with_running_text(path: Path, text: str, kind: str) -> Path:
+    from docx import Document
+
+    document = Document()
+    document.add_paragraph("Total")
+    getattr(document.sections[0], kind).paragraphs[0].text = text
+    document.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize("kind", ["footnote", "endnote", "header", "footer"])
+def test_every_reader_finds_text_around_the_body(tmp_path: Path, kind: str) -> None:
+    from coscribe.runtime_lg.request_check import _word
+    from coscribe.tools._compare_documents import compare_files
+    from coscribe.tools.office.pptx.engine import source_text
+
+    make = _with_note if kind.endswith("note") else _with_running_text
+    before = make(tmp_path / "a.docx", "See 7849", kind=kind)
+    after = make(tmp_path / "b.docx", "See 8963", kind=kind)
+    place = {"inside": f"{kind} 1, paragraph 1"}
+
+    result = _search(tmp_path)(query="7849")
+    assert result["matches"] == [{"path": "a.docx", **place, "text": "See 7849"}]
+    assert source_text(before).split().count("7849") == 1
+    assert "\n".join(_word(before)[1]).count("7849") == 1
+    assert compare_files(before, after)["changes"] == [
+        {"change": "changed", "where": place, "before": "See 7849", "after": "See 8963"}
+    ]
+
+
 def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> None:
     from coscribe.tools._compare_documents import compare_files
 

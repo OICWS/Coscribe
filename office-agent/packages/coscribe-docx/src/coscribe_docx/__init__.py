@@ -12,7 +12,7 @@ from .text_map import (
     read_paragraph,
     shown_text,
 )
-from .walk import Cell, Paragraph, Table, Text, Unread, blocks, body_of, texts, unread
+from .walk import Cell, Paragraph, Table, Text, Unread, all_texts, blocks, stories, texts, unread
 
 __all__ = [
     "Cell",
@@ -21,7 +21,8 @@ __all__ = [
     "Text",
     "Unread",
     "blocks",
-    "body_of",
+    "all_texts",
+    "stories",
     "texts",
     "unread",
     "SYMBOLS",

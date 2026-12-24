@@ -23,6 +23,9 @@ _SAME_ITEM = 0.4
 # every pair.
 _ALIGNED = 4000
 
+# The body of a Word document, then what stands around it.
+_STORIES = ("", "header", "footer", "footnote", "endnote")
+
 Item = tuple[dict[str, Any], str]
 
 
@@ -31,7 +34,9 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
     not_compared: list[str] = []
     if kinds <= _WORD:
         (old, left), (new, right) = _word_items(before), _word_items(after)
-        changes, not_compared = _diff(old, new), sorted({*left, *right})
+        # Each kind on its own, so that a new footnote is not matched with a paragraph.
+        changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
+        not_compared = sorted({*left, *right})
     elif kinds <= _DECK:
         changes = _diff(_deck_items(before), _deck_items(after), lines=True)
     elif kinds <= _BOOK:
@@ -52,12 +57,18 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
     return result
 
 
-def _word_items(path: Path) -> tuple[list[Item], list[str]]:
-    """The body's text, a table by its rows, and what it shows from another file."""
-    from coscribe_docx import blocks, body_of, unread
+def _word_items(path: Path) -> tuple[dict[str, list[Item]], set[str]]:
+    """The text of each kind of story, a table by its rows, and what comes from another file."""
+    from coscribe_docx import blocks, stories, unread
 
-    body = body_of(path.read_bytes())
-    return list(_word_lines(blocks(body))), unread(body)
+    items: dict[str, list[Item]] = {}
+    beyond: set[str] = set()
+    for name, story in stories(path.read_bytes()):
+        lines = _word_lines(blocks(story))
+        found = items.setdefault(name.partition(" ")[0], [])
+        found += (_held_in({}, name, place, text) for place, text in lines) if name else lines
+        beyond.update(unread(story))
+    return items, beyond
 
 
 def _word_lines(story: Iterable[Any]) -> Iterator[Item]:
@@ -88,9 +99,13 @@ def _word_inside(here: dict[str, Any], held: list[Any]) -> Iterator[Item]:
     inner = [block for block in held if hasattr(block, "rows")]
     for way, story in [*((f"text box {n}", box) for n, box in enumerate(boxes, 1)), ("", inner)]:
         for place, text in _word_lines(story):
-            steps = [way, *(f"{key} {value}" for key, value in place.items() if key != "inside")]
-            steps.append(place.get("inside", ""))
-            yield {**here, "inside": ", ".join(filter(None, steps))}, text
+            yield _held_in(here, way, place, text)
+
+
+def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -> Item:
+    steps = [way, *(f"{key} {value}" for key, value in place.items() if key != "inside")]
+    steps.append(place.get("inside", ""))
+    return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
 def _deck_items(path: Path) -> list[Item]:
@@ -260,11 +275,12 @@ def _cells(sheet: Any) -> dict[tuple[int, int, str], Cell]:
     # rectangle, millions for a sheet with one far-off value.
     from coscribe_xlsx import value_text
 
-    def said(value: Any) -> Any:
-        return value if isinstance(value, int | float) else value_text(value)
+    def said(cell: Any) -> Any:
+        value = cell.value
+        return value if isinstance(value, int | float) else value_text(value, cell.data_type == "f")
 
     return {
-        (cell.row, cell.column, cell.coordinate): (cell.data_type, said(cell.value))
+        (cell.row, cell.column, cell.coordinate): (cell.data_type, said(cell))
         for cell in list(sheet._cells.values())
         if cell.value is not None
     }
@@ -291,12 +307,14 @@ def build_compare_documents_tools(
         place: to tell what someone changed in a file, or to check a revision changed only what
         was asked. Read-only. Compares text and values only, not formatting, pictures or layout.
 
-        Word: the body's paragraphs (counted without empty ones) and table rows. Excel: each
+        Word: the body's paragraphs (counted without empty ones) and table rows, then its
+        headers, footers and notes, but not its comments. Excel: each
         sheet both have, cell by cell, a formula as written; a sheet added or removed is one
         change. PowerPoint: each slide's text, the lines that differ. One inserted paragraph,
         row or slide is one change, not every later one shifted.
 
         An inner table or a text box counts at the paragraph or row it stands in, with `inside`.
+        Text in a header, footer or note has only `inside`, such as "footnote 2, paragraph 1".
 
         Returns `added`, `removed` and `changed` (counts) and `changes`, each with `change`,
         `where` (`paragraph`, `table` and `row`, `sheet` and `cell`, or `slide`: the place in

@@ -97,7 +97,7 @@ def _inside(texts: Iterable[Any]) -> list[str]:
 
 
 def _word(path: Path) -> tuple[list[str], list[str]]:
-    from coscribe_docx import Table, Unread, blocks, texts
+    from coscribe_docx import Table, Unread, blocks, stories, texts
     from docx import Document
     from docx.text.paragraph import Paragraph as Styled
 
@@ -123,6 +123,10 @@ def _word(path: Path) -> tuple[list[str], list[str]]:
         if block.text.strip() or mark:
             text.append(mark + block.text)
         text += _inside(texts([block]))
+    for name, story in stories(path.read_bytes()):
+        if "note" in name:
+            words = (said.text.strip() for said in texts(blocks(story)))
+            text.append(f"[{name}] {' / '.join(filter(None, words))}")
     seen: dict[str, None] = {}
     for section in document.sections:
         for name in _RUNNING_TEXTS:
@@ -153,7 +157,11 @@ def _workbook(path: Path) -> tuple[list[str], list[str]]:
             if cells > _MAX_CELLS:
                 text.append(_NOT_READ)
                 break
-            values = [value_text(cell.value) for cell in row if cell.value is not None]
+            values = [
+                value_text(cell.value, cell.data_type == "f")
+                for cell in row
+                if cell.value is not None
+            ]
             if values:
                 line = f"{row[0].row}: " + " | ".join(values)
                 first = first or line

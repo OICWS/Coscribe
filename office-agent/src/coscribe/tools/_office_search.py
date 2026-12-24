@@ -32,12 +32,12 @@ _BEYOND: Mapping[str, str | int] = {"beyond": 1}
 
 
 def _word(path: Path) -> Generator[Item, None, None]:
-    from coscribe_docx import blocks, body_of, texts, unread
+    from coscribe_docx import all_texts, stories, unread
 
-    body = body_of(path.read_bytes())
-    for text in texts(blocks(body)):
+    shown = stories(path.read_bytes())
+    for text in all_texts(shown):
         yield text.place, text.text
-    if unread(body):
+    if any(unread(story) for _, story in shown):
         yield _BEYOND, ""
 
 

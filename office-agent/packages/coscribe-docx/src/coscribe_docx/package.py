@@ -109,6 +109,36 @@ class Package:
         names = dict.fromkeys([*first, *self._linked(self.main, *_STORIES)])
         return [(name, root) for name in names if (root := self.xml(name)) is not None]
 
+    def shown(self) -> Iterator[tuple[str, Any]]:
+        """Each story a reader of the pages sees, with its name: first the body, which has none,
+        then its sections' headers and footers and the notes it refers to, numbered in order."""
+        body = self.document.find(f"{W}body")
+        if body is None:
+            raise ValueError("not a Word document: it has no body")
+        yield "", body
+        links = self.xml(self.rels)
+        targets = {
+            rel.get("Id"): rel.get("Target", "") for rel in (links if links is not None else ())
+        }
+        for kind in ("header", "footer"):
+            named = (targets.get(ref.get(f"{{{_LINKS}}}id")) for ref in self._references(kind))
+            for number, target in enumerate(dict.fromkeys(filter(None, named)), 1):
+                path = posixpath.normpath(posixpath.join("/", self._folder, target)).lstrip("/")
+                if (root := self.xml(path)) is not None:
+                    yield f"{kind} {number}", root
+        for kind in ("footnote", "endnote"):
+            part = self.existing(("", "", f"{_LINKS}/{kind}s"))
+            notes = {note.get(f"{W}id"): note for note in (part if part is not None else ())}
+            ids = dict.fromkeys(ref.get(f"{W}id") for ref in self._references(kind))
+            for number, note in enumerate(ids, 1):
+                if note in notes:
+                    yield f"{kind} {number}", notes[note]
+
+    def _references(self, kind: str) -> Iterator[Any]:
+        for reference in self.document.iter(f"{W}{kind}Reference"):
+            if next(reference.iterancestors(f"{W}del", f"{W}moveFrom"), None) is None:
+                yield reference
+
     def existing(self, spec: tuple[str, str, str]) -> Any:
         """The document's part of this kind, or None."""
         found = (self.xml(name) for name in self._linked(self.main, spec[2]))

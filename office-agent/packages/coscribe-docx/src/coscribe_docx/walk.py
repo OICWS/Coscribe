@@ -203,11 +203,15 @@ def unread(story: Any) -> list[str]:
     return [_ELSEWHERE[node.tag] for node in story.iter(*_ELSEWHERE)]
 
 
-def body_of(data: bytes) -> Any:
-    """The body of a Word file of any kind: a document or template, with or without macros."""
+def stories(data: bytes) -> list[tuple[str, Any]]:
+    """What a Word file of any kind (a document or template, with or without macros) shows, each
+    story with its name, such as `footnote 2`. The body comes first and has none."""
     from .package import Package
 
-    body = Package(data).document.find(W + "body")
-    if body is None:
-        raise ValueError("not a Word document: it has no body")
-    return body
+    return list(Package(data).shown())
+
+
+def all_texts(shown: Iterable[tuple[str, Any]]) -> Iterator[Text]:
+    """`texts` of all `stories`, in one that is not the body with the way to it in `inside`."""
+    for name, story in shown:
+        yield from _inner({}, blocks(story), name) if name else texts(blocks(story))

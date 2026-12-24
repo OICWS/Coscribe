@@ -9,9 +9,9 @@ def source_text(path: Path) -> str:
     """The text of a file the deck is made from, for the number check."""
     suffix = path.suffix.lower()
     if suffix == ".docx":
-        from coscribe_docx import blocks, body_of, texts
+        from coscribe_docx import all_texts, stories
 
-        return "\n".join(text.text for text in texts(blocks(body_of(path.read_bytes()))))
+        return "\n".join(text.text for text in all_texts(stories(path.read_bytes())))
     if suffix == ".xlsx":
         from coscribe_xlsx import open_workbook, value_text
 

@@ -307,6 +307,16 @@ def test_a_formula_is_compared_as_written_not_as_a_stored_text(tmp_path: Path) -
     assert (change["before"], change["after"]) == ('="_x0041_"', '="A"')
 
 
+def test_a_text_that_begins_like_a_formula_is_still_a_stored_text(tmp_path: Path) -> None:
+    for name, text in (("a.xlsx", "=_x0041_"), ("b.xlsx", "=B")):
+        book = Workbook()
+        book.active["A1"] = text
+        book.active["A1"].data_type = "s"
+        book.save(tmp_path / name)
+    (change,) = _compare(tmp_path, "a.xlsx", "b.xlsx")["changes"]
+    assert (change["before"], change["after"]) == ("=A", "=B")
+
+
 @pytest.mark.parametrize("where", [0, 1, 2])
 def test_a_chart_sheet_is_named_and_the_others_are_compared(tmp_path: Path, where: int) -> None:
     from openpyxl.chart import BarChart, Reference

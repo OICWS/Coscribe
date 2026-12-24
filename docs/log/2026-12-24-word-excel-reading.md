@@ -12,6 +12,9 @@ their own. Each missed something another one showed, and none said so.
 - `coscribe_xlsx.open_workbook` is the one way to open a workbook. It keeps text as Excel shows it
   (`Box005F_R12`), print areas made by a formula, and the ranges of an advanced filter. A test
   fails when code opens a workbook another way (bugs 362, 379).
+- Search, Compare, the request check and the presentation source check also read headers,
+  footers and the notes a document refers to, with the way there: `inside: "footnote 2, paragraph
+  1"`. They read no comments.
 - A match inside a text box or an inner table says where: `inside: "table 1, row 2, column 1"`.
 - What can't be read is named and the rest is still read: a chart sheet (bugs 182, 278), a
   document imported into a Word file, the unsearched end of a large file, also in the chat's

@@ -38,13 +38,13 @@ def stored_text(shown: str) -> str:
     return _LOOKS_ESCAPED.sub("_x005F_", shown) if "_x" in shown else shown
 
 
-def value_text(value: Any) -> str:
+def value_text(value: Any, formula: bool = False) -> str:
     """A cell's value in words: a formula as it is written, for only a text is stored with
     escapes, and one that fills a range with the range."""
     if value is None:
         return ""
     if isinstance(value, str):
-        return value if value.startswith("=") else shown_text(value)
+        return value if formula else shown_text(value)
     if hasattr(value, "ref") and hasattr(value, "t"):
         settings = {k: v for k, v in dict(value).items() if k not in ("t", "ref") and v}
         said = getattr(value, "text", None) or f"{value.t} {settings}"

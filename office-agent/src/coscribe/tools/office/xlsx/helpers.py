@@ -100,12 +100,13 @@ def _coerce_cell(value: str) -> Any:
     return value
 
 
-def _render_cell(value: Any) -> str:
+def _render_cell(cell: Any) -> str:
+    value = cell.value
     if value is None:
         return ""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
-    return value_text(value)
+    return value_text(value, cell.data_type == "f")
 
 
 def _render_sheet_table(sheet: Worksheet | Chartsheet) -> str:
@@ -113,7 +114,7 @@ def _render_sheet_table(sheet: Worksheet | Chartsheet) -> str:
         return "(A chart sheet: it shows a chart and has no cells.)"
     lines = []
     for row in sheet.iter_rows():
-        lines.append(table_row(_render_cell(cell.value) for cell in row))
+        lines.append(table_row(_render_cell(cell) for cell in row))
     return "\n".join(lines)
 
 
