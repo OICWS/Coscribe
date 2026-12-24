@@ -14,6 +14,7 @@ from ..._native_docx_tracks.spans import Plan
 from ..._native_docx_tracks.tracks import TracksMixin
 from ..markdown_blocks import Block, parse_inline_spans
 from ..table_layout import _numeric_columns, _table_layout
+from ._named_styles import body_style, table_grid
 from ._style import TABLE_STYLE_ID, is_total_row, set_table_look
 
 _MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
@@ -35,7 +36,7 @@ _PAGE_SIZES_EMU: dict[str, tuple[int, int]] = {
 def _docx_body_font_pt(document: Any) -> float:
     from docx.oxml.ns import qn
 
-    size = document.styles["Normal"].font.size
+    size = body_style(document).font.size
     if size is not None:
         return float(size.pt)
     defaults = document.styles.element.find(qn("w:docDefaults"))
@@ -70,7 +71,7 @@ def _fill_docx_table(
     n_cols = max(len(row) for row in rows)
     table = document.add_table(rows=len(rows), cols=n_cols)
     house_style = _house_table_style(document)
-    table.style = house_style or "Table Grid"
+    table.style = house_style or table_grid(document)
     body_size = _docx_body_font_pt(document)
     # 10 and 9 pt are 五号/小五, the usual sizes of a Chinese report's tables.
     sizes = [body_size] + [size for size in (10.0, 9.0) if size < body_size]
@@ -284,8 +285,8 @@ def _toc_style(document: Any, level: int) -> Any:
     # A custom style named like a built-in one is a different style to Word.
     style.element.attrib.pop(qn("w:customStyle"), None)
     style.style_id = style_id
-    style.base_style = document.styles["Normal"]
-    style.next_paragraph_style = document.styles["Normal"]
+    style.base_style = body_style(document)
+    style.next_paragraph_style = body_style(document)
     style.priority = 39
     style.unhide_when_used = True
     style.paragraph_format.space_after = Pt(5)

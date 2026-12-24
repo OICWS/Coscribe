@@ -21,12 +21,13 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._native_docx_tracks._constants import W14, W
 from ..._native_docx_tracks.spans import Plan
 from ._locate import _locate_paragraph, _locate_replacement
+from ._named_styles import ADDED, list_definitions
 from ._tracked import Revision, own_text, revisions
 from ._xml import _TrackedDocxHost
 
 _ASSETS = ("word/media/", "word/embeddings/", "word/charts/")
 _RELATIONS = {
-    "EditDocumentStructure": {"hyperlink"},
+    "EditDocumentStructure": {"hyperlink", "numbering"},
     "AddDocumentChart": {"chart"},
     "AddDocumentImage": {"image"},
     "EmbedDocumentFile": {"image", "oleObject"},
@@ -243,16 +244,13 @@ class WordEdit(SingleFileCommit):
                 if str(part.partname)[1:].startswith(_ASSETS) and len(getattr(part, "rels", ()))
             )
         if self.action == "EditDocumentStructure":
-            # Inserting a TOC can create TOC styles. Restarting an ordered list
-            # adds a list instance. Neither may redefine an existing one.
+            # Built-in styles the file left out are added with their list, and restarting an
+            # ordered list adds a list instance. Neither may redefine an existing one.
             self.definitions = {
-                f"style {value}"
-                for value in doc.element.xpath(".//w:pStyle/@w:val")
-                if value.startswith("TOC")
+                f"style {style.style_id}" for style in doc.styles if ADDED.fullmatch(style.name)
             }
-            self.definitions.update(
-                f"list {value}" for value in doc.element.xpath(".//w:numId/@w:val")
-            )
+            self.definitions.add("numbering defaults")
+            self.definitions |= list_definitions(doc)
 
     def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
         if self.candidate is None:
