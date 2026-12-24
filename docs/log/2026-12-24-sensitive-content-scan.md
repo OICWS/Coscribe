@@ -10,14 +10,15 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 - It also lists what the files hold out of sight: properties, comments and their authors, tracked
   changes, hidden text, sheets, rows, columns and slides, notes, picture descriptions, custom
   data, printed headers, the workbook behind a chart, pivot copies, files inside the file.
-  What a dialog of Word, Excel or PowerPoint stores is one table (`_DIALOGS`): dropdown choices,
-  names, field titles and help, table descriptions, link tips, scenarios. Link targets
+  What a dialog of Word, Excel or PowerPoint stores is one table (`DIALOGS` in
+  `removal_office.py`): dropdown choices, names, field titles and help, table descriptions, link
+  tips, scenarios, the text and query of data connections. Link targets
   and what a PDF stamp draws are listed too.
 - Every text in a part that the reader does not open (a drawing on a sheet, a chart, SmartArt, a
   layout) is listed unless it was read elsewhere, and so is everyone who signed a tracked change.
   In a PDF the same holds for field names, field looks and other texts the reader leaves out.
   A page that says the same words hides no such place. The texts that formulas
-  last gave are listed too, since the reader gives only the formula. In 1,401 real files 71 get
+  last gave are listed too, and numbers of seven digits or more, since the reader gives only the formula. In 1,401 real files 71 get
   such lines, six at most.
 - A place that keeps the word hides no other: every part of the file that stores it is named with
   its count, and a text or attribute that the page's text and that list don't show is quoted. In a
