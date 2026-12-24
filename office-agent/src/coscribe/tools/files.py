@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
-from ._document_commit import copy_whole
+from . import document_files
 from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path
 from ._office_search import GrepRequest, grep
@@ -536,12 +536,16 @@ class FileToolkit:
                 f"Destination is a directory: {destination} -- give the copy's own file name."
             )
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        digest = copy_whole(source_path, dest_path, self._revisions.get(dest_path))
+        read, written = document_files.copy_document(
+            source_path, dest_path, self._revisions.get(dest_path), self._scope
+        )
         self._carry_revision(source_path, dest_path)
+        if dest_path in self._revisions:
+            self._revisions[dest_path] = bytes.fromhex(written)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
-            "receipt": {"source_sha256": digest, "output_sha256": digest},
+            "receipt": {"source_sha256": read, "output_sha256": written},
         }
 
 

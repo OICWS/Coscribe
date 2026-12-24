@@ -10,6 +10,7 @@ from typing import Any
 
 from coscribe_pdf import readable
 
+from .inserted_tags import carry_tags
 from .layers import carry_layers
 from .navigation import keep_navigation, pin_inserted_links
 from .radicals import HEX, Meant, meant, text_maps
@@ -327,7 +328,7 @@ def arrange(
     writer: Any, order: list[Any], ops: list[dict[str, Any]]
 ) -> tuple[list[Any] | None, list[str]]:
     """Gives `writer` the pages in `order`, with what belongs to each page: its label, links and
-    bookmarks, form fields and layers. The tags to verify, and what changed with the pages."""
+    bookmarks, form fields, layers and tags. The tags to verify, and what changed with the pages."""
     page_ops = [op["op"] for op in ops if op["op"] in ("insert", "delete", "keep", "move")]
     extract = "keep" in page_ops
     before = [page.indirect_reference for page in writer.pages]
@@ -345,8 +346,12 @@ def arrange(
         writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
     for page in order:
         writer.add_page(page)
-    if moved and carry_layers(writer, order):
-        effects.append("layers of the inserted pages")
+    if moved:
+        if carry_layers(writer, order):
+            effects.append("layers of the inserted pages")
+        # A subset's tags were mapped above, and that refuses pages put in at the same time.
+        if tags is None and carry_tags(writer, order, before):
+            effects.append("tags of the inserted pages")
     return tags, effects
 
 

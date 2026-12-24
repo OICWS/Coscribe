@@ -4,8 +4,9 @@ import { MarkdownManager } from "@tiptap/markdown";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
-import type { DocBlock, DocEdit } from "./docFile";
-import { DocImage } from "./docPictures";
+import type { DocBlock, DocEdit } from "../../lib/docFile";
+import { decoded, sameMeaning } from "./docMeaning";
+import { DocImage } from "../../lib/docPictures";
 
 /** Blocks the editor shows as their own markdown until a step gives them a view: the text stays
  * exactly as it is, and typing in it is typing the source. */
@@ -55,7 +56,7 @@ const Callout = Node.create({
 /** What a Doc holds, and no more: what Markdown can say (decision 0025). */
 export const docExtensions: AnyExtension[] = [
   StarterKit.configure({
-    heading: { levels: [1, 2, 3] },
+    heading: { levels: [1, 2, 3, 4, 5, 6] },
     // Markdown has no underline, and a link opens by a click only where the page is not being edited.
     underline: false,
     link: { openOnClick: false, autolink: false, protocols: ["http", "https", "mailto"] },
@@ -92,28 +93,52 @@ function nodeKey(node: PMNode | JSONContent): string {
   return JSON.stringify(json, (key, value: unknown) => (key === "blockIndex" ? undefined : value));
 }
 
+/** The words with the character references the parser left in them (`&copy;`) read; code keeps its own. */
+function withCharacters(node: JSONContent): JSONContent {
+  if (node.type === "codeBlock" || node.marks?.some((mark) => mark.type === "code")) return node;
+  return { ...node, ...(node.text && { text: decoded(node.text) }), ...(node.content && { content: node.content.map(withCharacters) }) };
+}
+
+/** The link definitions of the Doc, which its other blocks name (`[policy]: https://…`). */
+const definitionsOf = (blocks: DocBlock[]) => blocks.filter((block) => block.kind === "other").map((block) => block.text).join("\n\n");
+
 /** A callout block as a node, or null when its body is more than paragraphs. */
-function calloutNode(text: string, index: number): JSONContent | null {
-  const [head, ...rest] = text.split("\n");
+function calloutNode(text: string, index: number, parse: (text: string) => JSONContent[]): JSONContent | null {
+  const [head, ...rest] = text.split(/\r\n?|\n/);
   const type = CALLOUT_HEAD.exec(head.trim())?.[1]?.toUpperCase();
   if (!type) return null;
   const body = rest.map((line) => line.replace(/^\s{0,3}>\s?/, "")).join("\n");
-  const parsed = body.trim() ? (markdown().parse(body).content ?? []) : [{ type: "paragraph" }];
+  const parsed = body.trim() ? parse(body) : [{ type: "paragraph" }];
   if (!parsed.length || parsed.some((node) => node.type !== "paragraph")) return null;
   return { type: "callout", attrs: { type, blockIndex: index }, content: parsed };
 }
 
-function blockNode(block: DocBlock): JSONContent {
+/** A row with more cells than its header, which the editor's table has no place for. */
+function hasExtraCells(text: string): boolean {
+  const [head, , ...rows] = text.split(/\r\n?|\n/).map((line) => line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/));
+  return rows.some((row) => row.slice(head.length).some((cell) => cell.trim()));
+}
+
+function blockNode(block: DocBlock, definitions: string): JSONContent {
   const raw = (): JSONContent => ({ type: "rawBlock", attrs: { kind: block.kind, blockIndex: block.index }, content: [{ type: "text", text: block.text }] });
-  if (RAW_KINDS.has(block.kind)) return raw();
+  if (RAW_KINDS.has(block.kind) || (block.kind === "table" && hasExtraCells(block.text))) return raw();
+  // Read alone, a block does not know the addresses its links name.
+  const known = (text: string) => (definitions && text.includes("[") ? `${text}\n\n${definitions}` : text);
+  const parse = (text: string) => (markdown().parse(known(text)).content ?? []).map(withCharacters);
+  // An edit writes the whole block again, so one the editor would write with another meaning
+  // (a picture that is a link, a fence inside a fence) is shown, and edited, as its source.
+  const kept = (node: JSONContent) => (sameMeaning(markdown().instance, known(block.text), jsonMarkdown(node)) ? node : raw());
   try {
-    if (block.kind === "callout") return calloutNode(block.text, block.index) ?? raw();
-    const parsed = markdown().parse(block.text).content ?? [];
+    if (block.kind === "callout") {
+      const callout = calloutNode(block.text, block.index, parse);
+      return callout ? kept(callout) : raw();
+    }
+    const parsed = parse(block.text);
     // Anything but one node is something the editor would not write back as it is.
     if (parsed.length !== 1) return raw();
     // A paragraph of one picture comes back as the picture alone.
     const node = parsed[0].type === "image" ? { type: "paragraph", content: [parsed[0]] } : parsed[0];
-    return { ...node, attrs: { ...node.attrs, blockIndex: block.index } };
+    return kept({ ...node, attrs: { ...node.attrs, blockIndex: block.index } });
   } catch {
     return raw();
   }
@@ -121,7 +146,8 @@ function blockNode(block: DocBlock): JSONContent {
 
 /** The editor's content for a Doc's blocks. */
 export function docContent(blocks: DocBlock[]): JSONContent {
-  const nodes = blocks.map(blockNode);
+  const definitions = definitionsOf(blocks);
+  const nodes = blocks.map((block) => blockNode(block, definitions));
   return { type: "doc", content: nodes.length ? nodes : [{ type: "paragraph" }] };
 }
 
@@ -131,15 +157,44 @@ export function loadedOf(doc: PMNode, blocks: DocBlock[]): Map<number, Loaded> {
   return new Map(blocks.map((block, i) => [block.index, { text: block.text, key: nodeKey(doc.child(i)) }]));
 }
 
-/** A node's markdown with no blank line around it. */
-export function nodeMarkdown(node: PMNode): string {
-  if (node.type.name === "rawBlock") return node.textContent;
-  if (node.type.name === "callout") {
-    const body = node.content.content.map((paragraph) => nodeMarkdown(paragraph)).filter(Boolean).join("\n\n");
-    return [`> [!${node.attrs.type as string}]`, ...(body ? body.split("\n").map((line) => (line ? `> ${line}` : ">")) : [])].join("\n");
-  }
-  return markdown().serialize({ type: "doc", content: [node.toJSON() as JSONContent] }).replace(/^\n+/, "").trimEnd();
+/** An address as Markdown takes it: one with a space or an unmatched parenthesis goes in angle brackets. */
+function address(url: string): string {
+  let open = 0;
+  const balanced = [...url].every((c) => (open += c === "(" ? 1 : c === ")" ? -1 : 0) >= 0) && open === 0;
+  return balanced && !/[\s<>]/.test(url) ? url : `<${url.replace(/[<>\\]/g, "\\$&")}>`;
 }
+
+/** The node with its addresses, captions and titles spelled for Markdown, which the serializer puts in as they are. */
+function spelled(node: JSONContent, listed = false): JSONContent {
+  const title = (value: unknown) => (typeof value === "string" ? value.replace(/["\\]/g, "\\$&") : value);
+  const attrs = node.type === "image" ? { ...node.attrs, src: address(String(node.attrs?.src ?? "")), alt: String(node.attrs?.alt ?? "").replace(/[[\]\\]/g, "\\$&"), title: title(node.attrs?.title) } : node.attrs;
+  const marks = node.marks?.map((mark) => (mark.type === "link" ? { ...mark, attrs: { ...mark.attrs, href: address(String(mark.attrs?.href ?? "")), title: title(mark.attrs?.title) } } : mark));
+  const inList = listed || node.type === "listItem" || node.type === "taskItem";
+  // The serializer starts a wrapped line of an item at the margin, where it can read as the end of the list.
+  const text = inList && node.type === "text" && node.text?.replace(/\s*\n\s*/g, " ");
+  const inside = (child: JSONContent) => spelled(child, inList && node.type !== "codeBlock");
+  return { ...node, ...(text && { text }), ...(attrs && { attrs }), ...(marks && { marks }), ...(node.content && { content: node.content.map(inside) }) };
+}
+
+/** Words that open a paragraph's line the way a list, a heading, a rule or a table row does stay words. */
+const plainLines = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.replace(/^[ \t]+/, "").replace(/^(\d{1,9})(?=[.)](\s|$))/, "$1\\").replace(/^(?=(#{1,6}|[-+])(\s|$)|=+\s*$|[-:|][-:| ]*$)/, "\\"))
+    .join("\n");
+
+/** A node's markdown with no blank line around it. */
+function jsonMarkdown(node: JSONContent): string {
+  if (node.type === "rawBlock") return (node.content ?? []).map((part) => part.text ?? "").join("");
+  if (node.type === "callout") {
+    const body = (node.content ?? []).map(jsonMarkdown).filter(Boolean).join("\n\n");
+    return [`> [!${node.attrs?.type as string}]`, ...(body ? body.split("\n").map((line) => (line ? `> ${line}` : ">")) : [])].join("\n");
+  }
+  const text = markdown().serialize({ type: "doc", content: [spelled(node)] }).replace(/^\n+/, "").trimEnd();
+  return node.type === "paragraph" ? plainLines(text) : text;
+}
+
+export const nodeMarkdown = (node: PMNode): string => jsonMarkdown(node.toJSON() as JSONContent);
 
 /** Where a block of the file will be in the editor after a save: a node's position and its content. */
 export interface Slot {

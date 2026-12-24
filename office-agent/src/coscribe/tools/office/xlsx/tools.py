@@ -205,7 +205,8 @@ def build_spreadsheet_tools(
         something else are not written over unless overwrite is true; the refusal names them.
 
         Returns `formula_results` (each formula written and the value it computed: check them),
-        `recalc` (formula errors), and `findings` by cell: fix them with another call. A user's
+        `recalc` (formula errors), and `findings` by cell, which this edit caused: fix them with
+        another call. `older_problems` were there before: leave those. A user's
         workbook that would lose something openpyxl cannot keep is saved as "<name>
         (coscribe).xlsx" instead (`saved_as_copy`, `lost_if_saved_over_original`): tell the user.
 
