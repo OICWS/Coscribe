@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
@@ -30,7 +31,8 @@ REMOVAL = (
 QUOTED = (
     "\n\nWhere the files hold the words that the request quotes. Every place of a word it wants "
     "gone has to be cleaned. A word it wants kept or added, or that only says where to look, is "
-    "right where it is:\n{lines}"
+    'right where it is. After "stored in" stands every part of the file that has the word, with '
+    "how often: look into one that the places before it don't account for:\n{lines}"
 )
 NAMED = "\n\nPlaces where the files name a kind of detail that the request speaks of:\n{lines}"
 UNSEEN = (
@@ -41,6 +43,7 @@ UNSEEN = (
 _LINES = 40
 _LINE_CHARS = 200
 _HITS = 3
+_STORED = 20
 _PACKAGE_BYTES = 50_000_000
 
 _TAKES_OUT = re.compile(
@@ -477,8 +480,7 @@ def _plain(text: str) -> str:
 
 
 class _Rest:
-    """A part's texts beside what the page's text and the list of what is out of sight have. A
-    place that keeps a word, as the request may want, must not hide another."""
+    """A part's texts beside what the page's text and the list of what is out of sight have."""
 
     def __init__(self, name: str, root: Any, own: list[str], read: str) -> None:
         listed = _local(root) in _PROPERTIES or "customXml/" in name
@@ -486,14 +488,19 @@ class _Rest:
         self._pieces = list(_pieces(root, "\n".join(own) if listed else ""))
         self._told = (_plain("\n".join(own)), read)
 
-    def places(self, word: re.Pattern[str]) -> Iterator[str]:
-        found: set[str] = set()
+    def places(self, word: re.Pattern[str]) -> tuple[list[str], list[str]]:
+        """The first place in this part that was not told yet, and the part with its count. The
+        count is always given: that the same words were read somewhere can't prove that it was
+        this place, and one that may keep the word must not hide another."""
+        new: dict[str, str] = {}
+        count: Counter[str] = Counter()
         for where, piece, shown in self._pieces:
-            hits = word.finditer(piece) if where not in found else ()
-            if hit := next((h for h in hits if not (shown and self._is_told(piece, h))), None):
-                found.add(where)
-                place = _around(where, piece, hit.start())
-                yield f"{self._name}: {place}" if self._name else place
+            for hit in word.finditer(piece):
+                count[where] += 1
+                if where not in new and not (shown and self._is_told(piece, hit)):
+                    new[where] = _around(self._name or where, piece, hit.start())
+        stored = [f"{self._name or key} ({n})" for key, n in count.items()]
+        return list(new.values()), stored
 
     def _is_told(self, piece: str, hit: re.Match[str]) -> bool:
         # The reader puts marks of its own between the words, so only the nearest count.
@@ -588,6 +595,11 @@ def _places(
     places = [*seen[:_HITS], *out_of_sight[:_HITS]]
     if (more := len(seen) + len(out_of_sight) - len(places)) > 0:
         places.append(f"{more} more")
+    stored: list[str] = []
     for part in rest:
-        places += part.places(word)
-    return places
+        new, held = part.places(word)
+        places += new
+        stored += held
+    if len(stored) > _STORED:
+        stored[_STORED:] = [f"{len(stored) - _STORED} more parts"]
+    return [*places, f"stored in {', '.join(stored)}"] if stored else places

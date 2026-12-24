@@ -451,6 +451,11 @@ def _pdf_with(place: str, path: Path) -> None:
         key = "/T" if place == "note author" else "/Subj"
         note[NameObject(key)] = TextStringObject("Hollis Bay")
         writer.add_annotation(0, note)
+    if place == "empty field":
+        writer.add_annotation(0, Text(rect=(1, 1, 9, 9), text=""))
+        field = writer.pages[0]["/Annots"][0].get_object()
+        field[NameObject("/Subtype")] = NameObject("/Widget")
+        field[NameObject("/T")] = TextStringObject("Hollis Bay")
     if place == "picture description":
         tree = DictionaryObject({NameObject("/Alt"): TextStringObject("Hollis Bay pier")})
         writer.root_object[NameObject("/StructTreeRoot")] = tree
@@ -480,7 +485,7 @@ _MAKERS = {".docx": _word_with, ".xlsx": _book_with, ".pptx": _deck_with, ".pdf"
         *((".pptx", place) for place in ("body", "hidden slide", "notes", "layout", "chart data")),
         *((".pdf", place) for place in (
             "property", "XML property", "note", "note author", "note subject",
-            "picture description", "attached file",
+            "picture description", "attached file", "empty field",
         )),
     ],
 )  # fmt: skip
@@ -618,8 +623,9 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     book.active.title = "Raw"
     book.active["A1"] = "Hollis Bay"
     book.save(tmp_path / "kept.xlsx")
-    still = 'where it is:\n- "Hollis Bay" in kept.xlsx: Raw: "1: Hollis Bay"\n'
-    assert still in (_note(tmp_path / "kept.xlsx", _REMOVE) or "") + "\n"
+    lines = (_note(tmp_path / "kept.xlsx", _REMOVE) or "").splitlines()
+    kept = 'Raw: "1: Hollis Bay"; stored in xl/worksheets/sheet1.xml (1)'
+    assert f'- "Hollis Bay" in kept.xlsx: {kept}' in lines
 
     release = book.create_sheet("Release")
     rule = DataValidation(type="list", formula1='"Hollis Bay"')
@@ -681,6 +687,29 @@ def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
     assert "shows any more] Crates" not in note
 
 
+def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
+    """The reader leaves out a note that nothing refers to, and the name of an empty field."""
+    path = tmp_path / "out.docx"
+    _word_with("body", path)
+    main = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    said = "<w:p><w:r><w:t>Hollis Bay</w:t></w:r></w:p>"
+    _repack(
+        path,
+        **{
+            "word__footnotes.xml": f'<w:footnotes xmlns:w="{main}"><w:footnote w:id="7">{said}'
+            "</w:footnote></w:footnotes>"
+        },
+    )
+    note = _note(path, _REMOVE) or ""
+    assert "stored in word/document.xml (1), word/footnotes.xml (1)" in note
+
+    path = tmp_path / "out.pdf"
+    _pdf_with("empty field", path)
+    text = ["[page 1]", "Hollis Bay"]
+    kept = removal_check.left_behind(_REMOVE, [("out.pdf", path, text)]) or ""
+    assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
+
+
 @pytest.mark.parametrize(
     ("name", "broken"),
     [("Hollis Bay", ["Call Hollis", "Bay now"]), ("霍利斯湾", ["Call 霍利", "斯湾"])],
@@ -698,7 +727,7 @@ def test_a_name_that_a_line_of_a_pdf_breaks_is_found(
 def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> None:
     path = tmp_path / "out.docx"
     _word_with("split", path)
-    assert "word/document.xml" not in (_note(path, _REMOVE) or "")
+    assert "stored in word/document.xml (1)" in (_note(path, _REMOVE) or "")
     document = Document(str(path))
     document.element.body.append(
         parse_xml(f'<w:sdt {nsdecls("w")}><w:sdtPr><w:alias w:val="Hollis Bay"/></w:sdtPr></w:sdt>')
