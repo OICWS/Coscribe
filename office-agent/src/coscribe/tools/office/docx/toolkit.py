@@ -5,6 +5,7 @@ from itertools import count
 from pathlib import Path
 from typing import Any
 
+from coscribe_docx.package import Package
 from coscribe_ooxml import assert_wml_valid
 
 from ..._file_locks import locked_by_path
@@ -16,7 +17,6 @@ from ..doc_body import DocBody
 from ..toolkit import WorkspaceToolkit
 from ._doc_body import DocWriter
 from ._edit_text import edit_paragraph_text
-from ._package import Package
 from ._review import add_comments, edit_review, read_review, unused_comment_ids
 from ._structure import (
     _title_tocs,

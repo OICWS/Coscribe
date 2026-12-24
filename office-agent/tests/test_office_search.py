@@ -9,9 +9,7 @@ from coscribe.tools import build_file_tools
 
 def _search(root: Path, *allowed: Path):
     return next(
-        tool
-        for tool in build_file_tools(root, extra_readable=allowed)
-        if tool.__name__ == "Grep"
+        tool for tool in build_file_tools(root, extra_readable=allowed) if tool.__name__ == "Grep"
     )
 
 
@@ -177,3 +175,192 @@ def test_what_a_limit_leaves_unsearched_is_said_not_paged(
     pdf = grep(query="renewal", path="long.pdf")
     assert [m["page"] for m in pdf["matches"]] == [1]
     assert pdf["partly_searched"] == ["long.pdf"]
+
+
+_WORD = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_NAMES = (
+    f'xmlns:w="{_WORD}" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    ' xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"'
+    ' xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+)
+
+
+def _p(text: str) -> str:
+    return f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"
+
+
+def _tbl(*rows: str) -> str:
+    return f"<w:tbl><w:tblPr/><w:tblGrid/>{''.join(rows)}</w:tbl>"
+
+
+def _tr(*cells: str) -> str:
+    return f"<w:tr>{''.join(cells)}</w:tr>"
+
+
+def _tc(content: str, look: str = "") -> str:
+    return f"<w:tc><w:tcPr>{look}</w:tcPr>{content}</w:tc>"
+
+
+def _sdt(content: str) -> str:
+    return f"<w:sdt><w:sdtPr/><w:sdtContent>{content}</w:sdtContent></w:sdt>"
+
+
+def _box(content: str) -> str:
+    """A text box as Word writes it: a drawing, and an older one with the same text."""
+    held = f"<w:txbxContent>{content}</w:txbxContent>"
+    return (
+        '<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>'
+        f"<wps:txbx>{held}</wps:txbx></w:drawing></mc:Choice>"
+        f"<mc:Fallback><w:pict>{held}</w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+    )
+
+
+def _in_table(content: str) -> str:
+    return _tbl(_tr(_tc(content), _tc(_p("beside"))))
+
+
+_HELD = {
+    "paragraph": _p("7849"),
+    "control": _sdt(_p("7849")),
+    "nested controls": _sdt(_sdt(_p("7849"))),
+    "inline control": f"<w:p>{_sdt('<w:r><w:t>7849</w:t></w:r>')}</w:p>",
+    "custom xml": f'<w:customXml w:element="x">{_p("7849")}</w:customXml>',
+    "inserted": '<w:p><w:ins w:id="1" w:author="A"><w:r><w:t>7849</w:t></w:r></w:ins></w:p>',
+    "field": '<w:p><w:fldSimple w:instr="REF x"><w:r><w:t>7849</w:t></w:r></w:fldSimple></w:p>',
+    "equation": "<w:p><m:oMath><m:r><m:t>7849</m:t></m:r></m:oMath></w:p>",
+    "cell": _in_table(_p("7849")),
+    "table control": _sdt(_in_table(_p("7849"))),
+    "row control": _tbl(_sdt(_tr(_tc(_p("7849"))))),
+    "cell control": _tbl(_tr(_sdt(_tc(_p("7849"))))),
+    "control in cell": _in_table(_sdt(_p("7849"))),
+    "inner table": _in_table(_in_table(_p("7849")) + _p("")),
+    "deep table": _in_table(_p("") + _in_table(_in_table(_p("7849")) + _p("")) + _p("")),
+    "merged cell": _tbl(
+        _tr(_tc(_p("7849"), '<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>')),
+        _tr(_tc(_p(""), '<w:gridSpan w:val="2"/><w:vMerge/>')),
+    ),
+    "text box": _box(_p("7849")),
+    "table in a text box": _box(_in_table(_p("7849"))),
+    "text box in a cell": _in_table(_box(_p("7849"))),
+}
+
+
+def _docx(path: Path, body: str, kind: str = "document") -> Path:
+    from io import BytesIO
+    from zipfile import ZipFile
+
+    from docx import Document
+
+    plain = BytesIO()
+    Document().save(plain)
+    with ZipFile(plain) as source, ZipFile(path, "w") as target:
+        for name in source.namelist():
+            data = source.read(name)
+            if name == "word/document.xml":
+                data = (
+                    f"<w:document {_NAMES}><w:body>{body}<w:sectPr/></w:body></w:document>".encode()
+                )
+            elif name == "[Content_Types].xml" and kind != "document":
+                data = data.replace(
+                    b"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    b"application/vnd.ms-word.document.macroEnabled",
+                )
+            target.writestr(name, data)
+    return path
+
+
+@pytest.mark.parametrize("held", _HELD)
+def test_every_reader_finds_word_text_wherever_it_stands(tmp_path: Path, held: str) -> None:
+    from coscribe.runtime_lg.request_check import _word
+    from coscribe.tools._compare_documents import compare_files
+    from coscribe.tools.office.pptx.engine import source_text
+
+    before = _docx(tmp_path / "a.docx", _p("Total") + _HELD[held])
+    after = _docx(tmp_path / "b.docx", _p("Total") + _HELD[held].replace("7849", "8963"))
+
+    (match,) = _search(tmp_path)(query="7849")["matches"]
+    assert match["text"] == "7849" and ("paragraph" in match or "table" in match)
+    assert source_text(before).split().count("7849") == 1
+    assert "\n".join(_word(before)[1]).count("7849") == 1
+    result = compare_files(before, after)
+    assert (result["added"], result["removed"], result["changed"]) == (0, 0, 1)
+    (change,) = result["changes"]
+    assert "7849" in change["before"] and "8963" in change["after"]
+
+
+def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> None:
+    from coscribe.tools._compare_documents import compare_files
+
+    path = _docx(tmp_path / "a.docx", _p("Total 7849") + '<w:altChunk w:val="x"/>')
+    result = _search(tmp_path)(query="7849")
+    assert len(result["matches"]) == 1 and result["partly_searched"] == ["a.docx"]
+    assert compare_files(path, path)["not_compared"] == ["an imported file"]
+
+
+def test_the_search_names_the_way_to_an_inner_table_and_a_text_box(tmp_path: Path) -> None:
+    body = _in_table(_p("one") + _in_table(_p("needle")) + _p("")) + _box(_p("x") + _p("needle"))
+    _docx(tmp_path / "a.docx", body)
+    assert _search(tmp_path)(query="needle")["matches"] == [
+        {
+            "path": "a.docx", "table": 1, "row": 1, "column": 1,
+            "inside": "table 1, row 1, column 1", "text": "needle",
+        },
+        {"path": "a.docx", "paragraph": 1, "inside": "text box 1, paragraph 2", "text": "needle"},
+    ]  # fmt: skip
+
+
+def test_columns_are_counted_on_the_grid_of_the_table(tmp_path: Path) -> None:
+    wide = '<w:gridSpan w:val="2"/>'
+    skipped = '<w:tr><w:trPr><w:gridBefore w:val="2"/></w:trPr>' + _tc(_p("needle")) + "</w:tr>"
+    _docx(tmp_path / "a.docx", _tbl(_tr(_tc(_p("Q1"), wide), _tc(_p("needle"))), skipped))
+    found = _search(tmp_path)(query="needle")["matches"]
+    assert [(m["row"], m["column"]) for m in found] == [(1, 3), (2, 3)]
+
+
+@pytest.mark.parametrize("other", ["document", "macros"])
+def test_a_word_file_with_macros_is_compared(tmp_path: Path, other: str) -> None:
+    from coscribe.tools._compare_documents import compare_files
+
+    before = _docx(tmp_path / "a.docm", _p("Pay 900 USD"), "macros")
+    after = _docx(tmp_path / f"b.doc{'m' if other == 'macros' else 'x'}", _p("Pay 90 USD"), other)
+    assert compare_files(before, before)["changes"] == []
+    assert compare_files(before, after)["changes"] == [
+        {
+            "change": "changed", "where": {"paragraph": 1},
+            "before": "Pay 900 USD", "after": "Pay 90 USD",
+        }
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(["A | B", "C"], ["A", "B | C"]), (["A\\", "B"], ["A", "\\B"]), (["", "A"], ["A", ""])],
+)
+def test_text_that_moves_to_another_cell_is_a_change(
+    tmp_path: Path, first: list[str], second: list[str]
+) -> None:
+    from coscribe.tools._compare_documents import compare_files
+
+    paths = [
+        _docx(tmp_path / name, _tbl(_tr(*(_tc(_p(text)) for text in cells))))
+        for name, cells in (("a.docx", first), ("b.docx", second))
+    ]
+    assert compare_files(*paths)["changed"] == 1
+    assert compare_files(paths[0], paths[0])["changes"] == []
+
+
+def test_a_page_break_is_no_text_and_a_line_break_is(tmp_path: Path) -> None:
+    from docx import Document
+    from docx.enum.text import WD_BREAK
+
+    from coscribe.tools._office_search import _office_items
+
+    document = Document()
+    document.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+    run = document.add_paragraph("over").add_run()
+    run.add_break(WD_BREAK.COLUMN)
+    run.add_break()
+    run.add_text("due")
+    document.save(str(tmp_path / "b.docx"))
+    texts = _office_items(tmp_path / "b.docx")[0]  # type: ignore[index]
+    assert [text for _, text in texts] == ["", "over\ndue"]

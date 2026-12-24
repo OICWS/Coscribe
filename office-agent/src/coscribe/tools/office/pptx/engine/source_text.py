@@ -9,17 +9,17 @@ def source_text(path: Path) -> str:
     """The text of a file the deck is made from, for the number check."""
     suffix = path.suffix.lower()
     if suffix == ".docx":
-        from docx import Document
+        from coscribe_docx import blocks, body_of, texts
 
-        document = Document(str(path))
-        cells = (c.text for t in document.tables for row in t.rows for c in row.cells)
-        return "\n".join([*(p.text for p in document.paragraphs), *cells])
+        return "\n".join(text.text for text in texts(blocks(body_of(path.read_bytes()))))
     if suffix == ".xlsx":
-        from openpyxl import load_workbook
+        from coscribe_xlsx import open_workbook, value_text
 
-        book = load_workbook(str(path), data_only=True, read_only=True)
-        values = (v for sheet in book for row in sheet.iter_rows(values_only=True) for v in row)
-        return "\n".join(str(v) for v in values if v is not None)
+        book = open_workbook(str(path), data_only=True, read_only=True)
+        values = (
+            v for sheet in book.worksheets for row in sheet.iter_rows(values_only=True) for v in row
+        )
+        return "\n".join(value_text(v) for v in values if v is not None)
     if suffix == ".pptx":
         from ..reading import render_slide
 

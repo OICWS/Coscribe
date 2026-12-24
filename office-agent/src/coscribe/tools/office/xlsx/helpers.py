@@ -5,7 +5,12 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from coscribe_xlsx import value_text
+
+from ..markdown_blocks import table_row
+
 if TYPE_CHECKING:
+    from openpyxl.chartsheet import Chartsheet
     from openpyxl.worksheet.worksheet import Worksheet
 
 # SORT/FILTER/UNIQUE/SEQUENCE stay blocked -- they're "dynamic array"
@@ -100,13 +105,15 @@ def _render_cell(value: Any) -> str:
         return ""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
-    return str(value)
+    return value_text(value)
 
 
-def _render_sheet_table(sheet: Worksheet) -> str:
+def _render_sheet_table(sheet: Worksheet | Chartsheet) -> str:
+    if not hasattr(sheet, "iter_rows"):
+        return "(A chart sheet: it shows a chart and has no cells.)"
     lines = []
     for row in sheet.iter_rows():
-        lines.append("| " + " | ".join(_render_cell(cell.value) for cell in row) + " |")
+        lines.append(table_row(_render_cell(cell.value) for cell in row))
     return "\n".join(lines)
 
 

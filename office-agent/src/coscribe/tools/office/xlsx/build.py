@@ -262,7 +262,7 @@ def _results(workbook: Any, values: Any, written: Written) -> dict[str, Any]:
 
 def recalculate_workbook(path: Path) -> dict[str, Any]:
     """The standalone tool has no requested cells. Only the derived caches may change."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     edit = _edit(path, "RecalculateSpreadsheet")
     if edit is None:
@@ -276,8 +276,8 @@ def recalculate_workbook(path: Path) -> dict[str, Any]:
         if result["status"] == "skipped":
             return result
         edit.require_checked(result)
-        saved = load_workbook(temporary)
-        fill_chart_values(temporary, saved, load_workbook(temporary, data_only=True))
+        saved = open_workbook(temporary)
+        fill_chart_values(temporary, saved, open_workbook(temporary, data_only=True))
         edit.verify(temporary, saved, result)
         if edit.scope.lost:
             raise ValueError("Excel save refused, it would lose " + ", ".join(edit.scope.lost))
@@ -330,7 +330,7 @@ def _finish(
     cell_edit: bool = False,
     edit: WorkbookEdit | None = None,
 ) -> dict[str, Any]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     existed = base is not None
     before = inventory(path) if existed else None
@@ -361,8 +361,8 @@ def _finish(
             edit.require_checked(recalc)
         if recalc.get("status") != "skipped":
             _widen(temporary, _formula_cells(workbook, written))
-        saved = load_workbook(str(temporary))
-        values = load_workbook(str(temporary), data_only=True)
+        saved = open_workbook(str(temporary))
+        values = open_workbook(str(temporary), data_only=True)
         if edit:
             fill_chart_values(temporary, saved, values)
             edit.original.charts(temporary, workbook, edit.scope.charts)
@@ -460,7 +460,7 @@ def _finish_patch(
     like_left: dict[str, set[int]],
 ) -> dict[str, Any] | None:
     """Save changed cells without rebuilding the workbook, or None when that is not certain."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     temporary = _temporary(path)
     try:
@@ -474,8 +474,8 @@ def _finish_patch(
                     temporary, sheet, [sheet[c] for c, _ in cells], starts, like_left.get(name)
                 )
             _widen(temporary, _formula_cells(workbook, written))
-            saved = load_workbook(str(temporary))
-            values = load_workbook(str(temporary), data_only=True)
+            saved = open_workbook(str(temporary))
+            values = open_workbook(str(temporary), data_only=True)
             edit.verify(temporary, saved, recalc)
             if edit.scope.lost:
                 raise Unsupported("a change nobody asked for")

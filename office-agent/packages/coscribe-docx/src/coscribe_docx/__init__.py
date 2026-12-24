@@ -12,8 +12,18 @@ from .text_map import (
     read_paragraph,
     shown_text,
 )
+from .walk import Cell, Paragraph, Table, Text, Unread, blocks, body_of, texts, unread
 
 __all__ = [
+    "Cell",
+    "Paragraph",
+    "Table",
+    "Text",
+    "Unread",
+    "blocks",
+    "body_of",
+    "texts",
+    "unread",
     "SYMBOLS",
     "Character",
     "Comparison",

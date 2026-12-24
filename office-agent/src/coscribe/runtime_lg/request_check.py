@@ -12,7 +12,7 @@ from __future__ import annotations
 import html
 import re
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +49,7 @@ _PACKAGE_BYTES = 50_000_000
 _ATTRIBUTE = re.compile(r'="([^"]{2,500})"')
 _TEXT_END = re.compile(r"</(?:\w+:)?(?:p|c|v|f|si)>|<(?:\w+:)?(?:br|tab|cr)\b[^>]*>")
 _TAG = re.compile(r"<[^>]*>")
-_NOT_READ = "[the rest of the workbook was not read]"
+_NOT_READ = "[the rest of the file was not read]"
 _PART_ENDS = re.compile(r"[\n;；。，、]|,\s|[.!?]\s|\band\b")
 _WORD = re.compile(r"[^\W_]+")
 _QUOTED = re.compile(
@@ -91,55 +91,58 @@ _RUNNING_TEXTS = (
 )
 
 
-def _paragraphs(part: Any) -> Any:
-    from docx.oxml.ns import qn
-
-    # The part's own list leaves out the paragraphs of its tables and text boxes.
-    return part._element.iter(qn("w:p"))
+def _inside(texts: Iterable[Any]) -> list[str]:
+    """What inner tables and text boxes say."""
+    return [text.text for text in texts if "inside" in text.place and text.text.strip()]
 
 
 def _word(path: Path) -> tuple[list[str], list[str]]:
+    from coscribe_docx import Table, Unread, blocks, texts
     from docx import Document
-    from docx.oxml.ns import qn
-    from docx.table import Table
+    from docx.text.paragraph import Paragraph as Styled
 
     document = Document(str(path))
     outline: list[str] = []
     text: list[str] = []
-    for block in document.iter_inner_content():
-        if isinstance(block, Table):
-            rows = [" | ".join(cell.text.strip() for cell in row.cells) for row in block.rows]
-            outline.append(f"[table, {len(rows)} rows] {rows[0] if rows else ''}")
-            text += ["[table]", *rows]
+    for block in blocks(document.element.body):
+        if isinstance(block, Unread):
+            text.append(_NOT_READ)
             continue
-        broken = block.paragraph_format.page_break_before or 'w:type="page"' in block._p.xml
+        if isinstance(block, Table):
+            rows = [" | ".join(cell.text.strip() for cell in row) for row in block.rows]
+            outline.append(f"[table, {len(rows)} rows] {rows[0] if rows else ''}")
+            text += ["[table]", *rows, *_inside(texts([block]))]
+            continue
+        styled = Styled(block.element, document)
+        broken = styled.paragraph_format.page_break_before or 'w:type="page"' in styled._p.xml
         mark = "[page break] " if broken else ""
-        style = (block.style.name if block.style else None) or ""
+        style = (styled.style.name if styled.style else None) or ""
         if style.startswith("Heading") or style == "Title":
             mark += f"[{style}] "
             outline.append(mark + block.text)
         if block.text.strip() or mark:
             text.append(mark + block.text)
+        text += _inside(texts([block]))
     seen: dict[str, None] = {}
     for section in document.sections:
         for name in _RUNNING_TEXTS:
             part = getattr(section, name)
             if part.is_linked_to_previous:
                 continue
-            words = ("".join(t.text or "" for t in p.iter(qn("w:t"))) for p in _paragraphs(part))
-            line = " / ".join(text.strip() for text in words if text.strip())
+            words = (text.text.strip() for text in texts(blocks(part._element)))
+            line = " / ".join(filter(None, words))
             if line:
                 seen[f"[{name.replace('_', ' ')}] {line}"] = None
     return [*outline, *seen], [*text, *seen]
 
 
 def _workbook(path: Path) -> tuple[list[str], list[str]]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook, value_text
 
     outline: list[str] = []
     text: list[str] = []
     cells = 0
-    for sheet in (book := load_workbook(path)).worksheets:
+    for sheet in (book := open_workbook(path)).worksheets:
         hidden = "" if sheet.sheet_state == "visible" else f", {sheet.sheet_state}"
         tables = "".join(f", table {name}" for name in sheet.tables)
         head = f"[sheet] {sheet.title} ({sheet.dimensions}{hidden}{tables})"
@@ -150,7 +153,7 @@ def _workbook(path: Path) -> tuple[list[str], list[str]]:
             if cells > _MAX_CELLS:
                 text.append(_NOT_READ)
                 break
-            values = [str(cell.value) for cell in row if cell.value is not None]
+            values = [value_text(cell.value) for cell in row if cell.value is not None]
             if values:
                 line = f"{row[0].row}: " + " | ".join(values)
                 first = first or line

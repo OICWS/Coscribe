@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_xlsx.parts import NAMESPACE as _NAMESPACE
-from coscribe_xlsx.parts import sheet_parts
+from coscribe_xlsx.parts import located_cells, sheet_parts
 
 from ..._file_locks import write_atomically
 from .precedents import Fields, Precedents
@@ -162,11 +162,11 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
         cells, defined, date1904 = _formula_cells(path)
         calendar = None
         if date1904 and cells:
-            from openpyxl import load_workbook
+            from coscribe_xlsx import open_workbook
 
             # IronCalc uses the 1900 calendar. Follow inputs because even a
             # plain number can depend on a date function on another sheet.
-            calendar = Precedents(load_workbook(path), {}, {})
+            calendar = Precedents(open_workbook(path), {}, {})
         with _engine_readable(path) as readable:
             model = ironcalc.load_from_xlsx(str(readable), "en", "UTC")
         model.evaluate()
@@ -218,9 +218,9 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
         if part is None or part not in entries:
             continue
         root = etree.fromstring(entries[part])
-        for cell in root.iter(f"{_NAMESPACE}c"):
-            if cell.get("r") in cells and cell.find(f"{_NAMESPACE}f") is not None:
-                put_result(cell, cells[cell.get("r", "")])
+        for address, cell in located_cells(root):
+            if address in cells and cell.find(f"{_NAMESPACE}f") is not None:
+                put_result(cell, cells[address])
         entries[part] = etree.tostring(
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
@@ -265,7 +265,7 @@ def recalculate(
         return {"status": "skipped", "skipped_reason": problem}
     unchanged = []
     if unchecked and (before is not None or cache_source is not None):
-        from openpyxl import load_workbook
+        from coscribe_xlsx import open_workbook
 
         source = cache_source() if cache_source is not None else before
         assert source is not None
@@ -275,7 +275,7 @@ def recalculate(
             for address, value in cells.items()
             for text, kind in [as_cached(value)]
         }
-        book = load_workbook(path)
+        book = open_workbook(path)
         inputs = Precedents(book, source, computed)
         remaining = []
         for where in unchecked:

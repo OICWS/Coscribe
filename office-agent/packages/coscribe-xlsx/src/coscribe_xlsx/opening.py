@@ -1,0 +1,96 @@
+"""Open a workbook with every text exactly as the file stores it, and say what such a text shows.
+
+Excel stores a character that XML cannot hold as `_xHHHH_`, and an underscore that would start
+such a sequence as `_x005F_`. openpyxl decodes neither when it reads a cell and encodes neither
+when it saves, so the stored text is what a round trip keeps."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+_ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
+_LOOKS_ESCAPED = re.compile(r"_(?=x[0-9A-Fa-f]{4}_)")
+_SHEET = r"(?:'(?:[^']|'')+'|[^'!,()]+)!"
+_CELL, _COLUMN, _ROW = r"\$?[A-Za-z]{1,3}\$?[0-9]+", r"\$?[A-Za-z]{1,3}", r"\$?[0-9]+"
+# The settings openpyxl reads out of a sheet's reserved names, where the text is no formula.
+_AREA = rf"{_SHEET}{_CELL}(?::{_CELL})?"
+_TITLES = rf"{_SHEET}(?:{_COLUMN}:{_COLUMN}|{_ROW}:{_ROW})"
+_READ_BY_OPENPYXL = {
+    "Print_Area": re.compile(rf"{_AREA}(?:,{_AREA})*"),
+    "Print_Titles": re.compile(rf"{_TITLES}(?:,{_TITLES})?"),
+    # Excel writes it again from the sheet's filter.
+    "_FilterDatabase": re.compile(".*", re.DOTALL),
+}
+
+
+def shown_text(stored: str) -> str:
+    """What Excel shows for a stored text."""
+    if "_x" not in stored:
+        return stored
+    text = _ESCAPED.sub(lambda found: chr(int(found[1], 16)), stored)
+    # A character outside the basic plane is stored as two halves.
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def stored_text(shown: str) -> str:
+    """How a text is stored so that Excel shows it as it is."""
+    return _LOOKS_ESCAPED.sub("_x005F_", shown) if "_x" in shown else shown
+
+
+def value_text(value: Any) -> str:
+    """A cell's value in words: a formula that fills a range with the range."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return shown_text(value)
+    if hasattr(value, "ref") and hasattr(value, "t"):
+        settings = {k: v for k, v in dict(value).items() if k not in ("t", "ref") and v}
+        said = getattr(value, "text", None) or f"{value.t} {settings}"
+        return f"{{{said}}} in {value.ref}"
+    return str(value)
+
+
+def open_workbook(source: Any, **options: Any) -> Any:
+    """`openpyxl.load_workbook` without two losses. It drops every `x005F_` from the shared
+    texts, which makes another identifier of one that holds those characters. And it drops a
+    sheet's reserved names it has no setting for, such as a print area worked out by a formula:
+    these stay among the sheet's defined names, to be compared and saved."""
+    from openpyxl.cell.text import Text
+    from openpyxl.reader.excel import ExcelReader
+    from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
+    from openpyxl.xml.functions import iterparse
+
+    class Reader(ExcelReader):
+        package: Any
+        parser: Any
+        wb: Any
+
+        def read_strings(self) -> None:
+            table = self.package.find(SHARED_STRINGS)
+            if table is None:
+                return
+            read: Any = Text.from_tree
+            with self.archive.open(table.PartName[1:]) as stream:
+                for _, node in iterparse(stream):
+                    if node.tag == f"{{{SHEET_MAIN_NS}}}si":
+                        self.shared_strings.append(read(node).content)
+                        node.clear()
+
+        def read_worksheets(self) -> None:
+            super().read_worksheets()
+            read = []
+            for name in self.parser.defined_names.definedName:
+                known = _READ_BY_OPENPYXL.get(name.is_reserved)
+                sheets, at = self.wb._sheets, name.localSheetId
+                if name.is_reserved is None or at is None or not 0 <= int(at) < len(sheets):
+                    read.append(name)
+                elif known and known.fullmatch(name.value or ""):
+                    read.append(name)
+                elif hasattr(sheets[int(at)], "defined_names"):
+                    sheets[int(at)].defined_names[name.name] = name
+            self.parser.defined_names.definedName = read
+
+    reader = Reader(source, **options)
+    reader.read()
+    return reader.wb
