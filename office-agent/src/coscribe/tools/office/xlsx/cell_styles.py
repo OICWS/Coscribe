@@ -8,6 +8,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from coscribe_xlsx import write_in_schema_order
 from coscribe_xlsx.parts import NAMESPACE
 
 from .affected import Unsupported
@@ -53,6 +54,7 @@ class CellStyles:
     def __init__(self, data: bytes) -> None:
         from lxml import etree
 
+        write_in_schema_order()
         self._root = etree.fromstring(data)
         self._looks = self._root.find(NAMESPACE + "cellXfs")
         if self._looks is None:

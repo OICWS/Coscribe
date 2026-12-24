@@ -195,7 +195,7 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
         shutil.copytree(
             source, work / source.relative_to(ROOT), ignore=shutil.ignore_patterns("__pycache__")
         )
-    # Some tests import the evaluations or a script, or read a budget, directly or through a helper.
+    # Some tests import the evaluations or a script, directly or through a helper, or read a budget.
     for folder in ("evals", "scripts", "quality"):
         if (ROOT / folder).is_dir():
             shutil.copytree(
