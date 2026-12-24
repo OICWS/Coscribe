@@ -526,3 +526,39 @@ def test_design_revision_tracks_the_served_inputs(
         assert revision("board.design/home.html") != home
         outside = client.get(route, params={"path": "../x.html", "revision_only": True})
         assert outside.status_code == 404
+
+
+@pytest.mark.parametrize("damage", ["missing", "truncated"])
+def test_one_damaged_chat_does_not_hide_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    (tmp_path / "workspace").mkdir()
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="ok"), _made("deck.pptx"), *_DONE_TWICE]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "bad", "hello", accept_edits=False)
+        _run_turn(client, "good", "make slides")
+    path = next((tmp_path / "state" / "chats").glob("bad-*.jsonl"))
+    if damage == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(path.read_bytes()[:-5])
+
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        listed = {t["thread_id"]: t for t in client.get("/api/threads").json()}
+        assert listed.keys() == {"bad", "good"}
+        assert listed["good"]["message_count"] > 0
+        assert listed["bad"]["message_count"] == 0
+        assert "make slides" in client.get("/api/threads/good/export").text
+        assert {a["name"] for a in client.get("/api/artifacts").json()} == {"deck"}
+        failed = client.get("/api/threads/bad/export")
+        assert failed.status_code == 503
+        with client.websocket_connect("/ws/bad") as ws:
+            event = ws.receive_json()
+            if event["type"] == "state":
+                event = ws.receive_json()
+            assert event == {"type": "error", "message": failed.json()["error"]}
+            assert "message file" in event["message"] and str(tmp_path) not in event["message"]
+        assert client.delete("/api/threads/bad").status_code == 200
+        assert [t["thread_id"] for t in client.get("/api/threads").json()] == ["good"]

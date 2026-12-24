@@ -20,6 +20,7 @@ from urllib.parse import quote
 
 from .. import tools
 from ..runtime import ToolMetadata
+from ..runtime_lg import UnreadableChat
 from ..state_files import StateUnreadable, forget_state, read_state, write_state
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import WorkspaceScope
@@ -267,7 +268,10 @@ class ChatFiles:
         session = next(iter(self._sessions.values()), None)
         if session is None:
             return []
-        elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
+        try:
+            elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
+        except UnreadableChat:
+            return []  # An unreadable conversation may share any candidate.
         elsewhere.update(
             file_key(e["location"]) for e in self._registry.entries() if e["thread_id"] != thread_id
         )

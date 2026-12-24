@@ -10,6 +10,7 @@ from .audit import AuditLog, AutoApproveReason, record_decision, redact_secrets
 from .audit import Decision as AuditDecision
 from .audit import Reason as AuditReason
 from .auto_review import STAGE_ONE_TOKENS, Verdict, recent_user_requests, review_action
+from .chat_store import UnreadableChat
 from .code_agent import (
     CODE_APPROVAL_RISKS,
     CODE_COMMAND_TOOL,
@@ -116,6 +117,7 @@ __all__ = [
     "build_langgraph_agent",
     "SubAgentHost",
     "WorkflowAgentRunner",
+    "UnreadableChat",
     "Verdict",
     "STAGE_ONE_TOKENS",
     "build_delegation_tools",

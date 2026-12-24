@@ -22,6 +22,7 @@ from ..tools import (
     load_builtin_skills,
     load_skills,
 )
+from .chat_store import UnreadableChat
 from .checkpoints import (
     bound_thread,
     open_checkpointer,
@@ -328,7 +329,12 @@ class CheckpointConversations:
 
     async def read(self, thread_id: str) -> Transcript | None:
         """Read a stored thread without opening a session or constructing a graph."""
-        checkpoint = await self._checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+        try:
+            config = {"configurable": {"thread_id": thread_id}}
+            checkpoint = await self._checkpointer.aget_tuple(config)
+        except UnreadableChat:
+            # The sidebar still has the id for deletion. Opening a chat reads the graph directly.
+            return None
         if checkpoint is None:
             return None
         data = checkpoint.checkpoint

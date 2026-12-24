@@ -86,6 +86,7 @@ from ..runtime_lg import (
     CheckpointConversations,
     LoopbackCallback,
     McpOAuth,
+    UnreadableChat,
     poll_due_scheduled_tasks,
     poll_due_wakes,
     reconcile_interrupted_runs,
@@ -589,7 +590,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         dependencies=[Depends(_valid_thread_path)],
-        exception_handlers={StateUnreadable: _state_unreadable},
+        exception_handlers={StateUnreadable: _state_unreadable, UnreadableChat: _state_unreadable},
         lifespan=_make_lifespan(
             settings,
             original_checkpoints,

@@ -274,6 +274,10 @@ def cleanup(db: sqlite3.Connection, folder: Path) -> None:
             db.execute("DELETE FROM garbage WHERE name=?", (name,))
 
 
+class UnreadableChat(ValueError):
+    """The referenced messages cannot be restored. Never continue from a partial history."""
+
+
 class ChatSaver(BoundedSqliteSaver):
     database: Path
     log: MessageLog
@@ -310,7 +314,12 @@ class ChatSaver(BoundedSqliteSaver):
     def _load(self, result: Any) -> Any:
         if result:
             thread = result.config["configurable"]["thread_id"]
-            restore(self.reader, self.log.folder, self.serde, thread, result.checkpoint)
+            try:
+                restore(self.reader, self.log.folder, self.serde, thread, result.checkpoint)
+            except FileNotFoundError as exc:
+                raise UnreadableChat("This chat’s message file is missing.") from exc
+            except (OSError, ValueError, TypeError, LookupError) as exc:
+                raise UnreadableChat("This chat’s message file is damaged or unreadable.") from exc
         return result
 
     async def aget_tuple(self, config: Any) -> Any:
@@ -320,6 +329,9 @@ class ChatSaver(BoundedSqliteSaver):
     async def alist(self, config: Any, **kwargs: Any) -> AsyncIterator[Any]:
         async for result in super().alist(config, **kwargs):
             yield await asyncio.get_running_loop().run_in_executor(self.reads, self._load, result)
+
+    async def has_unconverted(self) -> bool:
+        return bool(await self.conn.execute_fetchall("SELECT 1 FROM unconverted LIMIT 1"))
 
     def mentioned_files(self, thread: str, names: set[str]) -> set[str]:
         """Look beyond the current history, including lines superseded by edits and clears."""

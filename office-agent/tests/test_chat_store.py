@@ -371,3 +371,20 @@ async def test_an_oversized_chat_is_not_cached(tmp_path):
         await put(saver, [HumanMessage("x" * (8 * 1024**2))])
         assert not saver.log.cache
         assert len((await messages(saver))[0].content) == 8 * 1024**2
+
+
+async def test_list_conversations_skips_only_the_unreadable_transcript(tmp_path):
+    from coscribe.runtime_lg import CheckpointConversations
+    from coscribe.tools import build_conversation_tools
+
+    async with open_chat_store(tmp_path / "old.db") as saver:
+        for thread in ("bad", "good"):
+            await put(saver, [HumanMessage("hello")], config(thread))
+        path = next((tmp_path / "chats").glob("bad-*.jsonl"))
+        intact = path.read_bytes()
+        path.unlink()
+        tools = build_conversation_tools("current", tmp_path, CheckpointConversations(saver))
+        listing = next(t for t in tools if t.__name__ == "ListConversations")
+        assert [item["id"] for item in await listing()] == ["good"]
+        path.write_bytes(intact)
+        assert {item["id"] for item in await listing()} == {"bad", "good"}
