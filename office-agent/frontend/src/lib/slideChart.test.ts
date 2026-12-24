@@ -24,6 +24,21 @@ describe("a section's chart", () => {
     expect(chartType(chart({ ...SPEC, type: "pie" }))).toBeNull();
   });
 
+  // Bug 308. The same table as the engine's `payload.get("show_legend", style.get("show_legend"))`.
+  it.each([
+    [{}, false],
+    [{ style: { show_legend: true } }, true],
+    [{ show_legend: false, style: { show_legend: true } }, false],
+    [{ show_legend: true, style: { show_legend: false } }, true],
+    [{ show_legend: null, style: { show_legend: true } }, false],
+    [{ style: { colors: ["#112233"] } }, false],
+  ])("shows the legend the slide has for %j", (extra, shown) => {
+    const c = chart({ ...SPEC, ...extra });
+    expect(showsLegend(c)).toBe(shown);
+    setLegend(c, !shown);
+    expect(showsLegend(c)).toBe(!shown);
+  });
+
   it("sets and clears the title, the legend and the data labels", () => {
     const c = chart();
     setChartTitle(c, "Revenue");

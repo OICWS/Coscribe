@@ -7,7 +7,8 @@ import json
 import re
 from pathlib import Path
 
-from coscribe_pptx.text_layout import Font, Paragraph, Run, line_count, lines
+import pytest
+from coscribe_pptx.text_layout import Font, Paragraph, Run, line_count, lines, natural_width
 from PIL import Image
 
 from coscribe.tools.office.pptx import deck_html, deck_pdf, read_deck, slide_svg
@@ -118,3 +119,20 @@ def test_a_charts_axis_titles_range_and_number_format_are_drawn(tmp_path: Path) 
     assert "Region" in texts and "Revenue" in texts
     # Fixed at 0 to 100, labelled in the chosen format.
     assert "100 k" in texts and "120 k" not in texts
+
+
+@pytest.mark.parametrize("space", ["\u00a0", "\u202f", "\u2007", "\u2060"])
+def test_a_line_does_not_end_at_a_space_that_ties_its_words(space: str) -> None:  # Bug 224
+    font = Font("Arial", 28)
+
+    def drawn(*texts: str) -> list[str]:
+        paragraph = Paragraph([Run(text, font) for text in texts], 28)
+        width = natural_width(Paragraph([Run("Total 20 k", font)], 28)) / 0.97
+        found = ["".join(text for text, _run in line) for line in lines(paragraph, width)]
+        assert len(found) == line_count(paragraph, width)
+        return found
+
+    assert drawn("Total 20 kg") == ["Total 20", "kg"]
+    assert drawn(f"Total 20{space}kg") == ["Total", f"20{space}kg"]
+    assert drawn("Total 20", f"{space}kg") == ["Total", f"20{space}kg"]
+    assert f"约{space}计" in "|".join(drawn(f"合计合计合约{space}计"))
