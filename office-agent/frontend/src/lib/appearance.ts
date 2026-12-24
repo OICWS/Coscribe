@@ -10,7 +10,7 @@ import { setThemeSource, setUiLanguage } from "./electron";
 import { getConfig, updateConfig } from "./rest";
 
 export type ThemeChoice = "system" | "light" | "dark";
-export type InterfaceFontChoice = "default" | "system" | "dyslexic" | "simplified-chinese";
+export type InterfaceFontChoice = "default" | "system" | "segoe-ui" | "dyslexic" | "simplified-chinese";
 export type MotionChoice = "system" | "reduced";
 /** Simple draws a turn as its reply and, while it runs, one status line (simpleView.ts). */
 type ConversationViewChoice = "detailed" | "simple";
@@ -26,7 +26,7 @@ export interface Appearance {
 const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
   uiLanguage: ["en", "zh-CN"],
   theme: ["system", "light", "dark"],
-  interfaceFont: ["default", "system", "dyslexic", "simplified-chinese"],
+  interfaceFont: ["default", "system", "segoe-ui", "dyslexic", "simplified-chinese"],
   motion: ["system", "reduced"],
   conversationView: ["detailed", "simple"],
 };

@@ -18,7 +18,7 @@ description: 按你想做的事，找到默认模型、文件夹权限、通知�
 | 设置 | 作用 |
 |---|---|
 | **Theme** | 浅色、深色，或跟随 Windows。 |
-| **Interface font** | 为菜单、面板和对话选择 Figtree、系统字体或 OpenDyslexic。 |
+| **Interface font** | 为菜单、面板和对话选择 Figtree、Figtree 搭配简体中文字体、Segoe UI、系统字体或 OpenDyslexic。未安装 Segoe UI 时使用系统字体。 |
 | **Motion** | **Reduced** 减少回答流式输出和其他地方的动画。 |
 | **Conversation view** | **Simple** 只显示回答，不显示背后的步骤，加一行说明 Coscribe 正在做什么。**Detailed** 显示每一步。 |
 | **What should Coscribe call you?** | 首页问候语里用的名字。 |
@@ -62,6 +62,19 @@ description: 按你想做的事，找到默认模型、文件夹权限、通知�
 
 > [!IMPORTANT]
 > 以你账户权限运行的程序仍可能自行读取凭据管理器。运行本地程序前，先确认来源可靠。
+
+## Storage · 查看和清理空间 {#storage}
+
+**Storage** 列出 Coscribe 在电脑上保存的内容、位置和占用空间。你自己文件夹里的文档不计入。打开页面时才开始统计，文件夹很大时需要等一会儿。
+
+| 分组 | 可以做什么 |
+|---|---|
+| **Can be cleared** | 点 **Clear…** 删除没有用到的页面预览图、过长的脚本结果全文、临时文件或旧日志。对话里还在显示的预览图会保留。 |
+| **In your folders** | **Uploaded files** 是你添加到对话的文件副本。点 **Choose files…** 查看每个文件用在哪些对话，再把不需要的移到回收站。 |
+| **Can be removed and installed again**、**Managed elsewhere** | 点 **Manage** 打开对应的页面，在那里删除。 |
+| **Needed by Coscribe** | 列在这里，方便你了解空间用在哪里。密钥文件只显示大小。 |
+
+Coscribe 正在处理任务或等你答复时，不会清理。清理后无法恢复，移到回收站的文件除外。
 
 ## Skills、Connectors、Design systems {#skills-connectors-design-systems}
 

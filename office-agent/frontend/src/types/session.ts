@@ -75,6 +75,8 @@ export interface SubAgentTask {
   tokens: number;
   tool_uses: number;
   last_tool: { tool_name: string; arguments: Record<string, unknown> } | null;
+  /** The call it's waiting on now; null while the model thinks. */
+  current_tool: { tool_name: string; arguments: Record<string, unknown> } | null;
   /** The approval_required payload it's waiting on. */
   pending_approval: {
     id: string;
