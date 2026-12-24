@@ -32,6 +32,7 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
   Word keeps for older programs is listed when it differs from the one that is shown, and so is a
   paragraph that the reader left out.
 - The note says that its list can be incomplete, and names what could not be read or decoded,
+  such as the rows of a workbook past the reader's limit,
   also a file behind a password. The data and labels of an XFA form in a PDF are listed; no real
   file with one was at hand, so that is tested on made-up ones.
 - It says of no quoted word that it has to go. Three reviews each found another sentence that a

@@ -14,6 +14,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
+from openpyxl import Workbook
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -459,3 +460,17 @@ def test_the_data_and_labels_of_an_xfa_form_are_listed(tmp_path: Path, pieces: i
     data, labels = "[data of an XFA form] Hollis Bay | Rae", "[text of an XFA form] Client of"
     assert 0 < note.find(data) < note.find(labels)
     assert "| pdf" not in note and "under PDF /XFA" not in note
+
+
+def test_the_rows_of_a_long_workbook_that_were_not_read_are_named(tmp_path: Path) -> None:
+    book = Workbook()
+    book.active.title = "Orders"
+    book.active["A20000"] = "Total"
+    book.save(tmp_path / "a.xlsx")
+    assert "not read: sheet" not in _removal_note(tmp_path, ["a.xlsx"])
+    book.active["A20001"] = "Hollis Bay"
+    book.create_sheet("Clients")["A1"] = "Rae Lund"
+    book.save(tmp_path / "a.xlsx")
+    note = _removal_note(tmp_path, ["a.xlsx"])
+    assert "a.xlsx: [not read: sheet Orders, row 20001 and below]" in note
+    assert "a.xlsx: [not read: sheet Clients, row 1 and below]" in note

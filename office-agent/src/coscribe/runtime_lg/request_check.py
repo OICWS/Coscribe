@@ -160,7 +160,8 @@ def _workbook(path: Path) -> tuple[list[str], list[str]]:
         for row in sheet.iter_rows():
             cells += len(row)
             if cells > _MAX_CELLS:
-                text.append(_NOT_READ)
+                left = f"[not read: sheet {sheet.title}, row {row[0].row} and below]"
+                text += [_NOT_READ, left]
                 break
             values = [
                 value_text(cell.value, cell.data_type == "f")

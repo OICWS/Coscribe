@@ -702,6 +702,9 @@ def left_behind(
         lines = dict.fromkeys(
             line[:_LINE_CHARS] + "..." * (len(line) > _LINE_CHARS) for _, line in hidden
         )
+        # First, so that no long list pushes out where nobody has looked yet.
+        skipped = [line for line in lines_read if line.startswith("[not read: ")]
+        lines = dict.fromkeys(skipped) | lines
         most = max(_LINES // len(files), 5)
         unseen += [f"{name}: {line}" for line in [*lines][:most]]
         if len(lines) > most:
