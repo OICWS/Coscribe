@@ -33,33 +33,41 @@ def body_placeholders(slide: Any) -> list[Any]:
     ]
 
 
+def _area(shape: Any) -> int:
+    return (shape.width or 0) * (shape.height or 0)
+
+
+def text_areas(prs: PresentationType, slide: Any, count: int) -> list[Any]:
+    """The `count` largest text placeholders of a slide or a layout, from left to right; fewer when
+    the rest are lines for a caption or a date, which are no place for a slide's text."""
+    least = (prs.slide_width or 1) * (prs.slide_height or 1) * _LEAST_ROOM
+    large = [body for body in body_placeholders(slide) if _area(body) >= least]
+    chosen = sorted(large, key=_area, reverse=True)[:count]
+    return sorted(chosen, key=lambda body: (body.left or 0, body.top or 0))
+
+
 def layout_for(prs: PresentationType, kind: str, title: str, contents: int) -> Any:
     """The template's layout of this kind that the slide fits on, else the one that fits best: a
     company's template has layouts and an order of its own, and may not say their kind."""
     from pptx.enum.shapes import PP_PLACEHOLDER
 
     slide_height = prs.slide_height or 1
-    slide_area = (prs.slide_width or 1) * slide_height
 
     def rank(layout: Any) -> tuple[bool, bool, bool, int, int] | None:
         said = layout.element.get("type")
         placeholders = list(layout.placeholders)
         heading = next((p for p in placeholders if p.placeholder_format.idx == TITLE_IDX), None)
-        bodies = body_placeholders(layout)[:contents]
+        bodies = text_areas(prs, layout, contents)
         if len(bodies) < contents or (title and heading is None):
             return None
-        room = min(((body.width or 0) * (body.height or 0) for body in bodies), default=0)
-        if said != kind and (
-            # A line for a caption or a date is no place for a slide's text.
-            (contents and room < slide_area * _LEAST_ROOM)
-            # A centred title belongs to an opening slide, vertical text to a language written so.
-            or any(
-                p.placeholder_format.type == PP_PLACEHOLDER.CENTER_TITLE
-                or p.element.ph.get("orient") == "vert"
-                for p in placeholders
-            )
+        # A centred title belongs to an opening slide, vertical text to a language written so.
+        if said != kind and any(
+            p.placeholder_format.type == PP_PLACEHOLDER.CENTER_TITLE
+            or p.element.ph.get("orient") == "vert"
+            for p in placeholders
         ):
             return None
+        room = min((_area(body) for body in bodies), default=0)
         low = heading is not None and (heading.top or 0) + (heading.height or 0) > slide_height / 2
         prompts = len(list(layout.iter_cloneable_placeholders()))
         return said != kind, said in ("title", "secHead"), low, -room, prompts

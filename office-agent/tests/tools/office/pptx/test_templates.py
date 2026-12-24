@@ -139,6 +139,34 @@ def test_a_template_without_any_title_is_refused_before_writing(
     assert not (tmp_path / "new.pptx").exists()
 
 
+def _small_first_text(*names: str) -> Callable[[Any], None]:
+    def change(layout: Any) -> None:
+        for shape in layout.placeholders:
+            if shape.placeholder_format.idx == 1 and layout.name in names:
+                left, top, width = shape.left, shape.top, shape.width
+                shape.left, shape.top, shape.width, shape.height = left, top, width, 300_000
+
+    return change
+
+
+def test_a_caption_line_does_not_take_the_text_of_a_slide(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    write = _tools_by_name(tmp_path)["WritePresentation"]
+    # In "Two Content" the text goes into the second, large placeholder.
+    _template_with(tmp_path, _small_first_text("Title and Content", "Two Content"), keep=4)
+    write(path="new.pptx", content="# Plan\n- one", template_path="template.pptx")
+    [slide] = Presentation(tmp_path / "new.pptx").slides
+    assert slide.slide_layout.name == "Two Content"
+    numbers = [(p.placeholder_format.idx, p.text_frame.text) for p in slide.placeholders]
+    assert numbers == [(0, "Plan"), (2, "one")]
+
+    _template_with(tmp_path, _small_first_text("Title and Content"), keep=2)
+    with pytest.raises(ValueError, match="1 large text placeholder"):
+        write(path="none.pptx", content="# Plan\n- one", template_path="template.pptx")
+    assert not (tmp_path / "none.pptx").exists()
+
+
 def test_a_template_with_few_layouts_and_other_placeholder_numbers_works(tmp_path: Path) -> None:
     from pptx import Presentation
 

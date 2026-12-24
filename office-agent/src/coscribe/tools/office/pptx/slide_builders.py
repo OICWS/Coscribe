@@ -15,6 +15,7 @@ from .slide_layouts import (
     TWO_CONTENT_LAYOUT,
     body_placeholders,
     layout_for,
+    text_areas,
 )
 
 if TYPE_CHECKING:
@@ -181,17 +182,20 @@ def set_title(slide: Any, title: str) -> None:
     add_inline_runs(text_frame.paragraphs[0], title)
 
 
-def add_titled_slide(prs: PresentationType, kind: str, title: str, contents: int = 0) -> Any:
-    """A new slide with its title written and `contents` placeholders to fill. The layout's other
-    placeholders are taken off, or they would show as empty prompts under the content."""
+def add_titled_slide(
+    prs: PresentationType, kind: str, title: str, contents: int = 0
+) -> tuple[Any, list[Any]]:
+    """A new slide with its title written, and its `contents` placeholders to fill. The layout's
+    other placeholders are taken off, or they would show as empty prompts under the content."""
     slide = prs.slides.add_slide(layout_for(prs, kind, title, contents))
     if slide.shapes.title is not None:
         set_title(slide, title)
-    filled = [body.shape_id for body in body_placeholders(slide)[:contents]]
+    bodies = text_areas(prs, slide, contents)
+    filled = [body.shape_id for body in bodies]
     for prompt in list(slide.placeholders):
         if prompt.placeholder_format.idx != TITLE_IDX and prompt.shape_id not in filled:
             prompt.element.getparent().remove(prompt.element)
-    return slide
+    return slide, bodies
 
 
 def add_bullet_slide(prs: PresentationType, title: str, blocks: list[Block]) -> None:
@@ -201,8 +205,8 @@ def add_bullet_slide(prs: PresentationType, title: str, blocks: list[Block]) -> 
         # add text" placeholder in the deck.
         add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
         return
-    slide = add_titled_slide(prs, TITLE_AND_CONTENT_LAYOUT, title, contents=1)
-    fill_content_placeholder(body_placeholders(slide)[0], body_blocks)
+    _, [body] = add_titled_slide(prs, TITLE_AND_CONTENT_LAYOUT, title, contents=1)
+    fill_content_placeholder(body, body_blocks)
 
 
 NUMERIC_CELL_RE = re.compile(r"^[¥$€]?-?[\d,]+(\.\d+)?\s*[%MKmk]?$")
@@ -298,7 +302,7 @@ def add_table_slide(prs: PresentationType, title: str, rows: list[list[str]]) ->
     from pptx.enum.text import PP_ALIGN
     from pptx.util import Pt
 
-    slide = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
+    slide, _ = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
     n_cols = max(len(row) for row in rows)
     left, top, width, height = content_area(prs)
     table_shape = slide.shapes.add_table(len(rows), n_cols, left, top, width, height)
@@ -459,7 +463,7 @@ def add_icon_list_slide(
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.util import Pt
 
-    slide = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
+    slide, _ = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
 
     left, top, width, height = content_area(prs)
     row_height = height // len(items)
@@ -570,7 +574,7 @@ def add_stat_callout_slide(
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.util import Pt
 
-    slide = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
+    slide, _ = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
 
     left, top, width, height = content_area(prs)
     gap = int(width * 0.03)
@@ -749,7 +753,6 @@ def find_body_placeholder(slide: Any, index: int = 0) -> Any | None:
 def add_two_column_slide(
     prs: PresentationType, title: str, left_blocks: list[Block], right_blocks: list[Block]
 ) -> None:
-    slide = add_titled_slide(prs, TWO_CONTENT_LAYOUT, title, contents=2)
-    left, right = body_placeholders(slide)
+    _, [left, right] = add_titled_slide(prs, TWO_CONTENT_LAYOUT, title, contents=2)
     fill_content_placeholder(left, left_blocks)
     fill_content_placeholder(right, right_blocks)
