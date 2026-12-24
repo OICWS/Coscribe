@@ -299,6 +299,33 @@ def test_a_second_background_replaces_the_first(tmp_path: Path, scrim: bool) -> 
     assert receipt["collateral"] == []
 
 
+@pytest.mark.parametrize("cover", ["border", "faded", "ellipse"])
+def test_a_background_goes_behind_what_lets_it_through(tmp_path: Path, cover: str) -> None:
+    from lxml import etree
+    from PIL import Image
+    from pptx import Presentation
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    box = (0, 0, prs.slide_width, prs.slide_height)
+    if cover == "ellipse":
+        slide.shapes.add_shape(9, *box)
+    else:
+        image = Image.new("RGBA", (80, 60), "black")
+        if cover == "border":
+            image.paste((0, 0, 0, 0), (5, 5, 75, 55))
+        image.save(tmp_path / "over.png")
+        picture = slide.shapes.add_picture(str(tmp_path / "over.png"), *box)
+        if cover == "faded":
+            blip = picture._element.blipFill.blip
+            etree.SubElement(blip, blip.tag.replace("blip", "alphaModFix"), amt="30000")
+    prs.save(tmp_path / "deck.pptx")
+    _colour_png(tmp_path / "one.png", "orange")
+    _tools_by_name(tmp_path)["SetSlideBackground"](path="deck.pptx", slide=1, image_path="one.png")
+    shapes = Presentation(tmp_path / "deck.pptx").slides[0].shapes
+    assert len(shapes) == 2 and shapes[0].name == "Slide background"
+
+
 @pytest.mark.parametrize("cover", ["picture", "shape"])
 def test_a_background_nobody_would_see_is_refused(tmp_path: Path, cover: str) -> None:
     from pptx import Presentation
