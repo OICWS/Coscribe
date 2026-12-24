@@ -71,6 +71,8 @@ def add_doc_comment(
     block as the person's page showed it: when the file changed since and that text is not at
     `block` any more, the comment goes to the one block that still has it, or is refused."""
     blocks = read_doc(path.read_text(encoding="utf-8")).blocks
+    # The editor was given the file's own line endings; `read_text` reads them as "\n".
+    seen = seen.replace("\r\n", "\n").replace("\r", "\n") if seen is not None else None
     if seen is not None and not (block < len(blocks) and blocks[block].text == seen):
         same = [i for i, other in enumerate(blocks) if other.text == seen]
         if len(same) != 1:
