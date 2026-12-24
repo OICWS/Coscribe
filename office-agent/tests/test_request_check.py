@@ -210,9 +210,7 @@ def test_a_file_the_call_only_read_is_not_taken_for_its_output(
     tmp_path: Path, arguments: dict[str, str]
 ) -> None:
     for name, words in (("old", "Final"), ("new", "Draft Decision Register")):
-        document = Document()
-        document.add_paragraph(words)
-        document.save(str(tmp_path / f"{name}.docx"))
+        _word_saying(words, tmp_path / f"{name}.docx")
     turn = [_call("c1", "Save", **arguments)]
     messages = [HumanMessage(content=_REQUEST), *turn]
 
@@ -250,9 +248,7 @@ def test_the_request_is_what_the_user_said_before_and_during_the_turn() -> None:
 def _agent_run(tmp_path: Path, request: str, replies: list[AIMessage]) -> tuple[_Model, Any]:
     def save(path: str, status: str) -> str:
         """Saves the minutes."""
-        document = Document()
-        document.add_paragraph(f"Status: {status}")
-        document.save(str(tmp_path / path))
+        _word_saying(f"Status: {status}", tmp_path / path)
         return "saved"
 
     tool_metadata(save, category="documents", risk_category="WRITE_LOCAL")
@@ -479,6 +475,12 @@ def _pdf_with(place: str, path: Path) -> None:
     writer.write(path)
 
 
+def _word_saying(text: str, path: Path) -> None:
+    document = Document()
+    document.add_paragraph(text)
+    document.save(str(path))
+
+
 _MAKERS = {".docx": _word_with, ".xlsx": _book_with, ".pptx": _deck_with, ".pdf": _pdf_with}
 
 
@@ -531,14 +533,9 @@ def test_what_a_reader_does_not_see_is_listed_without_a_word_to_look_for(tmp_pat
 
 def test_a_quoted_word_is_looked_for_as_a_whole_word(tmp_path: Path) -> None:
     path = tmp_path / "out.docx"
-    document = Document()
-    document.add_paragraph("Hollis Bay, Client A, Rate 7, drafting")
-    document.save(str(path))
-    note = _note(
-        path,
-        "Delete the private names “Hollis Bay” and `Draft`, but keep `Client A`.\n"
-        "Set the title to `Rate 7`.",
-    )
+    _word_saying("Hollis Bay, Client A, Rate 7, drafting", path)
+    request = "Delete the private names “Hollis Bay” and `Draft`, but keep `Client A`."
+    note = _note(path, f"{request}\nSet the title to `Rate 7`.")
     assert note is not None and '"Draft" in' not in note
     for held in ("Hollis Bay", "Client A", "Rate 7"):
         assert f'- "{held}" in out.docx' in note
@@ -556,9 +553,7 @@ def test_a_quoted_word_is_looked_for_as_a_whole_word(tmp_path: Path) -> None:
 )
 def test_no_quoted_word_is_said_to_have_to_go(tmp_path: Path, request_text: str) -> None:
     """The sentence says it, in more ways than the check could read."""
-    document = Document()
-    document.add_paragraph("Hollis Bay, Client A")
-    document.save(str(tmp_path / "out.docx"))
+    _word_saying("Hollis Bay, Client A", tmp_path / "out.docx")
     note = _note(tmp_path / "out.docx", request_text) or ""
     assert "A word it wants kept or added" in note
     assert '- "Hollis Bay" in out.docx' in note and '- "Client A" in out.docx' in note
@@ -592,18 +587,14 @@ def test_a_long_list_of_hidden_places_is_cut_with_its_count(tmp_path: Path) -> N
 )
 def test_a_file_that_tells_what_went_is_shown(tmp_path: Path, request_text: str, said: str) -> None:
     for text, shown in ((said, True), ("Private details were checked", False)):
-        document = Document()
-        document.add_paragraph(text)
-        document.save(str(tmp_path / "out.docx"))
+        _word_saying(text, tmp_path / "out.docx")
         note = _note(tmp_path / "out.docx", request_text) or ""
         assert ("name a kind of detail" in note) is shown
         assert not shown or text in note
 
 
 def test_a_cleaned_kind_of_markup_may_be_named(tmp_path: Path) -> None:
-    document = Document()
-    document.add_paragraph("Word comments and private metadata: cleaned")
-    document.save(str(tmp_path / "out.docx"))
+    _word_saying("Word comments and private metadata: cleaned", tmp_path / "out.docx")
     note = _note(tmp_path / "out.docx", "Remove Word comments and private metadata.") or ""
     assert "name a kind of detail" not in note
 
@@ -760,9 +751,7 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
 @pytest.mark.parametrize("name", ["李", "Q", "12 Long Harbour Road, " * 8 + "Leith"])
 def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) -> None:
     path = tmp_path / "out.docx"
-    document = Document()
-    document.add_paragraph(f"Call {name} now, {list(range(100, 145))}")
-    document.save(str(path))
+    _word_saying(f"Call {name} now, {list(range(100, 145))}", path)
     names = "".join(f"“{number}”" for number in range(100, 145))
     note = str(_note(path, f"Remove the private names “{name}”{names}. Keep the “-” and “–”."))
     assert all(f'"{said}" in out.docx' in note for said in (name, 144))
@@ -794,3 +783,15 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     note = str(_note(path, "Remove the client name “A&B Bay”."))
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note
+    coded = "Remove the client name “A&B%20Bay”."
+    assert "stored in xl/worksheets/sheet4.xml (1), " in str(_note(path, coded))
+
+
+def test_a_hidden_sheet_with_a_large_empty_area_is_scanned_fast(tmp_path: Path) -> None:
+    book = Workbook()
+    sheet = book.create_sheet("100%25")
+    sheet["A1"], sheet["XFD1048576"].number_format = "Hollis Bay", "0.00"
+    sheet.sheet_state = "hidden"
+    book.save(tmp_path / "out.xlsx")
+    lines = list(removal_check._in_workbook(tmp_path / "out.xlsx"))
+    assert lines == ["[hidden sheet] 100%25: Hollis Bay"]

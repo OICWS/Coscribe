@@ -306,19 +306,26 @@ def _in_workbook(path: Path) -> Iterator[str]:
     from coscribe_xlsx import open_workbook, value_text
 
     def shown(cells: Any) -> str:
-        return " | ".join(value_text(cell.value) for cell in cells if cell.value is not None)
+        return " | ".join(value_text(cell.value) for cell in cells)
 
     for sheet in open_workbook(path).worksheets:
+        # Going through a range makes every empty cell in it, of which there can be millions.
+        by_row: dict[int, list[Any]] = {}
+        by_column: dict[int, list[Any]] = {}
+        for (row, column), cell in sorted(sheet._cells.items()):
+            if cell.value is not None:
+                by_row.setdefault(row, []).append(cell)
+                by_column.setdefault(column, []).append(cell)
         if sheet.sheet_state != "visible":
-            rows = (line for row in sheet.iter_rows() if (line := shown(row)))
+            rows = (line for cells in by_row.values() if (line := shown(cells)))
             yield f"[hidden sheet] {sheet.title}: {' / '.join(_first(rows))}"
             continue
         for number, look in sheet.row_dimensions.items():
-            if look.hidden and (line := shown(sheet[number])):
+            if look.hidden and (line := shown(by_row.get(number, ()))):
                 yield f"[hidden row] {sheet.title}!{number}: {line}"
         for look in sheet.column_dimensions.values():
             if look.hidden and look.min and look.max:
-                for cells in sheet.iter_cols(look.min, min(look.max, sheet.max_column)):
+                for cells in (by_column[n] for n in sorted(by_column) if look.min <= n <= look.max):
                     if line := shown(cells):
                         yield f"[hidden column] {sheet.title}!{cells[0].column_letter}: {line}"
 
@@ -552,8 +559,7 @@ class _Rest:
         free = hasattr(root, "iter") and (custom or _is_free(root))
         self._name = name
         pieces = _pieces(root, "\n".join(own) if listed else "", free)
-        # A link writes the spaces of a file's name as codes.
-        self._pieces = [(where, unquote(piece), told) for where, piece, told in pieces]
+        self._pieces = list(pieces)
         self._told = (_plain("\n".join(own)), read)
         self.unread = [where for where, _, told in self._pieces if told == _UNREAD]
 
@@ -564,6 +570,9 @@ class _Rest:
         new: dict[str, str] = {}
         count: Counter[str] = Counter()
         for where, piece, told in self._pieces:
+            # A link writes the spaces of a file's name as codes.
+            if "%" in piece and not word.search(piece):
+                piece = unquote(piece)
             for hit in word.finditer(piece):
                 count[where] += 1
                 if told == _LISTED or (told == _READ_TEXT and self._is_told(piece, hit)):
