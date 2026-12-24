@@ -709,13 +709,19 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
         f"word__header{n}.xml": f'<w:hdr xmlns:w="{main}">{said}</w:hdr>' for n in range(7, 40)
     }
     # A name can stand beside child elements, before, after or across them.
-    beside = ("Hollis Bay<flag/>", "<flag/>Hollis Bay", "<b>Hollis</b> Bay", "Hollis <b>Bay</b>")
+    beside = (
+        "Hollis Bay<flag/>",
+        "<flag/>Hollis Bay",
+        "<b>Hollis</b> Bay",
+        "Hol<b>lis Bay</b>",
+        "Hollis Bay<b>next</b>",
+    )
     for n, text in enumerate(beside, 1):
         parts[f"customXml__item{n}.xml"] = f"<record>{text}</record>"
     parts["customXml__item9.xml"] = "<r><a>Hollis Bay<b/></a><c>Hollis Bay</c></r>"
     _repack(path, **parts)
     note = _note(path, _REMOVE) or ""
-    stored = "customXml/item1 to 4.xml (1 each), word/header7 to 39.xml (1 each)"
+    stored = "customXml/item1 to 5.xml (1 each), word/header7 to 39.xml (1 each)"
     assert f"word/document.xml (1), {stored}, customXml/item9.xml (2)" in note
 
     path = tmp_path / "out.pdf"
@@ -752,3 +758,16 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
     )
     document.save(str(path))
     assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
+
+
+@pytest.mark.parametrize(
+    "name", ["李", "Q", "Hollis Bay, " + "12 Long Harbour Road, " * 8 + "Leith"]
+)
+def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) -> None:
+    path = tmp_path / "out.docx"
+    document = Document()
+    document.add_paragraph(f"Call {name} now")
+    document.save(str(path))
+    note = _note(path, f"Remove the private name “{name}”. Keep the “-” signs.") or ""
+    assert f'"{name}" in out.docx' in note and '"-" in' not in note
+    assert "word/document.xml (1)" in note

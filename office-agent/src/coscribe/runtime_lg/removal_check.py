@@ -83,8 +83,8 @@ _TURNS = re.compile(
     re.IGNORECASE,
 )
 _QUOTED = re.compile(
-    r"`([^`\n]{2,120})`|“([^”\n]{2,120})”|「([^」\n]{2,120})」|\"([^\"\n]{2,120})\""
-    r"|‘([^’\n]{2,120})’|『([^』\n]{2,120})』|《([^》\n]{2,120})》|(?<!\w)'([^'\n]{2,120})'(?!\w)"
+    r"`([^`\n]{1,500})`|“([^”\n]{1,500})”|「([^」\n]{1,500})」|\"([^\"\n]{1,500})\""
+    r"|‘([^’\n]{1,500})’|『([^』\n]{1,500})』|《([^》\n]{1,500})》|(?<!\w)'([^'\n]{1,500})'(?!\w)"
 )
 
 _ITEM_END = re.compile(r"[,，、;:：()（）/]|\b(?:and|or)\b|和|及|与|或", re.IGNORECASE)
@@ -128,6 +128,8 @@ _CODE = re.compile(r'&(?:"[^"]*"|K[0-9A-Fa-f]{6}|\d+|[A-Z])')
 _PDF_READ = frozenset(
     "/Title /T /V /Contents /Author /Subject /Keywords /Creator /Producer".split()
 )
+# Stands between the elements a text is written over: a name can go on across it or end there.
+_JOINT = "\x1f"
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
 _NEW, _LISTED, _READ_TEXT = "new", "listed", "read"
 _WHO = ("name", "displayName", "author")
@@ -167,7 +169,7 @@ def _going(clause: str, said: str, verbs: list[re.Match[str]]) -> Iterator[str]:
 
 def _quoted(text: str) -> list[str]:
     said = ("".join(groups).strip() for groups in _QUOTED.findall(text))
-    return [word for word in said if word]
+    return [word for word in said if word.strip(" -")]
 
 
 def _kinds(clause: str) -> Iterator[str]:
@@ -394,9 +396,12 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
 def _holds(word: str, plural: bool = False) -> re.Pattern[str]:
     if plural:
         word = re.sub(r"(?<=ss)es$|(?<=[^\Ws])s$", "", word)
-    said = r"[\s-]+".join(map(re.escape, re.split(r"[\s-]+", word))) + "(?:es|s)?" * plural
+    said = r"[\s-]+".join(
+        f"{_JOINT}*".join(map(re.escape, part)) for part in re.split(r"[\s-]+", word)
+    )
     # A line can end inside a word that has no spaces.
-    said = re.sub(r"(?<=[\u2e80-\uffff])(?=[\u2e80-\uffff])", r"\\s*", said)
+    said = re.sub(f"(?<=[\u2e80-\uffff]){_JOINT}[*](?=[\u2e80-\uffff])", r"\\s*", said)
+    said += "(?:es|s)?" * plural
     # "Draft" is not in "drafting"; Chinese puts no spaces around a word.
     first, last = (
         (r"(?<![^\W_])" if word[0] < "\u2e80" else ""),
@@ -472,9 +477,9 @@ def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, str]]:
     mixed = _mixed(root)
     inside: set[Any] = set()
     for top in mixed:
-        said = [text for text in top.itertext() if text.strip()]
+        said = [text for text in top.itertext() if text]
         inside.update(node for node in top.iter() if isinstance(node.tag, str))
-        yield "", " ".join(said), _LISTED if all(text in listed for text in said) else _NEW
+        yield "", _JOINT.join(said), _LISTED if all(text in listed for text in said) else _NEW
     for node in root.iter():
         kind = _local(node)
         line = _out_of_sight(node, _local(root) in _BODY)
