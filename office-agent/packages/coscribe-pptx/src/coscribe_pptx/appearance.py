@@ -38,10 +38,14 @@ def _same(left: Any, right: Any) -> bool:
 
 
 def _theme_colour(slide: Any, name: str) -> str | None:
-    """What a theme colour shows as on this slide, or None if the slide maps colours itself."""
-    override = slide.element.find(f"{_P}clrMapOvr/{_A}overrideClrMapping")
+    """What a theme colour shows as on this slide, or None where it is not simply the
+    master's: a slide or layout can map colours itself or change the theme."""
     layout = getattr(slide, "slide_layout", None)
-    if layout is None or override is not None:
+    if layout is None or any(
+        layer.element.find(f"{_P}clrMapOvr/{_A}overrideClrMapping") is not None
+        or any(rel.reltype == RT.THEME_OVERRIDE for rel in layer.part.rels.values())
+        for layer in (slide, layout)
+    ):
         return None
     master = layout.slide_master
     mapping = master.element.find(_P + "clrMap")
