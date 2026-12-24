@@ -497,6 +497,33 @@ def test_a_page_inside_a_group_is_read_among_its_parts(tmp_path: Path, role: str
     assert _read_tags(_out(tmp_path)) == expected
 
 
+@pytest.mark.parametrize("top", ["Document", "none"])
+def test_inserted_pages_keep_a_reading_order_that_is_not_the_page_order(tmp_path: Path, top: str):
+    """The other document reads its second page first, below one element or right at the top."""
+    _tagged(tmp_path / "plan.pdf", "Plan")
+    _tagged(tmp_path / "book.pdf", "Book")
+    writer = PdfWriter(clone_from=tmp_path / "plan.pdf")
+    tree = writer.root_object["/StructTreeRoot"]
+    body = tree["/K"]
+    kids = list(list.__iter__(body["/K"]))
+    kids = ArrayObject([*kids[len(kids) // 2 :], *kids[: len(kids) // 2]])
+    body[NameObject("/K")] = kids
+    if top == "none":
+        tree[NameObject("/K")] = kids
+        for kid in kids:
+            kid.get_object()[NameObject("/P")] = tree.indirect_reference
+    writer.write(tmp_path / "plan.pdf")
+
+    _edit(tmp_path, {"op": "insert", "from": "plan.pdf", "at": 2})
+
+    assert _read_tags(_out(tmp_path)) == [
+        *_page("Book 1", "/H1"),
+        *_page("Plan 2"),
+        *_page("Plan 1"),
+        *_page("Book 2", "/H1"),
+    ]
+
+
 def test_a_moved_page_is_read_where_it_now_is(tmp_path: Path):
     _tagged(tmp_path / "book.pdf", "Book", pages=3)
 

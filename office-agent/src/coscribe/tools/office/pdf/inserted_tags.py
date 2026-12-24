@@ -193,7 +193,7 @@ class _Branches:
     def _element(self, ref: Any, page: Any) -> Any:
         """A copy of the element with only what is on the inserted pages, None when that is
         nothing."""
-        from pypdf.generic import ArrayObject, DictionaryObject, NameObject
+        from pypdf.generic import ArrayObject, NameObject
 
         node = ref.get_object()
         if not _is_element(node) or id(node) in self.active:
@@ -214,17 +214,9 @@ class _Branches:
         here = "/Pg" in node and page in self.pages
         if not kids and (_kids(node) or not here):
             return None
-        if unknown := set(node) - _KNOWN:
-            raise ValueError(f"they use {', '.join(sorted(unknown))}")
-        element = DictionaryObject({NameObject("/Type"): NameObject("/StructElem")})
-        element[NameObject("/S")] = self.here.role(node["/S"], self.their_roles)
-        for key in _COPIED:
-            if key in node:
-                element[NameObject(key)] = node[key]
+        element = self._entries(node, kids)
         if here:
             element[NameObject("/Pg")] = self.pages[page].indirect_reference
-        if kids:
-            element[NameObject("/K")] = kids
         self._attributes(node, element)
         copy = self.here.writer._add_object(element)
         self.copies[id(node)] = copy
@@ -235,6 +227,21 @@ class _Branches:
             own(copy)
         self._identify(node, element, copy)
         return copy
+
+    def _entries(self, node: Any, kids: Any) -> Any:
+        """A new element that says what `node` says of itself."""
+        from pypdf.generic import DictionaryObject, NameObject
+
+        if unknown := set(node) - _KNOWN:
+            raise ValueError(f"they use {', '.join(sorted(unknown))}")
+        element = DictionaryObject({NameObject("/Type"): NameObject("/StructElem")})
+        element[NameObject("/S")] = self.here.role(node["/S"], self.their_roles)
+        for key in _COPIED:
+            if key in node:
+                element[NameObject(key)] = node[key]
+        if kids:
+            element[NameObject("/K")] = kids
+        return element
 
     def _part(self, kid: Any, page: Any) -> tuple[Any, Any] | None:
         """What an element holds itself, a marked part of the page or an object on it, and how to
@@ -385,13 +392,19 @@ class _ReadingOrder:
     def _span(self, node: Any) -> list[tuple[int, int]]:
         return [self.spans[id(node)]] if id(node) in self.spans else []
 
-    def place(self, node: Any, branch: Any, roles: Any) -> None:
-        """Puts a new branch under `node`, or under the group in it that its pages divide."""
+    def place(self, node: Any, branches: list[Any], roles: Any) -> None:
+        """Puts the new branches of one document under `node`, each where its pages are."""
+        old = [b for ref in branches if (b := self.settle(ref.get_object())[0]) is not None]
+        # As in `settle`: branches that did not follow their pages stay together, as they were.
+        for group in [[ref] for ref in branches] if old == sorted(old) else [branches]:
+            self._insert(node, group, roles)
+
+    def _insert(self, node: Any, branches: list[Any], roles: Any) -> None:
+        """Puts the branches under `node`, or under the group in it that their pages divide."""
         from pypdf.generic import ArrayObject, NameObject
 
-        new = branch.get_object()
-        self.settle(new)
-        [(first, _)] = self._span(new) or [(-1, -1)]
+        news = [ref.get_object() for ref in branches]
+        first = min((span[0] for new in news for span in self._span(new)), default=-1)
         while True:
             kids = _kids(node)
             spans = [self._span(kid.get_object()) for kid in kids]
@@ -405,8 +418,9 @@ class _ReadingOrder:
             if group is None or _standard_role(group, roles) not in _GROUPS:
                 break
             node = group
-        new[NameObject("/P")] = node.indirect_reference
-        node[NameObject("/K")] = ArrayObject([*kids[:at], branch, *kids[at:]])
+        for new in news:
+            new[NameObject("/P")] = node.indirect_reference
+        node[NameObject("/K")] = ArrayObject([*kids[:at], *branches, *kids[at:]])
 
 
 def _forget_owners(page: Any) -> None:
@@ -453,21 +467,19 @@ def _carry(writer: Any, order: list[Any], pages: list[Any], reading: _ReadingOrd
         time = times[run, id(page)] = times.get((run, id(page)), 0) + 1
         batch = batches.setdefault((id(page.pdf), run, time), (page.pdf, {}))
         batch[1][page.indirect_reference] = inserted
+        reading.before[inserted.indirect_reference] = page.page_number
     if not any("/K" in s.trailer["/Root"]["/StructTreeRoot"] for s, _ in batches.values()):
         return False
     owned: set[int] = set()
     here = _Tree(writer)
-    new = [
-        branch
-        for source, chosen in batches.values()
-        for branch in _Branches(here, chosen, source, owned).copy()
-    ]
-    if new:
-        host = _host(here.tree, here.roles)
-        for branch in new:
-            reading.place(host, branch, here.roles)
-        here.save()
-    return bool(new)
+    new = [_Branches(here, chosen, source, owned).copy() for source, chosen in batches.values()]
+    if not any(new):
+        return False
+    host = _host(here.tree, here.roles)
+    for branches in new:
+        reading.place(host, branches, here.roles)
+    here.save()
+    return True
 
 
 def carry_tags(writer: Any, order: list[Any], before: list[Any]) -> bool:

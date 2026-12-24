@@ -10,6 +10,7 @@ the second part of [page operations](2026-12-23-pdf-page-operations.md).
   document leave nothing behind.
 - They join the document's own tags in page order. A document without tags gets a tree that holds
   the inserted pages' tags. Moving pages keeps the reading order in step too.
+  A document that reads its pages in another order on purpose keeps that order.
 - A role, class or ID that means something else in the two documents keeps its own meaning.
 - Tags that can't be copied faithfully (a damaged tree, unknown entries, a table cell whose header is
   on a page left out) stop the insert, with the file unchanged.
