@@ -370,6 +370,26 @@ def test_a_ring_segment_takes_every_transform(
     assert ends == [pytest.approx(point, abs=0.1) for point in points]
 
 
+@pytest.mark.parametrize("scale", ["scale(2)", "translate(9 9) scale(0.5)"])
+def test_a_ring_whose_line_does_not_scale_keeps_its_line(tmp_path: Path, scale: str) -> None:
+    factor = 2 if "2" in scale else 0.5
+    ring = (
+        f'<circle cx="100" cy="100" r="{_R}" fill="none" stroke="#C00000" stroke-width="6"'
+        f' vector-effect="non-scaling-stroke" stroke-dasharray="{{}} {_ROUND * 2}"/>'
+    )
+
+    # The dash is as long on the slide as it says, so it is half a ring at either size.
+    half = ring.format(_ROUND * factor / 2)
+    out, report = _compile(
+        tmp_path, [("P01", f'<svg {_SVG}><g transform="{scale}">{half}</g></svg>')]
+    )
+
+    assert report.ok, report.errors()
+    [shape] = Presentation(str(out)).slides[0]._element.xpath(".//p:sp/p:spPr/a:xfrm/a:ext")
+    assert int(shape.get("cx")) / 9525 == pytest.approx(2 * _R * factor + 6, abs=0.1)
+    assert int(shape.get("cy")) / 9525 == pytest.approx(_R * factor + 3, abs=0.1)
+
+
 @pytest.mark.parametrize(("cap", "reach"), [("butt", 0), ("round", 10), ("square", 10)])
 def test_a_ring_segment_keeps_the_ends_of_its_line(tmp_path: Path, cap: str, reach: int) -> None:
     # The lower half of a ring: only its ends can reach above the middle, at y = 300.

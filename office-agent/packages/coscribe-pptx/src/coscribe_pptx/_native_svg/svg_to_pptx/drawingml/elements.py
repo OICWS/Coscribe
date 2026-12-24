@@ -90,6 +90,7 @@ from .utils import (
     transform_point, _xml_escape,
 )
 from .styles import (
+    effective_stroke_scale,
     build_solid_fill, build_gradient_fill,
     build_fill_xml, build_stroke_xml, build_effect_xml, classify_filter_effect,
     get_element_opacity, get_fill_opacity, get_stroke_opacity,
@@ -1525,13 +1526,23 @@ def _drawn_dash(
     return drawn[0] if drawn else None
 
 
+def _stroke_unit(elem: ET.Element, ctx: ConvertContext) -> float:
+    """Return one pixel of a circle's stroke in the circle's own pixels.
+
+    They are the same unless the stroke does not scale with the circle.
+    """
+    a, b, c, d, _e, _f = _combined_transform_matrix(ctx, elem.get('transform'))
+    scale = math.sqrt(abs(a * d - b * c))
+    return effective_stroke_scale(elem, ctx) / scale if scale else 1.0
+
+
 def _is_donut_circle(elem: ET.Element, ctx: ConvertContext) -> bool:
     """Detect if a circle uses stroke-dasharray to simulate an arc segment."""
     dasharray = _get_attr(elem, 'stroke-dasharray', ctx)
     stroke = _get_attr(elem, 'stroke', ctx)
     fill = _get_attr(elem, 'fill', ctx)
     sw = svg_length_size(_get_attr(elem, 'stroke-width', ctx), ctx, 0)
-    r = svg_length_size(elem.get('r'), ctx, 0)
+    r = svg_length_size(elem.get('r'), ctx, 0) / _stroke_unit(elem, ctx)
     return is_thick_circle_shorthand(dasharray, stroke, fill, sw, r)
 
 
@@ -1555,7 +1566,7 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         if parsed_dasharray is None:
             raise ValueError('Thick-circle arc requires one dash/gap pair')
         _preset, dash_values = parsed_dasharray
-        raw_dash_offset = elem.get('stroke-dashoffset')
+        raw_dash_offset = _get_attr(elem, 'stroke-dashoffset', ctx)
         dash_offset = (
             parse_project_geometry_length(
                 raw_dash_offset,
@@ -1565,11 +1576,13 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         )
         stroke_width = svg_length_size(_get_attr(elem, 'stroke-width', ctx), ctx, 1)
 
-        drawn = _drawn_dash(*dash_values, dash_offset, 2 * math.pi * r)
+        unit = _stroke_unit(elem, ctx)
+        dash, gap = (value * unit for value in dash_values)
+        drawn = _drawn_dash(dash, gap, dash_offset * unit, 2 * math.pi * r)
         if drawn is None:
             return None
         geom, min_x, min_y, w_emu, h_emu = _build_arc_ring_path(
-            cx_, cy_, r, stroke_width, *drawn,
+            cx_, cy_, r, stroke_width * unit, *drawn,
             _combined_transform_matrix(ctx, elem.get('transform')),
             _get_attr(elem, 'stroke-linecap', ctx),
         )
