@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from coscribe_pptx.slide_removal import Retired
 from coscribe_pptx.verification import EditScope, VerificationError
 
 from ....runtime import current_agent
@@ -71,6 +72,19 @@ class DeckEdit(SingleFileCommit):
         name = str(part.partname).lstrip("/")
         self.scope.requested.add(name)
         self.related[name] = part.blob
+
+    def retired_slides(self, retired: Retired) -> None:
+        """What changed outside the slide list when slides were removed."""
+        for part in retired.parts:
+            name = str(part.partname).lstrip("/")
+            if name not in self.scope.slides:
+                self.scope.consequences.add(name)
+                self.related[name] = part.blob
+            self.relationships(part)
+        for part, shape in retired.unlinked:
+            number = self.scope.slides.get(str(part.partname).lstrip("/"))
+            if number is not None:
+                self.scope.unlinks(number, shape)
 
     def relationships(self, owner: Any) -> None:
         self.related[str(owner.partname.rels_uri).lstrip("/")] = (

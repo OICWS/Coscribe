@@ -14,9 +14,16 @@ the file (decision 0012), so a viewer that does not calculate still sees them;
 
 from __future__ import annotations
 
+from .cell_text import displayed_text
 from .check import workbook_findings
-from .column_widths import displayed_text
+from .column_layout import sheet_default_width
 from .toolkit import SpreadsheetToolkit
 from .tools import build_spreadsheet_tools
 
-__all__ = ["SpreadsheetToolkit", "build_spreadsheet_tools", "displayed_text", "workbook_findings"]
+__all__ = [
+    "SpreadsheetToolkit",
+    "build_spreadsheet_tools",
+    "displayed_text",
+    "sheet_default_width",
+    "workbook_findings",
+]

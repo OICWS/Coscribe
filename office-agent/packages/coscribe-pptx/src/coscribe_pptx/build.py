@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from pptx import Presentation
 
@@ -72,6 +73,22 @@ class BuildReport:
         }
 
 
+def picture_references(text: str) -> list[str]:
+    """The files a page's own `<image>` and `<img>` elements draw. The same words in its text,
+    notes, links or comments are only words."""
+    try:
+        elements = ET.fromstring(text).iter()
+    except ET.ParseError:  # the build reports the page; what it places is still a picture
+        return PICTURE.findall(text)
+    return [
+        value
+        for element in elements
+        if str(element.tag).rsplit("}", 1)[-1] in ("image", "img")
+        for name, value in element.attrib.items()
+        if name.rsplit("}", 1)[-1] in ("href", "src") and not value.startswith(("#", "data:"))
+    ]
+
+
 def page_files(pages_dir: Path, suffix: str | tuple[str, ...] = ".svg") -> list[Path]:
     """The folder's pages in order: by file name, numbers compared as numbers, so `2.svg`
     comes before `10.svg`. `suffix` is ".html" for slide sections, or a tuple of suffixes."""
@@ -96,7 +113,7 @@ def _placed_pictures(files: Sequence[Path]) -> set[str]:
             text = file.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
-        for ref in PICTURE.findall(text):
+        for ref in picture_references(text):
             ref = ref.removeprefix("./")
             if "/" not in ref and "\\" not in ref:
                 named.add(ref.lower())

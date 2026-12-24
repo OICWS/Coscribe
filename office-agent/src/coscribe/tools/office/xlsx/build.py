@@ -267,13 +267,13 @@ def recalculate_workbook(path: Path) -> dict[str, Any]:
 
     edit = _edit(path, "RecalculateSpreadsheet")
     if edit is None:
-        return recalculate(path)
+        return recalculate(path, original=path)
     workbook, _ = load_watching(path)
     edit.scope.before = snapshot(path, workbook)
     temporary = _temporary(path)
     try:
         shutil.copyfile(path, temporary)
-        result = recalculate(temporary)
+        result = recalculate(temporary, original=path)
         if result["status"] == "skipped":
             return result
         edit.require_checked(result)
@@ -357,7 +357,11 @@ def _finish(
         # file could not carry; those are named here so the original is still kept.
         if refused and not any("form controls" in item for item in lost):
             lost.append(f"form controls on {', '.join(refused)}")
-        recalc = recalculate(temporary, before=edit.scope.before if edit else None)
+        recalc = recalculate(
+            temporary,
+            before=edit.scope.before if edit else None,
+            original=path if existed else None,
+        )
         if edit:
             edit.require_checked(recalc)
         if recalc.get("status") != "skipped":
@@ -490,6 +494,36 @@ def _finish_patch(
         temporary.unlink(missing_ok=True)
 
 
+def _array_values(workbook: Any) -> dict[tuple[str, str], dict[str, Any]]:
+    """What each range filled by one array formula holds, by sheet and range."""
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+    for sheet in workbook.worksheets:
+        for cell in list(sheet._cells.values()):
+            if isinstance(cell.value, ArrayFormula) and ":" in cell.value.ref:
+                rows = sheet[cell.value.ref]
+                found[sheet.title, cell.value.ref] = {
+                    c.coordinate: c.value for row in rows for c in row
+                }
+    return found
+
+
+def _refuse_part_of_an_array(
+    workbook: Any, arrays: dict[tuple[str, str], dict[str, Any]], written: Written
+) -> None:
+    """Excel changes such a range only as a whole: the formula would write over the new value."""
+    for (name, area), values in arrays.items():
+        touched = {c for c, _ in written.cells.get(name, ())} & values.keys()
+        if touched == values.keys():
+            continue
+        if any(workbook[name][c].value != values[c] for c in touched):
+            raise ValueError(
+                f"{name}!{area} is filled by one array formula, so part of it cannot be changed. "
+                "Change the cells the formula reads, or write all of the range"
+            )
+
+
 def write_cells(
     path: Path, blocks: Any, styles: Any = None, overwrite: bool = False
 ) -> dict[str, Any]:
@@ -507,9 +541,11 @@ def write_cells(
             "read them, then write again with overwrite=true if they should be replaced"
         )
     patch = _patch(path, workbook, parsed, edit) if edit else None
+    arrays = _array_values(workbook)
     for block in parsed:
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
+    _refuse_part_of_an_array(workbook, arrays, written)
     followed = follow_headings(
         workbook, {name: [c for c, _ in cells] for name, cells in written.cells.items()}
     )

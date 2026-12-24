@@ -28,9 +28,16 @@ _LANGUAGE_ALIASES = {
     "zh-hant": "zh-TW",
     "zh-hk": "zh-TW",
     "zh-mo": "zh-TW",
+    "zh-cmn-hans": "zh-CN",
+    "zh-cmn-hant": "zh-TW",
+    "cmn-hans": "zh-CN",
+    "cmn-hant": "zh-TW",
     "ja": "ja-JP",
+    "ja-jpan": "ja-JP",
     "ko": "ko-KR",
+    "ko-kore": "ko-KR",
 }
+_SCRIPT_TAG = re.compile(r"((zh-)?cmn|zh|ja|ko)-(hans|hant|jpan|kore)(?=-|$)")
 _LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 _KANA = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff]")
 _HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
@@ -71,7 +78,9 @@ def document_language(language: str, text: str) -> str:
             raise ValueError(
                 f'language is a language tag such as "zh-CN" or "en-US", got {language!r}'
             )
-        canonical = _LANGUAGE_ALIASES.get(language.lower())
+        # The script decides the characters: zh-Hant-CN is written in Traditional Chinese.
+        by_script = _SCRIPT_TAG.match(language.lower())
+        canonical = _LANGUAGE_ALIASES.get(by_script[0] if by_script else language.lower())
         if canonical:
             return canonical
         main, _, region = language.partition("-")

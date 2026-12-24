@@ -35,6 +35,7 @@ def image_blocks(file: Path, shown_as: str) -> list[dict[str, Any]]:
                 raise ValueError(f"{shown_as} is {width}x{height} pixels, too large to look at.")
             # A phone photo's pixels are stored sideways with a note to turn them.
             picture = ImageOps.exif_transpose(opened)
+            width, height = picture.size
             # A palette PNG or GIF keeps its transparency in `info`, not in a band.
             clear = "A" in picture.getbands() or "transparency" in picture.info
             picture = picture.convert("RGBA" if clear else "RGB")

@@ -25,6 +25,7 @@ from coscribe_pptx import native
 from coscribe_pptx._native_svg.svg_to_pptx import geometry_properties, tspan_flattener
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml import utils
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
+from coscribe_pptx._native_svg.svg_to_pptx.drawingml.elements import picture_description
 from coscribe_pptx.compiler import (
     EMU_PER_PX as PAGE_EMU_PER_PX,
 )
@@ -428,7 +429,10 @@ def _image(elem: ET.Element, scale: float) -> str:
     if href.startswith("data:"):
         raise _Unsupported("an embedded picture")
     ident = f' id="{_attr(elem.get("id", ""))}"' if elem.get("id") else ""
-    return f'<img{ident} src="{_attr(href)}" style="{_box(elem, scale)};object-fit:{fit}"/>'
+    alt = picture_description(elem)
+    described = f' alt="{_attr(alt)}"' if alt else ""
+    box = _box(elem, scale)
+    return f'<img{ident} src="{_attr(href)}"{described} style="{box};object-fit:{fit}"/>'
 
 
 def _number(elem: ET.Element, name: str, default: float | None = None) -> float:
