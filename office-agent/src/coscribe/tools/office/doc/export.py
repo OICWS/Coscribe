@@ -143,7 +143,9 @@ class _Reader:
             # with code, a table or another list keeps its number on a line of its own.
             opens = item.children[0].type if item.children else ""
             if opens in ("paragraph", "heading") and isinstance(inside[0], Text):
-                out.append(_as_item(inside[0], of))
+                # The box is read in the source: a code span or an escaped bracket is not one.
+                written = item.children[0].children[0].content if opens == "paragraph" else ""
+                out.append(_as_item(inside[0], of, bool(_TASK.match(written))))
                 inside = inside[1:]
             else:
                 out.append(Text((), depth=depth, item=of))
@@ -159,8 +161,8 @@ class _Reader:
         return Callout(kind, opening + self.container(rest, 0, False))
 
 
-def _as_item(text: Text, of: ListOf) -> Text:
-    if text.runs and (box := _TASK.match(text.runs[0].text)):
+def _as_item(text: Text, of: ListOf, task: bool) -> Text:
+    if task and text.runs and (box := _TASK.match(text.runs[0].text)):
         first = text.runs[0]
         words = first.text[box.end() :]
         sign = "☐ " if box[1] == " " else "☑ "

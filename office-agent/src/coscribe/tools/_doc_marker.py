@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from markdown_it import MarkdownIt
+    from markdown_it.rules_block import StateBlock
     from markdown_it.token import Token
 
 MARKER_KEY = "coscribe"
@@ -93,6 +94,37 @@ def own_picture(src: str, folder: str) -> str | None:
     return name if re.fullmatch(ASSET_NAME, name) else None
 
 
+def _all_cells(state: StateBlock, start: int, end: int, silent: bool) -> bool:
+    """The parser's table, with the cells a row has beyond its header, which it would drop."""
+    from markdown_it.rules_block.table import escapedSplit, getLine, table
+
+    before = len(state.tokens)
+    if not table(state, start, end, silent):
+        return False
+    if silent:
+        return True
+    parsed = state.tokens[before:]
+    del state.tokens[before:]
+    row: list[int] = []
+    count = 0
+    for token in parsed:
+        if token.type == "tr_open":
+            row, count = token.map or [], 0
+        count += token.type in ("td_open", "th_open")
+        if token.type == "tr_close" and row and row[0] > start:
+            line = getLine(state, row[0]).strip()
+            cells = escapedSplit(line)[1 if line.startswith("|") else 0 :]
+            while cells and not cells[-1].strip():
+                cells.pop()
+            for cell in cells[count:]:
+                state.push("td_open", "td", 1)
+                inline = state.push("inline", "", 0)
+                inline.map, inline.content, inline.children = row, cell.strip(), []
+                state.push("td_close", "td", -1)
+        state.tokens.append(token)
+    return True
+
+
 def doc_parser(folder: str = "") -> MarkdownIt:
     """The one Markdown parser of a Doc: its blocks, its export, its checks and its move all read
     the same tokens. `folder` is the Doc's side folder, whose name may hold what ends an address."""
@@ -119,6 +151,7 @@ def doc_parser(folder: str = "") -> MarkdownIt:
 
     parser = MarkdownIt("commonmark").enable(["table", "strikethrough"])
     parser.inline.ruler.at("image", picture)
+    parser.block.ruler.at("table", _all_cells, {"alt": ["paragraph", "reference"]})
     return parser
 
 
