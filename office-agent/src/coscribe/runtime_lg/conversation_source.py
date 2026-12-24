@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 
 from ..config import Settings
 from ..runtime import Environments
+from ..state_files import UnreadableChat
 from ..thread_paths import script_output_dir
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -328,7 +329,12 @@ class CheckpointConversations:
 
     async def read(self, thread_id: str) -> Transcript | None:
         """Read a stored thread without opening a session or constructing a graph."""
-        checkpoint = await self._checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+        try:
+            config = {"configurable": {"thread_id": thread_id}}
+            checkpoint = await self._checkpointer.aget_tuple(config)
+        except UnreadableChat:
+            # The sidebar still has the id for deletion. Opening a chat reads the graph directly.
+            return None
         if checkpoint is None:
             return None
         data = checkpoint.checkpoint

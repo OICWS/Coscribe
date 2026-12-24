@@ -551,3 +551,36 @@ def test_a_folder_of_records_that_cannot_be_read_stops_a_clear(
     answer = _clear(client, "scratch")
     assert (answer.status_code, answer.json()) == (409, {"error": "cannot_tell"})
     assert kept.exists()
+
+
+def test_unconverted_chat_blocks_upload_listing_and_direct_recycling(
+    app_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from langgraph.checkpoint.base import empty_checkpoint
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    path = _write(app_folder / "workspace" / ".coscribe" / "uploads" / "data" / "only.csv", 5)
+
+    async def seed() -> None:
+        source = app_folder / "state" / "runtime_lg_checkpoints.sqlite"
+        async with AsyncSqliteSaver.from_conn_string(str(source)) as old:
+            cp = empty_checkpoint()
+            cp["channel_values"]["messages"] = [AIMessage("Keep only.csv")]
+            config = {"configurable": {"thread_id": "old", "checkpoint_ns": ""}}
+            await old.aput(config, cp, {}, {})
+            await old.conn.execute("UPDATE checkpoints SET metadata='not json'")
+            await old.conn.commit()
+
+    asyncio.run(seed())
+    calls: list[Any] = []
+    monkeypatch.setattr(storage_routes, "_recycle", calls.append)
+    pick = {"path": str(path), "size": 5, "modified": path.stat().st_mtime_ns // 1_000_000}
+    for _ in range(2):
+        with _client_lg(app_folder, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+            listed = client.get("/api/storage-uploads")
+            direct = client.post("/api/storage-uploads/recycle", json={"files": [pick]})
+            assert not calls and path.exists()
+            for answer in (listed, direct):
+                assert (answer.status_code, answer.json()) == (409, {"error": "cannot_tell"})

@@ -362,6 +362,9 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
             series.graphicalProperties.line.solidFill = color
         else:
             series.graphicalProperties.solidFill = color
+            if kind in ("column", "bar"):
+                # Excel draws a negative bar white when the file doesn't say.
+                _set(series, invertIfNegative=False)
 
 
 def _rich(text: str | None, font: dict[str, Any] | None, bold: bool = False) -> Any:
