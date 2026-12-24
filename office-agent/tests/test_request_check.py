@@ -158,7 +158,6 @@ def test_a_deck_and_a_pdf_are_shown_by_their_slides_and_bookmarks(tmp_path: Path
 
     of_deck = _note(tmp_path / "d.pptx") or ""
     of_pdf = _note(tmp_path / "p.pdf") or ""
-
     assert "[slide 1]\n## Final results" in of_deck and "[notes] Say thanks" in of_deck
     assert "[bookmark] Agenda (page 1)\n[bookmark]   Attendance (page 1)" in of_pdf
 
@@ -178,9 +177,7 @@ def test_a_failed_reader_of_one_file_leaves_the_others(tmp_path: Path) -> None:
     Workbook().save(tmp_path / "b.xlsx")
     turn = [_call("c1", "Save", path="b.xlsx"), _call("c2", "Save", path="broken.docx")]
     messages = [HumanMessage(content=_REQUEST), *turn]
-
     note = request_note(messages, turn, {"Save"}, lambda name: tmp_path / name, None) or ""
-
     assert "b.xlsx" in note and "broken.docx" not in note
 
 
@@ -201,9 +198,7 @@ def test_a_file_the_call_only_read_is_not_taken_for_its_output(
         _word_saying(words, tmp_path / f"{name}.docx")
     turn = [_call("c1", "Save", **arguments)]
     messages = [HumanMessage(content=_REQUEST), *turn]
-
     note = request_note(messages, turn, {"Save"}, lambda name: tmp_path / name, None) or ""
-
     assert "old.docx" not in note
     assert "words in a picture: Final\n" in note
 
@@ -741,13 +736,15 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
     document.element.body.append(
         parse_xml(
             f'<w:sdt {nsdecls("w")}><w:sdtPr><w:tag w:val="Q"/><w:dropDownList><w:listItem '
-            'w:value="1" w:displayText="Hollis Bay"/></w:dropDownList></w:sdtPr></w:sdt>'
+            'w:value="1" w:displayText="Hollis Bay"/></w:dropDownList></w:sdtPr>'
+            '<w:rPrChange w:author="Rae Lund"/></w:sdt>'
         )
     )
     document.save(str(path))
     assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
     note = str(_note(path, "Remove all client names."))
     assert "[choices of a form field] Hollis Bay | 1" in note and "[tag] Q" in note
+    assert "[name kept with the tracked changes] Rae Lund" in note
 
 
 @pytest.mark.parametrize("name", ["李", "Q", "12 Long Harbour Road, " * 8 + "Leith"])
@@ -781,8 +778,11 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     vector = "<v:vector><v:variant><v:lpstr>A&amp;B Bay</v:lpstr></v:variant></v:vector>"
     said = f'<Properties xmlns="{kind}/custom-properties" xmlns:v="{kind}/docPropsVTypes">'
     said += f'<property name="Clients">{vector}</property></Properties>'
-    _repack(path, **{"docProps__custom.xml": said})
+    box = f'<wsDr xmlns:a="{kind}"><a:p><a:r><a:t>Rae </a:t></a:r><a:r><a:t>Lund</a:t></a:r></a:p>'
+    box += "<a:p>1.5</a:p></wsDr>"
+    _repack(path, **{"docProps__custom.xml": said, "xl__drawings__drawing9.xml": box})
     note = str(_note(path, "Remove the client name “A&B Bay”."))
+    assert "[text in xl/drawings/drawing9.xml] Rae Lund\n" in f"{note}\n"
     assert "[link] https://example.com/A&B%20Bay_2.xlsx" in note
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note

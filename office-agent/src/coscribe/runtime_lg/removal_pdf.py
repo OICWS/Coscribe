@@ -1,0 +1,134 @@
+"""What a PDF holds outside the words its pages draw, for `removal_check`."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from typing import Any
+
+# The keys of a PDF whose texts are among those already read: bookmarks, form fields, notes,
+# properties.
+_PDF_READ = frozenset(
+    "/Title /T /V /Contents /Author /Subject /Keywords /Creator /Producer".split()
+)
+_PDF_KEPT = {
+    "PDF /DV": "default value of a form field",
+    "PDF /Opt": "choice of a form field",
+    "PDF /Alt": "picture description",
+    "PDF /JS": "script",
+    "PDF /AP": "text that a note or stamp draws",
+}
+# Dates, fonts and numbers that a program writes for itself.
+_PDF_OWN = frozenset(
+    "/DA /M /CreationDate /ModDate /NM /ID /Lang /Registry /Ordering /CharSet /Panose".split()
+)
+# The streams with no words but a page's own, which were read.
+_PDF_DRAWING = frozenset("/Contents /FontFile /FontFile2 /FontFile3 /ToUnicode /ColorSpace".split())
+# Stands between the elements a text is written over: a name can go on across it or end there.
+JOINT = "\x1f"
+NEW, LISTED, READ_TEXT, UNREAD = "new", "listed", "read", "unread"
+
+
+def _stream(held: Any, reader: Any) -> str:
+    """What a stream of a PDF says: a script, a form or the text a field is drawn with."""
+    if held.get("/Subtype") == "/Form" and reader.pages:
+        return str(reader.pages[0].extract_xform_text(held)) or _strings(held, reader)
+    data = held.get_data()
+    if data.lstrip()[:1] == b"<":
+        return _xmp(held, JOINT)
+    if data[:2] in (b"\xfe\xff", b"\xff\xfe"):
+        return str(data, "utf-16", "replace")
+    try:
+        return str(data, "utf-8")
+    except UnicodeDecodeError:
+        return str(data, "latin-1")
+
+
+def _strings(held: Any, reader: Any) -> str:
+    """What a drawing writes when it leaves its fonts to the form it belongs to."""
+    from pypdf.generic import ContentStream
+
+    values = (value for held_by, _ in ContentStream(held, reader).operations for value in held_by)
+    texts = (text for v in values for text in (v if isinstance(v, list) else [v]))
+    return JOINT.join(text for text in texts if isinstance(text, str) and text[:1] != "/")
+
+
+def _xmp(held: Any, joint: str = " ") -> str:
+    """The texts of a PDF's XML properties, which can stand in an attribute too."""
+    from lxml import etree
+
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
+    data = held.get_object().get_data()
+    root = etree.fromstring(data, parser) if data.strip() else None
+    if root is None:
+        return " ".join(data.decode("utf-8", "replace").split())
+    values = [v for node in root.iter() for k, v in node.items() if k[-6:] != "xmptk"]
+    said = " ".join([*values, joint.join(root.itertext())])
+    return re.sub(rf"[^\S{JOINT}]+", " ", said).strip()
+
+
+def in_pdf(reader: Any) -> Iterator[str]:
+    for key, value in (reader.metadata or {}).items():
+        yield f"[property] {key.lstrip('/')}: {value}"
+    held = reader.trailer["/Root"].get("/Metadata")
+    if held is not None and (said := _xmp(held)):
+        yield f"[property] XMP: {said}"
+    for name in reader.attachments:
+        yield f"[attached file, not read] {name}"
+    kept: dict[str, dict[str, None]] = {}
+    for key, said, told in pdf_pieces(reader):
+        if told == UNREAD:
+            yield f"[not looked into, could not be decoded] {key}"
+        elif (told == LISTED or key == "PDF /JS") and key != "PDF /Metadata" and said.strip():
+            kept.setdefault(key, {})[" ".join(said.split())] = None
+    for key, texts in kept.items():
+        yield f"[{_PDF_KEPT.get(key, 'text under ' + key)}] {' | '.join(texts)}"
+    for number, page in enumerate(reader.pages, 1):
+        for note in page.get("/Annots") or []:
+            held = note.get_object()
+            # A form field keeps its name where a note keeps its author.
+            who = held.get("/T") if held.get("/Subtype") != "/Widget" else None
+            if (said := held.get("/Contents")) or who:
+                yield f"[note on page {number}{f' by {who}' if who else ''}] {said or ''}".rstrip()
+
+
+def _named(key: str, held: Any) -> Iterator[tuple[str, Any]]:
+    """The entries of a PDF's dictionary. All that a note draws goes by the key of its look, while
+    the look of a form field repeats a value that was read."""
+    for name, entry in held.items():
+        if key == "/AP" and name not in _PDF_DRAWING and name not in _PDF_OWN:
+            name = key
+        elif name == "/AP" and held.get("/Subtype") == "/Widget":
+            name = "/N"
+        yield name, entry
+
+
+def pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
+    """Every text a PDF holds outside what its pages draw, with the key it stands under."""
+    from pypdf.generic import IndirectObject, StreamObject, TextStringObject
+
+    root = reader.trailer["/Root"].get_object()
+    stack: list[tuple[str, Any]] = [*root.items(), ("/Info", reader.trailer.get("/Info"))]
+    seen: set[int] = set()
+    while stack:
+        key, held = stack.pop()
+        if isinstance(held, IndirectObject):
+            if held.idnum in seen:
+                continue
+            seen.add(held.idnum)
+            held = held.get_object()
+        if isinstance(held, TextStringObject):
+            told = NEW if key in _PDF_OWN else LISTED
+            yield f"PDF {key}", str(held), READ_TEXT if key in _PDF_READ else told
+        elif isinstance(held, dict):
+            stack += _named(key, held)
+            # The pages' own contents were read, and a picture or a font has no words.
+            drawn = key in _PDF_DRAWING or held.get("/Subtype") == "/Image"
+            if isinstance(held, StreamObject) and not drawn:
+                own = key == "/AP" or held is root.get("/Metadata")
+                try:
+                    yield f"PDF {key}", _stream(held, reader), LISTED if own else READ_TEXT
+                except Exception:
+                    yield f"PDF {key}", "", UNREAD
+        elif isinstance(held, list):
+            stack += [(key, item) for item in held]
