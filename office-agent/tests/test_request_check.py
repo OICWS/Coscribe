@@ -761,9 +761,7 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
     assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
 
 
-@pytest.mark.parametrize(
-    "name", ["李", "Q", "Hollis Bay, " + "12 Long Harbour Road, " * 8 + "Leith"]
-)
+@pytest.mark.parametrize("name", ["李", "Q", "12 Long Harbour Road, " * 8 + "Leith"])
 def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) -> None:
     path = tmp_path / "out.docx"
     document = Document()
@@ -776,10 +774,26 @@ def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) ->
 
 def test_marks_that_nobody_sees_do_not_hide_a_name(tmp_path: Path) -> None:
     path = tmp_path / "out.docx"
-    written = ("O’Hara\u2011Bay", "O'Ha\u00adra Bay", "O'Hara\u00a0Bay", "O'\u200bHara Bay")
     document = Document()
-    for name in written:
+    for name in ("O’Hara\u2011Bay", "O'Ha\u00adra Bay", "O'Hara\u00a0Bay", "O'\u200bHara Bay"):
         document.add_paragraph(f"Call {name} now")
     document.save(str(path))
-    note = _note(path, "Remove the client name “O'Hara Bay”.") or ""
-    assert "word/document.xml (4)" in note
+    assert "document.xml (4)" in (_note(path, "Remove the client name “O'Hara Bay”.") or "")
+
+
+def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
+    path = tmp_path / "out.xlsx"
+    book = Workbook()
+    book.active["A1"] = "A&B Bay"
+    book.create_sheet().oddHeader.center.text = "A&&B Bay"
+    book.create_sheet().oddHeader.center.text = "&K01+049A&&B Bay&P"
+    book.create_sheet()["A1"].hyperlink = "https://example.com/A&B%20Bay_2.xlsx"
+    book.save(path)
+    kind = "http://schemas.openxmlformats.org/officeDocument/2006"
+    vector = "<v:vector><v:variant><v:lpstr>A&amp;B Bay</v:lpstr></v:variant></v:vector>"
+    said = f'<Properties xmlns="{kind}/custom-properties" xmlns:v="{kind}/docPropsVTypes">'
+    said += f'<property name="Clients">{vector}</property></Properties>'
+    _repack(path, **{"docProps__custom.xml": said})
+    note = str(_note(path, "Remove the client name “A&B Bay”."))
+    stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
+    assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note

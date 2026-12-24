@@ -17,6 +17,7 @@ from collections.abc import Iterator, Sequence
 from itertools import groupby
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 REMOVAL = (
     "\n\nThe request speaks of taking something out. If it asks for that, it has to be gone from "
@@ -122,7 +123,7 @@ _PRINTED = frozenset(
     f"{pages}{edge}" for pages in ("odd", "even", "first") for edge in ("Header", "Footer")
 )
 # Excel's codes in a printed header: the side, a font, a color, a size, the page number.
-_CODE = re.compile(r'&(?:"[^"]*"|K[0-9A-Fa-f]{6}|\d+|[A-Z])')
+_CODE = re.compile(r'&(?:&|"[^"]*"|K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|\d+|[A-Za-z])')
 # The keys of a PDF whose texts are among those already read: bookmarks, form fields, notes,
 # properties.
 _PDF_READ = frozenset(
@@ -132,7 +133,7 @@ _PDF_READ = frozenset(
 _JOINT = "\x1f"
 # What a reader doesn't see inside a word, such as a soft hyphen, and what stands between two.
 _INSIDE = f"[{_JOINT}\u00ad\u200b-\u200d\u2060\ufeff]"
-_GAP = r"[\s\u2010-\u2015-]"
+_GAP = r"[\s_\u2010-\u2015-]"
 _HOLDERS = frozenset({"p", "si", "is", "comment", "text", "rPh", "rt"})
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
 _NEW, _LISTED, _READ_TEXT = "new", "listed", "read"
@@ -286,7 +287,7 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
     elif in_body and kind in ("del", "ins", "moveFrom", "moveTo"):
         kind, said = "tracked change", _words(node)
     elif kind in _PRINTED:
-        kind, said = "printed header or footer", _CODE.sub(" ", node.text or "").strip()
+        kind, said = "printed header or footer", _printed(node.text or "", " ").strip()
     elif kind == "vanish" and _attribute(node, ("val",)) not in ("0", "false", "off"):
         run = node.getparent().getparent()
         kind, said = "hidden text", _words(run) if _local(run) == "r" else ""
@@ -294,6 +295,10 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
         return ""
     who = _attribute(node, _WHO)
     return f"[{kind}{' by ' + who if who and kind in _SIGNED else ''}] {said}"
+
+
+def _printed(text: str, mark: str) -> str:
+    return _CODE.sub(lambda code: "&" if code[0] == "&&" else mark, text)
 
 
 def _in_workbook(path: Path) -> Iterator[str]:
@@ -478,8 +483,8 @@ def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]
         return
     runs: dict[tuple[Any, str], list[str]] = {}
     if free:
-        said = [text for text in root.itertext() if text]
-        yield "", _JOINT.join(said), _LISTED if all(text in listed for text in said) else _NEW
+        texts = [text for text in root.itertext() if text]
+        yield "", _JOINT.join(texts), _LISTED if all(text in listed for text in texts) else _NEW
     for node in root.iter():
         kind = _local(node)
         line = _out_of_sight(node, _local(root) in _BODY)
@@ -496,11 +501,12 @@ def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]
             parent = _local(up) if up is not None else ""
             # The reader gives a cell's formula, not the result that is stored beside it.
             result = kind == "v" and up is not None and any(_local(n) == "f" for n in up)
-            # A program's own labels for its counts, such as "Slide Titles".
-            if kind != "lpstr" or parent != "variant":
-                shown = kind in ("v", "f") and parent == "c" and not result or kind == "lpstr"
-                told = _LISTED if line or node.text in listed else _NEW
-                yield "", node.text, _READ_TEXT if shown else told
+            shown = kind in ("v", "f") and parent == "c" and not result or kind == "lpstr"
+            # A program's own labels for its counts, such as "Slide Titles", say nothing.
+            label = kind == "lpstr" and parent == "variant"
+            told = _LISTED if line or label or node.text in listed else _NEW
+            said = _printed(node.text, _JOINT) if kind in _PRINTED else node.text
+            yield "", said, _READ_TEXT if shown and not label else told
     for run in runs.values():
         yield "", _JOINT.join(run), _READ_TEXT
 
@@ -517,7 +523,9 @@ class _Rest:
         listed = _local(root) in _PROPERTIES or custom
         free = hasattr(root, "iter") and (custom or _is_free(root))
         self._name = name
-        self._pieces = list(_pieces(root, "\n".join(own) if listed else "", free))
+        pieces = _pieces(root, "\n".join(own) if listed else "", free)
+        # A link writes the spaces of a file's name as codes.
+        self._pieces = [(where, unquote(piece), told) for where, piece, told in pieces]
         self._told = (_plain("\n".join(own)), read)
 
     def places(self, word: re.Pattern[str]) -> tuple[list[str], list[tuple[str, int]]]:
