@@ -403,6 +403,29 @@ def test_one_object_moves_or_grows_and_nothing_else_does(
     assert _parts(deck) == after
 
 
+def test_a_move_beside_a_chart_a_shadow_and_an_arrow_keeps_them(tmp_path: Path) -> None:
+    rich = _PAGE.replace(
+        "</svg>",
+        """<defs><linearGradient id="fade"><stop offset="0" stop-color="#112233"/><stop offset="1"
+ stop-color="#445566"/></linearGradient><filter id="soft"><feDropShadow dx="0" dy="6"
+ stdDeviation="8" flood-color="#000000" flood-opacity="0.1"/></filter><marker id="arrow"
+ markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z"
+ fill="#64748B"/></marker></defs>
+<rect id="shade" x="20" y="180" width="80" height="50" fill="url(#fade)" filter="url(#soft)"/>
+<line id="arrowed" x1="120" y1="200" x2="200" y2="200" stroke="#64748B" stroke-width="3"
+ marker-end="url(#arrow)"/>
+<g id="chart" data-pptx-replace-with="chart"><metadata type="application/json">{"x": 900,
+ "y": 450, "width": 300, "height": 200, "type": "column", "categories": ["A", "B"],
+ "series": [{"name": "Q3", "values": [3, 5]}]}</metadata></g></svg>""",
+    )
+    deck = _deck(tmp_path, ("01.svg", rich), ("02.svg", _OTHER))
+    before = _parts(deck)
+    assert any(name.startswith("ppt/charts/") for name in before)
+    assert _save_drag(deck, {"label": (15, 15, 0, 0)})["name"] == "01.svg"
+    after = _parts(deck)
+    assert [name for name in before if before[name] != after[name]] == ["ppt/slides/slide1.xml"]
+
+
 def test_the_members_of_a_card_move_together(tmp_path: Path) -> None:
     deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
     old = _frames(deck)

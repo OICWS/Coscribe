@@ -41,12 +41,14 @@ _SELF_CONTAINED = {
     f"{{{SVG_NS}}}{tag}"
     for tag in (
         *("svg", "g", "rect", "circle", "ellipse", "line", "path", "polygon", "polyline"),
-        *("text", "tspan", "image", "defs", "linearGradient", "radialGradient", "stop"),
-        *("title", "desc", "use"),
+        *("text", "tspan", "image", "use", "title", "desc", "metadata"),
+        *("defs", "linearGradient", "radialGradient", "stop", "marker", "clipPath"),
+        *("filter", "feDropShadow", "feOffset", "feGaussianBlur", "feFlood", "feColorMatrix"),
+        *("feComposite", "feMerge", "feMergeNode", "feComponentTransfer", "feFuncA"),
     )
 }
 # What a slide may need besides its own XML. The original package keeps all of it.
-_NEIGHBOURS = (RT.SLIDE_LAYOUT, RT.IMAGE, RT.NOTES_SLIDE)
+_NEIGHBOURS = (RT.SLIDE_LAYOUT, RT.IMAGE, RT.NOTES_SLIDE, RT.CHART)
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 
