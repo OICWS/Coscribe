@@ -167,3 +167,21 @@ def test_chart_names_counts_written_as_text_and_changes_none(
     with pytest.raises(ValueError, match="Data!C2, Data!C3, Data!C4: numbers written as text"):
         edit(path=path.name, ops=[{**_CHART, "source": "Data!A1:C4", "columns": ["C"]}])
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("kind", "stacked"),
+    [("column", False), ("column", True), ("bar", False), ("line", False), ("area", False)],
+)
+def test_a_negative_bar_keeps_the_colour_of_its_series(
+    tmp_path: Path, kind: str, stacked: bool
+) -> None:
+    # Bug 389: with the element left out, Excel fills the bar white.
+    path = _input(tmp_path)
+    op = {**_CHART, "kind": kind, "stacked": stacked, "source": "Data!A1:C3"}
+    modify_workbook(path, [op])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    invert = [node.get("val") for node in chart.iterfind(".//{*}ser/{*}invertIfNegative")]
+    assert invert == (["0", "0"] if kind in ("column", "bar") else [])
