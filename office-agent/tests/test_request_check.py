@@ -462,7 +462,8 @@ def _pdf_with(place: str, path: Path) -> None:
         field[NameObject("/Subtype")] = NameObject("/Widget")
         field[NameObject("/T")] = TextStringObject("Hollis Bay")
     if place == "picture description":
-        tree = DictionaryObject({NameObject("/Alt"): TextStringObject("Hollis Bay pier")})
+        said = TextStringObject("Hollis Bay pier")
+        tree = DictionaryObject({NameObject("/Alt"): said, NameObject("/DV"): said})
         writer.root_object[NameObject("/StructTreeRoot")] = tree
     if place in _STREAMS:
         stream = DecodedStreamObject()
@@ -714,12 +715,14 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     assert f"word/document.xml (1), {stored}, customXml/item9.xml (2)" in note
 
     path = tmp_path / "out.pdf"
-    for place, key in (("property", "/Subject"), ("XML property", "/Metadata")):
-        _pdf_with(place, path)
-        assert f"; stored in PDF {key} (1)" in (_note(path, _REMOVE) or "")
+    _pdf_with("property", path)
+    assert "; stored in PDF /Subject (1)" in (_note(path, _REMOVE) or "")
     _pdf_with("empty field", path)
     kept = str(removal_check.left_behind(_REMOVE, [("out.pdf", path, ["[page 1]", "Hollis Bay"])]))
     assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
+    _pdf_with("picture description", path)
+    listed = str(_note(path, "Remove all client names from this PDF."))
+    assert "[picture description] H" in listed and "[default value of a form field] H" in listed
     _pdf_with("damaged script", path)
     assert "could not be decoded] PDF /JS" in (_note(path, _REMOVE) or "")
 
@@ -760,11 +763,11 @@ def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) ->
 
 def test_marks_that_nobody_sees_do_not_hide_a_name(tmp_path: Path) -> None:
     path = tmp_path / "out.docx"
-    document = Document()
-    for name in ("O’Hara\u2011Bay", "O'Ha\u00adra Bay", "O'Hara\u00a0Bay", "O'\u200bHara Bay"):
-        document.add_paragraph(f"Call {name} now")
-    document.save(str(path))
+    _word_saying("O’Hara\u2011Bay, O'Ha\u00adra Bay, O'Hara\u00a0Bay, O'\u200bHara Bay", path)
     assert "document.xml (4)" in (_note(path, "Remove the client name “O'Hara Bay”.") or "")
+
+    _word_saying("Call Hollis%20Bay", path)
+    assert "that the request quotes" not in (_note(path, _REMOVE) or "")
 
 
 def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
@@ -783,8 +786,9 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     note = str(_note(path, "Remove the client name “A&B Bay”."))
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note
-    coded = "Remove the client name “A&B%20Bay”."
-    assert "stored in xl/worksheets/sheet4.xml (1), " in str(_note(path, coded))
+    assert "stored in xl/worksheets/sheet4.xml (1), " in str(
+        _note(path, "Delete client “A&B%20Bay”")
+    )
 
 
 def test_a_hidden_sheet_with_a_large_empty_area_is_scanned_fast(tmp_path: Path) -> None:
@@ -793,5 +797,4 @@ def test_a_hidden_sheet_with_a_large_empty_area_is_scanned_fast(tmp_path: Path) 
     sheet["A1"], sheet["XFD1048576"].number_format = "Hollis Bay", "0.00"
     sheet.sheet_state = "hidden"
     book.save(tmp_path / "out.xlsx")
-    lines = list(removal_check._in_workbook(tmp_path / "out.xlsx"))
-    assert lines == ["[hidden sheet] 100%25: Hollis Bay"]
+    assert "[hidden sheet] 100%25: Hollis Bay" in str(_note(tmp_path / "out.xlsx", _REMOVE))

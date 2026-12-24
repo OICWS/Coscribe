@@ -130,6 +130,9 @@ _CODE = re.compile(r'&(?:&|"[^"]*"|K(?:[0-9A-Fa-f]{6}|\d\d[+-]\d{3})|\d+|[A-Za-z
 _PDF_READ = frozenset(
     "/Title /T /V /Contents /Author /Subject /Keywords /Creator /Producer".split()
 )
+# What an ordinary form or a tagged page keeps although no page shows it.
+_PDF_KEPT = {"PDF /DV": "default value of a form field", "PDF /Alt": "picture description"}
+_ADDRESS = re.compile(r"\b(?:https?|ftp|file)://|\bmailto:", re.IGNORECASE)
 # Stands between the elements a text is written over: a name can go on across it or end there.
 _JOINT = "\x1f"
 # What a reader doesn't see inside a word, such as a soft hyphen, and what stands between two.
@@ -397,6 +400,9 @@ def _in_pdf(reader: Any) -> Iterator[str]:
         yield f"[property] XMP: {said}"
     for name in reader.attachments:
         yield f"[attached file, not read] {name}"
+    for key, said, _ in _pdf_pieces(reader):
+        if (kind := _PDF_KEPT.get(key)) and said.strip():
+            yield f"[{kind}] {said}"
     for number, page in enumerate(reader.pages, 1):
         for note in page.get("/Annots") or []:
             held = note.get_object()
@@ -422,7 +428,8 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
             seen.add(held.idnum)
             held = held.get_object()
         if isinstance(held, TextStringObject):
-            yield f"PDF {key}", str(held), _READ_TEXT if key in _PDF_READ else _NEW
+            told = _LISTED if f"PDF {key}" in _PDF_KEPT else _NEW
+            yield f"PDF {key}", str(held), _READ_TEXT if key in _PDF_READ else told
         elif isinstance(held, dict):
             stack += held.items()
             # The pages' own contents were read, and a picture or a font has no words.
@@ -571,7 +578,8 @@ class _Rest:
         count: Counter[str] = Counter()
         for where, piece, told in self._pieces:
             # A link writes the spaces of a file's name as codes.
-            if "%" in piece and not word.search(piece):
+            link = self._name.endswith(".rels") or where == "PDF /URI" or _ADDRESS.search(piece)
+            if link and not word.search(piece):
                 piece = unquote(piece)
             for hit in word.finditer(piece):
                 count[where] += 1
