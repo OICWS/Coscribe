@@ -3,12 +3,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from coscribe_docx.package import Package, W
 from docx import Document
 from lxml import etree
 
 from coscribe.tools.office.document_tools import build_document_tools
 from coscribe.tools.office.docx import review_findings
-from coscribe.tools.office.docx._package import Package, W
 from coscribe.tools.office.docx._tracked import revisions, settle
 
 W15 = "{http://schemas.microsoft.com/office/word/2012/wordml}"

@@ -20,7 +20,7 @@ W15_NS = "http://schemas.microsoft.com/office/word/2012/wordml"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 _REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 _CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
-_LINKS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+LINKS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 W = f"{{{W_NS}}}"
 W14 = f"{{{W14_NS}}}"
 W15 = f"{{{W15_NS}}}"
@@ -28,7 +28,7 @@ W15 = f"{{{W15_NS}}}"
 COMMENTS = (
     "comments.xml",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml",
-    f"{_LINKS}/comments",
+    f"{LINKS}/comments",
 )
 COMMENTS_EX = (
     "commentsExtended.xml",
@@ -36,10 +36,10 @@ COMMENTS_EX = (
     "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
 )
 # The parts besides the body that hold text a reader sees.
-_STORIES = {f"{_LINKS}/{kind}" for kind in ("header", "footer", "footnotes", "endnotes")}
+_STORIES = {f"{LINKS}/{kind}" for kind in ("header", "footer", "footnotes", "endnotes")}
 _STRICT = (
     ("http://purl.oclc.org/ooxml/wordprocessingml/main", W_NS),
-    ("http://purl.oclc.org/ooxml/officeDocument/relationships", _LINKS),
+    ("http://purl.oclc.org/ooxml/officeDocument/relationships", LINKS),
 )
 
 
@@ -69,7 +69,7 @@ class Package:
         self._parsed: dict[str, Any] = {}
         self._read: dict[str, bytes] = {}
         self.strict = False
-        links = self._linked("", f"{_LINKS}/officeDocument")
+        links = self._linked("", f"{LINKS}/officeDocument")
         self.main = next(links, "word/document.xml")
         self._body = body
         self.document: Any = self.xml(self.main) if body else None
@@ -108,6 +108,41 @@ class Package:
         first = [self.main] if self._body else []
         names = dict.fromkeys([*first, *self._linked(self.main, *_STORIES)])
         return [(name, root) for name in names if (root := self.xml(name)) is not None]
+
+    def shown(self) -> Iterator[tuple[str, Any]]:
+        """Each story a reader of the pages sees, with its name: first the body, which has none,
+        then its sections' headers and footers and the notes it refers to, numbered in order."""
+        body = self.document.find(f"{W}body")
+        if body is None:
+            raise ValueError("not a Word document: it has no body")
+        yield "", body
+        links = self.xml(self.rels)
+        targets = {
+            rel.get("Id"): rel.get("Target", "") for rel in (links if links is not None else ())
+        }
+        for kind in ("header", "footer"):
+            named = (targets.get(ref.get(f"{{{LINKS}}}id")) for ref in self._references(kind))
+            for number, target in enumerate(dict.fromkeys(filter(None, named)), 1):
+                path = posixpath.normpath(posixpath.join("/", self._folder, target)).lstrip("/")
+                if (root := self.xml(path)) is not None:
+                    yield f"{kind} {number}", root
+        for kind in ("footnote", "endnote"):
+            part = self.existing(("", "", f"{LINKS}/{kind}s"))
+            notes = {note.get(f"{W}id"): note for note in (part if part is not None else ())}
+            ids = dict.fromkeys(ref.get(f"{W}id") for ref in self._references(kind))
+            for number, note in enumerate(ids, 1):
+                if note in notes:
+                    yield f"{kind} {number}", notes[note]
+            # The line above the notes, which a person can replace with words.
+            for note in notes.values() if ids else ():
+                words = any((t.text or "").strip() for t in note.iter(f"{W}t"))
+                if words and note.get(f"{W}type", "normal") != "normal":
+                    yield f"{kind} separator", note
+
+    def _references(self, kind: str) -> Iterator[Any]:
+        for reference in self.document.iter(f"{W}{kind}Reference"):
+            if next(reference.iterancestors(f"{W}del", f"{W}moveFrom"), None) is None:
+                yield reference
 
     def existing(self, spec: tuple[str, str, str]) -> Any:
         """The document's part of this kind, or None."""

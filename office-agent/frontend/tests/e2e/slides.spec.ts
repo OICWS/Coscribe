@@ -228,7 +228,7 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await expect(page.getByLabel("Text style")).toBeVisible();
   });
 
-  await test.step("dragging an element saves the page as HTML", async () => {
+  await test.step("dragging an element moves it in the page's own source", async () => {
     const [x, y] = [162 + 300, 455 + 70];
     const from = await slideAt(x, y);
     const to = await slideAt(x + 160, y + 100);
@@ -237,20 +237,24 @@ test("the Slides panel: view, comment, edit, arrange and undo, each checked on t
     await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
     await page.mouse.move(to.x, to.y, { steps: 4 });
     await page.mouse.up();
-    await expect.poll(() => sources(name)).toEqual(["01-cover.html", "02-cards.svg"]);
-    await expect.poll(async () => (await tryApi(page, `/slides/0/parts?path=${name}.pptx`))?.name).toBe("01-cover.html");
-    const [, left] = /id="title" style="left:([\d.]+)px/.exec(source("01-cover.html")) ?? [];
-    expect(Number(left)).toBeGreaterThan(162.12 + 100);
+    // 160 px of the 1920 px stage on a page drawn 1280 wide, from x="110".
+    const left = () => Number(/<text id="title" x="([\d.]+)"/.exec(source("01-cover.svg"))?.[1]);
+    await expect.poll(left).toBeGreaterThan(110 + 70);
+    expect(sources(name)).toEqual(["01-cover.svg", "02-cards.svg"]);
+    await expect.poll(async () => (await deckOf(page, name)).changed).toBe(false);
   });
 
-  await test.step("a text box is inserted and typed into", async () => {
+  await test.step("a text box is inserted and typed into, which saves the page as HTML", async () => {
     await page.getByRole("button", { name: "Add a text box" }).click();
     // Typing before the new box takes focus would go nowhere.
     await expect(page.locator('[contenteditable="true"]')).toBeFocused();
     await page.keyboard.type("Hello from the e2e");
     const empty = await slideAt(1700, 1000);
     await page.mouse.click(empty.x, empty.y);
+    await expect.poll(() => sources(name)).toEqual(["01-cover.html", "02-cards.svg"]);
     await expect.poll(() => source("01-cover.html")).toContain("Hello from the e2e");
+    const [, moved] = /id="title" style="left:([\d.]+)px/.exec(source("01-cover.html")) ?? [];
+    expect(Number(moved)).toBeGreaterThan(162.12 + 100);
     await expect
       .poll(async () => (await tryApi(page, `/slides/0/parts?path=${name}.pptx`))?.parts.length)
       .toBe(4);

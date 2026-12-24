@@ -336,35 +336,54 @@ def _fill_toc(document: Any, toc_paragraph: Any, headings: list[tuple[int, str]]
     return added
 
 
+def _toc_starts(body: Any) -> set[Any]:
+    """The paragraphs a contents list begins in."""
+    return _toc_paragraphs(body)[0]
+
+
 def _toc_result_paragraphs(body: Any) -> set[Any]:
     """Every paragraph holding text of a TOC field's result. That result
     repeats each heading's text, so a lookup of a heading by its text must
     not count these copies. The set holds the elements themselves, not their
     ``id()``: lxml reuses a proxy only while something references it."""
+    return _toc_paragraphs(body)[1]
+
+
+def _toc_paragraphs(body: Any) -> tuple[set[Any], set[Any]]:
     from docx.oxml.ns import qn
 
-    fld_char, instr_text, paragraph_tag = qn("w:fldChar"), qn("w:instrText"), qn("w:p")
-    text_tags = {qn("w:t"), qn("w:delText")}
-    # One entry per open field: [is a TOC field, past its separator].
-    fields: list[list[bool]] = []
+    fld_char, instr_text, simple = qn("w:fldChar"), qn("w:instrText"), qn("w:fldSimple")
+    # One entry per open field: [the paragraph it begins in, its instruction, past its separator].
+    fields: list[list[Any]] = []
+    starts: set[Any] = set()
     inside: set[Any] = set()
-    for element in body.iter(fld_char, instr_text, *text_tags):
+
+    def is_toc(instruction: str) -> bool:
+        # Any other field can name a bookmark such as STOCK.
+        return (instruction.split() or [""])[0].upper() == "TOC"
+
+    for element in body.iter(fld_char, instr_text, simple, qn("w:t"), qn("w:delText")):
+        paragraph = next(element.iterancestors(qn("w:p")), None)
         if element.tag == fld_char:
             kind = element.get(qn("w:fldCharType"))
             if kind == "begin":
-                fields.append([False, False])
+                fields.append([paragraph, "", False])
             elif kind == "separate" and fields:
-                fields[-1][1] = True
+                fields[-1][2] = True
             elif kind == "end" and fields:
                 fields.pop()
         elif element.tag == instr_text:
-            if fields and (element.text or "").strip().upper().startswith("TOC"):
-                fields[-1][0] = True
-        elif any(is_toc and in_result for is_toc, in_result in fields):
-            paragraph = next(element.iterancestors(paragraph_tag), None)
-            if paragraph is not None:
+            if fields and not fields[-1][2]:
+                fields[-1][1] += element.text or ""
+                if is_toc(fields[-1][1]):
+                    starts.add(fields[-1][0])
+        elif element.tag == simple:
+            if is_toc(element.get(qn("w:instr"), "")):
+                starts.add(paragraph)
                 inside.add(paragraph)
-    return inside
+        elif paragraph is not None and any(past and is_toc(said) for _, said, past in fields):
+            inside.add(paragraph)
+    return starts - {None}, inside - {None}
 
 
 def _apply_page_setup(document: Any, page_size: str, orientation: str) -> None:

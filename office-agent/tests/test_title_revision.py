@@ -14,7 +14,7 @@ from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
 from .test_deck_edit import _deck
 from .test_deck_edit_safety import _snapshot
 from .test_deck_package import _change as external_change
-from .test_local_slide_title import _OTHER, _TITLE, _change
+from .test_local_slide_edit import _OTHER, _TITLE, _change
 
 
 def _damage(candidate: Path, fault: str) -> None:

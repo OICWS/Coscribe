@@ -69,10 +69,10 @@ class SpreadsheetToolkit:
 
     @locked_by_path
     def read_xlsx(self, path: str, sheet: Optional[str] = None) -> str:  # noqa: UP045
-        from openpyxl import load_workbook
+        from coscribe_xlsx import open_workbook
 
         file_path = self._check_readable(path)
-        workbook = load_workbook(str(file_path), data_only=True)
+        workbook = open_workbook(str(file_path), data_only=True)
         formulas, note = _formulas_or_none(file_path)
         if sheet is not None:
             if sheet not in workbook.sheetnames:

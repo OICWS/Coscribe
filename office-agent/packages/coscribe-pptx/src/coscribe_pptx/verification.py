@@ -184,6 +184,8 @@ def _style_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) 
 
 
 def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
+    if f"name {at}" in asked:
+        fields[f"name {at}"] = shape.find(f"./*/{_P}cNvPr").attrib.pop("name", None)
     if f"connection {at}" in asked:
         glue = shape.findall(f"{_P}nvCxnSpPr/{_P}cNvCxnSpPr/*")
         fields[f"connection {at}"] = [_take(end) for end in glue if end.tag in _GLUE]
@@ -232,6 +234,10 @@ def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) 
     if transform is not None:
         if "rot" in transform.attrib:
             fields["rotation " + at] = transform.attrib.pop("rot")
+        if f"members {at}" in asked:
+            # The coordinates a group gives its members. They follow its frame.
+            inner = [transform.find(_A + tag) for tag in ("chOff", "chExt")]
+            fields[f"members {at}"] = [_take(node) for node in inner if node is not None]
         for tag, names in (("off", ("left", "top")), ("ext", ("width", "height"))):
             pair = transform.find(_A + tag)
             if pair is not None:

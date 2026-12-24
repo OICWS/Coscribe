@@ -6,7 +6,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ._package import Package
+from coscribe_docx.package import Package
+
 from ._review import read_review
 from ._tracked import OTHER_CHANGES, TEXT, other_changes, revisions
 

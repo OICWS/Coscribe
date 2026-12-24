@@ -72,7 +72,7 @@ test("presented full screen, the slide takes the whole height and the bar only s
   await expect(bar).toContainText("2 /");
   expect((await presenter.locator("img").boundingBox())?.height).toBe(800);
 
-  // The button just clicked keeps the focus, but only a keyboard focus keeps the bar up.
+  // A click leaves the focus on the slides; a button reached with the keyboard keeps the bar up.
   await page.mouse.move(800, 300);
   await expect(bar).toHaveCSS("opacity", "0");
   await page.keyboard.press("Tab");
@@ -83,6 +83,30 @@ test("presented full screen, the slide takes the whole height and the bar only s
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
   await expect(bar).toHaveCount(0);
   await expect(presenter.getByRole("button", { name: "Next slide" })).toBeVisible();
+});
+
+test("while presenting, Space presses the button in focus and the keys survive full screen", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName());
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Present", exact: true }).click();
+  const presenter = page.getByRole("dialog", { name: "Presenting" });
+  await expect(presenter).toBeFocused();
+  const notes = presenter.getByRole("button", { name: "Speaker notes" });
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(notes).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(notes).toHaveAttribute("aria-pressed", "true");
+  await expect(presenter).toContainText("1 /");
+
+  await presenter.getByRole("button", { name: "Full screen" }).click();
+  await expect(presenter.locator("[data-presenter-bar]")).toBeAttached();
+  await page.keyboard.press("ArrowRight");
+  await expect(presenter).toContainText("2 /");
+  await page.keyboard.press("f");
+  await expect(presenter.locator("[data-presenter-bar]")).toHaveCount(0);
+  await page.keyboard.press("ArrowLeft");
+  await expect(presenter).toContainText("1 /");
 });
 
 test("hover previews the target and drag guides leave the pointer in charge of the saved position", async ({ page }) => {
