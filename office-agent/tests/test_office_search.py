@@ -373,6 +373,26 @@ def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> Non
     assert compare_files(path, path)["not_compared"] == ["an imported file"]
 
 
+def test_list_markers_are_named_by_compare_but_make_no_search_partial(tmp_path: Path) -> None:
+    from docx import Document
+
+    from coscribe.tools._compare_documents import compare_files
+
+    for name, style in (("plain.docx", "Heading 1"), ("list.docx", "List Number 2")):
+        document = Document()
+        document.add_paragraph("Total", style=style)
+        document.save(str(tmp_path / name))
+    plain, listed = tmp_path / "plain.docx", tmp_path / "list.docx"
+    own = '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="{}"/></w:numPr></w:pPr>'.format
+    direct = _docx(tmp_path / "direct.docx", f"<w:p>{own(1)}{_RUN('Total')}</w:p>")
+    off = _docx(tmp_path / "off.docx", f"<w:p>{own(0)}{_RUN('Total')}</w:p>")
+
+    named = ["list numbers and bullets"]
+    found = [compare_files(p, p).get("not_compared") for p in (plain, listed, direct, off)]
+    assert found == [None, named, named, None]
+    assert "partly_searched" not in _search(tmp_path)(query="Total")
+
+
 def test_a_symbol_is_read_as_its_place_in_its_font(tmp_path: Path) -> None:
     from coscribe.tools._compare_documents import compare_files
 
@@ -406,6 +426,10 @@ _ART = '<w:pict><v:textpath xmlns:v="urn:schemas-microsoft-com:vml" string="7849
             ["a form field"],
         ),
         ("<w:pgNum/><w:dayLong/>", ["a date", "a page number"]),
+        ('<w:commentReference w:id="1"/>', ["comments"]),
+        ("<w:new><w:t>7849</w:t></w:new>", ["an unknown element (new)"]),
+        ('<x:new xmlns:x="urn:x"/>', ["an unknown element (new)"]),
+        ("<w:tab/><w:br/><w:lastRenderedPageBreak/><w:footnoteRef/>", None),
         (_drawn("picture"), None),
         (_either(_drawn("wordprocessingShape"), _ART), None),
         (_either(_drawn("chart"), _drawn("picture")), ["a chart"]),

@@ -14,7 +14,11 @@ their own. Each missed something another one showed, and none said so.
   fails when code opens a workbook another way (bugs 362, 379).
 - Search, Compare, the request check and the presentation source check also read headers,
   footers and the notes a document refers to, with the way there: `inside: "footnote 2, paragraph
-  1"`. They read no comments.
+  1"`.
+- `coscribe_docx.open_document` opens a Word file for reading and names what it shows and no reader
+  turns into text: comments, charts, WordArt, form fields, and any element the reader does not know.
+  Compare lists these under `not_compared`, list numbers too. Search marks such a file as partly
+  searched, but not for list numbers: every numbered document would be marked.
 - A match inside a text box or an inner table says where: `inside: "table 1, row 2, column 1"`.
 - What can't be read is named and the rest is still read: a chart sheet (bugs 182, 278), a
   document imported into a Word file, WordArt, charts and SmartArt in it, the unsearched end of a

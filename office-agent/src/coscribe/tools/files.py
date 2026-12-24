@@ -643,9 +643,9 @@ def build_file_tools(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Search files under the workspace (or an allowed extra folder): text files by line,
-        Word by paragraph or table cell, headers and notes too, Excel by sheet and cell (saved
-        values), PowerPoint by slide, PDF by page and line. Use it to find where something is
-        before reading a whole document; change what it finds with Edit, or in bulk with RunPython.
+        Word by paragraph or table cell (headers and notes too, not list numbers), Excel by sheet
+        and cell (saved values), PowerPoint by slide, PDF by page and line. Use it to find where
+        something is before reading a whole file; change it with Edit, or in bulk with RunPython.
 
         "content" returns `matches` (`{"path", location, "text"}`, with `before`/`after`
         when `context` is set), "files_with_matches" `files`, "count" `counts`. When

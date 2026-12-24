@@ -57,18 +57,17 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
     return result
 
 
-def _word_items(path: Path) -> tuple[dict[str, list[Item]], set[str]]:
-    """The text of each kind of story, a table by its rows, and what comes from another file."""
-    from coscribe_docx import blocks, stories, unread
+def _word_items(path: Path) -> tuple[dict[str, list[Item]], list[str]]:
+    """The text of each kind of story, a table by its rows, and what of it can't be read."""
+    from coscribe_docx import blocks, open_document
 
     items: dict[str, list[Item]] = {}
-    beyond: set[str] = set()
-    for name, story in stories(path.read_bytes()):
+    document = open_document(path.read_bytes())
+    for name, story in document.stories:
         lines = _word_lines(blocks(story))
         found = items.setdefault(name.partition(" ")[0], [])
         found += (_held_in({}, name, place, text) for place, text in lines) if name else lines
-        beyond.update(unread(story))
-    return items, beyond
+    return items, document.unread()
 
 
 def _word_lines(story: Iterable[Any]) -> Iterator[Item]:

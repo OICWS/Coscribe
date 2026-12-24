@@ -2,6 +2,7 @@
 
 from .comparison import Comparison, Target, compare, differences
 from .fields import Fields, body_fields, compare_fields, snapshot
+from .opening import LIST_MARKERS, open_document
 from .remainder import unlinked, untyped
 from .text_map import (
     SYMBOLS,
@@ -12,7 +13,7 @@ from .text_map import (
     read_paragraph,
     shown_text,
 )
-from .walk import Cell, Paragraph, Table, Text, Unread, all_texts, blocks, stories, texts, unread
+from .walk import Cell, Paragraph, Table, Text, Unread, blocks, texts
 
 __all__ = [
     "Cell",
@@ -21,10 +22,9 @@ __all__ = [
     "Text",
     "Unread",
     "blocks",
-    "all_texts",
-    "stories",
+    "LIST_MARKERS",
+    "open_document",
     "texts",
-    "unread",
     "SYMBOLS",
     "Character",
     "Comparison",
