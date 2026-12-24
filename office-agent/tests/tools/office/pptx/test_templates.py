@@ -167,6 +167,66 @@ def test_a_caption_line_does_not_take_the_text_of_a_slide(tmp_path: Path) -> Non
     assert not (tmp_path / "none.pptx").exists()
 
 
+def _title_at(top: float) -> Callable[[Any], None]:
+    from pptx.util import Inches
+
+    def change(layout: Any) -> None:
+        for shape in layout.placeholders:
+            if shape.placeholder_format.idx == 0:
+                shape.left, shape.top = Inches(0.5), Inches(top)
+                shape.width, shape.height = Inches(9), Inches(1)
+
+    return change
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "# Plan\n| a | b |\n|---|---|\n| 1 | 2 |",
+        "layout: icon-list\n# Plan\n- one\n- two",
+        "layout: stat-callout\n# Plan\n| 5 | days |\n|---|---|\n| 7 | nights |",
+    ],
+)
+def test_what_is_drawn_on_a_slide_stays_clear_of_its_title(tmp_path: Path, content: str) -> None:
+    from pptx import Presentation
+
+    write = _tools_by_name(tmp_path)["WritePresentation"]
+    _template_with(tmp_path, _title_at(2))
+    write(path="new.pptx", content=content, template_path="template.pptx")
+    prs = Presentation(tmp_path / "new.pptx")
+    title, *drawn = prs.slides[0].shapes
+    assert drawn
+    assert all(title.top + title.height < shape.top for shape in drawn)
+    assert all(shape.top + shape.height <= prs.slide_height for shape in drawn)
+
+    _template_with(tmp_path, _title_at(4))
+    with pytest.raises(ValueError, match="a title placeholder in the upper half"):
+        write(path="none.pptx", content=content, template_path="template.pptx")
+    assert not (tmp_path / "none.pptx").exists()
+
+
+def test_a_table_takes_the_layout_whose_title_is_above_it(tmp_path: Path) -> None:
+    """As in a published workshop template: the layout with nothing but a title, which says no
+    kind, has it where the table goes."""
+    from pptx import Presentation
+
+    def change(layout: Any) -> None:
+        _title_at(1.4 if layout.name == "Title Only" else 0.3)(layout)
+        layout.element.attrib.pop("type", None)
+
+    _template_with(tmp_path, change, keep=6)
+    _tools_by_name(tmp_path)["WritePresentation"](
+        path="new.pptx",
+        content="# Plan\n| a | b |\n|---|---|\n| 1 | 2 |",
+        template_path="template.pptx",
+    )
+    prs = Presentation(tmp_path / "new.pptx")
+    [slide] = prs.slides
+    title, *_ = slide.shapes
+    assert slide.slide_layout.name != "Title Only"
+    assert title.top + title.height < prs.slide_height * 0.2
+
+
 def test_a_template_with_few_layouts_and_other_placeholder_numbers_works(tmp_path: Path) -> None:
     from pptx import Presentation
 
