@@ -20,7 +20,20 @@ _HOLDERS = {W + name for name in ("customXml", "smartTag", "ins", "moveTo", "dir
 # Another file Word brings in when it opens this one.
 _ELSEWHERE = {W + "altChunk": "an imported file", W + "subDoc": "a linked document"}
 _DRAWN = "{http://schemas.openxmlformats.org/drawingml/2006/main}graphicData"
-_WORD_ART = "{urn:schemas-microsoft-com:vml}textpath"
+_DRAWINGS = {"chart": "a chart", "diagram": "a SmartArt drawing"}
+# With these, every element the schema allows in a run is read, or named, or shows nothing.
+_UNREAD = _ELSEWHERE | {
+    "{urn:schemas-microsoft-com:vml}textpath": "WordArt",
+    W + "object": "an embedded object",
+    W + "contentPart": "a drawing by hand",
+    W + "control": "a form control",
+    W + "ddList": "a form field",
+    W + "checkBox": "a form field",
+    W + "pgNum": "a page number",
+}
+_UNREAD |= {
+    W + part + size: "a date" for part in ("day", "month", "year") for size in ("Short", "Long")
+}
 # A picture has no text to read, and what a shape holds is read as a text box.
 _READ_DRAWINGS = ("picture", "wordprocessingShape", "wordprocessingGroup", "wordprocessingCanvas")
 
@@ -111,14 +124,18 @@ def _line(read: ParagraphText) -> str:
     ]
     for item in reversed(read.objects):
         if item.shown:
-            said = item.element.iter(_M + "t", W + "t")
-            pieces.insert(
-                item.at,
-                "".join(t.text or "" for t in said if t.getparent().getparent().tag != W + "rt"),
-            )
+            pieces.insert(item.at, _shown_text(item.element))
         elif item.element.tag == _MC + "AlternateContent":
             pieces.insert(item.at, _alternate_line(item.element))
     return "".join(pieces)
+
+
+def _shown_text(element: Any) -> str:
+    if element.tag == W + "sym":
+        # A place in a font, which no character stands for: Wingdings F0FE is a ticked box.
+        return f"[{element.get(W + 'font', 'symbol')} {element.get(W + 'char', '')}]"
+    said = element.iter(_M + "t", W + "t")
+    return "".join(t.text or "" for t in said if t.getparent().getparent().tag != W + "rt")
 
 
 def _alternate_line(alternate: Any) -> str:
@@ -204,16 +221,13 @@ def texts(story: Iterable[Block]) -> Iterator[Text]:
 
 
 def unread(story: Any) -> list[str]:
-    """What the story shows that no reader here opens: another file, or a drawing that keeps its
-    words in its own way."""
+    """What the story shows that no reader here opens: another file, or something that
+    keeps its words in its own way."""
     found = []
-    for node in story.iter(*_ELSEWHERE, _DRAWN, _WORD_ART, W + "object"):
+    for node in story.iter(*_UNREAD, _DRAWN):
         kind = (node.get("uri") or "").rpartition("/")[2]
-        if node.tag == _DRAWN and kind in _READ_DRAWINGS or not _is_shown(node):
-            continue
-        drawing = {"chart": "a chart", "diagram": "a SmartArt drawing"}.get(kind, "a drawing")
-        others = {_DRAWN: drawing, _WORD_ART: "WordArt", W + "object": "an embedded object"}
-        found.append((_ELSEWHERE | others)[node.tag])
+        if kind not in _READ_DRAWINGS and _is_shown(node):
+            found.append(_UNREAD.get(node.tag) or _DRAWINGS.get(kind, "a drawing"))
     return found
 
 

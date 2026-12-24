@@ -373,6 +373,16 @@ def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> Non
     assert compare_files(path, path)["not_compared"] == ["an imported file"]
 
 
+def test_a_symbol_is_read_as_its_place_in_its_font(tmp_path: Path) -> None:
+    from coscribe.tools._compare_documents import compare_files
+
+    symbol = '<w:p><w:r><w:t>Paid </w:t><w:sym w:font="Wingdings" w:char="{}"/></w:r></w:p>'.format
+    before = _docx(tmp_path / "a.docx", symbol("F0A8"))
+    after = _docx(tmp_path / "b.docx", symbol("F0FE"))
+    (change,) = compare_files(before, after)["changes"]
+    assert (change["before"], change["after"]) == ("Paid [Wingdings F0A8]", "Paid [Wingdings F0FE]")
+
+
 def _drawn(uri: str) -> str:
     main = "http://schemas.openxmlformats.org/drawingml/2006/main"
     return f'<w:drawing><a:graphicData xmlns:a="{main}" uri="http://x/{uri}"/></w:drawing>'
@@ -389,12 +399,19 @@ _ART = '<w:pict><v:textpath xmlns:v="urn:schemas-microsoft-com:vml" string="7849
         (_drawn("diagram"), ["a SmartArt drawing"]),
         (_drawn("lockedCanvas"), ["a drawing"]),
         ("<w:object/>", ["an embedded object"]),
+        ("<w:contentPart/>", ["a drawing by hand"]),
+        ("<w:pict><w:control/></w:pict>", ["a form control"]),
+        (
+            '<w:fldChar w:fldCharType="begin"><w:ffData><w:ddList/></w:ffData></w:fldChar>',
+            ["a form field"],
+        ),
+        ("<w:pgNum/><w:dayLong/>", ["a date", "a page number"]),
         (_drawn("picture"), None),
         (_either(_drawn("wordprocessingShape"), _ART), None),
         (_either(_drawn("chart"), _drawn("picture")), ["a chart"]),
     ],
 )
-def test_a_drawing_with_words_of_its_own_is_named(
+def test_what_shows_words_of_its_own_is_named(
     tmp_path: Path, run: str, named: list[str] | None
 ) -> None:
     from coscribe.tools._compare_documents import compare_files
