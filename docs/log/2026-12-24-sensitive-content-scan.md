@@ -11,8 +11,10 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
   changes, hidden text, sheets, rows, columns and slides, notes, picture descriptions, custom
   data, printed headers, the workbook behind a chart, pivot copies, files inside the file.
 - A place that keeps the word hides no other: every part of the file that stores it is named with
-  its count, and a text or attribute that the page's text and that list don't show is quoted. In a PDF these are note authors,
-  picture descriptions, field defaults and any other text outside the pages' drawing.
+  its count, and a text or attribute that the page's text and that list don't show is quoted. In a
+  PDF these are note authors, picture descriptions, field defaults, scripts, form data and any
+  other text outside the pages' drawing.
+- The note says that its list can be incomplete, and names what could not be read or decoded.
 - It says of no quoted word that it has to go. Three reviews each found another sentence that a
   rule for this misread ("do not remove", "other than", the word before the verb), so the model,
   which has the request, decides.
@@ -29,5 +31,6 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 ## Follow-ups
 - l3_003 and l3_011 still fail as a whole: the first on wording or a page break, the second
   because the model keeps a column named `Internal Note` on a release sheet.
-- Pictures and embedded files that are not Office files are listed by name, not read.
+- Pictures are not read, and files inside an Office file that are not Office files are only listed.
+- A name stored in a form that the scan does not know is not named.
 - An earlier version that a PDF saved in steps still carries is not looked at.

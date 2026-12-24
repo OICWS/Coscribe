@@ -28,7 +28,8 @@ REMOVAL = (
     "sheet, a table or a text that the request says to keep unchanged stays exactly as it is, "
     "also when it holds such words: don't edit it, and tell the user what is still in it. If the "
     "request asks to take nothing out, take nothing out: the places below are then for your "
-    "information.{found}"
+    "information. They can be incomplete: words in a picture, and in a place that this look "
+    "through the file doesn't know, are not in them.{found}"
 )
 QUOTED = (
     "\n\nWhere the files hold the words that the request quotes. Every place of a word it wants "
@@ -136,7 +137,7 @@ _INSIDE = f"[{_JOINT}\u00ad\u200b-\u200d\u2060\ufeff]"
 _GAP = r"[\s_\u2010-\u2015-]"
 _HOLDERS = frozenset({"p", "si", "is", "comment", "text", "rPh", "rt"})
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
-_NEW, _LISTED, _READ_TEXT = "new", "listed", "read"
+_NEW, _LISTED, _READ_TEXT, _UNREAD = "new", "listed", "read", "unread"
 _WHO = ("name", "displayName", "author")
 _SIGNED = ("comment", "tracked change")
 
@@ -343,11 +344,13 @@ def _first(lines: Iterator[str], count: int = 5) -> list[str]:
     return [line for _, line in zip(range(count), lines, strict=False)]
 
 
-def _stream(held: Any) -> str:
+def _stream(held: Any, reader: Any) -> str:
     """What a stream of a PDF says: a script, a form or the text a field is drawn with."""
+    if held.get("/Subtype") == "/Form" and reader.pages:
+        return str(reader.pages[0].extract_xform_text(held)) or _strings(held, reader)
     data = held.get_data()
     if data.lstrip()[:1] == b"<":
-        return _xmp(held)
+        return _xmp(held, _JOINT)
     if data[:2] in (b"\xfe\xff", b"\xff\xfe"):
         return str(data, "utf-16", "replace")
     try:
@@ -356,7 +359,16 @@ def _stream(held: Any) -> str:
         return str(data, "latin-1")
 
 
-def _xmp(held: Any) -> str:
+def _strings(held: Any, reader: Any) -> str:
+    """What a drawing writes when it leaves its fonts to the form it belongs to."""
+    from pypdf.generic import ContentStream
+
+    values = (value for held_by, _ in ContentStream(held, reader).operations for value in held_by)
+    texts = (text for v in values for text in (v if isinstance(v, list) else [v]))
+    return _JOINT.join(text for text in texts if isinstance(text, str) and text[:1] != "/")
+
+
+def _xmp(held: Any, joint: str = " ") -> str:
     """The texts of a PDF's XML properties, which can stand in an attribute too."""
     from lxml import etree
 
@@ -365,12 +377,9 @@ def _xmp(held: Any) -> str:
     root = etree.fromstring(data, parser) if data.strip() else None
     if root is None:
         return " ".join(data.decode("utf-8", "replace").split())
-    said = (
-        text
-        for node in root.iter()
-        for text in (*(v for k, v in node.items() if k[-6:] != "xmptk"), node.text, node.tail)
-    )
-    return " ".join(" ".join(filter(None, said)).split())
+    values = [v for node in root.iter() for k, v in node.items() if k[-6:] != "xmptk"]
+    said = " ".join([*values, joint.join(root.itertext())])
+    return re.sub(rf"[^\S{_JOINT}]+", " ", said).strip()
 
 
 def _in_pdf(reader: Any) -> Iterator[str]:
@@ -413,7 +422,10 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
             drawn = key in drawing or held.get("/Subtype") == "/Image"
             if isinstance(held, StreamObject) and not drawn:
                 own = held is root.get("/Metadata")
-                yield f"PDF {key}", _stream(held), _LISTED if own else _READ_TEXT
+                try:
+                    yield f"PDF {key}", _stream(held, reader), _LISTED if own else _READ_TEXT
+                except Exception:
+                    yield f"PDF {key}", "", _UNREAD
         elif isinstance(held, list):
             stack += [(key, item) for item in held]
 
@@ -543,6 +555,7 @@ class _Rest:
         # A link writes the spaces of a file's name as codes.
         self._pieces = [(where, unquote(piece), told) for where, piece, told in pieces]
         self._told = (_plain("\n".join(own)), read)
+        self.unread = [where for where, _, told in self._pieces if told == _UNREAD]
 
     def places(self, word: re.Pattern[str]) -> tuple[list[str], list[tuple[str, int]]]:
         """The first place in this part that was not told yet, and the part with its count. The
@@ -597,10 +610,12 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
         text = _paged(lines_read) if path.suffix.lower() == ".pdf" else lines_read
         try:
             hidden, parts = _scan(path)
+            rest = _rest(text, hidden, parts) if words else []
         except Exception as error:
             unseen.append(f"{name} could not be scanned ({type(error).__name__})")
             continue
-        rest = _rest(text, hidden, parts) if words else []
+        unread = dict.fromkeys(where for part in rest for where in part.unread)
+        unseen += [f"{name}: [not looked into, could not be decoded] {where}" for where in unread]
         for word in words:
             if places := _places(_holds(word), text, hidden, rest):
                 still.append(f'"{word}" in {name}: {"; ".join(places)}')

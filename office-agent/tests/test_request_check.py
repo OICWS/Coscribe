@@ -437,6 +437,15 @@ def _deck_with(place: str, path: Path) -> None:
     deck.save(str(path))
 
 
+_STREAMS = {
+    "XML property": ("/Metadata", "", b'<x a="Hollis Bay"/>'),
+    "script": ("/JS", "", b"Hollis Bay"),
+    "XML form": ("/XFA", "", b"<x><a>Hol</a><b>lis Bay</b></x>"),
+    "field drawing": ("/N", "/Subtype", rb"BT [(Hollis\040) -9 (Bay)] TJ ET"),
+    "damaged script": ("/JS", "/Filter", b"x"),
+}
+
+
 def _pdf_with(place: str, path: Path) -> None:
     page = Canvas(str(path), pagesize=(200, 200))
     page.drawString(20, 90, "Terms")
@@ -459,11 +468,12 @@ def _pdf_with(place: str, path: Path) -> None:
     if place == "picture description":
         tree = DictionaryObject({NameObject("/Alt"): TextStringObject("Hollis Bay pier")})
         writer.root_object[NameObject("/StructTreeRoot")] = tree
-    if place in ("XML property", "script"):
+    if place in _STREAMS:
         stream = DecodedStreamObject()
-        stream.set_data(b'<x a="Hollis Bay"/>' if place == "XML property" else b"Hollis Bay")
-        key = NameObject("/Metadata" if place == "XML property" else "/JS")
-        writer.root_object[key] = writer._add_object(stream)
+        key, kind, said = _STREAMS[place]
+        stream.update({NameObject(kind): NameObject("/Form")} if kind else {})
+        stream.set_data(said)
+        writer.root_object[NameObject(key)] = writer._add_object(stream)
     if place == "attached file":
         writer.add_attachment("Hollis Bay.txt", b"x")
     writer.write(path)
@@ -487,12 +497,11 @@ _MAKERS = {".docx": _word_with, ".xlsx": _book_with, ".pptx": _deck_with, ".pdf"
         *((".pdf", place) for place in (
             "property", "XML property", "note", "note author", "note subject",
             "picture description", "attached file", "empty field", "script",
+            "XML form", "field drawing",
         )),
     ],
 )  # fmt: skip
-def test_a_word_to_remove_is_found_wherever_it_stays(
-    tmp_path: Path, suffix: str, place: str
-) -> None:
+def test_a_word_is_found_wherever_it_stays(tmp_path: Path, suffix: str, place: str) -> None:
     path = tmp_path / f"out{suffix}"
     _MAKERS[suffix](place, path)
     assert f'"Hollis Bay" in out{suffix}: ' in (_note(path, _REMOVE) or "")
@@ -555,9 +564,7 @@ def test_no_quoted_word_is_said_to_have_to_go(tmp_path: Path, request_text: str)
     assert '- "Hollis Bay" in out.docx' in note and '- "Client A" in out.docx' in note
 
 
-def test_a_file_that_cannot_be_scanned_is_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_file_too_large_to_scan_is_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(removal_check, "_PACKAGE_BYTES", 10)
     _word_with("body", tmp_path / "out.docx")
     assert "out.docx could not be scanned" in (_note(tmp_path / "out.docx", _REMOVE) or "")
@@ -583,9 +590,7 @@ def test_a_long_list_of_hidden_places_is_cut_with_its_count(tmp_path: Path) -> N
         ("Home addresses must be removed.", "Home address: done"),
     ],
 )
-def test_a_file_that_says_what_was_taken_out_is_shown(
-    tmp_path: Path, request_text: str, said: str
-) -> None:
+def test_a_file_that_tells_what_went_is_shown(tmp_path: Path, request_text: str, said: str) -> None:
     for text, shown in ((said, True), ("Private details were checked", False)):
         document = Document()
         document.add_paragraph(text)
@@ -698,8 +703,8 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
             "</w:footnote></w:footnotes>"
         },
     )
-    note = _note(path, _REMOVE) or ""
-    assert "stored in word/document.xml (1), word/footnotes.xml (1)" in note
+    stored = "word/document.xml (1), word/footnotes.xml (1)"
+    assert f"stored in {stored}" in (_note(path, _REMOVE) or "")
 
     _word_with("picture description", path)
     said = '<w:p><w:r><w:drawing><docPr descr="Hollis Bay pier"/></w:drawing></w:r></w:p>'
@@ -707,15 +712,9 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
         f"word__header{n}.xml": f'<w:hdr xmlns:w="{main}">{said}</w:hdr>' for n in range(7, 40)
     }
     # A name can stand beside child elements, before, after or across them.
-    beside = (
-        "Hollis Bay<flag/>",
-        "<flag/>Hollis Bay",
-        "<b>Hollis</b> Bay",
-        "Hol<b>lis Bay</b>",
-        "Hollis Bay<b>next</b>",
-        "<a>Hol</a><b>lis Bay</b>",
-    )
-    for n, text in enumerate(beside, 1):
+    beside = "Hollis Bay<flag/>|<flag/>Hollis Bay|<b>Hollis</b> Bay|Hol<b>lis Bay</b>"
+    beside += "|Hollis Bay<b>next</b>|<a>Hol</a><b>lis Bay</b>"
+    for n, text in enumerate(beside.split("|"), 1):
         parts[f"customXml__item{n}.xml"] = f"<record>{text}</record>"
     parts["customXml__item9.xml"] = "<r><a>Hollis Bay<b/></a><c>Hollis Bay</c></r>"
     _repack(path, **parts)
@@ -728,18 +727,17 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
         _pdf_with(place, path)
         assert f"; stored in PDF {key} (1)" in (_note(path, _REMOVE) or "")
     _pdf_with("empty field", path)
-    text = ["[page 1]", "Hollis Bay"]
-    kept = removal_check.left_behind(_REMOVE, [("out.pdf", path, text)]) or ""
+    kept = str(removal_check.left_behind(_REMOVE, [("out.pdf", path, ["[page 1]", "Hollis Bay"])]))
     assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
+    _pdf_with("damaged script", path)
+    assert "could not be decoded] PDF /JS" in (_note(path, _REMOVE) or "")
 
 
 @pytest.mark.parametrize(
     ("name", "broken"),
     [("Hollis Bay", ["Call Hollis", "Bay now"]), ("霍利斯湾", ["Call 霍利", "斯湾"])],
 )
-def test_a_name_that_a_line_of_a_pdf_breaks_is_found(
-    tmp_path: Path, name: str, broken: list[str]
-) -> None:
+def test_a_name_broken_over_lines_is_found(tmp_path: Path, name: str, broken: list[str]) -> None:
     text = ["[page 1]", f"{name} asked", "[page 2]", *broken]
     path = tmp_path / "out.pdf"
     _pdf_with("nowhere", path)
@@ -767,8 +765,8 @@ def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) ->
     document.save(str(path))
     names = "".join(f"“{number}”" for number in range(100, 145))
     note = str(_note(path, f"Remove the private names “{name}”{names}. Keep the “-” and “–”."))
-    assert f'"{name}" in out.docx' in note and '"-" in' not in note and '"–" in' not in note
-    assert '"144" in out.docx' in note
+    assert all(f'"{said}" in out.docx' in note for said in (name, 144))
+    assert '"-" in' not in note and '"–" in' not in note
 
 
 def test_marks_that_nobody_sees_do_not_hide_a_name(tmp_path: Path) -> None:
