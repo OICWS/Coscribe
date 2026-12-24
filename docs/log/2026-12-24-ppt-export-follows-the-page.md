@@ -3,7 +3,8 @@
 Part of #1341 (batch 47, V6, export half). Ten defects where the page and the .pptx disagreed.
 
 - **Shapes from an SVG page.** A ring segment drawn as one dash is where the page draws it, at any
-  thickness, under any transform, with any offset and with its round or square ends (272). A linear gradient starts and ends
+  thickness, under any transform, with any offset and with its round or square ends (272). It is
+  painted with its part of the circle's linear gradient; a radial one is refused. A linear gradient starts and ends
   where the page says and is solid beyond (233). A polygon is a PowerPoint preset only when its
   corners go around the outline in order, so a crossed one and a triangle closed by repeating its
   first corner keep their shape (217). An open `<polyline>` or `<path>` keeps its fill (228).

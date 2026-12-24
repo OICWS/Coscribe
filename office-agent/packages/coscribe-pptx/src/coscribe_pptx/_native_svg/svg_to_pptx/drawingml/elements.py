@@ -65,6 +65,7 @@ from .text_properties import (
     resolve_project_xml_space,
 )
 from .utils import (
+    EMU_PER_PX,
     SVG_NS, XLINK_NS, ANGLE_UNIT, FONT_PX_TO_HUNDREDTHS_PT,
     PROJECT_IMAGE_ASPECT_RATIO_ANCHORS,
     px_to_emu, _f, _get_attr, parse_svg_length,
@@ -90,7 +91,7 @@ from .utils import (
     transform_point, _xml_escape,
 )
 from .styles import (
-    effective_stroke_scale,
+    effective_stroke_scale, linear_axis,
     build_solid_fill, build_gradient_fill,
     build_fill_xml, build_stroke_xml, build_effect_xml, classify_filter_effect,
     get_element_opacity, get_fill_opacity, get_stroke_opacity,
@@ -1581,9 +1582,9 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         drawn = _drawn_dash(dash, gap, dash_offset * unit, 2 * math.pi * r)
         if drawn is None:
             return None
+        matrix = _combined_transform_matrix(ctx, elem.get('transform'))
         geom, min_x, min_y, w_emu, h_emu = _build_arc_ring_path(
-            cx_, cy_, r, stroke_width * unit, *drawn,
-            _combined_transform_matrix(ctx, elem.get('transform')),
+            cx_, cy_, r, stroke_width * unit, *drawn, matrix,
             _get_attr(elem, 'stroke-linecap', ctx),
         )
         if not geom:
@@ -1594,11 +1595,28 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         op = get_stroke_opacity(elem, ctx)
         grad_id = resolve_url_id(stroke_val) if stroke_val else None
         if grad_id and grad_id in ctx.defs:
+            gradient = ctx.defs[grad_id]
+            if gradient.tag.rpartition('}')[2] != 'linearGradient':
+                raise ValueError(
+                    'A radial gradient cannot paint one segment of a ring; '
+                    'use a linear gradient or one colour'
+                )
+            # The gradient belongs to the whole circle, the shape is one part.
+            x1, y1, x2, y2 = linear_axis(gradient)
+            left, top = min_x / EMU_PER_PX, min_y / EMU_PER_PX
+            ends = [
+                transform_point(matrix, cx_ - r + x * 2 * r, cy_ - r + y * 2 * r)
+                for x, y in ((x1, y1), (x2, y2))
+            ]
             fill = build_gradient_fill(
-                ctx.defs[grad_id],
+                gradient,
                 op,
                 ctx.theme_color_spec,
                 "fill",
+                placed=(
+                    (ends[0][0] - left, ends[0][1] - top, ends[1][0] - left, ends[1][1] - top),
+                    (w_emu / EMU_PER_PX, h_emu / EMU_PER_PX),
+                ),
             )
         elif stroke_val:
             color, color_alpha = parse_svg_color(stroke_val)

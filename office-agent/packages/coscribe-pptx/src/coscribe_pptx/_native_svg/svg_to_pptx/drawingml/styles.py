@@ -41,7 +41,7 @@ def build_solid_fill(
     )
 
 
-def _linear_axis(grad_elem: ET.Element) -> tuple[float, float, float, float]:
+def linear_axis(grad_elem: ET.Element) -> tuple[float, float, float, float]:
     """Return a linear gradient's ends, in shares of the shape's box."""
     x1, y1, x2, y2 = (
         parse_project_linear_gradient_coordinate(grad_elem.get(name, default))
@@ -51,19 +51,22 @@ def _linear_axis(grad_elem: ET.Element) -> tuple[float, float, float, float]:
 
 
 def _stops_across_box(
-    grad_elem: ET.Element,
+    axis: tuple[float, float, float, float],
+    box: tuple[float, float],
     stops: list[tuple[float, str, float]],
 ) -> list[tuple[float, str, float]]:
     """Place the stops of an SVG axis on PowerPoint's.
 
     A DrawingML linear gradient always runs across the whole box at its angle.
     An SVG one runs between its own two ends and is solid beyond them.
+    ``axis`` and the size of the ``box`` are in the same unit.
     """
-    x1, y1, x2, y2 = _linear_axis(grad_elem)
+    x1, y1, x2, y2 = axis
+    width, height = box
     length = math.hypot(x2 - x1, y2 - y1)
     along_x, along_y = (x2 - x1) / length, (y2 - y1) / length
-    low = min(0.0, along_x) + min(0.0, along_y)
-    span = abs(along_x) + abs(along_y)
+    low = min(0.0, along_x * width) + min(0.0, along_y * height)
+    span = abs(along_x * width) + abs(along_y * height)
     first = (x1 * along_x + y1 * along_y - low) / span
     share = length / span
     if math.isclose(first, 0.0, abs_tol=1e-3) and math.isclose(share, 1.0, abs_tol=1e-3):
@@ -105,8 +108,14 @@ def build_gradient_fill(
     opacity: float | None = None,
     theme_color_spec: ThemeColorSpec | None = None,
     usage: str = "fill",
+    placed: tuple[tuple[float, float, float, float], tuple[float, float]] | None = None,
 ) -> str:
-    """Build <a:gradFill> from SVG linearGradient or radialGradient element."""
+    """Build <a:gradFill> from SVG linearGradient or radialGradient element.
+
+    ``placed`` is a linear gradient's axis and the size of the shape it
+    paints, in pixels from the shape's corner, for a shape whose box is not
+    the one the gradient belongs to.
+    """
     native = preserved_native_gradient_xml(grad_elem)
     if native is not None:
         if opacity is None or opacity == 1.0:
@@ -163,7 +172,8 @@ def build_gradient_fill(
         return ''
 
     if tag == 'linearGradient':
-        stops = _stops_across_box(grad_elem, stops)
+        axis, box = placed or (linear_axis(grad_elem), (1.0, 1.0))
+        stops = _stops_across_box(axis, box, stops)
     gs_list = '\n'.join(
         f'<a:gs pos="{quantize_ooxml_unit_ratio(position)}">'
         + color_node_xml(
@@ -175,14 +185,14 @@ def build_gradient_fill(
     )
 
     if tag == 'linearGradient':
-        x1, y1, x2, y2 = _linear_axis(grad_elem)
+        x1, y1, x2, y2 = axis
         angle_rad = math.atan2(y2 - y1, x2 - x1)
         angle_deg = math.degrees(angle_rad)
         dml_angle = int((angle_deg % 360) * ANGLE_UNIT)
 
         return f'''<a:gradFill>
 <a:gsLst>{gs_list}</a:gsLst>
-<a:lin ang="{dml_angle}" scaled="1"/>
+<a:lin ang="{dml_angle}" scaled="{0 if placed else 1}"/>
 </a:gradFill>'''
 
     elif tag == 'radialGradient':

@@ -390,6 +390,47 @@ def test_a_ring_whose_line_does_not_scale_keeps_its_line(tmp_path: Path, scale: 
     assert int(shape.get("cy")) / 9525 == pytest.approx(_R * factor + 3, abs=0.1)
 
 
+@pytest.mark.parametrize("width", [30, 6], ids=["thick", "thin"])
+@pytest.mark.parametrize(
+    ("axis", "turn", "angle", "reds"),
+    [
+        # The lower half of a ring: down it the gradient starts in the middle, across it is whole.
+        ('x1="0" y1="0" x2="0" y2="1"', 0, 90, (128, 0)),
+        ('x1="0" y1="0" x2="1" y2="0"', 0, 0, (255, 0)),
+        # Turned half a round, the segment is the upper half and the gradient runs upwards.
+        ('x1="0" y1="0" x2="0" y2="1"', 180, 270, (128, 0)),
+    ],
+)
+def test_a_ring_segment_is_painted_as_a_part_of_its_circle(
+    tmp_path: Path, axis: str, turn: int, angle: int, reds: tuple[int, int], width: int
+) -> None:
+    shape = _shape(
+        tmp_path,
+        f'<defs><linearGradient id="g" {axis}><stop offset="0" stop-color="#FF0000"/>'
+        '<stop offset="1" stop-color="#0000FF"/></linearGradient></defs>'
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="url(#g)" stroke-width="{width}"'
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}" transform="rotate({turn} 300 300)"/>',
+    )
+
+    [paint] = shape._element.xpath("./p:spPr/a:gradFill")
+    stops = [int(colour.get("val")[:2], 16) for colour in paint.iter("{*}srgbClr")]
+    assert (stops[0], stops[-1]) == pytest.approx(reds, abs=1)
+    assert int(paint.find("{*}lin").get("ang")) == angle * 60000
+
+
+def test_a_ring_segment_refuses_a_radial_gradient(tmp_path: Path) -> None:
+    page = (
+        f'<svg {_SVG}><defs><radialGradient id="g"><stop offset="0" stop-color="#FF0000"/>'
+        '<stop offset="1" stop-color="#0000FF"/></radialGradient></defs>'
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="url(#g)" stroke-width="6"'
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}"/></svg>'
+    )
+
+    _out, report = _compile(tmp_path, [("P01", page)])
+
+    assert any("radial gradient cannot paint one segment" in e for e in report.errors())
+
+
 @pytest.mark.parametrize(("cap", "reach"), [("butt", 0), ("round", 10), ("square", 10)])
 def test_a_ring_segment_keeps_the_ends_of_its_line(tmp_path: Path, cap: str, reach: int) -> None:
     # The lower half of a ring: only its ends can reach above the middle, at y = 300.
