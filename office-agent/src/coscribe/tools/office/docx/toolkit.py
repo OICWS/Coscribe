@@ -547,7 +547,7 @@ class DocxToolkit(WorkspaceToolkit):
         edit.select_revisions(author=author)
         package = Package(edit.original)
         chosen = [r for r in revisions(package) if author in ("", r.author)]
-        count, left = settle(package, chosen, accept, everyone=not author)
+        count, left = settle(package, chosen, accept, whose=author)
         edit.plan_review(package, left)
         stays = not_settled(left, other_changes(package, author))
         return {

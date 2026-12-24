@@ -7,7 +7,7 @@ counted as done."""
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from pathlib import PurePosixPath
 from typing import Any, NamedTuple
@@ -27,6 +27,7 @@ OTHER_CHANGES = {
 _CHANGES = (f"{W}ins", f"{W}del")
 _ALL_CHANGES = (*_CHANGES, *(f"{W}{tag}" for tag in OTHER_CHANGES))
 _MOVES = (f"{W}moveFrom", f"{W}moveTo")
+_PLACES = (f"{W}p", f"{W}tr")
 _RANGES = ("bookmark", "commentRange", "perm", "moveFromRange", "moveToRange")
 _RANGE_MARKS = {f"{W}{kind}{end}" for kind in _RANGES for end in ("Start", "End")}
 _REFERENCE = f"{W}commentReference"
@@ -80,25 +81,26 @@ def _what(element: Any) -> str:
 
 
 def _originals(root: Any) -> dict[Any, Any]:
-    """Word writes a text box twice, the second time as an older drawing. Each change that stands
-    in both, by its second copy: one that is only in the older drawing is a change of its own."""
+    """Word writes a text box twice, the second time as an older drawing. The changes of that one,
+    each with the same change in the first. Where the two do not hold the same changes in the
+    same paragraphs, none is taken for a copy."""
 
-    def sign(element: Any) -> tuple[str, ...]:
-        around = next(element.iterancestors(f"{W}p", f"{W}tr"), element)
-        author = element.get(f"{W}author", "")
-        return element.tag, _what(element), author, own_text(element), own_text(around)
+    def signed(both: Any, name: str) -> list[tuple[tuple[Any, ...], Any]]:
+        nodes = list(both.iterfind(f"{{{MC_NS}}}{name}//*"))
+        places = {n: i for i, n in enumerate(n for n in nodes if n.tag in _PLACES)}
+        return [
+            ((places.get(around), e.tag, _what(e), e.get(f"{W}author"), own_text(e)), e)
+            for e in nodes
+            if e.tag in _ALL_CHANGES and e not in found
+            for around in [next(e.iterancestors(*_PLACES), None)]
+        ]
 
     found: dict[Any, Any] = {}
     # From the innermost: a drawing can hold another one.
     for both in reversed(list(root.iter(f"{{{MC_NS}}}AlternateContent"))):
-        first: dict[tuple[str, ...], list[Any]] = defaultdict(list)
-        for element in both.iterfind(f"{{{MC_NS}}}Choice//*"):
-            if element.tag in _ALL_CHANGES and element not in found:
-                first[sign(element)].append(element)
-        for element in both.iterfind(f"{{{MC_NS}}}Fallback//*"):
-            if element.tag in _ALL_CHANGES and element not in found:
-                if same := first[sign(element)]:
-                    found[element] = same.pop(0)
+        first, second = signed(both, "Choice"), signed(both, "Fallback")
+        if [sign for sign, _ in first] == [sign for sign, _ in second]:
+            found.update({e: own for (_, own), (_, e) in zip(first, second, strict=True)})
     return found
 
 
@@ -167,11 +169,13 @@ def _keep_marks(element: Any) -> None:
         element.addprevious(mark)
 
 
-def _drop(element: Any) -> None:
+def _drop(element: Any) -> list[Any]:
+    """Remove it and what stands empty without it. Returns what went."""
     parent = element.getparent()
     parent.remove(element)
     if parent.tag in _SHELLS and not len(parent) and parent.getparent() is not None:
-        _drop(parent)
+        return [element, *_drop(parent)]
+    return [element]
 
 
 def _drop_mark(element: Any) -> None:
@@ -219,16 +223,18 @@ def _properties(paragraph: Any) -> list[bytes]:
 class _Settling:
     """One accept or reject of some of a file's changes."""
 
-    def __init__(self, chosen: Iterable[Revision], accept: bool, everyone: bool) -> None:
+    def __init__(self, chosen: Iterable[Revision], accept: bool, whose: str | None) -> None:
         self.accept = accept
-        self.everyone = everyone
+        self.whose = whose
         self.chosen = list(chosen)
         self.todo = {revision.element for revision in self.chosen}
         self.left: list[tuple[Revision, str]] = []
+        self.emptied: set[Any] = set()
 
     def run(self, root: Any) -> None:
         mine = [r for r in self.chosen if root in r.element.iterancestors()]
         expected = self._expected(root, mine)
+        others = [e for e in root.iter(*_ALL_CHANGES) if not self._decided(e)]
         # From the inside out, and rows from the last: a removed row or an inner change must not
         # take along one that is still to be settled.
         for revision in reversed([r for r in mine if r.of == TEXT]):
@@ -239,7 +245,9 @@ class _Settling:
             if root in revision.element.iterancestors():
                 self._settle(revision, self._end)
         left = {revision.element for revision, _ in self.left}
-        if [leaf for leaf, inside in expected if not inside - left] != self._leaves(root):
+        # An insertion whose whole text someone else deleted ends with that text.
+        lost = [e for e in others if root not in e.iterancestors() and e not in self.emptied]
+        if lost or [leaf for leaf, inside in expected if not inside - left] != self._leaves(root):
             raise ValueError("settling these changes would lose or reorder other content")
 
     def _wanted(self, revision: Revision) -> bool:
@@ -277,17 +285,17 @@ class _Settling:
             self.todo.discard(revision.element)
 
     def _holds_others(self, element: Any, own: Any) -> bool:
-        """Whether removing it would also remove a change nobody decided on. With everyone's
-        changes settled, new formatting goes with its text, but text that moved also stands
-        somewhere else."""
-        author = own.get(f"{W}author")
-        return any(
-            e.tag in _CHANGES
-            or e.tag in _MOVES
-            or not (self.everyone or e.get(f"{W}author") == author)
-            for e in element.iter(*_ALL_CHANGES)
-            if e is not own and e not in self.todo
-        )
+        """Whether removing it would also remove a change nobody decided on."""
+        return any(e is not own and not self._decided(e) for e in element.iter(*_ALL_CHANGES))
+
+    def _decided(self, change: Any) -> bool:
+        """Whether it may go with what it stands on. New formatting may where all changes of its
+        author are settled; text that moved also stands somewhere else."""
+        if change in self.todo:
+            return True
+        if change.tag in _CHANGES or change.tag in _MOVES or self.whose is None:
+            return False
+        return self.whose in ("", change.get(f"{W}author"))
 
     def _text(self, revision: Revision) -> str | None:
         element = revision.element
@@ -299,7 +307,7 @@ class _Settling:
             return "another change stands inside it"
         else:
             _keep_marks(element)
-            _drop(element)
+            self.emptied.update(_drop(element))
         return None
 
     def _row(self, revision: Revision) -> str | None:
@@ -310,7 +318,10 @@ class _Settling:
         if self._wanted(revision):
             _drop_mark(revision.element)
             return None
-        if self._holds_others(row, revision.element):
+        rows = (r for r in table.iter(f"{W}tr") if r is not row)
+        # The last one takes the table with it.
+        stays = any(row not in other.iterancestors() for other in rows)
+        if self._holds_others(row if stays else table, revision.element):
             return "another change stands inside it"
         if next(row.iter(_REFERENCE, f"{W}commentRangeStart"), None) is not None:
             return "a comment stands in it"
@@ -362,11 +373,12 @@ class _Settling:
 
 
 def settle(
-    package: Package, chosen: list[Revision], accept: bool, *, everyone: bool = False
+    package: Package, chosen: list[Revision], accept: bool, *, whose: str | None = None
 ) -> tuple[int, list[tuple[Revision, str]]]:
-    """Accept or reject these changes; `everyone` says they are all the file has. Returns how
-    many were, and each that could not be with the reason: it stays in the file as it was."""
-    settling = _Settling(chosen, accept, everyone)
+    """Accept or reject these changes, which are all of the author `whose`, or of everyone for
+    "". Returns how many were, and each that could not be with the reason: it stays in the file
+    as it was."""
+    settling = _Settling(chosen, accept, whose)
     for _, root in package.stories():
         settling.run(root)
     # A change is done only when both of its copies are.

@@ -166,6 +166,9 @@ def test_registered_stamp_edit_reopens_after_rejection(tmp_path: Path):
     assert _native(path.read_bytes()) == _native(original)
 
 
+_DAY = "2026-01-01T00:00:00Z"
+
+
 def _drawn_twice(first: str, second: str) -> str:
     mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
     wps = 'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"'
@@ -250,3 +253,54 @@ def test_removing_a_change_keeps_what_someone_else_marked_in_it(
     assert result["accepted"] == gone
     assert sum(other_changes(saved).values()) == (not gone)
     assert ("not_settled" in result) == (not gone)
+
+
+@pytest.mark.parametrize("rows", [1, 2])
+@pytest.mark.parametrize("change", ["tblPrChange", "tblGridChange"])
+def test_the_last_row_keeps_its_table_for_someone_elses_change(
+    tmp_path: Path, change: str, rows: int
+) -> None:
+    table = _table(*(_row(f"Pier {n}", _mark("delete", 5 + n)) for n in range(rows)))
+    look = f'<w:tblPrChange w:id="8" w:author="Ben" w:date="{_DAY}"><w:tblPr/></w:tblPrChange>'
+    grid = '<w:tblGridChange w:id="8"><w:tblGrid/></w:tblGridChange>'
+    if change == "tblPrChange":
+        table = table.replace("<w:tblPr/>", f"<w:tblPr>{look}</w:tblPr>")
+    else:
+        table = table.replace("</w:tblGrid>", f"{grid}</w:tblGrid>")
+    path = _file(tmp_path / "r.docx", _p(_r("A")) + table + _p(_r("Last")))
+    tools = {t.__name__: t for t in build_document_tools(tmp_path)}
+    result = tools["AcceptTrackedChanges"](path="r.docx", author="Ana")
+    assert result["accepted"] == rows - 1 and "not_settled" in result
+    assert sum(other_changes(Package(path.read_bytes())).values()) == 1
+    assert tools["AcceptTrackedChanges"](path="r.docx")["accepted"] == 1
+
+
+@pytest.mark.parametrize("author", ["Ana", "Ben"])
+def test_one_change_named_by_its_id_takes_no_other_along(tmp_path: Path, author: str) -> None:
+    run = _FORMATTED_RUN.replace("Ben", author)
+    path = _file(tmp_path / "r.docx", _p(f'<w:ins w:id="5" w:author="Ana">{run}</w:ins>'))
+    before = path.read_bytes()
+    tools = {t.__name__: t for t in build_document_tools(tmp_path)}
+    with pytest.raises(ValueError, match="another change stands inside it"):
+        tools["EditDocumentReview"](path="r.docx", operations=[{"op": "reject", "change": "5"}])
+    assert path.read_bytes() == before
+
+
+def test_two_drawings_that_hold_other_changes_are_not_taken_for_copies(tmp_path: Path) -> None:
+    first = _p(_r("A") + _change("insert", "new", 1)) + _p(_r("A") + _change("insert", "new", 2))
+    second = _p(_r("A") + _r("new")) + _p(_r("A") + _change("insert", "new", 2))
+    package = Package(_file(tmp_path / "r.docx", _drawn_twice(first, second)).read_bytes())
+    found = revisions(package)
+    assert [(r.id, r.original) for r in found] == [("1", None), ("2", None), ("2", None)]
+    assert settle(package, found[:1], accept=False) == (1, [])
+    assert [r.id for r in revisions(package)] == ["2", "2"]
+
+
+def test_an_insertion_whose_text_someone_else_deleted_ends_with_it(tmp_path: Path) -> None:
+    held = '<w:del w:id="5" w:author="Ana"><w:r><w:delText>gone</w:delText></w:r></w:del>'
+    path = _file(
+        tmp_path / "r.docx", _p(_r("A") + f'<w:ins w:id="6" w:author="Ben">{held}</w:ins>')
+    )
+    tools = {t.__name__: t for t in build_document_tools(tmp_path)}
+    assert tools["AcceptTrackedChanges"](path="r.docx", author="Ana")["accepted"] == 1
+    assert revisions(Package(path.read_bytes())) == []
