@@ -29,7 +29,7 @@ from .export_text import conversation_markdown
 from .preview_cleanup import copies
 from .side_chat import answer_side_question
 from .turn_lock import TurnLock
-from .turn_text import reject_stale_file, usage_after_compaction, usage_event
+from .turn_text import reject_stale_file, usage_event
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -136,6 +136,8 @@ class HistoryHost(Protocol):
     _checkpoint_upkeep: CheckpointUpkeep
 
     def history_scope(self) -> WorkspaceScope | None: ...
+
+    def reset_context_usage(self, tokens_saved: int | None = None) -> None: ...
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
@@ -348,6 +350,8 @@ class ConversationHistory:
                 "tokens_saved": tokens_saved,
             },
         )
+        host = self._host
+        host.reset_context_usage(tokens_saved)
         await websocket.send_json(
             {
                 "type": "compacted",
@@ -357,8 +361,6 @@ class ConversationHistory:
                 "tokens_saved": tokens_saved,
             }
         )
-        host = self._host
-        host._last_usage_metadata = usage_after_compaction(host._last_usage_metadata, tokens_saved)
         if host._last_usage_metadata is not None:
             await websocket.send_json(usage_event(host._last_usage_metadata))
 
@@ -390,7 +392,7 @@ class ConversationHistory:
             )
             return
         await chat_turn.remove_history(self._host.lg_agent, self._host.config)
-        self._host._last_usage_metadata = None
+        self._host.reset_context_usage()
         await websocket.send_json({"type": "cleared"})
 
     async def export_markdown(self) -> str:

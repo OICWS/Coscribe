@@ -62,13 +62,17 @@ def _pdf(deck: Path, state_dir: Path) -> Path:
 
 
 def _imported_elements(
-    slide: Any, width: int, height: int, layouts: dict[tuple[str, int], list[float]]
+    slide: Any, width: int, height: int, layouts: dict[tuple[str, int], list[Any]]
 ) -> list[dict[str, Any]]:
     elements = slide_elements(slide, width, height)
-    # A title can inherit its entire box from the layout. Only the slide's own
-    # placeholder is a native target, even though its dimensions are shared.
+    # A title can inherit its box from the layout, or only its place or its size. Only the
+    # slide's own placeholder is a native target, even though its dimensions are shared.
     tree = slide.shapes._spTree
-    missing = tree.xpath("./p:sp[p:nvSpPr/p:nvPr/p:ph and not(p:spPr/a:xfrm)]")
+    whole = "p:spPr/a:xfrm[a:off and a:ext]"
+    missing = tree.xpath(
+        f"./p:sp[p:nvSpPr/p:nvPr/p:ph and not({whole})]"
+        f" | ./p:pic[p:nvPicPr/p:nvPr/p:ph and not({whole})]"
+    )
     if not missing:
         return elements
     for shape in missing:
@@ -79,14 +83,20 @@ def _imported_elements(
                 template = layout.placeholders.get(idx=shape.ph_idx)
                 if template is None:
                     continue
-                x, y, w, h = template.left, template.top, template.width, template.height
-                if None in (x, y, w, h):
-                    continue
-                layouts[key] = [x / width, y / height, w / width, h / height]
+                layouts[key] = [template.left, template.top, template.width, template.height]
         except (KeyError, ValueError):
             continue  # A missing layout cannot supply a reliable position.
+        own = (shape.x, shape.y, shape.cx, shape.cy)
+        box = [b if a is None else a for a, b in zip(own, layouts[key], strict=True)]
+        if None in box:
+            continue
+        x, y, w, h = box
         elements.append(
-            {"id": str(shape.shape_id), "label": _label(shape, "sp"), "box": layouts[key]}
+            {
+                "id": str(shape.shape_id),
+                "label": _label(shape, shape.tag.rsplit("}", 1)[-1]),
+                "box": [x / width, y / height, w / width, h / height],
+            }
         )
     # The last hit area wins, including when another shape covers a title.
     order = {key: i for i, key in enumerate(tree.xpath(".//p:cNvPr/@id"))}
@@ -135,7 +145,7 @@ def foreign_deck(deck: Path, state_dir: Path, owner: str = "") -> dict[str, Any]
         pdf = _pdf(deck, state_dir)
     prs = Presentation(io.BytesIO(data))
     width, height = prs.slide_width or 1, prs.slide_height or 1
-    layouts: dict[tuple[str, int], list[float]] = {}
+    layouts: dict[tuple[str, int], list[Any]] = {}
     slides = [
         {
             "name": f"slide {number}",
