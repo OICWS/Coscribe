@@ -367,7 +367,8 @@ mark in a corner), never redrawn, recoloured or stretched; the build warns when 
 `<image href="store.jpg" x y width height preserveAspectRatio="xMidYMid slice"/>` (cropped to
 fill its box), text over it only on a dark scrim, and for an "attribution-required" result its
 `attribution_text` as a 13-14 px credit line on the same page. One search per photo, at most
-three photos a deck unless the user asks for more.
+three photos a deck unless the user asks for more. Say what a picture shows in its `aria-label`:
+the deck keeps it as the alternative text.
 
 ## Avoid
 

@@ -10,6 +10,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from coscribe_pptx import section_objects
 from coscribe_pptx.section_format import Style
+from PIL import Image
 from pptx import Presentation
 
 from coscribe.tools.office.pptx.engine import (
@@ -189,3 +190,92 @@ def test_a_tables_spec_carries_its_own_face_else_the_pages(own: str, expected: s
 
     spec = json.loads(next(iter(group)).text or "")
     assert spec["style"]["font_family"] == expected
+
+
+def test_a_break_at_any_depth_is_a_line_of_its_cell(tmp_path: Path) -> None:  # Bug 151
+    cells = [
+        "10<br/>20",
+        "<b>10<br/>20</b>",
+        "<i>a <b>10<br/>20</b></i> z",
+        "<b>10</b><br/><b>20</b>",
+        "10\n      20",
+        "<span>10<br/><br/>20</span>",
+    ]
+    rows = "".join(f"<tr><td>{cell}</td></tr>" for cell in cells)
+    section = (
+        f'<section>{_TITLE}<table id="t" style="left:100px;top:200px;width:900px;height:600px">'
+        f"{rows}</table></section>"
+    )
+
+    report, prs = _compile(tmp_path, section)
+
+    assert report.ok, report.errors()
+    table = _shape(prs.slides[0], "t").table
+    # python-pptx reads an `a:br` as \v, and a line feed inside a run as \n.
+    texts = [row.cells[0].text_frame.text for row in table.rows]
+    assert texts == ["10\v20", "10\v20", "a 10\v20 z", "10\v20", "10 20", "10\v\v20"]
+
+
+def test_a_chart_title_of_two_lines_has_a_line_break(tmp_path: Path) -> None:
+    chart = {
+        "type": "column",
+        "title": "Sales\nby month",
+        "categories": ["Jan"],
+        "series": [{"name": "A", "values": [1]}],
+    }
+    box = "left:100px;top:200px;width:900px;height:600px"
+    section = f'<section>{_TITLE}<x-chart style="{box}">{json.dumps(chart)}</x-chart></section>'
+
+    report, prs = _compile(tmp_path, section)
+
+    assert report.ok, report.errors()
+    [title] = [s.chart.chart_title for s in prs.slides[0].shapes if s.has_chart]
+    assert title.text_frame.text == "Sales\vby month"
+
+
+_STACK = '<x-stack style="left:9px;top:200px;width:900px;height:300px">{}</x-stack>'
+_ROWS = '<table style="left:9px;top:200px;width:900px;height:300px">{}</table>'
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        f"Sign twice.{_TITLE}",
+        f"{_TITLE}Sign twice.",
+        "Sign twice.",
+        _TITLE + _STACK.format("Sign twice.<p>One</p>"),
+        _TITLE + _STACK.format("<p>One</p>Sign twice."),
+        _TITLE + _ROWS.format("Sign twice.<tr><td>1</td></tr>"),
+        _TITLE + _ROWS.format("<tbody><tr><td>1</td>Sign twice.</tr></tbody>"),
+        _TITLE + '<img src="a.png" style="left:9px;top:9px;width:9px;height:9px">Sign twice.</img>',
+    ],
+)
+def test_text_that_no_element_places_is_an_error(tmp_path: Path, body: str) -> None:  # Bug 193
+    report, _prs = _compile(tmp_path, f"<section>{body}</section>")
+
+    assert any("Sign twice." in e or "holds elements, not text" in e for e in report.errors())
+
+
+def test_notes_indents_and_comments_are_not_unplaced_text(tmp_path: Path) -> None:
+    body = f"\n  <!-- Sign twice. -->\n  {_TITLE}\n  <aside>Sign twice.</aside>\n"
+    report, _prs = _compile(tmp_path, f"<section>{body}</section>")
+
+    assert report.ok, report.errors()
+
+
+def test_a_sections_picture_description_is_in_the_deck(tmp_path: Path) -> None:  # Bug 366
+    Image.new("RGB", (40, 20), "#C00000").save(tmp_path / "red.png")
+    box = "left:9px;top:{}px;width:400px;height:200px"
+    alone = f'<img src="red.png" alt="Gate &amp; dock" style="{box.format(200)}"/>'
+    # A shadow and round corners put the picture in a group of its own.
+    dressed = (
+        f'<img src="red.png" alt="Yard" style="{box.format(450)};border-radius:12px;'
+        'box-shadow:0px 8px 24px #000000"/>'
+    )
+    plain = f'<img src="red.png" style="{box.format(700)}"/>'
+
+    report, prs = _compile(tmp_path, f"<section>{_TITLE}{alone}{dressed}{plain}</section>")
+
+    assert report.ok, report.errors()
+    pictures = prs.slides[0]._element.iter(f"{_P}pic")
+    assert [p.nvPicPr.cNvPr.get("descr") for p in pictures] == ["Gate & dock", "Yard", None]

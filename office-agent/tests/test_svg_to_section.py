@@ -296,3 +296,11 @@ def test_a_line_rising_to_the_right_keeps_its_direction(tmp_path: Path) -> None:
     assert ends(converted) == ends(page)
     rising = [e for e in ends(page) if e[0][0] < e[1][0] and e[0][1] > e[1][1]]
     assert len(rising) == 1
+
+
+def test_a_converted_picture_keeps_its_description() -> None:
+    page = OBJECTS.replace("<image ", '<image aria-label="Gate &amp; dock" ')
+
+    section, _notes = convert_page(page)
+
+    assert 'alt="Gate &amp; dock"' in section

@@ -271,6 +271,31 @@ def test_pages_are_built_in_file_name_order_with_numbers_compared_as_numbers(
     assert report.ok and report.changed == titles
 
 
+_EXAMPLE = "src=&quot;2-body.svg&quot; or href='2-body.svg'"
+
+
+@pytest.mark.parametrize(
+    ("extra", "slides"),
+    [
+        (f'<desc id="notes">{_EXAMPLE}</desc>', 3),
+        (f'<text x="9" y="300" font-size="20">{_EXAMPLE}</text>', 3),
+        (f"<!-- {_EXAMPLE} -->", 3),
+        ('<image href="2-body.svg" x="9" y="300" width="90" height="50"/>', 2),
+        ('<image href="./2-BODY.svg" x="9" y="300" width="90" height="50"/>', 2),
+    ],
+)
+def test_only_a_page_that_is_placed_as_a_picture_is_no_slide(  # Bug 204
+    tmp_path: Path, extra: str, slides: int
+) -> None:
+    folder = tmp_path / "pages"
+    _pages(folder, ["1-cover.svg", "2-body.svg", "3-end.svg"])
+    cover = folder / "1-cover.svg"
+    text = cover.read_text(encoding="utf-8").replace("</svg>", f"{extra}</svg>")
+    cover.write_text(text, encoding="utf-8")
+
+    assert len(page_files(folder)) == slides
+
+
 def test_a_rebuild_reports_only_the_pages_that_changed(tmp_path: Path) -> None:
     pages = tmp_path / "pages"
     _pages(pages, ["1.svg", "2.svg"])
