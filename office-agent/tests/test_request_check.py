@@ -24,7 +24,7 @@ from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
 from pypdf import PdfWriter
 from pypdf.annotations import Text
-from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, TextStringObject
 from reportlab.pdfgen import canvas
 
 from coscribe.runtime import tool_metadata
@@ -317,6 +317,11 @@ _REMOVE = "Remove the client name `Hollis Bay` from this file before it goes out
         ("Delete slide 3.", False),
         ("Clean customer totals into one table.", False),
         ("Do not change the comments.", False),
+        ("Do not remove the private name “Hollis Bay”.", False),
+        ("Fix the title without removing or changing the comments.", False),
+        ("Don't delete or strip the client names.", False),
+        ("不要删除客户姓名。", False),
+        ("Do not delete the notes, but remove the client names.", True),
         ("Remove the empty rows. Keep the notes.", False),
         ("Add a slide titled `Remove private data`.", False),
         ("删除第三页。", False),
@@ -440,6 +445,10 @@ def _pdf_with(place: str, path: Path) -> None:
     if place == "picture description":
         tree = DictionaryObject({NameObject("/Alt"): TextStringObject("Hollis Bay pier")})
         writer.root_object[NameObject("/StructTreeRoot")] = tree
+    if place == "XML property":
+        xmp = DecodedStreamObject()
+        xmp.set_data(b'<x:xmpmeta xmlns:x="x"><a xmlns:p="p" p:Author="Hollis Bay"/></x:xmpmeta>')
+        writer.root_object[NameObject("/Metadata")] = writer._add_object(xmp)
     if place == "attached file":
         writer.add_attachment("Hollis Bay.txt", b"x")
     writer.write(path)
@@ -461,8 +470,8 @@ _MAKERS = {".docx": _word_with, ".xlsx": _book_with, ".pptx": _deck_with, ".pdf"
         )),
         *((".pptx", place) for place in ("body", "hidden slide", "notes", "layout", "chart data")),
         *((".pdf", place) for place in (
-            "property", "note", "note author", "note subject", "picture description",
-            "attached file",
+            "property", "XML property", "note", "note author", "note subject",
+            "picture description", "attached file",
         )),
     ],
 )  # fmt: skip
@@ -499,6 +508,26 @@ def test_only_the_words_of_the_removal_are_looked_for(tmp_path: Path) -> None:
     assert note is not None and '"Hollis Bay" in out.docx' in note
     for kept in ("Client A", "Rate 7", "Draft"):
         assert f'"{kept}" in' not in note
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "Remove the client name `Hollis Bay`, do not delete `Client A`.",
+        "Don't remove `Client A`; delete the client name `Hollis Bay`.",
+        "Don't delete or strip the client `Client A`, only remove `Hollis Bay`.",
+        "Remove `Rate 9` from the notes, keep `Client A`, and delete `Hollis Bay`.",
+        "不要删除客户“Client A”，请删除客户“Hollis Bay”。",
+    ],
+)
+def test_a_word_the_request_says_not_to_remove_is_not_looked_for(
+    tmp_path: Path, request_text: str
+) -> None:
+    document = Document()
+    document.add_paragraph("Hollis Bay, Client A")
+    document.save(str(tmp_path / "out.docx"))
+    note = _note(tmp_path / "out.docx", request_text) or ""
+    assert '"Hollis Bay" in out.docx' in note and '"Client A" in' not in note
 
 
 def test_a_file_that_cannot_be_scanned_is_named(

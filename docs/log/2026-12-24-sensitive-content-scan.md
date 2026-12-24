@@ -13,7 +13,8 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 - A place that keeps the word hides no other: every text and attribute of the file that the page's
   text and that list don't already show is named with its part. In a PDF these are note authors,
   picture descriptions, field defaults and any other text outside the pages' drawing.
-- A quoted place to clean, as in: from the sheet "Release", is not taken for a word to remove.
+- A quoted place to clean, as in: from the sheet "Release", is not taken for a word to remove,
+  nor is what follows "do not remove".
 - The model is told that the file must not say what was removed.
 - The code decides nothing about what is private. It shows the places once and the model
   compares them with the request.

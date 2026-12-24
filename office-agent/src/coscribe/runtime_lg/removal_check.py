@@ -58,6 +58,15 @@ _PRIVATE = re.compile(
     re.IGNORECASE,
 )
 _CLAUSE_END = re.compile(r"[\n;；。]|[.!?！？](?=\s|$)")
+# "Do not remove" asks for the opposite, and so does the verb joined to it: "or delete".
+_NOT = re.compile(
+    r"(?:\b(?:not|never|without|avoid|cannot|(?:instead|rather than|no need) ?(?:of|to)?)|n['’]t"
+    r"|不要|不得|不能|不可|不用|不必|不应|不该|无需|无须|请?勿|别|不)"
+    r"\s*(?:(?:ever|also|just|simply|yet|accidentally|try to|(?:want|need|have)(?: you)? to"
+    r"|under any circumstances|再|随意|直接|擅自)\s*)*$",
+    re.IGNORECASE,
+)
+_OR = re.compile(r"[\s,/、]*(?:or|and|nor|或|或者|和)?\s*", re.IGNORECASE)
 # From here on, a clause that removes one thing speaks of another it wants in the file.
 _TURNS = re.compile(
     r"\b(?:but|keep|except|instead|replace|set|use|add|write|insert|then)\b|但|保留|改为|改成|换成|除了",
@@ -99,7 +108,6 @@ _PLAIN_PROPERTIES = frozenset(
     "TitlesOfParts Slides Notes HiddenSlides MMClips PresentationFormat created modified revision "
     "lastPrinted".split()
 )
-_TAG = re.compile(r"<[^>]*>")
 _BODY = frozenset({"document", "hdr", "ftr", "footnotes", "endnotes", "worksheet", "sst", "sld"})
 _PROPERTIES = frozenset({"coreProperties", "Properties"})
 # The parts whose text the request check reads or that repeat it, such as the sheets' names.
@@ -116,20 +124,31 @@ _SIGNED = ("comment", "tracked change")
 
 
 def _clauses(request: str) -> Iterator[str]:
-    """From each clause that asks for such a removal, the part that says what goes."""
+    """From each clause that asks for such a removal, the parts that say what goes."""
     # A full stop or a word such as "keep" inside a quotation ends nothing.
     bare = _QUOTED.sub(lambda quote: "_" * len(quote[0]), request)
     start = 0
     for end in [*(m.start() for m in _CLAUSE_END.finditer(bare)), len(bare)]:
         clause, said = bare[start:end], request[start:end]
         start = end
-        verb = _ALWAYS_PRIVATE.search(clause) or (
-            _PRIVATE.search(said) and _TAKES_OUT.search(clause)
-        )
-        if not verb:
+        verbs = [*_ALWAYS_PRIVATE.finditer(clause)]
+        if _PRIVATE.search(said):
+            verbs += _TAKES_OUT.finditer(clause)
+        yield from _going(clause, said, sorted(verbs, key=lambda verb: verb.start()))
+
+
+def _going(clause: str, said: str, verbs: list[re.Match[str]]) -> Iterator[str]:
+    """What follows each verb, up to the next verb or the words that turn to what stays."""
+    before, kept = 0, False
+    for number, verb in enumerate(verbs):
+        lead = clause[before : verb.start()]
+        kept = bool(_NOT.search(lead)) or (kept and bool(_OR.fullmatch(lead)))
+        before = verb.end()
+        if kept:
             continue
-        turn = _TURNS.search(clause, verb.end())
-        yield said[verb.end() : turn.start() if turn else None]
+        end = verbs[number + 1].start() if number + 1 < len(verbs) else len(clause)
+        turn = _TURNS.search(clause, verb.end(), end)
+        yield said[verb.end() : turn.start() if turn else end]
 
 
 def _quoted(clause: str) -> list[str]:
@@ -279,15 +298,28 @@ def _first(lines: Iterator[str], count: int = 5) -> list[str]:
     return [line for _, line in zip(range(count), lines, strict=False)]
 
 
-def _xmp(reader: Any) -> str:
-    held = reader.trailer["/Root"].get("/Metadata")
-    return held.get_object().get_data().decode("utf-8", "replace") if held is not None else ""
+def _xmp(held: Any) -> str:
+    """The texts of a PDF's XML properties, which can stand in an attribute too."""
+    from lxml import etree
+
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
+    data = held.get_object().get_data()
+    root = etree.fromstring(data, parser) if data.strip() else None
+    if root is None:
+        return " ".join(data.decode("utf-8", "replace").split())
+    said = (
+        text
+        for node in root.iter()
+        for text in (*(v for k, v in node.items() if k[-6:] != "xmptk"), node.text, node.tail)
+    )
+    return " ".join(" ".join(filter(None, said)).split())
 
 
 def _in_pdf(reader: Any) -> Iterator[str]:
     for key, value in (reader.metadata or {}).items():
         yield f"[property] {key.lstrip('/')}: {value}"
-    if (xmp := _xmp(reader)) and (said := " ".join(_TAG.sub(" ", xmp).split())):
+    held = reader.trailer["/Root"].get("/Metadata")
+    if held is not None and (said := _xmp(held)):
         yield f"[property] XMP: {said}"
     for name in reader.attachments:
         yield f"[attached file, not read] {name}"
@@ -320,8 +352,7 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, bool]]:
         elif isinstance(held, dict):
             stack += held.items()
             if key == "/Metadata" and isinstance(held, StreamObject):
-                xmp = held.get_data().decode("utf-8", "replace")
-                yield "PDF /Metadata", " ".join(_TAG.sub(" ", xmp).split()), False
+                yield "PDF /Metadata", _xmp(held), False
         elif isinstance(held, list):
             stack += [(key, item) for item in held]
 
