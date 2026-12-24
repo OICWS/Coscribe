@@ -11,12 +11,14 @@ from typing import Any
 from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, texts
 
 from ..markdown_blocks import Block, parse_blocks
+from ._named_styles import ListStyles, heading_style
 from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
 from ._tables import join_tables
 from ._xml import (
     _add_inline_runs,
     _add_toc,
     _ChangeIdCounter,
+    _docx_body_font_pt,
     _fill_docx_table,
     _fill_toc,
     _mark_paragraph_deleted,
@@ -67,33 +69,39 @@ def add_blocks(
     change_ids: _ChangeIdCounter,
     *,
     section: Any = None,
+    lists: ListStyles | None = None,
 ) -> Written:
     """Append `content` (the markdown subset) to the end of the body, as `WriteDocument` writes it.
     With `change_author`, every paragraph is a tracked insertion; tables never are. `section` is
-    the one a table has to fit into, when the blocks are moved into another than the last."""
+    the one a table has to fit into, when the blocks are moved into another than the last. `lists`
+    is given when the document's own text is gone by now."""
     from docx.shared import Pt
 
     body = document.element.body
     existing = set(body)
     written = Written()
+    lists = lists or ListStyles(document)
     previous_kind = ""
-    list_num: int | None = None
+    list_num = 0
     for block in _fold_page_breaks(parse_blocks(content)):
         paragraph = None
         if block.kind == "heading":
-            paragraph = document.add_heading("", level=block.level)
+            style = heading_style(document, block.level, _docx_body_font_pt(document))
+            paragraph = document.add_paragraph(style=style)
             _add_inline_runs(paragraph, block.text)
             written.headings.append((block.level, paragraph.text))
-        elif block.kind == "bullet":
-            paragraph = document.add_paragraph(style="List Bullet")
+        elif block.kind in ("bullet", "number"):
+            ordered = block.kind == "number"
+            found = lists.get(ordered)
+            paragraph = document.add_paragraph(style=found.style)
             _add_inline_runs(paragraph, block.text)
-        elif block.kind == "number":
-            paragraph = document.add_paragraph(style="List Number")
-            _add_inline_runs(paragraph, block.text)
-            if previous_kind != "number":
-                list_num = _restarted_numbering(document, paragraph)
-            if list_num is not None:
-                paragraph._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val = list_num
+            if ordered and previous_kind != "number":
+                list_num = lists.restarted(found.num_id)
+            if ordered or found.unmarked:
+                num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+                num_pr.get_or_add_numId().val = list_num if ordered else found.num_id
+                if found.unmarked:
+                    num_pr.get_or_add_ilvl().val = 0
         elif block.kind == "toc":
             written.tocs.append(_add_toc(document))
         elif block.kind == "table" and block.rows:
@@ -135,23 +143,6 @@ def _finish_paragraph(
         _mark_paragraph_inserted(paragraph._p, change_author, change_ids)
     if block.comment:
         written.comments.append((paragraph._p, block.comment))
-
-
-def _restarted_numbering(document: Any, paragraph: Any) -> int | None:
-    """A new numbering instance for a numbered list, restarting at 1: every List Number
-    paragraph shares the style's one instance, so a second list would go on counting from
-    where the first stopped."""
-    from docx.oxml.ns import qn
-
-    num_pr = paragraph.style.element.find(f"{qn('w:pPr')}/{qn('w:numPr')}")
-    num_id = num_pr.find(qn("w:numId")) if num_pr is not None else None
-    if num_id is None:
-        return None
-    numbering = document.part.numbering_part.element
-    abstract = numbering.num_having_numId(int(num_id.get(qn("w:val")))).abstractNumId.val
-    num = numbering.add_num(abstract)
-    num.add_lvlOverride(ilvl=0).add_startOverride(1)
-    return int(num.numId)
 
 
 def finish_tocs(

@@ -38,7 +38,8 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
         changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
         not_compared = sorted({*left, *right})
     elif kinds <= _DECK:
-        changes = _diff(_deck_items(before), _deck_items(after), lines=True)
+        slides = _deck_items(before, "before", not_compared)
+        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
     elif kinds <= _BOOK:
         changes, not_compared = _book_changes(before, after)
     else:
@@ -107,25 +108,21 @@ def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -
     return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
-def _deck_items(path: Path) -> list[Item]:
+def _deck_items(path: Path, version: str, unread: list[str]) -> list[Item]:
+    """Each slide's text, its charts' and notes' included; what can't be read goes to `unread`."""
+    from coscribe_pptx.slide_text import read_slide
     from pptx import Presentation
 
-    return [
-        ({"slide": number}, "\n".join(_shape_lines(slide.shapes)))
-        for number, slide in enumerate(Presentation(str(path)).slides, 1)
-    ]
-
-
-def _shape_lines(shapes: Any) -> list[str]:
-    lines: list[str] = []
-    for shape in shapes:
-        if shape.shape_type == 6:  # a group: its members, in order
-            lines += _shape_lines(shape.shapes)
-        elif getattr(shape, "has_table", False) and shape.has_table:
-            lines += [" | ".join(c.text.strip() for c in row.cells) for row in shape.table.rows]
-        elif getattr(shape, "has_text_frame", False) and shape.has_text_frame:
-            lines += [p.text.strip() for p in shape.text_frame.paragraphs if p.text.strip()]
-    return lines
+    items: list[Item] = []
+    for number, slide in enumerate(Presentation(str(path)).slides, 1):
+        lines: list[str] = []
+        for passage in read_slide(slide):
+            if passage.kind == "unread":
+                unread.append(f"{version}, slide {number}: {passage.text}")
+            elif passage.kind != "picture":
+                lines += [line.strip() for line in passage.text.split("\n") if line.strip()]
+        items.append(({"slide": number}, "\n".join(lines)))
+    return items
 
 
 def _diff(old: list[Item], new: list[Item], lines: bool = False) -> list[dict[str, Any]]:

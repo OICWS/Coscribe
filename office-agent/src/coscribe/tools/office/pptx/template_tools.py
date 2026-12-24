@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
+from coscribe_pptx.slide_removal import forget_last_save
 from coscribe_pptx.text_edit import Line, rewrite_text
 from coscribe_pptx.theme import (
     apply_cjk_font_fix,
@@ -267,6 +268,7 @@ class TemplateToolsMixin(ToolkitBase):
         # does. See `theme.py`'s _CJK_FALLBACK_TYPEFACE.
         apply_cjk_font_fix(prs)
         chunks = sb.slide_chunks(content)
+        forget_last_save(prs)
         adjust_template_content_slides(prs, template.slide_roles, len(chunks))
         slides = list(prs.slides)
         for index, (slide, chunk) in enumerate(zip(slides, chunks, strict=True), start=1):
