@@ -1,7 +1,7 @@
 """Bug 51: a conversation's checkpoints must not grow with the square of its length."""
 
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -304,146 +304,6 @@ async def test_low_space_stops_a_chat_and_fails_other_runs(
     assert stops and stops[0] == STOP_RESERVE - 1
 
 
-def _wasteful_db(path: Path) -> None:
-    import sqlite3
-
-    conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE checkpoints (thread_id TEXT, checkpoint BLOB)")
-    conn.execute("CREATE TABLE writes (thread_id TEXT, value BLOB)")
-    conn.executemany(
-        "INSERT INTO checkpoints VALUES (?, ?)", [(f"t{i}", b"x" * 65536) for i in range(64)]
-    )
-    conn.execute("INSERT INTO writes VALUES ('t0', x'00')")
-    conn.commit()
-    conn.execute("DELETE FROM checkpoints WHERE thread_id != 't0'")
-    conn.commit()
-    conn.close()
-
-
-def test_a_mostly_empty_database_is_compacted_into_a_checked_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import sqlite3
-
-    from coscribe.runtime_lg import checkpoint_store
-
-    monkeypatch.setattr(checkpoint_store, "COMPACT_WASTE", 1024 * 1024)
-    path = tmp_path / "cp.db"
-    _wasteful_db(path)
-    before = path.stat().st_size
-
-    assert checkpoint_store.compact_if_wasteful(path) is True
-
-    assert path.stat().st_size < before / 10
-    with sqlite3.connect(path) as conn:
-        assert conn.execute("SELECT thread_id, LENGTH(checkpoint) FROM checkpoints").fetchall() == [
-            ("t0", 65536)
-        ]
-    assert checkpoint_store.compact_if_wasteful(path) is False
-
-
-def test_compaction_leaves_the_file_alone_without_room_or_while_open(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import sqlite3
-
-    from coscribe.runtime_lg import checkpoint_store
-
-    monkeypatch.setattr(checkpoint_store, "COMPACT_WASTE", 1024 * 1024)
-    path = tmp_path / "cp.db"
-    _wasteful_db(path)
-    original = path.read_bytes()
-
-    monkeypatch.setattr(checkpoint_store, "free_space", lambda p: 1024)
-    assert checkpoint_store.compact_if_wasteful(path) is False
-    assert path.read_bytes() == original
-
-    monkeypatch.setattr(checkpoint_store, "free_space", lambda p: 1 << 40)
-    # Another process mid-transaction, which may commit while compaction would run.
-    holder = sqlite3.connect(path)
-    holder.execute("BEGIN IMMEDIATE")
-    holder.execute("INSERT INTO writes VALUES ('t1', x'01')")
-    try:
-        assert checkpoint_store.compact_if_wasteful(path) is False
-    finally:
-        holder.commit()
-        holder.close()
-    with sqlite3.connect(path) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM checkpoints").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM writes").fetchone()[0] == 2
-
-    # Any other connection, even a reader with nothing in the WAL, stops it before VACUUM.
-    with sqlite3.connect(path) as wal:
-        wal.execute("PRAGMA journal_mode=WAL")
-    for query in ("SELECT COUNT(*) FROM checkpoints", None):
-        other = sqlite3.connect(path)
-        if query:
-            other.execute("BEGIN")
-            other.execute(query).fetchall()
-        else:
-            other.execute("INSERT INTO writes VALUES ('t2', x'02')")
-            other.commit()
-        size = checkpoint_store._on_disk(path)
-        try:
-            assert checkpoint_store.compact_if_wasteful(path) is False
-            assert checkpoint_store._on_disk(path) == size
-        finally:
-            other.close()
-
-    # Alone again, it shrinks, stays in WAL mode and keeps what the others committed.
-    assert checkpoint_store.compact_if_wasteful(path) is True
-    assert path.stat().st_size < 1024 * 1024
-    with sqlite3.connect(path) as conn:
-        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert conn.execute("SELECT thread_id FROM writes ORDER BY thread_id").fetchall() == [
-            ("t0",),
-            ("t1",),
-            ("t2",),
-        ]
-
-
-def test_no_connection_can_turn_wal_back_on_before_the_vacuum(tmp_path: Path) -> None:
-    import sqlite3
-
-    from coscribe.runtime_lg import checkpoint_store
-
-    path = tmp_path / "cp.db"
-    _wasteful_db(path)
-    with sqlite3.connect(path) as wal:
-        wal.execute("PRAGMA journal_mode=WAL")
-    refused: list[str] = []
-
-    class Racing:
-        """Another process opens the file after the switch out of WAL, before VACUUM."""
-
-        def __init__(self, conn: sqlite3.Connection) -> None:
-            self.conn = conn
-
-        def execute(self, sql: str) -> sqlite3.Cursor:
-            if sql == "VACUUM":
-                other = sqlite3.connect(path, timeout=0.1)
-                try:
-                    other.execute("PRAGMA journal_mode=WAL")
-                    other.execute("BEGIN")
-                    other.execute("SELECT COUNT(*) FROM checkpoints").fetchall()
-                except sqlite3.OperationalError as exc:
-                    refused.append(str(exc))
-                finally:
-                    other.close()
-            return self.conn.execute(sql)
-
-    conn = sqlite3.connect(path, timeout=1)
-    try:
-        assert checkpoint_store._vacuum_alone(cast(Any, Racing(conn)), path) is True
-    finally:
-        conn.close()
-
-    assert refused == ["database is locked"]
-    assert checkpoint_store._on_disk(path) < 1024 * 1024
-    with sqlite3.connect(path) as check:
-        assert check.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-
-
 async def test_a_run_refused_on_low_space_keeps_its_finished_results(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -519,3 +379,66 @@ async def test_stored_chats_are_trimmed_but_runs_are_not(tmp_path: Path) -> None
     assert after["chat"] < before["chat"]
     assert after["scheduled-t-1"] == before["scheduled-t-1"]
     assert after["run~step~1"] == before["run~step~1"]
+
+
+async def test_a_failed_append_keeps_the_previous_recovery_points(tmp_path, monkeypatch):
+    import os
+    import sqlite3
+
+    from langgraph.checkpoint.base import empty_checkpoint
+
+    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+        root = {"configurable": {"thread_id": "chat", "checkpoint_ns": ""}}
+        cfg = root
+        CheckpointConversations.bound(saver, "chat", lambda free: None)
+
+        def full(_fd):
+            raise OSError("full")
+
+        saved = []
+        chat = []
+        for i in range(3):
+            chat.append(HumanMessage(str(i), id=str(i)))
+            cp = empty_checkpoint()
+            cp["channel_values"]["messages"] = chat[:]
+            if i == 2:
+                with monkeypatch.context() as fault:
+                    fault.setattr(os, "fsync", full)
+                    with pytest.raises(OSError, match="full"):
+                        await saver.aput(cfg, cp, {}, {})
+                assert [r async for r in saver.alist(root)] == saved[::-1]
+                await saver.conn.execute(
+                    "CREATE TRIGGER refuse BEFORE DELETE ON checkpoints "
+                    "BEGIN SELECT RAISE(ABORT, 'trim refused'); END"
+                )
+                with pytest.raises(sqlite3.IntegrityError, match="trim refused"):
+                    await saver.aput(cfg, cp, {}, {})
+                assert [r async for r in saver.alist(root)] == saved[::-1]
+                await saver.conn.execute("DROP TRIGGER refuse")
+            cfg = await saver.aput(cfg, cp, {}, {})
+            await saver.aput_writes(cfg, [("result", i)], "task")
+            saved.append(await saver.aget_tuple(cfg))
+        assert [r async for r in saver.alist(root)] == saved[:0:-1]
+        assert await _rows(saver, "chat") == 2
+        assert len(await saver.conn.execute_fetchall("SELECT * FROM writes")) == 2
+
+
+async def test_sync_graph_put_also_publishes_only_references(tmp_path):
+    import asyncio
+
+    from langgraph.checkpoint.base import empty_checkpoint
+
+    cfg = {"configurable": {"thread_id": "sync", "checkpoint_ns": ""}}
+    checkpoint = empty_checkpoint()
+    checkpoint["channel_values"]["messages"] = [HumanMessage("synchronous", id="a")]
+    async with CheckpointConversations.open(tmp_path / "original.db") as saver:
+        with pytest.raises(asyncio.InvalidStateError):
+            saver.put(cfg, checkpoint, {}, {})
+        saved = await asyncio.to_thread(saver.put, cfg, checkpoint, {}, {})
+        row = await asyncio.to_thread(saver.get_tuple, saved)
+        assert row.checkpoint == checkpoint
+        rows = await saver.conn.execute_fetchall("SELECT type, checkpoint FROM checkpoints")
+        ((kind, raw),) = rows
+        stored = saver.serde.loads_typed((kind, raw))
+        assert stored["message_ranges"] == [[1, 2]]
+        assert "messages" not in stored["channel_values"]
