@@ -286,11 +286,11 @@ def check(workbook: Any, shown: Any, path: Path, written: Written) -> dict[str, 
 
 def _before(path: Path, found: list[Found]) -> dict[tuple[str, str, str], float]:
     """The problems the sheets of `found` had before the write, with how far over each was."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
-    workbook = load_workbook(str(path))
+    workbook = open_workbook(str(path))
     names = {f.sheet for f in found} & set(workbook.sheetnames)
-    shown = load_workbook(str(path), data_only=True)
+    shown = open_workbook(str(path), data_only=True)
     if any(
         _is_formula(cell.value) and shown[name][cell.coordinate].value is None
         for name in names
@@ -303,7 +303,7 @@ def _before(path: Path, found: list[Found]) -> dict[tuple[str, str, str], float]
             copy = Path(folder) / path.name
             shutil.copyfile(path, copy)
             recalculate(copy)
-            shown = load_workbook(str(copy), data_only=True)
+            shown = open_workbook(str(copy), data_only=True)
     return {
         finding.problem(): finding.over
         for name in names

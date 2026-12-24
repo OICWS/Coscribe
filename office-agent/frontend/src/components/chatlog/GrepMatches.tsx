@@ -11,6 +11,7 @@ import { matchLabel, matchPlace, type GrepReport } from "./grepReport";
 /** Grep's matches by file: a file's name opens it, and a match's place opens it there (the slide,
  * page, cell or Word paragraph; a line opens the file). */
 export function GrepMatches({ report }: { report: GrepReport }) {
+  const partly = report.partlySearched ?? [];
   const view = useContext(ViewFile);
   const threadId = useContext(ThreadIdContext);
   const [pdf, setPdf] = useState<{ kind: "pdf"; path: string; name: string; page: number } | null>(null);
@@ -24,7 +25,7 @@ export function GrepMatches({ report }: { report: GrepReport }) {
   return (
     <div className="flex max-h-80 flex-col gap-2 overflow-y-auto px-3 py-2 text-sm">
       {pdf && <AttachmentDialog view={pdf} threadId={threadId} initialPage={pdf.page} onClose={() => setPdf(null)} />}
-      {report.files.length === 0 && <p className="text-[var(--muted)]">{chat("noMatches")}</p>}
+      {report.files.length === 0 && <p className="text-[var(--muted)]">{chat(partly.length > 0 ? "noMatchesInPart" : "noMatches")}</p>}
       {report.files.map((file) => (
         <div key={file.path} className="min-w-0">
           <p className="flex min-w-0 items-baseline gap-2">
@@ -49,6 +50,7 @@ export function GrepMatches({ report }: { report: GrepReport }) {
       ))}
       {report.truncated && <p className="text-[var(--muted)]">{chat("moreMatches")}</p>}
       {report.notSearched && <p className="text-[var(--muted)]">{chat("unsearched", { where: report.notSearched })}</p>}
+      {partly.length > 0 && <p className="text-[var(--muted)] [overflow-wrap:anywhere]">{chat("partlySearched", { files: partly.map(baseName).join(", ") })}</p>}
       {report.skipped > 0 && <p className="text-[var(--muted)]">{chat("skippedFiles", { count: report.skipped })}</p>}
     </div>
   );

@@ -74,6 +74,19 @@ describe("Grep's matches in the chat", () => {
     expect(html).toContain("2 files could not be read.");
   });
 
+  it("names the files that were searched only in part, with and without a match", () => {
+    const html = (matches: object[], partly: unknown) =>
+      renderToStaticMarkup(<GrepMatches report={readGrepReport({ matches, partly_searched: partly })!} />);
+    const hit = { path: "q3.xlsx", sheet: "Data", cell: "B4", text: "Renewal" };
+    expect(html([], ["in/big.xlsx", 3, "long.pdf"])).toContain("No matches in the part that was searched<");
+    expect(html([], ["in/big.xlsx", 3, "long.pdf"])).toContain("Only partly searched: big.xlsx, long.pdf<");
+    expect(html([hit], ["q3.xlsx"])).toMatch(/1 match<.*Only partly searched: q3.xlsx</);
+    for (const none of [undefined, [], "x"]) {
+      expect(html([], none)).toContain("No matches<");
+      expect(html([hit], none)).not.toContain("partly searched");
+    }
+  });
+
   it("says when nothing matched", () => {
     expect(renderToStaticMarkup(<GrepMatches report={{ files: [], truncated: false, skipped: 0 }} />)).toContain("No matches");
   });

@@ -13,9 +13,10 @@ or PowerPoint, or how the viewer draws a workbook.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools._output_truncation`,
-`coscribe.tools._revisions`, `coscribe.tools._workspace`.
+`coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.office.markdown_blocks`.
 
 ## Invariants
+- Open a workbook with `open_workbook` (`coscribe_xlsx`), never `openpyxl.load_workbook`, which loses texts and print settings.
 - A workbook is written as engine-neutral blocks, not engine calls
   (`docs/decisions/0011-workbooks-are-written-as-engine-neutral-blocks.md`).
 - Formula values are computed in-process and written into the file; no spreadsheet application

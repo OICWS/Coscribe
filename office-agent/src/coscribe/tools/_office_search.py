@@ -27,36 +27,31 @@ _MAX_ITEMS = 200_000
 _MAX_PDF_PAGES = 2_000
 _SKIP_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})
 Item = tuple[Mapping[str, str | int], str]
+# Ends the items of a file that shows more than was searched.
+_BEYOND: Mapping[str, str | int] = {"beyond": 1}
 
 
 def _word(path: Path) -> Generator[Item, None, None]:
-    from docx import Document
-    from docx.text.paragraph import Paragraph
+    from coscribe_docx import LIST_MARKERS, open_document
 
-    document = Document(str(path))
-    paragraph = table = 0
-    for block in document.iter_inner_content():
-        if isinstance(block, Paragraph):
-            paragraph += 1
-            yield {"paragraph": paragraph}, block.text
-        else:
-            table += 1
-            for row, cells in enumerate(block.rows, 1):
-                for column, cell in enumerate(cells.cells, 1):
-                    yield {"table": table, "row": row, "column": column}, cell.text
+    document = open_document(path.read_bytes())
+    for text in document.texts():
+        yield text.place, text.text
+    if set(document.unread()) - {LIST_MARKERS}:
+        yield _BEYOND, ""
 
 
 def _excel(path: Path) -> Generator[Item, None, None]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook, value_text
     from openpyxl.utils import get_column_letter
 
-    book = load_workbook(path, read_only=True, data_only=True, keep_links=False)
+    book = open_workbook(path, read_only=True, data_only=True, keep_links=False)
     try:
         for sheet in book.worksheets:
             for row, cells in enumerate(sheet.iter_rows(values_only=True), 1):
                 for column, value in enumerate(cells, 1):
                     location = {"sheet": sheet.title, "cell": f"{get_column_letter(column)}{row}"}
-                    yield location, "" if value is None else str(value)
+                    yield location, value_text(value)
     finally:
         book.close()
 
@@ -85,8 +80,7 @@ def _pdf(path: Path) -> Generator[Item, None, None]:
     # One page past the limit, so a longer PDF is known to be searched only in part.
     for number, text in pdf_page_texts(path, end_page=_MAX_PDF_PAGES + 1):
         if number > _MAX_PDF_PAGES:
-            # The extra physical page marks an incomplete scan even when it has no text lines.
-            yield {"page": number}, ""
+            yield _BEYOND, ""
             return
         for line in text.splitlines():
             yield {"page": number}, line
@@ -126,9 +120,8 @@ def _office_items(path: Path) -> tuple[list[Item], bool] | None:
         found = list(islice(items, _MAX_ITEMS + 1))
     finally:
         items.close()
-    beyond = {"page": _MAX_PDF_PAGES + 1}
-    if suffix == ".pdf" and found and found[-1][0] == beyond:
-        return [item for item in found if item[0] != beyond], True
+    if found and found[-1][0] is _BEYOND:
+        return found[:-1], True
     return found[:_MAX_ITEMS], len(found) > _MAX_ITEMS
 
 
@@ -144,15 +137,14 @@ _UNREADABLE: tuple[type[BaseException], ...] = (
 
 
 def _unreadable() -> tuple[type[BaseException], ...]:
-    from docx.opc.exceptions import PackageNotFoundError as WordPackageNotFound
     from lxml.etree import LxmlError
     from openpyxl.utils.exceptions import InvalidFileException
     from pptx.exc import PackageNotFoundError as PresentationPackageNotFound
     from pypdfium2 import PdfiumError
 
     return (
-        *_UNREADABLE, LxmlError, WordPackageNotFound, InvalidFileException,
-        PresentationPackageNotFound, PdfiumError,
+        *_UNREADABLE, LxmlError, InvalidFileException, PresentationPackageNotFound,
+        PdfiumError,
     )  # fmt: skip
 
 
