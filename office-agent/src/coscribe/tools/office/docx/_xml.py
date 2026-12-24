@@ -272,8 +272,9 @@ def _toc_style(document: Any, level: int) -> Any:
         used_ids.add(style.style_id)
         if style.type != WD_STYLE_TYPE.PARAGRAPH:
             continue
-        if style.name.lower() == name or (
-            style.style_id == f"TOC{level}" and style.name.lower().replace(" ", "") == f"toc{level}"
+        given = (style.name or "").lower()
+        if given == name or (
+            style.style_id == f"TOC{level}" and given.replace(" ", "") == f"toc{level}"
         ):
             return style
     style_id = f"TOC{level}"

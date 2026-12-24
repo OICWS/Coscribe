@@ -247,7 +247,9 @@ class WordEdit(SingleFileCommit):
             # Built-in styles the file left out are added with their list, and restarting an
             # ordered list adds a list instance. Neither may redefine an existing one.
             self.definitions = {
-                f"style {style.style_id}" for style in doc.styles if ADDED.fullmatch(style.name)
+                f"style {style.style_id}"
+                for style in doc.styles
+                if ADDED.fullmatch(style.name or "")
             }
             self.definitions.add("numbering defaults")
             self.definitions |= list_definitions(doc)

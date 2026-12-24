@@ -752,6 +752,14 @@ def test_a_numbered_paragraph_without_any_style_is_read(tmp_path: Path) -> None:
     assert _marker(document, "order")[0] == "%1)"
 
 
+@pytest.mark.parametrize("content", ["Plain text", "# Costs\n\n- pens", "[TOC]\n\n# Costs"])
+def test_a_style_without_a_name_does_not_stop_an_edit(tmp_path: Path, content: str) -> None:
+    styles = '<w:style w:type="paragraph" w:styleId="x"><w:basedOn w:val="a"/></w:style>'
+    document = _write(_file_without_styles(tmp_path / "a.docx", styles=styles), content)
+
+    assert len(document.paragraphs) > 1
+
+
 def test_a_style_id_with_an_ampersand_is_kept(tmp_path: Path) -> None:
     styles = _style("R&amp;D", "Research", _IN_LIST)
     body = "<w:p><w:r><w:t>Start</w:t></w:r></w:p>" + _item("old", '<w:pStyle w:val="R&amp;D"/>')
