@@ -20,6 +20,7 @@ from ..drawingml.utils import (
     px_to_emu,
     text_has_rtl_characters,
     text_uses_rtl,
+    text_runs_xml,
 )
 from .chart_style import _fallback_text_attr_values, _font_face_xml, _most_common_value
 from .marker_common import (
@@ -104,16 +105,15 @@ def _table_text_run(
             '</a:solidFill><a:prstDash val="solid"/></a:ln>'
         )
     rtl_xml = '<a:rtl val="1"/>' if text_has_rtl_characters(text) else ''
-    space_attr = ' xml:space="preserve"' if text != text.strip() else ""
-    return (
-        f'<a:r><a:rPr{language_attr}{alt_language_attr}{size_attr}{bold_attr}'
+    return text_runs_xml(
+        f'<a:rPr{language_attr}{alt_language_attr}{size_attr}{bold_attr}'
         f'{italic_attr}{underline_attr}{strike_attr}{baseline_attr}>'
         f'{outline_xml}'
         f'{color_xml}'
         f'{font_xml}'
         f'{rtl_xml}'
-        "</a:rPr>"
-        f"<a:t{space_attr}>{_xml_escape(text)}</a:t></a:r>"
+        "</a:rPr>",
+        text,
     )
 
 
@@ -1499,11 +1499,11 @@ _TEXT_LINE_FACTOR = 1.4  # PowerPoint line box per em, covering CJK faces' tall 
 def _table_text_height_emu(paragraphs_xml: str) -> int:
     """Estimate the vertical space the cell's paragraphs need in PowerPoint."""
     sizes = [int(value) for value in re.findall(r' sz="(\d+)"', paragraphs_xml)]
-    paragraph_count = max(1, paragraphs_xml.count("<a:p>"))
+    line_count = max(1, paragraphs_xml.count("<a:p>")) + paragraphs_xml.count("<a:br>")
     if not sizes:
         return 0
     line_px = max(sizes) / 100 / 0.75 * _TEXT_LINE_FACTOR
-    return px_to_emu(line_px * paragraph_count)
+    return px_to_emu(line_px * line_count)
 
 
 def _table_padding_attrs(

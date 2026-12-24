@@ -7,12 +7,12 @@ import io
 import re
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from coscribe_ooxml import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid, upright_picture
 from lxml import etree
 from PIL import Image
 from pptx import Presentation
@@ -176,6 +176,10 @@ def edit_deck(
         raise ValueError("oversized presentation or empty edit")
     if hashlib.sha256(data).hexdigest() != expected_revision:
         raise StaleRevision("presentation changed")
+    operations = [
+        replace(op, image=upright_picture(op.image)) if op.action == "picture" else op
+        for op in operations
+    ]
     prs: Any = Presentation(io.BytesIO(data))
     snapshot = inspect_deck(
         data, presentation=prs, slide_id=operations[0].slide_id if len(operations) == 1 else None

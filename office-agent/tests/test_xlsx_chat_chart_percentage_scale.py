@@ -94,7 +94,7 @@ def test_mixed_percentage_point_and_fraction_series_are_not_plotted_together(
         )
 
 
-@pytest.mark.parametrize("fmt", ["[>=1]0%;0", "0%%", "0_%", "0*%", "0.00E+00%", "0,%"])
+@pytest.mark.parametrize("fmt", ["0%%", "0_%", "0*%", "0.00E+00%", "0,%"])
 def test_ambiguous_or_repeated_scaling_is_not_guessed(tmp_path: Path, fmt: str) -> None:
     with pytest.raises(ValueError, match="percentage"):
         _card(tmp_path / "rates.xlsx", [(1, fmt), (2, fmt)])
@@ -113,6 +113,7 @@ def test_incompatible_scales_across_active_sections_are_not_combined(tmp_path: P
         ("0.0%;(0.0%);0", [-0.2, 0], True, ["(20.0%)", "0"]),
         ('0"%";(0"%");"-"', [20, 0], False, ["20%", "-"]),
         ('0%;(0%);"-"', [0, 0], True, ["-", "-"]),
+        ("[>=1]0%;0.0%", [0.5, 1], True, ["50.0%", "100%"]),
     ],
 )
 def test_a_separate_zero_display_keeps_the_percentage_scale(

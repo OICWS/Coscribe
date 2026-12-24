@@ -65,8 +65,9 @@ class Written:
         self.cells.setdefault(sheet, []).append((coordinate, looked))
 
 
-def _is_formula(value: Any) -> bool:
-    return isinstance(value, str) and value.startswith("=")
+def _is_formula(cell: Any) -> bool:
+    """By the cell's type: a text can also begin with `=`."""
+    return bool(cell.data_type == "f")
 
 
 def _is_number(value: Any) -> bool:
@@ -127,12 +128,9 @@ def _pattern_breaks(sheet: Any) -> list[Found]:
             if not _is_number(cell.value):
                 continue
             r, c = cell.row, cell.column
-            up, down = sheet.cell(r - 1, c).value if r > 1 else None, sheet.cell(r + 1, c).value
-            left = sheet.cell(r, c - 1).value if c > 1 else None
-            right = sheet.cell(r, c + 1).value
-            if (_is_formula(up) and _is_formula(down)) or (
-                _is_formula(left) and _is_formula(right)
-            ):
+            across = c > 1 and (sheet.cell(r, c - 1), sheet.cell(r, c + 1))
+            down = r > 1 and (sheet.cell(r - 1, c), sheet.cell(r + 1, c))
+            if any(pair and all(map(_is_formula, pair)) for pair in (down, across)):
                 found.append(
                     Found(
                         sheet.title,
@@ -292,7 +290,7 @@ def _before(path: Path, found: list[Found]) -> dict[tuple[str, str, str], float]
     names = {f.sheet for f in found} & set(workbook.sheetnames)
     shown = open_workbook(str(path), data_only=True)
     if any(
-        _is_formula(cell.value) and shown[name][cell.coordinate].value is None
+        _is_formula(cell) and shown[name][cell.coordinate].value is None
         for name in names
         for row in workbook[name].iter_rows()
         for cell in row

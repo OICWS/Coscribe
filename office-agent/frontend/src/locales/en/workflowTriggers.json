@@ -51,6 +51,7 @@
   "thisTaskOnlyReadAndWrite": "this task only · read and write",
   "aFolderAllowedWhileARun": "A folder allowed while a run waited, or for a folder input, is added here as this task only and can be removed.",
   "added": "Added",
+  "moved": "Moved",
   "changed": "Changed",
   "removed": "Removed",
   "versionCreated": "Created",

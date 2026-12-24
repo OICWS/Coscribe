@@ -201,6 +201,9 @@ same PR: `UPDATE_TOOL_SCHEMAS=1 pytest tests/test_tool_schema_snapshot.py` rewri
 Python (descriptions are hashed without their indentation). One file per tool and no totals, so
 two PRs that change different tools never conflict there.
 
+A new Office tool, operation or chart kind needs an edit in `tests/openxml/`. CI checks what the
+edits write against Microsoft's schema (`scripts/openxml_check/README.md`).
+
 A test that fails and then passes on the one rerun CI allows (`--reruns 1`) is a flake, not a
 pass: the run lists it at the end and in the job summary. Open an issue for it and mark it
 `@pytest.mark.quarantine(issue=N, until="YYYY-MM-DD")`, at most a week out. It keeps running and

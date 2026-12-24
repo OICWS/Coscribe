@@ -483,6 +483,31 @@ def _exact_moments(sheet: Any, name: str, fields: Fields) -> None:
             fields[name, "cell", address] += (serial,)
 
 
+def _result(cell: Any) -> tuple[str, str | None]:
+    return cell.get("t", "n"), cell.findtext(NAMESPACE + "v")
+
+
+def _filled_by_arrays(sheet: Any) -> list[tuple[int, ...]]:
+    """The ranges whose cells hold the results of one array formula in the first of them."""
+    from openpyxl.utils.cell import range_boundaries
+
+    found = []
+    for formula in sheet.iter(NAMESPACE + "f"):
+        area = formula.get("ref", "")
+        if formula.get("t") == "array" and ":" in area:
+            found.append(tuple(int(edge or 0) for edge in range_boundaries(area)))
+    return found
+
+
+def _inside(address: str, areas: list[tuple[int, ...]]) -> bool:
+    from openpyxl.utils.cell import coordinate_to_tuple
+
+    if not areas:
+        return False
+    row, column = coordinate_to_tuple(address)
+    return any(a[0] <= column <= a[2] and a[1] <= row <= a[3] for a in areas)
+
+
 def _package_fields(
     path: Path | BytesIO, workbook: Any, fields: Fields, gaps: _Gaps | None
 ) -> None:
@@ -507,13 +532,19 @@ def _package_fields(
                 node = sheet.find(NAMESPACE + tag)
                 if node is not None:
                     fields[name, label, ""] = _xml_fields(node)
+            filled = _filled_by_arrays(sheet)
             for address, cell in located_cells(sheet):
                 if cell.find(NAMESPACE + "f") is None:
+                    key = (name, "cell", address)
+                    if _inside(address, filled) and (known := fields.pop(key, None)):
+                        text = cell.get("t") in ("s", "inlineStr")
+                        result = ("str", str(known[1])) if text else _result(cell)
+                        fields[name, "recalculated", address] = result
                     continue
                 value = cell.findtext(NAMESPACE + "v")
                 # An empty value is a result only where it can be an empty text.
                 if value or (value is not None and cell.get("t") == "str"):
-                    fields[name, "recalculated", address] = (cell.get("t", "n"), value)
+                    fields[name, "recalculated", address] = _result(cell)
         fields.update(remainder(archive, parts))
 
 

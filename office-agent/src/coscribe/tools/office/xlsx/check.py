@@ -24,7 +24,9 @@ def workbook_findings(path: Path) -> tuple[list[dict[str, Any]], dict[str, str]]
     try:
         copy = out_dir / path.name
         shutil.copyfile(path, copy)
-        recalc = recalculate(copy, cache_source=lambda: snapshot(copy, open_workbook(copy)))
+        recalc = recalculate(
+            copy, cache_source=lambda: snapshot(copy, open_workbook(copy)), original=path
+        )
         workbook = open_workbook(str(copy))
         shown = open_workbook(str(copy), data_only=True)
         found = sheet_findings(workbook, shown, copy)

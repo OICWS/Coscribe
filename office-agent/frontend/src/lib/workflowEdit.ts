@@ -201,103 +201,110 @@ export function moveStep(workflow: Workflow, list: ListRef, index: number, delta
 
 // -- Renaming a value everywhere it's read ----------------------------------
 
-function renameRoot(reference: string, from: string, to: string): string {
-  if (reference === from) return to;
-  return reference.startsWith(`${from}.`) ? `${to}${reference.slice(from.length)}` : reference;
+/** Old names and their new ones. All apply at once: a name that is given up can be another's new one. */
+type Renames = ReadonlyMap<string, string>;
+
+function renameRoot(reference: string, renames: Renames): string {
+  for (const [from, to] of renames) {
+    if (reference === from) return to;
+    if (reference.startsWith(`${from}.`)) return to + reference.slice(from.length);
+  }
+  return reference;
 }
 
-function renameInText(text: string, from: string, to: string): string {
+function renameInText(text: string, renames: Renames): string {
   return text.replace(/\{\{\s*([a-z][a-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\s*\}\}/g, (whole, reference: string) =>
-    renameRoot(reference, from, to) === reference ? whole : `{{${renameRoot(reference, from, to)}}}`,
+    renameRoot(reference, renames) === reference ? whole : `{{${renameRoot(reference, renames)}}}`,
   );
 }
 
-function renameInValue(value: unknown, from: string, to: string): unknown {
-  if (typeof value === "string") return renameInText(value, from, to);
-  if (Array.isArray(value)) return value.map((item) => renameInValue(item, from, to));
+function renameInValue(value: unknown, renames: Renames): unknown {
+  if (typeof value === "string") return renameInText(value, renames);
+  if (Array.isArray(value)) return value.map((item) => renameInValue(item, renames));
   if (value !== null && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renameInValue(v, from, to)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renameInValue(v, renames)]));
   }
   return value;
 }
 
-function renameOperand(operand: Operand, from: string, to: string): Operand {
-  if ("ref" in operand) return { ref: renameRoot(operand.ref, from, to) };
-  if ("count" in operand) return { count: renameRoot(operand.count, from, to) };
+function renameOperand(operand: Operand, renames: Renames): Operand {
+  if ("ref" in operand) return { ref: renameRoot(operand.ref, renames) };
+  if ("count" in operand) return { count: renameRoot(operand.count, renames) };
   return operand;
 }
 
-function renameCondition(condition: Condition, from: string, to: string): Condition {
+function renameCondition(condition: Condition, renames: Renames): Condition {
   return {
     ...condition,
-    left: renameOperand(condition.left, from, to),
-    right: condition.right ? renameOperand(condition.right, from, to) : condition.right,
+    left: renameOperand(condition.left, renames),
+    right: condition.right ? renameOperand(condition.right, renames) : condition.right,
   };
 }
 
-function renameInStep(step: WorkflowStep, from: string, to: string): WorkflowStep {
+function renameInStep(step: WorkflowStep, renames: Renames): WorkflowStep {
   switch (step.kind) {
     case "tool":
-      return { ...step, args: renameInValue(step.args, from, to) as Record<string, unknown> };
+      return { ...step, args: renameInValue(step.args, renames) as Record<string, unknown> };
     case "script":
-      return { ...step, inputs: renameInValue(step.inputs, from, to) as Record<string, unknown> };
+      return { ...step, inputs: renameInValue(step.inputs, renames) as Record<string, unknown> };
     case "run_task":
-      return { ...step, inputs: renameInValue(step.inputs, from, to) as Record<string, string> };
+      return { ...step, inputs: renameInValue(step.inputs, renames) as Record<string, string> };
     case "llm":
-      return { ...step, prompt: renameInText(step.prompt, from, to) };
+      return { ...step, prompt: renameInText(step.prompt, renames) };
     case "agent":
-      return { ...step, goal: renameInText(step.goal, from, to) };
+      return { ...step, goal: renameInText(step.goal, renames) };
     case "check":
-      return { ...step, conditions: step.conditions.map((c) => renameCondition(c, from, to)) };
+      return { ...step, conditions: step.conditions.map((c) => renameCondition(c, renames)) };
     case "approval":
       return {
         ...step,
-        message: renameInText(step.message, from, to),
-        when: step.when.map((c) => renameCondition(c, from, to)),
+        message: renameInText(step.message, renames),
+        when: step.when.map((c) => renameCondition(c, renames)),
       };
     case "ask":
       return {
         ...step,
-        message: renameInText(step.message, from, to),
-        fields: step.fields.map((f) => (f.items ? { ...f, items: renameRoot(f.items, from, to) } : f)),
+        message: renameInText(step.message, renames),
+        fields: step.fields.map((f) => (f.items ? { ...f, items: renameRoot(f.items, renames) } : f)),
       };
     case "wait":
       return {
         ...step,
-        path: step.path ? renameInText(step.path, from, to) : step.path,
-        on: step.on ? renameInText(step.on, from, to) : step.on,
+        path: step.path ? renameInText(step.path, renames) : step.path,
+        on: step.on ? renameInText(step.on, renames) : step.on,
       };
     case "remember": {
       // A memory value renamed: its remember steps keep it under the new name.
-      const name = from === `memory.${step.name}` ? to.slice("memory.".length) : step.name;
-      return { ...step, name, value: renameInText(step.value, from, to) };
+      const name = renameRoot(`memory.${step.name}`, renames).slice("memory.".length);
+      return { ...step, name, value: renameInText(step.value, renames) };
     }
     case "branch":
-      return { ...step, conditions: step.conditions.map((c) => renameCondition(c, from, to)) };
+      return { ...step, conditions: step.conditions.map((c) => renameCondition(c, renames)) };
     case "choice":
-      return { ...step, value: renameRoot(step.value, from, to) };
+      return { ...step, value: renameRoot(step.value, renames) };
     case "parallel":
       return step;
     case "loop":
       return {
         ...step,
-        over: renameRoot(step.over, from, to),
-        collect: step.collect ? renameRoot(step.collect, from, to) : null,
-        until: (step.until ?? []).map((c) => renameCondition(c, from, to)),
+        over: renameRoot(step.over, renames),
+        collect: step.collect ? renameRoot(step.collect, renames) : null,
+        until: (step.until ?? []).map((c) => renameCondition(c, renames)),
       };
   }
 }
 
-/** Every read of `from` in the steps after `afterStepId` (in document
- * order, nested steps included; null for all of them) now reads `to`, so
- * renaming a result, an input or a loop's item doesn't break the steps
- * that use it. */
-export function renameValue(workflow: Workflow, from: string, to: string, afterStepId: string | null): Workflow {
-  if (from === to) return workflow;
+/** Every read of an old name in the steps after `afterStepId` (in document
+ * order, nested steps included; null for all of them) now reads its new
+ * one, so renaming a result, inputs or a loop's item doesn't break the
+ * steps that use them. */
+export function renameValues(workflow: Workflow, changed: [string, string][], afterStepId: string | null): Workflow {
+  const renames: Renames = new Map(changed.filter(([from, to]) => from !== to));
+  if (renames.size === 0) return workflow;
   const placed = placeSteps(everyStep(workflow));
   const after = placed.find((p) => p.step.id === afterStepId)?.number ?? 0;
   const later = new Set(placed.filter((p) => p.number > after).map((p) => p.step.id));
-  return mapWorkflow(workflow, (step) => (later.has(step.id) ? renameInStep(step, from, to) : step));
+  return mapWorkflow(workflow, (step) => (later.has(step.id) ? renameInStep(step, renames) : step));
 }
 
 export const EMPTY_WORKFLOW: Workflow = { version: 1, inputs: [], steps: [] };

@@ -3,7 +3,7 @@
 ## Purpose
 Owns PowerPoint tools and the app wrapper (`engine/`) around the `coscribe_pptx` builder, checks, inspection, native patching, SVG conversion and manifest.
 The app owns source reads, object and XML edits, review, QA (`qa.py`), locks, revision checks, publication and history.
-Word, Excel, PDF and the viewer's rendering belong elsewhere.
+Word, Excel, PDF and the viewer's rendering belong elsewhere. `coscribe_pptx.slide_text` is the one reader of what a slide says (Read, Grep, the comparison and the checks): add a kind of content there, never a second walk.
 For picture redraws see `picture_measure.py`, `picture_reference.py` (text geometry), `picture_dashes.py`,
 `picture_strokes.py`, `picture_alike.py`, `picture_align.py` and `engine/picture_sizes.py` (compare text sizes).
 
@@ -23,7 +23,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
   Request parts with `include_selection=true` for the tree and revision. PUT path, version,
   revision, key, action and arguments to the slide's `icon` route. `save_slide` keeps the SVG
   via `edit_page_icon` or `engine/svg_text.py`. Reopen parts after edits. Never index a child.
-- `engine/local_title.py` writes a proved title text change into that slide's XML only. Before it returns, it checks that the staged package, sources, manifest and undo copy describe the same revision. Other title changes rebuild the deck. `engine/retained_png.py` reuses the built slide's copy of the deck's only linked PNG when the file is gone. `UnsafeRebuild` names the slide and cause for the panel.
+- `engine/local_edit.py` writes a proved change of a generated SVG page into that slide's XML only: the frames, words and colours of objects (`engine/svg_objects.py`). It builds the page as it is and must get the saved slide, then takes from the edited build only what the request names. Before it returns, it checks that the staged package, sources, manifest and undo copy describe the same revision. Other changes rebuild the deck. `engine/retained_png.py` reuses the built slide's copy of the deck's only linked PNG when the file is gone. `UnsafeRebuild` names the slide and cause for the panel.
 - Preserve the template selector on edits. Rebuild from the verified template and show its artwork as a read-only layer.
 - For imported decks, `coscribe_pptx.inspect_deck` supplies the revision, IDs and actions. `engine/native_text.py` reads inherited styles for display only.
   Keep the preview, file lock, publication and conversation history in the app.
@@ -36,7 +36,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
 - `EditSlideText` and `EditShape` take a single target or `edits` as a JSON array string.
   Verify native edits with `DeckEdit` in `edit_commit.py`. For a page picture, bind the compiled page before save and verify it inside the panel commit.
-- Every write is validated against the OOXML schemas before the file is touched.
+- Every write is validated against the OOXML schemas before the file is touched. Slides leave through `coscribe_pptx.slide_removal`, pictures enter through `coscribe_ooxml.upright_picture`.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
   Compare package contents and slide hashes with the last build. Never adopt the current
   file as proof for an older record. See `tests/test_deck_package.py` (#1408).
@@ -49,7 +49,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - `WritePresentation` and `FillTemplate` bind destination and template before rendering. `WholeFileWrite` verifies the full replacement and reports the prior slide count.
 
 ## Tests
-`tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_title.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
+`tests/test_verified_whole_file_writers.py`, `tests/test_office_revision_checks.py`, `tests/test_deck_native_edit.py`, `tests/test_local_slide_edit.py`, `tests/test_retained_slide_picture.py`, `tests/tools/office/pptx/` (the tool tests, one file per concern: layouts, charts, animation,
 templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 `tests/test_pptx_*.py`, `tests/test_office_golden.py` (XML goldens), `tests/test_evals_pptx.py`.
 
@@ -57,4 +57,4 @@ templates, ...; shared builders in `helpers.py`), `tests/test_deck_engine*.py`,
 Check fonts, charts, animations and transitions in generated and edited decks in PowerPoint on Windows.
 
 ## Reviewed
-2026-12-22 (local title saves, staged revision check and retained pictures, #1786).
+2026-12-24 (local moves, resizes, words and colours, #1786). 2026-12-22 (local title saves, staged revision check and retained pictures, #1786).

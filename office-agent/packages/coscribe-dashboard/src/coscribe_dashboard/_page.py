@@ -92,8 +92,21 @@ def _check_columns(name: str, info: dict[str, Any], raw: Any, rows: list[dict[st
 
 
 def _read_json(path: Path, label: str) -> Any:
+    def whole(digits: str) -> int:
+        number = int(digits)
+        # A page holds every number as a double, which would show another order id.
+        if number.bit_length() > 53 and (
+            number.bit_length() > 1023 or int(float(number)) != number
+        ):
+            raise DashboardDataError(
+                f"{label} holds {digits[:40]}, a number a page would change; write it as text"
+            )
+        return number
+
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"), parse_int=whole)
+    except DashboardDataError:
+        raise
     except OSError as exc:
         raise DashboardDataError(f"{label} could not be read") from exc
     except ValueError as exc:
