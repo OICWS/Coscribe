@@ -36,7 +36,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
 - `EditSlideText` and `EditShape` take a single target or `edits` as a JSON array string.
   Verify native edits with `DeckEdit` in `edit_commit.py`. For a page picture, bind the compiled page before save and verify it inside the panel commit.
-- Every write is validated against the OOXML schemas before the file is touched.
+- Every write is validated against the OOXML schemas before the file is touched. Slides leave through `coscribe_pptx.slide_removal`, pictures enter through `coscribe_ooxml.upright_picture`.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
   Compare package contents and slide hashes with the last build. Never adopt the current
   file as proof for an older record. See `tests/test_deck_package.py` (#1408).

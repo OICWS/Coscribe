@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from xml.etree import ElementTree as ET
 
+from coscribe_ooxml import upright_picture
 from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
 from coscribe_pptx import convert_page, edit_page_icon, inspect_page
 from coscribe_pptx import validated_picture as validated_picture
@@ -444,6 +445,7 @@ def add_slide_asset(
     deck: Path, name: str, data: bytes, *, index: int, version: str
 ) -> dict[str, Any]:
     """Reserve a new name only for the slide revision that requested the upload."""
+    data = upright_picture(data)
     picture = validated_picture(data)
     if picture["format"] in _LEGACY_RASTERS:
         # Keep native PPTX bytes intact. Page assets must also render in the browser.
