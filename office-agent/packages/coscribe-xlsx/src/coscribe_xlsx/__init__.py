@@ -14,6 +14,7 @@ from .opening import open_workbook, shown_text, stored_text, value_text
 from .parts import located_cells
 from .reading import CellReading, SheetReadError, SheetReading, read_sheet
 from .remainder import KINDS as UNTYPED_KINDS
+from .schema_order import write_in_schema_order
 from .scope import WITH_CELL, Differences, Scope
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "stored_text",
     "table_binding",
     "value_text",
+    "write_in_schema_order",
 ]

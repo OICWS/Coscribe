@@ -18,7 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from coscribe_xlsx import full_calc_on_load, snapshot
+from coscribe_xlsx import full_calc_on_load, snapshot, write_in_schema_order
 from coscribe_xlsx.columns import explicit_width_starts
 from coscribe_xlsx.parts import sheet_parts
 
@@ -50,7 +50,6 @@ from .guard import (
 from .original import Original, put_numbers, rounded_numbers
 from .overview import sheet_layout
 from .patch import CellPatch
-from .schema_order import write_in_schema_order
 from .sheet_names import Sheets, refuse_built_addresses, rename, settle, tables_on, users_of
 from .table_headings import follow_headings
 

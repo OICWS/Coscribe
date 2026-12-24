@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from lxml import etree
 from openpyxl import Workbook, load_workbook
 
 from coscribe.tools.office.xlsx.blocks import parse_blocks, parse_ops
@@ -1272,3 +1273,30 @@ def test_write_cells_preserves_pie_of_pie_on_two_saves(tmp_path: Path, label: st
         assert pie.find("{*}serLines") is not None
         assert pie.find("{*}splitPos").get("val") == "2"
         assert pie.findtext(".//{*}dLbl/{*}tx/{*}rich/{*}p/{*}r/{*}t") == label
+
+
+def test_fonts_joined_pies_and_scatters_follow_the_workbook_schema(tmp_path: Path) -> None:
+    rows = [["Part", "Share", "Rest"], ["A", 5, 1], ["B", 3, 2], ["C", 2, 3], ["D", 1, 4]]
+    charts = [
+        {"op": "chart", "sheet": "S", "kind": kind, "source": "A1:B5", "at": f"E{at}"}
+        for kind, at in (("pie_of_pie", 2), ("scatter", 20))
+    ]
+    path = tmp_path / "book.xlsx"
+    styles = {"0": {"bold": True, "italic": True, "color": "FFFFFF"}}
+    write_cells(path, [{"sheet": "S", "rows": rows, "row_styles": styles}])
+    modify_workbook(path, charts)
+    with zipfile.ZipFile(path) as package:
+        fonts = etree.fromstring(package.read("xl/styles.xml")).findall("{*}fonts/{*}font")
+        drawn = [package.read(n) for n in package.namelist() if n.startswith("xl/charts/chart")]
+    plots = {
+        etree.QName(node).localname: [etree.QName(child).localname for child in node]
+        for chart in drawn
+        for node in etree.fromstring(chart).find(".//{*}plotArea")
+    }
+
+    order = ["b", "i", "sz", "color", "name", "family", "scheme"]
+    for font in fonts:
+        names = [etree.QName(child).localname for child in font]
+        assert names == sorted(names, key=order.index)
+    assert plots["ofPieChart"][0] == "ofPieType"
+    assert plots["scatterChart"][0] == "scatterStyle"

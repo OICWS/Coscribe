@@ -8,10 +8,10 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from coscribe_xlsx import write_in_schema_order
 from coscribe_xlsx.parts import NAMESPACE
 
 from .affected import Unsupported
-from .schema_order import write_in_schema_order
 
 PART = "xl/styles.xml"
 _PARTS = (("font", "fonts", "Font"), ("fill", "fills", "Fill"), ("border", "borders", "Border"))
