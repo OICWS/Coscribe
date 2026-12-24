@@ -3,6 +3,7 @@
 import base64
 import json
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
@@ -11,6 +12,7 @@ from zipfile import ZipFile
 
 import pytest
 from langchain_core.messages import AIMessage
+from lxml import etree
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pypdf import PdfReader, PdfWriter
@@ -287,7 +289,7 @@ def test_the_print_route_accepts_reordered_font_settings_and_no_other_font(
     routing_cases._print(tmp_path)
     original = (tmp_path / "shipping.xlsx").read_bytes()
 
-    def saved(old: bytes, new: bytes) -> bytes:
+    def saved(change: Callable[[etree._Element], None]) -> bytes:
         out = BytesIO()
         with ZipFile(BytesIO(original)) as source, ZipFile(out, "w") as target:
             for name in source.namelist():
@@ -295,16 +297,20 @@ def test_the_print_route_accepts_reordered_font_settings_and_no_other_font(
                 if name == "xl/workbook.xml":
                     data = data.replace(b"$E$12", b"$E$14", 1)
                 if name == "xl/styles.xml":
-                    assert old in data
-                    data = data.replace(old, new, 1)
+                    styles = etree.fromstring(data)
+                    change(styles.find(".//{*}font"))
+                    data = etree.tostring(styles)
                 target.writestr(name, data)
         return out.getvalue()
 
-    name, size = b'<name val="Calibri"/>', b'<sz val="11"/>'
-    between = b'<family val="2"/><color theme="1"/>'
-    reordered = saved(name + between + size, size + between + name)
-    assert routing_cases._print_ok(original, reordered)
-    assert not routing_cases._print_ok(original, saved(size, b'<sz val="12"/>'))
+    def reorder(font: etree._Element) -> None:
+        font[:] = reversed(font)
+
+    def enlarge(font: etree._Element) -> None:
+        font.find("{*}sz").set("val", "12")
+
+    assert routing_cases._print_ok(original, saved(reorder))
+    assert not routing_cases._print_ok(original, saved(enlarge))
 
 
 def test_correct_pdf_footer_accepts_a_different_font_and_position(tmp_path: Path) -> None:
