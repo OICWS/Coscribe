@@ -684,6 +684,9 @@ class ShapeToolsMixin(ToolkitBase):
                 chart_xl_type, left, top, width, height, chart_data
             )
             chart = graphic_frame.chart
+            for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
+                # python-pptx gives a bar chart negative axis numbers, against the schema.
+                number.set("val", number.get("val").lstrip("-"))
             for plot in chart.plots:
                 if isinstance(plot, BarPlot):
                     for series in plot.series:
