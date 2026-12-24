@@ -5,7 +5,7 @@ holds the create/list/pause/resume/delete half, covered by
 tests/test_scheduled_tasks_tool.py instead).
 
 Same pattern test_selfwake_resume.py already established: a real
-(tmp-file) AsyncSqliteSaver checkpointer + a scripted fake chat model,
+(temporary) chat store checkpointer + a scripted fake chat model,
 skipping the FastAPI/WebSocket layer entirely -- what's under test is the
 poll-and-resume logic itself.
 """
@@ -22,11 +22,11 @@ pytest.importorskip("langgraph", reason="needs the langgraph_spike extra install
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from coscribe.config import Settings
 from coscribe.conversation import ChatSessionLG
 from coscribe.conversation import session as conversation_session
+from coscribe.runtime_lg import CheckpointConversations
 from coscribe.runtime_lg.scheduled_tasks import (
     _run_in_session,
     fire_trigger_now,
@@ -148,7 +148,7 @@ async def test_due_recurring_prompt_trigger_fires_and_advances(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="here's your summary")])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         stale_next_run = (datetime.now() - timedelta(minutes=5)).isoformat()
@@ -188,7 +188,7 @@ async def test_each_run_starts_a_fresh_conversation(
         responses=[AIMessage(content="first answer"), AIMessage(content="second answer")]
     )
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-fresh", notes_enabled=False))
@@ -210,7 +210,7 @@ async def test_due_one_time_trigger_fires_and_disables_itself(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="done")])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(
@@ -237,7 +237,7 @@ async def test_not_yet_due_trigger_stays_untouched(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="too early")])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         future_next_run = (datetime.now() + timedelta(hours=1)).isoformat()
@@ -265,7 +265,7 @@ async def test_disabled_trigger_is_never_due_even_if_next_run_at_is_past(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(
@@ -326,7 +326,7 @@ async def test_fire_trigger_now_runs_immediately_without_touching_the_schedule(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="ran on demand")])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         original_next_run = (datetime.now() + timedelta(hours=6)).isoformat()
@@ -366,7 +366,7 @@ async def test_external_cancellation_during_a_scheduled_turn_records_stopped(
 
     # Cancel the owner inside the real turn's CancelledError handler, without using Stop.
     monkeypatch.setattr(ChatSessionLG, "_stream_turn", hold_stream)
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "runs.sqlite")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path / "runs.sqlite") as checkpointer:
         model = FakeToolCallingChatModel(responses=[])
         get_session = await _make_get_session(settings, checkpointer, model, monkeypatch)
         task = asyncio.create_task(
@@ -388,7 +388,7 @@ async def test_fire_trigger_now_preserves_paused_state(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="ran while paused")])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-8", enabled=False))
@@ -407,7 +407,7 @@ async def test_fire_trigger_now_unknown_id_raises_keyerror(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         with pytest.raises(KeyError):
             await fire_trigger_now(settings.state_dir, "does-not-exist", get_session)
@@ -429,7 +429,7 @@ async def test_notes_are_in_the_run_prompt_and_the_run_can_update_them(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-notes", prompt="Reconcile new invoices"))
@@ -453,7 +453,7 @@ async def test_notes_disabled_leaves_them_out_of_the_prompt(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="done")])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-nonotes", notes_enabled=False))
@@ -512,7 +512,7 @@ async def test_approval_mode_auto_or_skip_auto_approves_a_gated_call(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(
@@ -544,7 +544,7 @@ async def test_approval_mode_manual_parks_the_run_as_needs_approval(
     call = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="", tool_calls=[call])])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-manual", prompt="Write hi to note.txt"))
@@ -570,7 +570,7 @@ async def test_approval_mode_auto_is_restored_after_the_run(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         monkeypatch.setattr(
             conversation_session,
             "resolve_chat_model",
@@ -650,7 +650,7 @@ async def test_approval_mode_auto_approves_edits_and_hands_code_to_the_reviewer(
         return Verdict(False, "the task never asks for a script")
 
     monkeypatch.setattr(approval_scope, "review_action", review_action)
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.sqlite")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         ScheduledTriggerStore(settings.state_dir).save(
             _trigger("trig-auto", approval_mode="auto", notes_enabled=False)
@@ -682,7 +682,7 @@ async def test_approval_mode_skip_runs_code_without_asking(
             AIMessage(content="done"),
         ]
     )
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.sqlite")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         ScheduledTriggerStore(settings.state_dir).save(
             _trigger("trig-skip", approval_mode="skip", notes_enabled=False)
@@ -719,7 +719,7 @@ async def test_approval_mode_skip_still_obeys_a_forbidding_exec_policy(
             AIMessage(content="done"),
         ]
     )
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.sqlite")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         ScheduledTriggerStore(settings.state_dir).save(
             _trigger("trig-skip-policy", approval_mode="skip", notes_enabled=False)
@@ -761,7 +761,7 @@ async def test_finishing_a_parked_auto_run_keeps_its_tier(
 
     tab = _WatchingTab()
     sessions: list[Any] = []
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.sqlite")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-resume", approval_mode="manual", notes_enabled=False))
@@ -804,7 +804,7 @@ async def test_trigger_model_override_switches_the_session_before_firing(
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="ran with override")])
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-12", model="fake:other-model"))
@@ -838,7 +838,7 @@ async def test_a_run_streams_live_to_a_tab_watching_its_thread(
 
     tab = _WatchingTab()
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-live", notes_enabled=False))
@@ -874,7 +874,7 @@ async def test_history_shows_a_starting_runs_prompt_exactly_once(
             self.events.append(data)
 
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         session = await get_session(run_thread_id("trig-h", "r1"))
         prompt = '[Scheduled run of "T" · started manually · 2026-09-23 09:00. x]\n\nDo it'
@@ -914,7 +914,7 @@ async def test_a_run_parked_on_approval_offers_it_to_a_watching_tab(
     tab = _WatchingTab()
     sessions: list[Any] = []
     checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with AsyncSqliteSaver.from_conn_string(str(checkpoint_path)) as checkpointer:
+    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         store = ScheduledTriggerStore(settings.state_dir)
         store.save(_trigger("trig-offer", prompt="Write hi to note.txt", notes_enabled=False))
