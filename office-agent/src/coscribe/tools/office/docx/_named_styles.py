@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, NamedTuple
+from xml.sax.saxutils import quoteattr
 
 from ._section_headings import UnclearOutline, paragraph_levels
 
@@ -112,7 +114,7 @@ def table_grid(document: Any) -> Any:
     if (own := _named(document, "Table Grid", WD_STYLE_TYPE.TABLE)) is not None:
         return own
     base = document.styles.default(WD_STYLE_TYPE.TABLE)
-    based_on = f'<w:basedOn w:val="{base.style_id}"/>' if base is not None else ""
+    based_on = f"<w:basedOn w:val={quoteattr(base.style_id)}/>" if base is not None else ""
     border = 'w:val="single" w:sz="4" w:space="0" w:color="auto"'
     sides = "".join(
         f"<w:{side} {border}/>" for side in ("top", "left", "bottom", "right", "insideH", "insideV")
@@ -155,7 +157,7 @@ def heading_style(document: Any, level: int, body_size: float) -> Any:
     ]
     if outlined:
         return outlined[0]
-    body = body_style(document).style_id
+    body = quoteattr(body_style(document).style_id)
     size = round(body_size * _HEADING_SCALE.get(level, 1.0) * 2)
     look = _parse(f'<w:rPr><w:b/><w:bCs/><w:sz w:val="{size}"/><w:szCs w:val="{size}"/></w:rPr>')
     # The face and colour of the document's own headings, from the nearest one.
@@ -173,7 +175,7 @@ def heading_style(document: Any, level: int, body_size: float) -> Any:
         document,
         f"Heading{level}",
         f'<w:style w:type="paragraph"><w:name w:val="heading {level}"/>'
-        f'<w:basedOn w:val="{body}"/><w:next w:val="{body}"/><w:uiPriority w:val="9"/><w:qFormat/>'
+        f'<w:basedOn w:val={body}/><w:next w:val={body}/><w:uiPriority w:val="9"/><w:qFormat/>'
         '<w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="80"/>'
         f'{_indent(document, 0, 0)}<w:outlineLvl w:val="{level - 1}"/></w:pPr></w:style>',
     )
@@ -253,11 +255,11 @@ def _ordered(abstract: Any) -> bool | None:
     return True if plain and _val(level, "numFmt") in ("", "decimal") else None
 
 
-def _is_heading(document: Any, style: Any) -> bool:
+def _is_heading(level_of: Callable[[Any], int | None], style: Any) -> bool:
     """Whether text in this style is a heading, which a list item must not become."""
-    item = _parse(f'<w:p><w:pPr><w:pStyle w:val="{style.style_id}"/></w:pPr></w:p>')
+    item = _parse(f"<w:p><w:pPr><w:pStyle w:val={quoteattr(style.style_id)}/></w:pPr></w:p>")
     try:
-        return paragraph_levels(document)(item) is not None
+        return level_of(item) is not None
     except UnclearOutline:
         return True
 
@@ -277,10 +279,10 @@ class ListStyles:
         self._document = document
         self._found: dict[bool, ListStyle] = {}
         self._used = Counter(p.style.style_id for p in document.paragraphs if p.style is not None)
+        self._level_of = paragraph_levels(document)
         self._examples = self._read_examples()
 
     def _read_examples(self) -> dict[bool, _Example]:
-        level_of = paragraph_levels(self._document)
         found: dict[bool, _Example] = {}
         for paragraph in self._document.paragraphs:
             number, depth = _style_number(paragraph.style)
@@ -290,10 +292,10 @@ class ListStyles:
             ordered = None if abstract is None else _ordered(abstract)
             if ordered is None or ordered in found:
                 continue
-            if _is_heading(self._document, paragraph.style):
+            if _is_heading(self._level_of, paragraph.style):
                 continue
             try:
-                if level_of(paragraph._p) is not None:
+                if self._level_of(paragraph._p) is not None:
                     continue
             except UnclearOutline:
                 continue
@@ -323,7 +325,7 @@ class ListStyles:
             abstract = _abstract(self._document, number) if number and depth == "0" else None
             if abstract is None or _ordered(abstract) is not ordered:
                 continue
-            if not _DEEPER.search(style.name or "") and not _is_heading(self._document, style):
+            if not _DEEPER.search(style.name or "") and not _is_heading(self._level_of, style):
                 named.append(ListStyle(style, int(number), False))
         return max(named, key=lambda s: self._used[s.style.style_id], default=None)
 
@@ -340,7 +342,8 @@ class ListStyles:
             document,
             name.replace(" ", ""),
             f'<w:style w:type="paragraph"><w:name w:val="{name}"/>'
-            f'<w:basedOn w:val="{base.style_id}"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/>'
+            f"<w:basedOn w:val={quoteattr(base.style_id)}/>"
+            '<w:uiPriority w:val="99"/><w:unhideWhenUsed/>'
             f'<w:pPr><w:numPr><w:numId w:val="{number}"/></w:numPr>{together}</w:pPr></w:style>',
         )
         if indent is not None:

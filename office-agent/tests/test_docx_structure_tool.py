@@ -721,6 +721,15 @@ def test_a_numbered_heading_style_is_not_taken_for_a_list_style(
     assert next(p for p in document.paragraphs if p.text == "order").style.name == "List Number"
 
 
+def test_a_style_id_with_an_ampersand_is_kept(tmp_path: Path) -> None:
+    styles = _style("R&amp;D", "Research", _IN_LIST)
+    body = "<w:p><w:r><w:t>Start</w:t></w:r></w:p>" + _item("old", '<w:pStyle w:val="R&amp;D"/>')
+    path = _file_without_styles(tmp_path / "a.docx", body, styles, _numbering("%1)"))
+    document = _write(path, _LISTS)
+
+    assert document.styles["List Number"].base_style.style_id == "R&D"
+
+
 def test_a_list_style_without_a_marker_gets_one(tmp_path: Path) -> None:
     styles = _style("b", "List Bullet", "") + _style("n", "List Number", "")
     document = _write(_file_without_styles(tmp_path / "a.docx", styles=styles), _LISTS)
