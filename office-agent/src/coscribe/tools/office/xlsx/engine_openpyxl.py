@@ -7,6 +7,8 @@ from collections.abc import Iterator
 from copy import copy
 from typing import TYPE_CHECKING, Any
 
+from coscribe_xlsx import stored_text
+
 from .blocks import Block, Cell
 
 if TYPE_CHECKING:
@@ -123,7 +125,8 @@ def _put(sheet: Worksheet, row: int, col: int, cell: Cell, block: Block) -> Any:
     from openpyxl.comments import Comment
 
     target = sheet.cell(row, col)
-    target.value = cell.value
+    typed = isinstance(cell.value, str) and (cell.text or not cell.value.startswith("="))
+    target.value = stored_text(cell.value) if typed else cell.value
     if cell.text:
         target.data_type = "s"
     if block.like_row is not None:

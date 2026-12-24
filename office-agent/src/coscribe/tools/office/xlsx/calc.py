@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_xlsx.parts import NAMESPACE as _NAMESPACE
-from coscribe_xlsx.parts import sheet_parts
+from coscribe_xlsx.parts import located_cells, sheet_parts
 
 from ..._file_locks import write_atomically
 from .precedents import Fields, Precedents
@@ -128,18 +128,54 @@ def _split(address: str) -> tuple[int, int]:
     return row, column_index_from_string(letters)
 
 
+# IronCalc takes a stored text for the shown one, so `_x000D_` counts as seven characters and a
+# result can't be told from a formula's own literal. A character XML can't hold stands in its copy
+# as one of a private range.
+_PRIVATE = 0x10FF00
+_CONTROL = {code: chr(_PRIVATE + code) for code in range(32) if code not in (9, 10)}
+_ESCAPE = re.compile(rb"_x[0-9A-Fa-f]{4}_")
+_TEXT = re.compile(r"(<(?:\w+:)?t(?:\s[^>]*)?>)([^<]*_x[^<]*)(?=</)")
+
+
+def _with_shown_texts(part: bytes) -> bytes:
+    from xml.sax.saxutils import escape, unescape
+
+    from coscribe_xlsx import shown_text
+
+    def shown(found: re.Match[str]) -> str:
+        return found[1] + escape(shown_text(unescape(found[2])).translate(_CONTROL))
+
+    return _TEXT.sub(shown, part.decode("utf-8")).encode("utf-8")
+
+
+def _stored_result(value: Any) -> Any:
+    from coscribe_xlsx import stored_text
+
+    if not isinstance(value, str) or isinstance(value, CellError):
+        return value
+    codes = {_PRIVATE + code: f"_x{code:04X}_" for code in _CONTROL}
+    return stored_text(value).translate(codes)
+
+
 @contextmanager
 def _engine_readable(path: Path) -> Iterator[Path]:
     """`path`, or a copy IronCalc can open. openpyxl writes a sheet's comments part with an
     absolute target (`/xl/comments/comment1.xml`) that IronCalc joins onto the sheet's folder
-    and then fails to find ("Zip Error"), so every workbook with a note got no values. Only
-    the copy is changed; the values are written into the real file."""
+    and then fails to find ("Zip Error"), so every workbook with a note got no values. And it
+    knows no escapes in texts. Only the copy is changed; the values are written into the real
+    file."""
     with zipfile.ZipFile(path) as archive:
         rels = [
             n for n in archive.namelist() if re.fullmatch(r"xl/worksheets/_rels/[^/]+\.rels", n)
         ]
         absolute = [n for n in rels if b'Target="/xl/' in archive.read(n)]
-        if not absolute:
+        escaped = {
+            name
+            for name in archive.namelist()
+            if re.fullmatch(r"xl/(?:sharedStrings|worksheets/[^/]+)\.xml", name, re.IGNORECASE)
+            and _ESCAPE.search(archive.read(name))
+        }
+        if not absolute and not escaped:
             yield path
             return
         with tempfile.TemporaryDirectory(prefix="coscribe_calc_") as folder:
@@ -149,6 +185,8 @@ def _engine_readable(path: Path) -> Iterator[Path]:
                     data = archive.read(info.filename)
                     if info.filename in absolute:
                         data = data.replace(b'Target="/xl/', b'Target="../')
+                    if info.filename in escaped:
+                        data = _with_shown_texts(data)
                     out.writestr(info, data)
             yield copy
 
@@ -162,11 +200,11 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
         cells, defined, date1904 = _formula_cells(path)
         calendar = None
         if date1904 and cells:
-            from openpyxl import load_workbook
+            from coscribe_xlsx import open_workbook
 
             # IronCalc uses the 1900 calendar. Follow inputs because even a
             # plain number can depend on a date function on another sheet.
-            calendar = Precedents(load_workbook(path), {}, {})
+            calendar = Precedents(open_workbook(path), {}, {})
         with _engine_readable(path) as readable:
             model = ironcalc.load_from_xlsx(str(readable), "en", "UTC")
         model.evaluate()
@@ -202,7 +240,7 @@ def evaluate(path: Path) -> tuple[dict[str, dict[str, Any]], list[str], str | No
                     unchecked.append(f"{sheet}!{address}")
                     continue
                 value = CellError(value)
-            values.setdefault(sheet, {})[address] = value
+            values.setdefault(sheet, {})[address] = _stored_result(value)
     return values, unchecked, problem
 
 
@@ -218,9 +256,9 @@ def _write_values(path: Path, values: dict[str, dict[str, Any]]) -> None:
         if part is None or part not in entries:
             continue
         root = etree.fromstring(entries[part])
-        for cell in root.iter(f"{_NAMESPACE}c"):
-            if cell.get("r") in cells and cell.find(f"{_NAMESPACE}f") is not None:
-                put_result(cell, cells[cell.get("r", "")])
+        for address, cell in located_cells(root):
+            if address in cells and cell.find(f"{_NAMESPACE}f") is not None:
+                put_result(cell, cells[address])
         entries[part] = etree.tostring(
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
@@ -265,7 +303,7 @@ def recalculate(
         return {"status": "skipped", "skipped_reason": problem}
     unchanged = []
     if unchecked and (before is not None or cache_source is not None):
-        from openpyxl import load_workbook
+        from coscribe_xlsx import open_workbook
 
         source = cache_source() if cache_source is not None else before
         assert source is not None
@@ -275,7 +313,7 @@ def recalculate(
             for address, value in cells.items()
             for text, kind in [as_cached(value)]
         }
-        book = load_workbook(path)
+        book = open_workbook(path)
         inputs = Precedents(book, source, computed)
         remaining = []
         for where in unchecked:

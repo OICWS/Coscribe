@@ -707,8 +707,11 @@ def _print(workbook: Workbook, op: dict[str, Any]) -> None:
         sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = int(op["fit_width"]), 0
     if op.get("repeat_rows"):
         sheet.print_title_rows = str(op["repeat_rows"])
+        sheet.defined_names.pop("_xlnm.Print_Titles", None)
     if op.get("area"):
         sheet.print_area = str(op["area"])
+        # One worked out by a formula would stand beside it.
+        sheet.defined_names.pop("_xlnm.Print_Area", None)
 
 
 def _name(workbook: Workbook, op: dict[str, Any]) -> None:

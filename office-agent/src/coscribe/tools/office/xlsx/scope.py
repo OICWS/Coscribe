@@ -186,6 +186,10 @@ class Scope(ComparisonScope):
                 self.requested.add((op["sheet"], kind, ""))
                 if kind == "print":
                     self.allowed.add((op["sheet"], "setting", "sheetPr"))
+                    # The new setting takes the place of one worked out by a formula.
+                    for key, name in (("area", "Print_Area"), ("repeat_rows", "Print_Titles")):
+                        if op.get(key):
+                            self.allowed.add((op["sheet"], "name", f"_xlnm.{name}"))
 
     def checkboxes(self, op: dict[str, Any], boxes: list[Any]) -> None:
         from openpyxl.utils import get_column_letter
