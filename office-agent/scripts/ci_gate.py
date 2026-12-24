@@ -115,6 +115,11 @@ def rerun() -> int:
         jobs = _api(f"actions/runs/{run_id}/jobs?per_page=100")["jobs"]
         steps = [step for job in jobs for step in job["steps"]]
         if any(step["name"] == STEP and step["conclusion"] == "failure" for step in steps):
+            # A run keeps the limits of the commit it started from, so it can refuse what `main`
+            # allows. Its end starts this script again: without this stop, that never ends.
+            if runs[0]["run_attempt"] > 1:
+                print(f"#{pull['number']} was turned away twice. Merge main into it to start it.")
+                continue
             path = f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/rerun-failed-jobs"
             subprocess.run(["gh", "api", "-X", "POST", path], check=True)
             print(f"Started #{pull['number']} again.")
