@@ -90,8 +90,11 @@ def _series_values(
                 else cell.value
                 for cell in cells
             ]
+            leaves_out = any(top <= row <= bottom for row in hidden_rows) or any(
+                left <= column <= right for column in hidden_columns
+            )
             # The chart's own copy of the values does not say which of them are hidden.
-            if not shown or any(value is not None for value in values):
+            if leaves_out or any(value is not None for value in values):
                 return values
         return _points(getattr(data, "numCache", None) or getattr(data, "strCache", None))
     return []

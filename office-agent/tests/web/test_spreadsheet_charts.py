@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.data_source import NumData, NumVal
 from openpyxl.styles import Alignment
 
 from coscribe.web.spreadsheet_preview import read_spreadsheet
@@ -63,6 +64,16 @@ def test_a_series_in_a_hidden_column_takes_no_room(tmp_path: Path) -> None:
     sheet.column_dimensions.group("B", "B", hidden=True)
     sheet.add_chart(_chart(BarChart, sheet, 3, columns=2), "E2")
     assert _drawn(book, tmp_path / "book.xlsx")["series"] == [[7, 8]]
+
+
+def test_a_hidden_value_does_not_come_back_from_the_charts_own_copy(tmp_path: Path) -> None:
+    book, sheet = _book([99, None])
+    sheet.row_dimensions[2].hidden = True
+    chart = _chart(BarChart, sheet, 3)
+    points = [NumVal(idx=0, v="99")]
+    chart.series[0].val.numRef.numCache = NumData(ptCount=2, pt=points)
+    sheet.add_chart(chart, "D2")
+    assert _drawn(book, tmp_path / "book.xlsx")["series"] == [[None]]
 
 
 @pytest.mark.parametrize(
