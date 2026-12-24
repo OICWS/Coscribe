@@ -2,7 +2,7 @@ import { formatNumber } from "../lib/i18n";
 import { chat } from "../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ContextBreakdownPanel } from "./ContextBreakdownPanel";
+import { ContextBreakdownPanel } from "./sessions";
 
 interface ContextRingProps {
   threadId: string;
@@ -24,6 +24,13 @@ function ringUsage(totalTokens: number, contextWindow: number) {
   return {
     used: formatNumber(fraction, { style: "percent" }),
     offset: CIRCUMFERENCE * (1 - fraction),
+  };
+}
+
+function panelPosition(anchor: DOMRect, panel: DOMRect) {
+  return {
+    left: Math.max(8, Math.min(anchor.right - panel.width, window.innerWidth - panel.width - 8)),
+    top: Math.max(8, Math.min(anchor.top - panel.height - 6, window.innerHeight - panel.height - 8)),
   };
 }
 
@@ -57,10 +64,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
       const anchor = rootRef.current?.getBoundingClientRect();
       const panel = panelRef.current?.getBoundingClientRect();
       if (!anchor || !panel) return;
-      const next = {
-        left: Math.max(8, Math.min(anchor.right - panel.width, window.innerWidth - panel.width - 8)),
-        top: Math.max(8, Math.min(anchor.top - panel.height - 6, window.innerHeight - panel.height - 8)),
-      };
+      const next = panelPosition(anchor, panel);
       setPosition(previous => previous.left === next.left && previous.top === next.top ? previous : next);
     };
     const observer = new ResizeObserver(update);
@@ -118,7 +122,12 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
             if (!event.currentTarget.contains(event.target as Node)) event.stopPropagation();
           }}
         >
-          <ContextBreakdownPanel key={threadId} threadId={threadId} cacheStats={cacheStats} onClose={() => setOpen(false)} />
+          <ContextBreakdownPanel
+            key={`${threadId}:${contextWindow}:${totalTokens}:${estimated}`}
+            threadId={threadId}
+            cacheStats={cacheStats}
+            onClose={() => setOpen(false)}
+          />
         </div>, document.body
       )}
     </div>

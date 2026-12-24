@@ -27,6 +27,15 @@ interface Editing {
  * that ends is saved to the canvas file. */
 export function useCanvasEditing({ canvas, setCanvas, view, setView, toCanvas, save }: Editing) {
   const drag = useRef<Drag | null>(null);
+  // One press can write a note's text and add a note: the second change builds on the first.
+  const latest = useRef(canvas);
+  latest.current = canvas;
+  const setNotes = (notes: CanvasNote[]) => {
+    if (!latest.current) return;
+    latest.current = { ...latest.current, notes };
+    setCanvas(latest.current);
+    save({}, notes);
+  };
 
   const start = (e: ReactPointerEvent, kind: Drag["kind"], id?: string) => {
     if (!canvas) return;
@@ -43,9 +52,7 @@ export function useCanvasEditing({ canvas, setCanvas, view, setView, toCanvas, s
     e.preventDefault();
     const at = toCanvas(e.clientX, e.clientY);
     const note: CanvasNote = { id: `note-${Date.now().toString(36)}`, text: "Note", x: at.x, y: at.y, width: 220, color: "yellow" };
-    const notes = [...canvas.notes, note];
-    setCanvas({ ...canvas, notes });
-    save({}, notes);
+    setNotes([...(latest.current ?? canvas).notes, note]);
     return note.id;
   };
 
@@ -75,10 +82,8 @@ export function useCanvasEditing({ canvas, setCanvas, view, setView, toCanvas, s
 
   /** A note's new text; an empty one deletes the note. */
   const editNote = (id: string, text: string) => {
-    if (!canvas) return;
-    const notes = text.trim() ? canvas.notes.map((n) => (n.id === id ? { ...n, text } : n)) : canvas.notes.filter((n) => n.id !== id);
-    setCanvas({ ...canvas, notes });
-    save({}, notes);
+    const notes = latest.current?.notes ?? [];
+    setNotes(text.trim() ? notes.map((n) => (n.id === id ? { ...n, text } : n)) : notes.filter((n) => n.id !== id));
   };
 
   return { start, addNote, move, end, editNote };

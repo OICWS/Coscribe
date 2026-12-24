@@ -3,13 +3,16 @@ runs around it and their formatting (decision 0063: Edit works on every format i
 
 from __future__ import annotations
 
-import difflib
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ..._native_docx_tracks._constants import W, _preserve
-from ..._native_docx_tracks.tracks import _norm
+from coscribe_docx import fields_into, read_paragraph
+
+from ..._native_docx_tracks._constants import W
+from ..._native_docx_tracks.spans import Change, Plan, changed_words, write
+from ..._native_docx_tracks.tracks import _is_fixed, _norm, _span
+from ._locate import _left_out
 from ._xml import _toc_result_paragraphs
 
 # Read shows a Word file as markdown, so an old_text copied from it can carry marks the
@@ -28,150 +31,55 @@ def without_markdown(text: str) -> str:
     return _ESCAPED.sub(r"\1", text)
 
 
-def _paragraphs(document_element: Any) -> list[Any]:
+# Each paragraph an edit can name, with the fields that reach into it (`fields_into`).
+_Paragraphs = Mapping[Any, Sequence[tuple[Any, str]]]
+
+
+def _paragraphs(document_element: Any) -> _Paragraphs:
     toc = _toc_result_paragraphs(document_element)
-    return [p for p in document_element.iter(f"{W}p") if p not in toc]
+    into = fields_into(document_element)
+    return {p: into.get(p, ()) for p in document_element.iter(f"{W}p") if p not in toc}
 
 
 def _starts(normalized: str, find: str) -> list[int]:
     return [match.start() for match in re.finditer(re.escape(find), normalized)]
 
 
-def _count(paragraphs: list[Any], find: str) -> list[tuple[Any, list[int]]]:
-    """Each paragraph holding `find`, with where it starts in the paragraph's normalized text."""
-    counted = []
-    for paragraph in paragraphs:
-        if starts := _starts(_norm(_characters(paragraph)[0])[0], find):
-            counted.append((paragraph, starts))
-    return counted
+def _count(paragraphs: _Paragraphs, find: str) -> list[tuple[Any, list[int]]]:
+    """Each paragraph holding `find`, with where it starts in the paragraph's normalized text.
+    Text an edit cannot change counts only when `find` is nowhere else in the document."""
+    counted: dict[bool, list[tuple[Any, list[int]]]] = {False: [], True: []}
+    for paragraph, into in paragraphs.items():
+        read = read_paragraph(paragraph, into)
+        text, places = _norm(read.text)
+        starts: dict[bool, list[int]] = {False: [], True: []}
+        for at in _starts(text, find):
+            fixed = _is_fixed(read, *_span(read.text, places, at, at + len(find)))
+            starts[fixed].append(at)
+        for fixed, found in starts.items():
+            if found:
+                counted[fixed].append((paragraph, found))
+    return counted[False] or counted[True]
 
 
-# Word stores some visible characters as elements rather than w:t offsets.
-# In particular, INV<noBreakHyphen>123 must not match INV123.
-_HARD_HYPHEN = f"{W}noBreakHyphen"
-_RUN_CHARS = {f"{W}tab": "\t", f"{W}br": "\n", f"{W}cr": "\n", _HARD_HYPHEN: "\u2011"}
-_Place = tuple[Any, int | None]
-
-
-def _runs(paragraph: Any) -> list[Any]:
-    """The paragraph's runs in reading order, as tracks.py's `_flatten_para` reads them: its
-    own, those in a tracked insertion and those in a hyperlink (a deletion's text is gone)."""
-    runs = []
-    for child in paragraph:
-        if child.tag == f"{W}r":
-            runs.append(child)
-        elif child.tag in (f"{W}ins", f"{W}hyperlink"):
-            runs += child.findall(f"{W}r")
-    return runs
-
-
-def _characters(paragraph: Any) -> tuple[str, list[_Place]]:
-    """The paragraph's text, and for each character the element holding it: a `w:t` and the
-    offset in it, or a single-character run element and None. An edit changes the `w:t` in place, so
-    a run's pictures and the separators it does not replace stay."""
-    text: list[str] = []
-    places: list[_Place] = []
-    for run in _runs(paragraph):
-        for element in run:
-            if element.tag == f"{W}t":
-                text.append(element.text or "")
-                places += [(element, offset) for offset in range(len(element.text or ""))]
-            elif element.tag in _RUN_CHARS:
-                text.append(_RUN_CHARS[element.tag])
-                places.append((element, None))
-    return "".join(text), places
-
-
-def _new_text_beside(separator: Any, *, after: bool) -> tuple[Any, int]:
-    """An empty `w:t` next to a tab or break, in its run, so inserted text lands on the side
-    of it the edit meant."""
-    element = separator.makeelement(f"{W}t", {})
-    (separator.addnext if after else separator.addprevious)(element)
-    return element, 0
-
-
-def _anchor(places: list[_Place], first: int, last: int) -> tuple[Any, int]:
-    """Where text inserted in place of characters `first` to `last` goes: the first `w:t`
-    character it replaces, else right after the character before it, else right before the
-    first character of the paragraph."""
-    for element, offset in places[first:last]:
-        if offset is not None:
-            return element, offset
-    element, offset = places[first - 1] if first else places[0]
-    if offset is None:
-        return _new_text_beside(element, after=bool(first))
-    return element, offset + 1 if first else offset
-
-
-def _splice(places: list[_Place], first: int, last: int, inserted: str) -> None:
-    """Characters `first` to `last` give way to `inserted`, which wears the formatting of the
-    run it lands in (`_anchor`); a tab or break among them goes too."""
-    gone = places[first:last]
-    anchor, at = _anchor(places, first, last) if inserted else (None, 0)
-    for element, offset in gone:
-        if offset is None:
-            element.getparent().remove(element)
-    texts = {element for element, offset in gone if offset is not None}
-    if anchor is not None:
-        texts.add(anchor)
-    for element in texts:
-        dropped = {offset for held, offset in gone if held is element}
-        kept = [(i, ch) for i, ch in enumerate(element.text or "") if i not in dropped]
-        changed = "".join(ch for _, ch in kept)
-        if element is anchor:
-            changed = "".join(ch for i, ch in kept if i < at) + inserted
-            changed += "".join(ch for i, ch in kept if i >= at)
-        _preserve(element, changed)
-
-
-def _replace_span(places: list[_Place], begin: int, found: str, old: str, new: str) -> None:
-    """Replace only the words of `found` (starting at character `begin`) that `new` changes,
-    each changed stretch on its own and from the last back, so a word left alone between two
-    changes keeps its run."""
-    # Keep an existing native hyphen when only a number beside it changes, even if
-    # the caller used ordinary hyphens in both arguments. An explicit change of
-    # dash spelling is still an edit, not a successful no-op.
-    keep_hyphen = "\u2011" in found and re.findall(r"[-\u2011]", old) == re.findall(
-        r"[-\u2011]", new
-    )
-    boundary = r"(\s+|[-\u2011])" if keep_hyphen else r"(\s+)"
-    old_words, new_words = re.split(boundary, found), re.split(boundary, new)
-    if keep_hyphen:
-        # Empty boundary tokens have no document position. Matching them can
-        # leave a later insertion anchored to a native hyphen already removed.
-        old_words = [word for word in old_words if word]
-        new_words = [word for word in new_words if word]
-    starts = [0]
-    for word in old_words:
-        starts.append(starts[-1] + len(word))
-
-    # Whitespace is compared as one key: the match already ignored how much there is and of
-    # which kind, and a tab the new text spells as a space must not be replaced by one.
-    def key(word: str) -> str:
-        if keep_hyphen and word == "\u2011":
-            return "-"
-        return " " if word.isspace() else word
-
-    old_keys, new_keys = ([key(word) for word in words] for words in (old_words, new_words))
-    matcher = difflib.SequenceMatcher(None, old_keys, new_keys, autojunk=False)
-    for tag, i1, i2, j1, j2 in reversed(matcher.get_opcodes()):
-        if tag != "equal":
-            _splice(places, begin + starts[i1], begin + starts[i2], "".join(new_words[j1:j2]))
-
-
-def _apply(counted: list[tuple[Any, list[int]]], old: str, new: str) -> None:
-    """From each paragraph's last match back to its first, so an edit never moves the
-    characters of a match still to come."""
+def _apply(
+    document_element: Any,
+    paragraphs: _Paragraphs,
+    counted: list[tuple[Any, list[int]]],
+    old: str,
+    new: str,
+    plans: dict[Any, Plan],
+) -> None:
     length = len(_norm(old)[0])
-    for paragraph, starts in counted:
-        text, places = _characters(paragraph)
-        original = _norm(text)[1]
-        for at in reversed(starts):
-            begin, end = original[at], original[at + length - 1] + 1
-            # A space the match ends on stands for the whole run of whitespace it collapsed.
-            while text[end - 1 : end].isspace() and text[end : end + 1].isspace():
-                end += 1
-            _replace_span(places, begin, text[begin:end], old, new)
+    for element, starts in counted:
+        paragraph = read_paragraph(element, paragraphs[element])
+        places = _norm(paragraph.text)[1]
+        changes: list[Change] = []
+        for at in starts:
+            begin, end = _span(paragraph.text, places, at, at + length)
+            changes += changed_words(paragraph, begin, end, old, new)
+        plan = plans.setdefault(element, Plan(paragraph, tracked=False))
+        write(document_element, paragraph, changes, plan, pictures=True)
 
 
 def _searchable(old: str, label: str) -> str:
@@ -182,7 +90,11 @@ def _searchable(old: str, label: str) -> str:
 
 
 def _one_edit(
-    paragraphs: list[Any], label: str, edit: Mapping[str, Any], targets: set[Any]
+    document_element: Any,
+    paragraphs: _Paragraphs,
+    label: str,
+    edit: Mapping[str, Any],
+    plans: dict[Any, Plan],
 ) -> tuple[int, bool]:
     """`label` names the edit in an error: "old_text" for Edit, "edit 2's old_text" for
     MultiEdit."""
@@ -210,19 +122,19 @@ def _one_edit(
         raise ValueError(
             f"{label} was not found in the document. Give the text of one "
             "paragraph as Read shows it, without markdown marks such as #, ** or |."
+            + _left_out(document_element, _norm(old)[0])
         )
     if total > 1 and not edit.get("replace_all"):
         raise ValueError(
             f"{label} appears {total} times in the document: add surrounding text "
             "from the same paragraph to make it unique, or set replace_all."
         )
-    targets.update(paragraph for paragraph, _ in counted)
-    _apply(counted, old, new)
+    _apply(document_element, paragraphs, counted, old, new, plans)
     return total, plain
 
 
 def edit_paragraph_text(
-    document_element: Any, edits: Sequence[Mapping[str, Any]], targets: set[Any]
+    document_element: Any, edits: Sequence[Mapping[str, Any]], plans: dict[Any, Plan]
 ) -> tuple[int, bool]:
     """Apply Edit's `{old_text, new_text, replace_all}` edits to the body of a Word document
     in order, each against the result of the ones before it, and return how many replacements
@@ -235,7 +147,7 @@ def edit_paragraph_text(
         ["old_text"] if len(edits) == 1 else [f"edit {i}'s old_text" for i in range(len(edits))]
     )
     done = [
-        _one_edit(paragraphs, label, edit, targets)
+        _one_edit(document_element, paragraphs, label, edit, plans)
         for label, edit in zip(labels, edits, strict=True)
     ]
     return sum(total for total, _ in done), any(plain for _, plain in done)

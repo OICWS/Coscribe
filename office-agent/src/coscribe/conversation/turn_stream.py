@@ -35,6 +35,8 @@ class TurnStreamHost(Protocol):
     _pending_tool_args: dict[str, list[tuple[str, dict[str, Any]]]]
     _last_usage_metadata: chat_turn.UsageMetadata | None
 
+    def reset_context_usage(self, tokens_saved: int | None = None) -> None: ...
+
     def workspace_scope(self) -> WorkspaceScope: ...
 
     async def _run_post_tool_use_hooks(
@@ -137,6 +139,7 @@ class TurnStreamer:
                     )
                 if isinstance(event, chat_turn.ChatUpdate):
                     if info := event.compacted:
+                        host.reset_context_usage(info["tokens_saved"])
                         await websocket.send_json(
                             {
                                 "type": "compacted",
@@ -148,6 +151,8 @@ class TurnStreamer:
                                 "retained_user_turns": info["retained_user_turns"],
                             }
                         )
+                        if host._last_usage_metadata is not None:
+                            await websocket.send_json(usage_event(host._last_usage_metadata))
                     for call in event.calls:
                         if call.tool not in host._gated_tool_risks:
                             await host._send_tool_started(call.tool, call.args, websocket)

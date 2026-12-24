@@ -179,6 +179,20 @@ def widen_for_values(
         apply_spans(sheet, spans)
 
 
+def split_groups(sheet: Worksheet, start: int, end: int) -> None:
+    """Take the columns `start` to `end` out of any run they are part of. A second `<col>` for a
+    column in a run gives it two widths, and programs differ in which one they use."""
+    dimensions: list[Any] = list(sheet.column_dimensions.values())
+    runs = [d for d in dimensions if d.min and d.max and d.min < d.max]
+    if not any(run.min <= end and run.max >= start for run in runs):
+        return
+    spans = sheet_spans(sheet, {d.min for d in dimensions if d.min and d.width})
+    for column in range(start, end + 1):
+        if _span_at(spans, column):
+            _own_span(spans, column)
+    apply_spans(sheet, spans)
+
+
 def widen_in_file(
     path: Path,
     sheet: Worksheet,

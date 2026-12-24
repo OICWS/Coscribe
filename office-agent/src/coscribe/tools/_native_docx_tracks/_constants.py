@@ -1,12 +1,8 @@
-"""Namespace constants + four small pure-function helpers `tracks.py` needs,
-extracted verbatim from `docx_mcp/document/base.py` (see NOTICE.md) rather
-than vendoring the whole 519-line `BaseMixin` -- coscribe already has an
-open `python-docx` document tree by the time these are needed, so it
-doesn't need docx-mcp's own unzip/parse/repack lifecycle. `_find_para`,
-`_next_markup_id`, and `_make_run` are methods in the original (`self.`
-bound) but never actually read `self` -- copied here as plain functions,
-identical logic, and `office/docx/`'s host adapter binds them via
-`staticmethod()`."""
+"""Namespace constants and four small functions `tracks.py` and `spans.py` need,
+extracted from `docx_mcp/document/base.py` (see NOTICE.md) rather than
+vendoring the whole 519-line `BaseMixin`. `_find_para` and `_next_markup_id`
+are methods in the original but never read `self`, so they are plain
+functions here."""
 
 from __future__ import annotations
 
@@ -54,13 +50,3 @@ def _next_markup_id(doc: etree._Element) -> int:
                 with contextlib.suppress(ValueError):
                     max_id = max(max_id, int(eid))
     return max_id + 1
-
-
-def _make_run(text: str, rpr_bytes: bytes | None) -> etree._Element:
-    """Build a <w:r> element with optional copied rPr."""
-    r = etree.Element(f"{W}r")
-    if rpr_bytes:
-        r.append(etree.fromstring(rpr_bytes))
-    t = etree.SubElement(r, f"{W}t")
-    _preserve(t, text)
-    return r

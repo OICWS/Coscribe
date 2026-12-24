@@ -75,6 +75,8 @@
   "secretsKeywords": "API 密钥 令牌 凭据 token",
   "browser": "浏览器",
   "activity": "活动",
+  "storage": "存储",
+  "storageKeywords": "磁盘 空间 占用 大小 清理 删除 缓存 文件 预览 上传",
   "customize": "自定义",
   "skillsTab": "技能",
   "skillsTabKeywords": "技能包",

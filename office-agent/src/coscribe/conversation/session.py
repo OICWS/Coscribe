@@ -93,6 +93,7 @@ from .turn_text import (
     open_question_note,
     reject_stale_file,
     title_for_goal,
+    usage_after_compaction,
     usage_event,
 )
 from .user_edits import user_edits_note
@@ -628,7 +629,7 @@ class ChatSessionLG(PermissionModes):
             await self.send_state(websocket)
             ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
             if previous[2] != model:
-                self._last_usage_metadata = None
+                self.reset_context_usage()
         except Exception as exc:  # noqa: BLE001 -- a bad/misconfigured provider must not corrupt session state
             (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit) = (
                 previous
@@ -813,6 +814,14 @@ class ChatSessionLG(PermissionModes):
             raise
         self.lg_agent = agent
         return True
+
+    def reset_context_usage(self, tokens_saved: int | None = None) -> None:
+        self._last_usage_metadata = (
+            usage_after_compaction(self._last_usage_metadata, tokens_saved)
+            if tokens_saved is not None
+            else None
+        )
+        self._assembly.reset_report(self._last_usage_metadata)
 
     async def get_context_breakdown(self) -> dict[str, Any]:
         """Where this thread's context-window budget goes, for the context panel."""

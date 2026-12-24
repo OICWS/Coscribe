@@ -15,7 +15,7 @@ from typing import Any
 
 from ..runtime_lg import build_search_tools_tool, build_use_tool_tool, chat_turn, tool_name
 from ..tools import format_skill_listing
-from .turn_text import usage_event
+from .turn_text import usage_event, usage_is_estimated
 
 
 def _encoder() -> Any:
@@ -103,6 +103,7 @@ def build_context_breakdown(
     context_window: int,
     auto_compact_threshold: float,
     last_total_tokens: int | None,
+    last_total_estimated: bool = False,
     memory: Sequence[tuple[str, int, str]] = (),
     deferred_base: Sequence[Any] = (),
     deferred_mcp: Sequence[Any] = (),
@@ -136,6 +137,7 @@ def build_context_breakdown(
     ]
     estimated = sum(c["tokens"] for c in categories)
     total_tokens = last_total_tokens or estimated
+    total_is_estimated = not last_total_tokens or last_total_estimated
     if estimated > total_tokens:
         _fit_budget(categories, total_tokens)
     for category in categories:
@@ -143,8 +145,8 @@ def build_context_breakdown(
     return {
         "context_window": context_window,
         "total_tokens": total_tokens,
-        "total_is_estimated": not last_total_tokens,
-        "has_usage": bool(last_total_tokens),
+        "total_is_estimated": total_is_estimated,
+        "has_usage": not total_is_estimated,
         "compact_auto": max(1, int(context_window * auto_compact_threshold)),
         "groups": groups,
         "categories": [
@@ -214,6 +216,7 @@ class ContextSnapshot:
             context_window=self.window,
             auto_compact_threshold=self.threshold,
             last_total_tokens=self.usage["total_tokens"] if self.usage else None,
+            last_total_estimated=self.usage is not None and usage_is_estimated(self.usage),
             memory=self.memory,
         )
         if self.usage:

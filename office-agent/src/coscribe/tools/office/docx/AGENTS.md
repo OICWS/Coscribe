@@ -3,7 +3,7 @@
 ## Purpose
 Owns the Word tools and their toolkit: reading a document as markdown, writing one from the
 shared markdown subset, structure edits (headings, tables, styles, TOC; `_structure.py`,
-`_style.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits and the review tools (`_review.py`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), a file embedded as an
+`_style.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits and the review tools (`_review.py`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), the paragraph a tracked-change edit names (`_locate.py`), a file embedded as an
 icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`), Word's
 own gallery designs inserted by the installed Word (`_designs.py`, decision 0068),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
@@ -28,6 +28,12 @@ reaches them through `coscribe.tools.office.document_tools`.
   publishes (0084, and 0090 for everything without a field of its own). Bind revision decisions by author or requested change IDs. Report
   generated paragraph IDs separately. Preserve section properties, explicit and inherited
   header and footer bindings outside gallery targets, shared styles and numbering definitions.
+- Every edit of text inside a paragraph (insert, delete, replace, Edit, MultiEdit, a comment on
+  words) finds its place with `coscribe_docx.read_paragraph` (given `fields_into`) and changes it through
+  `_native_docx_tracks/spans.py`. Never join `w:t` texts to search a paragraph: that hides tabs,
+  breaks and fields. `ParagraphEdit` compares the saved paragraph with the text the request asks
+  for and with everything beside it, and for a tracked edit rejects it on a copy to see the
+  original come back.
 - An export may leave marker paragraphs (`§callout:…§`, `§chart:…§`) in the markdown it hands `docx_from_markdown`; `_markers.py` turns them into a framed callout and a native chart, and a `☐ `/`☑ ` list item into a box without a bullet. `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit
   raises instead of producing a file Word repairs (`coscribe_ooxml`).
@@ -39,7 +45,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 
 ## Tests
 `tests/test_verified_whole_file_writers.py`,
-`tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py`,
+`tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py` (every text edit on every kind of paragraph content),
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_docx_embed.py`,
 `tests/test_word_designs.py`, `tests/test_docx_unshown.py`.
@@ -50,4 +56,4 @@ accepted there; an embedded file's icon double-clicked there opens the file; a g
 inserted by `InsertWordDesign` matches the one Word's Insert menu adds.
 
 ## Reviewed
-2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file).
+2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits).

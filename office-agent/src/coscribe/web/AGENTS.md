@@ -7,12 +7,12 @@ module per area under `routes/` (`ws.py` the chat and browser sockets; `threads.
 `skills.py`, `scheduled.py`, `task_reach.py` what a scheduled task can reach, its step write permission and a folder checked against it, `webhooks.py` a webhook task's address and key, `internal.py`, `slides.py` the Slides panel's reads, revision-checked page saves, order and history, and scoped native edits, `workspace_memory.py` the current folder’s reviewed Markdown notes, `workspace.py` the Files panel's read-only listing, name search and raw files of a conversation's folders, `artifacts.py` the Artifacts page's list, thumbnails and opening (`artifact_adoption.py` registers what conversations created); `word_preview.py` converts a scoped copy of a DOCX into a temporary, versioned PDF for read-only preview; `settings/` and `connectors/` one module per
 resource; `settings/config.py` holds the allowlists of `.env` settings the UI may read and write), request bodies (`schemas.py`), the connector catalog and the live connectors
 (`connector_catalog.py`, `connector_manager.py`; `workspace_connectors.py` the ones a workspace keeps in `.coscribe/mcp.json`, decision 0048), the catalog as a conversation searches it and the wake of a conversation whose offered connector is connected (`connector_directory.py`, decision 0046), the provider catalog, the loop that fires due
-wakes and scheduled tasks (`scheduler.py`) and the listener a webhook task's events come to on
+wakes and scheduled tasks and starts the daily removal of unused previews (`scheduler.py`) and the listener a webhook task's events come to on
 127.0.0.1 (`webhook_listener.py`, decision 0040), background events for the tray (`background_events.py`),
 the browser panel (`browser_panel.py`, `browser_detect.py`) and the `Host`/`Origin` guard on every request and socket (`local_guard.py`). Does not own a conversation's turns
 or approvals (`conversation/`), the agent (`runtime_lg/`) or the UI (`frontend/`, built into `static/`).
 
-`doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope.
+`doc_drafts.py` keeps private Doc changes outside the workspace. `preview_revision.py` pins Office previews to their file digest. `spreadsheet_preview.py` and `spreadsheet_drawings.py` read a worksheet in the conversation's scope. `storage.py` lists every place Coscribe writes, with its size and what may be cleared, for Settings › Storage (`routes/settings/storage.py`): a new name in the state folder needs a place there, or `tests/test_storage_places.py` fails.
 
 ## Public interface
 None re-exported: `__all__` is empty. Entry points: `create_app_lg` and `main` in `app.py`

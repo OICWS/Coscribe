@@ -6,6 +6,14 @@ import { setLocale } from "../lib/i18n";
 import type { ContextBreakdown } from "../types/session";
 import { ContextRing } from "./ContextRing";
 
+// The sessions feature loads appearance preferences. jsdom has no media queries.
+vi.hoisted(() => {
+  window.matchMedia ??= (media) => ({
+    media, matches: false, onchange: null, addListener() {}, removeListener() {},
+    addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true,
+  });
+});
+
 const snapshot: ContextBreakdown = {
   context_window: 400_000,
   total_tokens: 96_400,
@@ -45,8 +53,8 @@ afterEach(async () => {
   setLocale("en");
 });
 
-const render = (threadId = "a") => act(async () => root.render(
-  <ContextRing threadId={threadId} totalTokens={0} contextWindow={400_000}
+const render = (threadId = "a", totalTokens = 0, estimated = false) => act(async () => root.render(
+  <ContextRing threadId={threadId} totalTokens={totalTokens} contextWindow={400_000} estimated={estimated}
     cacheStats={{ cacheReadTokens: 10, inputTokens: 20, hitRate: 0.5 }} />,
 ));
 const dialog = () => document.querySelector('[role="dialog"]');
@@ -74,6 +82,42 @@ it("opens an empty conversation on demand and keeps deferred costs outside used 
   expect(document.activeElement).toBe(document.querySelector(ring));
   expect(dialog()).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it.each([false, true])("separates free space only when memory files are loaded (%s)", async loaded => {
+  const items = loaded ? [{ name: "MEMORY.md", tokens: 100 }] : [];
+  const memory = { key: "memory_files", label: "Memory files", tokens: loaded ? 100 : 0 };
+  request.mockResolvedValueOnce(Response.json({
+    ...snapshot,
+    categories: [...snapshot.categories.slice(0, -1), memory, snapshot.categories.at(-1)],
+    groups: [...snapshot.groups, { key: "memory_files", deferred: false, items }],
+  }));
+  await render();
+  await click(ring);
+  const free = [...dialog()!.querySelectorAll("span")].find(el => el.textContent === "Free space")!.parentElement!;
+  expect(free.previousElementSibling?.textContent).toContain("Memory files");
+  if (loaded) expect(free.classList.contains("mt-2")).toBe(true);
+  else expect(free.className).toBe(free.previousElementSibling?.className);
+});
+
+it("refreshes an open panel when compaction replaces a measurement and the next reply confirms it", async () => {
+  request.mockResolvedValueOnce(Response.json({
+    ...snapshot, cache_read_tokens: 800, input_tokens: 1000, cache_hit_rate: 0.8,
+  })).mockResolvedValueOnce(Response.json({
+    ...snapshot, total_tokens: 40_000, total_is_estimated: true, has_usage: false,
+  })).mockResolvedValueOnce(Response.json({ ...snapshot, total_tokens: 40_000 }));
+
+  await render("a", snapshot.total_tokens);
+  await click(ring);
+  expect(dialog()?.textContent).toContain("Cache hit");
+  await render("a", 40_000, true);
+  expect(document.querySelector(ring)?.getAttribute("aria-label")).toContain("≈ 10%");
+  expect(dialog()?.textContent).toContain("≈ 40K / 400K");
+  expect(dialog()?.textContent).not.toContain("Cache hit");
+  await render("a", 40_000);
+  expect(dialog()?.textContent).toContain("40K / 400K");
+  expect(dialog()?.textContent).not.toContain("≈");
+  expect(request).toHaveBeenCalledTimes(3);
 });
 
 it("changes the real per-chat trigger via the portaled dropdown and keeps the last confirmed limit when busy", async () => {
