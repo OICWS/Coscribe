@@ -1655,8 +1655,8 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
 
         shape_id = _claim_element_shape_id(elem, ctx)
         return ShapeResult(
-            xml=_wrap_shape(
-                shape_id, f'Arc {shape_id}',
+            xml=_wrap_geometry_object(
+                elem, ctx, shape_id, f'Arc {shape_id}',
                 min_x, min_y, w_emu, h_emu,
                 geom, fill, stroke_xml, effect,
             ),

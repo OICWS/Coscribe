@@ -422,6 +422,17 @@ def test_a_ring_segment_is_painted_as_a_part_of_its_circle(
     assert int(paint.find("{*}lin").get("ang")) == pytest.approx(angle * 60000, abs=60)
 
 
+@pytest.mark.parametrize("width", [30, 6], ids=["thick", "thin"])
+def test_a_ring_segment_keeps_its_name(tmp_path: Path, width: int) -> None:
+    ring = (
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="#C00000" stroke-width="{width}"'
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}"'
+    )
+
+    assert _shape(tmp_path, f'{ring} id="progress"/>').name == "progress"
+    assert _shape(tmp_path, f"{ring}/>").name.startswith("Arc ")
+
+
 def test_a_ring_segment_refuses_a_radial_gradient(tmp_path: Path) -> None:
     page = (
         f'<svg {_SVG}><defs><radialGradient id="g"><stop offset="0" stop-color="#FF0000"/>'
