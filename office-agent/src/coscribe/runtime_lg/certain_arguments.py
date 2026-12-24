@@ -7,7 +7,13 @@ run while the card shows both."""
 
 from __future__ import annotations
 
+import inspect
+from collections.abc import Callable, Iterable
 from typing import Any
+
+from langchain_core.tools import BaseTool
+
+from ..runtime import get_tool_metadata
 
 _SCRIPT_TOOLS = {"RunPython", "RunNode"}
 
@@ -63,3 +69,34 @@ def two_meanings(name: str, args: dict[str, Any]) -> str:
             "a separate call."
         )
     return ""
+
+
+def _known(tool: Callable[..., Any]) -> frozenset[str]:
+    """The arguments a built-in tool that changes something takes; empty where none is checked.
+    A connector's tool checks its own, and a read that drops one changes nothing."""
+    if isinstance(tool, BaseTool) or get_tool_metadata(tool).risk_category == "READ":
+        return frozenset()
+    parameters = inspect.signature(tool).parameters
+    if any(p.kind is p.VAR_KEYWORD for p in parameters.values()):
+        return frozenset()
+    return frozenset(parameters)
+
+
+def call_refusal(tools: Iterable[Any]) -> Callable[[str, dict[str, Any]], str]:
+    """What the model is told about a call that must not run as given, or "": `two_meanings`,
+    or an argument the tool does not take, which LangChain drops before the tool is called."""
+    known = {tool.__name__: names for tool in tools if (names := _known(tool))}
+
+    def refusal(name: str, args: dict[str, Any]) -> str:
+        if problem := two_meanings(name, args):
+            return problem
+        names = known.get(name)
+        unknown = [a for a in args if a not in names] if names else []
+        if not names or not unknown:
+            return ""
+        return (
+            f"Nothing ran: {name} has no argument {', '.join(map(repr, unknown))}. "
+            f"It takes {', '.join(sorted(names))}."
+        )
+
+    return refusal

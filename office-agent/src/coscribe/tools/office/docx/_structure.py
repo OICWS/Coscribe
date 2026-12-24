@@ -10,6 +10,7 @@ from typing import Any
 
 from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, texts
 
+from ..._known_fields import refuse_unknown_fields
 from ..markdown_blocks import Block, parse_blocks
 from ._named_styles import ListStyles, heading_style
 from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
@@ -28,8 +29,14 @@ from ._xml import (
     _toc_starts,
 )
 
-OPERATIONS = ("insert", "move_section", "delete_section", "join_tables")
 _PLACES = ("after", "before", "after_section")
+_FIELDS = {
+    "insert": ("content", *_PLACES),
+    "move_section": ("section", *_PLACES),
+    "delete_section": ("section",),
+    "join_tables": ("table",),
+}
+OPERATIONS = tuple(_FIELDS)
 
 
 @dataclass
@@ -502,6 +509,7 @@ def apply_operations(
         what = f"operation {number} ({op or 'no op'})"
         if op not in OPERATIONS:
             raise ValueError(f"{what}: op must be one of {', '.join(OPERATIONS)}")
+        refuse_unknown_fields(operation, {"op", *_FIELDS[op]}, what)
         if op == "insert":
             written = _insert(document, operation, what, change_author, change_ids)
             tocs += written.tocs
