@@ -15,7 +15,8 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
   and what a PDF stamp draws are listed too.
 - Every text in a part that the reader does not open (a drawing on a sheet, a chart, SmartArt, a
   layout) is listed unless it was read elsewhere, and so is everyone who signed a tracked change.
-  In 1,107 real Office files this adds a line to 15, all of them chart titles.
+  In a PDF the same holds for field names, field looks and other texts the reader leaves out.
+  In 1,401 real files this adds a line to 15, all of them texts of a chart.
 - A place that keeps the word hides no other: every part of the file that stores it is named with
   its count, and a text or attribute that the page's text and that list don't show is quoted. In a
   PDF these are note authors, picture descriptions, field defaults, scripts, form data and any

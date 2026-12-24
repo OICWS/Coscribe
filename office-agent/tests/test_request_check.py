@@ -168,7 +168,6 @@ def test_a_stored_secret_in_a_file_is_blanked(tmp_path: Path) -> None:
     book.save(tmp_path / "b.xlsx")
 
     note = _note(tmp_path / "b.xlsx", redact=lambda text: text.replace("sk-hidden", "[secret]"))
-
     assert note is not None and "sk-hidden" not in note and "[secret]" in note
 
 
@@ -264,7 +263,6 @@ def test_the_model_gets_the_saved_file_back_once_and_can_fix_what_it_missed(
             AIMessage(content="The status is now Final."),
         ],
     )
-
     notes = [m for m in result["messages"] if is_plan_check(m)]
     assert len(notes) == 1
     assert "Status: Published" in notes[0].content
@@ -278,7 +276,6 @@ def test_a_short_request_ends_when_the_model_stops(tmp_path: Path) -> None:
         "Write the minutes in Word.",
         [_call("c1", "save", path="m.docx", status="Draft"), AIMessage(content="Done.")],
     )
-
     assert model.i == 2
     assert not any(is_plan_check(m) for m in result["messages"])
 
@@ -291,6 +288,7 @@ _REMOVE = "Remove the client name `Hollis Bay` from this file before it goes out
     [
         (_REMOVE, True),
         ("Redact the report.", True),
+        ("Remove all SSNs and bank account numbers.", True),
         ("The copy must not contain private notes.", True),
         ("删除文件中的客户姓名和批注。", True),
         ("请把这份合同脱敏后发给我。", True),
@@ -707,6 +705,7 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     _pdf_with("property", path := tmp_path / "out.pdf")
     assert "; stored in PDF /Subject (1)" in (_note(path, _REMOVE) or "")
     _pdf_with("empty field", path)
+    assert "[text under PDF /T] Hollis Bay" in str(_note(path, "Remove all client names."))
     kept = str(removal_check.left_behind(_REMOVE, [("out.pdf", path, ["[page 1]", "Hollis Bay"])]))
     assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
     _pdf_with("picture description", path)
@@ -780,9 +779,10 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     said += f'<property name="Clients">{vector}</property></Properties>'
     box = f'<wsDr xmlns:a="{kind}"><a:p><a:r><a:t>Rae </a:t></a:r><a:r><a:t>Lund</a:t></a:r></a:p>'
     box += "<a:p>1.5</a:p></wsDr>"
-    _repack(path, **{"docProps__custom.xml": said, "xl__drawings__drawing9.xml": box})
+    parts = {"xl__drawings__drawing9.xml": box, "xl__pivot.xml": "<a><s v='Li'/><s v='A'/></a>"}
+    _repack(path, **parts, **{"docProps__custom.xml": said})
     note = str(_note(path, "Remove the client name “A&B Bay”."))
-    assert "[text in xl/drawings/drawing9.xml] Rae Lund\n" in f"{note}\n"
+    assert "[text in xl/drawings/drawing9.xml] Rae Lund\n" in note and "pivot.xml] Li" in note
     assert "[link] https://example.com/A&B%20Bay_2.xlsx" in note
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note

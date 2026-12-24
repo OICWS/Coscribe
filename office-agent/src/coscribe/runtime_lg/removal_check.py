@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from .removal_pdf import JOINT, LISTED, NEW, READ_TEXT, in_pdf, pdf_pieces
+from .removal_pdf import JOINT, LISTED, NEW, READ_TEXT, in_pdf, pdf_pieces, read_elsewhere
 
 REMOVAL = (
     "\n\nThe request speaks of taking something out. If it asks for that, it has to be gone from "
@@ -66,9 +66,14 @@ _ALWAYS_PRIVATE = re.compile(
 _PRIVATE = re.compile(
     r"\b(?:private|personal|confidential|sensitive|internal|secret|metadata|propert(?:y|ies)"
     r"|comments?|tracked|revisions?|pii|names?|phones?|address(?:es)?|e-?mails?|staff|clients?"
-    r"|customers?|salar(?:y|ies)|hidden|drafts?|authors?|notes?)\b"
+    r"|customers?|salar(?:y|ies)|hidden|drafts?|authors?|notes?"
+    r"|ssns?|social security|passports?|driver['’]?s licen[cs]es?|national ids?|tax ids?"
+    r"|bank|ibans?|(?:account|card|id) (?:numbers?|details?)|identi(?:ty|ties|fiers?)|birth\w*"
+    r"|passwords?|credentials?|dobs?|api keys?|signatures?|medical|health|diagnos[ei]s"
+    r"|employees?|patients?|students?)\b"
     r"|隐私|个人|机密|保密|敏感|内部|元数据|属性|批注|修订|姓名|名字|电话|手机|地址|邮箱|身份证|客户"
-    r"|工资|薪|隐藏|草稿|作者|备注",
+    r"|工资|薪|隐藏|草稿|作者|备注|社保|护照|驾照|银行|卡号|账号|账户|出生|生日|密码|密钥|签名|病历"
+    r"|病史|员工|患者|病人|学生",
     re.IGNORECASE,
 )
 _CLAUSE_END = re.compile(r"[\n;；。]|[.!?！？](?=\s|$)")
@@ -309,20 +314,36 @@ def _not_shown(
 ) -> Iterator[tuple[str, str]]:
     """The texts of the parts that the reader does not open, such as a drawing on a sheet, a chart
     or a layout, unless they were read elsewhere."""
-    told = _plain("\n".join([*text, *(line for _, line in hidden)]))
+    told = _spaced("\n".join([*text, *(line for _, line in hidden)]))
     for name, root in parts:
-        if not hasattr(root, "iter") or _local(root) in _BODY:
+        if root is None or _local(root) in _BODY:
+            continue
+        if not hasattr(root, "iter"):
+            unread: dict[str, dict[str, None]] = {}
+            for key, words in read_elsewhere(root):
+                if _spaced(words) not in told:
+                    line = " ".join(words.replace(JOINT, "").split())
+                    unread.setdefault(key, {})[line] = None
+            yield from ((name, f"[text under {key}] {' | '.join(s)}") for key, s in unread.items())
             continue
         said: dict[str, None] = {}
         for node in root.iter():
-            texts = _local(node) == "p" or (
-                _local(node) == "v" and _local(node.getparent()) == "pt"
-            )
-            if texts and not _is_prompt(node) and (words := _words(node)):
-                if _plain(words) not in told and not _NUMBER.fullmatch(words):
+            if words := _said_by(node):
+                if _spaced(words) not in told and not _NUMBER.fullmatch(words):
                     said[words] = None
         if said:
             yield name, f"[text in {name}] {' | '.join(said)}"
+
+
+def _said_by(node: Any) -> str:
+    """The text of a paragraph, or one that a chart, a pivot table or a link to another workbook
+    saved from its source."""
+    kind = _local(node)
+    if kind == "p":
+        return "" if _is_prompt(node) else _words(node)
+    if kind == "v":
+        return _words(node) if _local(node.getparent()) in ("pt", "cell") else ""
+    return node.get("v", "") if kind == "s" else ""
 
 
 def _is_prompt(node: Any) -> bool:
@@ -539,6 +560,12 @@ def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]
 
 def _plain(text: str) -> str:
     return re.sub(r"[\W_]+", "", text).casefold()
+
+
+def _spaced(text: str) -> str:
+    """The words between spaces, so that a name such as "Li" is not found in "client"."""
+    words = re.sub(r"[\W_]+", " ", text.replace(JOINT, "")).strip().casefold()
+    return f" {words} " if words else ""
 
 
 class _Rest:

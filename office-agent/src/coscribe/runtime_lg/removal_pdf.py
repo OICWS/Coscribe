@@ -103,6 +103,14 @@ def _named(key: str, held: Any) -> Iterator[tuple[str, Any]]:
         yield name, entry
 
 
+def read_elsewhere(reader: Any) -> Iterator[tuple[str, str]]:
+    """The texts that the reader of the request check gives too, but not all of them: it leaves out
+    the name of an empty form field, and what a field draws can differ from its value."""
+    for key, said, told in pdf_pieces(reader):
+        if told == READ_TEXT and key.removeprefix("PDF ") in {*_PDF_READ, "/N"}:
+            yield key, said
+
+
 def pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
     """Every text a PDF holds outside what its pages draw, with the key it stands under."""
     from pypdf.generic import IndirectObject, StreamObject, TextStringObject
