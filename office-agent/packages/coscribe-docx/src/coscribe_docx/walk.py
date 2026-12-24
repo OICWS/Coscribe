@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 from .text_map import ParagraphText, read_paragraph
@@ -18,6 +19,10 @@ _KNOWN_TO_WORD = ("http://schemas.microsoft.com/office/", "http://schemas.openxm
 _HOLDERS = {W + name for name in ("customXml", "smartTag", "ins", "moveTo", "dir", "bdo")}
 # Another file Word brings in when it opens this one.
 _ELSEWHERE = {W + "altChunk": "an imported file", W + "subDoc": "a linked document"}
+_DRAWN = "{http://schemas.openxmlformats.org/drawingml/2006/main}graphicData"
+_WORD_ART = "{urn:schemas-microsoft-com:vml}textpath"
+# A picture has no text to read, and what a shape holds is read as a text box.
+_READ_DRAWINGS = ("picture", "wordprocessingShape", "wordprocessingGroup", "wordprocessingCanvas")
 
 
 @dataclass(slots=True)
@@ -199,8 +204,29 @@ def texts(story: Iterable[Block]) -> Iterator[Text]:
 
 
 def unread(story: Any) -> list[str]:
-    """What the document shows from somewhere else, which no reader here opens."""
-    return [_ELSEWHERE[node.tag] for node in story.iter(*_ELSEWHERE)]
+    """What the story shows that no reader here opens: another file, or a drawing that keeps its
+    words in its own way."""
+    found = []
+    for node in story.iter(*_ELSEWHERE, _DRAWN, _WORD_ART, W + "object"):
+        kind = (node.get("uri") or "").rpartition("/")[2]
+        if node.tag == _DRAWN and kind in _READ_DRAWINGS or not _is_shown(node):
+            continue
+        drawing = {"chart": "a chart", "diagram": "a SmartArt drawing"}.get(kind, "a drawing")
+        others = {_DRAWN: drawing, _WORD_ART: "WordArt", W + "object": "an embedded object"}
+        found.append((_ELSEWHERE | others)[node.tag])
+    return found
+
+
+def _is_shown(node: Any) -> bool:
+    """Whether it is in no deleted text and in no branch for another program."""
+    if next(node.iterancestors(W + "del", W + "moveFrom"), None) is not None:
+        return False
+    above = [node, *node.iterancestors()]
+    return all(
+        _shown_choice(alternate) is branch
+        for branch, alternate in pairwise(above)
+        if alternate.tag == _MC + "AlternateContent"
+    )
 
 
 def stories(data: bytes) -> list[tuple[str, Any]]:

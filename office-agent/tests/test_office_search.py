@@ -373,6 +373,39 @@ def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> Non
     assert compare_files(path, path)["not_compared"] == ["an imported file"]
 
 
+def _drawn(uri: str) -> str:
+    main = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    return f'<w:drawing><a:graphicData xmlns:a="{main}" uri="http://x/{uri}"/></w:drawing>'
+
+
+_ART = '<w:pict><v:textpath xmlns:v="urn:schemas-microsoft-com:vml" string="7849"/></w:pict>'
+
+
+@pytest.mark.parametrize(
+    ("run", "named"),
+    [
+        (_ART, ["WordArt"]),
+        (_drawn("chart"), ["a chart"]),
+        (_drawn("diagram"), ["a SmartArt drawing"]),
+        (_drawn("lockedCanvas"), ["a drawing"]),
+        ("<w:object/>", ["an embedded object"]),
+        (_drawn("picture"), None),
+        (_either(_drawn("wordprocessingShape"), _ART), None),
+        (_either(_drawn("chart"), _drawn("picture")), ["a chart"]),
+    ],
+)
+def test_a_drawing_with_words_of_its_own_is_named(
+    tmp_path: Path, run: str, named: list[str] | None
+) -> None:
+    from coscribe.tools._compare_documents import compare_files
+
+    path = _docx(tmp_path / "a.docx", f"<w:p>{_RUN('Total')}<w:r>{run}</w:r></w:p>")
+    assert _search(tmp_path)(query="Total").get("partly_searched") == (
+        ["a.docx"] if named else None
+    )
+    assert compare_files(path, path).get("not_compared") == named
+
+
 def test_the_search_names_the_way_to_an_inner_table_and_a_text_box(tmp_path: Path) -> None:
     body = _in_table(_p("one") + _in_table(_p("needle")) + _p("")) + _box(_p("x") + _p("needle"))
     _docx(tmp_path / "a.docx", body)

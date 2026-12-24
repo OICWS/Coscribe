@@ -6,9 +6,9 @@ their own. Each missed something another one showed, and none said so.
 
 ## Shipped
 - `coscribe_docx.walk` is the one walk through a Word story: content controls, custom XML,
-  inserted text, tables in cells, text boxes, equations and the shown one of alternate texts, a merged cell once. Search, Compare,
-  the structure view, the request check and the presentation source check use it (bugs 156, 170,
-  171, 208, 230, 260, 309).
+  inserted text, tables in cells, text boxes, equations and the shown one of alternate texts, a
+  merged cell once. Search, Compare, the structure view, the request check and the presentation
+  source check use it (bugs 156, 170, 171, 208, 230, 260, 309).
 - `coscribe_xlsx.open_workbook` is the one way to open a workbook. It keeps text as Excel shows it
   (`Box005F_R12`), print areas made by a formula, and the ranges of an advanced filter. A test
   fails when code opens a workbook another way (bugs 362, 379).
@@ -17,8 +17,8 @@ their own. Each missed something another one showed, and none said so.
   1"`. They read no comments.
 - A match inside a text box or an inner table says where: `inside: "table 1, row 2, column 1"`.
 - What can't be read is named and the rest is still read: a chart sheet (bugs 182, 278), a
-  document imported into a Word file, the unsearched end of a large file, also in the chat's
-  search card (bug 257).
+  document imported into a Word file, WordArt, charts and SmartArt in it, the unsearched end of a
+  large file, also in the chat's search card (bug 257).
 - Compare tells an empty text from an empty cell, and compares an array formula by its text and
   range (bugs 236, 294). `|` and line breaks inside a cell are written so that they can't pass
   for a new cell (bug 248).
