@@ -1,3 +1,5 @@
+import { formatNumber } from "../../lib/i18n";
+import { resultsText } from "../../lib/resultsCopy";
 import { useState } from "react";
 import type { StepRecord, WorkflowStep } from "../../types/workflow";
 import type { WorkflowPause, WorkflowPermission } from "../../types/wire.gen";
@@ -31,7 +33,7 @@ export function WaitingCard({
       <div className="flex flex-wrap items-baseline gap-x-2.5">
         <span className="text-sm font-medium">{step.title}</span>
         <span className="text-[13px] font-medium" style={{ color: tone }}>
-          {pause?.kind === "wait" ? "Waiting" : "Waiting for you"}
+          {pause?.kind === "wait" ? resultsText("waiting") : resultsText("waitingForYou")}
         </span>
       </div>
       {pause?.kind === "ask" ? (
@@ -49,19 +51,19 @@ export function WaitingCard({
 
 const PERMISSION_WORDS: Record<WorkflowPermission["kind"], { asks: string; then: string; yes: string; no: string }> = {
   folder: {
-    asks: "It needs to change a folder it hasn’t been allowed",
-    then: "Allowing adds it to this workflow for this and later runs. The step then runs again from its start.",
-    yes: "Allow and continue",
-    no: "Don’t allow",
+    get asks() { return resultsText("itNeedsToChangeAFolder"); },
+    get then() { return resultsText("allowingAddsItToThisWorkflow"); },
+    get yes() { return resultsText("allowAndContinue"); },
+    get no() { return resultsText("donTAllow"); },
   },
   site: {
-    asks: "It needs to open a website it hasn’t been allowed",
-    then: "Allowing adds it to this workflow for this and later runs.",
-    yes: "Allow and continue",
-    no: "Don’t allow",
+    get asks() { return resultsText("itNeedsToOpenAWebsite"); },
+    get then() { return resultsText("allowingAddsItToThisWorkflow478"); },
+    get yes() { return resultsText("allowAndContinue"); },
+    get no() { return resultsText("donTAllow"); },
   },
   // `then` comes from the run: what the site asks for (a sign-in, a code, a captcha).
-  sign_in: { asks: "The site needs you", then: "", yes: "Done, continue", no: "Stop the run" },
+  sign_in: { get asks() { return resultsText("theSiteNeedsYou"); }, then: "", get yes() { return resultsText("doneContinue"); }, get no() { return resultsText("stopTheRun"); } },
 };
 
 /** An approval step, a folder or site the run wasn't allowed, the person's sign-in, or an agent's call. */
@@ -102,7 +104,7 @@ function ApprovalBody({
           )}
           <label className="flex flex-col gap-1.5">
             <span className="text-xs text-[var(--muted)]">
-              {call ? "Note (optional, the agent reads it if you don’t allow)" : "Note (optional, saved with this run)"}
+              {call ? resultsText("noteOptionalTheAgentReadsIt") : resultsText("noteOptionalSavedWithThisRun")}
             </span>
             <input
               value={note}
@@ -114,10 +116,10 @@ function ApprovalBody({
       )}
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={`${primaryButton} whitespace-nowrap`} onClick={() => answer(true)}>
-          {permission ? PERMISSION_WORDS[permission.kind].yes : call ? "Allow and continue" : "Approve and continue"}
+          {permission ? PERMISSION_WORDS[permission.kind].yes : call ? resultsText("allowAndContinue") : resultsText("approveAndContinue")}
         </button>
         <button type="button" disabled={busy} className={`${secondaryButton} whitespace-nowrap`} onClick={() => answer(false)}>
-          {permission ? PERMISSION_WORDS[permission.kind].no : call ? "Don’t allow" : "Decline"}
+          {permission ? PERMISSION_WORDS[permission.kind].no : call ? resultsText("donTAllow") : resultsText("decline")}
         </button>
       </div>
       {error && (
@@ -130,7 +132,7 @@ function ApprovalBody({
 }
 
 function amount(tokens: number): string {
-  return tokens >= 1_000_000 ? `${(tokens / 1_000_000).toFixed(1)}M` : `${Math.round(tokens / 1000)}k`;
+  return formatNumber(tokens, { notation: "compact", maximumFractionDigits: 1 });
 }
 
 /** An agent step, or the whole run, used the tokens it may use without asking (decision 0043). */
@@ -154,21 +156,21 @@ function TokensBody({
       <div className="flex flex-col gap-1">
         <p className="text-sm font-medium">
           {pause.scope === "step"
-            ? `The agent has used ${used} tokens and isn’t done yet`
-            : `This run has used ${used} tokens, more than this task usually needs`}
+            ? resultsText("theAgentHasUsedTokens", { v1: used })
+            : resultsText("thisRunHasUsedTokens", { v1: used })}
         </p>
         <p className="text-[13px] text-[var(--muted)]">
           {pause.scope === "step"
-            ? "Continue to let it use as many again and pick up where it stopped. Stop to end this step as not done."
-            : "Continue to let the run use as many again. Stop to end the run here."}
+            ? resultsText("continueToLetItUseAs")
+            : resultsText("continueToLetTheRunUse")}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} className={`${primaryButton} whitespace-nowrap`} onClick={() => answer(true)}>
-          Continue
+          {resultsText("continue")}
         </button>
         <button type="button" disabled={busy} className={`${secondaryButton} whitespace-nowrap`} onClick={() => answer(false)}>
-          Stop
+          {resultsText("stop")}
         </button>
       </div>
       {error && (

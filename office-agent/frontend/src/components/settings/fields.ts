@@ -1,26 +1,6 @@
-export interface SettingsField {
-  key: string;
-  label: string;
-  placeholder: string;
-  /** Shown under the label, SettingRow-style -- what this actually does
-   * and its consequence, not a restatement of the label. The old
-   * layout crammed this into the input's own placeholder text (see e.g.
-   * Max Turns' old "20 (caps a single agent loop's tool-calling
-   * turns)"), which meant it vanished the moment you typed a value. */
-  description: string;
-}
+import { ws } from "../../lib/workspacesCopy";
 
-/** These key names are also what POST /api/config expects and what BLANK_UNSAFE_ENV_VARS
- * validates server-side (see coscribe/web/app.py). */
-export const GENERAL_FIELDS: SettingsField[] = [
-  {
-    key: "COSCRIBE_DEFAULT_MODEL",
-    label: "Default model",
-    placeholder: "provider:model",
-    description: "What a new conversation starts with. Each conversation can switch from its own model picker.",
-  },
-];
-
+export const DEFAULT_MODEL_KEY = "COSCRIBE_DEFAULT_MODEL";
 export const USER_NAME_KEY = "COSCRIBE_USER_NAME";
 
 export const CODE_MODEL_KEY = "COSCRIBE_CODE_MODEL";
@@ -34,12 +14,7 @@ export const BACKGROUND_AGENTS_KEY = "COSCRIBE_BACKGROUND_AGENTS";
 
 /** Days of silence before a conversation is archived; absent or blank means never. */
 export const ARCHIVE_INACTIVE_DAYS_KEY = "COSCRIBE_ARCHIVE_INACTIVE_DAYS";
-export const ARCHIVE_INACTIVE_OPTIONS = [
-  { value: "", label: "Never" },
-  { value: "7", label: "After 7 days" },
-  { value: "30", label: "After 30 days" },
-  { value: "90", label: "After 90 days" },
-] as const;
+export const ARCHIVE_INACTIVE_OPTIONS = ["", "7", "30", "90"] as const;
 
 /** Desktop-shell-only, like NOTIFICATIONS_KEY; absent means on. */
 export const FLASH_ON_ATTENTION_KEY = "COSCRIBE_FLASH_ON_ATTENTION";
@@ -49,28 +24,19 @@ export const KEEP_AWAKE_ON_BATTERY_KEY = "COSCRIBE_KEEP_AWAKE_ON_BATTERY";
 export const PERMISSION_MODE_KEY = "COSCRIBE_DEFAULT_PERMISSION_MODE";
 /** Absent means off: Bypass mode stays off the mode pill until the person turns this on. */
 export const ALLOW_BYPASS_KEY = "COSCRIBE_ALLOW_BYPASS_MODE";
-export const PERMISSION_MODES = [
-  { value: "manual", label: "Manual" },
-  { value: "accept-edits", label: "Accept edits" },
-  { value: "plan", label: "Plan" },
-  { value: "auto", label: "Auto" },
-] as const;
+// Bypass must be selected for a specific conversation. It is never a default.
+export const PERMISSION_MODES = ["manual", "accept-edits", "plan", "auto"] as const;
 
-/** Desktop-shell-only toggle -- see ConfigResponse's own doc in
- * types/settings.ts and office-agent-desktop's lib.rs
- * (should_keep_running_in_background). Not in GENERAL_FIELDS: it's a
- * ToggleSwitch, not a text SettingsField, and deliberately excluded
- * from restart_required server-side (see web/app.py's
- * DESKTOP_ENV_VARS), unlike everything in that list. */
+/** Only "false" disables the desktop tray on close. */
 export const BACKGROUND_ON_CLOSE_KEY = "COSCRIBE_BACKGROUND_ON_CLOSE";
 
 /** Desktop-shell-only, like BACKGROUND_ON_CLOSE_KEY: which finished task
  * runs get a notification. */
 export const NOTIFICATIONS_KEY = "COSCRIBE_NOTIFICATIONS";
 export const NOTIFICATION_LEVELS = [
-  { value: "all", label: "All" },
-  { value: "problems", label: "Problems only" },
-  { value: "off", label: "Off" },
+  { value: "all", label: "all" },
+  { value: "problems", label: "problems" },
+  { value: "off", label: "off" },
 ] as const;
 
 const READABLE_DIRS_KEY = "COSCRIBE_EXTRA_READABLE_DIRS";
@@ -80,9 +46,9 @@ const DELETABLE_DIRS_KEY = "COSCRIBE_EXTRA_DELETABLE_DIRS";
 export type DirPermission = "read" | "read-write" | "read-write-delete";
 
 export const DIR_PERMISSION_OPTIONS = [
-  { value: "read", label: "Read only" },
-  { value: "read-write", label: "Read and write" },
-  { value: "read-write-delete", label: "Read, write and delete" },
+  { value: "read", get label() { return ws("readOnly"); } },
+  { value: "read-write", get label() { return ws("rw"); } },
+  { value: "read-write-delete", get label() { return ws("rwd"); } },
 ] as const;
 
 

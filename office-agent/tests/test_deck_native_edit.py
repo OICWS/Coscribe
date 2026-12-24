@@ -132,6 +132,50 @@ def test_native_edit_keeps_unrelated_parts_and_undo_is_exact(tmp_path: Path, wid
     assert not _read(deck)["redo"]
 
 
+@pytest.mark.parametrize("step", ["undo", "redo"])
+def test_same_native_fill_preserves_history(tmp_path: Path, step: str) -> None:
+    deck = _deck(tmp_path)
+    _edit(deck, "fill", "#2868D7")
+    before = deck.read_bytes()
+    _edit(deck, "text", "After")
+    after = deck.read_bytes()
+    if step == "redo":
+        _edit(deck, "undo")
+    original, expected = (after, before) if step == "undo" else (before, after)
+    result = _edit(deck, "fill", "#2868D7")
+    assert result["version"] == hashlib.sha256(original).hexdigest()
+    assert not any(result["receipt"].values())
+    assert deck.read_bytes() == original
+    assert result[step] and _read(deck)[step]
+    _edit(deck, step)
+    assert deck.read_bytes() == expected
+    if step == "undo":
+        assert _read(deck)["redo"]
+        assert not _edit(deck, "fill", "#1199DD")["redo"]
+
+
+def test_same_native_fill_refuses_an_external_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.tools.office.pptx.engine import native_edit
+
+    deck = _deck(tmp_path)
+    replacement = deck.read_bytes()
+    _edit(deck, "fill", "#2868D7")
+    verify = native_edit.edit_deck
+
+    def change_after_verification(*args):
+        result = verify(*args)
+        assert not result.changed_members
+        deck.write_bytes(replacement)
+        return result
+
+    monkeypatch.setattr(native_edit, "edit_deck", change_after_verification)
+    with pytest.raises(SlideChanged):
+        _edit(deck, "fill", "#2868D7")
+    assert deck.read_bytes() == replacement
+
+
 def test_native_picture_has_a_relationship_and_is_reversible(tmp_path: Path) -> None:
     deck = _deck(tmp_path)
     before = deck.read_bytes()

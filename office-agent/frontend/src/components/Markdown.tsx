@@ -1,3 +1,5 @@
+import { useAppearance } from "../lib/appearance";
+import { chat } from "../lib/chatCopy";
 import { memo, isValidElement, useContext, useMemo, useRef, type ClipboardEvent, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import rehypeKatex from "rehype-katex";
@@ -26,10 +28,10 @@ function CodeBlock({ node: _node, children, ...props }: ComponentPropsWithoutRef
   return (
     <div className="code-block group/code">
       <div className="flex h-8 items-center justify-between pl-3.5 pr-1.5 text-xs text-[var(--muted)]">
-        <span className="font-mono">{languageOf(children) ?? "text"}</span>
+        <span className="font-mono">{languageOf(children) ?? chat("plainText")}</span>
         <CopyButton
           getText={() => preRef.current?.textContent ?? ""}
-          title="Copy code"
+          title={chat("codeCopy")}
           className={`${hoverCopy} group-hover/code:opacity-100`}
         />
       </div>
@@ -42,6 +44,11 @@ function CodeBlock({ node: _node, children, ...props }: ComponentPropsWithoutRef
 
 /** Tab-separated, so it pastes into Excel or Sheets as cells. */
 function tableAsTsv(table: HTMLTableElement): string {
+  // Work on a detached copy; the rendered formula must stay in the message.
+  if (table.querySelector(".katex")) {
+    table = table.cloneNode(true) as HTMLTableElement;
+    writeMathSource(table);
+  }
   return [...table.rows]
     .map((row) => [...row.cells].map((cell) => (cell.textContent ?? "").replace(/\s+/g, " ").trim()).join("\t"))
     .join("\n");
@@ -63,7 +70,7 @@ function Table({ node: _node, ...props }: ComponentPropsWithoutRef<"table"> & { 
       </div>
       <CopyButton
         getText={() => (tableRef.current ? tableAsTsv(tableRef.current) : "")}
-        title="Copy table"
+        title={chat("tableCopy")}
         className={`${hoverCopy} absolute right-0 top-1 group-hover/table:opacity-100`}
       />
     </div>
@@ -85,11 +92,24 @@ function MathSpan({ node: _node, className, ...props }: ComponentPropsWithoutRef
           const katex = ref.current?.querySelector(".katex");
           return katex ? (texOf(katex) ?? "") : "";
         }}
-        title="Copy LaTeX"
+        title={chat("mathCopy")}
         className={`${hoverCopy} absolute right-0 top-0 group-hover/math:opacity-100`}
       />
     </span>
   );
+}
+
+/** Rendered math has both accessible and visual text. Copy its existing
+ * TeX source once, exactly as when copying a selected equation. */
+function writeMathSource(root: ParentNode): boolean {
+  const maths = root.querySelectorAll(".katex");
+  for (const math of maths) {
+    const tex = texOf(math);
+    if (tex === null) continue;
+    const display = math.parentElement?.classList.contains("katex-display") ?? false;
+    math.replaceWith(display ? `$$${tex}$$` : `$${tex}$`);
+  }
+  return maths.length > 0;
 }
 
 /** Copying a selection that contains rendered math puts its LaTeX source
@@ -98,14 +118,7 @@ function copyWithTex(event: ClipboardEvent<HTMLDivElement>) {
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return;
   const fragment = selection.getRangeAt(0).cloneContents();
-  const maths = fragment.querySelectorAll(".katex");
-  if (maths.length === 0) return;
-  for (const math of maths) {
-    const tex = texOf(math);
-    if (tex === null) continue;
-    const display = math.parentElement?.classList.contains("katex-display") ?? false;
-    math.replaceWith(display ? `$$${tex}$$` : `$${tex}$`);
-  }
+  if (!writeMathSource(fragment)) return;
   // innerText (unlike textContent) keeps paragraph breaks, but only for an
   // element that's laid out.
   const holder = document.createElement("div");
@@ -121,6 +134,8 @@ function copyWithTex(event: ClipboardEvent<HTMLDivElement>) {
 /** Assistant text as GitHub-flavored markdown plus LaTeX math. No
  * rehype-raw: raw HTML in a message is never rendered as markup. */
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  // The parent may render with unchanged text and files when only the app language changes.
+  useAppearance();
   const files = useContext(ThreadFiles);
   const chips = useMemo(() => remarkFileChips(files), [files]);
   return (

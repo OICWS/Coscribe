@@ -1,17 +1,19 @@
+import { formatDate } from "../../../lib/i18n";
+import type { sk } from "../../../lib/skillsCopy";
 import type { InstalledPluginInfo, SkillInfo } from "../../../types/settings";
 
-export const SOURCE_BYLINE: Record<SkillInfo["source"], string> = {
-  custom: "by you",
-  anthropic: "from Anthropic",
-  github: "from a source you added",
-  builtin: "built into Coscribe",
+export const SOURCE_BYLINE: Record<SkillInfo["source"], Parameters<typeof sk>[0]> = {
+  custom: "byYou",
+  anthropic: "byAnthropic",
+  github: "bySource",
+  builtin: "builtin",
 };
 
-export const SECTIONS: { source: SkillInfo["source"]; title: string }[] = [
-  { source: "custom", title: "Created by you" },
-  { source: "anthropic", title: "From Anthropic" },
-  { source: "github", title: "From your sources" },
-  { source: "builtin", title: "Built into Coscribe" },
+export const SECTIONS: { source: SkillInfo["source"]; title: Parameters<typeof sk>[0] }[] = [
+  { source: "custom", title: "custom" },
+  { source: "anthropic", title: "anthropic" },
+  { source: "github", title: "sources" },
+  { source: "builtin", title: "builtins" },
 ];
 
 // Plain text worth showing in the file viewer; anything else (HTML, fonts,
@@ -26,7 +28,7 @@ export function extension(path: string): string {
 export function shortDate(iso: string): string {
   const date = new Date(iso);
   const sameYear = date.getFullYear() === new Date().getFullYear();
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
+  return formatDate(date, { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
 export function tabClass(active: boolean): string {

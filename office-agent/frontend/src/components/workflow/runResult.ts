@@ -1,3 +1,4 @@
+import { historyText } from "../../lib/historyCopy";
 import type { ScheduledRun } from "../../types/settings";
 import type { StepRecord, Workflow } from "../../types/workflow";
 import { everyStep, placeSteps } from "../../lib/workflowTree";
@@ -58,10 +59,10 @@ export function runAt(run: ScheduledRun): StepRecord | undefined {
 }
 
 const HOW: Record<NonNullable<StepRecord["recovered"]>, string> = {
-  skipped: "failed and was skipped",
-  fallback: "failed, so other steps ran in its place",
-  item_skipped: "failed on an item, which was skipped",
-  added: "failed, so the run added steps to do it",
+  get skipped() { return historyText("failedAndWasSkipped"); },
+  get fallback() { return historyText("failedSoOtherStepsRanIn"); },
+  get item_skipped() { return historyText("failedOnAnItemWhichWas"); },
+  get added() { return historyText("failedSoTheRunAddedSteps"); },
 };
 
 /** What went differently without stopping the run: a failure it went past, a step that took
@@ -69,10 +70,10 @@ const HOW: Record<NonNullable<StepRecord["recovered"]>, string> = {
 export function runNotes(run: ScheduledRun, title: (stepId: string) => string): string[] {
   const notes = new Map<string, string>();
   for (const record of run.steps) {
-    if (record.recovered) notes.set(`r:${record.step_id}`, `“${title(record.step_id)}” ${HOW[record.recovered]}`);
+    if (record.recovered) notes.set(`r:${record.step_id}`, historyText("text938", { v1: title(record.step_id), v2: HOW[record.recovered] }));
     else if (record.status === "done" && (record.attempts ?? 1) > 1) {
-      const tries = record.attempts === 2 ? "once" : `${(record.attempts ?? 1) - 1} times`;
-      notes.set(`t:${record.step_id}`, `Tried “${title(record.step_id)}” again ${tries} before it worked`);
+      const tries = record.attempts === 2 ? historyText("once") : historyText("times", { v1: (record.attempts ?? 1) - 1 });
+      notes.set(`t:${record.step_id}`, historyText("triedAgainBeforeIt", { v1: title(record.step_id), v2: tries }));
     }
   }
   return [...notes.values()];
@@ -89,14 +90,14 @@ export function fileParts(path: string): { name: string; folder: string } {
 const PLAIN_ERRORS: [RegExp, (match: RegExpMatchArray) => string][] = [
   [
     /No such file or directory:? ?'?([^'\n]*)'?/i,
-    (m) => (m[1] ? `There is no file ${fileParts(m[1]).name}` : "A file it needs isn't there"),
+    (m) => (m[1] ? historyText("thereIsNoFile", { v1: fileParts(m[1]).name }) : historyText("aFileItNeedsIsnT")),
   ],
   [
     /net::ERR_(NAME_NOT_RESOLVED|CONNECTION_REFUSED|INTERNET_DISCONNECTED|CONNECTION_TIMED_OUT|ADDRESS_UNREACHABLE)/,
-    () => "The page couldn't be reached",
+    () => historyText("thePageCouldnTBeReached"),
   ],
-  [/^Not allowed: |declined|You said no/i, () => "You said no to a step, so it stopped there"],
-  [/time(d)? ?out|ran too long|didn't appear in time/i, () => "It took too long and was stopped"],
+  [/^Not allowed: |declined|You said no/i, () => historyText("youSaidNoToAStep")],
+  [/time(d)? ?out|ran too long|didn't appear in time/i, () => historyText("itTookTooLongAndWas")],
 ];
 
 /** Why a run stopped, in one line. */

@@ -31,6 +31,7 @@ from ..workflows import AgentCall
 from .agent_stream import RunRecord
 from .connector_results import identity, visible_result
 from .conversation_source import CheckpointConversations, Transcript
+from .messages import extract_images as extract_images
 from .messages import extract_text, tool_result_value
 from .messages import viewer_note as viewer_note
 from .tool_calls import answer_every_tool_call, stopped_turn_messages
@@ -323,6 +324,9 @@ class ChatPass:
             data,
             config={"run_id": self.attempt, **self.config},
             stream_mode=["messages", "updates"],
+            # A checkpoint refused on low disk space must stop the run before the next step's
+            # tools act; written in the background, the step runs and its results are lost.
+            durability="sync",
         )
         pending: AIMessageChunk | None = None
         try:

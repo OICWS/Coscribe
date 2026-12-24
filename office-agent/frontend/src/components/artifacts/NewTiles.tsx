@@ -1,3 +1,4 @@
+import { copy } from "../../lib/artifactCopy";
 import { useRef, useState } from "react";
 import { PAGE_KINDS, PAGE_ORDER, type PageKind } from "../../lib/artifacts";
 import { useClickOutside } from "../../lib/useClickOutside";
@@ -76,8 +77,8 @@ export function NewTiles({ onMake }: { onMake: (kind: PageKind, describe?: boole
   useClickOutside(askRef, () => setAsking(false), asking);
   const choice = "flex w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-[var(--card-bg)]";
   return (
-    <section aria-label="Make something new">
-      <h2 className="text-sm text-[var(--muted)]">Make something new</h2>
+    <section aria-label={copy("makeSomethingNew")}>
+      <h2 className="text-sm text-[var(--muted)]">{copy("makeSomethingNew")}</h2>
       <div className="mt-3 flex flex-wrap gap-4">
         {PAGE_ORDER.map((kind) => {
           const info = PAGE_KINDS[kind];
@@ -99,16 +100,16 @@ export function NewTiles({ onMake }: { onMake: (kind: PageKind, describe?: boole
                 </span>
                 <span className="mt-2 flex items-center gap-2 px-0.5">
                   <span className="font-medium">{info.label}</span>
-                  {info.badge && <span className="rounded-md bg-[var(--card-bg)] px-1.5 py-0.5 text-xs font-medium text-[var(--muted)]">{info.badge}</span>}
+                  {info.badge && <span className="rounded-md bg-[var(--card-bg)] px-1.5 py-0.5 text-xs font-medium text-[var(--muted)]">{copy(info.badge)}</span>}
                 </span>
               </button>
               {asks && asking && (
                 <div role="menu" className="absolute left-0 top-full z-20 mt-1 w-56 rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-1.5 shadow-[var(--shadow)]">
                   <button type="button" role="menuitem" className={choice} onClick={() => { setAsking(false); onMake(kind); }}>
-                    Blank form
+                    {copy("blankForm")}
                   </button>
                   <button type="button" role="menuitem" className={choice} onClick={() => { setAsking(false); onMake(kind, true); }}>
-                    Describe it
+                    {copy("describeIt")}
                   </button>
                 </div>
               )}

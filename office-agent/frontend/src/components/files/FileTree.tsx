@@ -1,3 +1,5 @@
+import { filesCopy } from "../../lib/filesCopy";
+import { formatNumber } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   baseName,
@@ -62,7 +64,11 @@ export function FileTree({
       asked.current.add(key);
       void listFolder(threadId, root, path)
         .then((listing): Folder => listing)
-        .catch((error: Error): Folder => ({ error: error.message }))
+        .catch((error: Error): Folder => {
+          // A failed listing is not a cached folder; reopening it should try again.
+          asked.current.delete(key);
+          return { error: error.message };
+        })
         .then((folder) => setFolders((all) => ({ ...all, [key]: folder })));
     },
     [threadId],
@@ -92,7 +98,7 @@ export function FileTree({
   const rows = { folders, expanded, toggle, selected, onOpen };
 
   if (roots.every((root) => root.unavailable)) {
-    return <p className="p-3 text-sm text-[var(--muted)]">Workspace files are unavailable.</p>;
+    return <p className="p-3 text-sm text-[var(--muted)]">{filesCopy("noWorkspace")}</p>;
   }
   if (filter.trim()) return <SearchResults threadId={threadId} roots={roots} query={filter.trim()} selected={selected} onOpen={onOpen} />;
   if (roots.length === 1) return <div className="px-2 pb-4">{<FolderRows {...rows} root={0} path="" depth={0} />}</div>;
@@ -130,9 +136,9 @@ function FolderRows(props: RowsProps) {
   const { folders, expanded, toggle, selected, onOpen, root, path, depth } = props;
   const folder = folders[folderKey(root, path)];
   const indent = 8 + depth * 15;
-  if (!folder) return <p className="py-1 text-sm text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>Loading...</p>;
+  if (!folder) return <p className="py-1 text-sm text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>{filesCopy("loading")}</p>;
   if ("error" in folder) return <p className="py-1 text-sm text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>{folder.error}</p>;
-  if (folder.entries.length === 0 && depth === 0) return <p className="px-3 py-2 text-sm text-[var(--muted)]">This folder is empty.</p>;
+  if (folder.entries.length === 0 && depth === 0) return <p className="px-3 py-2 text-sm text-[var(--muted)]">{filesCopy("emptyFolder")}</p>;
   return (
     <>
       {folder.entries.map((entry) => {
@@ -165,7 +171,7 @@ function FolderRows(props: RowsProps) {
           </button>
         );
       })}
-      {folder.truncated && <p className="py-1 text-xs text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>Only the first 2,000 are listed.</p>}
+      {folder.truncated && <p className="py-1 text-xs text-[var(--muted)]" style={{ paddingLeft: indent + 22 }}>{filesCopy("firstFiles", { limit: formatNumber(2000) })}</p>}
     </>
   );
 }
@@ -183,7 +189,8 @@ function SearchResults({
   selected: FileRef | null;
   onOpen: (ref: FileRef, keep: boolean) => void;
 }) {
-  const [found, setFound] = useState<{ query: string; refs: FileRef[] } | null>(null);
+  const [found, setFound] = useState<{ query: string; refs: FileRef[]; failed: string[] } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -191,20 +198,26 @@ function SearchResults({
         roots.map((_, root) =>
           searchFiles(threadId, root, query)
             .then((r) => r.entries.filter((e) => !e.dir).map((e) => ({ root, path: e.path ?? e.name, size: e.size })))
-            .catch(() => [] as FileRef[]),
+            .catch(() => null),
         ),
-      ).then((lists) => !cancelled && setFound({ query, refs: lists.flat() }));
+      ).then((lists) => !cancelled && setFound({ query, refs: lists.flatMap((list) => list ?? []), failed: roots.filter((_, i) => lists[i] === null).map((root) => root.name) }));
     }, 200);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [threadId, roots, query]);
+  }, [threadId, roots, query, attempt]);
 
-  if (!found || found.query !== query) return <p className="px-4 py-2 text-sm text-[var(--muted)]">Searching...</p>;
-  if (found.refs.length === 0) return <p className="px-4 py-2 text-sm text-[var(--muted)]">No file name matches.</p>;
+  if (!found || found.query !== query) return <p className="px-4 py-2 text-sm text-[var(--muted)]">{filesCopy("searching")}</p>;
+  if (found.refs.length === 0 && found.failed.length === 0) return <p className="px-4 py-2 text-sm text-[var(--muted)]">{filesCopy("noNames")}</p>;
   return (
     <div className="px-2 pb-4">
+      {found.failed.length > 0 && (
+        <p role="alert" className="px-2 py-2 text-sm text-[var(--danger)]">
+          {filesCopy("searchFailed", { folders: found.failed.join(", ") })}{" "}
+          <button type="button" className="underline" onClick={() => { setFound(null); setAttempt((n) => n + 1); }}>{filesCopy("retry")}</button>
+        </p>
+      )}
       {found.refs.map((ref) => {
         const folder = ref.path.includes("/") ? ref.path.slice(0, ref.path.lastIndexOf("/")) : "";
         return (

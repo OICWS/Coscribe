@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import {
   lazy,
   Suspense,
@@ -51,8 +52,12 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
     const result = await askSideQuestion(threadId, asked);
     if (!alive.current) return;
     setWaiting(false);
-    if ("error" in result) setError(result.error);
-    else setMessages([...asked, { role: "assistant", text: result.text }]);
+    if ("error" in result) {
+      // Taken back into the box: left in the list, a refused message would go out with every next one.
+      setError(result.error);
+      setMessages(messages);
+      setDraft((now) => (now.trim() ? `${text}\n\n${now}` : text));
+    } else setMessages([...asked, { role: "assistant", text: result.text }]);
   };
 
   return (
@@ -62,13 +67,13 @@ export function SideChatPanel({ threadId }: { threadId: string }) {
         {...dock.headerProps}
       >
         <span className="min-w-0 flex-1 truncate px-1 text-[15px]">
-          Side chat
+          {chat("sideChat")}
         </span>
         {dock.controls}
       </div>
       <p className="mx-3 mb-1 flex items-center gap-1.5 rounded-lg bg-[var(--card-bg)] px-3 py-2 text-[12.5px] text-[var(--muted)]">
         <EyeIcon className="h-3.5 w-3.5 shrink-0" />
-        Coscribe sees this session. Nothing here is added to it.
+        {chat("sideInfo")}
       </p>
       <SideLog
         logRef={log}
@@ -100,13 +105,12 @@ function SideLog({
 }) {
   return (
     <div ref={logRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-      {messages.length === 0 ? (
+      {messages.length === 0 && !error ? (
         <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
           <MessagesIcon className="h-6 w-6 text-[var(--muted)]" />
-          <p className="text-[15px]">Ask about this conversation</p>
+          <p className="text-[15px]">{chat("askHere")}</p>
           <p className="text-[13px] text-[var(--muted)]">
-            Answers come only from what the conversation holds, without opening
-            files or using tools. You can ask while Coscribe is working.
+            {chat("sideScope")}
           </p>
         </div>
       ) : (
@@ -131,7 +135,7 @@ function SideLog({
           )}
           {waiting && (
             <p className="text-[13px] text-[var(--muted)] motion-safe:animate-pulse">
-              Thinking…
+              {chat("thinking")}
             </p>
           )}
           {error && (
@@ -165,7 +169,7 @@ function SideComposer({
           ref={boxRef}
           rows={1}
           value={draft}
-          aria-label="Side question"
+          aria-label={chat("sideQuestion")}
           className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none self-center bg-transparent py-1 text-[14.5px] leading-6 outline-none"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -177,7 +181,7 @@ function SideComposer({
         />
         <button
           type="button"
-          title="Send"
+          title={chat("send")}
           disabled={!canSend}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--primary)] text-[var(--primary-fg)] hover:bg-[var(--primary-hover)] disabled:opacity-30"
           onClick={onSend}

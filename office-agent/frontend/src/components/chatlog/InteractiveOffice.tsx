@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import { useContext, useState } from "react";
 import { ThreadIdContext } from "../threadContext";
 import { openMentioned, ViewFile } from "./contexts";
@@ -31,7 +32,7 @@ export function MetricCards({ items }: { items: Metric[] }) {
       {item.change !== undefined && <dd className="visual-change" data-tone={tone}>
         <span aria-hidden="true">{item.change > 0 ? "▲" : item.change < 0 ? "▼" : "■"}</span>
         {` ${item.change > 0 ? "+" : ""}${decimal(item.change, 1)}%`}
-        <span className="sr-only">{tone === "good" ? " (better)" : tone === "bad" ? " (worse)" : ""}</span>
+        <span className="sr-only">{tone === "good" ? chat("better") : tone === "bad" ? chat("worse") : ""}</span>
       </dd>}
       {item.note && <dd className="visual-note">{item.note}</dd>}
     </div>;
@@ -59,14 +60,14 @@ export function readComparison(settings: Settings): Comparison | null {
 export function ComparisonTable({ data }: { data: Comparison }) {
   return <div className="visual-stack">
     <div className="chat-chart-scroll"><table className="visual-table visual-comparison">
-      <thead><tr><th scope="col"><span className="sr-only">Criterion</span></th>{data.options.map((name, i) =>
+      <thead><tr><th scope="col"><span className="sr-only">{chat("criterion")}</span></th>{data.options.map((name, i) =>
         <th key={i} scope="col" data-recommended={i === data.recommended || undefined}>
-          {name}{i === data.recommended && <span className="visual-badge">Recommended</span>}
+          {name}{i === data.recommended && <span className="visual-badge">{chat("recommended")}</span>}
         </th>)}</tr></thead>
       <tbody>{data.rows.map((row, i) => <tr key={i}>
         <th scope="row">{row.label}</th>
         {row.values.map((value, j) => <td key={j} data-best={j === row.best || undefined}>
-          {value}{j === row.best && <span className="visual-best"> ✓<span className="sr-only"> best</span></span>}
+          {value}{j === row.best && <span className="visual-best"> ✓<span className="sr-only"> {chat("best")}</span></span>}
         </td>)}
       </tr>)}</tbody>
     </table></div>
@@ -76,7 +77,7 @@ export function ComparisonTable({ data }: { data: Comparison }) {
 
 const SEVERITIES = ["high", "medium", "low", "info"] as const;
 type Severity = (typeof SEVERITIES)[number];
-const SEVERITY_LABEL: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low", info: "Note" };
+const SEVERITY_LABEL = { high: "high", medium: "medium", low: "low", info: "note" } as const;
 const SEVERITY_ICON: Record<Severity, string> = { high: "!", medium: "▲", low: "●", info: "i" };
 type Findings = { items: { severity: Severity; title: string; location: string; detail: string }[]; path: string; summary: string };
 
@@ -100,20 +101,20 @@ export function FindingsList({ data }: { data: Findings }) {
   const open = view && data.path ? () => openMentioned(view, threadId, data.path) : undefined;
   return <div className="visual-stack">
     {data.summary && <p>{data.summary}</p>}
-    {counts.length > 1 && <div className="visual-actions visual-segmented" role="group" aria-label="Filter findings">
-      <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All {data.items.length}</button>
+    {counts.length > 1 && <div className="visual-actions visual-segmented" role="group" aria-label={chat("filterFindings")}>
+      <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>{chat("allFindings", { count: data.items.length })}</button>
       {counts.map(([name, count]) => <button key={name} type="button" aria-pressed={filter === name}
-        onClick={() => setFilter(name)}>{SEVERITY_LABEL[name]} {count}</button>)}
+        onClick={() => setFilter(name)}>{chat(SEVERITY_LABEL[name])} {count}</button>)}
     </div>}
     <ul className="visual-findings">{shown.map((item, i) => <li key={i} data-severity={item.severity}>
       <span className="visual-severity" aria-hidden="true">{SEVERITY_ICON[item.severity]}</span>
       <div>
         <strong>{item.title}</strong>
-        <span className="sr-only"> ({SEVERITY_LABEL[item.severity]})</span>
+        <span className="sr-only"> ({chat(SEVERITY_LABEL[item.severity])})</span>
         {item.detail && <p>{item.detail}</p>}
       </div>
       {item.location && (open
-        ? <button type="button" className="visual-location" title="Open the file" onClick={open}>{item.location}</button>
+        ? <button type="button" className="visual-location" title={chat("openFile")} onClick={open}>{item.location}</button>
         : <span className="visual-location">{item.location}</span>)}
     </li>)}</ul>
   </div>;

@@ -330,6 +330,7 @@ def test_partial_style_edits_keep_existing_excel_formatting(tmp_path: Path) -> N
     assert saved.alignment.readingOrder == 2 and saved.alignment.textRotation == 12
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
     tmp_path: Path,
 ) -> None:
@@ -341,6 +342,7 @@ def test_an_edit_saves_the_users_file_with_openpyxl_and_recalculates_on_open(
         assert b'fullCalcOnLoad="1"' in archive.read("xl/workbook.xml")
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_an_edit_that_would_lose_sparklines_goes_to_a_copy(tmp_path: Path) -> None:
     path = _with_sparklines(_table(tmp_path / "t.xlsx"))
     original = path.read_bytes()
@@ -353,6 +355,18 @@ def test_an_edit_that_would_lose_sparklines_goes_to_a_copy(tmp_path: Path) -> No
     assert any("Sparkline" in lost for lost in report["lost_if_saved_over_original"])
 
 
+@pytest.mark.parametrize("cell", [["=B2*2"], [{"v": 7, "s": {"bold": True}}]])
+def test_a_formula_or_a_look_keeps_sparklines_in_the_users_own_file(
+    tmp_path: Path, cell: list[Any]
+) -> None:
+    path = _with_sparklines(_table(tmp_path / "t.xlsx"))
+    result = write_cells(path, [{"sheet": "Data", "at": "D2", "rows": [cell]}])
+    assert not result["saved_as_copy"]
+    with zipfile.ZipFile(path) as z:
+        assert b"<xm:f>Data!B2:B4</xm:f>" in z.read("xl/worksheets/sheet1.xml")
+
+
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_one_cell_write_keeps_the_sparkline_in_the_guarded_copy(tmp_path: Path) -> None:
     from lxml import etree
 
@@ -1177,30 +1191,27 @@ def test_checkboxes_with_a_caption_keep_the_original_even_when_others_are_added(
     assert any("form controls" in item for item in report["lost_if_saved_over_original"])
 
 
-def test_a_chart_over_numbers_written_as_text_makes_them_numbers(tmp_path: Path) -> None:
+def test_a_chart_over_numbers_written_as_text_names_them_and_changes_nothing(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "survey.xlsx"
     book = Workbook()
     sheet = book.active
     sheet.title = "S"
-    for row in (["Option", "Count", "Share"], ["A", "82", "28.67%"], ["B", " 1,240", "5%"]):
+    for row in (["Option", "Count", "Share"], ["A", "00123", "28.67%"], ["B", " 1,240", "5%"]):
         sheet.append(row)
     sheet.append(["C", "n/a", "x"])
+    sheet["D2"] = 7
     book.save(path)
+    original = path.read_bytes()
+    chart = {"op": "chart", "sheet": "S", "kind": "pie", "source": "A1:B4", "at": "F2"}
 
-    modify_workbook(
-        path,
-        [
-            {"op": "chart", "sheet": "S", "kind": "pie", "source": "A1:B4", "at": "E2"},
-            {"op": "chart", "sheet": "S", "kind": "bar", "source": "A1:C3", "columns": ["C"],
-             "at": "E20"},
-        ],
-    )  # fmt: skip
+    with pytest.raises(ValueError, match=r"S!B2, S!B3: numbers written as text.*columns"):
+        modify_workbook(path, [chart])
+    assert path.read_bytes() == original
 
-    sheet = load_workbook(path)["S"]
-    assert [sheet[f"B{r}"].value for r in (2, 3, 4)] == [82, 1240, "n/a"]
-    assert [sheet[f"C{r}"].value for r in (2, 3)] == [0.2867, 0.05]
-    assert [sheet[f"C{r}"].number_format for r in (2, 3)] == ["0.00%", "0%"]
-    assert sheet["A2"].value == "A"
+    modify_workbook(path, [{**chart, "kind": "bar", "source": "A1:D4", "columns": ["D"]}])
+    assert load_workbook(path)["S"]["B2"].value == "00123"
 
 
 def test_charts_anchored_closer_than_their_height_are_reported(tmp_path: Path) -> None:

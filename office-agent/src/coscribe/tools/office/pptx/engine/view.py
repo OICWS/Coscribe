@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import mimetypes
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree as ET
@@ -26,6 +27,7 @@ from pptx import Presentation
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
+from . import retained_png
 from .build import _source_hash, matches_build
 from .history import COMMENTS, actions, read_log, slide_id
 from .panel_revision import deck_version
@@ -145,7 +147,14 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     _make_safe(root)
     expand_icons(root)
     if resource_root is not None:
-        _inline_images(root, page.parent, resource_root.resolve())
+        _inline_images(
+            root,
+            page.parent,
+            resource_root.resolve(),
+            lambda href: retained_png.recover(
+                deck, manifest, index, page, page.parent, resource_root, href
+            ),
+        )
     slides = prs.slides
     if index < len(slides):
         scale = SECTION_EMU_PER_PX if section else EMU_PER_PX
@@ -252,7 +261,12 @@ def _make_safe(root: ET.Element) -> None:
         del root.attrib[name]
 
 
-def _inline_images(root: ET.Element, folder: Path, resource_root: Path) -> None:
+def _inline_images(
+    root: ET.Element,
+    folder: Path,
+    resource_root: Path,
+    fallback: Callable[[str], bytes | None] | None = None,
+) -> None:
     """A picture becomes a data URI: an SVG drawn as an image loads nothing from outside it."""
     for image in root.iter(f"{{{SVG_NS}}}image"):
         key = "href" if "href" in image.attrib else _XLINK
@@ -260,6 +274,8 @@ def _inline_images(root: ET.Element, folder: Path, resource_root: Path) -> None:
         if href.startswith("data:"):
             continue
         data = _image_uri(href, folder, resource_root)
+        if data is None and fallback and (picture := fallback(href)):
+            data = f"data:image/png;base64,{base64.b64encode(picture).decode()}"
         image.attrib.pop("href", None)
         image.attrib.pop(_XLINK, None)
         if data:

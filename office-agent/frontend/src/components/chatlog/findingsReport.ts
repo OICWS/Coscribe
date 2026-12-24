@@ -1,3 +1,4 @@
+import { chat } from "../../lib/chatCopy";
 import type { FilePlace } from "../../lib/viewers";
 
 interface CheckFinding {
@@ -83,9 +84,9 @@ export function placeOf(where: Record<string, unknown>): FilePlace | null {
 /** A finding's place in words: "Slide 3", "Page 2", "Summary!B4", or the part it names. */
 export function whereLabel(where: Record<string, unknown>): string {
   const place = placeOf(where);
-  if (place?.slide) return `Slide ${place.slide}`;
-  if (place?.page) return `Page ${place.page}`;
+  if (place?.slide) return chat("locationSlide", { n: place.slide });
+  if (place?.page) return chat("locationPage", { n: place.page });
   if (place?.sheet) return typeof where.cell === "string" && where.cell ? `${place.sheet}!${where.cell}` : place.sheet;
-  const part = typeof where.part === "string" && where.part ? where.part : "file";
+  const part = typeof where.part === "string" && where.part ? where.part : chat("locationFile");
   return part.charAt(0).toUpperCase() + part.slice(1);
 }

@@ -118,15 +118,56 @@ def _found(pdf_path: Path) -> tuple[int, dict[str, Any]]:
             for index, page in enumerate(pages):
                 if letters[index] or any(key not in repeated for key in page.drawings):
                     continue
-                if not page.body_image:
-                    empty.append(str(index + 1))
-                elif not _visible_body(document[index]):
-                    unverified.append(str(index + 1))
+                candidate = document[index]
+                try:
+                    if _has_visible_widget(candidate):
+                        continue
+                    if not page.body_image:
+                        empty.append(str(index + 1))
+                    elif not _visible_body(candidate):
+                        unverified.append(str(index + 1))
+                finally:
+                    candidate.close()
         finally:
             document.close()
     past = [str(n) for n, page in enumerate(pages, 1) if page.off]
     spill = len(pages) > 1 and 0 < letters[-1] < _SHORT_LAST_PAGE and _full(pages[-2], body[-2])
     return len(pages), {"empty": empty, "unverified": unverified, "past_edge": past, "spill": spill}
+
+
+def _has_visible_widget(page: Any) -> bool:
+    """Form controls are annotations, not ordinary page text or drawings."""
+    from ctypes import byref
+
+    import pypdfium2.raw as pdfium_c
+
+    hidden = (
+        pdfium_c.FPDF_ANNOT_FLAG_INVISIBLE
+        | pdfium_c.FPDF_ANNOT_FLAG_HIDDEN
+        | pdfium_c.FPDF_ANNOT_FLAG_NOVIEW
+    )
+    count = pdfium_c.FPDFPage_GetAnnotCount(page)
+    if count <= 0:
+        return False
+    left, bottom, right, top = page.get_bbox()
+    for i in range(count):
+        item = pdfium_c.FPDFPage_GetAnnot(page, i)
+        if not item:
+            continue
+        try:
+            if pdfium_c.FPDFAnnot_GetSubtype(item) != pdfium_c.FPDF_ANNOT_WIDGET:
+                continue
+            if pdfium_c.FPDFAnnot_GetFlags(item) & hidden:
+                continue
+            rect = pdfium_c.FS_RECTF()
+            if pdfium_c.FPDFAnnot_GetRect(item, byref(rect)) and (
+                max(left, rect.left) < min(right, rect.right)
+                and max(bottom, rect.bottom) < min(top, rect.top)
+            ):
+                return True
+        finally:
+            pdfium_c.FPDFPage_CloseAnnot(item)
+    return False
 
 
 def _visible_body(page: Any) -> bool:

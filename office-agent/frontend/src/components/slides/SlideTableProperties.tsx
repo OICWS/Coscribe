@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { boxOf, hexColour, setStyle, styleOf } from "../../lib/slideSource";
 import { clearColumnWidths, columnCount, columnWidths, hasHeader, setColumnCount, setColumnWidth, setHeader, setRowCount, tableRows } from "../../lib/slideTable";
 import { familyName, setSize, type DesignSystem } from "../../lib/slideText";
@@ -18,42 +19,42 @@ export function TableProperties({ selection, design }: { selection: EditorSelect
   const fonts = design?.fonts.includes(font) ? design.fonts : [font, ...(design?.fonts ?? [])];
   return (
     <>
-      <Section title="Table">
-        <Row label="Columns">
-          <NumberField label="Columns" value={columnCount(table)} onCommit={(n) => edit((el) => setColumnCount(el, n))} />
+      <Section title={copy("table")}>
+        <Row label={copy("columns")}>
+          <NumberField label={copy("columns")} value={columnCount(table)} onCommit={(n) => edit((el) => setColumnCount(el, n))} />
         </Row>
-        <Row label="Rows">
-          <NumberField label="Rows" value={tableRows(table).length} onCommit={(n) => edit((el) => setRowCount(el, n))} />
+        <Row label={copy("rows")}>
+          <NumberField label={copy("rows")} value={tableRows(table).length} onCommit={(n) => edit((el) => setRowCount(el, n))} />
         </Row>
-        <Row label="Header row">
+        <Row label={copy("headerRow")}>
           <ToggleSwitch
-            label="Header row"
+            label={copy("headerRow")}
             on={hasHeader(table)}
             onClick={() => edit((el) => setHeader(el, !hasHeader(table), colours[0] ?? "#1F2937"))}
           />
         </Row>
-        <div className="text-sm text-[var(--muted)]">Column widths</div>
+        <div className="text-sm text-[var(--muted)]">{copy("columnWidths")}</div>
         <div className="grid grid-cols-2 gap-2">
           {widths.map((w, i) => (
-            <NumberField key={i} label={`Column ${i + 1} width`} unit="px" value={w} onCommit={(n) => edit((el) => setColumnWidth(el, i, n, width))} />
+            <NumberField key={i} label={copy("columnWidth", { number: i + 1 })} unit="px" value={w} onCommit={(n) => edit((el) => setColumnWidth(el, i, n, width))} />
           ))}
         </div>
         {set && (
           <button type="button" className="text-sm text-[var(--accent)]" onClick={() => edit(clearColumnWidths)}>
-            Share the width evenly
+            {copy("shareTheWidthEvenly")}
           </button>
         )}
       </Section>
-      <Section title="Text">
-        <Row label="Font">
-          <MenuField label="Font" value={familyName(font)} entries={fonts.map((f) => ({ label: familyName(f), checked: f === font, onSelect: () => edit((el) => setStyle(el, "font-family", f)) }))} />
+      <Section title={copy("text")}>
+        <Row label={copy("font")}>
+          <MenuField label={copy("font")} value={familyName(font)} entries={fonts.map((f) => ({ label: familyName(f), checked: f === font, onSelect: () => edit((el) => setStyle(el, "font-family", f)) }))} />
         </Row>
-        <Row label="Size">
-          <NumberField label="Size" unit="px" value={Number.parseFloat(styleOf(table, "font-size") ?? "") || 24} onCommit={(n) => edit((el) => setSize(el, n))} />
+        <Row label={copy("size")}>
+          <NumberField label={copy("size")} unit="px" value={Number.parseFloat(styleOf(table, "font-size") ?? "") || 24} onCommit={(n) => edit((el) => setSize(el, n))} />
         </Row>
-        <Row label="Color">
+        <Row label={copy("color")}>
           <ColourField
-            label="Text colour"
+            label={copy("textColour")}
             value={hexColour(styleOf(table, "color") ?? "")}
             colours={colours}
             onPick={(c) => edit((el) => setStyle(el, "color", c))}
@@ -61,19 +62,19 @@ export function TableProperties({ selection, design }: { selection: EditorSelect
           />
         </Row>
       </Section>
-      <Section title="Appearance">
-        <Row label="Background">
+      <Section title={copy("appearance")}>
+        <Row label={copy("background")}>
           <ColourField
-            label="Background"
+            label={copy("background")}
             value={hexColour(styleOf(table, "background") ?? "")}
             colours={colours}
             onPick={(c) => edit((el) => setStyle(el, "background", c))}
             onClear={() => edit((el) => setStyle(el, "background", null))}
           />
         </Row>
-        <Row label="Border">
+        <Row label={copy("border")}>
           <ColourField
-            label="Border colour"
+            label={copy("borderColour")}
             value={hexColour(styleOf(table, "border-color") ?? "")}
             colours={colours}
             onPick={(c) => edit((el) => setStyle(el, "border-color", c))}

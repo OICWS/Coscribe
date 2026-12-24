@@ -22,13 +22,21 @@ from ..tools import (
     load_builtin_skills,
     load_skills,
 )
-from .checkpoints import open_checkpointer, prune_superseded_checkpoints
+from .checkpoints import (
+    bound_thread,
+    open_checkpointer,
+    prune_all,
+    prune_superseded_checkpoints,
+    short_of_start,
+)
 from .messages import (
     extract_text,
+    is_plan_check,
     serialize_history_for_ws_lg,
     split_attached_files,
     starts_a_turn,
     strip_mode_note,
+    tool_called_at,
 )
 
 
@@ -219,6 +227,10 @@ class Transcript:
 class CheckpointConversations:
     open = staticmethod(open_checkpointer)
     prune = staticmethod(prune_superseded_checkpoints)
+    bound = staticmethod(bound_thread)
+    short_of_start = staticmethod(short_of_start)
+    # When a tool result's call began, None for one saved before calls were timed.
+    called_at = staticmethod(tool_called_at)
 
     def __init__(
         self, checkpointer: Any, scope_for: Callable[[str], WorkspaceScope | None] | None = None
@@ -234,6 +246,11 @@ class CheckpointConversations:
         )
         ids = [row[0] for row in await cursor.fetchall()]
         return [i for i in ids if isinstance(i, str) and not i.startswith(SCHEDULED_THREAD_PREFIX)]
+
+    async def prune_stored(self) -> int:
+        # Workflow children ("~" in the ID) replay older checkpoints like their parent runs.
+        chats = [i for i in await self.thread_ids() if "~" not in i]
+        return await prune_all(self._checkpointer, chats)
 
     @staticmethod
     def transcript_scope(
@@ -341,7 +358,7 @@ class CheckpointConversations:
             return None
         messages = []
         for message in view.messages:
-            if message.type not in ("human", "ai"):
+            if message.type not in ("human", "ai") or is_plan_check(message):
                 continue
             text = extract_text(message.content)
             if message.type == "human":

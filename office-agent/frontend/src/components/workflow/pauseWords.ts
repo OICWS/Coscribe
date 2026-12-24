@@ -1,3 +1,8 @@
+import { valuesText } from "../../lib/valuesCopy";
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
+import { quickText } from "../../lib/quickCopy";
+import { controlsText } from "../../lib/controlsCopy";
+import { formatDate } from "../../lib/i18n";
 import type { AskField, AskStep, WaitStep, WorkflowInput } from "../../types/workflow";
 import { INPUT_TYPE_LABEL } from "./inputKinds";
 import { duration, plainReference } from "./plainSteps";
@@ -9,9 +14,9 @@ import { splitTemplate, wholeReference } from "../../lib/workflowLabels";
 
 /** How long an ask step waits for you, and what then: "waits until you answer". */
 export function askTimeoutWords(step: AskStep): string {
-  if (step.timeout_hours == null) return "waits until you answer";
-  const after = `after ${duration(Math.round(step.timeout_hours * 60))}`;
-  return `${after}, ${step.on_timeout === "defaults" ? "goes on with the defaults" : "stops the run"}`;
+  if (step.timeout_hours == null) return quickText("waitsUntilYouAnswer");
+  const after = quickText("after", { v1: duration(Math.round(step.timeout_hours * 60)) });
+  return quickText(step.on_timeout === "defaults" ? "defaultsAfter" : "stopAfter", { after });
 }
 
 /** Whether every value it needs has a default, so it can go on without you. */
@@ -20,51 +25,53 @@ export function hasEveryDefault(step: AskStep): boolean {
 }
 
 export const TIMEOUTS = [
-  { value: 0, label: "Until you answer" },
-  { value: 1, label: "1 hour" },
-  { value: 4, label: "4 hours" },
-  { value: 24, label: "1 day" },
-  { value: 72, label: "3 days" },
-  { value: 168, label: "1 week" },
+  { value: 0, get label() { return quickText("untilYouAnswer"); } },
+  { value: 1, get label() { return quickText("1Hour"); } },
+  { value: 4, get label() { return quickText("4Hours"); } },
+  { value: 24, get label() { return quickText("1Day"); } },
+  { value: 72, get label() { return quickText("3Days"); } },
+  { value: 168, get label() { return quickText("1Week"); } },
 ];
 
-export const FIELD_TYPE_LABEL: Record<AskField["type"], string> = { ...INPUT_TYPE_LABEL, pick: "Pick from a list" };
+export function fieldTypeLabels(): Record<AskField["type"], string> {
+  return { ...INPUT_TYPE_LABEL, pick: quickText("pickFromAList") };
+}
 
 function askFieldQuick(field: AskField, index: number, inputs: WorkflowInput[]): QuickField[] {
-  const section = `Asks for: ${field.label || field.name}`;
-  const label: QuickField = { key: `field:${index}:label`, label: "What it’s called", kind: "text", value: field.label, section };
+  const section = quickText("asksFor", { v1: field.label || field.name });
+  const label: QuickField = { key: `field:${index}:label`, label: quickText("whatItSCalled"), kind: "text", value: field.label, section };
   if (field.type === "choice") {
-    return [label, { key: `field:${index}:options`, label: "Options", kind: "list", value: field.options ?? [] }];
+    return [label, { key: `field:${index}:options`, label: quickText("options"), kind: "list", value: field.options ?? [] }];
   }
   if (field.type === "pick") {
-    const from = field.items ? plainReference(field.items, inputs) : "a list";
-    return [label, { key: `field:${index}:items`, label: "Picked from", kind: "shown", value: `Items of ${from}` }];
+    const from = field.items ? plainReference(field.items, inputs) : quickText("aList");
+    return [label, { key: `field:${index}:items`, label: quickText("pickedFrom"), kind: "shown", value: quickText("itemsOf", { v1: from }) }];
   }
-  return [label, { key: `field:${index}:type`, label: "Kind", kind: "shown", value: FIELD_TYPE_LABEL[field.type] }];
+  return [label, { key: `field:${index}:type`, label: valuesText("kind"), kind: "shown", value: fieldTypeLabels()[field.type] }];
 }
 
 export function askQuickFields(step: AskStep, inputs: WorkflowInput[]): QuickField[] {
   const hours = step.timeout_hours ?? 0;
-  const options = TIMEOUTS.some((t) => t.value === hours) ? TIMEOUTS : [...TIMEOUTS, { value: hours, label: `${hours} hours` }];
+  const options = TIMEOUTS.some((t) => t.value === hours) ? TIMEOUTS : [...TIMEOUTS, { value: hours, label: quickText("hours", { v1: hours }) }];
   const timeout: QuickField[] = [
-    { key: "timeout_hours", label: "How long it waits for you", kind: "pick", value: hours, options, section: "If no one answers" },
+    { key: "timeout_hours", label: quickText("howLongItWaitsForYou"), kind: "pick", value: hours, options, section: quickText("ifNoOneAnswers") },
   ];
   if (hours > 0) {
     const defaults = hasEveryDefault(step);
     timeout.push({
       key: "on_timeout",
-      label: "Then",
+      label: controlsText("then"),
       kind: "pick",
       value: step.on_timeout ?? "fail",
       options: [
-        { value: "fail", label: "Stop the run" },
-        ...(defaults ? [{ value: "defaults", label: "Go on with the defaults" }] : []),
+        { value: "fail", label: controlsText("stopTheRun") },
+        ...(defaults ? [{ value: "defaults", label: valuesText("goOnWithTheDefaults") }] : []),
       ],
-      hint: defaults ? undefined : "Going on needs a default for every value; set them in the full editor.",
+      hint: defaults ? undefined : quickText("goingOnNeedsADefaultFor"),
     });
   }
   return [
-    { key: "message", label: "What it asks you", kind: "longtext", value: step.message },
+    { key: "message", label: quickText("whatItAsksYou"), kind: "longtext", value: step.message },
     ...step.fields.flatMap((field, index) => askFieldQuick(field, index, inputs)),
     ...timeout,
   ];
@@ -89,10 +96,10 @@ export function applyAskQuick(step: AskStep, key: string, value: QuickField["val
 }
 
 const DAYS = [
-  { value: "", label: "The next time it comes" },
-  { value: "today", label: "Today" },
-  { value: "week_start", label: "Monday this week" },
-  { value: "month_start", label: "The 1st of this month" },
+  { value: "", get label() { return quickText("theNextTimeItComes"); } },
+  { value: "today", get label() { return taskFieldsText("today"); } },
+  { value: "week_start", get label() { return taskFieldsText("week_start"); } },
+  { value: "month_start", get label() { return quickText("the1StOfThisMonth"); } },
 ];
 
 /** A template as words: "bank/[Month].csv". */
@@ -104,32 +111,32 @@ function templateWords(text: string, inputs: WorkflowInput[]): string {
 
 export function waitQuickFields(step: WaitStep, inputs: WorkflowInput[]): QuickField[] {
   if (step.until === "duration") {
-    return [{ key: "minutes", label: "How long, in minutes", kind: "number", value: step.minutes ?? 10, hint: `${duration(step.minutes ?? 10)}, at most a week` }];
+    return [{ key: "minutes", label: quickText("howLongInMinutes"), kind: "number", value: step.minutes ?? 10, hint: quickText("atMostAWeek", { v1: duration(step.minutes ?? 10) }) }];
   }
   if (step.until === "time") {
     const on = step.on ?? "";
     const fixed = DAYS.some((d) => d.value === on);
     return [
-      { key: "at", label: "Time", kind: "text", value: step.at ?? "", hint: "Like 17:00" },
+      { key: "at", label: valuesText("time"), kind: "text", value: step.at ?? "", hint: quickText("like1700") },
       fixed
-        ? { key: "on", label: "On", kind: "pick", value: on, options: DAYS }
-        : { key: "on", label: "On", kind: "shown", value: wholeReference(on) ? plainReference(wholeReference(on) ?? "", inputs) : on },
+        ? { key: "on", label: valuesText("on"), kind: "pick", value: on, options: DAYS }
+        : { key: "on", label: valuesText("on"), kind: "shown", value: wholeReference(on) ? plainReference(wholeReference(on) ?? "", inputs) : on },
     ];
   }
   const path = step.path ?? "";
   return [
     path.includes("{{")
-      ? { key: "path", label: "File", kind: "shown", value: templateWords(path, inputs) }
-      : { key: "path", label: "File", kind: "text", value: path },
-    { key: "max_hours", label: "Longest wait, in hours", kind: "number", value: (step.max_minutes ?? 1440) / 60, hint: "At most a week" },
+      ? { key: "path", label: valuesText("file"), kind: "shown", value: templateWords(path, inputs) }
+      : { key: "path", label: valuesText("file"), kind: "text", value: path },
+    { key: "max_hours", label: quickText("longestWaitInHours"), kind: "number", value: (step.max_minutes ?? 1440) / 60, hint: quickText("atMostAWeek761") },
     {
       key: "if_missing",
-      label: "If it doesn’t come",
+      label: valuesText("ifItDoesnTCome"),
       kind: "pick",
       value: step.if_missing ?? "fail",
       options: [
-        { value: "fail", label: "Stop the run" },
-        { value: "continue", label: "Go on without it" },
+        { value: "fail", label: controlsText("stopTheRun") },
+        { value: "continue", label: valuesText("goOnWithoutIt") },
       ],
     },
   ];
@@ -157,33 +164,33 @@ export function applyWaitQuick(step: WaitStep, key: string, value: QuickField["v
 export function untilWords(iso: string, now: Date = new Date()): string {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return iso;
-  const time = when.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const time = formatDate(when, { hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(when) - day(now)) / 86_400_000);
-  if (days === 0) return `today at ${time}`;
-  if (days === 1) return `tomorrow at ${time}`;
-  const date = when.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-  return `${date} at ${time}`;
+  if (days === 0) return quickText("todayAt", { v1: time });
+  if (days === 1) return quickText("tomorrowAt", { v1: time });
+  const date = formatDate(when, { weekday: "short", day: "numeric", month: "short" });
+  return quickText("at", { v1: date, v2: time });
 }
 
 function answerWords(value: unknown): string {
-  if (Array.isArray(value)) return `${value.length} picked`;
-  if (value === true) return "yes";
-  if (value === false) return "no";
-  return value === null || value === undefined || value === "" ? "blank" : String(value);
+  if (Array.isArray(value)) return quickText("picked", { v1: value.length });
+  if (value === true) return controlsText("literalYes");
+  if (value === false) return controlsText("literalNo");
+  return value === null || value === undefined || value === "" ? quickText("blank") : String(value);
 }
 
 /** A finished ask step's row: what was answered, the first two values. */
 export function answeredWords(step: AskStep, output: unknown, note: string | null | undefined): string {
   const values = typeof output === "object" && output !== null ? (output as Record<string, unknown>) : {};
-  const shown = step.fields.slice(0, 2).map((f) => `${f.label || f.name}: ${answerWords(values[f.name])}`);
-  return [note || "Answered", ...shown].join(" · ");
+  const shown = step.fields.slice(0, 2).map((f) => quickText("text768", { v1: f.label || f.name, v2: answerWords(values[f.name]) }));
+  return [note || quickText("answered"), ...shown].join(" · ");
 }
 
 /** A finished wait step's row. */
 export function waitedWords(step: WaitStep, output: unknown): string {
-  if (step.until === "duration") return `Waited ${duration(step.minutes ?? 0)}`;
-  if (step.until === "time") return `Waited until ${step.at ?? "the time"}`;
+  if (step.until === "duration") return quickText("waited", { v1: duration(step.minutes ?? 0) });
+  if (step.until === "time") return quickText("waitedUntil", { v1: step.at ?? quickText("untilTime") });
   const found = typeof output === "object" && output !== null && (output as { found?: unknown }).found === true;
-  return found ? "The file came" : "The file didn’t come · went on without it";
+  return found ? quickText("theFileCame") : quickText("theFileDidnTComeWent");
 }

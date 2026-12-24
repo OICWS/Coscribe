@@ -35,6 +35,10 @@ class _Document:
     def __init__(self, path: str) -> None:
         assert PDFIUM_LOCK._is_owned()  # type: ignore[attr-defined]
 
+    def get_formtype(self) -> int:
+        assert PDFIUM_LOCK._is_owned()  # type: ignore[attr-defined]
+        return pypdfium2.raw.FORMTYPE_NONE
+
     def __len__(self) -> int:
         assert PDFIUM_LOCK._is_owned()  # type: ignore[attr-defined]
         return 1

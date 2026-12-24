@@ -1,0 +1,572 @@
+"""A new value for an existing cell changes the parts it affects and no other byte (batch 43 B1)."""
+
+import datetime as dt
+import re
+from collections.abc import Callable
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+from zipfile import ZipFile
+
+import pytest
+from openpyxl import Workbook, load_workbook
+from openpyxl.chart import BarChart, Reference
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.table import Table
+
+from coscribe.tools.office.xlsx import affected, build, build_spreadsheet_tools
+
+SHEET = "xl/worksheets/sheet1.xml"
+OTHER = "xl/worksheets/sheet2.xml"
+Change = tuple[str, str, str]
+
+
+def _parts(path: Path) -> dict[str, bytes]:
+    with ZipFile(path) as package:
+        return {name: package.read(name) for name in package.namelist()}
+
+
+def _put(path: Path, *changes: Change, **new: str) -> None:
+    parts = _parts(path)
+    for part, old, text in changes:
+        was = parts[part].decode()
+        now = re.sub(old, lambda _, text=text: text, was, count=1, flags=re.S)
+        assert now != was, old
+        parts[part] = now.encode()
+    with ZipFile(path, "w") as package:
+        for name, data in parts.items():
+            package.writestr(name, data)
+        for name, text in new.items():
+            package.writestr(name, text)
+
+
+def _cell(address: str, inside: str, kind: str = "") -> Change:
+    shape = f' t="{kind}"' if kind else ""
+    return SHEET, rf'<c r="{address}"[^>]*?(/>|>.*?</c>)', f'<c r="{address}"{shape}>{inside}</c>'
+
+
+def _book(path: Path) -> None:
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Sales"
+    sheet.append(["Label", 2, 3, "=B1*2", "=D1+C1"])
+    sheet.append(["Other", 5, 7, "=B2*2", '=IF(D2>9,"high","low")'])
+    book.create_sheet("Archive").append(["00127", 0.5, "=Sales!C2*2"])
+    book.save(path)
+    _put(
+        path,
+        _cell("D1", "<f>B1*2</f><v>4</v>"),
+        _cell("E1", "<f>D1+C1</f><v>7</v>"),
+        _cell("D2", "<f>B2*2</f><v>10</v>"),
+        _cell("E2", '<f>IF(D2>9,"high","low")</f><v>high</v>', "str"),
+        (
+            OTHER,
+            r"<f>Sales!C2\*2</f><v></v>|<f>Sales!C2\*2</f><v\s*/>",
+            "<f>Sales!C2*2</f><v>14</v>",
+        ),
+    )
+
+
+def _write(path: Path, at: str, value: Any, sheet: str = "Sales") -> dict[str, Any]:
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(path.parent)}
+    block = {"sheet": sheet, "at": at, "rows": [[value]]}
+    return tools["WriteCells"](path=path.name, blocks=[block], overwrite=True)
+
+
+@pytest.fixture
+def path(tmp_path: Path) -> Path:
+    _book(tmp_path / "sales.xlsx")
+    return tmp_path / "sales.xlsx"
+
+
+@pytest.mark.usefixtures("no_rebuild")
+@pytest.mark.parametrize(
+    "special",
+    [
+        pytest.param(_cell("C1", "<v>0.30000000000000004</v>"), id="bug 43, exact number"),
+        pytest.param(_cell("E1", "<f>ZZTESTFAKE(B1)</f><v>2</v>"), id="bug 44, unknown function"),
+        pytest.param(
+            (
+                SHEET,
+                "</sheetData>",
+                '</sheetData><cellWatches><cellWatch r="B1"/></cellWatches><ignoredErrors>'
+                '<ignoredError sqref="B1" numberStoredAsText="1"/></ignoredErrors>',
+            ),
+            id="bug 65, watched cells and ignored errors",
+        ),
+        pytest.param(_cell("C2", "<is><t/></is>", "inlineStr"), id="empty text"),
+        pytest.param(
+            _cell("C2", "<is><r><rPr><b/></rPr><t>Net</t></r><r><t> sum</t></r></is>", "inlineStr"),
+            id="partly bold text",
+        ),
+    ],
+)
+def test_what_the_rebuild_loses_stays_when_a_label_changes(path: Path, special: Change) -> None:
+    _put(path, special)
+    before = _parts(path)
+    result = _write(path, "A1", "Edited")
+    after = _parts(path)
+    assert not result["saved_as_copy"]
+    assert result["receipt"]["requested"] == ["cell Sales!A1"]
+    assert result["receipt"]["collateral"] == []
+    assert {name for name in before if before[name] != after[name]} == {SHEET}
+    assert before.keys() == after.keys()
+    assert special[2].split("</sheetData>")[-1] in after[SHEET].decode()
+    assert load_workbook(path)["Sales"]["A1"].value == "Edited"
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_only_the_formulas_the_new_number_reaches_get_a_new_value(path: Path) -> None:
+    # A saved value the calculator would not give, to see that nobody touches it.
+    _put(path, _cell("D2", "<f>B2*2</f><v>10.5</v>"))
+    before = _parts(path)
+    result = _write(path, "B1", 10)
+    assert result["receipt"]["allowed_consequences"] == [
+        "recalculated Sales!D1",
+        "recalculated Sales!E1",
+    ]
+    after = _parts(path)
+    assert {name for name in before if before[name] != after[name]} == {SHEET}
+    sheet = load_workbook(path, data_only=True)["Sales"]
+    assert [sheet[at].value for at in ("D1", "E1", "D2", "E2")] == [20, 23, 10.5, "high"]
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_an_input_the_calculator_does_not_know_keeps_its_saved_value(path: Path) -> None:
+    _put(path, _cell("D1", "<f>ZZTESTFAKE(B2)</f><v>40</v>"))
+    result = _write(path, "C1", 5)
+    assert load_workbook(path, data_only=True)["Sales"]["E1"].value == 45
+    # An add-in can read cells that its call does not name, so the kept result is named.
+    assert result["recalc"]["unchanged"] == ["Sales!D1"]
+
+
+@pytest.mark.parametrize(
+    ("formula", "foreign"),
+    [
+        ("ReadRate()", True),
+        ("_xll.ReadRate(C1)", True),
+        ("[1]!GetRate(C1)", True),
+        ("Macro(C1)", True),
+        ("SUM(C1)", False),
+        ("_xlfn.XLOOKUP(1,C1:C2,D1:D2)", False),
+        ("_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1),_xlpm.f(C1))", False),
+    ],
+)
+def test_a_call_to_an_add_in_is_told_from_a_function_of_excel(formula: str, foreign: bool) -> None:
+    book = Workbook()
+    book.defined_names["Macro"] = DefinedName("Macro", attr_text="#N/A", function=True)
+    references = affected.References(book)
+    references.read(formula, ("Sheet", 9, 9))
+    assert references.foreign == ({("Sheet", 9, 9)} if foreign else set())
+
+
+def test_a_new_input_of_an_unknown_function_is_still_refused(path: Path) -> None:
+    _put(path, _cell("D1", "<f>ZZTESTFAKE(B1)</f><v>40</v>"))
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified at Sales!"):
+        _write(path, "B1", 5)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_shared_formula_is_worked_out_where_it_only_points_to_the_first_cell(path: Path) -> None:
+    _put(
+        path,
+        _cell("D1", '<f t="shared" ref="D1:D2" si="0">B1*2</f><v>4</v>'),
+        _cell("D2", '<f t="shared" si="0"/><v>10</v>'),
+    )
+    _write(path, "B2", 1)
+    assert '<f t="shared" si="0"/>' in _parts(path)[SHEET].decode()
+    sheet = load_workbook(path, data_only=True)["Sales"]
+    assert [sheet[at].value for at in ("D1", "D2", "E2")] == [4, 2, "low"]
+
+
+@pytest.mark.usefixtures("no_rebuild")
+@pytest.mark.parametrize(
+    ("value", "stored", "shown"),
+    [
+        (True, 't="b"', True),
+        (0.1, "<v>0.1</v>", 0.1),
+        ("a < b\n ", "inlineStr", "a < b\n "),
+        (None, 'r="B1"/>', None),
+        ({"v": "=not a formula", "text": True}, "inlineStr", "=not a formula"),
+    ],
+)
+def test_each_kind_of_value_reads_back(path: Path, value: Any, stored: str, shown: Any) -> None:
+    _write(path, "B1", value)
+    found = re.search(r'<c r="B1".*?(/>|</c>)', _parts(path)[SHEET].decode(), re.S)
+    assert found and stored in found[0]
+    assert load_workbook(path)["Sales"]["B1"].value == shown
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_date_goes_into_a_cell_that_shows_dates(tmp_path: Path) -> None:
+    path = tmp_path / "dates.xlsx"
+    book = Workbook()
+    book.active.append([dt.date(2026, 1, 1)])
+    book.save(path)
+    _write(path, "A1", "2026-12-22", sheet="Sheet")
+    assert load_workbook(path).active["A1"].value == dt.datetime(2026, 12, 22)
+
+
+def _chart(path: Path) -> None:
+    from coscribe.tools.office.xlsx.build import modify_workbook
+
+    book = load_workbook(path)
+    for column in (2, 4):
+        chart = BarChart()
+        chart.add_data(Reference(book["Sales"], min_col=column, min_row=1, max_row=2))
+        chart.set_categories(Reference(book["Sales"], min_col=1, min_row=1, max_row=2))
+        book["Sales"].add_chart(chart, "H2" if column == 2 else "H20")
+    book.save(path)
+    modify_workbook(path, [{"op": "tab_color", "sheet": "Archive", "color": "FF0000"}])
+
+
+def _points(path: Path, number: int) -> list[str]:
+    text = _parts(path)[f"xl/charts/chart{number}.xml"].decode()
+    return re.findall(r"<(?:\w+:)?v>([^<]*)</", text)
+
+
+def test_a_chart_shows_the_new_values_and_the_other_chart_keeps_its_bytes(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _chart(path)
+    monkeypatch.setattr(build, "_save", lambda *_, **__: pytest.fail("rebuilt"))
+    before = _parts(path)
+    _write(path, "C1", 9)
+    after = _parts(path)
+    assert {name for name in before if before[name] != after[name]} == {SHEET}
+    _write(path, "B2", 6)
+    assert _points(path, 1) == ["Label", "Other", "2", "6"]
+    assert _points(path, 2) == ["Label", "Other", "4", "12"]
+    _write(path, "A2", "New name")
+    assert _points(path, 1) == ["Label", "New name", "2", "6"]
+    _write(path, "B1", "n/a", sheet="Archive")
+    _write(path, "B2", None)
+    assert _points(path, 1) == ["Label", "New name", "2"]
+
+
+def _with_table(path: Path) -> None:
+    book = load_workbook(path)
+    book["Archive"].append(["Head", "Sum"])
+    book["Archive"].append(["x", 1])
+    book["Archive"].add_table(Table(displayName="T", ref="A2:B3"))
+    book.save(path)
+
+
+def _with_merge(path: Path) -> None:
+    book = load_workbook(path)
+    book["Sales"].merge_cells("B1:C1")
+    book.save(path)
+
+
+@pytest.mark.parametrize(
+    ("prepare", "sheet", "at", "value"),
+    [
+        (_with_table, "Archive", "A2", "Header"),
+        (lambda path: None, "Sales", "A1", {"v": "Label", "note": "a note"}),
+        (lambda path: None, "Added", "A1", "a new sheet"),
+        (
+            lambda path: _put(path, ("xl/workbook.xml", "<calcPr ", '<calcPr iterate="1" ')),
+            "Sales",
+            "B1",
+            3,
+        ),
+        (
+            lambda path: _put(
+                path, **{"xl/ctrlProps/p.xml": '<formControlPr fmlaLink="Sales!B1"/>'}
+            ),
+            "Sales",
+            "B1",
+            3,
+        ),
+    ],
+)
+def test_what_a_patch_cannot_settle_goes_to_the_rebuild(
+    path: Path, prepare: Callable[[Path], None], sheet: str, at: str, value: Any
+) -> None:
+    from coscribe.tools.office.xlsx.blocks import parse_blocks
+    from coscribe.tools.office.xlsx.engine_openpyxl import write_block
+    from coscribe.tools.office.xlsx.patch import CellPatch
+
+    prepare(path)
+    blocks = parse_blocks([{"sheet": sheet, "at": at, "rows": [[value]]}])
+    workbook = load_workbook(path)
+    with pytest.raises(affected.Unsupported):
+        patch = CellPatch(path, workbook, blocks, {})
+        write_block(workbook, blocks[0])
+        patch.bind()
+
+
+@pytest.mark.parametrize(
+    ("formula", "reads"),
+    [
+        ("B1*2", True),
+        ("SUM(A1:C9)", True),
+        ("SUM(C1:C9)", False),
+        ("SUM(B:B)", True),
+        ("SUM(2:9)", False),
+        ("SUM('It''s'!B1)", False),
+        ("SUM(sales!$B$1)", True),
+        ("Archive!B1", False),
+        ('IF(A2="B1",1,2)', False),
+        # The size of the first range decides how far the second one is read.
+        ("SUMIF(C1:C4,1,B0001)", True),
+        ('SUMIF(D1:E4,">0",A1)', True),
+        # Read only when it is calculated, so it always counts.
+        ('INDIRECT("C"&3)', True),
+        ("OFFSET(C1,0,-1)", True),
+        ("C1:INDEX(A:A,3)", True),
+        ("NOW()", True),
+        ("Rate*2", True),
+        ("Fixed*2", False),
+        ("Moving*2", True),
+        ("Missing*2", True),
+        ("SUM(T[Sum])", True),
+        ("SUM(T[Head])", False),
+        ("SUM(T)", True),
+        ("[1]Sales!B1", False),
+        ("Sales:Archive!C9", True),
+        ("LET(_xlpm.x,C1,_xlpm.x+1)", False),
+        ("#REF!+1", False),
+        ("GetRate()", True),
+        ("Archive!Local(1)", True),
+        ("SUMIF(C1:C2,1,INDEX(A1:B1,1))", True),
+        ("SUMIF(C1:D1,1,INDEX(A1:A3,1))", True),
+    ],
+)
+def test_which_formulas_a_cell_reaches(formula: str, reads: bool) -> None:
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Sales"
+    for name in ("Archive", "It's"):
+        book.create_sheet(name)
+    sheet.append(["Head", "Sum"])
+    sheet.append(["x", 1])
+    sheet.add_table(Table(displayName="T", ref="A1:B2"))
+    names = {"Rate": "Sales!$B$1", "Fixed": "Sales!$C$1", "Moving": "Sales!C1"}
+    names["GetRate"] = "_xlfn.LAMBDA(Sales!$B$1)"
+    for name, text in names.items():
+        book.defined_names[name] = DefinedName(name, attr_text=text)
+    # Loading gives the table its column names.
+    book.save(stream := BytesIO())
+    book = load_workbook(stream)
+    sheet = book["Sales"]
+    local = DefinedName("Local", attr_text="_xlfn.LAMBDA(_xlpm.x,Sales!$B$1*_xlpm.x)")
+    book["Archive"].defined_names["Local"] = local
+    book["Archive"]["A1"] = "=" + formula
+    if "!" not in formula and "T[" not in formula:
+        sheet["K9"] = "=" + formula
+        assert (("Sales", 9, 11) in affected.reached(book, [("Sales", 1, 2)], [])) is reads
+        return
+    assert (("Archive", 1, 1) in affected.reached(book, [("Sales", 1, 2)], [])) is reads
+
+
+def test_a_name_inside_a_name_may_belong_to_either_sheet() -> None:
+    book = Workbook()
+    sales, archive = book.active, book.create_sheet("Archive")
+    sales.title = "Sales"
+    archive.defined_names["Alias"] = DefinedName("Alias", attr_text="Rate")
+    archive.defined_names["Rate"] = DefinedName("Rate", attr_text="Archive!$B$1")
+    sales.defined_names["Rate"] = DefinedName("Rate", attr_text="Sales!$C$1")
+    sales["D1"], sales["D2"] = "=Archive!Alias", "=Rate"
+    assert affected.reached(book, [("Archive", 1, 2)], []) == {("Sales", 1, 4)}
+    assert affected.reached(book, [("Sales", 1, 3)], []) == {("Sales", 1, 4), ("Sales", 2, 4)}
+
+
+def test_an_escaped_sign_in_a_table_heading_does_not_mean_this_row() -> None:
+    book = Workbook()
+    for row in (["Email@Address", "Sum"], ["x", 1], ["y", 2], ["z", 3]):
+        book.active.append(row)
+    book.active.add_table(Table(displayName="T", ref="A1:B4"))
+    book.save(stream := BytesIO())
+    book = load_workbook(stream)
+    book.active["D2"] = "=COUNTA(T[[Email'@Address]])"
+    book.active["E2"] = "=T[[#This Row],[Sum]]"
+    assert affected.reached(book, [("Sheet", 3, 1)], []) == {("Sheet", 2, 4)}
+    assert affected.reached(book, [("Sheet", 3, 2)], []) == {("Sheet", 2, 4)}
+    assert affected.reached(book, [("Sheet", 2, 2)], []) == {("Sheet", 2, 4), ("Sheet", 2, 5)}
+
+
+@pytest.mark.parametrize("step", [1, -1], ids=["down", "up"])
+def test_a_long_running_total_is_followed_in_either_direction(step: int) -> None:
+    book = Workbook()
+    rows = range(2, 2000) if step == 1 else range(1998, 0, -1)
+    first = 1 if step == 1 else 1999
+    book.active.cell(first, 1, 5)
+    for row in rows:
+        book.active.cell(row, 1, f"=A{row - step}+1")
+    assert len(affected.reached(book, [("Sheet", first, 1)], [])) == 1998
+
+
+STYLES = "xl/styles.xml"
+
+
+def _call(path: Path, *blocks: dict[str, Any], **more: Any) -> dict[str, Any]:
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(path.parent)}
+    return tools["WriteCells"](path=path.name, blocks=list(blocks), overwrite=True, **more)
+
+
+@pytest.mark.usefixtures("no_rebuild")
+@pytest.mark.parametrize(
+    ("block", "changed", "shown"),
+    [
+        ({"at": "F1", "rows": [["=B1+C1"]]}, {SHEET}, {"F1": 5}),
+        ({"at": "B1", "rows": [["=1+4"]]}, {SHEET}, {"B1": 5, "D1": 10, "E1": 13}),
+        ({"at": "D1", "rows": [["=B1*3"]]}, {SHEET}, {"D1": 6, "E1": 9}),
+        ({"at": "D1", "rows": [[1]]}, {SHEET}, {"D1": 1, "E1": 4}),
+        ({"at": "H9", "rows": [["far"]]}, {SHEET}, {"H9": "far"}),
+        ({"at": "A3", "rows": [["Third", 4, 1]]}, {SHEET}, {"A3": "Third", "C3": 1, "E2": "high"}),
+        ({"at": "G1", "rows": [["=B1"]], "fill_down_to": 2}, {SHEET}, {"G1": 2, "G2": 5}),
+        ({"at": "A1", "rows": [["Label"]], "style": {"bold": True}}, {SHEET, STYLES}, {}),
+        ({"at": "B3", "rows": [["=B1+B2"]], "like": "B1"}, {SHEET}, {"B3": 7}),
+        (
+            {"at": "F2", "rows": [["2026-12-23"]]},
+            {SHEET, STYLES},
+            {"F2": dt.datetime(2026, 12, 23)},
+        ),
+    ],
+    ids=[
+        "a formula in a new cell",
+        "a formula in place of a value",
+        "a formula in place of a formula",
+        "a value in place of a formula",
+        "a far cell",
+        "a new row",
+        "a filled column",
+        "a look",
+        "a copied look",
+        "a date",
+    ],
+)
+def test_a_formula_a_look_or_a_new_cell_changes_only_its_parts(
+    path: Path, block: dict[str, Any], changed: set[str], shown: dict[str, Any]
+) -> None:
+    before = _parts(path)
+    result = _call(path, {"sheet": "Sales", **block})
+    assert result["receipt"]["collateral"] == [] and not result["saved_as_copy"]
+    after = _parts(path)
+    assert before.keys() == after.keys()
+    assert {name for name in before if before[name] != after[name]} == changed
+    values = load_workbook(path, data_only=True)["Sales"]
+    assert {cell: values[cell].value for cell in shown} == shown
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_new_look_keeps_what_it_does_not_name(path: Path) -> None:
+    from openpyxl.styles import Alignment, Font, Protection
+
+    book = load_workbook(path)
+    cell = book["Sales"]["B1"]
+    cell.font = Font(name="Georgia", size=9, italic=True)
+    cell.alignment = Alignment(textRotation=45, horizontal="right")
+    cell.protection = Protection(locked=False)
+    cell.number_format = "0.0"
+    book.save(path)
+    _write(path, "A1", "with saved results")
+    style = {"bold": True, "num": "#,##0.00", "fill": "FFEE00", "align": "left"}
+    _call(path, {"sheet": "Sales", "at": "B1", "rows": [[2]], "style": style})
+    cell = load_workbook(path)["Sales"]["B1"]
+    assert (cell.font.name, cell.font.sz, cell.font.i, cell.font.b) == ("Georgia", 9, True, True)
+    assert (cell.alignment.textRotation, cell.alignment.horizontal) == (45, "left")
+    assert not cell.protection.locked
+    assert (cell.number_format, cell.fill.fgColor.rgb) == ("#,##0.00", "00FFEE00")
+    # The other cells keep the look they had, whose numbers did not move.
+    assert load_workbook(path)["Sales"]["B2"].font.name == "Calibri"
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_the_same_look_is_added_once(path: Path) -> None:
+    look = {"sheet": "Sales", "at": "A1", "rows": [["Label"], ["Other"]], "style": {"bold": True}}
+    _call(path, look)
+    first = _parts(path)[STYLES]
+    _call(path, {"sheet": "Archive", "at": "A1", "rows": [["00127"]], "style": {"bold": True}})
+    assert _parts(path)[STYLES] == first
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_cells_that_share_a_formula_keep_it_when_its_first_cell_changes(path: Path) -> None:
+    _put(
+        path,
+        _cell("D1", '<f t="shared" ref="D1:D2" si="0">B1*2</f><v>4</v>'),
+        _cell("D2", '<f t="shared" si="0"/><v>10</v>'),
+    )
+    _call(path, {"sheet": "Sales", "at": "D1", "rows": [["=B1*3"]]})
+    assert [load_workbook(path)["Sales"][c].value for c in ("D1", "D2")] == ["=B1*3", "=B2*2"]
+    values = load_workbook(path, data_only=True)["Sales"]
+    assert [values[c].value for c in ("D1", "D2", "E1", "E2")] == [6, 10, 9, "high"]
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_the_order_of_calculation_forgets_a_formula_that_is_gone(path: Path) -> None:
+    chain = "xl/calcChain.xml"
+    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    relation = (
+        '<Relationship Id="rId99" Target="calcChain.xml" Type="http://schemas.openxmlformats.org/'
+        'officeDocument/2006/relationships/calcChain"/></Relationships>'
+    )
+    _put(
+        path,
+        ("xl/_rels/workbook.xml.rels", "</Relationships>", relation),
+        (
+            "[Content_Types].xml",
+            "</Types>",
+            '<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-'
+            'officedocument.spreadsheetml.calcChain+xml"/></Types>',
+        ),
+        **{
+            chain: f'<calcChain xmlns="{main}"><c r="C1" i="2"/><c r="D1" i="1"/><c r="E1"/>'
+            '<c r="D2"/><c r="E2"/></calcChain>'
+        },
+    )
+    _call(path, {"sheet": "Sales", "at": "D1", "rows": [[1]]})
+    left = re.findall(r'<c r="(\w+)" i="(\d)"', _parts(path)[chain].decode())
+    assert left == [("C1", "2"), ("E1", "1"), ("D2", "1"), ("E2", "1")]
+
+
+@pytest.mark.parametrize(
+    ("special", "formula", "shown"),
+    [
+        # C1 is a subtotal itself, so the new one leaves it out.
+        (_cell("C1", "<f>SUBTOTAL(9,B1)</f><v>2</v>"), "=SUBTOTAL(9,B1:C1)", 2),
+        (_cell("C1", "<f>B1+1</f><v>3</v>"), "=SUM(B1:C1)", 5),
+    ],
+    ids=["nested subtotal", "other formulas"],
+)
+def test_a_total_leaves_out_the_totals_inside_it(
+    path: Path, special: tuple[str, str, str], formula: str, shown: int
+) -> None:
+    _put(path, special)
+    _write(path, "F1", formula)
+    assert load_workbook(path, data_only=True)["Sales"]["F1"].value == shown
+
+
+def _saved_patch(path: Path, formula: str) -> None:
+    from coscribe.tools.office.xlsx.blocks import parse_blocks
+    from coscribe.tools.office.xlsx.engine_openpyxl import write_block
+    from coscribe.tools.office.xlsx.patch import CellPatch
+
+    workbook = load_workbook(path)
+    blocks = parse_blocks([{"sheet": "Sales", "at": "F1", "rows": [[formula]]}])
+    patch = CellPatch(path, workbook, blocks, {})
+    write_block(workbook, blocks[0])
+    patch.bind()
+    patch.save(path.with_name("out.xlsx"))
+
+
+@pytest.mark.parametrize("formula", ["=ISFORMULA(D1)", "=FORMULATEXT(D1)"])
+def test_a_formula_about_a_formula_is_not_worked_out_from_values(path: Path, formula: str) -> None:
+    with pytest.raises(affected.Unsupported, match="reads another formula"):
+        _saved_patch(path, formula)
+
+
+@pytest.mark.parametrize("local", [False, True])
+def test_a_name_that_stands_for_a_total_goes_to_the_rebuild(path: Path, local: bool) -> None:
+    from openpyxl.workbook.defined_name import DefinedName
+
+    book = load_workbook(path)
+    names = book["Sales"].defined_names if local else book.defined_names
+    names["Total"] = DefinedName("Total", attr_text="SUBTOTAL(9,Sales!$B$1:$C$1)")
+    book.save(path)
+    with pytest.raises(affected.Unsupported, match="stands for a total"):
+        _saved_patch(path, "=Total")

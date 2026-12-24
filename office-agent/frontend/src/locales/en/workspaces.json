@@ -1,0 +1,61 @@
+{
+  "filter": "Filter by chat",
+  "done": "Done",
+  "add": "Add folder",
+  "rights": "Deleting, moving or renaming files needs read, write and delete; deleted files go to the Recycle Bin. Scripts read nothing outside these folders.",
+  "empty": "No allowed folders yet. Add one, or allow one when a chat asks.",
+  "close": "Close",
+  "hint": "A workspace reaches only the ones it picks, in its own settings, and the folders inside them. When a chat needs another folder, it asks first, and Allow adds it here and to that workspace. Remove one and it leaves every workspace that uses it.",
+  "allowed": "Allowed folders",
+  "remove": "Remove",
+  "accessTo": "Access to {name}",
+  "missing": "Can’t be found right now. Used again if it comes back.",
+  "access": "Access",
+  "location": "Location",
+  "folder": "Folder",
+  "select": "Select this folder",
+  "cancel": "Cancel",
+  "up": ".. (up)",
+  "browse": "Browse directories",
+  "deleteNamed": "Delete {name}?",
+  "defaultFolder": "Default workspace folder",
+  "actions": "Actions",
+  "name": "Name",
+  "new": "New",
+  "delete": "Delete",
+  "edit": "Edit",
+  "unused": "Not used yet",
+  "fallback": "Every conversation that hasn't chosen another",
+  "variables": "Variables",
+  "online": "Full internet",
+  "offline": "No internet",
+  "manage": "Manage",
+  "summary": "Folders a workspace can pick besides its own: {name}{detail}. A workspace reaches only the ones it picks.",
+  "more": ", and {name} more",
+  "none": "Folders a workspace can pick besides its own. None yet: when a chat needs another folder, it asks you first.",
+  "all": "read, write and delete",
+  "readWrite": "read and write",
+  "read": "read",
+  "readOnly": "Read only",
+  "rw": "Read and write",
+  "rwd": "Read, write and delete",
+  "menu": "{name} actions",
+  "separator": ", ",
+  "sites": {
+    "one": "{count} site allowed",
+    "other": "{count} sites allowed"
+  },
+  "secrets": {
+    "one": "{count} secret",
+    "other": "{count} secrets"
+  },
+  "chats": {
+    "one": "{count} conversation",
+    "other": "{count} conversations"
+  },
+  "tasks": {
+    "one": "{count} scheduled task",
+    "other": "{count} scheduled tasks"
+  },
+  "removeNamed": "Remove {name}"
+}

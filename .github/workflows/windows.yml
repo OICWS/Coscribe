@@ -1,19 +1,26 @@
 name: Windows
 
 # What a Windows machine would catch that the Linux job cannot: paths, the code page,
-# PowerShell and cmd, the keychain. `pytest` is a required check (decision 0009, after two weeks
-# of green nights), so it runs on every pull request, nightly and by hand.
+# PowerShell and cmd, the keychain. It runs nightly, by hand and once per pull request in the merge
+# candidate, whose required `full-checks` status holds its result (decision 0092).
 "on":
   schedule:
     - cron: "17 19 * * *"
   workflow_dispatch:
-  pull_request:
-    # No `paths:` filter: a required check that never starts would keep a pull request from
-    # ever merging.
-    branches: [main]
+  # One merge candidate (candidate.yml).
+  workflow_call:
+    inputs:
+      through:
+        description: The pull request a merge candidate ends with
+        type: string
+        required: true
+      heads:
+        description: The candidate's ordered `<number>:<sha>` entries
+        type: string
+        required: true
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: windows-${{ github.ref }}-${{ inputs.through }}
   cancel-in-progress: true
 
 defaults:
@@ -37,11 +44,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ inputs.heads && '0' || '1' }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - uses: ./.github/actions/candidate
+        if: inputs.heads
+        with:
+          heads: ${{ inputs.heads }}
 
       # Use one successful full run on trusted main. Both runners must get the same
       # partition even when a new nightly finishes or an artifact expires mid-run.
@@ -60,8 +73,8 @@ jobs:
       - name: Decide what to check
         id: scope
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git diff --name-only "origin/${{ github.base_ref }}...HEAD" > "$RUNNER_TEMP/changed.txt"
+          if [ -n "${{ inputs.through }}" ]; then
+            git diff --name-only "$GITHUB_SHA" HEAD > "$RUNNER_TEMP/changed.txt"
           else
             : > "$RUNNER_TEMP/changed.txt"
           fi
@@ -81,23 +94,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          fetch-depth: ${{ inputs.heads && '0' || '1' }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
+          # A candidate runs with main's cache scope, so unmerged code must not save a cache there.
+          cache: ${{ !inputs.heads && 'pip' || '' }}
           cache-dependency-path: office-agent/uv.lock
+
+      - uses: ./.github/actions/candidate
+        if: inputs.heads
+        with:
+          heads: ${{ inputs.heads }}
 
       # Reads uv.lock for scripts/install_locked.py.
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.7"
+          enable-cache: ${{ !inputs.heads }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: npm
+          cache: ${{ !inputs.heads && 'npm' || '' }}
           cache-dependency-path: office-agent/frontend/package-lock.json
 
       # web/static/ is a build output that tests constructing the app need.
@@ -158,13 +179,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: windows-junit-${{ matrix.number }}
+          name: windows-junit-${{ inputs.through && format('pr{0}-', inputs.through) }}${{ matrix.number }}
           path: |
             office-agent/windows-junit.xml
             office-agent/windows-font-advances.json
 
-  # A skipped job can satisfy branch protection. Only an explicit docs plan
-  # may pass without a successful matrix.
+  # Only an explicit docs plan may pass without a successful matrix.
   pytest:
     needs: [plan, shard]
     if: always()

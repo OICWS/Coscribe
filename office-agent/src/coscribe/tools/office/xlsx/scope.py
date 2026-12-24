@@ -5,17 +5,22 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from coscribe_xlsx import Fields
+from coscribe_xlsx import UNTYPED_KINDS, WITH_CELL, Fields, describe
 from coscribe_xlsx import Scope as ComparisonScope
 
 from .blocks import Block
 from .calc import NO_PREDICTIONS
-from .engine_objects import _text_number
 from .helpers import split_sheet_ref
+from .text_addresses import INDIRECT
 
 
 class Scope(ComparisonScope):
     """Bind app operations and enforce the writer’s refusal policy."""
+
+    # What the save drops although nobody asked: content, which sends it to a copy.
+    lost: list[str]
+    # Sheets were renamed or deleted, so a formula that finds one by a text may miss it.
+    structure: bool = False
 
     def cells(self, blocks: list[Block]) -> None:
         from datetime import date
@@ -50,36 +55,43 @@ class Scope(ComparisonScope):
                             self.allowed.add((name, "style", address))
                         if cell.note and r == i:
                             self.requested.add((name, "note", address))
+                            self._boxes(name)
+
+    def controls(self, sheets: Iterable[str]) -> None:
+        for sheet in sheets:
+            self._boxes(sheet)
+
+    def _boxes(self, sheet: str) -> None:
+        # Notes and check boxes share one drawing, which is written anew with either.
+        for kind, address in (
+            ("related", "comments"),
+            ("related", "ctrlProp"),
+            ("setting", "legacyDrawing"),
+            ("setting", "AlternateContent"),
+            ("setting", "controls"),
+        ):
+            self.allowed.add((sheet, kind, address))
+
+    def renamed(self, moved: dict[str, str], deleted: dict[str, str]) -> None:
+        """`before` already has the new names. Name each old one in the receipt too."""
+        self.structure = bool(moved)
+        moved = {old: new for old, new in moved.items() if new not in deleted}
+        for new in moved.values():
+            self.before.pop((new, "sheet", ""), None)
+        for old in moved:
+            # Another sheet may have this name now.
+            self.before[old, "sheet", ""] = "renamed"
+        self.requested.update((name, "sheet", "") for pair in moved.items() for name in pair)
 
     def _sheet(self, op: dict[str, Any]) -> None:
-        kind = op["op"]
-        if kind in ("rename_sheet", "delete_sheet"):
-            # Peer reports on other sheets also refer to the changed sheet.
-            for key, peers in self.before.items():
-                if key[1] == "pivot cache":
-                    self.before[key] = frozenset(
-                        (op["name"] if sheet == op["sheet"] else sheet, report)
-                        for sheet, report in peers
-                        if kind == "rename_sheet" or sheet != op["sheet"]
-                    )
-        if kind == "delete_sheet":
-            self.removed.add(op["sheet"])
-        elif kind == "add_sheet":
+        if op["op"] == "add_sheet":
             self.added.add(op["name"])
-        else:
-            old, new = op["sheet"], op["name"]
-            self.requested = {(new if s == old else s, k, a) for s, k, a in self.requested}
-            self.allowed = {(new if s == old else s, k, a) for s, k, a in self.allowed}
-            self.charts = {(new if s == old else s, at) for s, at in self.charts}
-            if old in self.added:
-                self.added.remove(old)
-                self.added.add(new)
-                return
-            self.before = {
-                (new if s == old else s, k, a): v for (s, k, a), v in self.before.items()
-            }
-            self.before[old, "sheet", ""] = self.before.pop((new, "sheet", ""), True)
-            self.requested.update({(old, "sheet", ""), (new, "sheet", "")})
+            return
+        self.removed.add(op["sheet"])
+        # Peer reports on other sheets also refer to the changed sheet.
+        for key, peers in self.before.items():
+            if key[1] == "pivot cache":
+                self.before[key] = frozenset(peer for peer in peers if peer[0] != op["sheet"])
 
     def _range(self, op: dict[str, Any]) -> None:
         from openpyxl.worksheet.cell_range import CellRange, MultiCellRange
@@ -102,9 +114,16 @@ class Scope(ComparisonScope):
                 self._merge(sheet, area, op.get("undo", False))
 
     def _merge(self, sheet: str, area: Any, undo: bool) -> None:
+        from openpyxl.utils import get_column_letter
+
+        # The first cell keeps its text, so only the others may lose what goes with theirs.
+        first = f"{get_column_letter(area.min_col)}{area.min_row}"
         for key in self.before:
             if key[0] == sheet and key[1] in ("cell", "style", "note", "link") and key[2] in area:
                 self.allowed.add(key)
+            if key[0] == sheet and key[1] in WITH_CELL and key[2] in area:
+                if not undo and key[2] != first:
+                    self.allowed.add(key)
         if not undo:
             self._merge_edges(sheet, area)
 
@@ -137,29 +156,17 @@ class Scope(ComparisonScope):
                 self.requested.add((name, "column", column))
 
     def _chart(self, op: dict[str, Any]) -> None:
-        from openpyxl.worksheet.cell_range import CellRange
-
         name = op["sheet"]
         at = str(op.get("at", "")).replace("$", "").upper()
         if at:
             self.charts.add((name, at))
         else:
             self.charts.update((s, a) for s, k, a in self.before if s == name and k == "chart")
-        # Chart creation converts numeric text in plotted data, including percentages.
-        for ref in ("source", "x"):
-            if not op.get(ref):
-                continue
-            source, cells = split_sheet_ref(op[ref], name)
-            area = CellRange(cells)
-            for key, value in self.before.items():
-                if key[0] == source and key[1] == "cell" and _text_number(value[1]):
-                    if key[2] in area:
-                        self.allowed.update({key, (source, "style", key[2])})
 
     def operations(self, ops: list[dict[str, Any]]) -> None:
         for op in ops:
             kind = op["op"]
-            if kind in ("add_sheet", "rename_sheet", "delete_sheet"):
+            if kind in ("add_sheet", "delete_sheet"):
                 self._sheet(op)
             elif kind in ("conditional", "validation", "merge"):
                 self._range(op)
@@ -168,14 +175,23 @@ class Scope(ComparisonScope):
             elif kind in ("chart", "delete_chart"):
                 self._chart(op)
             elif kind == "name":
-                self.requested.add(("", "name", op["name"]))
-            elif kind != "checkboxes":
+                name = str(op["name"])
+                self.requested.add(("", "name", name))
+                self.requested.update(
+                    key
+                    for key in self.before
+                    if key[:2] == ("", "name") and key[2].casefold() == name.casefold()
+                )
+            elif kind not in ("checkboxes", "rename_sheet"):
                 self.requested.add((op["sheet"], kind, ""))
+                if kind == "print":
+                    self.allowed.add((op["sheet"], "setting", "sheetPr"))
 
     def checkboxes(self, op: dict[str, Any], boxes: list[Any]) -> None:
         from openpyxl.utils import get_column_letter
         from openpyxl.utils.cell import coordinate_to_tuple
 
+        self._boxes(op["sheet"])
         for box in boxes:
             address = f"{get_column_letter(box.col + 1)}{box.row + 1}"
             self.requested.add((op["sheet"], "style", address))
@@ -200,15 +216,34 @@ class Scope(ComparisonScope):
             if reason == "missing_chart_cache":
                 raise ValueError(f"Chart value unverified at {sheet}!{address}")
             raise ValueError(f"Formula value unverified at {sheet}!{address}. {NO_PREDICTIONS}")
-        if report.collateral:
-            raise ValueError(
-                "Excel save refused, collateral changes to " + ", ".join(report.collateral[:12])
-            )
+        typed = sorted(describe(key) for key in report.outside if key[1] not in UNTYPED_KINDS)
+        if typed:
+            raise ValueError("Excel save refused, collateral changes to " + ", ".join(typed[:12]))
+        self._refuse_other_results(after)
+        incidental = [key for key in report.outside if self.incidental(key, after)]
+        self.lost = [describe(key) for key in report.outside if key not in incidental]
         groups = {
             "requested": report.requested,
             "allowed_consequences": report.allowed_consequences,
-            "collateral": report.collateral,
+            "collateral": self.lost,
         }
+        if incidental:
+            groups["not_kept"] = [describe(key) for key in incidental]
         if report.new_errors:
             groups["new_errors"] = report.new_errors
         return groups
+
+    def _refuse_other_results(self, after: Fields) -> None:
+        """INDIRECT finds a sheet by a text that can come from any cell."""
+        if not self.structure:
+            return
+        for key, value in after.items():
+            sheet, kind, address = key
+            if kind != "recalculated" or self.before.get(key, value) == value:
+                continue
+            formula = str(after.get((sheet, "cell", address), ("", ""))[1])
+            if INDIRECT.search(formula):
+                raise ValueError(
+                    f"{sheet}!{address} finds cells by a sheet name in a text (INDIRECT), and its "
+                    "result would change. Change that formula or its text first"
+                )

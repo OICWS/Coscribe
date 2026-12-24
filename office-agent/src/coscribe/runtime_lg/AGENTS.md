@@ -9,7 +9,7 @@ it thinks (`providers.py`, `effort.py`), approvals' helpers (`audit.py`, `auto_r
 (`code_agent.py`), MCP connectors, sign-in and result identity (`mcp.py`, `mcp_oauth.py`, `connector_results.py`),
 scheduled graph execution (outcomes go through `workflows.drive_scheduled`) and self-wakes (`scheduled_tasks.py`, `selfwake.py`), binding one PDF approval to its run (`approved_pdf.py`, 0074) and asking a
 connector for a task's new items (`connector_checks.py`, decision 0039), turning a
-conversation into a skill (`skill_authoring.py`), the edit guard (Word review snapshots and this reader’s confirmed script outputs for Word, Excel and PowerPoint after `Read`, see `edit_guard.py` and `tests/test_office_revision_checks.py`), the files a conversation's own writes created, told to it as they happen (`made_files.py`), the order of the `TaskCreate` calls of one answer (`call_order.py`), the clearing of older tool results from each request (`context_editing.py`), the end-of-turn check of the plan and of the Word, Excel and PowerPoint files the turn wrote (`turn_checks.py`, `delivery_check.py`), the note on a repeated read (`turn_checks.py`), the repair of a tool call whose arguments a provider left inside DeepSeek's DSML markup (`dsml_calls.py`) and message-shape helpers (`messages.py`,
+conversation into a skill (`skill_authoring.py`), the edit guard (Word review snapshots and this reader’s confirmed script outputs for Word, Excel and PowerPoint after `Read`, see `edit_guard.py` and `tests/test_office_revision_checks.py`), the files a conversation's own writes created, told to it as they happen (`made_files.py`), the order of the `TaskCreate` calls of one answer (`call_order.py`), the clearing of older tool results from each request (`context_editing.py`), the end-of-turn check of the plan and of the Word, Excel and PowerPoint files the turn wrote (`turn_checks.py`, `delivery_check.py`), and of a request of many parts against what those files and PDFs hold (`request_check.py`), the note on a repeated read (`turn_checks.py`), the repair of a tool call whose arguments a provider left inside DeepSeek's DSML markup (`dsml_calls.py`) and message-shape helpers (`messages.py`,
 `tool_calls.py`). Does not own the turn itself, the approval cards or history
 (`conversation/session.py`), the routes (`web/`), the tools (`tools/`) or the coordinator's
 prompt (`coordinator.py`).
@@ -18,12 +18,12 @@ prompt (`coordinator.py`).
 Agent and tools: `build_langgraph_agent`, `tool_name`, `SubAgentHost`, `SUBAGENT_MAX_STEPS`, `build_delegation_tools`, `build_review_work_tool`, `select_reviewer_tools`, `subagent_report`, `WorkflowAgentRunner`.
 Approvals: `AuditDecision`, `AuditLog`, `AuditReason`, `AutoApproveReason`, `record_decision`, `redact_secrets`, `Verdict`, `STAGE_ONE_TOKENS`, `review_action`, `recent_user_requests`, `ExecPolicy`, `EXEC_POLICY_TOOL_NAMES`, `load_exec_policy`, `CODE_APPROVAL_RISKS`. Models: `resolve_chat_model`, `for_conversation`, `keeps_tool_list_fixed`, `without_thinking`.
 Connectors: `connect_mcp_tools_lg`, `connect_one_mcp_server_lg`, `McpServerConnection` (loaded on first use: eager import costs 250 to 360 ms at startup). Sign-in: `McpOAuth`, `LoopbackCallback`, `NeedsSignIn`, `CallbackPortBusy`, `APP_REDIRECT_URI`, `SIGN_IN_TIMEOUT_SECONDS`. Deferral: `SEARCH_TOOLS_NAME`, `bound_tool_names`, `build_search_tools_tool`, `build_use_tool_tool`, `unwrap_use_tool_call`. Code tasks: `CODE_TASK_TOOL`, `CODE_COMMAND_TOOL`, `CodeTaskContext`, `build_code_task_tool`.
-Runs: `execute_run`, `start_investigation`, `continue_workflow_run`, `fire_trigger_now`, `stop_run`, `poll_due_scheduled_tasks`, `reconcile_interrupted_runs`, `poll_due_wakes`, `SilentSocket`. `CheckpointConversations.open` opens existing CLI and web SQLite stores. `CheckpointConversations.prune` deletes a conversation's checkpoints that a later one fully contains, keeping the latest and the last before each removal (Bug 51, `tests/test_checkpoint_pruning.py`). `checkpoints.py` supplies the host graph operations to workflows.
+Runs: `execute_run`, `start_investigation`, `continue_workflow_run`, `fire_trigger_now`, `stop_run`, `poll_due_scheduled_tasks`, `reconcile_interrupted_runs`, `poll_due_wakes`, `SilentSocket`. `CheckpointConversations.open` opens existing CLI and web SQLite stores. The checkpoint database stays bounded and off a full disk (`checkpoint_store.py`, Bug 51, `tests/test_checkpoint_pruning.py`): a chat marked with `CheckpointConversations.bound` drops superseded checkpoints as they are written, `CheckpointConversations.prune` and `prune_stored` trim what was written before, keeping the latest, its parent and the last before each removal; `short_of_start` is the free space when too little is left for a turn; opening shrinks a mostly empty file with an in-place `VACUUM` when there is room. `checkpoints.py` supplies the host graph operations to workflows.
 Skills and messages: `CheckpointConversations` (stored and live transcripts, scoped attachment references, tool outcomes and sidebar previews), `SkillSaveProposal`, `propose_skill_save_lg`, `write_skill_lg`, `extract_text`, `is_steer`, `render_transcript_lg`, `serialize_history_for_ws_lg`, `strip_mode_note`, `split_attached_files`, `tool_result_value`, `context_note`, `current_date_note`, `language_note`, `artifact_note`, `last_conversation_context`, `MODE_NOTES`, `answer_every_tool_call`, `chat_turn` (interactive plan, streaming, pauses, usage, title, Stop, side calls, history paging and mutations in `interactive.py`).
 Callers import these from `coscribe.runtime_lg`, not a submodule.
 
 ## Depends on
-`coscribe.code_runtime`, `coscribe.config`, `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
+`coscribe.code_runtime`, `coscribe.config`, `coscribe.runtime`, `coscribe.state_files`, `coscribe.thread_paths`, `coscribe.tool_titles`, `coscribe.tools`, `coscribe.workflow_spec`, `coscribe.workflows`.
 
 ## Invariants
 - Changes to `tool_deferral.py` and `mcp_oauth.py` need independent review (`office-agent/CLAUDE.md`).
@@ -48,7 +48,7 @@ Callers import these from `coscribe.runtime_lg`, not a submodule.
 ## Tests
 `tests/test_tool_deferral.py`, `tests/test_tool_search_*.py`, `tests/test_mcp_lg.py`, `tests/test_mcp_tools.py`,
 `tests/test_runtime_lg_*.py`, `tests/test_effort.py`, `tests/test_audit_log.py`,
-`tests/test_exec_policy.py`, `tests/test_subagent_tasks.py`, `tests/test_workflow_agent_runner.py`, `tests/test_code_agent.py`,
+`tests/test_exec_policy.py`, `tests/test_request_check.py`, `tests/test_subagent_tasks.py`, `tests/test_workflow_agent_runner.py`, `tests/test_code_agent.py`,
 `tests/test_scheduled_runs_lg.py`, `tests/web/test_scheduled_pdf.py`, `tests/test_selfwake_resume.py`; the sign-in through the
 server is in `tests/web/test_connectors.py`.
 
@@ -57,4 +57,4 @@ A hosted connector's sign-in with a real account (Notion, Linear, Google Workspa
 conversation on a real provider to see the prompt cache hold across tool calls.
 
 ## Reviewed
-2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery). 2026-12-19 (file context for tool search and connector result identity).
+2026-10-14 (first card). 2026-12-12 (scheduled PDF approval and recovery). 2026-12-19 (file context for tool search and connector result identity). 2026-12-22 (request check at the end of a turn).

@@ -99,6 +99,7 @@ def build_context_breakdown(
     context_window: int,
     auto_compact_threshold: float,
     last_total_tokens: int | None,
+    last_total_estimated: bool = False,
 ) -> dict[str, Any]:
     """Assemble the full breakdown dict the GET /api/threads/{id}/
     context-breakdown endpoint returns. `instructions` is
@@ -126,7 +127,7 @@ def build_context_breakdown(
     if last_total_tokens is not None and last_total_tokens > static_tokens:
         total_tokens = last_total_tokens
         messages_tokens = last_total_tokens - static_tokens
-        total_is_estimated = False
+        total_is_estimated = last_total_estimated
     else:
         # No real usage yet (a brand-new thread), or the real total came
         # back smaller than this estimate's own static portion (the

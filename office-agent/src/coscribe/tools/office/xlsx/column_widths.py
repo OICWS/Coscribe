@@ -6,7 +6,7 @@ import datetime as dt
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 # Excel's and LibreOffice's width of a column nobody sized, in characters of the default font.
 DEFAULT_WIDTH = 8.43
@@ -59,6 +59,8 @@ class _Section:
     codes: list[str] = field(default_factory=list)
     prefix: list[str] = field(default_factory=list)
     suffix: list[str] = field(default_factory=list)
+    conditional: bool = False
+    layout_percent: bool = False
     exponent: bool = False
     general: bool = False
     unmeasured: bool = False
@@ -91,6 +93,8 @@ def _parse(section: str) -> _Section:
             continue
         if char == "[":
             end = _closing(section, i, "]")
+            if section[i + 1 : i + 2] in ("<", ">", "="):
+                parsed.conditional = True
             if section[i + 1 : i + 2] == "$":
                 parsed.literal(section[i + 2 : end].split("-")[0])
             i = end + 1
@@ -105,6 +109,8 @@ def _parse(section: str) -> _Section:
             break
         if char in "\\_*":
             # `\x` prints x, `_x` leaves a gap as wide as x, `*x` only fills spare room.
+            if following == "%" and char in "_*":
+                parsed.layout_percent = True
             parsed.literal("" if char == "*" else following)
             i += 2
             continue
@@ -229,6 +235,47 @@ def displayed_text(value: Any, number_format: str = "General") -> str:
     if isinstance(value, dt.date | dt.time):
         return _date_text(value, number_format or "General")
     return str(value)
+
+
+_Scale = Literal["number", "fraction", "points", "neutral_zero"]
+
+
+def chart_number_scale(value: float, number_format: str) -> _Scale:
+    """Chart ticks multiply only a fractional percent, never a printed percent sign."""
+    if "%" not in number_format:
+        return "number"
+    sections = _sections(number_format)[:3]
+    patterns = {section: _parse(section) for section in sections}
+    # Sign alone cannot select a format section guarded by a numeric condition.
+    if any(pattern.conditional for pattern in patterns.values()):
+        raise ValueError("Choose an unambiguous percentage format for chart data cells.")
+    section = _pick_section(value, sections)
+    if value == 0 and len(sections) == 3 and "%" not in section:
+        # A dash or plain 0 has no scale. Keep its display verbatim. If positive
+        # and negative sections disagree, only actual nonzero data may decide.
+        other = {_section_scale(s, patterns[s]) for s in sections[:2]}
+        return other.pop() if len(other) == 1 else "neutral_zero"
+    return _section_scale(section, patterns[section])
+
+
+def _section_scale(section: str, pattern: _Section) -> _Scale:
+    if "%" not in section:
+        return "number"
+    if pattern.layout_percent or pattern.exponent or pattern.general or pattern.unmeasured:
+        raise ValueError("Choose an unambiguous percentage format for chart data cells.")
+    scaled = pattern.codes.count("%")
+    literal = "".join(pattern.prefix + pattern.suffix)
+    literal += "".join(code[1:] for code in pattern.codes if code.startswith(_LITERAL))
+    body = "".join(code for code in pattern.codes if not code.startswith(_LITERAL)).replace("%", "")
+    if scaled > 1 or body.endswith(",") or (scaled and "%" in literal):
+        raise ValueError("Choose an unambiguous percentage format for chart data cells.")
+    if scaled:
+        return "fraction"
+    if "%" in literal:
+        if literal.strip(" %()+-"):
+            raise ValueError("Choose an unambiguous percentage unit for chart data cells.")
+        return "points"
+    return "number"
 
 
 def needed_width(value: Any, number_format: str = "General") -> float:
