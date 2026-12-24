@@ -304,6 +304,23 @@ def _in_workbook(path: Path) -> Iterator[str]:
                         yield f"[hidden column] {sheet.title}!{cells[0].column_letter}: {line}"
 
 
+def _unused_texts(parts: Sequence[tuple[str, Any]]) -> Iterator[tuple[str, str]]:
+    """The texts a workbook still stores although no cell shows them any more."""
+    own = [(name, root) for name, root in parts if root is not None and " > " not in name]
+    used = {
+        _words(cell)
+        for _, root in own
+        if _local(root) == "worksheet"
+        for cell in root.iter()
+        if _local(cell) == "c" and cell.get("t") == "s"
+    }
+    for name, root in own:
+        if _local(root) == "sst":
+            for number, text in enumerate(root):
+                if str(number) not in used and _local(text) == "si" and (said := _words(text)):
+                    yield name, f"[text that no cell shows any more] {said}"
+
+
 def _first(lines: Iterator[str], count: int = 5) -> list[str]:
     return [line for _, line in zip(range(count), lines, strict=False)]
 
@@ -371,6 +388,8 @@ def _holds(word: str, plural: bool = False) -> re.Pattern[str]:
     if plural:
         word = re.sub(r"(?<=ss)es$|(?<=[^\Ws])s$", "", word)
     said = r"[\s-]+".join(map(re.escape, re.split(r"[\s-]+", word))) + "(?:es|s)?" * plural
+    # A line can end inside a word that has no spaces.
+    said = re.sub(r"(?<=[\u2e80-\uffff])(?=[\u2e80-\uffff])", r"\\s*", said)
     # "Draft" is not in "drafting"; Chinese puts no spaces around a word.
     first, last = (
         (r"(?<![^\W_])" if word[0] < "\u2e80" else ""),
@@ -381,8 +400,22 @@ def _holds(word: str, plural: bool = False) -> re.Pattern[str]:
 
 def _around(where: str, line: str, at: int) -> str:
     start = max(0, at - 60)
-    said = ("..." if start else "") + line[start : at + 100].strip()
+    said = ("..." if start else "") + " ".join(line[start : at + 100].split())
     return f'{where}: "{said}"' if where else f'"{said}"'
+
+
+def _paged(text: Sequence[str]) -> list[str]:
+    """The lines of a PDF's page as one, since a line can end inside a name."""
+    lines: list[str] = []
+    head = ""
+    for line in text:
+        if _HEAD.match(line):
+            head = line
+        elif head and lines[-1] != head:
+            lines[-1] += "\n" + line
+            continue
+        lines.append(line)
+    return lines
 
 
 def _hits(word: re.Pattern[str], text: Sequence[str]) -> list[str]:
@@ -392,7 +425,7 @@ def _hits(word: re.Pattern[str], text: Sequence[str]) -> list[str]:
     for line in text:
         if head := _HEAD.match(line):
             where = head[1] or head[2]
-        if hit := word.search(line):
+        for hit in word.finditer(line):
             said = _around("" if head else where, line, hit.start())
             if where in first:
                 more.append(said)
@@ -496,7 +529,8 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
     still: list[str] = []
     named: list[str] = []
     unseen: list[str] = []
-    for name, path, text in files:
+    for name, path, lines_read in files:
+        text = _paged(lines_read) if path.suffix.lower() == ".pdf" else lines_read
         try:
             hidden, parts = _scan(path)
         except Exception as error:
@@ -534,6 +568,7 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
     hidden = [(n, line) for n, root in parts if root is not None for line in _in_part(n, root)]
     if path.suffix.lower() == ".xlsx":
         hidden += [("", line) for line in _in_workbook(path)]
+        hidden += _unused_texts(parts)
     names = [name for name, _ in parts]
     for name, root in parts:
         opened = any(other.startswith(name + " > ") for other in names)

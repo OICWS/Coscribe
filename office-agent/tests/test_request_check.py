@@ -335,6 +335,9 @@ def test_a_request_to_take_something_private_out_is_known(request_text: str, ask
     assert asks_for_removal(request_text) is asks
 
 
+_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+
 def _repack(path: Path, **parts: str) -> None:
     with ZipFile(path) as package:
         held = {name: package.read(name) for name in package.namelist()}
@@ -642,10 +645,54 @@ def test_a_kept_word_hides_no_stored_result_and_no_coded_text(tmp_path: Path, ce
     book.active["A1"] = "Hollis Bay"
     book.create_sheet("Release")
     book.save(path)
-    main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    sheet = f'<worksheet xmlns="{main}"><sheetData><row r="1">{cell}</row></sheetData></worksheet>'
+    sheet = f'<worksheet xmlns="{_MAIN}"><sheetData><row r="1">{cell}</row></sheetData></worksheet>'
     _repack(path, **{"xl__worksheets__sheet2.xml": sheet})
     assert 'xl/worksheets/sheet2.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
+
+
+def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
+    path = tmp_path / "out.xlsx"
+    book = Workbook()
+    book.active["B1"] = "Hollis Bay"
+    book.save(path)
+    with ZipFile(path) as package:
+        sheet = package.read("xl/worksheets/sheet1.xml").decode()
+        links = package.read("xl/_rels/workbook.xml.rels").decode()
+        types = package.read("[Content_Types].xml").decode()
+    kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
+    link = f'<Relationship Id="rId99" Type="{kind}" Target="sharedStrings.xml"/></Relationships>'
+    kind = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
+    part = f'<Override PartName="/xl/sharedStrings.xml" ContentType="{kind}"/></Types>'
+    _repack(
+        path,
+        **{
+            "xl__sharedStrings.xml": f'<sst xmlns="{_MAIN}"><si><t>Crates</t></si>'
+            "<si><t>Hollis Bay</t></si></sst>",
+            "xl__worksheets__sheet1.xml": sheet.replace(
+                '<c r="B1"', '<c r="A1" t="s"><v>0</v></c><c r="B1"'
+            ),
+            "xl___rels__workbook.xml.rels": links.replace("</Relationships>", link),
+            "[Content_Types].xml": types.replace("</Types>", part),
+        },
+    )
+    note = _note(path, _REMOVE) or ""
+    assert 'Sheet: "1: Crates | Hollis Bay"' in note
+    assert "[text that no cell shows any more] Hollis Bay" in note
+    assert "shows any more] Crates" not in note
+
+
+@pytest.mark.parametrize(
+    ("name", "broken"),
+    [("Hollis Bay", ["Call Hollis", "Bay now"]), ("霍利斯湾", ["Call 霍利", "斯湾"])],
+)
+def test_a_name_that_a_line_of_a_pdf_breaks_is_found(
+    tmp_path: Path, name: str, broken: list[str]
+) -> None:
+    text = ["[page 1]", f"{name} asked", "[page 2]", *broken]
+    path = tmp_path / "out.pdf"
+    _pdf_with("nowhere", path)
+    note = removal_check.left_behind(f"Remove the client “{name}”.", [("out.pdf", path, text)])
+    assert note is not None and f'page 1: "{name} asked"; page 2: "Call ' in note
 
 
 def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> None:
