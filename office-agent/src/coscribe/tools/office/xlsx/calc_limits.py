@@ -152,6 +152,35 @@ class Limits:
                     (filtered if inside else by_hand).add((sheet.title, row, 1))
         return filtered, by_hand
 
+    def _find_rounded(self, value_at: Callable[[Cell], Any], changed: set[Cell]) -> None:
+        """Put the inputs that show less than they hold in `changed`, and the formulas in
+        `unsure`: for a cell that an array formula fills, the array formula."""
+        filled = {
+            where: cell
+            for cell, array in self.arrays.items()
+            for where in array.cells(cell[0])
+            if where != cell
+        }
+        for where, cell in filled.items():
+            if not self._exact(where, value_at(where)):
+                self.unsure.add(cell)
+        for sheet in self.book.worksheets:
+            for (row, column), cell in sheet._cells.items():
+                where = (sheet.title, row, column)
+                formula = cell.data_type == "f"
+                if where in filled or self._exact(
+                    where, value_at(where) if formula else cell.value
+                ):
+                    continue
+                (self.unsure if formula else changed).add(where)
+
+    def _exact(self, where: Cell, value: Any) -> bool:
+        if not isinstance(value, int | float) or isinstance(value, bool):
+            return True
+        # A result gets a cell without a look of its own where the file has none.
+        cell = self.book[where[0]]._cells.get(where[1:])
+        return _shown_exactly(value, cell.number_format if cell else "General")
+
     def settle(self, value_at: Callable[[Cell], Any]) -> set[Cell]:
         """The formulas whose computed result may not be Excel's."""
         changed: set[Cell] = set()
@@ -159,14 +188,7 @@ class Limits:
             if not _fills(cell, array, value_at):
                 self.unsure.add(cell)
         if self.as_displayed:
-            for sheet in self.book.worksheets:
-                for (row, column), cell in sheet._cells.items():
-                    where = (sheet.title, row, column)
-                    value = value_at(where) if cell.data_type == "f" else cell.value
-                    if not isinstance(value, int | float) or isinstance(value, bool):
-                        continue
-                    if not _shown_exactly(value, cell.number_format):
-                        (self.unsure if cell.data_type == "f" else changed).add(where)
+            self._find_rounded(value_at, changed)
         if not self.unsure and not changed:
             return set()
         try:

@@ -276,6 +276,28 @@ def test_a_result_that_excel_would_round_is_named(tmp_path: Path) -> None:
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize("held", [True, False])
+def test_every_result_of_an_array_formula_is_checked_for_rounding(
+    tmp_path: Path, held: bool
+) -> None:
+    book = _book([[None, 3], [None, 3]], C1=ArrayFormula("C1:C2", "=B1:B2/3"), D1="=C2*3")
+    if held:
+        book["S"]["C2"] = 1
+        book["S"]["C2"].number_format = "0.00"
+    book.calculation.fullPrecision = False
+    path = _saved(book, tmp_path / "p.xlsx")
+
+    _write(path, "B2", [6])
+    assert _shown(path, "C1", "C2", "D1") == [1, 2, 6]
+
+    if held:
+        with pytest.raises(ValueError, match="unverified at S!C1, S!D1"):
+            _write(path, "B2", [2])
+    else:  # The file has no look for the cell, so it shows the whole number.
+        _write(path, "B2", [2])
+        assert _shown(path, "D1") == [2]
+
+
 def test_a_general_number_is_not_rounded_as_displayed(tmp_path: Path) -> None:
     path = _as_displayed(tmp_path / "p.xlsx", "General")
 
