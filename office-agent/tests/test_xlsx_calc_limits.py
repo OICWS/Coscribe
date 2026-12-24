@@ -166,6 +166,14 @@ def test_a_subtotal_over_both_kinds_of_hidden_rows_is_named(tmp_path: Path) -> N
         _write(path, "B2", [40])
 
 
+def test_a_filtered_row_stays_out_when_its_value_changes_to_match(tmp_path: Path) -> None:
+    path = _filtered(tmp_path / "f.xlsx")
+
+    _write(path, "A3", ["READY"])
+
+    assert _shown(path, "D1", "D2", "D3") == [30, 30, 130]
+
+
 def test_a_filter_in_a_table_and_a_repeated_formula(tmp_path: Path) -> None:
     book = _book([["State", "N", "M"], ["READY", 10, 1], ["HOLD", 100, 2], ["READY", 20, 3]])
     sheet = book["S"]

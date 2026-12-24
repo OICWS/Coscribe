@@ -124,7 +124,11 @@ class Limits:
         return rewritten
 
     def _hidden_rows(self) -> tuple[Reached, Reached]:
-        """Rows a filter hides and rows hidden by hand, each kept as a cell in column A."""
+        """Rows a filter hides and rows hidden by hand, each kept as a cell in column A.
+
+        A file marks both the same way, and Excel does not test the criteria again when it opens
+        one. So a hidden row where a filter is active counts as filtered, whatever it holds: a
+        value changed after the filter ran can match and the row stays hidden."""
         from openpyxl.utils import range_boundaries
 
         filtered, by_hand = Reached(()), Reached(())
