@@ -47,9 +47,9 @@ reaches them through `coscribe.tools.office.document_tools`.
 ## Tests
 `tests/test_verified_whole_file_writers.py`,
 `tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py` (every text edit on every kind of paragraph content),
-`tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py`, `tests/test_docx_review_tool.py`,
+`tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py` (also for a file without the styles asked for), `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_docx_embed.py`,
-`tests/test_docx_missing_styles.py`, `tests/test_word_designs.py`, `tests/test_docx_unshown.py`.
+`tests/test_word_designs.py`, `tests/test_docx_unshown.py`.
 
 ## Verify by hand
 A written and an edited document opened in the real Word on Windows, tracked changes shown and
