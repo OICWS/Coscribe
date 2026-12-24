@@ -4,13 +4,10 @@ from __future__ import annotations
 
 import random
 import re
-import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
-from io import BytesIO
-from pathlib import Path
+from itertools import count
 from typing import Any
-from xml.sax.saxutils import escape as _xml_escape
 
 from ..._native_docx_tracks import _constants as _tracks_constants
 from ..._native_docx_tracks.spans import Plan
@@ -19,6 +16,7 @@ from ..markdown_blocks import Block, parse_inline_spans
 from ..table_layout import _numeric_columns, _table_layout
 from ._style import TABLE_STYLE_ID, is_total_row, set_table_look
 
+_MATH = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 _MC_IGNORABLE = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable"
 
 _PAGE_SIZES_EMU: dict[str, tuple[int, int]] = {
@@ -32,13 +30,6 @@ _PAGE_SIZES_EMU: dict[str, tuple[int, int]] = {
     "a4": (7560310, 10692130),  # 210mm x 297mm
     "a3": (10692130, 15120620),  # 297mm x 420mm
 }
-
-
-def _docx_text_width_pt(document: Any) -> float:
-    section = document.sections[-1]
-    if section.page_width is None or section.left_margin is None or section.right_margin is None:
-        return 432.0
-    return float((section.page_width - section.left_margin - section.right_margin) / 12700)
 
 
 def _docx_body_font_pt(document: Any) -> float:
@@ -64,7 +55,10 @@ def _house_table_style(document: Any) -> Any:
 
 
 def _fill_docx_table(
-    document: Any, block: Block, fill: Callable[[Any, int, int, int], None] | None = None
+    document: Any,
+    block: Block,
+    section: Any,
+    fill: Callable[[Any, int, int, int], None] | None = None,
 ) -> None:
     """`fill` writes a cell's own content, given its paragraph, row, column and width in EMU; the
     words in `block` then only size and align the columns."""
@@ -80,8 +74,9 @@ def _fill_docx_table(
     body_size = _docx_body_font_pt(document)
     # 10 and 9 pt are 五号/小五, the usual sizes of a Chinese report's tables.
     sizes = [body_size] + [size for size in (10.0, 9.0) if size < body_size]
+    column = _text_column_emu(section)
     font_size, widths = _table_layout(
-        rows, _docx_text_width_pt(document), sizes, padding=12.0, header=block.header
+        rows, 432.0 if column is None else column / 12700, sizes, padding=12.0, header=block.header
     )
     numeric = _numeric_columns(rows, block.header)
     for column, width in zip(table.columns, widths, strict=True):
@@ -174,12 +169,31 @@ def _add_hyperlink(paragraph: Any, text: str, url: str) -> None:
     paragraph._p.append(link)
 
 
+def _keep_page_frame(document: Any) -> None:
+    """Give the last section the headers and footers it takes from the sections before it,
+    which go with the template's text. One it has of its own, a blank one too, stays."""
+    from copy import deepcopy
+
+    from docx.oxml.ns import qn
+
+    *earlier, last = [section._sectPr for section in document.sections]
+    kinds = (qn("w:headerReference"), qn("w:footerReference"))
+    inherited = {
+        (reference.tag, reference.get(qn("w:type"))): reference
+        for section in [*earlier, last]
+        for reference in section.iterchildren(*kinds)
+    }
+    for reference in reversed([r for r in inherited.values() if r.getparent() is not last]):
+        last.insert(0, deepcopy(reference))
+
+
 def _clear_body(document: Any) -> None:
     """Remove every existing paragraph/table/etc. from a loaded template's
     body, keeping only ``sectPr`` (section properties: page size, margins)
     -- verified empirically that removing it too breaks the document, and
     that removing everything else and re-adding new content afterward
     round-trips cleanly through python-docx."""
+    _keep_page_frame(document)
     for child in list(document.element.body):
         if not child.tag.endswith("}sectPr"):
             document.element.body.remove(child)
@@ -395,84 +409,106 @@ def _apply_page_setup(document: Any, page_size: str, orientation: str) -> None:
 
 
 class _ChangeIdCounter:
-    """Shared, monotonically increasing ``w:id`` source for every
-    ``<w:ins>``/``<w:del>`` element a single ``WriteDocument`` call produces --
-    Word requires these unique across the whole document."""
+    """The ``w:id`` of every tracked change one call writes: Word needs them to differ from
+    each other and from those already in the document, whose own changes would otherwise be
+    accepted or rejected along with these."""
 
-    def __init__(self, start: int = 0) -> None:
-        self._next = start
+    def __init__(self, ids: Iterator[int] | None = None) -> None:
+        self._ids = ids or count()
+
+    @classmethod
+    def after(cls, document: Any) -> _ChangeIdCounter:
+        return cls(_tracks_constants.unused_ids(document.element))
 
     def next(self) -> int:
-        value = self._next
-        self._next += 1
-        return value
+        return next(self._ids)
+
+
+def _tracked(tag: str, author: str, change_ids: _ChangeIdCounter) -> Any:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    element = OxmlElement(tag)
+    element.set(qn("w:id"), str(change_ids.next()))
+    element.set(qn("w:author"), author)
+    element.set(qn("w:date"), datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    return element
+
+
+def _own_runs(paragraph_element: Any) -> list[Any]:
+    """The paragraph's runs, also those in a link or a content control: a change can't be
+    marked around these, only inside them. A run already marked as deleted, one that only
+    holds a comment's place, and the runs of a text box are left out."""
+    from docx.oxml.ns import qn
+
+    gone = {qn("w:del"), qn("w:moveFrom")}
+    runs = []
+    for run in paragraph_element.iter(qn("w:r")):
+        around = []
+        for ancestor in run.iterancestors():
+            if ancestor is paragraph_element:
+                break
+            around.append(ancestor.tag)
+        held = {child.tag for child in run} - {qn("w:rPr")}
+        if held and held != {qn("w:commentReference")} and not gone & {*around}:
+            if qn("w:p") not in around:
+                runs.append(run)
+    return runs
+
+
+def _wrap_runs(runs: list[Any], tag: str, author: str, change_ids: _ChangeIdCounter) -> None:
+    """Mark the runs, those that follow each other directly as one change."""
+    wrapper = None
+    for run in runs:
+        if wrapper is None or wrapper.getnext() is not run:
+            wrapper = _tracked(tag, author, change_ids)
+            run.addprevious(wrapper)
+        wrapper.append(run)
 
 
 def _mark_paragraph_deleted(
     paragraph_element: Any, author: str, change_ids: _ChangeIdCounter
 ) -> None:
-    """In place: convert every run's ``<w:t>`` to ``<w:delText>``, wrap each
-    run in ``<w:del>``, and mark the paragraph mark itself deleted (so
-    accepting the change merges this paragraph into the next one, matching
-    Word's own behavior for a fully-deleted paragraph and the docx skill's
-    documented XML shape for paragraph deletions)."""
-    from docx.oxml import OxmlElement
+    """Mark all the paragraph holds and its end as deleted, so that accepting the change removes
+    the paragraph and rejecting it brings everything back."""
     from docx.oxml.ns import qn
 
-    date = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    p_pr = paragraph_element.find(qn("w:pPr"))
-    if p_pr is None:
-        p_pr = OxmlElement("w:pPr")
-        paragraph_element.insert(0, p_pr)
-    r_pr = p_pr.find(qn("w:rPr"))
+    if next(paragraph_element.iter(f"{_MATH}oMath"), None) is not None:
+        raise ValueError(
+            "a paragraph to delete holds an equation, which can't be deleted as a tracked "
+            "change; do it without track_changes"
+        )
+    r_pr = paragraph_element.get_or_add_pPr().find(qn("w:rPr"))
     if r_pr is None:
-        r_pr = OxmlElement("w:rPr")
-        p_pr.append(r_pr)
-    mark_del = OxmlElement("w:del")
-    mark_del.set(qn("w:id"), str(change_ids.next()))
-    mark_del.set(qn("w:author"), author)
-    mark_del.set(qn("w:date"), date)
-    r_pr.insert(0, mark_del)
+        from docx.oxml import OxmlElement
 
-    for run in list(paragraph_element.findall(qn("w:r"))):
-        texts = run.findall(qn("w:t"))
-        if not texts:
-            continue
-        for text_element in texts:
-            text_element.tag = qn("w:delText")
-            text_element.set(qn("xml:space"), "preserve")
-        run_index = list(paragraph_element).index(run)
-        wrapper = OxmlElement("w:del")
-        wrapper.set(qn("w:id"), str(change_ids.next()))
-        wrapper.set(qn("w:author"), author)
-        wrapper.set(qn("w:date"), date)
-        paragraph_element.remove(run)
-        wrapper.append(run)
-        paragraph_element.insert(run_index, wrapper)
+        r_pr = OxmlElement("w:rPr")
+        p_pr = paragraph_element.pPr
+        after = [n for n in p_pr if n.tag in (qn("w:sectPr"), qn("w:pPrChange"))]
+        if after:
+            after[0].addprevious(r_pr)
+        else:
+            p_pr.append(r_pr)
+    if r_pr.find(qn("w:del")) is None:
+        # The schema has an insertion's mark before a deletion's.
+        r_pr.insert(
+            1 if r_pr.find(qn("w:ins")) is not None else 0, _tracked("w:del", author, change_ids)
+        )
+    runs = _own_runs(paragraph_element)
+    for run in runs:
+        for kind, deleted in (("w:t", "w:delText"), ("w:instrText", "w:delInstrText")):
+            for text_element in run.findall(qn(kind)):
+                text_element.tag = qn(deleted)
+                text_element.set(qn("xml:space"), "preserve")
+    _wrap_runs(runs, "w:del", author, change_ids)
 
 
 def _mark_paragraph_inserted(
     paragraph_element: Any, author: str, change_ids: _ChangeIdCounter
 ) -> None:
-    """In place: wrap every direct ``<w:r>`` run child in ``<w:ins>``, so
-    Word shows this (newly written) paragraph's text as a tracked insertion
-    a reviewer can accept/reject, instead of silently-already-final
-    content. Tables are not wrapped this way (documented v1 scope limit --
-    see ``WriteDocument``'s docstring)."""
-    from docx.oxml import OxmlElement
-    from docx.oxml.ns import qn
-
-    date = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for run in list(paragraph_element.findall(qn("w:r"))):
-        run_index = list(paragraph_element).index(run)
-        wrapper = OxmlElement("w:ins")
-        wrapper.set(qn("w:id"), str(change_ids.next()))
-        wrapper.set(qn("w:author"), author)
-        wrapper.set(qn("w:date"), date)
-        paragraph_element.remove(run)
-        wrapper.append(run)
-        paragraph_element.insert(run_index, wrapper)
+    """Mark a newly written paragraph's text as inserted. Tables are not marked this way
+    (documented v1 scope limit -- see ``WriteDocument``'s docstring)."""
+    _wrap_runs(_own_runs(paragraph_element), "w:ins", author, change_ids)
 
 
 def _new_comment_anchor(paragraph_element: Any, comment_id: str) -> None:
@@ -503,90 +539,6 @@ def _new_comment_anchor(paragraph_element: Any, comment_id: str) -> None:
     comment_ref.set(qn("w:id"), comment_id)
     ref_run.append(comment_ref)
     paragraph_element.append(ref_run)
-
-
-def _build_comments_xml(comments: list[tuple[str, str, str]]) -> bytes:
-    """``comments``: list of ``(comment_id, author, text)``. Builds the
-    standalone ``word/comments.xml`` part -- small and flat enough that
-    plain string templating (with proper XML escaping) is simpler and just
-    as safe here as a full XML-tree build."""
-    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    parts = [
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
-        '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">',
-    ]
-    for comment_id, author, text in comments:
-        initials = "".join(part[0] for part in author.split()[:2]).upper() or "?"
-        parts.append(
-            f'<w:comment w:id="{comment_id}" w:author="{_xml_escape(author)}" '
-            f'w:date="{now}" w:initials="{_xml_escape(initials)}">'
-            f'<w:p><w:r><w:t xml:space="preserve">{_xml_escape(text)}</w:t></w:r></w:p>'
-            f"</w:comment>"
-        )
-    parts.append("</w:comments>")
-    return "".join(parts).encode("utf-8")
-
-
-def _write_comments_part(file_path: Path | BytesIO, comments_xml: bytes) -> None:
-    """Append ``word/comments.xml`` + its content-type override + a
-    relationship to an already-saved .docx. python-docx has no public API
-    for adding a part type it doesn't itself know about, so this is the
-    same "unzip, patch, rezip" approach the docx skill documents for adding
-    comments to an existing file -- applied here right after this tool's
-    own from-scratch save. ``word/document.xml`` itself is never re-parsed
-    here: python-docx already wrote the comment-range anchors correctly as
-    part of the normal save, since ``_new_comment_anchor`` mutated the
-    in-memory tree before ``document.save()`` was called."""
-    from lxml import etree
-
-    with zipfile.ZipFile(file_path, "r") as zin:
-        entries = {name: zin.read(name) for name in zin.namelist()}
-
-    entries["word/comments.xml"] = comments_xml
-
-    def parse_part(data: bytes) -> Any:
-        parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
-        root = etree.fromstring(data, parser=parser)
-        if root.getroottree().docinfo.doctype:
-            raise ValueError("Unexpected DOCTYPE in a Word package")
-        return root
-
-    ct_ns = "http://schemas.openxmlformats.org/package/2006/content-types"
-    content_types = parse_part(entries["[Content_Types].xml"])
-    override = etree.SubElement(content_types, f"{{{ct_ns}}}Override")
-    override.set("PartName", "/word/comments.xml")
-    override.set(
-        "ContentType",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml",
-    )
-    entries["[Content_Types].xml"] = etree.tostring(
-        content_types, xml_declaration=True, encoding="UTF-8", standalone=True
-    )
-
-    pr_ns = "http://schemas.openxmlformats.org/package/2006/relationships"
-    rels_path = "word/_rels/document.xml.rels"
-    rels_root = parse_part(entries[rels_path])
-    max_n = 0
-    for rel in rels_root.findall(f"{{{pr_ns}}}Relationship"):
-        rid = rel.get("Id") or ""
-        if rid.startswith("rId") and rid[3:].isdigit():
-            max_n = max(max_n, int(rid[3:]))
-    relationship = etree.SubElement(rels_root, f"{{{pr_ns}}}Relationship")
-    relationship.set("Id", f"rId{max_n + 1}")
-    relationship.set(
-        "Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments"
-    )
-    relationship.set("Target", "comments.xml")
-    entries[rels_path] = etree.tostring(
-        rels_root, xml_declaration=True, encoding="UTF-8", standalone=True
-    )
-
-    if isinstance(file_path, BytesIO):
-        file_path.seek(0)
-        file_path.truncate()
-    with zipfile.ZipFile(file_path, "w", zipfile.ZIP_DEFLATED) as zout:
-        for name, payload in entries.items():
-            zout.writestr(name, payload)
 
 
 def _declare_w14(document_element: Any) -> None:
@@ -643,9 +595,33 @@ def _ensure_para_ids(document_element: Any) -> None:
         paragraph.set(f"{_tracks_constants.W14}paraId", candidate)
 
 
-def _text_column_emu(document: Any) -> int:
-    section = document.sections[-1]
-    return int((section.page_width or 0) - (section.left_margin or 0) - (section.right_margin or 0))
+def _section_at(document: Any, anchor: Any = None, *, before: bool = False) -> Any:
+    """The section that what is put right after a body element (or before it) belongs to; at
+    the end of the document without one."""
+    from docx.oxml.ns import qn
+
+    if anchor is None:
+        return document.sections[-1]
+    above = [*anchor.itersiblings(preceding=True), *([] if before else [anchor])]
+    breaks = sum(n.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None for n in above)
+    return document.sections[breaks]
+
+
+def _text_column_emu(section: Any) -> int | None:
+    """The width a picture or a table has there; None when the section does not say."""
+    from docx.oxml.ns import qn
+
+    if None in (section.page_width, section.left_margin, section.right_margin):
+        return None
+    width = int(section.page_width - section.left_margin - section.right_margin)
+    columns = section._sectPr.find(qn("w:cols"))
+    if columns is None:
+        return width
+    own = [int(c.get(qn("w:w"), "0")) for c in columns.findall(qn("w:col"))]
+    if own and columns.get(qn("w:equalWidth")) in ("0", "false", "off"):
+        return min(own) * 635 or width
+    count = int(columns.get(qn("w:num"), "1"))
+    return (width - (count - 1) * int(columns.get(qn("w:space"), "720")) * 635) // count
 
 
 class _TrackedDocxHost(TracksMixin):

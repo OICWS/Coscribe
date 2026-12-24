@@ -62,6 +62,7 @@ from langchain_core.tools import BaseTool
 
 from ..tool_titles import TOOL_TITLES, current_tool_call, current_tool_name, former_tool_names
 from .connector_results import selected_arguments, with_references
+from .first_read import with_edit_tools
 from .messages import starts_a_turn
 from .search_words import query_words, tokenize
 
@@ -270,6 +271,14 @@ def _parameters_schema(tool: Callable[..., Any] | BaseTool) -> dict[str, Any]:
     return dict(convert_to_openai_tool(wrapped)["function"].get("parameters", {}))
 
 
+def _in_full(tool: Callable[..., Any] | BaseTool) -> dict[str, Any]:
+    return {
+        "name": _tool_name(tool),
+        "description": _tool_description(tool),
+        "parameters": _parameters_schema(tool),
+    }
+
+
 def build_search_tools_tool(
     deferred_tools: Sequence[Callable[..., Any] | BaseTool],
 ) -> Callable[..., Any]:
@@ -305,11 +314,7 @@ def build_search_tools_tool(
         full = 1 if matches and matches[0][1] else _FULL_RESULTS
         return json.dumps(
             [
-                {
-                    "name": entry.name,
-                    "description": entry.description,
-                    "parameters": _parameters_schema(tools_by_name[entry.name]),
-                }
+                _in_full(tools_by_name[entry.name])
                 if rank < full
                 else {"name": entry.name, "summary": _summary(entry.description)}
                 for rank, (entry, _) in enumerate(matches)
@@ -556,8 +561,9 @@ def _request_tool_allowed(tool: Any, allowed_names: set[str]) -> bool:
 
 class DeferredToolMiddleware(AgentMiddleware):
     """Narrows `request.tools` to `core_tool_names` plus `ToolSearch` and
-    `UseTool`, and translates between the model's `UseTool` calls and the
-    real tool calls everything else sees -- see this module's own docstring.
+    `UseTool`, translates between the model's `UseTool` calls and the
+    real tool calls everything else sees, and shows an Office format's usual
+    edit tools with its first read (`first_read.py`) -- see this module's own docstring.
     Filters whatever `request.tools` already contains rather than holding its
     own copy of the full tool list, so it can never drift from what
     `create_agent` was actually given."""
@@ -567,9 +573,15 @@ class DeferredToolMiddleware(AgentMiddleware):
         self._bound = bound_tool_names(core_tool_names)
 
     def _narrowed(self, request: ModelRequest[Any]) -> ModelRequest[Any]:
+        hidden = {
+            _tool_name(tool): tool
+            for tool in request.tools
+            if not isinstance(tool, dict) and not _request_tool_allowed(tool, self._bound)
+        }
+        messages = with_edit_tools(request.messages, hidden, _in_full)
         return request.override(
             tools=[tool for tool in request.tools if _request_tool_allowed(tool, self._bound)],
-            messages=show_unbound_calls_as_use_tool(request.messages, self._bound),
+            messages=show_unbound_calls_as_use_tool(messages, self._bound),
         )
 
     def _translated(
