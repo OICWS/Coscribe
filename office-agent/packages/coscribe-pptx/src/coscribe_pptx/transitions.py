@@ -176,8 +176,6 @@ TRANSITION_ALIASES: dict[str, str] = {
 TRANSITIONS = frozenset({*TRANSITION_SPECS, *TRANSITION_ALIASES, "none"})
 
 
-
-
 def _spd_for(duration: float) -> str:
     if duration <= 0.5:
         return "fast"
@@ -243,10 +241,8 @@ def _is_effect(element: Any, namespace: str, spec: dict[str, Any]) -> bool:
 
 
 def _lasts(transition: Any, duration: float) -> bool:
-    exact = transition.get(f"{{{P14_NS}}}dur")
-    if exact is not None:
-        return bool(exact == str(round(duration * 1000)))
-    return bool(transition.get("spd", "fast") == _spd_for(duration))
+    """Whether it is known to last this long: `spd` alone names a range, not a time."""
+    return bool(transition.get(f"{{{P14_NS}}}dur") == str(round(duration * 1000)))
 
 
 def set_slide_transition(slide_element: Any, transition: str, duration: float) -> None:

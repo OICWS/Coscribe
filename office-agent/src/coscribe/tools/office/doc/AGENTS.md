@@ -5,10 +5,9 @@ Owns a Doc's source (decision 0025): a markdown file marked `coscribe: doc` in i
 read as blocks with the lines each covers (`blocks.py` and the shared `_doc_marker.doc_blocks`, markdown-it-py), the edits that rewrite only
 the lines of the blocks named and refuse a block that changed since it was read, the chart block
 (`chart.py`: a fenced `chart` block, a kind and a pipe table), a Doc on disk as the editor reads and
-saves it (`files.py`), its kept versions in its side folder `name.doc/` (`history.py`) and what the
+saves it (`files.py`), its kept versions in its side folder `name.doc/` (`history.py`), what the
 person changed since coscribe was told (`told.py`) and its comments, anchored to the text of their
-block (`comments.py`). Does not own the routes (`web/routes/doc.py`),
-the note to coscribe (`conversation/docs_edits.py`), the editor, the card or the exports (later steps of the design), nor Word files (`office/docx`).
+block (`comments.py`). Does not own the routes (`web/routes/doc.py`), the note to coscribe (`conversation/docs_edits.py`), the editor, the card or the exports (later steps of the design), nor Word files (`office/docx`).
 
 ## Public interface
 `read_doc`, `is_doc`, `apply_edits`, `Doc`, `Block`, `Replace`, `Insert`, `Delete`, `Edit`,
@@ -16,17 +15,20 @@ the note to coscribe (`conversation/docs_edits.py`), the editor, the card or the
 `save_doc_edits`, `DocFileChanged`, `DocVersionGone`, `remember_doc_version`, `restore_doc_version`,
 `remember_doc_before_edit`, `doc_edits_since_told`, and for the comments `read_doc_comments`,
 `add_doc_comment`, `reply_to_doc_comment`, `resolve_doc_comment`, `edit_doc_comment`,
-`mark_doc_comment_sent`, `delete_doc_comment`,
-`DocCommentNotFound`, `DocCommentRefused`, and for the pictures `add_doc_asset`, `read_doc_asset`,
-`DocAssetRefused`, `doc_side_folder`, and for Word export `docx_markdown` with optional file version check,
-reference links, plain text
-for HTML blocks and an optional picture resolver (`export.py`). Import them from `coscribe.tools.office.doc`;
+`mark_doc_comment_sent`, `delete_doc_comment`, `DocCommentNotFound`, `DocCommentRefused`, and for the pictures `add_doc_asset`, `read_doc_asset`,
+`DocAssetRefused`, `doc_side_folder`, and for Word export `doc_body`, the Doc's parsed
+blocks as the neutral `office/doc_body.py` types, with an optional file version check and picture
+resolver (`export.py`). Import them from `coscribe.tools.office.doc`;
 the server and the conversation reach them through `coscribe.tools`.
 
 ## Depends on
-`coscribe.state_files`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`.
+`coscribe.state_files`, `coscribe.tools._chart_data`, `coscribe.tools._document_commit`, `coscribe.tools._doc_marker`, `coscribe.tools._file_locks`, `coscribe.tools.office.doc_body`, `coscribe.tools.office.markdown_blocks`.
 
 ## Invariants
+- Everything that reads a Doc uses the one parser in `_doc_marker.py` (`doc_parser`, `doc_tokens`),
+  and lines end only at LF, CRLF or CR (`doc_lines`): a line separator such as U+2028 is text.
+- The export goes from the parsed blocks to Word and never through written markdown, so text that
+  looks like markdown or like a marker stays text. What Word cannot draw stays as visible words.
 - An edit changes only the lines of the blocks it names; every other line stays byte for byte, and a
   file's own line endings are kept.
 - No non-blank line of the body is outside a block (a link reference definition is an `other` block).
@@ -47,8 +49,7 @@ the server and the conversation reach them through `coscribe.tools`.
 ## Tests
 `tests/test_doc_blocks.py` (kinds, line ranges, every edit, CRLF, property tests that a replace
 touches only its own lines and a replace by the same text changes nothing, the chart block),
-`tests/test_doc_export.py` (Word text, links, pictures and layout),
-`tests/test_doc_files.py` (read and save, versions, what the person changed),
+`tests/test_doc_export.py` and `tests/test_doc_one_parser.py` (each kind of content in Word), `tests/test_doc_files.py` (read and save, versions, what the person changed),
 `tests/test_doc_comments.py` (the comments and their anchors), `tests/web/test_doc.py`, `tests/web/test_doc_commit.py`
 and `tests/web/test_chat_doc_edits.py` (the routes and the note to coscribe).
 

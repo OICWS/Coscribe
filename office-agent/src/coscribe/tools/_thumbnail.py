@@ -22,7 +22,7 @@ from typing import Any
 
 from . import _office_com
 from ._page_check import page_problems
-from ._pdfium import PDFIUM_LOCK, init_static_forms
+from ._pdfium import PDFIUM_LOCK, init_static_forms, page_characters
 from .libreoffice import convert_with_libreoffice
 
 # The first start of Word or PowerPoint after a login can take half a minute.
@@ -179,10 +179,9 @@ def _measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]] 
             page = document[index]
             width, height = page.get_size()
             textpage = page.get_textpage()
-            text = textpage.get_text_range()
             words: list[tuple[float, float, float, float]] = []
             current: list[float] | None = None
-            for position, char in enumerate(text):
+            for position, char in page_characters(textpage):
                 if char.isspace() or char in "\x02\ufffe":
                     if current is not None:
                         words.append((current[0], current[1], current[2], current[3]))
