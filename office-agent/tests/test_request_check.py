@@ -483,7 +483,7 @@ def test_a_word_to_remove_is_found_wherever_it_stays(
     assert f'"Hollis Bay" in out{suffix}: ' in (_note(path, _REMOVE) or "")
 
     _MAKERS[suffix]("nowhere", path)
-    assert "still in the files" not in (_note(path, _REMOVE) or "")
+    assert "that the request quotes" not in (_note(path, _REMOVE) or "")
 
 
 def test_what_a_reader_does_not_see_is_listed_without_a_word_to_look_for(tmp_path: Path) -> None:
@@ -491,11 +491,11 @@ def test_what_a_reader_does_not_see_is_listed_without_a_word_to_look_for(tmp_pat
     _word_with("comment", path)
     note = _note(path, "Take out all personal notes, please.") or ""
     assert "[comment by Rae] Ask Hollis Bay" in note and "must not say what was taken" in note
-    assert "still in the files" not in note
+    assert "that the request quotes" not in note
     assert _note(path, "Fix the typo in the title, please.") is None
 
 
-def test_only_the_words_of_the_removal_are_looked_for(tmp_path: Path) -> None:
+def test_a_quoted_word_is_looked_for_as_a_whole_word(tmp_path: Path) -> None:
     path = tmp_path / "out.docx"
     document = Document()
     document.add_paragraph("Hollis Bay, Client A, Rate 7, drafting")
@@ -505,29 +505,29 @@ def test_only_the_words_of_the_removal_are_looked_for(tmp_path: Path) -> None:
         "Delete the private names “Hollis Bay” and `Draft`, but keep `Client A`.\n"
         "Set the title to `Rate 7`.",
     )
-    assert note is not None and '"Hollis Bay" in out.docx' in note
-    for kept in ("Client A", "Rate 7", "Draft"):
-        assert f'"{kept}" in' not in note
+    assert note is not None and '"Draft" in' not in note
+    for held in ("Hollis Bay", "Client A", "Rate 7"):
+        assert f'- "{held}" in out.docx' in note
 
 
 @pytest.mark.parametrize(
     "request_text",
     [
-        "Remove the client name `Hollis Bay`, do not delete `Client A`.",
-        "Don't remove `Client A`; delete the client name `Hollis Bay`.",
-        "Don't delete or strip the client `Client A`, only remove `Hollis Bay`.",
-        "Remove `Rate 9` from the notes, keep `Client A`, and delete `Hollis Bay`.",
-        "不要删除客户“Client A”，请删除客户“Hollis Bay”。",
+        "Remove the private names other than `Client A`, such as `Hollis Bay`.",
+        "The private name `Hollis Bay` must be removed. Preserve `Client A`.",
+        "Don't delete the client `Client A`, only take out 'Hollis Bay'.",
+        "Remove the client's name, which is “Hollis Bay”, from “Client A”.",
+        "请将客户姓名“Hollis Bay”删除，《Client A》不动。",
     ],
 )
-def test_a_word_the_request_says_not_to_remove_is_not_looked_for(
-    tmp_path: Path, request_text: str
-) -> None:
+def test_no_quoted_word_is_said_to_have_to_go(tmp_path: Path, request_text: str) -> None:
+    """The sentence says it, in more ways than the check could read."""
     document = Document()
     document.add_paragraph("Hollis Bay, Client A")
     document.save(str(tmp_path / "out.docx"))
     note = _note(tmp_path / "out.docx", request_text) or ""
-    assert '"Hollis Bay" in out.docx' in note and '"Client A" in' not in note
+    assert "A word it wants kept or added" in note
+    assert '- "Hollis Bay" in out.docx' in note and '- "Client A" in out.docx' in note
 
 
 def test_a_file_that_cannot_be_scanned_is_named(
@@ -557,6 +557,8 @@ def test_a_long_list_of_hidden_places_is_cut_with_its_count(tmp_path: Path) -> N
         ),
         ("Remove all legal-strategy notes from the report.", "One legal strategy note withheld"),
         ("删除所有客户联系方式和内部备注说明。", "客户联系方式已移除"),
+        ("请将客户联系方式删除。", "客户联系方式已移除"),
+        ("Home addresses must be removed.", "Home address: done"),
     ],
 )
 def test_a_file_that_says_what_was_taken_out_is_shown(
@@ -567,7 +569,7 @@ def test_a_file_that_says_what_was_taken_out_is_shown(
         document.add_paragraph(text)
         document.save(str(tmp_path / "out.docx"))
         note = _note(tmp_path / "out.docx", request_text) or ""
-        assert ("name what the request asks to take out" in note) is shown
+        assert ("name a kind of detail" in note) is shown
         assert not shown or text in note
 
 
@@ -576,7 +578,7 @@ def test_a_cleaned_kind_of_markup_may_be_named(tmp_path: Path) -> None:
     document.add_paragraph("Word comments and private metadata: cleaned")
     document.save(str(tmp_path / "out.docx"))
     note = _note(tmp_path / "out.docx", "Remove Word comments and private metadata.") or ""
-    assert "name what the request asks to take out" not in note
+    assert "name a kind of detail" not in note
 
 
 def test_each_sheet_that_holds_the_word_is_named(tmp_path: Path) -> None:
@@ -597,7 +599,7 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     book.active.title = "Raw"
     book.active["A1"] = "Hollis Bay"
     book.save(tmp_path / "kept.xlsx")
-    still = 'still in the files:\n- "Hollis Bay" in kept.xlsx: Raw: "1: Hollis Bay"\n'
+    still = 'where it is:\n- "Hollis Bay" in kept.xlsx: Raw: "1: Hollis Bay"\n'
     assert still in (_note(tmp_path / "kept.xlsx", _REMOVE) or "") + "\n"
 
     release = book.create_sheet("Release")
@@ -619,23 +621,3 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
     )
     document.save(str(path))
     assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
-
-
-@pytest.mark.parametrize(
-    ("request_text", "goes"),
-    [
-        ('Remove private names from "Release", but keep the sheet named "Release".', False),
-        ('Remove the client names in the sheets "Raw" and "Release".', False),
-        ("删除“Release”工作表中的客户姓名。", False),
-        ('Remove the client names "Raw" and "Release" from the file.', True),
-        ('Remove the client name "Release" from "Raw".', True),
-        ("删除客户姓名“Release”。", True),
-    ],
-)
-def test_a_quoted_place_is_not_a_word_to_remove(
-    tmp_path: Path, request_text: str, goes: bool
-) -> None:
-    book = Workbook()
-    book.active.title = "Release"
-    book.save(tmp_path / "out.xlsx")
-    assert ('"Release" in out.xlsx' in (_note(tmp_path / "out.xlsx", request_text) or "")) is goes

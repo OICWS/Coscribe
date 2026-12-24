@@ -2,9 +2,10 @@
 
 Text goes from the page and stays in the file: in its properties, a comment, a hidden sheet, the
 notes, the data behind a chart. Or the file itself says what was taken out. When the request asks
-for such a removal, the turn-end note (request_check.py) names the quoted words that are still
-there, with their place, and lists what the file holds where a reader doesn't look, so the model
-compares that with what it was asked to remove. Nothing here decides that a word is private."""
+for such a removal, the turn-end note (request_check.py) names where the file holds the words the
+request quotes, and lists what it holds where a reader doesn't look, so the model compares that
+with what it was asked to remove. Nothing here decides that a word is private, or which of the
+quoted words has to go: a sentence can say that in too many ways for a rule to read."""
 
 from __future__ import annotations
 
@@ -24,8 +25,12 @@ REMOVAL = (
     "request says to keep unchanged stays exactly as it is, also when it holds such words: "
     "don't edit it, and tell the user what is still in it.{found}"
 )
-STILL_THERE = "\n\nWords the request asks to remove that are still in the files:\n{lines}"
-NAMED = "\n\nPlaces where the files name what the request asks to take out:\n{lines}"
+QUOTED = (
+    "\n\nWhere the files hold the words that the request quotes. Every place of a word it wants "
+    "gone has to be cleaned. A word it wants kept or added, or that only says where to look, is "
+    "right where it is:\n{lines}"
+)
+NAMED = "\n\nPlaces where the files name a kind of detail that the request speaks of:\n{lines}"
 UNSEEN = (
     "\n\nWhat the files hold where a reader doesn't look. Take out what the request covers and "
     "keep the rest:\n{lines}"
@@ -74,24 +79,20 @@ _TURNS = re.compile(
 )
 _QUOTED = re.compile(
     r"`([^`\n]{2,120})`|“([^”\n]{2,120})”|「([^」\n]{2,120})」|\"([^\"\n]{2,120})\""
+    r"|‘([^’\n]{2,120})’|『([^』\n]{2,120})』|《([^》\n]{2,120})》|(?<!\w)'([^'\n]{2,120})'(?!\w)"
 )
-
-# A quotation can say where to clean instead of what goes: from the sheet "Release".
-_PLACE_BEFORE = re.compile(
-    r"\b(?:from|in|on|inside|within|under)\s+(?:(?:the|its|named|called|titled|(?:work)?sheets?|tabs?"
-    r"|tables?|columns?|rows?|sections?|headings?|pages?|slides?|files?|documents?|workbooks?)\s+)*$",
-    re.IGNORECASE,
-)
-_PLACE_AFTER = re.compile(r"^\s*(?:工作表|表格?|页面?|幻灯片|文件|文档|列|栏|章节?)?\s*[中里内上]")
-_AND = re.compile(r"\s*(?:and|or|&|、|和|及|与|或)\s*", re.IGNORECASE)
 
 _ITEM_END = re.compile(r"[,，、;:：()（）/]|\b(?:and|or)\b|和|及|与|或", re.IGNORECASE)
 _BEFORE_A_KIND = re.compile(
-    r"^(?:(?:all|any|the|every|each|visible|hidden|remaining|other|of|its|their|our)\s+)+"
-    r"|^(?:所有|全部|任何|文件中的|文档中的|里面的)+",
+    r"^(?:(?:please|all|any|the|every|each|visible|hidden|remaining|other|of|its|their|our)\s+)+"
+    r"|^(?:请|将|把|所有|全部|任何|文件中的|文档中的|里面的)+",
     re.IGNORECASE,
 )
-_AFTER_A_KIND = re.compile(r"\s(?:from|in|on|of|before|for|that|which|so|when)\s", re.IGNORECASE)
+_AFTER_A_KIND = re.compile(
+    r"\s(?:from|in|on|of|before|for|that|which|so|when|must|should|shall|needs?|ha(?:s|ve)|is|are)\b"
+    r"|(?:必须|应该?|需要?|都|全部)$",
+    re.IGNORECASE,
+)
 
 # Saying that these were cleaned gives nothing away.
 _TECHNICAL = re.compile(
@@ -124,7 +125,7 @@ _SIGNED = ("comment", "tracked change")
 
 
 def _clauses(request: str) -> Iterator[str]:
-    """From each clause that asks for such a removal, the parts that say what goes."""
+    """From each clause that asks for such a removal, the parts that name what goes."""
     # A full stop or a word such as "keep" inside a quotation ends nothing.
     bare = _QUOTED.sub(lambda quote: "_" * len(quote[0]), request)
     start = 0
@@ -138,34 +139,25 @@ def _clauses(request: str) -> Iterator[str]:
 
 
 def _going(clause: str, said: str, verbs: list[re.Match[str]]) -> Iterator[str]:
-    """What follows each verb, up to the next verb or the words that turn to what stays."""
+    """What stands before each verb and after it, up to the next one or to what stays."""
     before, kept = 0, False
     for number, verb in enumerate(verbs):
         lead = clause[before : verb.start()]
+        turn = max((m.end() for m in _TURNS.finditer(lead)), default=0)
+        about = said[before + turn : verb.start()]
         kept = bool(_NOT.search(lead)) or (kept and bool(_OR.fullmatch(lead)))
         before = verb.end()
         if kept:
             continue
         end = verbs[number + 1].start() if number + 1 < len(verbs) else len(clause)
-        turn = _TURNS.search(clause, verb.end(), end)
-        yield said[verb.end() : turn.start() if turn else end]
+        stays = _TURNS.search(clause, verb.end(), end)
+        yield about
+        yield said[verb.end() : stays.start() if stays else end]
 
 
-def _quoted(clause: str) -> list[str]:
-    """The quoted words that go, without the quoted places they go from."""
-    words = []
-    end, place = 0, False
-    for quote in _QUOTED.finditer(clause):
-        between = clause[end : quote.start()]
-        end = quote.end()
-        place = bool(
-            _PLACE_BEFORE.search(between)
-            or _PLACE_AFTER.search(clause[end:])
-            or (place and _AND.fullmatch(between))
-        )
-        if not place and (word := "".join(filter(None, quote.groups())).strip()):
-            words.append(word)
-    return words
+def _quoted(text: str) -> list[str]:
+    said = ("".join(groups).strip() for groups in _QUOTED.findall(text))
+    return [word for word in said if word]
 
 
 def _kinds(clause: str) -> Iterator[str]:
@@ -430,23 +422,45 @@ def _plain(text: str) -> str:
     return re.sub(r"[\W_]+", "", text).casefold()
 
 
-def _unnamed(
-    word: re.Pattern[str], pieces: Iterator[tuple[str, str, bool]], told: Sequence[str]
-) -> list[str]:
-    """The word where neither the page's text nor the list of what is out of sight has it. Another
-    place that keeps the word, as the request may want, must not hide such a one."""
-    found: dict[str, str] = {}
-    held: str | None = None
-    for where, piece, shown in pieces:
-        for hit in word.finditer(piece) if where not in found else ():
-            if shown:
-                held = _plain("\n".join(told)) if held is None else held
-                # The reader puts marks of its own between the words, so only the nearest count.
-                if _plain(piece[max(0, hit.start() - 12) : hit.end() + 12]) in held:
-                    continue
-            found[where] = _around(where, piece, hit.start())
-            break
-    return list(found.values())
+class _Rest:
+    """A part's texts beside what the page's text and the list of what is out of sight have. A
+    place that keeps a word, as the request may want, must not hide another."""
+
+    def __init__(self, name: str, root: Any, own: list[str], read: str) -> None:
+        listed = _local(root) in _PROPERTIES or "customXml/" in name
+        self._name = name
+        self._pieces = list(_pieces(root, "\n".join(own) if listed else ""))
+        self._told = (_plain("\n".join(own)), read)
+
+    def places(self, word: re.Pattern[str]) -> Iterator[str]:
+        found: set[str] = set()
+        for where, piece, shown in self._pieces:
+            hits = word.finditer(piece) if where not in found else ()
+            if hit := next((h for h in hits if not (shown and self._is_told(piece, h))), None):
+                found.add(where)
+                place = _around(where, piece, hit.start())
+                yield f"{self._name}: {place}" if self._name else place
+
+    def _is_told(self, piece: str, hit: re.Match[str]) -> bool:
+        # The reader puts marks of its own between the words, so only the nearest count.
+        near = _plain(piece[max(0, hit.start() - 12) : hit.end() + 12])
+        return any(near in told for told in self._told)
+
+
+def _rest(
+    text: Sequence[str], hidden: Sequence[tuple[str, str]], parts: Sequence[tuple[str, Any]]
+) -> list[_Rest]:
+    # What was not read may hold the word beside a place that was.
+    partly = any(line.startswith("[") and "not read" in line for line in text)
+    lines = [*([] if partly else text), *(line for part, line in hidden if not part)]
+    read = _plain("\n".join(lines))
+    rest = []
+    for name, root in parts:
+        if root is not None:
+            shows = not name or (" > " not in name and _local(root) in _READ)
+            own = [line for part, line in hidden if part == name]
+            rest.append(_Rest(name, root, own, read if shows else ""))
+    return rest
 
 
 def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) -> str | None:
@@ -456,7 +470,7 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
     clauses = list(_clauses(request))
     if not clauses:
         return None
-    words = list(dict.fromkeys(word for clause in clauses for word in _quoted(clause)))
+    words = list(dict.fromkeys(word for said in (*clauses, request) for word in _quoted(said)))
     kinds = list(dict.fromkeys(kind.lower() for clause in clauses for kind in _kinds(clause)))
     still: list[str] = []
     named: list[str] = []
@@ -467,15 +481,16 @@ def left_behind(request: str, files: Sequence[tuple[str, Path, Sequence[str]]]) 
         except Exception as error:
             unseen.append(f"{name} could not be scanned ({type(error).__name__})")
             continue
+        rest = _rest(text, hidden, parts) if words else []
         for word in words:
-            if places := _places(_holds(word), text, hidden, parts):
+            if places := _places(_holds(word), text, hidden, rest):
                 still.append(f'"{word}" in {name}: {"; ".join(places)}')
         for kind in kinds:
             if places := _places(_holds(kind, plural=True), text, hidden, ()):
                 named.append(f'"{kind}" in {name}: {"; ".join(places)}')
         lines = dict.fromkeys(line[:_LINE_CHARS] for _, line in hidden)
         unseen += [f"{name}: {line}" for line in lines]
-    found = STILL_THERE.format(lines=_listed(still)) if still else ""
+    found = QUOTED.format(lines=_listed(still)) if still else ""
     found += NAMED.format(lines=_listed(named)) if named else ""
     found += UNSEEN.format(lines=_listed(unseen)) if unseen else ""
     return REMOVAL.format(found=found) if found else None
@@ -510,22 +525,13 @@ def _places(
     word: re.Pattern[str],
     text: Sequence[str],
     hidden: Sequence[tuple[str, str]],
-    parts: Sequence[tuple[str, Any]],
+    rest: Sequence[_Rest],
 ) -> list[str]:
     seen = _hits(word, text)
     out_of_sight = _hits(word, [line for _, line in hidden])
     places = [*seen[:_HITS], *out_of_sight[:_HITS]]
     if (more := len(seen) + len(out_of_sight) - len(places)) > 0:
         places.append(f"{more} more")
-    # What was not read may hold the word beside a place that was.
-    partly = any(line.startswith("[") and "not read" in line for line in text)
-    read = [*([] if partly else text), *(line for part, line in hidden if not part)]
-    for name, root in parts:
-        if root is None:
-            continue
-        own = [line for part, line in hidden if part == name]
-        shows = not name or (" > " not in name and _local(root) in _READ)
-        listed = "\n".join(own) if _local(root) in _PROPERTIES or "customXml/" in name else ""
-        for place in _unnamed(word, _pieces(root, listed), [*own, *read] if shows else own):
-            places.append(f"{name}: {place}" if name else place)
+    for part in rest:
+        places += part.places(word)
     return places

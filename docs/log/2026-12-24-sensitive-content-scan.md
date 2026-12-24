@@ -5,21 +5,23 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 
 ## Shipped
 - `runtime_lg/removal_check.py`: when a request asks to take something private out (English or
-  Chinese), the check at the end of the turn names the quoted words that the saved Word, Excel,
-  PowerPoint and PDF files still hold, with their place.
+  Chinese), the check at the end of the turn names where the saved Word, Excel, PowerPoint and PDF
+  files hold the words that the request quotes.
 - It also lists what the files hold out of sight: properties, comments and their authors, tracked
   changes, hidden text, sheets, rows, columns and slides, notes, picture descriptions, custom
   data, printed headers, the workbook behind a chart, pivot copies, files inside the file.
 - A place that keeps the word hides no other: every text and attribute of the file that the page's
   text and that list don't already show is named with its part. In a PDF these are note authors,
   picture descriptions, field defaults and any other text outside the pages' drawing.
-- A quoted place to clean, as in: from the sheet "Release", is not taken for a word to remove,
-  nor is what follows "do not remove".
+- It says of no quoted word that it has to go. Three reviews each found another sentence that a
+  rule for this misread ("do not remove", "other than", the word before the verb), so the model,
+  which has the request, decides.
 - The model is told that the file must not say what was removed.
 - The code decides nothing about what is private. It shows the places once and the model
   compares them with the request.
-- 16 related DocOps development tasks, old and new code: full passes are even (8 of 16, 8 of 15).
-  The finished file of l3_003 no longer names the private details, in four of four runs.
+- 16 related DocOps development tasks, old and new code: full passes are even (8 of 16, 8 of 15),
+  and 8 of 16 again with the final wording.
+  The finished file of l3_003 no longer names the private details, in five of five runs.
 
 ## Not verified
 - Requests in other languages than English and Chinese.
