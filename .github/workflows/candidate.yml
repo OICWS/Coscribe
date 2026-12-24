@@ -54,6 +54,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - uses: ./.github/actions/openxml-check
       - name: Test the merged tree
         working-directory: office-agent
         run: |

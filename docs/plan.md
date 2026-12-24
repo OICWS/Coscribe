@@ -180,6 +180,9 @@ Verify that a live model declares the required write tool when it delegates a fi
 
 ## Open, smaller
 
+- **Enter while an input method is composing** (`docs/log/2026-12-24-dialogs-focus-forms.md`): a
+  slide's comments, a group's name and the group box of the sidebar, and the property fields of
+  Slides and Design still act on it. `components/composingKeys.test.tsx` is the list to add them to.
 - **Inline "Loading…" left after the loading skeletons** (`docs/log/2026-12-21-loading-skeletons.md`):
   earlier messages at the top of a chat, a folder opening in the file tree, Settings Activity, a
   skill's or plugin's detail and the workbook preview could use `components/Skeleton.tsx` too.
