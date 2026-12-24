@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -627,3 +628,89 @@ def test_copy_header_without_a_header_leaves_the_insert_alone(tmp_path: Path):
     edit(path="book.pdf", ops=[insert], save_as="plain.pdf")
     edit(path="book.pdf", ops=[insert, {"op": "copy_header"}], save_as="checked.pdf")
     assert _lines(tmp_path / "checked.pdf") == _lines(tmp_path / "plain.pdf")
+
+
+def test_a_number_elsewhere_in_the_margins_is_not_the_labels(tmp_path: Path):
+    header = b"BT /F1 9 Tf 100 800 Td (Binder Page) Tj ET\n"
+    apart = {
+        "in the footer": b"BT /F1 9 Tf 100 30 Td (2027) Tj ET",
+        "on the next line": b"BT /F1 9 Tf 100 786 Td (2027) Tj ET",
+        "at the right": b"BT /F1 9 Tf 400 800 Td (2027) Tj ET",
+        "at the left": b"BT /F1 9 Tf 40 800 Td (2027) Tj ET",
+    }
+    for place, number in apart.items():
+        pages = _renumber(tmp_path, [header + number], first=9)
+        assert [t for t, _, _ in pages[0]] == ["Binder Page", "2027"], place
+    spaced = b"BT /F1 9 Tf 100 800 Td [(Binder Page) -20000 (2027)] TJ ET"
+    pages = _renumber(tmp_path, [spaced], first=9)
+    assert "2027" in PdfReader(str(tmp_path / "raw.pdf")).pages[0].extract_text()
+
+
+def test_a_label_in_pieces_on_one_line_is_still_one_label(tmp_path: Path):
+    pieces = [
+        b"BT /F1 9 Tf 100 30 Td (Page) Tj ( 2) Tj ET",
+        b"BT /F1 9 Tf 100 30 Td (Page) Tj 24 0 Td (2) Tj ET",
+        b"BT /F1 9 Tf 100 30 Td (Page) Tj ET BT /F1 9 Tf 130 31 Td (2) Tj ET",
+        b"q 0 1 -1 0 60 20 cm BT /F1 9 Tf 0 0 Td (Page) Tj ET BT /F1 9 Tf 26 0 Td (2) Tj ET Q",
+    ]
+    _raw_pages(tmp_path / "raw.pdf", pieces)
+
+    report = _tools(tmp_path)["EditPdf"](
+        path="raw.pdf", ops=[{"op": "running_text", "text": "Page {n}", "first": 5}]
+    )
+
+    assert report["running_text"][0]["changed"] == [1, 2, 3, 4]
+
+
+def test_a_header_that_would_lie_outside_a_smaller_page_is_not_copied(tmp_path: Path):
+    path = tmp_path / "raw.pdf"
+
+    def copied(
+        x: int, y: int, box: tuple[int, int], shown: str = "(Field manual) Tj"
+    ) -> dict[str, Any]:
+        header = f"BT /F1 9 Tf {x} {y} Td {shown} ET".encode()
+        _raw_pages(path, [header, b"BT /F1 9 Tf 40 300 Td (Map) Tj ET"])
+        writer = PdfWriter(clone_from=str(path))
+        writer.pages[1].mediabox.upper_right = box
+        writer.write(path)
+        report: dict[str, Any] = _tools(tmp_path)["EditPdf"](
+            path="raw.pdf", ops=[{"op": "running_text", "text": "Field manual"}]
+        )["running_text"][0]
+        text = PdfReader(str(path)).pages[1].extract_text()
+        assert ("Field manual" in text) == bool(report["copied_to"])
+        return report
+
+    outside = "smaller than page 1, and the copy would lie outside it"
+    for case in [(400, 820, (350, 842)), (320, 820, (350, 842)), (40, 820, (595, 792))]:
+        report = copied(*case)
+        assert not report["copied_to"] and outside in report["not_changed"][2]
+    # 530 plus the 52 points Helvetica takes ends at 582.
+    for case in [(40, 820, (350, 842)), (500, 820, (900, 900)), (530, 820, (585, 842))]:
+        assert copied(*case)["copied_to"] == [2]
+    # Moving on after the last letter, or up to the first, draws nothing there.
+    for x, shown in [
+        (40, "[(Field manual) -50000] TJ"),
+        (400, "[40000 (Field manual)] TJ"),
+        (40, "24 Tc (Field manual) Tj"),
+        (40, "100 Tw (Field manual  ) Tj"),
+    ]:
+        assert copied(x, 820, (360, 842), shown)["copied_to"] == [2]
+    assert copied(40, 820, (360, 842), "300 Tw (Field manual) Tj")["copied_to"] == []
+
+
+@pytest.mark.parametrize("pieces", ["two ops", "one op"])
+def test_copy_header_takes_a_title_and_a_date_at_both_ends_of_a_line(tmp_path: Path, pieces: str):
+    line = {
+        "two ops": b"BT /F1 9 Tf 40 820 Td (Field manual) Tj 400 0 Td (May 2026) Tj ET",
+        "one op": b"BT /F1 9 Tf 40 820 Td [(Field manual) -38000 (May 2026)] TJ ET",
+    }[pieces]
+    path = tmp_path / "raw.pdf"
+    _raw_pages(path, [line + b"\nBT /F1 9 Tf 40 300 Td (Body) Tj ET"] * 2)
+    _raw_pages(tmp_path / "map.pdf", [b"BT /F1 9 Tf 40 300 Td (Map) Tj ET"])
+
+    insert = {"op": "insert", "from": "map.pdf", "at": 2}
+    report = _tools(tmp_path)["EditPdf"](path="raw.pdf", ops=[insert, {"op": "copy_header"}])
+
+    assert report["running_text"][0]["copied_to"] == [2]
+    text = PdfReader(str(path)).pages[1].extract_text()
+    assert "Field manual" in text and "May 2026" in text and "Map" in text

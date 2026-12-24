@@ -199,7 +199,7 @@ def test_edit_pptx_xml_smartart_node_text_persists_and_round_trips(tmp_path: Pat
         "shape_index": 0,
         "source": "smartart_data",
         "receipt": {
-            "requested": ["ppt/diagrams/data1.xml", "slide 1 shape 99"],
+            "requested": ["ppt/diagrams/data1.xml"],
             "allowed_consequences": [],
             "collateral": [],
         },

@@ -279,7 +279,7 @@ def test_reconnecting_with_the_same_thread_replays_history(
     assert second.exit_code == 0, second.output
     assert "you: hello" in second.output
     assert "agent: hi there!" in second.output
-    assert (tmp_path / "state" / "chat_state.sqlite").is_file()
+    assert (tmp_path / "state" / "chats" / "runtime_lg_checkpoints.sqlite").is_file()
     assert not (tmp_path / "state" / "runtime_lg_checkpoints.sqlite").exists()
     assert len(list((tmp_path / "state" / "chats").glob("t11-*.jsonl"))) == 1
 
@@ -540,6 +540,6 @@ def test_first_start_imports_then_reopens_the_conversation(tmp_path, monkeypatch
                     ws.receive_json()
                     history = ws.receive_json()["entries"]
                     assert [e["text"] for e in history] == ["old question", "old answer"]
-        assert (root / "chat_state.sqlite").is_file()
+        assert (root / "chats" / "runtime_lg_checkpoints.sqlite").is_file()
         assert len(list((root / "chats").glob("t1-*.jsonl"))) == 1
         assert rows() == before

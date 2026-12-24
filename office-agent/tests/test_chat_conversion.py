@@ -145,7 +145,7 @@ async def test_space_before_creation_and_before_resume(tmp_path, monkeypatch):
     with pytest.raises(OSError, match=f"{needed:,}"):
         async with open_chat_store(src):
             pytest.fail("should have stopped")
-    assert not (tmp_path / "chat_state.sqlite").exists()
+    assert not (tmp_path / "chats" / "runtime_lg_checkpoints.sqlite").exists()
     assert not (tmp_path / "chats").exists()
     assert snapshot(src) == before
 
@@ -181,11 +181,75 @@ async def test_resumes_within_thread(tmp_path):
         expected = [row async for row in old.alist(config("run~one"))]
     before = snapshot(src)
     finished(child(_die_in_conversion, src), 34)
-    with closing(sqlite3.connect(tmp_path / "chat_state.sqlite")) as db:
+    with closing(sqlite3.connect(tmp_path / "chats" / "runtime_lg_checkpoints.sqlite")) as db:
         assert db.execute("SELECT count(*) FROM checkpoints").fetchone() == (1,)
         assert db.execute("SELECT id FROM progress").fetchone() == (expected[-1].checkpoint["id"],)
     with patch.object(conversion, "_copy", wraps=conversion._copy) as copy:
         async with open_chat_store(src) as s:
             assert copy.call_count == 4
             assert [r async for r in s.alist(config("run~one"))] == expected
+    assert snapshot(src) == before
+
+
+@pytest.mark.parametrize("link", ["file", "folder", "hard"])
+async def test_index_cannot_point_back_to_original(tmp_path, link):
+    src = tmp_path / "runtime_lg_checkpoints.sqlite"
+    async with AsyncSqliteSaver.from_conn_string(str(src)) as old:
+        await put(old, [HumanMessage("start")])
+    before = snapshot(src)
+    folder = tmp_path / "chats"
+    try:
+        if link == "folder":
+            folder.symlink_to(tmp_path, target_is_directory=True)
+        else:
+            folder.mkdir()
+            index = folder / src.name
+            if link == "file":
+                index.symlink_to(src)
+            else:
+                index.hardlink_to(src)
+    except OSError:
+        pytest.skip("links unavailable")
+    with pytest.raises(ValueError, match="Linked chat"):
+        async with open_chat_store(src):
+            pytest.fail("the original must never become the index")
+    assert snapshot(src) == before
+
+
+@pytest.mark.parametrize("change", ["delete", "rewrite", "write", "missing"])
+async def test_resuming_never_publishes_stale_checkpoints_or_effects(tmp_path, change):
+    src = tmp_path / "old.db"
+    cfg = config("scheduled-a")
+    other = config("scheduled-b")
+    async with AsyncSqliteSaver.from_conn_string(str(src)) as old:
+        first = await put(old, [HumanMessage("before")], cfg)
+        await old.aput_writes(first, [("effect", "before")], "task")
+        await put(old, [HumanMessage("later")], first)
+        await put(old, [HumanMessage("sibling")], other)
+    finished(child(_die_in_conversion, src), 34)
+    if change == "missing":
+        src.rename(tmp_path / "away.db")
+        with pytest.raises(OSError, match="original"):
+            async with open_chat_store(src):
+                pytest.fail("must not publish partial conversion")
+        return
+    async with AsyncSqliteSaver.from_conn_string(str(src)) as old:
+        if change == "delete":
+            await old.adelete_thread("scheduled-a")
+        elif change == "rewrite":
+            await old.adelete_thread("scheduled-a")
+            await put(old, [HumanMessage("replacement")], cfg)
+        else:
+            await old.aput_writes(first, [("effect", "added")], "another-task")
+        expected = [r async for r in old.alist(cfg)]
+        sibling = await old.aget_tuple(other)
+    before = snapshot(src)
+    async with open_chat_store(src) as saver:
+        assert [r async for r in saver.alist(cfg)] == expected
+        assert await saver.aget_tuple(other) == sibling
+        if change == "delete":
+            assert await saver.aget_tuple(cfg) is None
+            assert not await saver.conn.execute_fetchall(
+                "SELECT * FROM writes WHERE thread_id='scheduled-a'"
+            )
     assert snapshot(src) == before

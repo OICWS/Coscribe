@@ -652,7 +652,7 @@ async def test_only_committed_lines_protect_files_even_after_a_clear(tmp_path):
             cp = empty_checkpoint()
             cp["channel_values"]["messages"] = chat
             await saver.aput(cfg, cp, {}, {})
-        path = next((tmp_path / "chats").iterdir())
+        path = next((tmp_path / "chats").glob("*.jsonl"))
         with path.open("ab") as stream:
             stream.write(b'{"n":3,"message":"absent.txt"}\n')
         names = {"中文.docx", "other.txt", "absent.txt"}

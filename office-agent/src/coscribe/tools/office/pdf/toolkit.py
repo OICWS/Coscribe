@@ -138,6 +138,8 @@ class PdfToolkit(WorkspaceToolkit):
                 table = Table(
                     [[Paragraph(rich(str(c)), cell_style) for c in row] for row in block.rows],
                     colWidths=_table_layout(block.rows, 451, [9], padding=12)[1],
+                    # A row taller than a page goes on over the next one.
+                    splitInRow=1,
                 )
                 table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey)]))
                 flowables.append(table)
