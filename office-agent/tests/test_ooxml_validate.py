@@ -283,6 +283,58 @@ def test_a_known_kind_of_fault_in_a_new_place_is_new() -> None:
     assert len(new_ooxml_errors(after, before, _wml_xsd())) == 1
 
 
+def _colour(value: str) -> Any:
+    colour = OxmlElement("w:color")
+    colour.set(qn("w:val"), value)
+    return colour
+
+
+def test_an_old_fault_that_goes_does_not_excuse_a_new_one_elsewhere() -> None:
+    from docx import Document
+
+    document = Document()
+    old, new = document.add_paragraph().add_run("Old"), document.add_paragraph().add_run("New")
+    new.bold = True
+    old._r.get_or_add_rPr().append(_colour("FF121212"))
+    before = deepcopy(document.element)
+    old._r.rPr[0].set(qn("w:val"), "336699")
+    new._r.rPr.append(_colour("FF121212"))
+
+    assert len(new_ooxml_errors(document.element, before, _wml_xsd())) == 1
+
+
+def test_an_old_fault_stays_old_when_something_goes_in_before_it() -> None:
+    from docx import Document
+
+    document = Document()
+    run = document.add_paragraph().add_run("Old")
+    run._r.get_or_add_rPr().append(_colour("FF121212"))
+    before = deepcopy(document.element)
+    run.bold = True
+
+    assert new_ooxml_errors(document.element, before, _wml_xsd()) == []
+
+
+def test_an_old_fault_of_a_shape_does_not_excuse_one_of_another_kind() -> None:
+    from pptx.oxml import parse_xml
+    from pptx.oxml.ns import nsdecls
+
+    stop = "<a:gs pos='{}'><a:srgbClr val='{}'/></a:gs>"
+    shape = (
+        f"<p:sld {nsdecls('p', 'a')}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/>"
+        "<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id='2' "
+        "name='Box'/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{}</p:spPr></p:sp></p:spTree>"
+        "</p:cSld></p:sld>"
+    )
+    solid = "<a:solidFill><a:srgbClr val='FF000000'/></a:solidFill>"
+    stops = stop.format(0, "FF000000") + stop.format(100000, "000000")
+    before = parse_xml(shape.format(solid))
+    after = parse_xml(shape.format(f"<a:gradFill><a:gsLst>{stops}</a:gsLst></a:gradFill>"))
+
+    assert new_ooxml_errors(before, before) == []
+    assert len(new_ooxml_errors(after, before)) == 1
+
+
 def test_a_word_file_with_a_fault_of_its_own_takes_edits(tmp_path: Path) -> None:
     replace, review = (
         tools_of(tmp_path)[name] for name in ("ReplaceDocumentText", "EditDocumentReview")
