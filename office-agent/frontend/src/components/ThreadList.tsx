@@ -186,6 +186,8 @@ function ThreadMenu({
 
 function RenameInput({ initial, onDone }: { initial: string; onDone: (title: string | null) => void }) {
   const [value, setValue] = useState(initial);
+  // Left as it was, nothing is saved: a name shown on one line may not be kept that way.
+  const finish = () => onDone(value === initial ? null : value);
   return (
     <input
       autoFocus
@@ -193,12 +195,13 @@ function RenameInput({ initial, onDone }: { initial: string; onDone: (title: str
       className="w-full min-w-0 rounded-md border border-[var(--accent)] bg-[var(--card-bg)] px-2 py-1 text-sm outline-none"
       value={value}
       onChange={(e) => setValue(e.target.value)}
-      onBlur={() => onDone(value)}
+      onBlur={finish}
       onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter") {
           e.preventDefault();
-          onDone(value);
+          finish();
         } else if (e.key === "Escape") {
           onDone(null);
         }
@@ -252,7 +255,7 @@ function ThreadRow({
 }) {
   const title = threadLabel(thread);
   if (thread.deleteState === "deleting") return <DeletingRow thread={thread} />;
-  if (renaming) return <RenameInput initial={title} onDone={onRenameDone} />;
+  if (renaming) return <RenameInput initial={thread.preview.replace(/\s+/g, " ").trim() || title} onDone={onRenameDone} />;
 
   return (
     <div
