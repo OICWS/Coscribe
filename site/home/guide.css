@@ -44,6 +44,9 @@ html:has(#guide[open]) {overflow:hidden}
 .guide-body :is(ol,ul) {padding-left:1.45em}
 .guide-body a {text-decoration:underline;text-underline-offset:.2em}
 .guide-body blockquote {margin:1.25em 0;padding:.2em 1em;border-left:3px solid #e6ae12;background:#f6b90815}
+/* The guide copies callouts from the docs without docs.css, and the homepage sizes every svg to fill its box. */
+.guide-body .callout-title {display:flex;align-items:center;gap:8px;margin:0 0 8px;font-weight:500;line-height:1.5}
+.guide-body .callout-title svg {flex:none;width:16px;height:16px}
 .guide-body pre {white-space:pre-wrap;margin:1em 0;padding:1em;background:#10193f;color:white;border-radius:12px}
 .guide-body code {font-size:.88em}
 .guide-body .table-wrap {overflow:auto}
