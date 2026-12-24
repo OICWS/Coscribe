@@ -1604,17 +1604,28 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
             # The gradient belongs to the whole circle, the shape is one part.
             x1, y1, x2, y2 = linear_axis(gradient)
             left, top = min_x / EMU_PER_PX, min_y / EMU_PER_PX
-            ends = [
+            start, end, beside = (
                 transform_point(matrix, cx_ - r + x * 2 * r, cy_ - r + y * 2 * r)
-                for x, y in ((x1, y1), (x2, y2))
-            ]
+                for x, y in ((x1, y1), (x2, y2), (x1 - (y2 - y1), y1 + (x2 - x1)))
+            )
+            # An uneven scale slants the bands of one colour against the axis,
+            # and PowerPoint's bands always cross it at a right angle.
+            across_x, across_y = start[1] - beside[1], beside[0] - start[0]
+            reach = (
+                (end[0] - start[0]) * across_x + (end[1] - start[1]) * across_y
+            ) / (across_x ** 2 + across_y ** 2)
             fill = build_gradient_fill(
                 gradient,
                 op,
                 ctx.theme_color_spec,
                 "fill",
                 placed=(
-                    (ends[0][0] - left, ends[0][1] - top, ends[1][0] - left, ends[1][1] - top),
+                    (
+                        start[0] - left,
+                        start[1] - top,
+                        start[0] - left + across_x * reach,
+                        start[1] - top + across_y * reach,
+                    ),
                     (w_emu / EMU_PER_PX, h_emu / EMU_PER_PX),
                 ),
             )

@@ -392,30 +392,34 @@ def test_a_ring_whose_line_does_not_scale_keeps_its_line(tmp_path: Path, scale: 
 
 @pytest.mark.parametrize("width", [30, 6], ids=["thick", "thin"])
 @pytest.mark.parametrize(
-    ("axis", "turn", "angle", "reds"),
+    ("axis", "transform", "angle", "reds"),
     [
         # The lower half of a ring: down it the gradient starts in the middle, across it is whole.
-        ('x1="0" y1="0" x2="0" y2="1"', 0, 90, (128, 0)),
-        ('x1="0" y1="0" x2="1" y2="0"', 0, 0, (255, 0)),
+        ('x1="0" y1="0" x2="0" y2="1"', "scale(1)", 90, (128, 0)),
+        ('x1="0" y1="0" x2="1" y2="0"', "scale(1)", 0, (255, 0)),
         # Turned half a round, the segment is the upper half and the gradient runs upwards.
-        ('x1="0" y1="0" x2="0" y2="1"', 180, 270, (128, 0)),
+        ('x1="0" y1="0" x2="0" y2="1"', "rotate(180 300 300)", 270, (128, 0)),
+        # Three times as wide, the bands of one colour lean the other way: atan(3), not atan(1/3).
+        ('x1="0" y1="0" x2="1" y2="1"', "scale(3 1)", 71.565, (191, 0)),
     ],
 )
 def test_a_ring_segment_is_painted_as_a_part_of_its_circle(
-    tmp_path: Path, axis: str, turn: int, angle: int, reds: tuple[int, int], width: int
+    tmp_path: Path, axis: str, transform: str, angle: float, reds: tuple[int, int], width: int
 ) -> None:
     shape = _shape(
         tmp_path,
         f'<defs><linearGradient id="g" {axis}><stop offset="0" stop-color="#FF0000"/>'
         '<stop offset="1" stop-color="#0000FF"/></linearGradient></defs>'
         f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="url(#g)" stroke-width="{width}"'
-        f' stroke-dasharray="{_ROUND / 2} {_ROUND}" transform="rotate({turn} 300 300)"/>',
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}" transform="{transform}"/>',
     )
 
     [paint] = shape._element.xpath("./p:spPr/a:gradFill")
     stops = [int(colour.get("val")[:2], 16) for colour in paint.iter("{*}srgbClr")]
-    assert (stops[0], stops[-1]) == pytest.approx(reds, abs=1)
-    assert int(paint.find("{*}lin").get("ang")) == angle * 60000
+    # The corner of the frame lies half a line outside the circle, so a slanted axis starts earlier.
+    outside = 255 * width / (8 * _R) if angle % 90 else 0
+    assert (stops[0], stops[-1]) == pytest.approx((reds[0] + outside, reds[1]), abs=1)
+    assert int(paint.find("{*}lin").get("ang")) == pytest.approx(angle * 60000, abs=60)
 
 
 def test_a_ring_segment_refuses_a_radial_gradient(tmp_path: Path) -> None:
