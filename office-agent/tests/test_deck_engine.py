@@ -331,6 +331,45 @@ def test_a_ring_segment_is_where_the_page_draws_it(  # Bug 272
     assert [v / 9525 for v in box] == pytest.approx([min(xs), min(ys), max(xs), max(ys)], abs=0.1)
 
 
+@pytest.mark.parametrize("width", [40, 6], ids=["thick", "thin"])
+@pytest.mark.parametrize(
+    ("around", "own", "points"),
+    [
+        # Where the quarter from three to six o'clock starts and ends, on the circle itself.
+        ("scale(2)", "", [(360, 200), (200, 360)]),
+        ("translate(50 20) scale(2)", "", [(410, 220), (250, 380)]),
+        ("", "translate(30 40)", [(210, 140), (130, 220)]),
+        ("", "translate(200 200) scale(-1 1)", [(20, 300), (100, 380)]),
+        ("", "translate(5 6) rotate(90 100 100)", [(105, 186), (25, 106)]),
+        ("scale(2)", "rotate(90 100 100)", [(200, 360), (40, 200)]),
+        ("scale(3 1)", "", [(540, 100), (300, 180)]),
+    ],
+)
+def test_a_ring_segment_takes_every_transform(
+    tmp_path: Path, around: str, own: str, points: list[tuple[int, int]], width: int
+) -> None:
+    ring = (
+        f'<circle cx="100" cy="100" r="{_R}" fill="none" stroke="#C00000" stroke-width="{width}"'
+        f' stroke-dasharray="{_ROUND / 4} {_ROUND}"' + (f' transform="{own}"/>' if own else "/>")
+    )
+    group = f'<g transform="{around}">{ring}</g>' if around else ring
+    out, report = _compile(tmp_path, [("P01", f"<svg {_SVG}>{group}</svg>")])
+    assert report.ok, report.errors()
+    [xfrm] = Presentation(str(out)).slides[0]._element.xpath(".//p:sp/p:spPr/a:xfrm")
+    left, top = int(xfrm.off.get("x")), int(xfrm.off.get("y"))
+    drawn = [
+        ((left + int(p.get("x"))) / 9525, (top + int(p.get("y"))) / 9525)
+        for p in xfrm.getparent().iter("{*}pt")
+    ]
+
+    # Without caps the outline is the outer edge and then the inner one, back to the start.
+    outer, inner = drawn[: len(drawn) // 2], drawn[len(drawn) // 2 :][::-1]
+    ends = [
+        ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in ((outer[i], inner[i]) for i in (0, -1))
+    ]
+    assert ends == [pytest.approx(point, abs=0.1) for point in points]
+
+
 @pytest.mark.parametrize(("cap", "reach"), [("butt", 0), ("round", 10), ("square", 10)])
 def test_a_ring_segment_keeps_the_ends_of_its_line(tmp_path: Path, cap: str, reach: int) -> None:
     # The lower half of a ring: only its ends can reach above the middle, at y = 300.

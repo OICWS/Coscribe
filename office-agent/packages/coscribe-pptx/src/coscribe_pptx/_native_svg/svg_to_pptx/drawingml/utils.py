@@ -981,15 +981,9 @@ def _is_project_thick_circle(
 
 def supports_full_project_transform(
     elem: ET.Element,
-    inherited_arc_styles: dict[str, str] | None = None,
 ) -> bool:
     """Return whether one subtree can consume an affine matrix without text loss."""
     tag = _svg_element_tag(elem)
-    arc_styles = _transform_arc_styles(elem, inherited_arc_styles)
-    if _is_project_thick_circle(elem, arc_styles):
-        # Thick-circle arcs consume scalar context plus one local rotation;
-        # treating an ancestor as a full matrix would silently drop it.
-        return False
     if tag in _FULL_TRANSFORM_TAGS:
         return True
     if tag == 'use':
@@ -1001,7 +995,7 @@ def supports_full_project_transform(
     if tag == 'g':
         children = _visual_transform_children(elem)
         return bool(children) and all(
-            supports_full_project_transform(child, arc_styles)
+            supports_full_project_transform(child)
             for child in children
         )
     return False
@@ -1127,13 +1121,6 @@ def project_stroke_style_errors(root: ET.Element) -> list[str]:
     return sorted(errors)
 
 
-def _contains_thick_circle(elem: ET.Element, thick_circle_ids: set[int]) -> bool:
-    return any(
-        id(descendant) in thick_circle_ids
-        for descendant in _iter_visual_transform_tree(elem)
-    )
-
-
 def _is_unit_axis_reflection(
     operations: tuple[tuple[str, tuple[float, ...]], ...],
 ) -> bool:
@@ -1170,7 +1157,6 @@ def _transform_semantic_error(
     operations: tuple[tuple[str, tuple[float, ...]], ...],
     *,
     is_root: bool,
-    thick_circle_ids: set[int],
 ) -> str | None:
     tag = _svg_element_tag(elem)
     names = tuple(name for name, _args in operations)
@@ -1201,13 +1187,6 @@ def _transform_semantic_error(
                 f'{label} native replacement marker transforms support only '
                 'translate and scale'
             )
-        if _contains_thick_circle(elem, thick_circle_ids):
-            if all(name == 'translate' for name in names):
-                return None
-            return (
-                f'{label} contains a thick-circle arc shorthand; ancestor '
-                'transforms must be translate-only'
-            )
         if _is_unit_axis_reflection(operations):
             # Imported PowerPoint groups encode flipH/flipV as a translate /
             # unit-scale / translate list. The converter distributes that
@@ -1231,13 +1210,6 @@ def _transform_semantic_error(
         )
 
     if tag in _FULL_TRANSFORM_TAGS:
-        if id(elem) in thick_circle_ids:
-            if len(names) == 1 and names[0] == 'rotate':
-                return None
-            return (
-                f'{label} thick-circle arc transform must be one rotate '
-                'operation'
-            )
         if tag == 'rect' and 'matrix' in names and _has_positive_rounding(elem):
             return f'{label} rounded rectangles cannot use matrix transforms'
         return None
@@ -1255,7 +1227,6 @@ def project_transform_errors(root: ET.Element) -> list[str]:
         for parent in root.iter()
         for child in list(parent)
     }
-    thick_circle_ids = _project_thick_circle_ids(root)
     parsed: dict[int, tuple[AffineMatrix, bool]] = {}
     errors: set[str] = set()
 
@@ -1290,7 +1261,6 @@ def project_transform_errors(root: ET.Element) -> list[str]:
             elem,
             operations,
             is_root=elem is root,
-            thick_circle_ids=thick_circle_ids,
         )
         if semantic_error is not None:
             errors.add(semantic_error)

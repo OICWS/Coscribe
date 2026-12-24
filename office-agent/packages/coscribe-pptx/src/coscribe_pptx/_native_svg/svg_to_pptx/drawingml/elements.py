@@ -1419,8 +1419,7 @@ def _build_arc_ring_path(
     cx: float, cy: float, r: float,
     stroke_width: float,
     start_len: float, end_len: float,
-    rotate_deg: float,
-    sx: float, sy: float,
+    matrix: tuple[float, float, float, float, float, float],
     linecap: str | None = None,
 ) -> tuple[str, int, int, int, int]:
     """Build a filled annular-sector (donut segment) as DrawingML custGeom.
@@ -1429,7 +1428,7 @@ def _build_arc_ring_path(
     DrawingML cannot reproduce this, so we convert each arc segment into a
     filled ring shape (outer arc -> line -> inner arc -> close). ``start_len``
     and ``end_len`` are lengths along the circle, which SVG draws clockwise
-    from three o'clock.
+    from three o'clock. ``matrix`` takes the circle's own pixels to the slide.
 
     Returns:
         (geom_xml, min_x_emu, min_y_emu, w_emu, h_emu).
@@ -1438,8 +1437,8 @@ def _build_arc_ring_path(
     if circumference <= 0:
         return '', 0, 0, 0, 0
 
-    start_angle = start_len / r + math.radians(rotate_deg)
-    end_angle = end_len / r + math.radians(rotate_deg)
+    start_angle = start_len / r
+    end_angle = end_len / r
 
     half_sw = stroke_width / 2
     r_outer = r + half_sw
@@ -1466,7 +1465,8 @@ def _build_arc_ring_path(
     start_pts = [beyond(start_angle, radius, -along) for radius, along in reversed(cap)]
 
     all_pts = [
-        (px * sx, py * sy) for px, py in outer_pts + end_pts + inner_pts + start_pts
+        transform_point(matrix, px, py)
+        for px, py in outer_pts + end_pts + inner_pts + start_pts
     ]
 
     xs = [p[0] for p in all_pts]
@@ -1565,28 +1565,12 @@ def convert_circle(elem: ET.Element, ctx: ConvertContext) -> ShapeResult | None:
         )
         stroke_width = svg_length_size(_get_attr(elem, 'stroke-width', ctx), ctx, 1)
 
-        rotate_deg = 0.0
-        centre_x, centre_y = cx_, cy_
-        transform = elem.get('transform', '')
-        if transform:
-            operations = parse_transform_operations(transform)
-            if len(operations) != 1 or operations[0][0] != 'rotate':
-                raise ValueError(
-                    'Thick-circle arc transform must be one rotate operation'
-                )
-            rotate_deg = operations[0][1][0]
-            centre_x, centre_y = transform_point(
-                parse_transform_matrix(transform), cx_, cy_
-            )
-
         drawn = _drawn_dash(*dash_values, dash_offset, 2 * math.pi * r)
         if drawn is None:
             return None
         geom, min_x, min_y, w_emu, h_emu = _build_arc_ring_path(
-            ctx_x(centre_x, ctx) / ctx.scale_x,
-            ctx_y(centre_y, ctx) / ctx.scale_y,
-            r, stroke_width, *drawn, rotate_deg,
-            ctx.scale_x, ctx.scale_y,
+            cx_, cy_, r, stroke_width, *drawn,
+            _combined_transform_matrix(ctx, elem.get('transform')),
             _get_attr(elem, 'stroke-linecap', ctx),
         )
         if not geom:
