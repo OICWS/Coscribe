@@ -4,7 +4,6 @@ from pathlib import Path
 
 from coscribe_pptx import convert_page, inspect_page
 from coscribe_pptx.section_format import SectionError
-from coscribe_pptx.text_layout import line_profile
 from lxml import etree
 
 from .object_ids import bind_ids
@@ -128,37 +127,3 @@ def edit_text(
     if canonical(actual) != canonical(requested):
         raise SectionError("The SVG cannot preserve this text edit.")
     return result
-
-
-def simple_title(page: Path, original: str, submitted: str) -> tuple[str, str, str] | None:
-    """Only the compiler's explicit top-level title can own this single text delta."""
-    before = parse(original)
-    edits = _changes(before, parse(submitted))
-    if not edits or edits.keys() != {"title"}:
-        return None
-    root = parse(page.read_text(encoding="utf-8"))
-    titles = root.findall(SVG + "text[@id='title']")
-    if len(titles) != 1 or len(titles[0]) or len(root.xpath("//*[@id='title']")) != 1:
-        return None
-    title = titles[0]
-    # Only a plain start anchor keeps the same left edge when the run grows.
-    # Reject uncertain positioning before planning, never after verification.
-    for node in (root, title):
-        if (
-            node.get("text-anchor", "start") != "start"
-            or "text-anchor" in node.get("style", "").lower()
-            or "transform" in node.attrib
-        ):
-            return None
-    old = title.text
-    if not old or old != before.findtext("p[@id='title']"):
-        return None
-    # A leading marker can become paragraph metadata. The local writer only
-    # owns literal, single-line words with ordinary spacing.
-    text = edits["title"]
-    if not text[0].isalnum() or text != " ".join(text.split()):
-        return None
-    if line_profile(old) != line_profile(text):
-        return None
-    title.text = edits["title"]
-    return etree.tostring(root, encoding="unicode"), old, edits["title"]

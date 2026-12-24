@@ -73,6 +73,7 @@ test("editing the last SVG keeps a 4:3 canvas and the text under the pointer", a
   await expect(editor).toHaveText("Coastal survey");
   await editor.fill("Marine survey");
   await page.keyboard.press("Escape");
+  // The new words have one format where the old ones had two, so the page is converted.
   await expect.poll(() => sources(name)).toEqual(["01-cover.html"]);
   expect(readFileSync(join(pages(name), "01-cover.html"), "utf8")).toContain("Marine survey");
   await expect.poll(async () => (await deckOf(page, name)).changed).toBe(false);
@@ -85,7 +86,7 @@ test("editing the last SVG keeps a 4:3 canvas and the text under the pointer", a
   await expect(details).toBeVisible();
   await expect(details).toContainText("text on slide 1");
   await expect(details).not.toContainText("obj-");
-  await expect(details).toContainText("Not verified · Visual fidelity of slide 1 after SVG conversion");
+  await expect(details).toContainText("Not verified · Visual fidelity of slide 1, converted because the edited text mixes formats");
   await page.keyboard.press("Escape");
   await expect(details).toBeHidden();
   await expect(toggle).toBeFocused();

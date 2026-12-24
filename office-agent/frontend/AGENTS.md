@@ -57,6 +57,10 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   request that ends by opening a page asks `markPage()` in `lib/nav.ts` before it sends. Add a new
   box or opener to the list in the matching class test (`components/keptDrafts.test.tsx`,
   `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
+- A key or a drop acts on the dialog in front only. A full-window layer that is not a form of its own
+  sits on `components/ModalDialog.tsx`. `lib/useWindowFileDrop.ts` finds an open dialog by its role or
+  its dimmed layer. A box where Enter sends ignores it while `isComposing`; add a new one to
+  `components/composingKeys.test.tsx`.
 - Unused files and exports fail `knip` (`knip.json`).
 - In the generated Slides source editor, free pictures and shapes show four corner grips.
   Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
