@@ -51,6 +51,28 @@ describe.each(OPENERS)("$name", ({ start, done }) => {
     expect(here()).toBe("elsewhere");
   });
 
+  it("leaves a person who came back since where they are", async () => {
+    start();
+    goToThread("elsewhere");
+    goToThread("asked-here");
+    await answer(done());
+    expect(here()).toBe("asked-here");
+  });
+
+  it("counts the browser's Back as leaving", async () => {
+    goToThread("before");
+    goToThread("asked-here");
+    start();
+    await act(async () => {
+      const left = new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+      window.history.back();
+      await left;
+    });
+    goToThread("asked-here");
+    await answer(done());
+    expect(here()).toBe("asked-here");
+  });
+
   it("says why it failed", async () => {
     start();
     await answer(refused());

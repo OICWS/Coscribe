@@ -63,9 +63,9 @@ export function DocEditor({
     saveLook(next);
   }, []);
   const content = useMemo(() => docContent(doc.blocks), [doc]);
-  const addPicture = useRef<(file: File) => void>(() => undefined);
+  const addPicture = useRef<(file: File, at?: number) => void>(() => undefined);
   const extensions = useMemo(
-    () => [...editorExtensions((src) => pictureUrl(threadId, path, src)), DocCommentMarks, DocChartPreview, DocTableLook, DocPictureDrop.configure({ onFile: (file) => addPicture.current(file) })],
+    () => [...editorExtensions((src) => pictureUrl(threadId, path, src)), DocCommentMarks, DocChartPreview, DocTableLook, DocPictureDrop.configure({ onFile: (file, at) => addPicture.current(file, at) })],
     [threadId, path],
   );
   const editor = useEditor({

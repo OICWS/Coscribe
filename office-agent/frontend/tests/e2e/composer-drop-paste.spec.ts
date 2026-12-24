@@ -1,5 +1,9 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
+
+const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "tests", "fixtures");
 
 test("dropping a file onto the composer attaches it like the file picker does", async ({ page }) => {
   await page.goto(freshThreadPath("drop"));
@@ -144,4 +148,48 @@ test("a sent paste shows its real text in the chat log, not a generic placeholde
   await expect(showMore).toBeVisible();
   await showMore.click();
   await expect(page.getByRole("button", { name: "Show less" })).toBeVisible();
+});
+
+test("the keyboard stays in a pasted text's preview, and Escape goes back to the message", async ({ page }) => {
+  await page.goto(freshThreadPath("paste-keys"));
+  await waitForConnected(page);
+  await page.locator("textarea").evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "line of pasted content\n".repeat(60));
+    el.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+  });
+  const pasted = page.getByRole("button", { name: /^Pasted \(/ });
+  await pasted.focus();
+  await page.keyboard.press("Enter");
+  const preview = page.getByRole("dialog", { name: "Preview pasted content" });
+  await expect(preview).toBeVisible();
+  for (const key of ["Tab", "Enter", "Shift+Tab", "Enter"]) await page.keyboard.press(key);
+  await expect(preview).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(preview).toHaveCount(0);
+  await expect(pasted).toBeFocused();
+});
+
+test("a file dropped on an open PDF is not attached to the message behind it", async ({ page }) => {
+  await page.goto(freshThreadPath("drop-on-pdf"));
+  await waitForConnected(page);
+  await page.locator("input[type=file]").setInputFiles(path.join(fixtures, "sample.pdf"));
+  await page.getByRole("button", { name: "Open sample.pdf" }).click();
+  const pdf = page.getByRole("dialog", { name: "sample.pdf" });
+  await expect(pdf.locator("img").first()).toBeVisible();
+  let uploads = 0;
+  page.on("request", (request) => void (uploads += Number(new URL(request.url()).pathname === "/api/upload")));
+  const drag = (type: string) =>
+    pdf.locator("img").first().evaluate((el, kind) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["for later"], "stray.txt", { type: "text/plain" }));
+      el.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data }));
+    }, type);
+  await drag("dragenter");
+  await expect(page.getByTestId("drop-overlay")).toHaveCount(0);
+  await drag("drop");
+  await page.keyboard.press("Escape");
+  await expect(pdf).toHaveCount(0);
+  await expect(page.getByTestId("composer").getByRole("button", { name: /^Open / })).toHaveCount(1);
+  expect(uploads).toBe(0);
 });
