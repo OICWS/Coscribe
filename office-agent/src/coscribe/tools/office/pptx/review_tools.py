@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, cast
 
@@ -101,7 +102,7 @@ class ReviewToolsMixin(ToolkitBase):
             sizes[role] = {
                 "points": points,
                 "px_on_1920": round(points * scale),
-                "bold": run.get("b") == "1",
+                "bold": run.get("b") in ("1", "true"),
             }
         return {
             "path": self._scope.relative(file_path),
@@ -203,7 +204,7 @@ def _master_pictures(path: str, master: Any, scale: float) -> list[dict[str, obj
     found: dict[str, dict[str, object]] = {}
     owners = [(master, "master"), *((lay, f"layout {lay.name!r}") for lay in master.slide_layouts)]
     for owner, label in owners:
-        for shape in owner.shapes:
+        for shape, (across, down) in _shown_at(owner.shapes):
             if shape.shape_type != MSO_SHAPE_TYPE.PICTURE:
                 continue
             embed = shape._element.xpath(".//a:blip/@r:embed")
@@ -216,11 +217,27 @@ def _master_pictures(path: str, master: Any, scale: float) -> list[dict[str, obj
                     "file": f"{path}#{str(part.partname).lstrip('/')}",
                     "on": [],
                     "shown_px_on_1920": [
-                        round((shape.width or 0) / 12700 * scale),
-                        round((shape.height or 0) / 12700 * scale),
+                        round((shape.width or 0) * across / 12700 * scale),
+                        round((shape.height or 0) * down / 12700 * scale),
                     ],
                     "pixels": list(shape.image.size),
                 },
             )
             cast(list[str], entry["on"]).append(label)
     return list(found.values())
+
+
+def _shown_at(shapes: Any, scale: tuple[float, float] = (1.0, 1.0)) -> Iterator[tuple[Any, Any]]:
+    """Every shape with how much larger its groups draw it than its own size says."""
+    from pptx.oxml.ns import qn
+
+    for shape in shapes:
+        if not hasattr(shape, "shapes"):
+            yield shape, scale
+            continue
+        inner = shape._element.find(f"{qn('p:grpSpPr')}/{qn('a:xfrm')}/{qn('a:chExt')}")
+        across, down = (
+            size / int(inner.get(side)) if inner is not None and int(inner.get(side, 0)) else 1.0
+            for side, size in (("cx", shape.width), ("cy", shape.height))
+        )
+        yield from _shown_at(shape.shapes, (scale[0] * across, scale[1] * down))
