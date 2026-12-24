@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from io import BytesIO
 from itertools import count
 from pathlib import Path
 from typing import Any
 
 from coscribe_docx.package import Package
-from coscribe_ooxml import assert_wml_valid
+from coscribe_ooxml import assert_wml_valid, upright_picture
 
 from ..._file_locks import locked_by_path
 from ..._output_truncation import cap_read_output
@@ -17,6 +18,7 @@ from ..doc_body import DocBody
 from ..toolkit import WorkspaceToolkit
 from ._doc_body import DocWriter
 from ._edit_text import edit_paragraph_text
+from ._named_styles import ListStyles, body_style
 from ._review import add_comments, edit_review, read_review, unused_comment_ids
 from ._structure import (
     _title_tocs,
@@ -167,6 +169,7 @@ class DocxToolkit(WorkspaceToolkit):
             document = Document(write.template)
             change_ids = _ChangeIdCounter.after(document)
             comment_ids = unused_comment_ids(write.template.getvalue())
+            lists = ListStyles(document)
             if track_changes:
                 _mark_body_deleted(document, change_author, change_ids)
             else:
@@ -174,11 +177,12 @@ class DocxToolkit(WorkspaceToolkit):
         else:
             document = Document()
             apply_house_style(document, language=doc_language)
+            lists = ListStyles(document)
 
         if page_size or orientation:
             _apply_page_setup(document, page_size, orientation)
         author = change_author if track_changes else None
-        written = add_blocks(document, content, author, change_ids)
+        written = add_blocks(document, content, author, change_ids, lists=lists)
         if not template_path:
             _title_first_heading(document, written)
         _title_tocs(document, written, named=True)
@@ -289,7 +293,7 @@ class DocxToolkit(WorkspaceToolkit):
             title,
             width_emu,
             int(Emu(int(Inches(height)))),
-            (document.styles["Normal"].font.name or LATIN_FONT, EAST_ASIAN_FONT),
+            (body_style(document).font.name or LATIN_FONT, EAST_ASIAN_FONT),
         )
         self._place_after(document, paragraph, anchor, caption)
         return self._save_edit(edit)
@@ -313,9 +317,11 @@ class DocxToolkit(WorkspaceToolkit):
         paragraph = document.add_paragraph()
         run = paragraph.add_run()
         try:
-            picture = run.add_picture(str(image_file))
+            picture = run.add_picture(BytesIO(upright_picture(image_file.read_bytes())))
         except Exception as error:  # python-docx raises UnrecognizedImageError
             raise ValueError(f"{image_path} is not a PNG, JPEG, GIF or BMP image") from error
+        # A stream has no filename for python-docx to name the picture by.
+        picture._inline.graphic.graphicData.pic.nvPicPr.cNvPr.name = image_file.name
         target = min(int(Inches(width)), column) if width > 0 else min(picture.width, column)
         picture.height = Emu(int(picture.height * target / picture.width))
         picture.width = Emu(target)

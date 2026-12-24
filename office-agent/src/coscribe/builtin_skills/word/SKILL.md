@@ -112,7 +112,7 @@ content is removed (or tracked-deleted, with `track_changes=True`) before
 your new content is added -- it is a *style* source, not something your
 new content gets appended to. Tables in a template are always removed
 outright, tracked changes or not, since table-level tracked deletions
-aren't supported.
+aren't supported. A list, heading or table style the template lacks is added in its look.
 
 ## Charts and pictures
 

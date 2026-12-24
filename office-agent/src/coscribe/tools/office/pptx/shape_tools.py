@@ -14,6 +14,7 @@ from coscribe_pptx.appearance import (
     uncoloured_objects,
 )
 from coscribe_pptx.references import remove_shape
+from coscribe_pptx.slide_removal import remove_slides
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
     read_scheme_color,
@@ -511,20 +512,15 @@ class ShapeToolsMixin(ToolkitBase):
     @locked_by_path
     def delete_pptx_slide(self, path: str, slide: int) -> dict[str, object]:
         """Remove one slide from an existing .pptx, in place -- every
-        other slide, and their own order, is untouched. Same drop-the-
-        relationship-then-remove-the-list-entry mechanism `sb.clear_slides`
-        already uses when WritePresentation builds on a `template_path`."""
-        from pptx.oxml.ns import qn
-
+        other slide, and their own order, is untouched, but for the links
+        that opened it, which `remove_slides` takes off."""
         edit, file_path, _target_slide = self._edit_slide(path, slide)
         prs = edit.prs
         edit.scope.slide_list()
-        sld_id_lst = prs.slides._sldIdLst  # noqa: SLF001
-        sld_id_element = list(sld_id_lst)[slide - 1]
-        r_id = sld_id_element.get(qn("r:id"))
+        edit.scope.slide_names()
         with edit.related_parts(prs.part):
-            prs.part.drop_rel(r_id)
-        sld_id_lst.remove(sld_id_element)
+            retired = remove_slides(prs, [slide - 1])
+        edit.retired_slides(retired)
         result = edit.commit(edit.files)
 
         return {

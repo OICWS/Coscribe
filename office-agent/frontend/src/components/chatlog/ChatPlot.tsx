@@ -93,6 +93,8 @@ function SeriesMarks({ chart, active, dense, x, y, slot }: {
   chart: PlotData; active: ActiveSeries[]; dense: boolean; x: Scale; y: Scale; slot: number;
 }) {
   const barWidth = Math.min(chart.stacked ? 112 : 42, slot * 0.74 / (chart.stacked ? 1 : active.length));
+  // The room between bars shrinks with them, so many bars in a narrow window keep a width.
+  const gap = Math.min(3, barWidth * 0.25);
   return active.map((series, j) => (
     <g key={series.index} className={`chat-chart-series-${series.index}`}>
       {chart.kind === "line" && <polyline fill="none" stroke="currentColor" strokeWidth="2.35" strokeLinejoin="round" strokeLinecap="round"
@@ -107,9 +109,9 @@ function SeriesMarks({ chart, active, dense, x, y, slot }: {
           ? active.slice(0, j).reduce((sum, prior) => sum + (prior.values[i] * value > 0 ? prior.values[i] : 0), 0)
           : 0;
         const offset = chart.stacked ? -barWidth / 2 : (j - active.length / 2) * barWidth;
-        return <rect key={i} x={x(i) + offset + 1.5} y={Math.min(y(previous + value), y(previous))}
-          width={barWidth - 3} height={Math.max(1, Math.abs(y(previous + value) - y(previous)))}
-          rx="3" fill="currentColor" aria-label={tip} />;
+        return <rect key={i} x={x(i) + offset + gap / 2} y={Math.min(y(previous + value), y(previous))}
+          width={barWidth - gap} height={Math.max(1, Math.abs(y(previous + value) - y(previous)))}
+          rx={gap} fill="currentColor" aria-label={tip} />;
       })}
     </g>
   ));

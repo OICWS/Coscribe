@@ -1,0 +1,8 @@
+/tmp/w/v1/out/openxml_check
+/tmp/w/v1/out/openxml_check.dll
+/tmp/w/v1/out/openxml_check.deps.json
+/tmp/w/v1/out/openxml_check.runtimeconfig.json
+/tmp/w/v1/out/openxml_check.pdb
+/tmp/w/v1/out/DocumentFormat.OpenXml.dll
+/tmp/w/v1/out/DocumentFormat.OpenXml.Framework.dll
+/tmp/w/v1/out/System.IO.Packaging.dll

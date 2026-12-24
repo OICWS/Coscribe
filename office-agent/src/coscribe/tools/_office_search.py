@@ -27,7 +27,7 @@ _MAX_ITEMS = 200_000
 _MAX_PDF_PAGES = 2_000
 _SKIP_DIRS = frozenset({".git", ".venv", "node_modules", "__pycache__"})
 Item = tuple[Mapping[str, str | int], str]
-# Ends the items of a file that shows more than was searched.
+# Stands for a part of the file that was not searched, so its search is known to be partial.
 _BEYOND: Mapping[str, str | int] = {"beyond": 1}
 
 
@@ -56,22 +56,18 @@ def _excel(path: Path) -> Generator[Item, None, None]:
         book.close()
 
 
-def _shape_text(shapes: Any) -> Iterator[str]:
-    for shape in shapes:
-        if shape.has_text_frame:
-            yield from (paragraph.text for paragraph in shape.text_frame.paragraphs)
-        if shape.has_table:
-            yield from (cell.text for row in shape.table.rows for cell in row.cells)
-        if hasattr(shape, "shapes"):
-            yield from _shape_text(shape.shapes)
-
-
 def _slides(path: Path) -> Generator[Item, None, None]:
+    from coscribe_pptx.slide_text import read_slide
     from pptx import Presentation
 
     for number, slide in enumerate(Presentation(str(path)).slides, 1):
-        for text in _shape_text(slide.shapes):
-            yield {"slide": number}, text
+        for passage in read_slide(slide):
+            if passage.kind == "unread":
+                yield _BEYOND, ""
+            elif passage.kind != "picture":
+                where = {"slide": number} | ({"part": "notes"} if passage.kind == "notes" else {})
+                for text in passage.cells or passage.text.split("\n"):
+                    yield where, text
 
 
 def _pdf(path: Path) -> Generator[Item, None, None]:
@@ -120,9 +116,8 @@ def _office_items(path: Path) -> tuple[list[Item], bool] | None:
         found = list(islice(items, _MAX_ITEMS + 1))
     finally:
         items.close()
-    if found and found[-1][0] is _BEYOND:
-        return found[:-1], True
-    return found[:_MAX_ITEMS], len(found) > _MAX_ITEMS
+    read = [item for item in found[:_MAX_ITEMS] if item[0] is not _BEYOND]
+    return read, len(read) < len(found)
 
 
 def _text_items(path: Path, text_of: Callable[[bytes], str | None]) -> tuple[list[Item], bool]:
