@@ -673,7 +673,7 @@ def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
         path,
         **{
             "xl__sharedStrings.xml": f'<sst xmlns="{_MAIN}"><si><t>Crates</t></si>'
-            "<si><t>Hollis Bay</t></si></sst>",
+            '<si><t>Hollis Bay</t><rPh sb="0" eb="10"><t>ホリス</t></rPh></si></sst>',
             "xl__worksheets__sheet1.xml": sheet.replace(
                 '<c r="B1"', '<c r="A1" t="s"><v>0</v></c><c r="B1"'
             ),
@@ -715,13 +715,14 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
         "<b>Hollis</b> Bay",
         "Hol<b>lis Bay</b>",
         "Hollis Bay<b>next</b>",
+        "<a>Hol</a><b>lis Bay</b>",
     )
     for n, text in enumerate(beside, 1):
         parts[f"customXml__item{n}.xml"] = f"<record>{text}</record>"
     parts["customXml__item9.xml"] = "<r><a>Hollis Bay<b/></a><c>Hollis Bay</c></r>"
     _repack(path, **parts)
     note = _note(path, _REMOVE) or ""
-    stored = "customXml/item1 to 5.xml (1 each), word/header7 to 39.xml (1 each)"
+    stored = "customXml/item1 to 6.xml (1 each), word/header7 to 39.xml (1 each)"
     assert f"word/document.xml (1), {stored}, customXml/item9.xml (2)" in note
 
     path = tmp_path / "out.pdf"
@@ -768,6 +769,17 @@ def test_a_quoted_name_of_any_length_is_looked_for(tmp_path: Path, name: str) ->
     document = Document()
     document.add_paragraph(f"Call {name} now")
     document.save(str(path))
-    note = _note(path, f"Remove the private name “{name}”. Keep the “-” signs.") or ""
-    assert f'"{name}" in out.docx' in note and '"-" in' not in note
+    note = _note(path, f"Remove the private name “{name}”. Keep the “-” and “–” signs.") or ""
+    assert f'"{name}" in out.docx' in note and '"-" in' not in note and '"–" in' not in note
     assert "word/document.xml (1)" in note
+
+
+def test_marks_that_nobody_sees_do_not_hide_a_name(tmp_path: Path) -> None:
+    path = tmp_path / "out.docx"
+    written = ("O’Hara\u2011Bay", "O'Ha\u00adra Bay", "O'Hara\u00a0Bay", "O'\u200bHara Bay")
+    document = Document()
+    for name in written:
+        document.add_paragraph(f"Call {name} now")
+    document.save(str(path))
+    note = _note(path, "Remove the client name “O'Hara Bay”.") or ""
+    assert "word/document.xml (4)" in note

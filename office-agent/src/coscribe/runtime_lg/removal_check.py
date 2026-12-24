@@ -130,6 +130,10 @@ _PDF_READ = frozenset(
 )
 # Stands between the elements a text is written over: a name can go on across it or end there.
 _JOINT = "\x1f"
+# What a reader doesn't see inside a word, such as a soft hyphen, and what stands between two.
+_INSIDE = f"[{_JOINT}\u00ad\u200b-\u200d\u2060\ufeff]"
+_GAP = r"[\s\u2010-\u2015-]"
+_HOLDERS = frozenset({"p", "si", "is", "comment", "text", "rPh", "rt"})
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
 _NEW, _LISTED, _READ_TEXT = "new", "listed", "read"
 _WHO = ("name", "displayName", "author")
@@ -169,7 +173,7 @@ def _going(clause: str, said: str, verbs: list[re.Match[str]]) -> Iterator[str]:
 
 def _quoted(text: str) -> list[str]:
     said = ("".join(groups).strip() for groups in _QUOTED.findall(text))
-    return [word for word in said if word.strip(" -")]
+    return [word for word in said if re.sub(f"{_GAP}|{_INSIDE}", "", word)]
 
 
 def _kinds(clause: str) -> Iterator[str]:
@@ -393,15 +397,21 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
             stack += [(key, item) for item in held]
 
 
+def _spelled(word: str) -> str:
+    said = ""
+    for before, letter in zip(" " + word, word, strict=False):
+        # A line can end inside a word that has no spaces.
+        inside = _INSIDE if min(before, letter) < "\u2e80" else rf"[\s{_INSIDE[1:]}"
+        said += f"{inside}*" if said else ""
+        said += "['\u2019]" if letter in "'\u2019" else re.escape(letter)
+    return said
+
+
 def _holds(word: str, plural: bool = False) -> re.Pattern[str]:
     if plural:
         word = re.sub(r"(?<=ss)es$|(?<=[^\Ws])s$", "", word)
-    said = r"[\s-]+".join(
-        f"{_JOINT}*".join(map(re.escape, part)) for part in re.split(r"[\s-]+", word)
-    )
-    # A line can end inside a word that has no spaces.
-    said = re.sub(f"(?<=[\u2e80-\uffff]){_JOINT}[*](?=[\u2e80-\uffff])", r"\\s*", said)
-    said += "(?:es|s)?" * plural
+    parts = [part for part in re.split(f"{_GAP}+", re.sub(_INSIDE, "", word)) if part]
+    said = f"{_GAP}+".join(map(_spelled, parts)) + "(?:es|s)?" * plural
     # "Draft" is not in "drafting"; Chinese puts no spaces around a word.
     first, last = (
         (r"(?<![^\W_])" if word[0] < "\u2e80" else ""),
@@ -412,7 +422,7 @@ def _holds(word: str, plural: bool = False) -> re.Pattern[str]:
 
 def _around(where: str, line: str, at: int) -> str:
     start = max(0, at - 60)
-    said = ("..." if start else "") + " ".join(line[start : at + 100].split())
+    said = ("..." if start else "") + " ".join(line[start : at + 100].replace(_JOINT, "").split())
     return f'{where}: "{said}"' if where else f'"{said}"'
 
 
@@ -447,49 +457,39 @@ def _hits(word: re.Pattern[str], text: Sequence[str]) -> list[str]:
 
 
 def _holder(node: Any) -> Any:
-    """The paragraph or cell a piece of text belongs to: a word can be split over its runs."""
-    return next(
-        (up for up in node.iterancestors() if _local(up) in ("p", "si", "is", "comment", "text")),
-        node,
-    )
+    """The paragraph or cell a piece of text belongs to: a word can be split over its runs. A
+    reading printed above the characters is a text of its own."""
+    return next((up for up in node.iterancestors() if _local(up) in _HOLDERS), node)
 
 
-def _mixed(root: Any) -> set[Any]:
-    """The outermost elements that have text of their own between their children. Only custom data
-    is written like this, and a name can go on from one element into the next."""
-    found: set[Any] = set()
-    for node in root.iter():
-        own = (node.text, *(child.tail for child in node)) if len(node) else ()
-        if any(said and said.strip() for said in own):
-            if not any(up in found for up in node.iterancestors()):
-                found.add(node)
-    return found
+def _is_free(root: Any) -> bool:
+    """Whether a part is custom data or a drawing of the old kind, whose elements follow no rule
+    that says where one text ends and the next begins."""
+    return not re.search(r"^\{[^}]*(?:openxmlformats|microsoft|oclc)", str(root.tag))
 
 
-def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, str]]:
+def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]]:
     """Every text and attribute of a part: where it stands, what it says, and whether it is
     new, already in the list of what is out of sight, or of the kind that the reader gives.
-    `listed` is that list for a part that is in it word for word."""
+    `listed` is that list for a part that is in it word for word, `free` a part whose texts are
+    looked through as one."""
     if not hasattr(root, "iter"):
         yield from _pdf_pieces(root)
         return
     runs: dict[tuple[Any, str], list[str]] = {}
-    mixed = _mixed(root)
-    inside: set[Any] = set()
-    for top in mixed:
-        said = [text for text in top.itertext() if text]
-        inside.update(node for node in top.iter() if isinstance(node.tag, str))
+    if free:
+        said = [text for text in root.itertext() if text]
         yield "", _JOINT.join(said), _LISTED if all(text in listed for text in said) else _NEW
     for node in root.iter():
         kind = _local(node)
         line = _out_of_sight(node, _local(root) in _BODY)
         for value in node.values():
             yield "", value, _LISTED if value in line else _READ_TEXT if kind == "sheet" else _NEW
-        if node in inside:
+        if free and isinstance(node.tag, str):
             continue
         if kind in ("t", "delText", "instrText"):
             runs.setdefault((_holder(node), kind), []).append(node.text or "")
-        elif kind in ("tab", "br", "cr"):
+        elif kind in ("tab", "br", "cr", "noBreakHyphen"):
             runs.setdefault((_holder(node), "t"), []).append(" ")
         elif not len(node) and node.text:
             up = node.getparent()
@@ -502,7 +502,7 @@ def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, str]]:
                 told = _LISTED if line or node.text in listed else _NEW
                 yield "", node.text, _READ_TEXT if shown else told
     for run in runs.values():
-        yield "", "".join(run), _READ_TEXT
+        yield "", _JOINT.join(run), _READ_TEXT
 
 
 def _plain(text: str) -> str:
@@ -513,9 +513,11 @@ class _Rest:
     """A part's texts beside what the page's text and the list of what is out of sight have."""
 
     def __init__(self, name: str, root: Any, own: list[str], read: str) -> None:
-        listed = _local(root) in _PROPERTIES or "customXml/" in name
+        custom = "customXml/" in name
+        listed = _local(root) in _PROPERTIES or custom
+        free = hasattr(root, "iter") and (custom or _is_free(root))
         self._name = name
-        self._pieces = list(_pieces(root, "\n".join(own) if listed else ""))
+        self._pieces = list(_pieces(root, "\n".join(own) if listed else "", free))
         self._told = (_plain("\n".join(own)), read)
 
     def places(self, word: re.Pattern[str]) -> tuple[list[str], list[tuple[str, int]]]:
