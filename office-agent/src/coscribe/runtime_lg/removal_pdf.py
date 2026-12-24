@@ -110,8 +110,8 @@ def _named(key: str, held: Any) -> Iterator[tuple[str, Any]]:
         look = held["/AP"]
         looks = look["/N"] if "/N" in look else {}
         if not isinstance(looks, StreamObject):
-            values = (value[1:] for value in looks if value not in _PDF_CHECKED)
-            yield from (("export value", TextStringObject(v)) for v in values if not v.isdigit())
+            names = (name for name in looks if name not in _PDF_CHECKED)
+            yield from (("export value", TextStringObject(name[1:])) for name in names)
     for name, entry in held.items():
         if key == "/AP" and name not in _PDF_DRAWING and name not in _PDF_OWN:
             name = key
@@ -143,7 +143,9 @@ def pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
             seen.add(held.idnum)
             held = held.get_object()
         if isinstance(held, TextStringObject):
-            told = NEW if key in _PDF_OWN else LISTED
+            # A program counts its check boxes, and an ID or a phone number is longer.
+            counted = key == "export value" and re.fullmatch(r"\d{1,6}", held)
+            told = NEW if key in _PDF_OWN or counted else LISTED
             yield f"PDF {key}", str(held), READ_TEXT if key in _PDF_READ else told
         elif isinstance(held, dict):
             stack += _named(key, held)

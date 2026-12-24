@@ -280,9 +280,8 @@ _REMOVE = "Remove the client name `Hollis Bay` from this file before it goes out
     ("request_text", "asks"),
     [
         (_REMOVE, True),
-        ("Redact the report.", True),
-        ("Remove all SSNs and bank account numbers.", True),
-        ("The copy must not contain private notes.", True),
+        ("Remove all SSNs and telephone numbers.", True),
+        ("The copy must not contain contact details.", True),
         ("删除文件中的客户姓名和批注。", True),
         ("请把这份合同脱敏后发给我。", True),
         ("Delete slide 3.", False),
@@ -438,7 +437,8 @@ def _pdf_with(place: str, path: Path) -> None:
         field = writer.pages[0]["/Annots"][0].get_object()
         field[NameObject("/Subtype")] = NameObject("/Widget")
         field[NameObject("/T")] = TextStringObject("Hollis Bay")
-        looks = DictionaryObject({NameObject("/Rae Lund"): DictionaryObject()})
+        names = map(NameObject, ("/1", "/2125551234", "/Rae Lund"))
+        looks = DictionaryObject.fromkeys(names, DictionaryObject())
         field[NameObject("/AP")] = DictionaryObject({NameObject("/N"): looks})
     if place == "picture description":
         said = TextStringObject("Hollis Bay pier")
@@ -705,7 +705,7 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     _pdf_with("empty field", path)
     kept = str(removal_check.left_behind(_REMOVE, [("out.pdf", path, ["[page 1]", "Hollis Bay"])]))
     assert 'page 1: "Hollis Bay"' in kept and "stored in PDF /T (1)" in kept
-    assert "[text under PDF /T] Hollis Bay" in kept and "of a check box] Rae Lund" in kept
+    assert "[text under PDF /T] Hollis Bay" in kept and "check box] Rae Lund | 2125551234\n" in kept
     _pdf_with("picture description", path)
     listed = str(_note(path, _ALL))
     assert "[picture description] H" in listed and "[choice of a form field] H" in listed

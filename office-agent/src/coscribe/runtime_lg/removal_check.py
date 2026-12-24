@@ -84,10 +84,15 @@ _PRIVATE = re.compile(
     r"|ssns?|social security|passports?|driver['’]?s licen[cs]es?|national ids?|tax ids?"
     r"|bank|ibans?|(?:account|card|id) (?:numbers?|details?)|identi(?:ty|ties|fiers?)|birth\w*"
     r"|passwords?|credentials?|dobs?|api keys?|signatures?|medical|health|diagnos[ei]s"
-    r"|employees?|patients?|students?)\b"
+    r"|employees?|patients?|students?|contacts?|(?:tele|cell ?|mobile )phones?|tel|mobiles?"
+    r"|fax(?:es)?|(?:post|zip) ?codes?|gender|nationalit(?:y|ies)|ethnicity|religions?|marital"
+    r"|famil(?:y|ies)|relatives?|people|persons?|individuals?|guests?|attendees?|participants?"
+    r"|applicants?|candidates?|suppliers?|vendors?|initials|usernames?|(?:user|login) ?ids?"
+    r"|logins?|(?:access )?tokens?|insurance|compensation|wages?|bonus(?:es)?|income|payroll)\b"
     r"|隐私|个人|机密|保密|敏感|内部|元数据|属性|批注|修订|姓名|名字|电话|手机|地址|邮箱|身份证|客户"
     r"|工资|薪|隐藏|草稿|作者|备注|社保|护照|驾照|银行|卡号|账号|账户|出生|生日|密码|密钥|签名|病历"
-    r"|病史|员工|患者|病人|学生",
+    r"|病史|员工|患者|病人|学生|联系方式|联系人|传真|邮编|性别|民族|国籍|婚姻|家庭|亲属|年龄"
+    r"|人员|供应商|候选人|参会人|用户名|令牌|保险|收入|奖金|报酬",
     re.IGNORECASE,
 )
 _CLAUSE_END = re.compile(r"[\n;；。]|[.!?！？](?=\s|$)")
