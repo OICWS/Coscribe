@@ -378,6 +378,30 @@ def test_a_gradient_starts_and_ends_where_the_page_says(  # Bug 233
     ]
 
 
+@pytest.mark.parametrize(
+    ("axis", "stops", "expected"),
+    [
+        ('x1="0" x2="0.5"', ((0, "000000"), (0, "FFFFFF"), (1, "FFFFFF")), {"FFFFFF"}),
+        ('x1="0.5" x2="1"', ((0, "FFFFFF"), (1, "FFFFFF"), (1, "000000")), {"FFFFFF"}),
+        ('x1="-0.1" x2="0.1"', ((0, "000000"), (0.5, "000000"), (0.5, "FFFFFF")), {"FFFFFF"}),
+        ('x1="1" x2="1.1"', ((0, "FFFFFF"), (1, "000000")), {"FFFFFF"}),
+        ('x1="-0.1" x2="0"', ((0, "FFFFFF"), (1, "000000")), {"000000"}),
+        ('x1="1" x2="0.5"', ((0, "000000"), (0, "FFFFFF"), (1, "FFFFFF")), {"FFFFFF"}),
+    ],
+)
+def test_a_colour_that_ends_at_the_edge_does_not_shade_the_shape(
+    tmp_path: Path, axis: str, stops: tuple[tuple[float, str], ...], expected: set[str]
+) -> None:
+    marks = "".join(f'<stop offset="{at}" stop-color="#{colour}"/>' for at, colour in stops)
+    shape = _shape(
+        tmp_path,
+        f'<defs><linearGradient id="g" {axis}>{marks}</linearGradient></defs>'
+        '<rect x="10" y="10" width="400" height="200" fill="url(#g)"/>',
+    )
+
+    assert {c.get("val") for c in shape._element.iter("{*}srgbClr")} == expected
+
+
 def _points(corners: list[tuple[int, int]]) -> str:
     return " ".join(f"{x},{y}" for x, y in corners)
 

@@ -21,6 +21,7 @@ Part of #1341 (batch 47, V6, export half). Ten defects where the page and the .p
 A deck built before this and rebuilt after it can change in these places. A straight two-point
 line stays PowerPoint's own line.
 
-Rendered in LibreOffice beside the source pages: 34 shapes look the same, except a gradient at an
-angle in a box that is not square, which LibreOffice draws without the scaling PowerPoint applies.
+Rendered in LibreOffice beside the source pages: 34 shapes look the same, except two
+that LibreOffice itself draws another way: a gradient at an angle in a box that is not square, and
+the middle of a self-crossing outline.
 Not verified: PowerPoint on Windows.

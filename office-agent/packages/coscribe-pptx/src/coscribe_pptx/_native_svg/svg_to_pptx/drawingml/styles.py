@@ -69,25 +69,35 @@ def _stops_across_box(
     if math.isclose(first, 0.0, abs_tol=1e-3) and math.isclose(share, 1.0, abs_tol=1e-3):
         return stops
     placed = [(first + offset * share, color, alpha) for offset, color, alpha in stops]
-    inside = [stop for stop in placed if 0.0 < stop[0] < 1.0]
-    return [_stop_at(placed, 0.0), *inside, _stop_at(placed, 1.0)]
+    before = [stop for stop in reversed(placed) if stop[0] <= 0.0]
+    after = [stop for stop in placed if stop[0] >= 1.0]
+    return [
+        _edge_stop(before, [stop for stop in placed if stop[0] > 0.0], 0.0),
+        *(stop for stop in placed if 0.0 < stop[0] < 1.0),
+        _edge_stop(after, [stop for stop in reversed(placed) if stop[0] < 1.0], 1.0),
+    ]
 
 
-def _stop_at(
-    stops: list[tuple[float, str, float]], position: float
+def _edge_stop(
+    outside: list[tuple[float, str, float]],
+    rest: list[tuple[float, str, float]],
+    edge: float,
 ) -> tuple[float, str, float]:
-    """Return what a gradient shows at one position, solid before its first and after its last."""
-    if position <= stops[0][0]:
-        return position, stops[0][1], stops[0][2]
-    for (start, color, alpha), (end, next_color, next_alpha) in zip(stops, stops[1:]):
-        if position <= end:
-            share = (position - start) / (end - start)
-            mixed = ''.join(
-                f'{round(a + (b - a) * share):02X}'
-                for a, b in zip(bytes.fromhex(color), bytes.fromhex(next_color))
-            )
-            return position, mixed, alpha + (next_alpha - alpha) * share
-    return position, stops[-1][1], stops[-1][2]
+    """Return what a gradient shows just inside one edge of the box.
+
+    ``outside`` are the stops on or beyond the edge and ``rest`` the others,
+    each with the one nearest to the edge first. Of several stops on the edge
+    itself, the innermost one is what the box shows.
+    """
+    if not outside or not rest:
+        return edge, *(outside or rest)[0][1:]
+    (start, color, alpha), (end, next_color, next_alpha) = outside[0], rest[0]
+    share = (edge - start) / (end - start)
+    mixed = ''.join(
+        f'{round(a + (b - a) * share):02X}'
+        for a, b in zip(bytes.fromhex(color), bytes.fromhex(next_color))
+    )
+    return edge, mixed, alpha + (next_alpha - alpha) * share
 
 
 def build_gradient_fill(
