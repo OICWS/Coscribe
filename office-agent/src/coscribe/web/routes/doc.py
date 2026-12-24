@@ -26,8 +26,8 @@ from ...tools import (
     add_doc_asset,
     add_doc_comment,
     delete_doc_comment,
-    docx_from_markdown,
-    docx_markdown,
+    doc_body,
+    docx_from_doc,
     edit_doc_comment,
     mark_doc_comment_sent,
     read_doc_asset,
@@ -221,24 +221,14 @@ def _export_route(router: APIRouter, state: AppState) -> None:
 
 
 def _word_file(file: Path, version: str | None) -> bytes:
-    from secrets import token_hex
-    from urllib.parse import unquote
-
-    pictures: dict[str, tuple[bytes, str]] = {}
-
-    def picture(src: str, alt: str) -> str | None:
+    def picture(src: str) -> bytes | None:
         try:
-            asset = read_doc_asset(file, unquote(src))
+            asset = read_doc_asset(file, src)
         except OSError:
             return None
-        if asset is None:
-            return None
-        marker = f"§picture:{token_hex(16)}§"
-        pictures[marker] = (asset[0], alt)
-        return marker
+        return asset[0] if asset else None
 
-    content = docx_markdown(file, expected=version, picture=picture)
-    return docx_from_markdown(content, pictures=pictures)
+    return docx_from_doc(doc_body(file, expected=version, picture=picture))
 
 
 def _asset_routes(router: APIRouter, state: AppState) -> None:

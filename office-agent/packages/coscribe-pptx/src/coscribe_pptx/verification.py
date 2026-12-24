@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import posixpath
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from io import BytesIO
 from typing import Any
@@ -15,6 +16,8 @@ from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_TYPES = "[Content_Types].xml"
 _MODIFIED = "modified docProps/core.xml"
 _FILL = {_A + tag for tag in ("solidFill", "noFill", "gradFill", "blipFill", "pattFill", "grpFill")}
 
@@ -43,6 +46,62 @@ class Comparison:
 def _xml(node: Any) -> bytes:
     # Ignore the XML declaration and attribute order, but retain text whitespace.
     return bytes(etree.tostring(node, method="c14n", with_tail=False))
+
+
+def _parse(name: str, data: bytes) -> Any:
+    try:
+        root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
+    except etree.XMLSyntaxError as exc:
+        raise VerificationError(f"PowerPoint save refused, invalid XML in {name}") from exc
+    # Custom XML can hold prose, where a space between two elements is content.
+    if not name.startswith("customXml/"):
+        _drop_layout(root)
+    return root
+
+
+def _drop_layout(root: Any) -> None:
+    """Writers indent or join XML elements as they like. A space somebody typed is the text of
+    an element without children, so it stays."""
+    for node in root.iter():
+        if node.get(_SPACE) == "preserve":
+            continue
+        if len(node) and not (node.text or "").strip():
+            node.text = None
+        for child in node:
+            if not (child.tail or "").strip():
+                child.tail = None
+
+
+def _links(name: str, root: Any) -> list[bytes]:
+    """A part names its neighbours relative to itself or from the root, in any order."""
+    folder = posixpath.dirname(posixpath.dirname("/" + name))
+    for link in root:
+        if link.get("TargetMode", "Internal") == "Internal":
+            link.attrib.pop("TargetMode", None)
+            link.set("Target", posixpath.normpath(posixpath.join(folder, link.get("Target", ""))))
+    return sorted(_xml(link) for link in root)
+
+
+def _declared(
+    name: str, data: bytes | None, original: bytes | None, parts: Collection[str]
+) -> dict[str, Any]:
+    """The type each part resolves to. A declaration that no part uses says nothing, so only
+    one that the original did not have counts."""
+    if data is None:
+        return {}
+    root = _parse(name, data)
+    known = {_xml(node) for node in _parse(name, original)} if original is not None else set()
+    exact = {n.get("PartName", "").lower(): n for n in root if n.get("PartName")}
+    by_extension = {n.get("Extension", "").lower(): n for n in root if n.get("Extension")}
+    types, used = {}, set()
+    for part in parts:
+        node = exact.get(f"/{part}".lower())
+        if node is None:
+            node = by_extension.get(part.rpartition(".")[2].lower())
+        if node is not None:
+            types[part] = node.get("ContentType")
+            used.add(node)
+    return {name: (types, {_xml(node) for node in root if node not in used} - known)}
 
 
 def _take(node: Any) -> bytes:
@@ -99,19 +158,15 @@ def _fields(
         return {}
     if not name.endswith((".xml", ".rels")):
         return {name: data}
-    try:
-        root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True))
-    except etree.XMLSyntaxError as exc:
-        raise VerificationError(f"PowerPoint save refused, invalid XML in {name}") from exc
+    root = _parse(name, data)
     fields: dict[str, Any] = {}
     if name == "docProps/core.xml":
         modified = root.find("{http://purl.org/dc/terms/}modified")
         if modified is not None:
             fields[_MODIFIED] = modified.text
             modified.text = None
-    elif name.endswith(".rels") or name == "[Content_Types].xml":
-        # OPC relationships and type declarations are unordered.
-        root[:] = sorted(root, key=_xml)
+    elif name.endswith(".rels"):
+        return {name: _links(name, root)}
     elif name == "ppt/presentation.xml" and "slide list" in whole:
         order = root.find(_P + "sldIdLst")
         if order is not None:
@@ -174,6 +229,20 @@ def _fields(
             shapes.update(seen)
     fields[name] = _xml(root)
     return fields
+
+
+def _read(
+    name: str,
+    data: bytes | None,
+    number: int | None,
+    whole: set[str],
+    original: bytes | None,
+    parts: Collection[str],
+    shapes: set[str] | None = None,
+) -> dict[str, Any]:
+    if name == _TYPES:
+        return _declared(name, data, original, parts)
+    return _fields(name, data, number, whole, shapes=shapes)
 
 
 def _slide_parts(presentation: Any) -> list[tuple[int, str]]:
@@ -260,7 +329,14 @@ class EditScope:
             for archive in (before, after):
                 if len(archive.namelist()) != len(set(archive.namelist())):
                     raise VerificationError("PowerPoint save refused: duplicate package member")
-            names = before.NameToInfo.keys() | after.NameToInfo.keys() | (planned or {}).keys()
+            present, kept = (
+                # Folder entries hold nothing. Some writers add them and others don't.
+                {i.filename for i in archive.infolist() if i.file_size or not i.is_dir()}
+                for archive in (before, after)
+            )
+            # An added or lost part is reported under its own name, not again under its type.
+            both = present & kept
+            names = present | kept | (planned or {}).keys()
             matched: dict[str, str] = {}
             if planned is None:
                 from pptx import Presentation
@@ -297,8 +373,8 @@ class EditScope:
                     # Removed slides include all their fields, unlike edits of surviving slides.
                     number = None
                 try:
-                    prior = _fields(name, old, number, self.whole)
-                    saved = _fields(name, new, number, self.whole, shapes=saved_shapes)
+                    prior = _read(name, old, number, self.whole, old, both)
+                    saved = _read(name, new, number, self.whole, old, both, saved_shapes)
                 except _AmbiguousShape as exc:
                     if planned is not None:
                         raise
@@ -308,8 +384,14 @@ class EditScope:
                 intent = None
                 if planned is not None:
                     intent = (
-                        saved if expected == new else _fields(name, expected, number, self.whole)
+                        saved
+                        if expected == new
+                        else _read(name, expected, number, self.whole, old, both)
                     )
+                    if name == _TYPES and _declared(name, expected, old, kept) != _declared(
+                        name, new, old, kept
+                    ):
+                        intent = {}
                 for key in prior.keys() | saved.keys() | (intent or {}).keys():
                     changed = prior.get(key) != saved.get(key)
                     if key == _MODIFIED:
