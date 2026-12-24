@@ -107,11 +107,24 @@ def _sides(source: Path, target: Path) -> tuple[Path, Path] | None:
     return None
 
 
-def _replaced_sides(target: Path, sides: tuple[Path, Path] | None) -> Path | None:
+def _replaced_sides(
+    source: Path, target: Path, sides: tuple[Path, Path] | None
+) -> Path | None:
     """The folder a replaced document leaves behind: its pictures, comments and history describe
     the old content, so the document that takes its name must not inherit them."""
-    folder = _sides(target, target) if target.is_file() else None
-    return folder[0] if folder and not (sides and folder[0] in sides) else None
+    if not target.is_file() or _same_file(source, target):
+        return None
+    folder = _sides(target, target)
+    if folder is None or (sides and folder[0] in sides):
+        return None
+    if source.resolve().is_relative_to(folder[0].resolve()):
+        raise ValueError(f"{source.name} is in the folder of the document it would replace")
+    return folder[0]
+
+
+def _same_file(source: Path, target: Path) -> bool:
+    """One file under two spellings too (letter case on Windows, a link): it replaces nothing."""
+    return target.exists() and source.samefile(target)
 
 
 def copy_document(
@@ -119,9 +132,10 @@ def copy_document(
 ) -> tuple[str, str]:
     """Copy one file, a Doc with its pictures and without its comments and history. Returns the
     SHA-256 of what was read and of what was written: a Doc's copy names its own pictures."""
-    both = source.suffix.lower() == target.suffix.lower() == ".md" and source != target
+    both = source.suffix.lower() == target.suffix.lower() == ".md"
+    both = both and not _same_file(source, target)
     sides = _sides(source, target) if both else None
-    left = _replaced_sides(target, sides)
+    left = _replaced_sides(source, target, sides)
     if sides is None and left is None:
         digest = copy_whole(source, target, known)
         return digest, digest
@@ -209,7 +223,7 @@ def move_document(
             paths.update(sides)
         if replaced and replaced != folder:
             paths.add(replaced / MANIFEST)
-        left = _replaced_sides(target, sides) if source != target else None
+        left = _replaced_sides(source, target, sides)
         orphan = target.with_suffix(".doc")
         if not sides and not target.exists() and orphan.is_dir() and _is_doc_file(source):
             # Another Doc's comments and history would show as this one's.

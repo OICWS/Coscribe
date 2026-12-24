@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
+import os
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -13,7 +16,7 @@ from PIL import Image
 from coscribe.conversation.artifact_files import copy_file as duplicate
 from coscribe.conversation.artifact_files import rename_file
 from coscribe.tools import doc_body, docx_from_doc
-from coscribe.tools.document_files import move_document
+from coscribe.tools.document_files import copy_document, move_document
 from coscribe.tools.files import build_file_tools
 from coscribe.tools.office.doc import (
     add_doc_asset,
@@ -118,6 +121,43 @@ def test_a_document_that_replaces_a_doc_has_only_its_own_records(
     if source != "not a Doc":
         assert _pictures(old) == (source == "with a picture")
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".coscribe")] == []
+
+
+@pytest.mark.parametrize("spelling", ["the same path", "a link to it"])
+@pytest.mark.parametrize("how", ["move", "copy"])
+def test_a_doc_put_onto_itself_keeps_everything_it_has(
+    tmp_path: Path, how: str, spelling: str
+) -> None:
+    doc = _with_history(tmp_path, "plan", "Printer repair")
+    target = doc
+    if spelling == "a link to it":
+        target = tmp_path / "other.md"
+        os.link(doc, target)
+        shutil.copytree(doc.with_suffix(".doc"), target.with_suffix(".doc"))
+    folders = [doc.with_suffix(".doc"), target.with_suffix(".doc")]
+    before = {p: p.read_bytes() for f in folders for p in f.rglob("*") if p.is_file()}
+    with contextlib.suppress(ValueError, OSError):
+        if how == "move":
+            move_document(doc, target, overwrite=True)
+        else:
+            copy_document(doc, target, None)
+    kept = {p.name for p in target.with_suffix(".doc").rglob("*") if p.is_file()}
+    assert {p.name for p in before} == kept
+    assert _pictures(target) == 1 or spelling == "a link to it"
+
+
+@pytest.mark.parametrize("how", ["move", "copy"])
+def test_a_file_in_a_docs_own_folder_does_not_replace_the_doc(tmp_path: Path, how: str) -> None:
+    doc = _with_history(tmp_path, "plan", "Printer repair")
+    inside = doc.with_suffix(".doc") / "notes.md"
+    inside.write_text(HEAD + "Notes\n")
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    with pytest.raises(ValueError, match="in the folder of the document"):
+        if how == "move":
+            move_document(inside, doc, overwrite=True)
+        else:
+            copy_document(inside, doc, None)
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
 
 
 def test_a_failed_replace_leaves_both_documents_as_they_were(
