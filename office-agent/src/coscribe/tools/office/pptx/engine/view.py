@@ -310,7 +310,9 @@ def _draw_natives(root: ET.Element, slide: Any, emu_per_px: float, copied: list[
 def _notes(slide: Any) -> str:
     if not slide.has_notes_slide:
         return ""
-    return str(slide.notes_slide.notes_text_frame.text or "")
+    frame = slide.notes_slide.notes_text_frame
+    # A notes page can hold only the slide's picture and a page number.
+    return str(frame.text or "") if frame is not None else ""
 
 
 def _transition(slide: Any) -> str | None:

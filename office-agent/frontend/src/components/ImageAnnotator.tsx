@@ -276,7 +276,14 @@ export function ImageAnnotator({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (textDraft) return;
+      if (textDraft) {
+        if (e.key !== "Escape") return;
+        // Gives up the words being typed, not the marks already made. During composition the key is
+        // the input method's; either way the dialogs behind don't get it.
+        e.stopImmediatePropagation();
+        if (!e.isComposing) setTextDraft(null);
+        return;
+      }
       const mod = e.ctrlKey || e.metaKey;
       if (e.key === "Escape") {
         // The annotator is opened over a dialog that also closes on Escape: only this one goes.
@@ -370,8 +377,7 @@ export function ImageAnnotator({
           onChange={(e) => setTextDraft({ ...textDraft, value: e.target.value })}
           onBlur={commitText}
           onKeyDown={(e) => {
-            if (e.key === "Enter") commitText();
-            if (e.key === "Escape") setTextDraft(null);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) commitText();
           }}
         />
       )}

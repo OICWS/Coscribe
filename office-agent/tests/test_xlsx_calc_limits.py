@@ -382,7 +382,7 @@ def test_a_general_number_is_not_rounded_as_displayed(tmp_path: Path) -> None:
         (150.5, "[>100]0.0;0", True),
         (50.5, "[>100]0.0;0", False),
         (50.5, "[Red][<=100]0;0.0", False),
-        (-0.5, "0;[<0]0.0;0", False),
+        (-0.5, "0;[<0]0.0;0", True),
     ],
 )
 def test_whether_a_number_is_shown_as_it_is(value: float, number_format: str, exact: bool) -> None:

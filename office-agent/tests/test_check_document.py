@@ -69,6 +69,34 @@ def test_a_deck_is_checked_slide_by_slide(tmp_path: Path) -> None:
     assert fonts["evidence"] == "Comic Sans MS" and fonts["severity"] == "warning"
 
 
+@pytest.mark.parametrize("place", ["group", "nested", "table", "grouped table"])
+@pytest.mark.parametrize("font", ["Budget Brand Sans", "Arial", "+mn-lt"])
+def test_a_font_is_named_wherever_its_text_stands(tmp_path: Path, place: str, font: str) -> None:
+    path = _deck(tmp_path)
+    prs = Presentation(str(path))
+    shapes = prs.slides[0].shapes
+    box = (Emu(914400), Emu(3000000), Emu(3000000), Emu(500000))
+    if "table" in place:
+        frame = shapes.add_table(1, 1, *box)
+        text = frame.table.cell(0, 0).text_frame
+        if place == "grouped table":
+            shapes.add_group_shape()._element.append(frame._element)
+    else:
+        group = shapes.add_group_shape()
+        group = group.shapes.add_group_shape() if place == "nested" else group
+        text = group.shapes.add_textbox(*box).text_frame
+    run = text.paragraphs[0].add_run()
+    run.text, run.font.name = "Total", font
+    prs.save(str(path))
+
+    named = [
+        f["evidence"]
+        for f in _check(tmp_path, "deck.pptx")["findings"]
+        if f["where"] == {"part": "fonts"}
+    ]
+    assert named == ([font] if font == "Budget Brand Sans" else [])
+
+
 def test_a_group_moved_on_the_slide_is_checked_where_it_is_drawn(tmp_path: Path) -> None:
     path = _deck(tmp_path)
     prs = Presentation(str(path))

@@ -215,6 +215,7 @@
   "receiptSlideMoved": "move slide {from} to {to}",
   "receiptSlideOrder": "slide order",
   "receiptSvgFidelity": "Visual fidelity of slide {slide} after SVG conversion",
+  "receiptMixedFidelity": "Visual fidelity of slide {slide}, converted because the edited text mixes formats",
   "receiptSizeFidelity": "Visual fidelity after full-HD conversion",
   "sourcePagesUnavailable": "Read-only: The source pages for this presentation are unavailable. Ask Coscribe to change it, or open it in PowerPoint.",
   "fileChangedSinceBuild": "The file has changed since Coscribe built it. Review the changes before editing.",

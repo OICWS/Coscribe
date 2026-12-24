@@ -1,0 +1,107 @@
+[
+ {
+  "kind": "docx",
+  "part": "/word/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:axId",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "docx",
+  "part": "/word/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:catAx/c:axId",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "docx",
+  "part": "/word/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:catAx/c:crossAx",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "docx",
+  "part": "/word/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:valAx/c:axId",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "docx",
+  "part": "/word/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:valAx/c:crossAx",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "pptx",
+  "part": "/ppt/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:barChart/c:axId",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "pptx",
+  "part": "/ppt/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:catAx/c:axId",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "pptx",
+  "part": "/ppt/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:catAx/c:crossAx",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "pptx",
+  "part": "/ppt/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:valAx/c:axId",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "pptx",
+  "part": "/ppt/charts/chart.xml",
+  "id": "Sch_AttributeValueDataTypeDetailed",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:valAx/c:crossAx",
+  "why": "A bar chart's axis numbers are negative, as in python-pptx's chart template; the schema wants unsigned ones. To fix or list in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "pptx",
+  "part": "/ppt/slides/slide.xml",
+  "id": "Sch_InvalidChildinLeafElement",
+  "node": "/p:sld/p:cSld/p:spTree/p:sp/p:txBody/a:p/a14:m",
+  "why": "An equation. The SDK does not know that a14:m holds one, which is how PowerPoint writes it. Nothing to fix."
+ },
+ {
+  "kind": "xlsx",
+  "part": "/xl/styles.xml",
+  "id": "Sch_UnexpectedElementContentExpectingComplex",
+  "node": "/x:styleSheet/x:fonts/x:font",
+  "why": "openpyxl writes a font's settings in another order than the schema's (#1895)."
+ },
+ {
+  "kind": "xlsx",
+  "part": "/xl/charts/chart.xml",
+  "id": "Sch_UnexpectedElementContentExpectingComplex",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:ofPieChart",
+  "why": "A pie of pie chart lacks its required type where the schema wants it. To fix in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "xlsx",
+  "part": "/xl/charts/chart.xml",
+  "id": "Sch_UnexpectedElementContentExpectingComplex",
+  "node": "/c:chartSpace/c:chart/c:plotArea/c:scatterChart",
+  "why": "A scatter chart lacks the required scatterStyle. To fix in V2 of batch 47 (#1341)."
+ },
+ {
+  "kind": "xlsx",
+  "part": "/xl/pivotTables/pivotTable.xml",
+  "id": "Sch_UndeclaredAttribute",
+  "node": "/x:pivotTableDefinition",
+  "why": "openpyxl writes a relationship id that the schema has no place for. To fix or list in V2 of batch 47 (#1341)."
+ }
+]
