@@ -279,6 +279,28 @@ def test_web_search_does_not_call_a_refusal_no_results(monkeypatch: pytest.Monke
     assert len(asked) == 2 * first
 
 
+def test_a_shorter_wait_from_a_search_at_the_same_time_does_not_end_a_longer_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = {"retry-after": "600"}
+    asked = _served_engines(monkeypatch, 429, headers)
+    watch = _search._watch
+    with pytest.raises(_search._RefusedError):
+        _search._ask("brave", "a", 5, None)
+    kept = _search._refusals[None, "brave"]
+    _search._refusals.clear()
+    monkeypatch.setattr(
+        _search,
+        "_watch",
+        lambda e, n: (_search._refusals.update({(None, n): kept}), watch(e, n))[1],
+    )
+    headers["retry-after"] = "60"
+    with pytest.raises(_search._RefusedError):
+        _search._ask("brave", "b", 5, None)
+    assert len(asked) == 2
+    assert _search._refusals[None, "brave"] is kept
+
+
 def test_web_search_does_not_say_that_an_empty_page_means_no_match(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

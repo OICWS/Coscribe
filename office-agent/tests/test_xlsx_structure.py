@@ -1085,7 +1085,10 @@ def test_an_empty_cell_with_a_link_stays_empty(tmp_path: Path, place: str) -> No
     path = _book(tmp_path)
     book = load_workbook(path)
     address = {"target": "https://example.com/gate", "location": "Sales!B9"}[place]
-    # The second cell shows its own address, which is a text of the file.
+    # The second cell shows its own address, which is a text of the file. So does the third, where
+    # Python has one object for each of the short texts.
+    book["Summary"]["B4"] = "a"
+    book["Summary"]["B4"].hyperlink = Hyperlink(ref="B4", target="a")
     for at, text in (("B2", "Gate"), ("B3", address)):
         book["Summary"][at] = text
         book["Summary"][at].hyperlink = Hyperlink(ref=at, **{place: address})
@@ -1101,4 +1104,5 @@ def test_an_empty_cell_with_a_link_stays_empty(tmp_path: Path, place: str) -> No
     _edit(path, {"op": "add_sheet", "name": "Extra"})
     assert shown() == 1
     assert _xml(path).count(f">{address}<") == 1
+    assert "| a |" in SpreadsheetToolkit(tmp_path).read_xlsx(path.name, "Summary")
     assert 'ref="B2"' in _xml(path)

@@ -7,6 +7,7 @@ when it saves, so the stored text is what a round trip keeps."""
 from __future__ import annotations
 
 import re
+from types import FunctionType
 from typing import Any
 
 _ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
@@ -67,11 +68,27 @@ def open_workbook(
     address into the empty cell that holds it, where Excel shows nothing. It takes no `rich_text`:
     openpyxl's rich texts drop those characters too."""
     from openpyxl.cell.text import Text
-    from openpyxl.reader.excel import ExcelReader
+    from openpyxl.reader import excel
     from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
     from openpyxl.xml.functions import iterparse
 
-    class Reader(ExcelReader):
+    class SheetReader(excel.WorksheetReader):  # type: ignore[name-defined,misc]
+        def bind_hyperlinks(self) -> None:
+            # openpyxl puts a link's address into an empty cell, and nothing tells it from a text
+            # afterwards.
+            filled = {at for at, cell in self.ws._cells.items() if cell.value is not None}
+            super().bind_hyperlinks()
+            for at, cell in self.ws._cells.items():
+                if cell.hyperlink and at not in filled:
+                    cell._value, cell.data_type = None, "n"
+
+    # openpyxl has no setting for the class that reads a sheet, and replacing it in the module would
+    # reach a workbook that another thread opens.
+    read_sheets: Any = FunctionType(
+        excel.ExcelReader.read_worksheets.__code__, {**vars(excel), "WorksheetReader": SheetReader}
+    )
+
+    class Reader(excel.ExcelReader):
         package: Any
         parser: Any
         wb: Any
@@ -88,17 +105,7 @@ def open_workbook(
                         node.clear()
 
         def read_worksheets(self) -> None:
-            super().read_worksheets()
-            for sheet in self.wb.worksheets if not self.read_only else ():
-                for cell in sheet._cells.values():
-                    link = cell.hyperlink
-                    # A text the file holds is another object, also when it reads the same.
-                    if (
-                        link
-                        and cell.value is not None
-                        and cell.value is (link.target or link.location)
-                    ):
-                        cell._value, cell.data_type = None, "n"
+            read_sheets(self)
             read = []
             for name in self.parser.defined_names.definedName:
                 known = _READ_BY_OPENPYXL.get(name.is_reserved)

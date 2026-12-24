@@ -107,8 +107,14 @@ def _ask(name: str, query: str, max_results: int, proxy: str | None) -> list[dic
     if results or not refusals:
         return results
     with _memory_lock:
-        _refusals[proxy, name] = refusals[-1]
+        # Another search asked at the same time and may have been told to wait longer.
+        earlier = _refusals.get((proxy, name))
+        _refusals[proxy, name] = max((e for e in (earlier, refusals[-1]) if e), key=_until)
     raise refusals[-1]
+
+
+def _until(refusal: _RefusedError) -> float:
+    return refusal.until
 
 
 def _watch(engine: DDGS, name: str) -> list[_RefusedError]:
