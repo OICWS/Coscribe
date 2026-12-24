@@ -97,7 +97,7 @@ def _inside(texts: Iterable[Any]) -> list[str]:
 
 
 def _word(path: Path) -> tuple[list[str], list[str]]:
-    from coscribe_docx import Table, Unread, blocks, open_document, texts
+    from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, texts
     from docx import Document
     from docx.text.paragraph import Paragraph as Styled
 
@@ -123,7 +123,10 @@ def _word(path: Path) -> tuple[list[str], list[str]]:
         if block.text.strip() or mark:
             text.append(mark + block.text)
         text += _inside(texts([block]))
-    for name, story in open_document(path.read_bytes()).stories:
+    opened = open_document(path.read_bytes())
+    if unread := [name for name in opened.unread() if name != LIST_MARKERS]:
+        text.append(f"[not read: {', '.join(unread)}]")
+    for name, story in opened.stories:
         if "note" in name:
             words = (said.text.strip() for said in texts(blocks(story)))
             text.append(f"[{name}] {' / '.join(filter(None, words))}")

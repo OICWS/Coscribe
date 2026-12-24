@@ -12,13 +12,16 @@ their own. Each missed something another one showed, and none said so.
 - `coscribe_xlsx.open_workbook` is the one way to open a workbook. It keeps text as Excel shows it
   (`Box005F_R12`), print areas made by a formula, and the ranges of an advanced filter. A test
   fails when code opens a workbook another way (bugs 362, 379).
+- The built-in calculator works with the shown text of a cell and stores a text result with its
+  escapes: `=LEN(A1)` counted `_x000D_` as seven characters.
 - Search, Compare, the request check and the presentation source check also read headers,
   footers and the notes a document refers to, with the way there: `inside: "footnote 2, paragraph
   1"`.
 - `coscribe_docx.open_document` opens a Word file for reading and names what it shows and no reader
   turns into text: comments, charts, WordArt, form fields, and any element the reader does not know.
   Compare lists these under `not_compared`, list numbers too. Search marks such a file as partly
-  searched, but not for list numbers: every numbered document would be marked.
+  searched, but not for list numbers: every numbered document would be marked. The structure view
+  and the request check name the same things.
 - A match inside a text box or an inner table says where: `inside: "table 1, row 2, column 1"`.
 - What can't be read is named and the rest is still read: a chart sheet (bugs 182, 278), a
   document imported into a Word file, WordArt, charts and SmartArt in it, the unsearched end of a
@@ -38,5 +41,4 @@ their own. Each missed something another one showed, and none said so.
 ## Follow-ups
 - The charts on a chart sheet are not compared, only named.
 - Grep does not search `.docm` and `.xlsm`, as before.
-- The built-in calculator saves the text result of `="_x0041_"` without the escape, as before.
 - `chart_checks.py` in `coscribe-pptx` still opens its embedded workbook itself.

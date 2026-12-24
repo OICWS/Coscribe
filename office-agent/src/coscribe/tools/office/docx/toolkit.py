@@ -106,7 +106,7 @@ class DocxToolkit(WorkspaceToolkit):
         if view == "structure":
             from docx import Document
 
-            return cap_read_output(describe(Document(str(file_path))), rest)
+            return cap_read_output(describe(Document(str(file_path)), file_path.read_bytes()), rest)
         if view != "text":
             raise ValueError('view is "text" or "structure"')
         with file_path.open("rb") as docx_file:

@@ -322,7 +322,9 @@ def _with_note(path: Path, note: str, kind: str = "footnote") -> Path:
         f'<w:{kind} w:id="{n}">{_p(text)}</w:{kind}>' for n, text in ((1, "7849"), (2, note))
     )
     parts[f"word/{kind}s.xml"] = (
-        f'<w:{kind}s {_NAMES}>{held}<w:{kind} w:id="3">{_p("7849")}</w:{kind}></w:{kind}s>'
+        f'<w:{kind}s {_NAMES}><w:{kind} w:id="0" w:type="separator">{_p("Notes to the total")}'
+        f'</w:{kind}><w:{kind} w:id="-1" w:type="continuationSeparator">{_p("")}</w:{kind}>'
+        f'{held}<w:{kind} w:id="3">{_p("7849")}</w:{kind}></w:{kind}s>'
     ).encode()
     links = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     link = f'<Relationship Id="n1" Type="{links}/{kind}s" Target="{kind}s.xml"/>'.encode()
@@ -362,6 +364,13 @@ def test_every_reader_finds_text_around_the_body(tmp_path: Path, kind: str) -> N
     assert compare_files(before, after)["changes"] == [
         {"change": "changed", "where": place, "before": "See 7849", "after": "See 8963"}
     ]
+
+
+@pytest.mark.parametrize("kind", ["footnote", "endnote"])
+def test_words_typed_into_the_line_above_notes_are_found(tmp_path: Path, kind: str) -> None:
+    _with_note(tmp_path / "a.docx", "See 7849", kind)
+    (match,) = _search(tmp_path)(query="Notes to")["matches"]
+    assert match["inside"] == f"{kind} separator, paragraph 1"
 
 
 def test_what_a_word_file_brings_in_from_another_is_named(tmp_path: Path) -> None:
@@ -439,13 +448,20 @@ _ART = '<w:pict><v:textpath xmlns:v="urn:schemas-microsoft-com:vml" string="7849
 def test_what_shows_words_of_its_own_is_named(
     tmp_path: Path, run: str, named: list[str] | None
 ) -> None:
+    from docx import Document
+
+    from coscribe.runtime_lg.request_check import _word
     from coscribe.tools._compare_documents import compare_files
+    from coscribe.tools.office.docx._structure import describe
 
     path = _docx(tmp_path / "a.docx", f"<w:p>{_RUN('Total')}<w:r>{run}</w:r></w:p>")
     assert _search(tmp_path)(query="Total").get("partly_searched") == (
         ["a.docx"] if named else None
     )
     assert compare_files(path, path).get("not_compared") == named
+    line = f"not read: {', '.join(named or [])}"
+    assert (f"[{line}]" in _word(path)[1]) == bool(named)
+    assert describe(Document(str(path)), path.read_bytes()).startswith(line) == bool(named)
 
 
 def test_the_search_names_the_way_to_an_inner_table_and_a_text_box(tmp_path: Path) -> None:

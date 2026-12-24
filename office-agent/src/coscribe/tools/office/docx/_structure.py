@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from coscribe_docx import Table, Unread, blocks, texts
+from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, texts
 
 from ..markdown_blocks import Block, parse_blocks
 from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
@@ -391,11 +391,12 @@ def summary(document: Any) -> dict[str, object]:
     }
 
 
-def describe(document: Any) -> str:
+def describe(document: Any, data: bytes) -> str:
     """The document's structure as text: one line per top-level block in order (a paragraph's
     style and the start of its text, a table's size, style and first row, a picture's size, a
-    contents list, a section break), then each section's page, header and footer. What the
-    markdown view leaves out, for checking a document before and after an edit."""
+    contents list, a section break), then each section's page, header and footer, and the notes.
+    What the markdown view leaves out, for checking a document before and after an edit. First
+    what the document (`data`) shows that is not read here."""
     from docx.oxml.ns import qn
 
     from ._tables import is_blank
@@ -464,6 +465,11 @@ def describe(document: Any) -> str:
             f"header: {_said(blocks(section.header._element)) or '(none)'}; "
             f"footer: {_said(blocks(section.footer._element)) or '(none)'}"
         )
+    opened = open_document(data)
+    notes = [(name, story) for name, story in opened.stories if "note" in name]
+    lines += [f"{name}: {cut(_said(blocks(story)))}" for name, story in notes]
+    if unread := [name for name in opened.unread() if name != LIST_MARKERS]:
+        lines.insert(0, f"not read: {', '.join(unread)}")
     return "\n".join(lines)
 
 

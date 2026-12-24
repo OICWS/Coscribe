@@ -133,6 +133,11 @@ class Package:
             for number, note in enumerate(ids, 1):
                 if note in notes:
                     yield f"{kind} {number}", notes[note]
+            # The line above the notes, which a person can replace with words.
+            for note in notes.values() if ids else ():
+                words = any((t.text or "").strip() for t in note.iter(f"{W}t"))
+                if words and note.get(f"{W}type", "normal") != "normal":
+                    yield f"{kind} separator", note
 
     def _references(self, kind: str) -> Iterator[Any]:
         for reference in self.document.iter(f"{W}{kind}Reference"):
