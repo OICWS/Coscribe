@@ -687,3 +687,24 @@ async def test_an_unconverted_chat_withholds_all_file_offers_after_restart(tmp_p
             assert await named_elsewhere(saver, "mine", names) == (
                 names if damaged else {"shared.txt"}
             )
+
+
+async def test_workflow_file_references_survive_without_messages(tmp_path):
+    from langgraph.checkpoint.base import empty_checkpoint
+
+    from coscribe.conversation.chat_files import named_elsewhere
+    from coscribe.runtime_lg import CheckpointConversations
+
+    original = tmp_path / "runtime_lg_checkpoints.sqlite"
+    cfg = {"configurable": {"thread_id": "run~step", "checkpoint_ns": ""}}
+    async with CheckpointConversations.open(original) as saver:
+        cp = empty_checkpoint()
+        cp["channel_values"]["values"] = {"input": "docs/Report.xlsx"}
+        saved = await saver.aput(cfg, cp, {}, {})
+        await saver.aput_writes(saved, [("values", {"result": "out.docx"})], "task")
+        await saver.aput(saved, empty_checkpoint(), {}, {})
+    assert not list((tmp_path / "chats").glob("*.jsonl"))
+    async with CheckpointConversations.open(original) as saver:
+        names = {"report.xlsx", "out.docx", "unrelated.txt"}
+        assert await named_elsewhere(saver, "mine", names) == {"report.xlsx", "out.docx"}
+        assert await named_elsewhere(saver, "run~step", names) == set()
