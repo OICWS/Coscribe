@@ -777,14 +777,16 @@ def test_codes_around_a_name_do_not_hide_it(tmp_path: Path) -> None:
     said += f'<property name="Clients">{vector}</property></Properties>'
     box = f'<wsDr xmlns:a="{kind}"><a:p><a:r><a:t>Rae </a:t></a:r><a:r><a:t>Lund</a:t></a:r></a:p>'
     box += "<a:p>1.5</a:p></wsDr>"
-    saved = "<a><n v='7'/><s v='Li'/><n v='2125551234'/><z formatCode='&quot;Rae Lund&quot;0'/>"
-    saved += "<scenario name='x'><inputCells val='Q'/></scenario><y>Our lead</y><filter val='Ann'/>"
-    saved += "<person displayName='c' userId='r@x.org'/><connection name='c'>"
+    saved = "<a><n v='7'/><s v='Li'/><n v='2125551234'/><scenario name='x'><inputCells val='Q'/>"
+    saved += (
+        "</scenario><z formatCode='&quot;Rae Lund&quot;0&quot;212 555 1234&quot;'/><y>Our lead</y>"
+    )
+    saved += "<filter val='Ann'/><person displayName='c' userId='r@x.org'/><connection name='c'>"
     saved += "<dbPr connection='PWD=1' command='SELECT 2'/></connection></a>"
     _repack(path, **{"docProps__custom.xml": said, "xl__draw.xml": box, "xl__pivot.xml": saved})
     note = str(_note(path, "Remove the client name “A&B Bay”."))
     told = "] x | Q;] c | PWD=1 | SELECT 2;filter] Ann;c | r@x.org;draw.xml] Rae Lund\n;"
-    told += "pivot.xml] Rae Lund | Our lead | Li | 2125551234;[link] https://example.com/A&B%20Bay_2.xlsx"
+    told += "pivot.xml] Rae Lund | 212 555 1234 | Our lead | Li | 2125551234;[link] https://example.com/A&B%20Bay_2.xlsx"
     assert all(said in note for said in told.split(";"))
     stored = "xl/worksheets/_rels/sheet4.xml.rels (1), docProps/custom.xml (1)"
     assert "sheets/sheet1 to 4.xml (1 each)" in note and stored in note, note

@@ -74,8 +74,12 @@ DIALOGS = {
     "fileSharing": ("who protected the file", ("userName",)),
     "mailSubject": ("subject of a mail merge", ("val",)),
 }
-# Two words, an address or Chinese: what a person writes and a program's own values are not.
-_WORDS = re.compile(r"[^\W\d_]{2,}[ ,].*[^\W\d_]{2,}|@|[\u4e00-\u9fff]")
+# Two words, an address, Chinese or a phone number: what a person writes and a program's own values
+# are not.
+_WORDS = re.compile(
+    r"[^\W\d_]{2,}[ ,].*[^\W\d_]{2,}|@|[\u4e00-\u9fff]"
+    r"|(?<![\w.-])\+?\(?\d{2,4}\)?[ -]\d{3,4}[ -]\d{3,4}(?![\w.-])"
+)
 # Fonts, styles, themes, layouts and formats, whose names a program gives, and sheets and field
 # codes, which are read elsewhere.
 _GIVEN = frozenset(
@@ -116,7 +120,11 @@ def loose_words(root: Any) -> Iterator[str]:
             name = key.rpartition("}")[2]
             if pattern := _IN_PATTERN.get(kind if kind == "lvlText" else name):
                 texts = (" ".join(text.split()) for text in pattern.findall(value))
-                yield from (text for text in texts if re.search(r"[^\W\d_]{3}", text))
+                yield from (
+                    text
+                    for text in texts
+                    if re.search(r"[^\W\d_]{3}|\d{7}", text) or _WORDS.search(text)
+                )
                 continue
             own = name in _CODE or (kind, name) in _GIVEN_HERE
             if not own and _WORDS.search(value):
