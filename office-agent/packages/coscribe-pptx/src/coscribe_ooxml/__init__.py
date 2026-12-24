@@ -40,6 +40,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from ._pictures import upright_picture as upright_picture
+
 _SCHEMA_DIR = Path(__file__).parent / "_ooxml_schemas" / "transitional"
 _PML_XSD = _SCHEMA_DIR / "pml.xsd"
 CHART_SCHEMA = _SCHEMA_DIR / "dml-chart.xsd"

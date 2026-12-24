@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from coscribe_pptx.slide_text import read_slide
+
 OVERFLOW_TOLERANCE_PT = 1.0
 
 if TYPE_CHECKING:
@@ -53,17 +55,20 @@ _PLACEHOLDER_LEFTOVER_RE = re.compile(
 
 def leftover_placeholder_warnings(prs: PresentationType) -> list[dict[str, object]]:
     """Flag every shape whose text still matches `_PLACEHOLDER_LEFTOVER_RE`.
-    Scans every shape on every slide, not just title/body placeholders --
+    Scans everything a slide shows, in groups, tables and charts too, not just title/body
+    placeholders --
     FillTemplate only ever writes into those two, so a template's
     own other, undesigned-for text (a decorative caption, a leftover
     sample stat) never gets touched by that tool at all, and this is the
     QA net that catches it reaching the user's file regardless."""
     warnings: list[dict[str, object]] = []
     for index, slide in enumerate(prs.slides, start=1):
-        for shape in slide.shapes:
-            if not shape.has_text_frame:
-                continue
-            match = _PLACEHOLDER_LEFTOVER_RE.search(shape.text_frame.text)
+        shown: dict[int, list[str]] = {}
+        for passage in read_slide(slide):
+            if passage.kind not in ("notes", "picture", "unread"):
+                shown.setdefault(passage.shape, []).append(passage.text)
+        for texts in shown.values():
+            match = _PLACEHOLDER_LEFTOVER_RE.search("\n".join(texts))
             if match:
                 warnings.append({"slide": index, "text": match.group(0)})
     return warnings

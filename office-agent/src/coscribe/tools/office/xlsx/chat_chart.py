@@ -4,7 +4,8 @@ import math
 from pathlib import Path
 from typing import Any, Literal
 
-from .column_widths import chart_number_scale, displayed_text
+from .cell_text import displayed_text
+from .column_widths import chart_number_scale
 
 ChartKind = Literal["bar", "line", "stacked", "pie"]
 
@@ -66,7 +67,7 @@ def _series(sheet: Any, address: str, length: int) -> tuple[dict[str, Any], set[
             raise ValueError(_NO_VALUE.format(reference=reference))
         values.append(value)
         number_format = cell.number_format or "General"
-        display = displayed_text(value, number_format)
+        display = displayed_text(value, number_format).strip()
         formatted.append(display if len(display) <= 120 else str(value))
         scales.add(chart_number_scale(value, number_format))
     return {
@@ -90,7 +91,7 @@ def _keep_top(
         if rest:
             total = sum(item["values"][i] for i in rest)
             values.append(total)
-            display.append(displayed_text(total, item["format"]))
+            display.append(displayed_text(total, item["format"]).strip())
         item["values"], item["display"] = values, display
     return [labels[i] for i in kept] + ([rest_label] if rest else []), len(rest)
 

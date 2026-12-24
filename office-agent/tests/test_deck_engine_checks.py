@@ -405,6 +405,34 @@ def test_a_count_in_another_unit_is_known_and_a_rounded_one_is_not() -> None:
     assert number_values("100km") == [("100", Decimal(100))]
 
 
+@pytest.mark.parametrize(
+    ("source", "shown", "flagged"),
+    [
+        ("Net change: -126.5 units", "Net change: 126.5 units", "126.5"),
+        ("Net change: 126.5 units", "Net change: -126.5 units", "-126.5"),
+        ("净变化 −64.75 吨", "净变化 +64.75 吨", "64.75"),
+        ("同比 64.75%", "同比-64.75%", "-64.75"),
+        ("-$126.5", "$126.5", "126.5"),
+        ("Net change: -126.5 units", "Net change: –126.5 units", ""),
+        ("-126.5 and 126.5", "126.5", ""),
+        ("(126.5)", "-126.5", ""),
+        ("2019-2023", "2023", ""),
+        ("5万-10.5万", "10.5万", ""),
+        ("COVID-19.5", "19.5", ""),
+        ("range 100 -126.5", "126.5", ""),
+        ("- 126.5 units", "126.5 units", ""),
+    ],
+)
+def test_a_number_with_the_other_sign_is_a_warning(
+    tmp_path: Path, source: str, shown: str, flagged: str
+) -> None:
+    body = f'<text x="64" y="400" font-size="24" fill="#1E2A36">{shown}</text>'
+    _, warnings = _findings(tmp_path, body, sources=[source])
+    signs = [w for w in warnings if "other sign" in w]
+    assert len(signs) == bool(flagged) and warnings == signs
+    assert not flagged or f"sign: {flagged}." in signs[0]
+
+
 def test_a_unit_spelled_out_in_brackets_is_not_a_claim() -> None:
     assert [n for n, _ in claims("出口量(万辆) · Exports (10,000 units)")] == []
     assert [n for n, _ in claims("均价（USD 10,000 per vehicle）")] == []

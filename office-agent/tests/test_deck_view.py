@@ -272,8 +272,12 @@ def test_a_deck_coscribe_did_not_build_is_drawn_read_only_through_the_office_pro
 
     deck = tmp_path / "theirs.pptx"
     prs = Presentation()
-    prs.slides.add_slide(prs.slide_layouts[6])
-    prs.slides.add_slide(prs.slide_layouts[6])
+    for text in ("First note", ""):
+        notes = prs.slides.add_slide(prs.slide_layouts[6]).notes_slide
+        notes.notes_text_frame.text = text
+    # The second notes page holds only the slide's picture and a number.
+    body = notes.notes_placeholder._element
+    body.getparent().remove(body)
     prs.save(str(deck))
     calls: list[Path] = []
 
@@ -292,6 +296,7 @@ def test_a_deck_coscribe_did_not_build_is_drawn_read_only_through_the_office_pro
         "slide 1",
         "slide 2",
     ]
+    assert [s["notes"] for s in read["slides"]] == ["First note", ""]
     svg = foreign_slide_svg(deck, 1, state)
     assert 'viewBox="0 0 1280 720"' in svg and "data:image/png;base64," in svg
     assert len(calls) == 1  # the second read found the PDF made for this version of the file

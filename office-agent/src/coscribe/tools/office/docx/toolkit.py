@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from io import BytesIO
 from itertools import count
 from pathlib import Path
 from typing import Any
 
 from coscribe_docx.package import Package
-from coscribe_ooxml import assert_wml_valid
+from coscribe_ooxml import assert_wml_valid, upright_picture
 
 from ..._file_locks import locked_by_path
 from ..._output_truncation import cap_read_output
@@ -313,9 +314,11 @@ class DocxToolkit(WorkspaceToolkit):
         paragraph = document.add_paragraph()
         run = paragraph.add_run()
         try:
-            picture = run.add_picture(str(image_file))
+            picture = run.add_picture(BytesIO(upright_picture(image_file.read_bytes())))
         except Exception as error:  # python-docx raises UnrecognizedImageError
             raise ValueError(f"{image_path} is not a PNG, JPEG, GIF or BMP image") from error
+        # A stream has no filename for python-docx to name the picture by.
+        picture._inline.graphic.graphicData.pic.nvPicPr.cNvPr.name = image_file.name
         target = min(int(Inches(width)), column) if width > 0 else min(picture.width, column)
         picture.height = Emu(int(picture.height * target / picture.width))
         picture.width = Emu(target)
