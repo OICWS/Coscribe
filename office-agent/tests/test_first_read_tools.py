@@ -77,6 +77,21 @@ def test_two_reads_in_one_answer_bring_the_tools_once() -> None:
     assert given[1] == []
 
 
+def test_a_tool_a_search_already_gave_in_full_is_not_sent_again() -> None:
+    found = [
+        {"name": "ReplaceDocumentText", "description": "", "parameters": {}},
+        {"name": "CheckDocument", "summary": "Only named."},
+    ]
+    call = {"name": "ToolSearch", "args": {"query": "word"}, "id": "0"}
+    search = [
+        AIMessage(content="", tool_calls=[call]),
+        ToolMessage(content=json.dumps(found), tool_call_id="0", name="ToolSearch"),
+    ]
+    shown = with_edit_tools([*search, *_read("a.docx", "1")], _hidden(), _describe)
+    assert shown[:2] == search
+    assert _given(shown[2:]) == [["CheckDocument"]]
+
+
 def test_a_tool_the_agent_does_not_have_is_never_offered() -> None:
     history = _read("a.docx", "1")
     assert with_edit_tools(history, {}, _describe) == history

@@ -41,18 +41,33 @@ def _office_reads(messages: Sequence[AnyMessage]) -> dict[str, tuple[str, ...]]:
     return reads
 
 
+def _found(message: ToolMessage) -> set[str]:
+    """The tools a `ToolSearch` result already gave in full; its weaker matches are only named."""
+    if message.name != "ToolSearch" or not isinstance(message.content, str):
+        return set()
+    try:
+        matches = json.loads(message.content)
+    except json.JSONDecodeError:
+        return set()
+    if not isinstance(matches, list):
+        return set()
+    return {str(m.get("name")) for m in matches if isinstance(m, dict) and "parameters" in m}
+
+
 def with_edit_tools(
     messages: Sequence[AnyMessage],
     hidden: Mapping[str, Any],
     describe: Callable[[Any], dict[str, Any]],
 ) -> list[AnyMessage]:
     """The history with each format's usual tools on the first successful read of that format.
-    A tool goes out once, and only when it is one of `hidden`: the tools this agent may run
-    but whose schemas the request does not already carry."""
+    A tool goes out once, not again after a search found it, and only when it is one of
+    `hidden`: the tools this agent may run but that are not bound."""
     reads = _office_reads(messages)
     shown: list[AnyMessage] = []
     given: set[str] = set()
     for message in messages:
+        if isinstance(message, ToolMessage):
+            given |= _found(message)
         if (
             isinstance(message, ToolMessage)
             and message.status != "error"

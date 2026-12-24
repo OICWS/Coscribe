@@ -8,7 +8,8 @@ on searching before it changed anything (Batch 46 T11 in #1341).
   chat goes to the model with the schemas of that format's usual edit tools, ready for `UseTool`.
 - Only the request carries them. The tool list, the system prompt and the stored result do not
   change, and later requests repeat the earlier ones, so the provider's cache holds.
-- A tool goes out once per chat, and only when the agent has it and its schema is not already bound.
+- A tool goes out once per chat, not again after a search returned its schema, and only when the
+  agent has it and it is not already bound.
 
 ## Not chosen
 - `RunPython` is not among them: scripts stay the choice for what no edit tool does.
