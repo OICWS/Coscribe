@@ -149,9 +149,7 @@ class TemplateToolsMixin(ToolkitBase):
                 left_text, right_text = sb.split_two_column(remaining_chunk)
                 left_blocks = parse_blocks(left_text)
                 right_blocks = parse_blocks(right_text)
-                left_headings = [b for b in left_blocks if b.kind == "heading"]
-                title = left_headings[0].text if left_headings else ""
-                left_body = [b for b in left_blocks if b.kind != "heading"]
+                title, left_body = sb.title_and_body(left_blocks)
                 if any(b.kind == "table" for b in left_body) or any(
                     b.kind == "table" for b in right_blocks
                 ):
@@ -174,10 +172,9 @@ class TemplateToolsMixin(ToolkitBase):
                 continue
 
             blocks = parse_blocks(remaining_chunk)
-            headings = [block for block in blocks if block.kind == "heading"]
-            title = headings[0].text if headings else ""
-            table_blocks = [block for block in blocks if block.kind == "table"]
-            other_blocks = [block for block in blocks if block.kind not in ("heading", "table")]
+            title, body = sb.title_and_body(blocks)
+            table_blocks = [block for block in body if block.kind == "table"]
+            other_blocks = [block for block in body if block.kind != "table"]
 
             if layout_id == "icon-list":
                 if table_blocks:
@@ -206,7 +203,7 @@ class TemplateToolsMixin(ToolkitBase):
                 self._require_single_table(table_blocks)
                 sb.add_table_slide(prs, title, table_blocks[0].rows)
             else:
-                sb.add_bullet_slide(prs, title, blocks)
+                sb.add_bullet_slide(prs, title, body)
         prs.save(write.package)
         report = write.commit(write.files)
 
@@ -289,9 +286,7 @@ class TemplateToolsMixin(ToolkitBase):
                     f"chunk {index} has one) -- use WritePresentation for a table "
                     f"slide."
                 )
-            headings = [block for block in blocks if block.kind == "heading"]
-            title = headings[0].text if headings else ""
-            body_blocks = [block for block in blocks if block.kind != "heading"]
+            title, body_blocks = sb.title_and_body(blocks)
             if title:
                 if slide.shapes.title is None:
                     raise ValueError(
