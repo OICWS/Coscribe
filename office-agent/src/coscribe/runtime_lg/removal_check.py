@@ -14,6 +14,7 @@ import re
 import zipfile
 from collections import Counter
 from collections.abc import Iterator, Sequence
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -43,7 +44,6 @@ UNSEEN = (
 _LINES = 40
 _LINE_CHARS = 200
 _HITS = 3
-_STORED = 20
 _PACKAGE_BYTES = 50_000_000
 
 _TAKES_OUT = re.compile(
@@ -449,6 +449,18 @@ def _holder(node: Any) -> Any:
     )
 
 
+def _mixed(root: Any) -> set[Any]:
+    """The outermost elements that have text of their own between their children. Only custom data
+    is written like this, and a name can go on from one element into the next."""
+    found: set[Any] = set()
+    for node in root.iter():
+        own = (node.text, *(child.tail for child in node)) if len(node) else ()
+        if any(said and said.strip() for said in own):
+            if not any(up in found for up in node.iterancestors()):
+                found.add(node)
+    return found
+
+
 def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, str]]:
     """Every text and attribute of a part: where it stands, what it says, and whether it is
     new, already in the list of what is out of sight, or of the kind that the reader gives.
@@ -457,11 +469,19 @@ def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, str]]:
         yield from _pdf_pieces(root)
         return
     runs: dict[tuple[Any, str], list[str]] = {}
+    mixed = _mixed(root)
+    inside: set[Any] = set()
+    for top in mixed:
+        said = [text for text in top.itertext() if text.strip()]
+        inside.update(node for node in top.iter() if isinstance(node.tag, str))
+        yield "", " ".join(said), _LISTED if all(text in listed for text in said) else _NEW
     for node in root.iter():
         kind = _local(node)
         line = _out_of_sight(node, _local(root) in _BODY)
         for value in node.values():
             yield "", value, _LISTED if value in line else _READ_TEXT if kind == "sheet" else _NEW
+        if node in inside:
+            continue
         if kind in ("t", "delText", "instrText"):
             runs.setdefault((_holder(node), kind), []).append(node.text or "")
         elif kind in ("tab", "br", "cr"):
@@ -476,8 +496,8 @@ def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, str]]:
                 shown = kind in ("v", "f") and parent == "c" and not result or kind == "lpstr"
                 told = _LISTED if line or node.text in listed else _NEW
                 yield "", node.text, _READ_TEXT if shown else told
-    for said in runs.values():
-        yield "", "".join(said), _READ_TEXT
+    for run in runs.values():
+        yield "", "".join(run), _READ_TEXT
 
 
 def _plain(text: str) -> str:
@@ -493,7 +513,7 @@ class _Rest:
         self._pieces = list(_pieces(root, "\n".join(own) if listed else ""))
         self._told = (_plain("\n".join(own)), read)
 
-    def places(self, word: re.Pattern[str]) -> tuple[list[str], list[str]]:
+    def places(self, word: re.Pattern[str]) -> tuple[list[str], list[tuple[str, int]]]:
         """The first place in this part that was not told yet, and the part with its count. The
         count is always given: that the same words were read somewhere can't prove that it was
         this place, and one that may keep the word must not hide another."""
@@ -506,8 +526,7 @@ class _Rest:
                     continue
                 if where not in new:
                     new[where] = _around(self._name or where, piece, hit.start())
-        stored = [f"{self._name or key} ({n})" for key, n in count.items()]
-        return list(new.values()), stored
+        return list(new.values()), [(self._name or key, n) for key, n in count.items()]
 
     def _is_told(self, piece: str, hit: re.Match[str]) -> bool:
         # The reader puts marks of its own between the words, so only the nearest count.
@@ -602,11 +621,27 @@ def _places(
     places = [*seen[:_HITS], *out_of_sight[:_HITS]]
     if (more := len(seen) + len(out_of_sight) - len(places)) > 0:
         places.append(f"{more} more")
-    stored: list[str] = []
+    stored: list[tuple[str, int]] = []
     for part in rest:
         new, held = part.places(word)
         places += new
         stored += held
-    if len(stored) > _STORED:
-        stored[_STORED:] = [f"{len(stored) - _STORED} more parts"]
-    return [*places, f"stored in {', '.join(stored)}"] if stored else places
+    return [*places, f"stored in {', '.join(_ranges(stored))}"] if stored else places
+
+
+def _ranges(stored: Sequence[tuple[str, int]]) -> list[str]:
+    """Every part with its count. Numbered ones in a row are one entry, so that a word in each of
+    300 slides needs no limit that would leave a part out."""
+    numbers: dict[tuple[str, str, int], list[int]] = {}
+    for name, count in stored:
+        match = re.fullmatch(r"(.*?[^\d])([1-9]\d*)(\.\w+)", name)
+        before, number, after = match.groups() if match else (name, "0", "")
+        numbers.setdefault((before, after, count), []).append(int(number))
+    said = []
+    for (before, after, count), found in numbers.items():
+        found.sort()
+        for _, row in groupby(enumerate(found), lambda pair: pair[1] - pair[0]):
+            first, *more = [number for _, number in row]
+            name = f"{before}{first or ''}{f' to {more[-1]}' if more else ''}{after}"
+            said.append(f"{name} ({count}{' each' if more else ''})")
+    return said

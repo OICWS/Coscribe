@@ -705,10 +705,18 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
 
     _word_with("picture description", path)
     said = '<w:p><w:r><w:drawing><docPr descr="Hollis Bay pier"/></w:drawing></w:r></w:p>'
-    parts = {f"word__header{n}.xml": f'<w:hdr xmlns:w="{main}">{said}</w:hdr>' for n in range(7, 9)}
+    parts = {
+        f"word__header{n}.xml": f'<w:hdr xmlns:w="{main}">{said}</w:hdr>' for n in range(7, 40)
+    }
+    # A name can stand beside child elements, before, after or across them.
+    beside = ("Hollis Bay<flag/>", "<flag/>Hollis Bay", "<b>Hollis</b> Bay", "Hollis <b>Bay</b>")
+    for n, text in enumerate(beside, 1):
+        parts[f"customXml__item{n}.xml"] = f"<record>{text}</record>"
+    parts["customXml__item9.xml"] = "<r><a>Hollis Bay<b/></a><c>Hollis Bay</c></r>"
     _repack(path, **parts)
-    stored = "word/document.xml (1), word/header7.xml (1), word/header8.xml (1)"
-    assert f"stored in {stored}" in (_note(path, _REMOVE) or "")
+    note = _note(path, _REMOVE) or ""
+    stored = "customXml/item1 to 4.xml (1 each), word/header7 to 39.xml (1 each)"
+    assert f"word/document.xml (1), {stored}, customXml/item9.xml (2)" in note
 
     path = tmp_path / "out.pdf"
     for place, key in (("property", "/Subject"), ("XML property", "/Metadata")):
