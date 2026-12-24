@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import difflib
 import io
+import math
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -281,3 +283,314 @@ def test_an_inline_formula_becomes_native_math_in_the_text_run(tmp_path: Path) -
     slide_xml = Presentation(str(out)).slides[0].shapes[0]._element.xml
     assert "<m:oMath" in slide_xml
     assert "<m:sSup>" in slide_xml
+
+
+_R = 80.0
+_ROUND = 2 * math.pi * _R
+
+
+def _shape(tmp_path: Path, drawing: str) -> Any:
+    out, report = _compile(tmp_path, [("P01", f"<svg {_SVG}>{drawing}</svg>")])
+    assert report.ok, report.errors()
+    [shape] = Presentation(str(out)).slides[0].shapes
+    return shape
+
+
+@pytest.mark.parametrize("width", [30, 6], ids=["thick", "thin"])
+@pytest.mark.parametrize(
+    ("dash", "extra", "start", "centre"),
+    [
+        ((0.25, 0.75), "", 0, (300, 300)),
+        ((0.25, 0.75), 'transform="rotate(90 300 300)"', 90, (300, 300)),
+        ((0.25, 0.75), 'transform="rotate(90 400 300)"', 90, (400, 200)),
+        ((0.25, 0.75), 'transform="rotate(180 300 300)"', 180, (300, 300)),
+        ((0.25, 0.75), f'stroke-dashoffset="{_ROUND / 4}"', 270, (300, 300)),
+        ((0.25, 2), f'stroke-dashoffset="{-_ROUND / 2}"', 180, (300, 300)),
+    ],
+)
+def test_a_ring_segment_is_where_the_page_draws_it(  # Bug 272
+    tmp_path: Path,
+    dash: tuple[float, float],
+    extra: str,
+    start: int,
+    centre: tuple[int, int],
+    width: int,
+) -> None:
+    lengths = " ".join(f"{part * _ROUND}" for part in dash)
+    shape = _shape(
+        tmp_path,
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="#C00000" stroke-width="{width}"'
+        f' stroke-dasharray="{lengths}" {extra}/>',
+    )
+
+    edges = (_R - width / 2, _R + width / 2)
+    ends = [(r, math.radians(a)) for r in edges for a in (start, start + 90)]
+    xs = [centre[0] + r * math.cos(a) for r, a in ends]
+    ys = [centre[1] + r * math.sin(a) for r, a in ends]
+    box = (shape.left, shape.top, shape.left + shape.width, shape.top + shape.height)
+    assert [v / 9525 for v in box] == pytest.approx([min(xs), min(ys), max(xs), max(ys)], abs=0.1)
+
+
+@pytest.mark.parametrize("width", [40, 6], ids=["thick", "thin"])
+@pytest.mark.parametrize(
+    ("around", "own", "points"),
+    [
+        # Where the quarter from three to six o'clock starts and ends, on the circle itself.
+        ("scale(2)", "", [(360, 200), (200, 360)]),
+        ("translate(50 20) scale(2)", "", [(410, 220), (250, 380)]),
+        ("", "translate(30 40)", [(210, 140), (130, 220)]),
+        ("", "translate(200 200) scale(-1 1)", [(20, 300), (100, 380)]),
+        ("", "translate(5 6) rotate(90 100 100)", [(105, 186), (25, 106)]),
+        ("scale(2)", "rotate(90 100 100)", [(200, 360), (40, 200)]),
+        ("scale(3 1)", "", [(540, 100), (300, 180)]),
+    ],
+)
+def test_a_ring_segment_takes_every_transform(
+    tmp_path: Path, around: str, own: str, points: list[tuple[int, int]], width: int
+) -> None:
+    ring = (
+        f'<circle cx="100" cy="100" r="{_R}" fill="none" stroke="#C00000" stroke-width="{width}"'
+        f' stroke-dasharray="{_ROUND / 4} {_ROUND}"' + (f' transform="{own}"/>' if own else "/>")
+    )
+    group = f'<g transform="{around}">{ring}</g>' if around else ring
+    out, report = _compile(tmp_path, [("P01", f"<svg {_SVG}>{group}</svg>")])
+    assert report.ok, report.errors()
+    [xfrm] = Presentation(str(out)).slides[0]._element.xpath(".//p:sp/p:spPr/a:xfrm")
+    left, top = int(xfrm.off.get("x")), int(xfrm.off.get("y"))
+    drawn = [
+        ((left + int(p.get("x"))) / 9525, (top + int(p.get("y"))) / 9525)
+        for p in xfrm.getparent().iter("{*}pt")
+    ]
+
+    # Without caps the outline is the outer edge and then the inner one, back to the start.
+    outer, inner = drawn[: len(drawn) // 2], drawn[len(drawn) // 2 :][::-1]
+    ends = [
+        ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) for a, b in ((outer[i], inner[i]) for i in (0, -1))
+    ]
+    assert ends == [pytest.approx(point, abs=0.1) for point in points]
+
+
+@pytest.mark.parametrize("scale", ["scale(2)", "translate(9 9) scale(0.5)"])
+def test_a_ring_whose_line_does_not_scale_keeps_its_line(tmp_path: Path, scale: str) -> None:
+    factor = 2 if "2" in scale else 0.5
+    ring = (
+        f'<circle cx="100" cy="100" r="{_R}" fill="none" stroke="#C00000" stroke-width="6"'
+        f' vector-effect="non-scaling-stroke" stroke-dasharray="{{}} {_ROUND * 2}"/>'
+    )
+
+    # The dash is as long on the slide as it says, so it is half a ring at either size.
+    half = ring.format(_ROUND * factor / 2)
+    out, report = _compile(
+        tmp_path, [("P01", f'<svg {_SVG}><g transform="{scale}">{half}</g></svg>')]
+    )
+
+    assert report.ok, report.errors()
+    [shape] = Presentation(str(out)).slides[0]._element.xpath(".//p:sp/p:spPr/a:xfrm/a:ext")
+    assert int(shape.get("cx")) / 9525 == pytest.approx(2 * _R * factor + 6, abs=0.1)
+    assert int(shape.get("cy")) / 9525 == pytest.approx(_R * factor + 3, abs=0.1)
+
+
+@pytest.mark.parametrize("width", [30, 6], ids=["thick", "thin"])
+@pytest.mark.parametrize(
+    ("axis", "transform", "angle", "reds"),
+    [
+        # The lower half of a ring: down it the gradient starts in the middle, across it is whole.
+        ('x1="0" y1="0" x2="0" y2="1"', "scale(1)", 90, (128, 0)),
+        ('x1="0" y1="0" x2="1" y2="0"', "scale(1)", 0, (255, 0)),
+        # Turned half a round, the segment is the upper half and the gradient runs upwards.
+        ('x1="0" y1="0" x2="0" y2="1"', "rotate(180 300 300)", 270, (128, 0)),
+        # Three times as wide, the bands of one colour lean the other way: atan(3), not atan(1/3).
+        ('x1="0" y1="0" x2="1" y2="1"', "scale(3 1)", 71.565, (191, 0)),
+    ],
+)
+def test_a_ring_segment_is_painted_as_a_part_of_its_circle(
+    tmp_path: Path, axis: str, transform: str, angle: float, reds: tuple[int, int], width: int
+) -> None:
+    shape = _shape(
+        tmp_path,
+        f'<defs><linearGradient id="g" {axis}><stop offset="0" stop-color="#FF0000"/>'
+        '<stop offset="1" stop-color="#0000FF"/></linearGradient></defs>'
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="url(#g)" stroke-width="{width}"'
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}" transform="{transform}"/>',
+    )
+
+    [paint] = shape._element.xpath("./p:spPr/a:gradFill")
+    stops = [int(colour.get("val")[:2], 16) for colour in paint.iter("{*}srgbClr")]
+    # The corner of the frame lies half a line outside the circle, so a slanted axis starts earlier.
+    outside = 255 * width / (8 * _R) if angle % 90 else 0
+    assert (stops[0], stops[-1]) == pytest.approx((reds[0] + outside, reds[1]), abs=1)
+    assert int(paint.find("{*}lin").get("ang")) == pytest.approx(angle * 60000, abs=60)
+
+
+@pytest.mark.parametrize("width", [30, 6], ids=["thick", "thin"])
+def test_a_ring_segment_keeps_its_name(tmp_path: Path, width: int) -> None:
+    ring = (
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="#C00000" stroke-width="{width}"'
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}"'
+    )
+
+    assert _shape(tmp_path, f'{ring} id="progress"/>').name == "progress"
+    assert _shape(tmp_path, f"{ring}/>").name.startswith("Arc ")
+
+
+def test_a_ring_segment_refuses_a_radial_gradient(tmp_path: Path) -> None:
+    page = (
+        f'<svg {_SVG}><defs><radialGradient id="g"><stop offset="0" stop-color="#FF0000"/>'
+        '<stop offset="1" stop-color="#0000FF"/></radialGradient></defs>'
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="url(#g)" stroke-width="6"'
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}"/></svg>'
+    )
+
+    _out, report = _compile(tmp_path, [("P01", page)])
+
+    assert any("radial gradient cannot paint one segment" in e for e in report.errors())
+
+
+@pytest.mark.parametrize(("cap", "reach"), [("butt", 0), ("round", 10), ("square", 10)])
+def test_a_ring_segment_keeps_the_ends_of_its_line(tmp_path: Path, cap: str, reach: int) -> None:
+    # The lower half of a ring: only its ends can reach above the middle, at y = 300.
+    shape = _shape(
+        tmp_path,
+        f'<circle cx="300" cy="300" r="{_R}" fill="none" stroke="#C00000" stroke-width="20"'
+        f' stroke-dasharray="{_ROUND / 2} {_ROUND}" stroke-linecap="{cap}"/>',
+    )
+
+    assert shape.top / 9525 == pytest.approx(300 - reach, abs=0.1)
+
+
+@pytest.mark.parametrize(
+    ("axis", "expected"),
+    [
+        ('x1="0" x2="1"', [(0, "000000"), (100000, "FFFFFF")]),
+        ('x1="1" x2="0"', [(0, "000000"), (100000, "FFFFFF")]),
+        ('x1="0" y1="0" x2="1" y2="1"', [(0, "000000"), (100000, "FFFFFF")]),
+        ('x1="0.2" x2="0.6"', [(0, 0), (20000, 0), (60000, 255), (100000, 255)]),
+        ('x1="0.6" x2="0.2"', [(0, 0), (40000, 0), (80000, 255), (100000, 255)]),
+        ('x1="0" y1="0.2" x2="0" y2="0.6"', [(0, 0), (20000, 0), (60000, 255), (100000, 255)]),
+        ('x1="-0.1" x2="1.1"', [(0, 21), (100000, 234)]),
+        (
+            'x1="0.25" y1="0.25" x2="0.75" y2="0.75"',
+            [(0, 0), (25000, 0), (75000, 255), (100000, 255)],
+        ),
+    ],
+)
+def test_a_gradient_starts_and_ends_where_the_page_says(  # Bug 233
+    tmp_path: Path, axis: str, expected: list[tuple[int, Any]]
+) -> None:
+    shape = _shape(
+        tmp_path,
+        f'<defs><linearGradient id="g" {axis}><stop offset="0" stop-color="#000000"/>'
+        '<stop offset="1" stop-color="#FFFFFF"/></linearGradient></defs>'
+        '<rect x="10" y="10" width="400" height="200" fill="url(#g)"/>',
+    )
+
+    stops = [
+        (int(stop.get("pos")), stop[0].get("val"))
+        for stop in shape._element.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}gs")
+    ]
+    assert stops == [
+        (at, grey if isinstance(grey, str) else f"{grey:02X}" * 3) for at, grey in expected
+    ]
+
+
+@pytest.mark.parametrize(
+    ("axis", "stops", "expected"),
+    [
+        ('x1="0" x2="0.5"', ((0, "000000"), (0, "FFFFFF"), (1, "FFFFFF")), {"FFFFFF"}),
+        ('x1="0.5" x2="1"', ((0, "FFFFFF"), (1, "FFFFFF"), (1, "000000")), {"FFFFFF"}),
+        ('x1="-0.1" x2="0.1"', ((0, "000000"), (0.5, "000000"), (0.5, "FFFFFF")), {"FFFFFF"}),
+        ('x1="1" x2="1.1"', ((0, "FFFFFF"), (1, "000000")), {"FFFFFF"}),
+        ('x1="-0.1" x2="0"', ((0, "FFFFFF"), (1, "000000")), {"000000"}),
+        ('x1="1" x2="0.5"', ((0, "000000"), (0, "FFFFFF"), (1, "FFFFFF")), {"FFFFFF"}),
+    ],
+)
+def test_a_colour_that_ends_at_the_edge_does_not_shade_the_shape(
+    tmp_path: Path, axis: str, stops: tuple[tuple[float, str], ...], expected: set[str]
+) -> None:
+    marks = "".join(f'<stop offset="{at}" stop-color="#{colour}"/>' for at, colour in stops)
+    shape = _shape(
+        tmp_path,
+        f'<defs><linearGradient id="g" {axis}>{marks}</linearGradient></defs>'
+        '<rect x="10" y="10" width="400" height="200" fill="url(#g)"/>',
+    )
+
+    assert {c.get("val") for c in shape._element.iter("{*}srgbClr")} == expected
+
+
+def _points(corners: list[tuple[int, int]]) -> str:
+    return " ".join(f"{x},{y}" for x, y in corners)
+
+
+_BOX = [(0, 0), (200, 0), (200, 100), (0, 100)]
+_TIPS = [(100, 0), (200, 50), (100, 100), (0, 50)]
+_PEAK = [(100, 0), (200, 100), (0, 100)]
+_SIX = [(50, 0), (150, 0), (200, 50), (150, 100), (50, 100), (0, 50)]
+
+
+@pytest.mark.parametrize("close", [False, True], ids=["open", "first corner repeated"])
+@pytest.mark.parametrize(
+    ("corners", "preset"),
+    [
+        (_BOX, "rect"),
+        (_BOX[::-1], "rect"),
+        (_TIPS[2:] + _TIPS[:2], "diamond"),
+        (_PEAK, "triangle"),
+        (_SIX, "hexagon"),
+        ([_BOX[i] for i in (0, 2, 1, 3)], None),
+        ([_TIPS[i] for i in (0, 2, 1, 3)], None),
+        ([_SIX[i] for i in (0, 3, 1, 4, 2, 5)], None),
+    ],
+)
+def test_only_an_outline_in_order_is_a_preset(  # Bug 217
+    tmp_path: Path, corners: list[tuple[int, int]], preset: str | None, close: bool
+) -> None:
+    drawn = _points(corners + corners[:1] if close else corners)
+
+    xml = _shape(tmp_path, f'<polygon points="{drawn}" fill="#C00000"/>')._element.xml
+
+    assert ("<a:custGeom" in xml) is (preset is None)
+    assert preset is None or f'prst="{preset}"' in xml
+
+
+@pytest.mark.parametrize("tag", ["polyline", "path"])
+@pytest.mark.parametrize(
+    ("paint", "colour"),
+    [('fill="#C00000"', "C00000"), ("", "000000"), ('fill="none"', None)],
+)
+@pytest.mark.parametrize("corners", [[(0, 0), (200, 0), (200, 100)], [(0, 0), (90, 99), (200, 9)]])
+def test_an_open_line_keeps_the_fill_the_page_shows(  # Bug 228
+    tmp_path: Path, corners: list[tuple[int, int]], paint: str, colour: str | None, tag: str
+) -> None:
+    drawn = (
+        f'points="{_points(corners)}"'
+        if tag == "polyline"
+        else 'd="M' + " L".join(f"{x} {y}" for x, y in corners) + '"'
+    )
+
+    shape = _shape(tmp_path, f'<{tag} {drawn} {paint} stroke="#0000C0" stroke-width="4"/>')
+
+    fill = shape._element.spPr.find("{*}solidFill")
+    assert (None if fill is None else fill[0].get("val")) == colour
+
+
+def test_a_straight_line_without_a_fill_attribute_is_still_a_line(tmp_path: Path) -> None:
+    shape = _shape(tmp_path, '<polyline points="0,0 200,90" stroke="#0000C0" stroke-width="4"/>')
+
+    assert 'prst="line"' in shape._element.xml and "<a:noFill/>" in shape._element.xml
+
+
+def test_a_picture_in_a_page_keeps_its_description(tmp_path: Path) -> None:  # Bug 366
+    Image.new("RGB", (40, 20), "#C00000").save(tmp_path / "red.png")
+    box = 'href="red.png" x="10" y="{}" width="40" height="20"'
+    page = (
+        f'<svg {_SVG}><image {box.format(10)} aria-label="Gate &amp; &quot;dock&quot;"/>'
+        f"<image {box.format(50)}><title>Second\n gate</title></image>"
+        f"<image {box.format(90)}/></svg>"
+    )
+
+    out, report = _compile(tmp_path, [("P01", page)], resource_root=tmp_path)
+
+    assert report.ok, report.errors()
+    pictures = Presentation(str(out)).slides[0].shapes
+    described = [s._element.nvPicPr.cNvPr.get("descr") for s in pictures]
+    assert described == ['Gate & "dock"', "Second gate", None]

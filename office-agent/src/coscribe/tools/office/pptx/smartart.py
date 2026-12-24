@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from coscribe_pptx.slide_text import DIAGRAM_NS, diagram_text
+
 # SmartArt: python-pptx has no first-class detection or reading for it at
 # all -- `GraphicFrame.shape_type` simply returns None for this case (its
 # own docstring says so explicitly: "This value is None when none of
@@ -29,7 +31,7 @@ from typing import Any
 # own `type` attribute when deciding whether to parse its text) -- both
 # real, independent, working OOXML-consuming implementations, not just
 # the written spec.
-SMARTART_NS = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
+SMARTART_NS = DIAGRAM_NS
 
 
 def is_smartart(shape: Any) -> bool:
@@ -50,42 +52,12 @@ def smartart_text(shape: Any) -> list[str]:
     isn't SmartArt or its data-model part can't be resolved (should not
     happen for a real, schema-valid file, but this is a best-effort
     read, not a requirement)."""
-    from pptx.oxml.ns import qn
-
     if not is_smartart(shape):
         return []
-    graphic_data = shape._graphicFrame.graphic.graphicData  # noqa: SLF001
-    rel_ids = graphic_data.find(f"{{{SMARTART_NS}}}relIds")
-    if rel_ids is None:
-        return []
-    dm_rId = rel_ids.get(qn("r:dm"))
-    if dm_rId is None:
-        return []
     try:
-        data_part = shape.part.related_part(dm_rId)
+        return diagram_text(shape)
     except KeyError:
         return []
-
-    from lxml import etree
-
-    root = etree.fromstring(data_part.blob)
-    texts: list[str] = []
-    for pt in root.iter(f"{{{SMARTART_NS}}}pt"):
-        t_element = pt.find(f"{{{SMARTART_NS}}}t")
-        if t_element is None:
-            continue
-        # Runs within one paragraph concatenate directly (no separator,
-        # same as python-pptx's own text_frame.text within a paragraph).
-        # A soft line break separates words and numbers just like a paragraph break.
-        text, br = qn("a:t"), qn("a:br")
-        paragraphs = [
-            "".join(" " if node.tag == br else node.text or "" for node in paragraph.iter(text, br))
-            for paragraph in t_element.iter(qn("a:p"))
-        ]
-        joined = " ".join(p for p in paragraphs if p).strip()
-        if joined:
-            texts.append(joined)
-    return texts
 
 
 def smartart_data_part(shape: Any) -> Any:

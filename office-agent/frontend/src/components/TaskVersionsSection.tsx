@@ -11,7 +11,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 // it holds now, and one comes back in a click, as a new version.
 
 const SHOWN = 5;
-const CHANGE_WORD = { get added() { return triggersText("added"); }, get changed() { return triggersText("changed"); }, get removed() { return triggersText("removed"); } } as const;
+const CHANGE_WORD = { get added() { return triggersText("added"); }, get changed() { return triggersText("changed"); }, get moved() { return triggersText("moved"); }, get removed() { return triggersText("removed"); } } as const;
 
 function howWords(version: TaskVersion): string {
   switch (version.how) {

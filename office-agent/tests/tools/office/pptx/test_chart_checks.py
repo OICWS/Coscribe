@@ -121,6 +121,27 @@ def test_saved_chart_controls(tmp_path: Path, case: str, problem: str) -> None:
     assert output.read_bytes() == candidate and source.read_bytes() == original
 
 
+@pytest.mark.parametrize("sheet", ["Sheet1", "SHEET1", "sHeEt1", "Other"])
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_sheet_is_found_whatever_the_case_of_its_name(
+    tmp_path: Path, sheet: str, stale: bool
+) -> None:
+    path = tmp_path / "deck.pptx"
+    deck = Presentation(io.BytesIO(_original(path)))
+    xml = deck.slides[0].shapes[0].chart._chartSpace
+    for formula in xml.xpath(".//c:f"):
+        formula.text = formula.text.replace("Sheet1", sheet)
+    if stale:
+        xml.xpath(".//c:val//c:v")[0].text = "701"
+    deck.save(path)
+
+    first = check_file(path).as_dict()["charts"][0]
+
+    found = "mismatch" if stale else "consistent"
+    assert first["data"] == ("unchecked" if sheet == "Other" else found)
+    assert all(r["formula"].startswith(sheet) for r in first.get("ranges", []))
+
+
 def test_without_expectations_reports_only_what_the_deck_can_prove(tmp_path: Path) -> None:
     source, output = tmp_path / "source.pptx", tmp_path / "out.pptx"
     _edit(_original(source), output, "wrong value")

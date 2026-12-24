@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from coscribe.tools.office.pptx.engine import build_deck
+from coscribe.tools.office.pptx.engine import build_deck, local_edit
 from coscribe.tools.office.pptx.engine.view_edit import save_slide, slide_parts
 from coscribe.tools.office.pptx.engine.view_history import step_history
 
@@ -53,9 +53,18 @@ def _order(deck: Path) -> list[str]:
         (BACK + LABEL + PATH.replace("300 260", "300 460"), ["00AA55", "FFA000", "LABEL"], True),
     ],
 )
+@pytest.mark.parametrize("converts", [True, False])
 def test_editing_unrelated_title_preserves_group_order(
-    tmp_path: Path, group: str, expected: list[str], editable: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    group: str,
+    expected: list[str],
+    editable: bool,
+    converts: bool,
 ) -> None:
+    if converts:
+        # A title alone changes in its own page. Every other edit converts the page.
+        monkeypatch.setattr(local_edit, "plan", lambda *args: None)
     pages = tmp_path / "pages"
     pages.mkdir()
     original = (
@@ -68,6 +77,10 @@ def test_editing_unrelated_title_preserves_group_order(
     assert build_deck(pages, deck).ok
     # The page itself always has the authored order, also where the first save moves a free text.
     apart = ["00AA55", "LABEL", "FFA000"] if BACK in group else expected
+    # The card moves a text that stands free between two drawings, so that page is converted.
+    converts = converts or (BACK in group and editable)
+    if not converts:
+        expected = apart
     assert _order(deck) == ["A title", *apart]
     before_shapes, before_text = _shapes(deck), _texts(deck)[0]
     panel = slide_parts(deck, 0, tmp_path, bind_objects=True, include_selection=True)
@@ -82,7 +95,9 @@ def test_editing_unrelated_title_preserves_group_order(
         removed_ids=[],
     )
     assert not saved["problems"]
-    assert slide_parts(deck, 0, tmp_path, bind_objects=True)["name"] == "01.html"
+    assert slide_parts(deck, 0, tmp_path, bind_objects=True)["name"] == (
+        "01.html" if converts else "01.svg"
+    )
     assert _order(deck) == ["B title", *expected]
     assert _shapes(deck) == before_shapes
     assert _texts(deck)[0] == [(t.replace("A title", "B title"), *p) for t, *p in before_text]

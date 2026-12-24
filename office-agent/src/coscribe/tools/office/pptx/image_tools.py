@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
-from coscribe_ooxml import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid, upright_picture
 from coscribe_pptx.svg_colour import drop_picture_svg, recolour_picture_svg
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
@@ -112,7 +112,8 @@ class ImageToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
         with edit.related_parts(target_slide.part):
-            _image_part, r_id = shape.part.get_or_add_image_part(str(image_file))
+            image = BytesIO(upright_picture(image_file.read_bytes()))
+            _image_part, r_id = shape.part.get_or_add_image_part(image)
             _show(shape, r_id)
         drop_picture_svg(shape)
         edit.scope.request(slide, shape.shape_id, "image")
@@ -303,7 +304,7 @@ class ImageToolsMixin(ToolkitBase):
         file_path = self._scope.resolve(path, write=True)
         image_file = self._check_readable(image_path)
         with image_file.open("rb") as stream:
-            data = stream.read(MAX_ASSET_BYTES + 1)
+            data = upright_picture(stream.read(MAX_ASSET_BYTES + 1))
         if pages_folder(file_path) is not None:
             asset, result = _insert_page_picture(
                 DeckEdit(self._scope, path), slide, image_file.name, data, left, top, width, height
@@ -358,7 +359,8 @@ class ImageToolsMixin(ToolkitBase):
         image_file = self._check_readable(image_path)
         edit, file_path, target_slide = self._edit_slide(path, slide)
 
-        with Image.open(image_file) as image:
+        data = upright_picture(image_file.read_bytes())
+        with Image.open(BytesIO(data)) as image:
             image_width, image_height = image.size
 
         slide_width = edit.prs.slide_width
@@ -380,14 +382,16 @@ class ImageToolsMixin(ToolkitBase):
         with edit.related_parts(target_slide.part):
             if picture is None:
                 picture = target_slide.shapes.add_picture(
-                    str(image_file), 0, 0, width=slide_width, height=slide_height
+                    BytesIO(data), 0, 0, width=slide_width, height=slide_height
                 )
+                # A stream has no filename for python-pptx to use as alt text.
+                picture.element.nvPicPr.cNvPr.set("descr", image_file.name)
                 picture.name = BACKGROUND_NAME
                 sp_tree = target_slide.shapes._spTree
                 sp_tree.remove(picture._element)
                 sp_tree.find(qn("p:grpSpPr")).addnext(picture._element)
             else:
-                _, r_id = target_slide.part.get_or_add_image_part(str(image_file))
+                _, r_id = target_slide.part.get_or_add_image_part(BytesIO(data))
                 _show(picture, r_id)
                 drop_picture_svg(picture)
         _crop(picture, crop_left, crop_right, crop_top, crop_bottom)

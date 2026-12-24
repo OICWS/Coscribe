@@ -16,7 +16,7 @@ export type CellFormat = {
 type Anchor = [row: number, column: number, rowOffset: number, columnOffset: number];
 export type Drawing = { origin: Anchor; end?: Anchor; size?: [number, number] } & (
   | { kind: "image"; src: string }
-  | { kind: "chart"; plot: "col" | "bar" | "line" | null; title: string; min: number | null; max: number | null; series: (number | null)[][]; labels: string[] }
+  | { kind: "chart"; plot: "col" | "bar" | "line" | null; title: string; min: number | null; max: number | null; reversed: boolean; categoriesReversed: boolean; connectGaps: boolean; series: (number | null)[][]; labels: string[] }
 );
 export type Sheet = {
   name: string;
@@ -40,16 +40,24 @@ export type Axis = { offsets: Float64Array; sizes: Uint16Array; frozen: number; 
 
 const MAX_SCROLL_SIZE = 28_000_000;
 
-/** Reserve one line for large titles before computing offsets. Explicit sizes,
- * including zero for hidden rows, take precedence over every inferred height. */
-export function previewRows(sheet: Pick<Sheet, "cells" | "styles" | "rowHeight" | "rows">): Span[] {
+// Excel's own limit, 409 points.
+const MAX_ROW_HEIGHT = 546;
+
+/** Reserve room for large titles and for the lines a wrapped cell breaks itself into, before
+ * computing offsets. Explicit sizes, including zero for hidden rows, take precedence over every
+ * inferred height. */
+export function previewRows(sheet: Pick<Sheet, "cells" | "styles" | "rowHeight" | "rows" | "merges">): Span[] {
+  // Lines in a cell merged over several rows have the height of all of them.
+  const tall = new Set(sheet.merges.filter(([first, , last]) => last > first).map(([row, column]) => cellKey(row, column)));
   const heights = new Map<number, number>();
-  for (const [row, , value, , style] of sheet.cells) {
-    const size = sheet.styles[style]?.fontSize;
+  for (const [row, column, value, , style] of sheet.cells) {
+    const format = sheet.styles[style];
+    const size = format?.fontSize ?? 15;
+    const lines = format?.wrap && !tall.has(cellKey(row, column)) ? value.split(/\r\n?|\n/).length : 1;
     // The usual 11 pt font rounds to 15 px. Keep ordinary rows at the sheet default.
-    if (!value || !size || size <= 15) continue;
+    if (!value || (size <= 15 && lines === 1)) continue;
     // spreadsheetPreview.css uses 1.25 line spacing, 2 px padding and a bottom border.
-    const height = Math.ceil(size * 1.25) + 3;
+    const height = Math.min(MAX_ROW_HEIGHT, Math.ceil(size * 1.25 * lines) + 3);
     if (height > (heights.get(row) ?? sheet.rowHeight)) heights.set(row, height);
   }
   return [...Array.from(heights, ([row, height]): Span => [row, row, height]), ...sheet.rows];

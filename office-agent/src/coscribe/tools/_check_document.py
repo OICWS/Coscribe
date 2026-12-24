@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_pptx import check_file
+from lxml import etree
 
 from ..runtime import tool_metadata
 from ._doc_marker import doc_tokens
@@ -239,6 +240,7 @@ def _package_findings(file_path: Path) -> list[dict[str, Any]]:
         with zipfile.ZipFile(file_path) as archive:
             names = Counter(info.filename for info in archive.infolist() if not info.is_dir())
             corrupt = archive.testzip()
+            declared = _declared_twice(archive)
     except zipfile.BadZipFile:
         return [_broken("the file is not an Office file (not a ZIP package)", "")]
     findings = []
@@ -247,7 +249,19 @@ def _package_findings(file_path: Path) -> list[dict[str, Any]]:
     duplicates = sorted(name for name, count in names.items() if count > 1)
     if duplicates:
         findings.append(_broken("parts of the file appear twice", ", ".join(duplicates)))
+    if declared:
+        findings.append(_broken("parts of the file are declared twice", ", ".join(declared)))
     return findings
+
+
+def _declared_twice(archive: zipfile.ZipFile) -> list[str]:
+    """The parts `[Content_Types].xml` names more than once; names there ignore case."""
+    if "[Content_Types].xml" not in archive.namelist():
+        return []
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(archive.read("[Content_Types].xml"), parser)
+    names = Counter(node.get("PartName", "").lower() for node in root.iterfind("{*}Override"))
+    return sorted(name.lstrip("/") for name, count in names.items() if count > 1)
 
 
 def _broken(problem: str, evidence: str) -> dict[str, Any]:

@@ -27,6 +27,7 @@ export function AskBox({ onAsk, onClose }: { onAsk: (instruction: string) => voi
           className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "Enter") send(text);
             if (e.key === "Escape") onClose();
           }}
@@ -66,6 +67,7 @@ export function Composer({ canSend, onComment, onClose }: { canSend: boolean; on
         className="w-full resize-none bg-transparent text-sm outline-none"
         onChange={(e) => comment.setText(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             submit();

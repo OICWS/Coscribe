@@ -29,6 +29,7 @@ _CELLS = re.compile(r"(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?::(\$?)([A-Z]{1,3})(\$?)([
 _COLUMNS = re.compile(r"(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})", re.I)
 _ROWS = re.compile(r"(\$?)([0-9]+):(\$?)([0-9]+)")
 _MAX_PASSES = 40
+_MAX_FILLED = 100_000
 
 
 class Unsupported(Exception):
@@ -274,19 +275,44 @@ def reached(
     references: References | None = None,
 ) -> set[Cell]:
     """The formulas that `changed` cells can reach. `stale` ones have to be worked out anyway."""
+    found, filled = spread(workbook, changed, stale, references)
+    if any(filled.get(cell) for cell in found):
+        raise Unsupported("an affected array formula")
+    return found
+
+
+def spread(
+    workbook: Any,
+    changed: Iterable[Cell],
+    stale: Iterable[Cell],
+    references: References | None = None,
+) -> tuple[set[Cell], dict[Cell, Area | None]]:
+    """The same with array formulas, and the range each formula fills."""
     references = references or References(workbook)
     hits = Reached({*changed, *(stale := set(stale))})
     waiting: list[tuple[Cell, set[tuple[str, Area]]]] = []
     found = set(stale)
-    filled = {}
+    filled: dict[Cell, Area | None] = {}
+
+    def hit(cell: Cell) -> None:
+        found.add(cell)
+        hits.add(cell)
+        if area := filled.get(cell):
+            left, top, right, bottom = area
+            if (right - left + 1) * (bottom - top + 1) > _MAX_FILLED:
+                raise Unsupported("a very large array formula")
+            for row in range(top, bottom + 1):
+                for column in range(left, right + 1):
+                    hits.add((cell[0], row, column))
+
     for cell, text, area in formulas(workbook):
         filled[cell] = area
         if cell in found:
+            hit(cell)
             continue
         reads = references.read(text, cell)
         if reads.unknown:
-            found.add(cell)
-            hits.add(cell)
+            hit(cell)
         else:
             waiting.append((cell, reads.areas))
     # A chain usually runs one way through the sheet, so one pass in that direction ends it.
@@ -294,8 +320,7 @@ def reached(
         left = []
         for cell, areas in waiting:
             if any(hits.touch(*area) for area in areas):
-                found.add(cell)
-                hits.add(cell)
+                hit(cell)
             else:
                 left.append((cell, areas))
         if len(left) == len(waiting):
@@ -303,6 +328,4 @@ def reached(
         waiting = left[::-1]
     else:
         raise Unsupported("a long chain of formulas")
-    if any(filled.get(cell) for cell in found):
-        raise Unsupported("an affected array formula")
-    return found
+    return found, filled

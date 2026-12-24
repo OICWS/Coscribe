@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from xml.etree import ElementTree as ET
 
+from coscribe_ooxml import upright_picture
 from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
 from coscribe_pptx import convert_page, edit_page_icon, inspect_page
 from coscribe_pptx import validated_picture as validated_picture
@@ -40,13 +41,14 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
-from . import local_title, object_ids, retained_png, svg_text
+from . import local_edit, object_ids, retained_png, svg_text
 from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
 from .history import read_log, record_state, remember_archive, slide_id
 from .panel_check import PanelCheck
 from .panel_revision import deck_version
 from .panel_revision import revision as panel_revision
 from .section_view import Part, section_drawing
+from .svg_objects import has_mixed_formats
 from .view import (
     NotBuiltFromPages,
     _draw_natives,
@@ -227,7 +229,9 @@ def _stage_page(
     if page != target:
         if not check.requested:
             check.requested.append(f"convert slide {index + 1} from SVG")
-        check.unverified.append(f"Visual fidelity of slide {index + 1} after SVG conversion")
+        limit = f"Visual fidelity of slide {index + 1} after SVG conversion"
+        mixed = has_mixed_formats(original, source)
+        check.unverified.append(f"{limit} for text with mixed formats" if mixed else limit)
     return target
 
 
@@ -245,11 +249,11 @@ def _bind_projection(
     picture_edit: DeckEdit | None,
     *,
     bound_text: bool,
-) -> tuple[str | None, local_title.Title | None]:
+) -> tuple[str | None, local_edit.Edit | None]:
     folder = page.parent
     if page.suffix.lower() == ".svg" and not manifest.get("template") and picture_edit is None:
         if bound_text and not section.template_binding:
-            local = local_title.plan(page, index, manifest, check, original, source, resource_root)
+            local = local_edit.plan(page, index, manifest, check, original, source, resource_root)
             if local:
                 return local.svg, local
         svg = svg_text.edit_text(page, identity, original, source, resource_root)
@@ -334,7 +338,7 @@ def save_slide(
                 )
             target = _stage_page(work, deck, page, check, index, original, source, svg)
             if local:
-                report, receipt = local_title.stage(
+                report, receipt = local_edit.stage(
                     check, index, local, target, candidate, manifest, folder, resource_root
                 )
             else:
@@ -444,6 +448,7 @@ def add_slide_asset(
     deck: Path, name: str, data: bytes, *, index: int, version: str
 ) -> dict[str, Any]:
     """Reserve a new name only for the slide revision that requested the upload."""
+    data = upright_picture(data)
     picture = validated_picture(data)
     if picture["format"] in _LEGACY_RASTERS:
         # Keep native PPTX bytes intact. Page assets must also render in the browser.

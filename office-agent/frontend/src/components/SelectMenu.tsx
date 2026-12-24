@@ -147,8 +147,10 @@ function MenuPopup<T extends string | number>({
     if (event.key === "Escape") {
       event.preventDefault();
       onClose(true);
-    } else if (event.key === "Tab") onClose(false);
-    else if (event.key === "ArrowDown") move(at + 1);
+    } else if (event.key === "Tab") {
+      // The menu hangs off <body>, so the browser has to count the next stop from the trigger.
+      onClose(true);
+    } else if (event.key === "ArrowDown") move(at + 1);
     else if (event.key === "ArrowUp") move(at < 0 ? items.length - 1 : at - 1);
     else if (event.key === "Home") move(0);
     else if (event.key === "End") move(items.length - 1);
