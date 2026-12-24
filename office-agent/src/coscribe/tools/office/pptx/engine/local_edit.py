@@ -33,8 +33,7 @@ from . import retained_png
 from .history import COMMENTS, HISTORY, read_log, record_state, state_digest
 from .panel_check import PanelCheck, Receipt, dependencies_of, links_of, pictures_of
 from .picture_inputs import check_pictures
-from .svg_frame import EDGES, Move, Moved, marked_line, move_objects, page_width
-from .svg_text import simple_title
+from .svg_objects import EDGES, Change, Changed, change_objects, hex6, marked_line, page_width
 
 # These elements name no file. A page with any other one is built with the whole deck.
 _SELF_CONTAINED = {
@@ -51,6 +50,7 @@ _SELF_CONTAINED = {
 _NEIGHBOURS = (RT.SLIDE_LAYOUT, RT.IMAGE, RT.NOTES_SLIDE, RT.CHART)
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+_FILLS = {_A + tag for tag in ("noFill", "solidFill")}
 
 
 @dataclass(frozen=True)
@@ -130,9 +130,7 @@ def plan(
     """The edit as a change of this one slide, or None where only a full build can make it."""
     if not _eligible(page, manifest):
         return None
-    edit = _title(page, index, check, original, source) or _frames(
-        page, index, manifest, check, original, source, root
-    )
+    edit = _objects(page, index, manifest, check, original, source, root)
     if edit is None:
         return None
     files = page_files(page.parent, (".svg", ".html"))
@@ -143,34 +141,6 @@ def plan(
         return None
     check_pictures(manifest, inputs, restoring=True)
     return edit
-
-
-def _title(page: Path, index: int, check: PanelCheck, original: str, source: str) -> Edit | None:
-    change = simple_title(page, original, source)
-    if change is None:
-        return None
-    svg, old, text = change
-    slide = check.prs.slides[index]
-    title = slide.shapes.title
-    if (
-        title is None
-        or title.text != old
-        or len(title._element.xpath("./p:txBody/a:p/a:r/a:t")) != 1
-        or any(rel.reltype != RT.SLIDE_LAYOUT for rel in slide.part.rels.values())
-    ):
-        return None
-
-    def apply(saved: Any, built: Any) -> None:
-        # The SVG compiler measures the new line.
-        shape, projected = saved.shapes.title, built.shapes.title
-        if projected is None or projected.width is None:
-            raise VerificationError("PowerPoint save refused, missing title.")
-        shape._element.xpath("./p:txBody/a:p/a:r/a:t")[0].text = text
-        shape.width = projected.width
-
-    check.scope.request(index + 1, title.shape_id, "text")
-    check.scope.consequences.add(f"width slide {index + 1} shape {title.shape_id}")
-    return Edit(svg, apply)
 
 
 def _named(slide: Any) -> dict[str, list[Any]]:
@@ -188,10 +158,12 @@ def _same_neighbours(saved: Any, built: Any) -> bool:
     )
 
 
-def _identify(built: Any, move: Move, moved: Moved, build: Callable[[str], Any]) -> str | None:
+def _identify(
+    built: Any, change: Change, changed: Changed, build: Callable[[str], Any]
+) -> str | None:
     """The number of the one shape that the object became on the slide."""
-    shapes = _named(built).get(move.key, [])
-    if not shapes and (marked := marked_line(moved.labelled, move.key)) is not None:
+    shapes = _named(built).get(change.key, [])
+    if not shapes and (marked := marked_line(changed.labelled, change.key)) is not None:
         # The compiler gives a line no name.
         thick = [etree.tostring(shape) for shape in build(marked).element.iter(_P + "sp")]
         plain = list(built.element.iter(_P + "sp"))
@@ -202,16 +174,16 @@ def _identify(built: Any, move: Move, moved: Moved, build: Callable[[str], Any])
     return number
 
 
-def _shape_ids(slide: Any, moved: Moved, build: Callable[[str], Any]) -> dict[str, str] | None:
+def _shape_ids(slide: Any, changed: Changed, build: Callable[[str], Any]) -> dict[str, str] | None:
     """Building the page as it is must give the saved slide. Then its shapes have the numbers
     of the saved ones."""
-    built = build(moved.labelled)
+    built = build(changed.labelled)
     ids: dict[str, str] = {}
-    for move in moved.moves:
-        ident = _identify(built, move, moved, build)
+    for change in changed.changes:
+        ident = _identify(built, change, changed, build)
         if ident is None:
             return None
-        ids[move.key] = ident
+        ids[change.key] = ident
     made = {n.get("id"): n for n in built.element.iter(_P + "cNvPr")}
     old = {n.get("id"): n.get("name", "") for n in slide.element.iter(_P + "cNvPr")}
     for ident in ids.values():
@@ -223,7 +195,7 @@ def _shape_ids(slide: Any, moved: Moved, build: Callable[[str], Any]) -> dict[st
     return ids
 
 
-def _frames(
+def _objects(
     page: Path,
     index: int,
     manifest: dict[str, Any],
@@ -236,10 +208,10 @@ def _frames(
     if any(rel.is_external or rel.reltype not in _NEIGHBOURS for rel in slide.part.rels.values()):
         return None
     width = page_width(page.read_text(encoding="utf-8"))
-    moved = move_objects(
+    changed = change_objects(
         page, manifest["slide_ids"][page.stem], original, source, root, CANVAS[0] / width
     )
-    if moved is None:
+    if changed is None:
         return None
 
     def built(svg: str) -> Any:
@@ -255,18 +227,26 @@ def _frames(
             )
         return slides[0]
 
-    ids = _shape_ids(slide, moved, built)
+    ids = _shape_ids(slide, changed, built)
     if ids is None:
         return None
+    # Other words can bring another font or language. Then the shape is not the same one.
+    looks = [change for change in changed.changes if change.words or change.colour]
+    if looks:
+        trial = built(changed.svg)
+        for change in looks:
+            pair = _shape(slide, ids[change.key]), _shape(trial, ids[change.key])
+            if len({_outline(shape, change) for shape in pair}) != 1:
+                return None
     px = check.prs.slide_width / CANVAS[0]
-    for move in moved.moves:
-        _allow_frame(check, index + 1, slide, ids[move.key], move)
+    for change in changed.changes:
+        _allow(check, index + 1, slide, ids[change.key], change)
 
     def apply(saved: Any, built: Any) -> None:
-        for move in moved.moves:
-            _apply_frame(saved, built, ids[move.key], move, px, moved.scale)
+        for change in changed.changes:
+            _apply(saved, built, ids[change.key], change, px, changed.scale)
 
-    return Edit(moved.svg, apply)
+    return Edit(changed.svg, apply)
 
 
 def _shape(slide: Any, ident: str) -> Any:
@@ -280,15 +260,70 @@ def _groups(shape: Any) -> list[Any]:
     return list(shape.iterancestors(_P + "grpSp"))
 
 
-def _allow_frame(check: PanelCheck, number: int, slide: Any, ident: str, move: Move) -> None:
-    for edge in move.edges:
+def _fills(shape: Any, change: Change) -> list[Any]:
+    """Where the shape holds the colour that the change names."""
+    if not change.is_text:
+        holders = [shape.find(_P + "spPr")]
+    else:
+        holders = list(shape.iterfind(f"{_P}txBody/{_A}p/*/{_A}rPr"))
+    return [child for holder in holders for child in holder if child.tag in _FILLS]
+
+
+def _words(shape: Any) -> list[Any]:
+    return list(shape.iterfind(f"{_P}txBody/{_A}p/{_A}r/{_A}t"))
+
+
+def _outline(shape: Any, change: Change) -> bytes:
+    """The shape without what the change names or measures again."""
+    rest = deepcopy(shape)
+    transform = _transform(rest)
+    transform.getparent().remove(transform)
+    rest.find(f"./*/{_P}cNvPr").set("name", "")
+    if change.colour:
+        for fill in _fills(rest, change):
+            fill.getparent().replace(fill, etree.Element("colour"))
+    if change.words:
+        for node in _words(rest):
+            node.text = ""
+    outline: bytes = etree.tostring(rest, method="c14n", with_tail=False)
+    return outline
+
+
+def _apply_look(shape: Any, projected: Any, change: Change) -> None:
+    if change.words:
+        for old, new in zip(_words(shape), _words(projected), strict=True):
+            old.text = new.text
+        said = "".join("".join(node.text or "" for node in _words(shape)).split())
+        if said != "".join("".join(change.words).split()):
+            raise VerificationError("PowerPoint save refused, unexpected words.")
+    if change.colour:
+        colour = hex6(change.colour)
+        painted = False
+        for old, new in zip(_fills(shape, change), _fills(projected, change), strict=True):
+            if etree.tostring(old) == etree.tostring(new):
+                continue
+            if [n.get("val") for n in new] != [colour]:
+                raise VerificationError("PowerPoint save refused, unexpected colour.")
+            old.getparent().replace(old, deepcopy(new))
+            painted = True
+        if not painted:
+            raise VerificationError("PowerPoint save refused, missing colour.")
+
+
+def _allow(check: PanelCheck, number: int, slide: Any, ident: str, change: Change) -> None:
+    for edge in change.edges:
         check.scope.request(number, int(ident), edge)
     shape = _shape(slide, ident)
     allowed = check.scope.consequences
     at = f"slide {number} shape {ident}"
-    if shape.find(f"./*/{_P}cNvPr").get("name") != move.key:
+    if shape.find(f"./*/{_P}cNvPr").get("name") != change.key:
         allowed.add(f"name {at}")
-    if move.resized:
+    if change.words:
+        check.scope.request(number, int(ident), "text")
+        allowed.add(f"width {at}")
+    if change.colour:
+        check.scope.request(number, int(ident), "text_color" if change.is_text else "fill")
+    if change.resized:
         # Round corners and the visible part of a picture keep their size on the page.
         allowed.update((f"geometry {at}", f"crop {at}"))
         # A picture that keeps its proportions sits in the middle of its frame.
@@ -320,7 +355,7 @@ def _replace(shape: Any, projected: Any, path: str) -> None:
         raise VerificationError("PowerPoint save refused, unexpected object.")
 
 
-def _apply_frame(saved: Any, built: Any, ident: str, move: Move, px: float, page_px: float) -> None:
+def _apply(saved: Any, built: Any, ident: str, change: Change, px: float, page_px: float) -> None:
     shape, projected = _shape(saved, ident), _shape(built, ident)
     old, new = _transform(shape), _transform(projected)
     if dict(old.attrib) != dict(new.attrib):
@@ -329,20 +364,24 @@ def _apply_frame(saved: Any, built: Any, ident: str, move: Move, px: float, page
         # The frame the file gets is the one that was asked for, not only what the page says.
         # A text also has the room its frame leaves out, so it is measured by its distance.
         before, after = _numbers(old, "off", "ext"), _numbers(new, "off", "ext")
-        frames = [move.before, move.after]
+        frames = [change.before, change.after]
         if shape.find(f"{_P}spPr/{_A}custGeom") is not None:
             # A flat line still gets one pixel of the page.
             frames = [(x, y, max(w, page_px), max(h, page_px)) for x, y, w, h in frames]
         asked = [(b - a) * px for a, b in zip(*frames, strict=True)]
         got = [b - a for a, b in zip(before, after, strict=True)]
+        if change.words:
+            # The compiler measures the new line.
+            asked[2] = got[2]
         if any(abs(a - b) > 0.05 * px for a, b in zip(asked, got, strict=True)):
             raise VerificationError("PowerPoint save refused, unexpected frame.")
     name = projected.find(f"./*/{_P}cNvPr").get("name")
-    if name not in (shape.find(f"./*/{_P}cNvPr").get("name"), move.key):
+    if name not in (shape.find(f"./*/{_P}cNvPr").get("name"), change.key):
         raise VerificationError("PowerPoint save refused, unexpected name.")
     shape.find(f"./*/{_P}cNvPr").set("name", name)
     old.getparent().replace(old, deepcopy(new))
-    if move.resized:
+    _apply_look(shape, projected, change)
+    if change.resized:
         _replace(shape, projected, f"{_P}spPr/{_A}prstGeom/{_A}avLst")
         _replace(shape, projected, f"{_P}spPr/{_A}custGeom")
         if shape.tag == _P + "pic":

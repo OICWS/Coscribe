@@ -138,7 +138,9 @@ def test_compiler_cannot_change_the_neighbouring_rectangle(tmp_path: Path) -> No
 
     def unexpected_fill(texts, *args, **kwargs):
         name, svg = texts[0]
-        return compile_page([(name, svg.replace("#ffaa00", "#0000ff"))], *args, **kwargs)
+        if "Bravo" in svg:
+            svg = svg.replace("#ffaa00", "#0000ff")
+        return compile_page([(name, svg)], *args, **kwargs)
 
     with patch.object(local_edit, "compile_sources", side_effect=unexpected_fill):
         with pytest.raises(UnexpectedChange, match="unexpected changes"):
@@ -456,7 +458,7 @@ def test_a_frame_the_page_cannot_say_uses_the_full_save(
 def test_a_move_with_another_change_uses_the_full_save(tmp_path: Path) -> None:
     deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
     slide = slide_parts(deck, 0, tmp_path, bind_objects=True)
-    source = _drag(slide["source"], {"ring": (30, 0, 0, 0)}).replace("#00aa00", "#0000aa")
+    source = _drag(slide["source"], {"ring": (30, 0, 0, 0)}).replace("4.5px", "6px")
     result = save_slide(
         deck, 0, source=source, version=slide["version"], resource_root=tmp_path, removed_ids=[]
     )
@@ -507,4 +509,129 @@ def test_two_moves_in_a_row_and_a_title_after_them(tmp_path: Path) -> None:
     _save_drag(deck, {"up": (15, 0, 0, 0)})
     _save_drag(deck, {"up": (-15, 0, 0, 0)})
     assert _frames(deck) == frames
-    assert save_slide(deck, 0, **_change(deck))["name"] == "01.html"
+    assert save_slide(deck, 0, **_change(deck))["name"] == "01.svg"
+
+
+def _look(deck: Path) -> list[str]:
+    tree = ET.fromstring(_parts(deck)["ppt/slides/slide1.xml"])
+    return ["".join(t.text or "" for t in p.iter(f"{_A}t")) for p in tree.iter(f"{_A}p")]
+
+
+def _edit_objects(deck: Path, change) -> dict:
+    slide = slide_parts(deck, 0, deck.parent, bind_objects=True)
+    root = etree.fromstring(slide["source"])
+    change({e.get("id"): e for e in root})
+    return save_slide(
+        deck,
+        0,
+        source=etree.tostring(root, encoding="unicode"),
+        version=slide["version"],
+        resource_root=deck.parent,
+        removed_ids=[],
+    )
+
+
+def _paint(element, name: str, colour: str) -> None:
+    style = dict(part.split(":", 1) for part in element.get("style").split(";"))
+    style[name] = colour
+    element.set("style", ";".join(":".join(pair) for pair in style.items()))
+
+
+def _say(element, old: str, new: str) -> None:
+    for node in element.iter():
+        node.text = node.text and node.text.replace(old, new)
+        node.tail = node.tail and node.tail.replace(old, new)
+
+
+_LOOKS = {
+    "body words": (lambda e: _say(e["body"], "words", "terms"), "words", "terms"),
+    "bold words": (lambda e: _say(e["body"], "bold", "strong"), "bold", "strong"),
+    "second line": (lambda e: _say(e["left"], "later", "third"), "later", "third"),
+    "member words": (lambda e: _say(e["label"], "card", "box"), "card", "box"),
+    "text colour": (lambda e: _paint(e["body"], "color", "#0A7"), "000000", "00AA77"),
+    "colour of two lines": (lambda e: _paint(e["left"], "color", "#112233"), "000000", "112233"),
+    "member colour": (lambda e: _paint(e["label"], "color", "#112233"), "000000", "112233"),
+    "fill": (lambda e: _paint(e["ring"], "background", "#0000ff"), "FFAA00", "0000FF"),
+    "member fill": (lambda e: _paint(e["panel"], "background", "#0000ff"), "EEEEEE", "0000FF"),
+}
+_LEFT = """<text id="left" x="80" y="500" font-size="20"><tspan x="80" dy="0">first</tspan><tspan
+ x="80" dy="26">later</tspan></text></svg>"""
+
+
+@pytest.mark.parametrize("name", _LOOKS)
+def test_words_and_colours_change_in_the_page_itself(tmp_path: Path, name: str) -> None:
+    change, old, new = _LOOKS[name]
+    deck = _deck(tmp_path, ("01.svg", _PAGE.replace("</svg>", _LEFT)), ("02.svg", _OTHER))
+    before, said, frames = _parts(deck), _look(deck), _frames(deck)
+    result = _edit_objects(deck, change)
+    assert result["name"] == "01.svg" and not result["receipt"]["unverified"]
+    after = _parts(deck)
+    assert [part for part in before if before[part] != after[part]] == ["ppt/slides/slide1.xml"]
+    slide = after["ppt/slides/slide1.xml"].decode()
+    if "words" in name or name == "second line":
+        assert _look(deck) == [text.replace(old, new) for text in said]
+    else:
+        assert _look(deck) == said and _frames(deck) == frames
+        original = before["ppt/slides/slide1.xml"].decode()
+        assert slide.count(new) > original.count(new) and slide.count(old) < original.count(old)
+        assert len(slide) == len(original)
+    step_history(deck, -1, resource_root=tmp_path)
+    assert _parts(deck) == before
+    step_history(deck, 1, resource_root=tmp_path)
+    assert build_deck(tmp_path / "pages", deck, resource_root=tmp_path).ok
+    assert _parts(deck) == after
+
+
+def test_one_save_moves_paints_and_rewords(tmp_path: Path) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+
+    def change(objects) -> None:
+        _say(objects["label"], "card", "blue box")
+        _paint(objects["label"], "color", "#ffffff")
+        _paint(objects["label"], "left", "200px")
+        _paint(objects["panel"], "background", "#0000ff")
+
+    assert _edit_objects(deck, change)["name"] == "01.svg"
+    label = next(s for s in Presentation(str(deck)).slides[0].shapes if s.name == "card").shapes[1]
+    assert label.text_frame.text == "in a blue box"
+    assert str(label.text_frame.paragraphs[0].runs[0].font.color.rgb) == "FFFFFF"
+
+
+_MIXED = "Visual fidelity of slide 1 after SVG conversion for text with mixed formats"
+
+
+@pytest.mark.parametrize(
+    ("change", "limit"),
+    [
+        (lambda e: _say(e["body"], "words", "中文"), _MIXED),
+        (lambda e: _say(e["body"], "Some", "- Some"), _MIXED),
+        (lambda e: e["label"].append(etree.fromstring("<b>new</b>")), _MIXED),
+        (lambda e: _say(e["title"], "Alpha", "مرحبا"), _MIXED.split(" for ")[0]),
+        (lambda e: _paint(e["title"], "font-size", "80px"), _MIXED.split(" for ")[0]),
+    ],
+)
+def test_words_that_need_another_format_say_why_the_page_was_converted(
+    tmp_path: Path, change, limit: str
+) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    result = _edit_objects(deck, change)
+    assert result["name"] == "01.html"
+    assert result["receipt"]["unverified"] == [limit]
+
+
+@pytest.mark.parametrize("wrong", ["words", "colour"])
+def test_a_look_the_compiler_writes_otherwise_is_refused(tmp_path: Path, wrong: str) -> None:
+    deck = _deck(tmp_path, ("01.svg", _PAGE), ("02.svg", _OTHER))
+    before = _snapshot(tmp_path)
+    compile_page = local_edit.compile_sources
+    old, new = ("terms", "tests") if wrong == "words" else ("#0a0b0c", "#0a0b0d")
+
+    def changed(texts, *args, **kwargs):
+        return compile_page([(n, svg.replace(old, new)) for n, svg in texts], *args, **kwargs)
+
+    paint = lambda e: _paint(e["ring"], "background", old)  # noqa: E731
+    change = _LOOKS["body words"][0] if wrong == "words" else paint
+    with patch.object(local_edit, "compile_sources", side_effect=changed):
+        with pytest.raises(UnexpectedChange):
+            _edit_objects(deck, change)
+    assert _snapshot(tmp_path) == before

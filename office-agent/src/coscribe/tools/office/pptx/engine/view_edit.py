@@ -47,6 +47,7 @@ from .panel_check import PanelCheck
 from .panel_revision import deck_version
 from .panel_revision import revision as panel_revision
 from .section_view import Part, section_drawing
+from .svg_objects import has_mixed_formats
 from .view import (
     NotBuiltFromPages,
     _draw_natives,
@@ -227,7 +228,9 @@ def _stage_page(
     if page != target:
         if not check.requested:
             check.requested.append(f"convert slide {index + 1} from SVG")
-        check.unverified.append(f"Visual fidelity of slide {index + 1} after SVG conversion")
+        limit = f"Visual fidelity of slide {index + 1} after SVG conversion"
+        mixed = has_mixed_formats(original, source)
+        check.unverified.append(f"{limit} for text with mixed formats" if mixed else limit)
     return target
 
 
