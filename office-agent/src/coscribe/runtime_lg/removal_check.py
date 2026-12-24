@@ -138,6 +138,15 @@ _INSIDE = f"[{JOINT}\u00ad\u200b-\u200d\u2060\ufeff]"
 _GAP = r"[\s_\u2010-\u2015-]"
 _HOLDERS = frozenset({"p", "si", "is", "comment", "text", "rPh", "rt"})
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
+_AREA = r"\$?[A-Z]{1,3}\$?\d*(?::\$?[A-Z]{1,3}\$?\d*)?"
+_CELLS = rf"(?:(?:'(?:[^']|'')+'|[\w.]+)!(?:{_AREA}|\$?\d+:\$?\d+|#REF!)|{_AREA}|#REF!)"
+_REFERENCE = re.compile(rf"=?{_CELLS}(?:,{_CELLS})*")
+_PLAIN_FIELD = re.compile(
+    r"(?:TOC|TOA|INDEX|PAGE|NUMPAGES|SECTION|SECTIONPAGES|SEQ|REF|PAGEREF|NOTEREF|STYLEREF|DATE"
+    r"|TIME|CREATEDATE|SAVEDATE|PRINTDATE|EDITTIME|NUMWORDS|NUMCHARS|FORM\w+|SYMBOL|EQ|LISTNUM"
+    r"|HYPERLINK \\l)\b|=",
+    re.IGNORECASE,
+)
 _NUMBER = re.compile(r"[-+\d.,%eE\s]+")
 _WHO = ("name", "displayName", "author")
 # What is typed into a dialog and no page, sheet or slide shows: its label and its attributes.
@@ -384,8 +393,22 @@ def _links(root: Any) -> Iterator[str]:
     for node in root.iter():
         if _local(node) == "Relationship" and node.get("TargetMode") == "External":
             yield node.get("Target", "")
-        elif _local(node) == "instrText" and _ADDRESS.search(node.text or ""):
-            yield " ".join(node.text.split())
+
+
+def _field_codes(root: Any) -> Iterator[str]:
+    """What Word's fields hold behind the result they show, such as a file's path or an entry of
+    the index, without the fields that only count, date or point into the document."""
+    codes, code = [], ""
+    for node in root.iter():
+        kind = _local(node)
+        if kind == "instrText":
+            code += node.text or ""
+        elif kind in ("fldChar", "fldSimple"):
+            codes += [code, _attribute(node, ("instr",))]
+            code = ""
+    for said in (" ".join(code.split()) for code in [*codes, code]):
+        if said and not _PLAIN_FIELD.match(said):
+            yield said
 
 
 def _out_of_sight(node: Any, in_body: bool) -> str:
@@ -423,8 +446,9 @@ def _from_dialog(node: Any, fields: Sequence[str]) -> Iterator[str]:
     texts = (_attribute(entry, (field,)) for entry in held for field in fields)
     yield from dict.fromkeys(filter(None, texts))
     if _local(node) in ("dataValidation", "definedName"):
-        # A formula without a quotation mark only points to cells, which are read themselves.
-        yield from (said for rule in [*node] or [node] if '"' in (said := _words(rule)))
+        # A formula that only points to cells says nothing: they are read themselves.
+        rules = (_words(rule) for rule in [*node] or [node])
+        yield from (said for said in rules if said and not _REFERENCE.fullmatch(said))
 
 
 def _printed(text: str, mark: str) -> str:
@@ -708,7 +732,10 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
         hidden += [("", line) for line in _in_workbook(path)]
         hidden += _unused_texts(parts)
     # A file can have so many links that they come last, after what is rarer.
-    hidden += [(n, f"[link] {to}") for n, root in parts if root is not None for to in _links(root)]
+    for name, root in parts:
+        if root is not None:
+            hidden += [(name, f"[link] {to}") for to in _links(root)]
+            hidden += [(name, f"[field code] {code}") for code in _field_codes(root)]
     for name, root in parts:
         if root is not None and _local(root) in _BODY:
             hidden += [(name, f"[name kept with the tracked changes] {w}") for w in _signers(root)]

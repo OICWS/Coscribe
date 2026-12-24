@@ -610,13 +610,15 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     rule = DataValidation(type="list", formula1='"Hollis Bay"', sqref="D1", prompt="Ask Rae")
     release.add_data_validation(rule)
     book.defined_names["x"] = DefinedName("x", attr_text='"Rae Lund"', comment="Our lead")
-    book.defined_names["y"] = DefinedName("y", attr_text="Release!$A$1")
+    for name, said in (("y", "Release!$A$1,'My B'!$B:$B"), ("z", "2125551234")):
+        book.defined_names[name] = DefinedName(name, attr_text=said)
     book.save(tmp_path / "out.xlsx")
     note = _note(tmp_path / "out.xlsx", _REMOVE) or ""
     assert 'Raw: "1: Hollis Bay"; ' in note and 'sheet2.xml: ""Hollis Bay""' in note
     listed = str(_note(tmp_path / "out.xlsx", _ALL))
     assert '[choices or message of a cell] Ask Rae | "Hollis Bay"' in str(listed)
     assert str(listed).count('[text kept under a name] Our lead | "Rae Lund"') == 1
+    assert "under a name] 2125551234" in listed and "Release!" not in listed
 
 
 @pytest.mark.parametrize(
@@ -650,6 +652,7 @@ def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
         types = package.read("[Content_Types].xml").decode()
     kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings"
     link = f'<Relationship Id="rId99" Type="{kind}" Target="sharedStrings.xml"/></Relationships>'
+    cell = '<c r="A1" t="s"><v>0</v></c>'
     kind = "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"
     part = f'<Override PartName="/xl/sharedStrings.xml" ContentType="{kind}"/></Types>'
     _repack(
@@ -657,9 +660,7 @@ def test_a_stored_text_that_no_cell_shows_is_named(tmp_path: Path) -> None:
         **{
             "xl__sharedStrings.xml": f'<sst xmlns="{_MAIN}"><si><t>Crates</t></si>'
             '<si><t>Hollis Bay</t><rPh sb="0" eb="10"><t>ホリス</t></rPh></si></sst>',
-            "xl__worksheets__sheet1.xml": sheet.replace(
-                '<c r="B1"', '<c r="A1" t="s"><v>0</v></c><c r="B1"'
-            ),
+            "xl__worksheets__sheet1.xml": sheet.replace("<c ", cell + "<c "),
             "xl___rels__workbook.xml.rels": links.replace("</Relationships>", link),
             "[Content_Types].xml": types.replace("</Types>", part),
         },
@@ -687,10 +688,8 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
 
     _word_with("picture description", path)
     assert "description] Rae Lund | Hollis Bay pier" in str(_note(path, "Remove client names."))
-    said = '<w:p><w:r><w:drawing><docPr descr="Hollis Bay pier"/></w:drawing></w:r></w:p>'
-    parts = {
-        f"word__header{n}.xml": f'<w:hdr xmlns:w="{main}">{said}</w:hdr>' for n in range(7, 40)
-    }
+    said = f'<w:hdr xmlns:w="{main}"><docPr descr="Hollis Bay pier"/></w:hdr>'
+    parts = {f"word__header{n}.xml": said for n in range(7, 40)}
     # A name can stand beside child elements, before, after or across them.
     beside = "Hollis Bay<flag/>|<flag/>Hollis Bay|<b>Hollis</b> Bay|Hol<b>lis Bay</b>"
     beside += "|Hollis Bay<b>next</b>|<a>Hol</a><b>lis Bay</b>"
@@ -735,6 +734,7 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
         parse_xml(
             f'<w:sdt {nsdecls("w")}><w:sdtPr><w:tag w:val="Q"/><w:dropDownList><w:listItem '
             'w:value="1" w:displayText="Hollis Bay"/></w:dropDownList></w:sdtPr>'
+            '<w:instrText>LINK "C:\\Ra</w:instrText><w:instrText>e"</w:instrText>'
             '<w:rPrChange w:author="Rae Lund"/><w:bookmarkStart w:name="Hollis_Bay"/></w:sdt>'
         )
     )
@@ -742,7 +742,7 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
     assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
     note = str(_note(path, _ALL))
     assert "[choices of a form field] Hollis Bay | 1" in note and "[tag] Q" in note
-    assert "protected ranges] Hollis_Bay" in note
+    assert "protected ranges] Hollis_Bay" in note and '[field code] LINK "C:\\Rae"' in note
     assert "[name kept with the tracked changes] Rae Lund" in note
 
 
