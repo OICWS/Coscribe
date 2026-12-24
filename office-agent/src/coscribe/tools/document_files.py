@@ -18,11 +18,12 @@ from uuid import uuid4
 from coscribe_dashboard import dashboard_folder, is_dashboard
 
 from ._doc_marker import is_doc
+from ._document_commit import copy_whole
 from ._document_commit import publish_file as publish_file
 from ._document_commit import publish_new as publish_new
 from ._document_commit import reserve_files as reserve_files
 from ._file_locks import file_lock, write_atomically
-from ._move_doc import rewrite_doc
+from ._move_doc import rewrite_doc as rewrite_doc
 from ._presentation_record import MANIFEST, _free_name, pages_folder, read_manifest, write_manifest
 from ._workspace import WorkspaceScope
 
@@ -95,9 +96,8 @@ def _publish(
 
 
 def _sides(source: Path, target: Path) -> tuple[Path, Path] | None:
-    if source.suffix.lower() == ".md" and source.with_suffix(".doc").is_dir():
-        if is_doc(source.read_text(encoding="utf-8", errors="replace")):
-            return source.with_suffix(".doc"), target.with_suffix(".doc")
+    if source.with_suffix(".doc").is_dir() and _is_doc_file(source):
+        return source.with_suffix(".doc"), target.with_suffix(".doc")
     if source.suffix.lower() in (".html", ".htm") and dashboard_folder(source).is_dir():
         with source.open("rb") as stream:
             if is_dashboard(stream.read(8192)):
@@ -105,6 +105,107 @@ def _sides(source: Path, target: Path) -> tuple[Path, Path] | None:
     if source.name.lower().endswith(".design.json") and source.with_suffix("").is_dir():
         return source.with_suffix(""), target.with_suffix("")
     return None
+
+
+def _replaced_sides(
+    source: Path, target: Path, sides: tuple[Path, Path] | None
+) -> Path | None:
+    """The folder a replaced document leaves behind: its pictures, comments and history describe
+    the old content, so the document that takes its name must not inherit them. Refuses to take
+    or remove anything but that folder: replacing a document allows nothing else to go."""
+    if _same_file(source, target):
+        return None
+    replaced = _sides(target, target) if target.is_file() else None
+    own = replaced[0] if replaced and not _shared(target, source) else None
+    old, new = sides or (None, None)
+    if new is None and target.suffix.lower() == ".md" and _is_doc_file(source):
+        # Another Doc's comments and history would show as this one's.
+        orphan = target.with_suffix(".doc")
+        new = orphan if orphan.is_dir() else None
+    if new and new not in (old, own) and new.exists():
+        raise FileExistsError(f"Destination already exists: {new.name}")
+    mine = sides or _sides(source, target)
+    kept = [source, *(mine[:1] if mine else ())]
+    for folder in {new, own} - {old, None}:
+        if folder and any(_inside(path, folder) for path in kept):
+            raise ValueError(f"{source.name} is in the folder of the document it would replace")
+    if any(_inside(target, folder) for folder in sides or ()):
+        raise ValueError(f"{target.name} would be in the document's own folder")
+    return None if own in (sides or ()) else own
+
+
+def _shared(document: Path, other: Path) -> bool:
+    """Whether a third document uses this one's folder too: a `.html` and a `.htm` report of one
+    name have the same one, and it must stay for the document that stays."""
+    own = _sides(document, document)
+    return own is not None and any(
+        _sides(path, path) == own
+        for path in document.parent.iterdir()
+        if path.stem.casefold() == document.stem.casefold()
+        and path not in (document, other)
+        and path.is_file()
+    )
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    return path.resolve().is_relative_to(folder.resolve())
+
+
+def _same_file(source: Path, target: Path) -> bool:
+    """One file under two spellings too (letter case on Windows, a link): it replaces nothing."""
+    return target.exists() and source.samefile(target)
+
+
+def copy_document(
+    source: Path, target: Path, known: bytes | None, scope: WorkspaceScope | None = None
+) -> tuple[str, str]:
+    """Copy one file, a Doc with its pictures and without its comments and history. Returns the
+    SHA-256 of what was read and of what was written: a Doc's copy names its own pictures."""
+    both = source.suffix.lower() == target.suffix.lower() == ".md"
+    both = both and not _same_file(source, target)
+    sides = _sides(source, target) if both else None
+    left = _replaced_sides(source, target, sides)
+    if sides is None and left is None:
+        digest = copy_whole(source, target, known)
+        return digest, digest
+    folders = {p for p in (*(sides or ()), left) if p}
+    paths = {source, target, *folders}
+    locks = [p / name for p in folders for name in ("comments.json", "versions")]
+    with reserve_files(*paths, source.parent, target.parent, *locks):
+        before = {p: _snapshot(p) for p in paths}
+        if known is not None and (before[target] or {}).get(".") != known:
+            raise ValueError(_CHANGED)
+        if _replaced_sides(source, target, sides) != left:
+            raise OSError(_CHANGED)
+        for path in {target, *folders} - set((sides or ())[:1]):
+            if scope and scope.resolve(str(path), write=True, delete=path == left) != path:
+                raise OSError(_CHANGED)
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix=".coscribe-move-") as work:
+            body = Path(work) / "body"
+            shutil.copy2(source, body)
+            staged: dict[Path, Path | None] = {left: None} if left else {}
+            if sides:
+                side = Path(work) / "side"
+                ignore = shutil.ignore_patterns("comments.json", "versions")
+                shutil.copytree(sides[0], side, symlinks=True, ignore=ignore)
+                rewrite_doc(body, side, sides[0].name, sides[1].name)
+                staged[sides[1]] = side
+            staged[target] = body
+            if any(_snapshot(p) != value for p, value in before.items()):
+                raise OSError(_CHANGED)
+            written = _snapshot(body) or {}
+            _publish(staged, [], lambda: None)
+    return _hex(before[source]), _hex(written)
+
+
+def _hex(snapshot: dict[str, bytes | None] | None) -> str:
+    return ((snapshot or {}).get(".") or b"").hex()
+
+
+def _is_doc_file(path: Path) -> bool:
+    return path.suffix.lower() == ".md" and is_doc(
+        path.read_text(encoding="utf-8", errors="replace")
+    )
 
 
 def move_document(
@@ -141,28 +242,31 @@ def move_document(
             sides = _sides(source, target)
         paths = {source, target}
         if sides:
-            old, new = sides
-            if old != new and new.exists() and (
-                not overwrite or not target.exists() or deck or not new.is_dir()
-            ):
-                raise FileExistsError(f"Destination already exists: {new.name}")
-            if old in target.parents or new in source.parents or new == target:
-                raise OSError("The move overlaps the document's own files")
+            if sides[0] != sides[1] and _shared(source, target):
+                raise ValueError(f"Another document uses the folder {sides[0].name} too")
             paths.update(sides)
         if replaced and replaced != folder:
             paths.add(replaced / MANIFEST)
-        locks = [p / name for p in sides or () for name in ("comments.json", "versions")]
+        left = _replaced_sides(source, target, sides)
+        if left:
+            paths.add(left)
+        folders = [*(sides or ()), *([left] if left else [])]
+        locks = [p / name for p in folders for name in ("comments.json", "versions")]
         with reserve_files(*paths, *locks):
-            _move(source, target, sides, folder, replaced, scope, known, on_move, paths)
+            _move(source, target, sides, folder, replaced, scope, known, on_move, paths, left)
 
 
 def _authorize(
-    scope: WorkspaceScope | None, paths: set[Path], source: Path, sides: tuple[Path, Path] | None
+    scope: WorkspaceScope | None,
+    paths: set[Path],
+    source: Path,
+    sides: tuple[Path, Path] | None,
+    left: Path | None = None,
 ) -> None:
     if scope is None:
         return
     for path in paths:
-        delete = path == source or bool(sides and path == sides[0] and path != sides[1])
+        delete = path in (source, left) or bool(sides and path == sides[0] and path != sides[1])
         if scope.resolve(str(path), write=True, delete=delete) != path:
             raise OSError(_CHANGED)
 
@@ -223,6 +327,16 @@ def interrupted_doc_moves(
     return warnings
 
 
+def _left_behind(
+    folder: Path | None, replaced: Path | None, left: Path | None
+) -> dict[Path, Path | None]:
+    """What the replaced document had and the moved one must not take over."""
+    gone = [left] if left else []
+    if replaced and replaced != folder:
+        gone.append(replaced / MANIFEST)
+    return dict.fromkeys(gone)
+
+
 def _move(
     source: Path,
     target: Path,
@@ -233,8 +347,9 @@ def _move(
     known: dict[Path, bytes] | None,
     on_move: OnMove | None,
     paths: set[Path],
+    left: Path | None,
 ) -> None:
-    _authorize(scope, paths, source, sides)
+    _authorize(scope, paths, source, sides, left)
     before = {p: _snapshot(p) for p in paths}
     for path in (source, target):
         if known and path in known and (before[path] or {}).get(".") != known[path]:
@@ -245,10 +360,8 @@ def _move(
         shutil.copy2(source, body)
         if _snapshot(body) != before[source]:
             raise OSError(_CHANGED)
-        staged: dict[Path, Path | None] = {}
+        staged = _left_behind(folder, replaced, left)
         retire = [] if source == target else [source]
-        if replaced and replaced != folder:
-            staged[replaced / MANIFEST] = None
         if sides:
             old, new = sides
             copy = Path(work) / "side"
@@ -264,7 +377,7 @@ def _move(
             if old != new:
                 retire.append(old)
         staged[target] = body
-        _authorize(scope, paths, source, sides)
+        _authorize(scope, paths, source, sides, left)
         if any(_snapshot(p) != value for p, value in before.items()):
             raise OSError(_CHANGED)
 

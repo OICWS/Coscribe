@@ -12,6 +12,8 @@ from zipfile import ZipFile
 
 from lxml import etree
 
+from .references import Removed
+from .transitions import find_transition
 from .xmlns import A14_NS, MC_NS, P14_NS, P15_NS, P159_NS, R_NS
 
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -19,6 +21,7 @@ _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _TYPES = "[Content_Types].xml"
 _MODIFIED = "modified docProps/core.xml"
+_GLUE = (_A + "stCxn", _A + "endCxn")
 _LINKS = {_A + "hlinkClick", _A + "hlinkMouseOver"}
 _PARTS = {
     _A + "prstGeom": "geometry",
@@ -181,6 +184,9 @@ def _style_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) 
 
 
 def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) -> None:
+    if f"connection {at}" in asked:
+        glue = shape.findall(f"{_P}nvCxnSpPr/{_P}cNvCxnSpPr/*")
+        fields[f"connection {at}"] = [_take(end) for end in glue if end.tag in _GLUE]
     if f"link {at}" in asked:
         links = [node for node in shape.iter() if node.tag in _LINKS]
         fields[f"link {at}"] = [_take(node) for node in links]
@@ -268,12 +274,22 @@ def _fields(
         if order is not None:
             fields["slide list"] = _take(order)
     elif number is not None:
-        for tag in ("transition", "timing"):
-            at = f"{tag} slide {number}"
-            if at in whole:
-                child = root.find(_P + tag)
-                if child is not None:
-                    fields[at] = _take(child)
+        at = f"transition slide {number}"
+        if at in whole and (found := find_transition(root)) is not None:
+            holder, transition = found
+            # A change of the effect is no change of when the slide goes on or how it sounds.
+            sound = transition.find(_P + "sndAc")
+            fields[f"slide advance slide {number}"] = (
+                transition.get("advClick", "1") not in ("0", "false"),
+                transition.get("advTm"),
+                _xml(sound) if sound is not None else None,
+            )
+            fields[at] = _take(holder)
+        elif at in whole:
+            fields[f"slide advance slide {number}"] = (True, None, None)
+        at = f"timing slide {number}"
+        if at in whole and (timing := root.find(_P + "timing")) is not None:
+            fields[at] = _take(timing)
         compat = f"transition markup slide {number}"
         if compat in whole:
             # Markup compatibility for transitions lives at the slide root.
@@ -405,6 +421,14 @@ class EditScope:
         else:
             self.cell(slide, shape, *address)
 
+    def removes(self, slide: int, removed: Removed) -> None:
+        """What a deleted shape took with it: the glue of its connectors and its animations."""
+        for connector in removed.connectors:
+            self.consequences.add(f"connection slide {slide} shape {connector}")
+        if removed.animations:
+            self.whole.add(f"timing slide {slide}")
+            self.consequences.add(f"timing slide {slide}")
+
     def frames(self, slide: int, shape: int) -> None:
         """Moving or resizing an object that had its frame from the layout writes all of it."""
         at = f"slide {slide} shape {shape}"
@@ -483,10 +507,11 @@ class EditScope:
                 if planned is not None and name in self.consequences:
                     # Removed slides include all their fields, unlike edits of surviving slides.
                     number = None
+                named = self.requested | self.consequences
                 try:
-                    prior = _read(name, old, number, self.whole, self.requested, old, both)
+                    prior = _read(name, old, number, self.whole, named, old, both)
                     saved = _read(
-                        name, new, number, self.whole, self.requested, old, both, saved_shapes
+                        name, new, number, self.whole, named, old, both, saved_shapes
                     )
                 except _AmbiguousShape as exc:
                     if planned is not None:
@@ -499,7 +524,7 @@ class EditScope:
                     intent = (
                         saved
                         if expected == new
-                        else _read(name, expected, number, self.whole, self.requested, old, both)
+                        else _read(name, expected, number, self.whole, named, old, both)
                     )
                     if name == _TYPES and _declared(name, expected, old, kept) != _declared(
                         name, new, old, kept

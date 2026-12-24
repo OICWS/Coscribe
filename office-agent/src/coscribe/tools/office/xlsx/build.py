@@ -75,7 +75,7 @@ def _open(
     base = edit.evidence["base"] if edit else CommitFiles({}, path).snapshot()
     if base["target"] is None:
         raise ValueError("Document revision conflict. The workbook disappeared.")
-    path = source or path
+    path = written.before = source or path
     workbook, dropped = load_watching(path)
     for sheet in workbook.worksheets:
         restore_inherited_widths(path, sheet)
@@ -410,7 +410,7 @@ def _report(
         ),
         "recalc": recalc,
         **_results(saved, values, written),
-        "findings": check(saved, values, temporary, written),
+        **check(saved, values, temporary, written),
     }
     return report
 

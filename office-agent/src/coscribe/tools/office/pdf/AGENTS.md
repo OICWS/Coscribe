@@ -35,7 +35,8 @@ page-image conversion (`tools/pdf_pages.py`), Word, Excel or PowerPoint.
   checks the same receipt and page count. `SingleFileCommit` owns publication and recovery (0074, 0076).
 - `edit.arrange` is the one place that rebuilds the page tree, and `verified.py` plans with it too.
   What belongs to a page goes with it or stops the change: labels, bookmarks and the opening page
-  (`navigation.py`), and layers with whether they show (`layers.py`). An inserted page keeps the label of its own document.
+  (`navigation.py`), layers and whether they show (`layers.py`), and tags with their alternative
+  text and reading order (`inserted_tags.py`). An inserted page keeps the label of its own document.
 - A named link belongs to the document that defines the name. `navigation.py` points links of
   inserted pages at that document's pages, and refuses when that page is left out but the name exists here.
 - pypdf writes an encrypted file open. The receipt says so in `not_kept` (0090).

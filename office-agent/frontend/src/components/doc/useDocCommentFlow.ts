@@ -3,7 +3,7 @@ import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { REDRAW } from "../../lib/docCommentMarks";
 import { addDocComment, docCommentsMessage, markDocCommentSent, type DocComment } from "../../lib/docComments";
-import type { Loaded } from "../../lib/docModel";
+import type { Loaded } from "./docModel";
 import type { CommentLink } from "../../lib/slideComments";
 import { useDocComments } from "./DocComments";
 import type { SaveState } from "./useDocSave";

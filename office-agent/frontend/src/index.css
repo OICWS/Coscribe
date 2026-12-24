@@ -643,15 +643,15 @@ body {
 .doc-page[data-text="serif"] .doc-editor {
   font-family: var(--doc-serif);
 }
-.doc-page[data-headings="serif"] .doc-editor :is(h1, h2, h3) {
+.doc-page[data-headings="serif"] .doc-editor :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--doc-serif);
 }
-.doc-page[data-headings="sans"] .doc-editor :is(h1, h2, h3) {
+.doc-page[data-headings="sans"] .doc-editor :is(h1, h2, h3, h4, h5, h6) {
   font-family: inherit;
   font-weight: 600;
 }
 .doc-page[data-chinese="true"][data-text="sans"] .doc-editor,
-.doc-page[data-chinese="true"][data-headings="sans"] .doc-editor :is(h1, h2, h3) {
+.doc-page[data-chinese="true"][data-headings="sans"] .doc-editor :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--doc-chinese);
 }
 .doc-editor {
@@ -664,7 +664,7 @@ body {
 .doc-editor > * + * {
   margin-top: 0.75em;
 }
-.doc-editor :is(h1, h2, h3) {
+.doc-editor :is(h1, h2, h3, h4, h5, h6) {
   font-weight: 400;
   line-height: 1.25;
   margin-top: 1.4em;
@@ -677,6 +677,10 @@ body {
 }
 .doc-editor h3 {
   font-size: 1.2rem;
+}
+.doc-editor :is(h4, h5, h6) {
+  font-size: 1rem;
+  font-weight: 600;
 }
 .doc-editor :is(ul, ol) {
   padding-left: 1.5em;
@@ -1218,6 +1222,10 @@ body {
   #doc-print-root .doc-editor h2 {
     font-size: 13pt;
     margin-top: 10pt;
+  }
+  #doc-print-root .doc-editor :is(h4, h5, h6) {
+    font-size: 11pt;
+    margin-top: 6pt;
   }
   #doc-print-root .doc-editor h3 {
     font-size: 11.5pt;

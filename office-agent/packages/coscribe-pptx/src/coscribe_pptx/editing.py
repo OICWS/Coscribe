@@ -20,6 +20,7 @@ from pptx.oxml.shapes.picture import CT_Picture
 
 from .appearance import set_fill
 from .inspection import MAX_DECK_BYTES, inspect_deck
+from .references import Removed, remove_shape
 from .verification import EditScope
 
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
@@ -132,7 +133,7 @@ class EditResult:
     receipt: dict[str, list[str]] = field(default_factory=dict)
 
 
-def _change(slide: Any, op: EditOperation) -> None:
+def _change(slide: Any, op: EditOperation) -> Removed | None:
     shape = next((s for s in slide.shapes if s.shape_id == op.shape_id), None)
     if shape is None:
         raise ValueError("object already deleted")
@@ -145,9 +146,10 @@ def _change(slide: Any, op: EditOperation) -> None:
             raise ValueError("invalid colour")
         set_fill(shape, op.value[1:])
     elif op.action == "delete":
-        slide.shapes._spTree.remove(shape._element)
+        return remove_shape(slide._element, shape._element)
     else:
         raise ValueError("unsupported operation")
+    return None
 
 
 def write_parts(package: ZipFile, result: ZipFile, changes: dict[str, bytes]) -> None:
@@ -200,7 +202,13 @@ def edit_deck(
                 raise StaleRevision("slide")
             slide = slides[sid]
             if sid not in last_id:
-                last_id[sid] = max(int(n) for n in slide.shapes._spTree.xpath(".//p:cNvPr/@id"))
+                last_id[sid] = max(
+                    int(n)
+                    for n in slide._element.xpath(
+                        ".//p:cNvPr/@id | .//a:stCxn/@id | .//a:endCxn/@id | .//@spid"
+                    )
+                    if n.isdigit()
+                )
             if op.action == "picture":
                 if target is not None or op.value:
                     raise ValueError("picture requires only image bytes")
@@ -215,7 +223,9 @@ def edit_deck(
                     or op.image
                 ):
                     raise ValueError("unsupported object")
-                _change(slide, op)
+                removed = _change(slide, op)
+                if removed is not None:
+                    scope.removes(scope.slides[str(slide.part.partname).lstrip("/")], removed)
             number = scope.slides[str(slide.part.partname).lstrip("/")]
             scope.request(number, target, op.action)
             affected[sid, target] = None
