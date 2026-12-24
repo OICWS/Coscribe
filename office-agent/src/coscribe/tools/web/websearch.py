@@ -55,7 +55,7 @@ def _web_search(
         except ProviderSearchError as failure:
             raise type(exc)(f"{exc} {failure}") from failure
         if provider is None:
-            if isinstance(exc, _search.SearchEmptyError):
+            if isinstance(exc, _search.SearchEmptyError) and not exc.refused:
                 # Engines turn a query away now and then and answer it moments later.
                 time.sleep(_SEARCH_RETRY_SECONDS)
                 results = _free_search(query, max_results)

@@ -147,6 +147,7 @@ def _save(workbook: Any, path: Path, *, empty_text: tuple[Any, ...] = ()) -> Pat
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = _temporary(path)
     wrapped = []
+    linked: list[Any] = []
     try:
         for cell in empty_text:
             # Do not mask a value changed in preparing the save.
@@ -154,12 +155,20 @@ def _save(workbook: Any, path: Path, *, empty_text: tuple[Any, ...] = ()) -> Pat
                 value = CellRichText([""])
                 cell.value = value
                 wrapped.append((cell, value))
+        for sheet in workbook.worksheets:
+            for cell in sheet._cells.values():
+                # openpyxl leaves out a cell without a value or a look, and its link with it.
+                if cell.hyperlink and cell._value is None and not (cell.has_style or cell.comment):
+                    cell._value = ""
+                    linked.append(cell)
         workbook.save(str(temporary))
         return temporary
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
     finally:
+        for cell in linked:
+            cell._value = None
         for cell, value in wrapped:
             if cell.value is value:
                 cell.value = ""

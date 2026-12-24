@@ -96,3 +96,19 @@ def test_numbers_and_ids_the_page_keeps_are_read(page: Path) -> None:
     rows = [{"order": 9007199254740992}, {"order": "9007199254740993"}, {"order": 1.5}]
     data.write_text(json.dumps(rows), encoding="utf-8")
     assert read_dashboard_data(page)["datasets"]["sales"]["rows"] == rows
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        b'<!-- <head><script data-coscribe-lib="d3"></script></body> -->',
+        b'<!--><script>const note = "<!-- </body>";</script>',
+        b"<style>/* <!-- */</style>",
+    ],
+)
+def test_a_tag_in_a_comment_or_a_script_is_not_a_tag(page: Path, before: bytes) -> None:
+    plain = render_dashboard(page, PAGE)
+    assert render_dashboard(page, before + PAGE) == before + plain
+    inside = PAGE.replace(b"<script data", before.replace(b"<head>", b"") + b"<script data")
+    assert render_dashboard(page, inside).count(b"d3js.org") == plain.count(b"d3js.org") > 0
+    assert b'"d3"></script></head>' not in render_dashboard(page, inside)

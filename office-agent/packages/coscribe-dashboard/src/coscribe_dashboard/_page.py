@@ -18,6 +18,10 @@ from typing import Any
 _LIBRARY_TAG = re.compile(
     rb"<script\b[^>]*\bdata-coscribe-lib\s*=\s*[\"']d3[\"'][^>]*>\s*</script>", re.I
 )
+# What a browser does not read as tags: comments, and the text of these elements.
+_NO_TAGS = re.compile(
+    rb"<!--(?:-?>|.*?(?:--!?>|\Z))|<(script|style|title|textarea)\b.*?</\1\s*>", re.I | re.DOTALL
+)
 _HEAD_OPEN = re.compile(rb"<head\b[^>]*>", re.IGNORECASE)
 _BODY_CLOSE = re.compile(rb"</body\s*>", re.IGNORECASE)
 _SOURCES = Path(__file__).with_name("dashboard_sources.js")
@@ -173,17 +177,28 @@ def render_dashboard(page: Path, body: bytes) -> bytes:
     return _render(body, payload)
 
 
+def _tag(pattern: re.Pattern[bytes], body: bytes) -> re.Match[bytes] | None:
+    """The first tag that `pattern` finds where a browser reads one."""
+    at = 0
+    while found := pattern.search(body, at):
+        skipped = _NO_TAGS.search(body, at)
+        if skipped is None or found.start() <= skipped.start():
+            return found
+        at = skipped.end()
+    return None
+
+
 def _render(body: bytes, payload: dict[str, Any], prefix: bytes = b"") -> bytes:
     """Embed precisely the data that the caller read and checked."""
     data = prefix + _json_script("coscribe", payload)
-    if _LIBRARY_TAG.search(body):
+    if tag := _tag(_LIBRARY_TAG, body):
         # The vendored file holds no "</", so it goes in as it is.
         library = (_VENDOR / "d3.min.js").read_bytes()
-        body = _LIBRARY_TAG.sub(lambda _: _script(library), body, count=1)
-    head = _HEAD_OPEN.search(body)
+        body = body[: tag.start()] + _script(library) + body[tag.end() :]
+    head = _tag(_HEAD_OPEN, body)
     at = head.end() if head else 0
     body = body[:at] + data + body[at:]
     # After the page's own scripts, so what they drew is there to point at.
     sources = _script(_SOURCES.read_bytes())
-    end = _BODY_CLOSE.search(body)
+    end = _tag(_BODY_CLOSE, body)
     return body[: end.start()] + sources + body[end.start() :] if end else body + sources
