@@ -137,9 +137,21 @@ def _cell(raw: Any, style: dict[str, Any], named: dict[str, dict[str, Any]], whe
             raise ValueError(f"{where}: Excel limits a cell to 32,767 characters; split the value")
         if not literal and _ISO_DATE.fullmatch(raw):
             raw = _date(raw, where)
+    elif isinstance(raw, int) and _inexact(raw):
+        raise ValueError(
+            f"{where}: Excel cannot hold {raw} exactly. It keeps 15 digits of a number; write an "
+            'identifier as text: {"v": "' + str(raw) + '", "text": true}'
+        )
     elif raw is not None and not isinstance(raw, str | int | float | bool):
         raise ValueError(f"{where}: a cell is a number, text, true/false, null or an object")
     return Cell(raw, style, None if note is None else str(note), literal)
+
+
+def _inexact(number: int) -> bool:
+    try:
+        return int(float(number)) != number
+    except OverflowError:
+        return True
 
 
 def _date(text: str, where: str) -> dt.date | dt.datetime:

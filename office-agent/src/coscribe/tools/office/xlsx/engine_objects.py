@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .column_layout import split_groups
 from .helpers import split_sheet_ref
 
 if TYPE_CHECKING:
@@ -36,15 +37,9 @@ def _bounds(ref: str) -> tuple[int, int, int, int]:
 
 
 def _add_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
-    if op["name"] in workbook.sheetnames:
-        raise ValueError(f"A sheet {op['name']!r} already exists")
     sheet = workbook.create_sheet(op["name"], op.get("index"))
     if op.get("tab_color"):
         sheet.sheet_properties.tabColor = op["tab_color"]
-
-
-def _rename_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).title = op["name"]
 
 
 def _delete_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
@@ -61,6 +56,7 @@ def _cols(workbook: Workbook, op: dict[str, Any]) -> None:
     sheet = _sheet(workbook, op["sheet"])
     first, _, last = str(op["cols"]).partition(":")
     start, end = column_index_from_string(first), column_index_from_string(last or first)
+    split_groups(sheet, start, end)
     for index in range(start, end + 1):
         letter = get_column_letter(index)
         inherited = letter not in sheet.column_dimensions
@@ -86,15 +82,33 @@ def _rows(workbook: Workbook, op: dict[str, Any]) -> None:
 
 
 def _freeze(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).freeze_panes = op.get("at") or None
+    from openpyxl.worksheet.views import Selection
+
+    sheet = _sheet(workbook, op["sheet"])
+    view = sheet.sheet_view
+    # openpyxl adds a selection for each pane to those of the panes before, and Excel cannot
+    # open a sheet with more than four.
+    active = next(
+        (s for s in view.selection if s.pane == (view.pane and view.pane.activePane)), None
+    )
+    kept = active or (view.selection[0] if view.selection else Selection())
+    view.selection = [Selection(activeCell=kept.activeCell, sqref=kept.sqref)]
+    view.pane = None
+    sheet.freeze_panes = op.get("at") or None
 
 
 def _merge(workbook: Workbook, op: dict[str, Any]) -> None:
+    from openpyxl.worksheet.cell_range import CellRange
+
     sheet = _sheet(workbook, op["sheet"])
     if op.get("undo"):
         sheet.unmerge_cells(op["range"])
-    else:
-        sheet.merge_cells(op["range"])
+        return
+    wanted = CellRange(op["range"])
+    for merged in sheet.merged_cells.ranges:
+        if merged.coord != wanted.coord and not merged.isdisjoint(wanted):
+            raise ValueError(f"{wanted.coord} overlaps the merged cells {merged.coord}; undo those")
+    sheet.merge_cells(op["range"])
 
 
 def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any:
@@ -482,32 +496,17 @@ def _axes(chart: Any, op: dict[str, Any]) -> None:
 _TEXT_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
 
 
-def _text_number(value: Any, *, chart_cell: str | None = None) -> tuple[float, str | None] | None:
-    """A number written as text ("82", "1,240", "28.67%") and the format that keeps its look."""
-    if not isinstance(value, str) or not _TEXT_NUMBER.fullmatch(text := value.strip()):
-        return None
-    digits = text.rstrip("%").replace(",", "")
-    number = float(digits) if "." in digits else int(digits)
-    if chart_cell is not None and "." not in digits and not text.endswith("%"):
-        # The matched integer may use grouping and Unicode decimal digits.
-        unsigned = digits.lstrip("+-")
-        padded = len(unsigned) > 1 and int(unsigned[0]) == 0
-        if padded or any(int(d) for d in unsigned[15:]) or float(digits) != number:
-            raise ValueError(
-                f"Cannot convert {chart_cell} to a chart number without losing digits. "
-                "Select quantity columns or use a category."
-            )
-    if not text.endswith("%"):
-        return number, None
-    decimals = len(digits.partition(".")[2])
-    return number / 100, "0." + "0" * decimals + "%" if decimals else "0%"
+def _is_text_number(value: Any) -> bool:
+    """A number written as text: "82", "1,240", "28.67%"."""
+    return isinstance(value, str) and bool(_TEXT_NUMBER.fullmatch(value.strip()))
 
 
-def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
-    """Excel plots a value cell holding a number as text as 0, so a chart over a pasted table
-    (a survey export writes its counts as text) shows nothing; a person converts them first."""
+def _refuse_text_numbers(workbook: Workbook, chart: Any) -> None:
+    """Excel plots a number written as text as 0. A chart must not retype the cells it shows:
+    a code can lose its zeros, and another formula may compare the text."""
     from openpyxl.utils.cell import range_to_tuple
 
+    found: list[str] = []
     for series in chart.series:
         for source in (series.val, series.yVal, series.xVal):
             ref = getattr(source, "numRef", None)
@@ -518,14 +517,13 @@ def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
             if name not in workbook.sheetnames:
                 continue
             for row in workbook[name].iter_rows(min_row, max_row, min_col, max_col):
-                for cell in row:
-                    if (
-                        found := _text_number(cell.value, chart_cell=f"{name}!{cell.coordinate}")
-                    ) is None:
-                        continue
-                    cell.value, number_format = found
-                    if number_format:
-                        cell.number_format = number_format
+                found += [f"{name}!{c.coordinate}" for c in row if _is_text_number(c.value)]
+    if found:
+        shown = ", ".join(found[:8]) + (f" and {len(found) - 8} more" if len(found) > 8 else "")
+        raise ValueError(
+            f"{shown}: numbers written as text, which Excel plots as 0. Write them as numbers "
+            'first (28.67% is 0.2867 with "num": "0.00%"), or name only number columns in `columns`'
+        )
 
 
 def _chart_source(source: str, default_sheet: str) -> tuple[str, str]:
@@ -572,7 +570,7 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         op.get("columns"),
         bool(op.get("by_rows")),
     )
-    _numbers_from_text(workbook, chart)
+    _refuse_text_numbers(workbook, chart)
     if op.get("legend") is False:
         chart.legend = None
     font = op.get("font")
@@ -675,7 +673,13 @@ def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
     from openpyxl.worksheet.datavalidation import DataValidation
 
     if "list" in op:
-        formula = '"' + ",".join(str(v) for v in op["list"]) + '"'
+        items = [str(v) for v in op["list"]]
+        if divided := [item for item in items if "," in item]:
+            raise ValueError(
+                f"Excel would split {divided[0]!r} at its comma into several choices; write the "
+                "choices to cells and give their range as `source`"
+            )
+        formula = '"' + ",".join(items).replace('"', '""') + '"'
     else:
         formula = str(op["source"]) if str(op["source"]).startswith("=") else "=" + op["source"]
     message = str(op["message"]) if op.get("message") else None
@@ -697,7 +701,9 @@ def _print(workbook: Workbook, op: dict[str, Any]) -> None:
     if op.get("fit_width"):
         from openpyxl.worksheet.properties import PageSetupProperties
 
-        sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        if sheet.sheet_properties.pageSetUpPr is None:
+            sheet.sheet_properties.pageSetUpPr = PageSetupProperties()
+        _set(sheet.sheet_properties.pageSetUpPr, fitToPage=True)
         sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = int(op["fit_width"]), 0
     if op.get("repeat_rows"):
         sheet.print_title_rows = str(op["repeat_rows"])
@@ -709,12 +715,15 @@ def _name(workbook: Workbook, op: dict[str, Any]) -> None:
     from openpyxl.workbook.defined_name import DefinedName
 
     ref = str(op["ref"]).lstrip("=")
+    # Excel takes Budget and BUDGET for one name.
+    for known in list(workbook.defined_names):
+        if known.casefold() == str(op["name"]).casefold():
+            del workbook.defined_names[known]
     workbook.defined_names[str(op["name"])] = DefinedName(str(op["name"]), attr_text=ref)
 
 
 APPLY: dict[str, Callable[[Workbook, dict[str, Any]], None]] = {
     "add_sheet": _add_sheet,
-    "rename_sheet": _rename_sheet,
     "delete_sheet": _delete_sheet,
     "tab_color": _tab_color,
     "cols": _cols,
@@ -730,11 +739,18 @@ APPLY: dict[str, Callable[[Workbook, dict[str, Any]], None]] = {
 }
 
 
-def apply_ops(workbook: Workbook, ops: list[dict[str, Any]]) -> None:
+def apply_ops(
+    workbook: Workbook,
+    ops: list[dict[str, Any]],
+    checkboxes: Callable[[Workbook, dict[str, Any]], None] = lambda *_: None,
+) -> None:
+    """In the order given, because an operation may need what an earlier one made. The sheets
+    are renamed already (`sheet_names.py`)."""
     from openpyxl.utils.exceptions import CellCoordinatesException
 
+    known = {**APPLY, "checkboxes": checkboxes, "rename_sheet": lambda *_: None}
     for index, op in enumerate(ops):
         try:
-            APPLY[op["op"]](workbook, op)
+            known[op["op"]](workbook, op)
         except (ValueError, KeyError, TypeError, CellCoordinatesException) as exc:
             raise ValueError(f"ops[{index}] ({op['op']}): {exc}") from None
