@@ -123,9 +123,13 @@ _PRINTED = frozenset(
 )
 # Excel's codes in a printed header: the side, a font, a color, a size, the page number.
 _CODE = re.compile(r'&(?:"[^"]*"|K[0-9A-Fa-f]{6}|\d+|[A-Z])')
-# The keys of a PDF whose texts are among those already read: bookmarks, form fields, notes.
-_PDF_READ = frozenset({"/Title", "/T", "/V", "/Contents"})
+# The keys of a PDF whose texts are among those already read: bookmarks, form fields, notes,
+# properties.
+_PDF_READ = frozenset(
+    "/Title /T /V /Contents /Author /Subject /Keywords /Creator /Producer".split()
+)
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
+_NEW, _LISTED, _READ_TEXT = "new", "listed", "read"
 _WHO = ("name", "displayName", "author")
 _SIGNED = ("comment", "tracked change")
 
@@ -362,13 +366,12 @@ def _in_pdf(reader: Any) -> Iterator[str]:
                 yield f"[note on page {number}{f' by {who}' if who else ''}] {said or ''}".rstrip()
 
 
-def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, bool]]:
+def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, str]]:
     """Every text a PDF holds outside what its pages draw, with the key it stands under."""
     from pypdf.generic import IndirectObject, StreamObject, TextStringObject
 
     root = reader.trailer["/Root"].get_object()
-    # `_in_pdf` gives the document's own properties.
-    stack: list[tuple[str, Any]] = [(k, v) for k, v in root.items() if k != "/Metadata"]
+    stack: list[tuple[str, Any]] = [*root.items(), ("/Info", reader.trailer.get("/Info"))]
     seen: set[int] = set()
     while stack:
         key, held = stack.pop()
@@ -378,11 +381,12 @@ def _pdf_pieces(reader: Any) -> Iterator[tuple[str, str, bool]]:
             seen.add(held.idnum)
             held = held.get_object()
         if isinstance(held, TextStringObject):
-            yield f"PDF {key}", str(held), key in _PDF_READ
+            yield f"PDF {key}", str(held), _READ_TEXT if key in _PDF_READ else _NEW
         elif isinstance(held, dict):
             stack += held.items()
             if key == "/Metadata" and isinstance(held, StreamObject):
-                yield "PDF /Metadata", _xmp(held), False
+                own = held is root.get("/Metadata")
+                yield "PDF /Metadata", _xmp(held), _LISTED if own else _NEW
         elif isinstance(held, list):
             stack += [(key, item) for item in held]
 
@@ -445,9 +449,10 @@ def _holder(node: Any) -> Any:
     )
 
 
-def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, bool]]:
-    """Every text and attribute of a part: where it stands, what it says, and whether it is of the
-    kind that a page, a sheet or a slide shows. `listed` is what is already told word for word."""
+def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, str]]:
+    """Every text and attribute of a part: where it stands, what it says, and whether it is
+    new, already in the list of what is out of sight, or of the kind that the reader gives.
+    `listed` is that list for a part that is in it word for word."""
     if not hasattr(root, "iter"):
         yield from _pdf_pieces(root)
         return
@@ -456,13 +461,12 @@ def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, bool]]:
         kind = _local(node)
         line = _out_of_sight(node, _local(root) in _BODY)
         for value in node.values():
-            if value not in line:
-                yield "", value, kind == "sheet"
+            yield "", value, _LISTED if value in line else _READ_TEXT if kind == "sheet" else _NEW
         if kind in ("t", "delText", "instrText"):
             runs.setdefault((_holder(node), kind), []).append(node.text or "")
         elif kind in ("tab", "br", "cr"):
             runs.setdefault((_holder(node), "t"), []).append(" ")
-        elif not len(node) and node.text and not line and node.text not in listed:
+        elif not len(node) and node.text:
             up = node.getparent()
             parent = _local(up) if up is not None else ""
             # The reader gives a cell's formula, not the result that is stored beside it.
@@ -470,9 +474,10 @@ def _pieces(root: Any, listed: str) -> Iterator[tuple[str, str, bool]]:
             # A program's own labels for its counts, such as "Slide Titles".
             if kind != "lpstr" or parent != "variant":
                 shown = kind in ("v", "f") and parent == "c" and not result or kind == "lpstr"
-                yield "", node.text, shown
+                told = _LISTED if line or node.text in listed else _NEW
+                yield "", node.text, _READ_TEXT if shown else told
     for said in runs.values():
-        yield "", "".join(said), True
+        yield "", "".join(said), _READ_TEXT
 
 
 def _plain(text: str) -> str:
@@ -494,10 +499,12 @@ class _Rest:
         this place, and one that may keep the word must not hide another."""
         new: dict[str, str] = {}
         count: Counter[str] = Counter()
-        for where, piece, shown in self._pieces:
+        for where, piece, told in self._pieces:
             for hit in word.finditer(piece):
                 count[where] += 1
-                if where not in new and not (shown and self._is_told(piece, hit)):
+                if told == _LISTED or (told == _READ_TEXT and self._is_told(piece, hit)):
+                    continue
+                if where not in new:
                     new[where] = _around(self._name or where, piece, hit.start())
         stored = [f"{self._name or key} ({n})" for key, n in count.items()]
         return list(new.values()), stored

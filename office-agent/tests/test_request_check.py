@@ -703,7 +703,17 @@ def test_a_kept_word_hides_no_unread_part(tmp_path: Path) -> None:
     note = _note(path, _REMOVE) or ""
     assert "stored in word/document.xml (1), word/footnotes.xml (1)" in note
 
+    _word_with("picture description", path)
+    said = '<w:p><w:r><w:drawing><docPr descr="Hollis Bay pier"/></w:drawing></w:r></w:p>'
+    parts = {f"word__header{n}.xml": f'<w:hdr xmlns:w="{main}">{said}</w:hdr>' for n in range(7, 9)}
+    _repack(path, **parts)
+    stored = "word/document.xml (1), word/header7.xml (1), word/header8.xml (1)"
+    assert f"stored in {stored}" in (_note(path, _REMOVE) or "")
+
     path = tmp_path / "out.pdf"
+    for place, key in (("property", "/Subject"), ("XML property", "/Metadata")):
+        _pdf_with(place, path)
+        assert f"; stored in PDF {key} (1)" in (_note(path, _REMOVE) or "")
     _pdf_with("empty field", path)
     text = ["[page 1]", "Hollis Bay"]
     kept = removal_check.left_behind(_REMOVE, [("out.pdf", path, text)]) or ""
