@@ -24,7 +24,19 @@ export type PlanChoice = "auto" | "manual" | "revise" | "reject";
 export function planTitleOf(plan: string): string {
   const lines = plan.split("\n").map((line) => line.trim()).filter(Boolean);
   const heading = lines.find((line) => /^#{1,6}\s/.test(line));
-  return (heading ?? lines[0] ?? "").replace(/^#{1,6}\s+/, "").replace(/[*_`]/g, "");
+  return withoutEmphasis((heading ?? lines[0] ?? "").replace(/^#{1,6}\s+/, ""));
+}
+
+/** The line without its bold, italic and code marks. A mark that belongs to a file's name stays:
+ * `quarter_end.xlsx` must not read as the other file `quarterend.xlsx`. */
+function withoutEmphasis(line: string): string {
+  // Code is set aside first: what looks like a mark inside it is text.
+  const code: string[] = [];
+  return line
+    .replace(/(`+)([^`]+)\1(?!`)/g, (_, _ticks, inner: string) => `\uE000${code.push(inner) - 1}\uE001`)
+    .replace(/(?:(?<![\p{L}\p{N}])|(?=\*+[\p{L}\p{N}\uE000]))(\*{1,3})(?=[^\s*])(.*?[^\s*])\1/gu, "$2")
+    .replace(/(?<![\p{L}\p{N}_/\\.-])(_{1,3})(?=[^\s_])(.*?[^\s_])\1(?![\p{L}\p{N}_/\\-]|\.[\p{L}\p{N}])/gu, "$2")
+    .replace(/\uE000(\d+)\uE001/g, (_, index: string) => code[Number(index)]);
 }
 
 export type PlanPanelAction =

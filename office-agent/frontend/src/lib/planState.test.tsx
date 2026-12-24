@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { LogItem } from "../state/reducer";
-import { usePlanState } from "./planState";
+import { planTitleOf, usePlanState } from "./planState";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,4 +25,15 @@ it("the same plan proposed in another conversation has comments of its own", () 
   expect(east.panelProps.comments).toHaveLength(1);
   expect(west.panelProps.comments).toEqual([]);
   act(() => root.unmount());
+});
+
+it.each([
+  ["# Update year_end_report.xlsx", "Update year_end_report.xlsx"],
+  ["## **Update** `year_end_report.xlsx` and _then_ *check*", "Update year_end_report.xlsx and then check"],
+  ["**Fix `a_b.py`**", "Fix a_b.py"],
+  ["__Plan__ for _draft_.docx and src/_old_/x.md", "Plan for _draft_.docx and src/_old_/x.md"],
+  ["整理**重点**数据", "整理重点数据"],
+  ["Copy a*.csv and b*.csv, then 2 * 3", "Copy a*.csv and b*.csv, then 2 * 3"],
+])("a plan's title keeps the marks that belong to a name: %s", (plan, title) => {
+  expect(planTitleOf(plan)).toBe(title);
 });

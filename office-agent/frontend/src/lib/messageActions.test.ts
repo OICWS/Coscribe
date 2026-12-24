@@ -19,6 +19,9 @@ describe("which messages a rewind would leave changes after", () => {
 
   it("counts commands, connector actions and calls through use_tool", () => {
     expect(messagesLeavingChanges([user(0), call("RunPython")]).has(0)).toBe(true);
+    for (const tool of ["BuildPresentation", "FillTemplate", "CropImage", "AcceptTrackedChanges", "ConvertFile"]) {
+      expect(messagesLeavingChanges([user(0), call(tool)]).has(0), tool).toBe(true);
+    }
     expect(messagesLeavingChanges([user(0), call("notion_create_page")]).has(0)).toBe(true);
     expect(messagesLeavingChanges([user(0), call("UseTool", { name: "Edit" })]).has(0)).toBe(true);
   });
