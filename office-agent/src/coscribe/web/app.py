@@ -466,15 +466,8 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     sessions: dict[str, ChatSessionLG] = {}
     session_starts = SessionStartHooks(hooks_config["SessionStart"])
     meta_store = ThreadMetaStore(settings.state_dir)
-    # Set once the lifespan context is entered -- plain mutable holders
-    # rather than module/globals, since create_app_lg() may be called more
-    # than once (e.g. once per test). checkpointer_holder is always
-    # populated before the app starts serving requests (see lifespan
-    # below), before a route can open a conversation.
-    # connectors.tools does NOT have that same guarantee, deliberately:
-    # see lifespan's own MCP-connect comment for why a session opened
-    # very early may briefly see fewer tools than a slow-to-connect MCP
-    # server will eventually provide.
+    # Each app instance needs its own holder. Lifespan publishes the verified store before a
+    # route can open a conversation. Slow MCP connections can add tools after that point.
     checkpointer_holder: dict[str, Any] = {}
     background_events = BackgroundEventBus()
     mcp_oauth = McpOAuth(settings.state_dir)
