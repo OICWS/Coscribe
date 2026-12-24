@@ -10,6 +10,8 @@ in its properties, a comment or a hidden sheet, or it had a checklist that named
 - It also lists what the files hold out of sight: properties, comments and their authors, tracked
   changes, hidden text, sheets, rows, columns and slides, notes, picture descriptions, custom
   data, printed headers, the workbook behind a chart, pivot copies, files inside the file.
+  What a dialog of Word, Excel or PowerPoint stores is one table (`_DIALOGS`): dropdown choices,
+  names, field titles and help, table descriptions, link tips, scenarios.
 - A place that keeps the word hides no other: every part of the file that stores it is named with
   its count, and a text or attribute that the page's text and that list don't show is quoted. In a
   PDF these are note authors, picture descriptions, field defaults, scripts, form data and any

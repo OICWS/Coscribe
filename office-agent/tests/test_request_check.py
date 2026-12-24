@@ -72,9 +72,7 @@ def test_a_word_file_is_shown_with_its_headings_tables_breaks_and_footer(tmp_pat
     document.add_page_break()
     document.sections[0].footer.paragraphs[0].text = "Board copy"
     document.save(str(tmp_path / "m.docx"))
-
     note = _note(tmp_path / "m.docx") or ""
-
     assert "[Heading 1] Minutes" in note
     assert "Status | Published" in note
     assert "[page break]" in note
@@ -92,9 +90,7 @@ def test_a_long_workbook_is_shown_by_its_sheets_in_order(tmp_path: Path) -> None
         register.append([f"motion {row}", "Final"])
     book.create_sheet("Lists").sheet_state = "hidden"
     book.save(tmp_path / "b.xlsx")
-
     note = _note(tmp_path / "b.xlsx") or ""
-
     assert 'shown="outline only"' in note
     assert note.index("[sheet] Cover") < note.index("[sheet] Decision Register (A1:B401)")
     assert "Lists (A1:A1, hidden)" in note
@@ -114,9 +110,7 @@ def test_words_in_a_first_page_header_or_a_footer_table_are_found_and_shown(
     section.footer.add_table(1, 1, Inches(2)).cell(0, 0).text = "Final"
     document.core_properties.title = "Decision Register"
     document.save(str(tmp_path / "m.docx"))
-
     note = _note(tmp_path / "m.docx") or ""
-
     assert "[first page header] Draft" in note and "[footer] Final" in note
     assert "Quoted in the request and not found" not in note
 
@@ -125,9 +119,7 @@ def test_no_word_is_called_missing_from_a_pdf_with_a_page_without_text(tmp_path:
     writer = PdfWriter()
     writer.add_blank_page(200, 200)
     writer.write(tmp_path / "p.pdf")
-
     note = _note(tmp_path / "p.pdf") or ""
-
     assert "[page 1]" in note and "Quoted in the request and not found" not in note
 
 
@@ -136,9 +128,7 @@ def test_a_filled_pdf_form_shows_its_values_and_has_no_word_called_missing(tmp_p
     page.drawString(72, 720, "Status")
     page.acroForm.textfield(name="status", value="Final", x=130, y=712)
     page.save()
-
     note = _note(tmp_path / "f.pdf") or ""
-
     assert "[form field] status: Final" in note
     assert "Quoted in the request and not found" not in note
 
@@ -148,9 +138,7 @@ def test_words_are_not_called_missing_when_part_of_a_workbook_was_not_read(tmp_p
     book.active["A20001"] = "Final"
     book.create_sheet("Decision Register").append(["Draft"])
     book.save(tmp_path / "b.xlsx")
-
     note = _note(tmp_path / "b.xlsx") or ""
-
     assert 'shown="outline only"' in note
     assert "[sheet] Decision Register" in note
     assert "Quoted in the request and not found" not in note
@@ -625,11 +613,14 @@ def test_a_sheet_that_keeps_the_word_hides_no_other_place(tmp_path: Path) -> Non
     release = book.create_sheet("Release")
     rule = DataValidation(type="list", formula1='"Hollis Bay"', sqref="D1", prompt="Ask Rae")
     release.add_data_validation(rule)
+    book.defined_names["x"] = DefinedName("x", attr_text='"Rae Lund"', comment="Our lead")
+    book.defined_names["y"] = DefinedName("y", attr_text="Release!$A$1")
     book.save(tmp_path / "out.xlsx")
     note = _note(tmp_path / "out.xlsx", _REMOVE) or ""
     assert 'Raw: "1: Hollis Bay"; ' in note and 'sheet2.xml: ""Hollis Bay""' in note
     listed = _note(tmp_path / "out.xlsx", "Remove all client names.")
     assert '[choices or message of a cell] Ask Rae | "Hollis Bay"' in str(listed)
+    assert str(listed).count('[text kept under a name] Our lead | "Rae Lund"') == 1
 
 
 @pytest.mark.parametrize(
@@ -745,10 +736,15 @@ def test_a_paragraph_that_keeps_the_word_hides_no_attribute(tmp_path: Path) -> N
     assert "stored in word/document.xml (1)" in (_note(path, _REMOVE) or "")
     document = Document(str(path))
     document.element.body.append(
-        parse_xml(f'<w:sdt {nsdecls("w")}><w:sdtPr><w:alias w:val="Hollis Bay"/></w:sdtPr></w:sdt>')
+        parse_xml(
+            f'<w:sdt {nsdecls("w")}><w:sdtPr><w:tag w:val="Q"/><w:dropDownList><w:listItem '
+            'w:value="1" w:displayText="Hollis Bay"/></w:dropDownList></w:sdtPr></w:sdt>'
+        )
     )
     document.save(str(path))
     assert 'word/document.xml: "Hollis Bay"' in (_note(path, _REMOVE) or "")
+    note = str(_note(path, "Remove all client names."))
+    assert "[choices of a form field] Hollis Bay | 1" in note and "[tag] Q" in note
 
 
 @pytest.mark.parametrize("name", ["李", "Q", "12 Long Harbour Road, " * 8 + "Leith"])

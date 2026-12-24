@@ -150,7 +150,33 @@ _HOLDERS = frozenset({"p", "si", "is", "comment", "text", "rPh", "rt"})
 _CONTROL = re.compile(r"[\x00-\x1f\ufffe\uffff\ud800-\udfff]")
 _NEW, _LISTED, _READ_TEXT, _UNREAD = "new", "listed", "read", "unread"
 _WHO = ("name", "displayName", "author")
-_MESSAGES = ("promptTitle", "prompt", "errorTitle", "error")
+# What is typed into a dialog and no page, sheet or slide shows: its label and its attributes.
+_CHOICES = ("choices of a form field", ("displayText", "value", "val"))
+_DIALOGS = {
+    "dataValidation": (
+        "choices or message of a cell",
+        ("promptTitle", "prompt", "errorTitle", "error"),
+    ),
+    "definedName": ("text kept under a name", ("comment", "description")),
+    "dropDownList": _CHOICES,
+    "comboBox": _CHOICES,
+    "ddList": _CHOICES,
+    "textInput": ("default text of a form field", ("val",)),
+    "helpText": ("help of a form field", ("val",)),
+    "statusText": ("help of a form field", ("val",)),
+    "alias": ("title of a form field", ("val",)),
+    "tag": ("tag", ("val",)),
+    "tblCaption": ("table description", ("val",)),
+    "tblDescription": ("table description", ("val",)),
+    "table": ("table description", ("altText", "altTextSummary", "comment")),
+    "hyperlink": ("tip of a link", ("tooltip",)),
+    "hlinkClick": ("tip of a link", ("tooltip",)),
+    "scenario": ("scenario", ("name", "comment", "user")),
+    "connection": ("data connection", ("name", "description")),
+    "customWorkbookView": ("saved view", ("name",)),
+    "section": ("section of slides", ("name",)),
+    "custShow": ("custom slide show", ("name",)),
+}
 _SIGNED = ("comment", "tracked change")
 
 
@@ -298,8 +324,9 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
     elif kind in ("docPr", "cNvPr"):
         texts = (_attribute(node, (name,)) for name in ("title", "descr"))
         kind, said = "picture description", " | ".join(dict.fromkeys(filter(None, texts)))
-    elif kind == "dataValidation":
-        kind, said = "choices or message of a cell", " | ".join(_validation(node))
+    elif kind in _DIALOGS and not (kind == "tag" and node.get("name")):
+        # PowerPoint's add-ins number every shape with tags that have a name.
+        kind, said = _DIALOGS[kind][0], " | ".join(_from_dialog(node, _DIALOGS[kind][1]))
     elif in_body and kind in ("del", "ins", "moveFrom", "moveTo"):
         kind, said = "tracked change", _words(node)
     elif kind in _PRINTED:
@@ -313,10 +340,13 @@ def _out_of_sight(node: Any, in_body: bool) -> str:
     return f"[{kind}{' by ' + who if who and kind in _SIGNED else ''}] {said}"
 
 
-def _validation(node: Any) -> Iterator[str]:
-    yield from filter(None, (_attribute(node, (name,)) for name in _MESSAGES))
-    # A rule without a quotation mark only points to cells, which are read themselves.
-    yield from (said for rule in node if '"' in (said := _words(rule)))
+def _from_dialog(node: Any, fields: Sequence[str]) -> Iterator[str]:
+    held = [node, *(n for n in node if _local(n) in ("listItem", "listEntry", "default"))]
+    texts = (_attribute(entry, (field,)) for entry in held for field in fields)
+    yield from dict.fromkeys(filter(None, texts))
+    if _local(node) in ("dataValidation", "definedName"):
+        # A formula without a quotation mark only points to cells, which are read themselves.
+        yield from (said for rule in [*node] or [node] if '"' in (said := _words(rule)))
 
 
 def _printed(text: str, mark: str) -> str:
