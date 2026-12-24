@@ -87,8 +87,11 @@ _GIVEN = frozenset(
     " buFont rFonts mathFont lsdException tblStyle cellStyle tableStyle cSld sheet fldSimple"
     " Relationship Override Default".split()
 )
-# The words in the pattern of a number or of a numbered list: "Client "0 or Client %1.
-_IN_PATTERN = {"formatCode": re.compile(r'"([^"]*)"'), "lvlText": re.compile(r"([^%]+)(?:%\d)?")}
+# A number's pattern shows what stands in quotation marks, behind a backslash, or as a space or a
+# line. The character after _ or * is a width or a filling.
+_SHOWN = re.compile(r'[_*].|((?:"[^"]*"|\\.|[ -])+)', re.DOTALL)
+_QUOTING = re.compile(r'"([^"]*)"|\\(.)', re.DOTALL)
+_IN_LIST_NUMBER = re.compile(r"([^%]+)(?:%\d)?")
 # The same as `_GIVEN` for one attribute: a shape's name, a style's.
 _GIVEN_HERE = frozenset({("cNvPr", "name"), ("docPr", "name"), ("name", "val")})
 # The elements whose text the reader or the rest of the scan gives, and references to cells.
@@ -108,6 +111,25 @@ def attribute(node: Any, names: Sequence[str]) -> str:
     return next((v for k, v in node.items() if k.rpartition("}")[2] in names and v.strip()), "")
 
 
+def _unquoted(shown: str) -> str:
+    return _QUOTING.sub(lambda said: said[1] or said[2] or "", shown)
+
+
+def as_shown(pattern: str, joint: str) -> str:
+    """A number's pattern with its words as they are shown, and `joint` where they meet a digit."""
+    return _SHOWN.sub(lambda said: joint + _unquoted(said[1] or "") + joint, pattern)
+
+
+def _in_pattern(kind: str, name: str, value: str) -> list[str] | None:
+    """The words in the pattern of a number or of a numbered list, such as "Client "0 or
+    Client %1; None for what is no pattern."""
+    if kind == "lvlText":
+        return _IN_LIST_NUMBER.findall(value)
+    if name == "formatCode":
+        return [_unquoted(shown) for shown in _SHOWN.findall(value)]
+    return None
+
+
 def loose_words(root: Any) -> Iterator[str]:
     """The attributes and texts that read like words and are not known to be read elsewhere or to
     be a program's own, so that a place no table here names is still listed."""
@@ -118,8 +140,8 @@ def loose_words(root: Any) -> Iterator[str]:
         text = [] if len(node) or kind in _TEXTS else [(kind, node.text or "")]
         for key, value in [*node.items(), *text]:
             name = key.rpartition("}")[2]
-            if pattern := _IN_PATTERN.get(kind if kind == "lvlText" else name):
-                texts = (" ".join(text.split()) for text in pattern.findall(value))
+            if (pattern := _in_pattern(kind, name, value)) is not None:
+                texts = (" ".join(text.split()) for text in pattern)
                 yield from (
                     text
                     for text in texts
@@ -136,13 +158,16 @@ def words_in(node: Any) -> str:
 
 
 def given_names(root: Any) -> Iterator[str]:
-    """What the user called a bookmark or a protected range. Names of shapes, styles and layouts
+    """What the user called a bookmark, a protected range or the cells of one sheet, whose names
+    the reader leaves out. Names of shapes, styles and layouts
     stay out: a program gives nearly all of them, thousands in our real files."""
     for node in root.iter():
-        if local_name(node) in ("bookmarkStart", "protectedRange"):
+        kind = local_name(node)
+        one_sheet = kind == "definedName" and node.get("localSheetId") is not None
+        if one_sheet or kind in ("bookmarkStart", "protectedRange"):
             name = attribute(node, ("name",))
-            # Word's own bookmarks start with a line.
-            if name and name[0] != "_":
+            # Word's own bookmarks start with a line, Excel's own names with _xlnm.
+            if name and not name.startswith("_xlnm." if one_sheet else "_"):
                 yield name
 
 

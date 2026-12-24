@@ -21,6 +21,7 @@ from urllib.parse import unquote
 
 from .removal_office import (
     DIALOGS,
+    as_shown,
     attribute,
     field_codes,
     formula_results,
@@ -554,7 +555,8 @@ def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]
     for node in root.iter():
         kind = local_name(node)
         line = _out_of_sight(node, local_name(root) in _BODY)
-        for value in node.values():
+        for key, value in node.items():
+            value = as_shown(value, JOINT) if key == "formatCode" else value
             yield "", value, LISTED if value in line else READ_TEXT if kind == "sheet" else NEW
         if free and isinstance(node.tag, str):
             continue
@@ -572,6 +574,7 @@ def _pieces(root: Any, listed: str, free: bool) -> Iterator[tuple[str, str, str]
             label = kind == "lpstr" and parent == "variant"
             told = LISTED if line or label or node.text in listed else NEW
             said = _printed(node.text, JOINT) if kind in _PRINTED else node.text
+            said = as_shown(said, JOINT) if kind == "formatCode" else said
             yield "", said, READ_TEXT if shown and not label else told
     for run in runs.values():
         yield "", JOINT.join(run), READ_TEXT
@@ -742,7 +745,9 @@ def _scan(path: Path) -> tuple[list[tuple[str, str]], list[tuple[str, Any]]]:
         if root is not None and local_name(root) in _BODY:
             hidden += [(name, f"[name kept with the tracked changes] {w}") for w in signers(root)]
         if root is not None and (given := dict.fromkeys(given_names(root))):
-            hidden.append((name, f"[names of bookmarks or protected ranges] {' | '.join(given)}"))
+            hidden.append(
+                (name, f"[names of bookmarks, cells or protected ranges] {' | '.join(given)}")
+            )
         if root is not None and (above := dict.fromkeys(readings(root))):
             hidden.append((name, f"[readings above characters] {' | '.join(above)}"))
     opened = {name.partition(" > ")[0] for name, _ in parts if " > " in name}

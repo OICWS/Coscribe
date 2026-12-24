@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from openpyxl import Workbook
+from openpyxl.workbook.defined_name import DefinedName
 from pypdf import PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -381,9 +382,9 @@ async def test_only_a_verified_script_receipt_gets_the_clean_line(
     assert shown[2:] == raw[2:]
 
 
-def _removal_note(folder: Path, names: list[str]) -> str:
+def _removal_note(folder: Path, names: list[str], request: str = "Remove all client names.") -> str:
     turn = [_call(str(n), "Save", path=name) for n, name in enumerate(names)]
-    messages = [HumanMessage("Remove all client names."), *turn]
+    messages = [HumanMessage(request), *turn]
     return request_note(messages, turn, {"Save"}, lambda name: folder / name, None) or ""
 
 
@@ -474,3 +475,30 @@ def test_the_rows_of_a_long_workbook_that_were_not_read_are_named(tmp_path: Path
     note = _removal_note(tmp_path, ["a.xlsx"])
     assert "a.xlsx: [not read: sheet Orders, row 20001 and below]" in note
     assert "a.xlsx: [not read: sheet Clients, row 1 and below]" in note
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [r"0\H\o\l\l\i\s\ \B\a\y", '"Hollis Bay "0', '0"Hollis" "Bay"', r'0"Hollis"\ "Bay"_)'],
+)
+def test_the_words_in_a_number_format_are_found_however_they_are_kept(
+    tmp_path: Path, pattern: str
+) -> None:
+    book = Workbook()
+    book.active["A1"] = 7
+    book.active["A1"].number_format = pattern
+    book.save(tmp_path / "a.xlsx")
+    assert "] Hollis Bay" in _removal_note(tmp_path, ["a.xlsx"])
+    note = _removal_note(tmp_path, ["a.xlsx"], 'Remove the client name "Hollis Bay".')
+    assert "stored in xl/styles.xml (1)" in note
+
+
+def test_a_name_for_the_cells_of_one_sheet_is_listed(tmp_path: Path) -> None:
+    book = Workbook()
+    book.active["A1"] = 7
+    book.active.print_title_rows = "1:1"
+    book.active.defined_names["Hollis_Bay"] = DefinedName("Hollis_Bay", attr_text="Sheet!$A$1")
+    book.save(tmp_path / "a.xlsx")
+    note = _removal_note(tmp_path, ["a.xlsx"])
+    assert "[names of bookmarks, cells or protected ranges] Hollis_Bay\n" in note + "\n"
+    assert "_xlnm" not in note
