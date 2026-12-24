@@ -1,3 +1,4 @@
+import io
 import zipfile
 from pathlib import Path
 
@@ -1560,17 +1561,16 @@ def test_write_docx_paragraph_after_a_table_has_space_above(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("part", ["[Content_Types].xml", "word/_rels/document.xml.rels"])
 def test_comment_package_rejects_document_types(tmp_path: Path, part: str) -> None:
-    from coscribe.tools.office.docx._xml import _write_comments_part
+    from coscribe.tools.office.docx._review import add_comments
 
-    target = tmp_path / "comments.docx"
-    with zipfile.ZipFile(target, "w") as archive:
-        for name, root in [
-            ("[Content_Types].xml", "Types"),
-            ("word/_rels/document.xml.rels", "Relationships"),
-        ]:
-            prefix = f"<!DOCTYPE {root}>" if name == part else ""
-            archive.writestr(name, f"{prefix}<{root}/>")
-    before = target.read_bytes()
+    source = tmp_path / "plain.docx"
+    Document().save(str(source))
+    target = io.BytesIO()
+    with zipfile.ZipFile(source) as plain, zipfile.ZipFile(target, "w") as archive:
+        for name in plain.namelist():
+            data = plain.read(name)
+            if name == part:
+                data = data.replace(b"?>", b"?><!DOCTYPE x>", 1)
+            archive.writestr(name, data)
     with pytest.raises(ValueError, match="DOCTYPE"):
-        _write_comments_part(target, b"<comments/>")
-    assert target.read_bytes() == before
+        add_comments(target.getvalue(), "Ana", {0: "Check"})

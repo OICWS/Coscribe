@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ...conversation import ChatSessionLG, question_answer
+from ...runtime_lg import UnreadableChat
 from ..browser_panel import BrowserPanelError, BrowserPanelSession
 from ..state import AppState
 
@@ -226,6 +227,9 @@ def router(state: AppState) -> APIRouter:
                     # this never blocks on a human, so there's nothing to
                     # keep this loop free to service concurrently.
                     await history.load_older_messages(websocket)
+        except UnreadableChat as exc:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+            await websocket.close(code=1008)
         except WebSocketDisconnect:
             # A turn still blocked on an approval for *this* connection at
             # the moment it drops would otherwise dangle forever: nothing

@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { DocChartPreview } from "../../lib/docChartPreview";
 import { getDoc, NotADocError, type DocBlock } from "../../lib/docFile";
 import { headingFace, isChineseDoc, loadLook, type DocLook } from "../../lib/docLook";
-import { docContent, editorExtensions } from "../../lib/docModel";
+import { docContent, editorExtensions } from "./docModel";
 import { pictureUrl } from "../../lib/docPictures";
 import { DocTableLook } from "../../lib/docTableLook";
 import { DocumentSkeleton } from "../Skeleton";

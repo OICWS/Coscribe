@@ -10,7 +10,7 @@ from typing import Any
 
 from ..config import Settings
 from ..runtime import Environments
-from ..runtime_lg import extract_text, strip_mode_note
+from ..runtime_lg import CheckpointConversations, extract_text, strip_mode_note
 from ..thread_paths import is_thread_id
 from ..tools import SCHEDULED_THREAD_PREFIX, ScheduledTriggerStore
 from .thread_files import ThreadFiles
@@ -68,6 +68,7 @@ def _legacy_settings(settings: Settings) -> dict[str, dict[str, Any]]:
 async def _titles(settings: Settings, checkpointer: Any, thread_ids: list[str]) -> dict[str, str]:
     """A name for each conversation's environment: its title, else its first message."""
     files, titles = ThreadFiles(settings), {}
+    reader = CheckpointConversations(checkpointer)
     for thread_id in thread_ids:
         sidecar = files.title_sidecar_path(thread_id)
         try:
@@ -77,8 +78,8 @@ async def _titles(settings: Settings, checkpointer: Any, thread_ids: list[str]) 
         if title:
             titles[thread_id] = title[:_TITLE_LENGTH]
             continue
-        tuple_ = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
-        messages = tuple_.checkpoint["channel_values"].get("messages", []) if tuple_ else []
+        view = await reader.read(thread_id)
+        messages = view.messages if view else []
         first = next((m for m in messages if getattr(m, "type", None) == "human"), None)
         if first is not None:
             titles[thread_id] = strip_mode_note(extract_text(first.content)).strip()[:_TITLE_LENGTH]

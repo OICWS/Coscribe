@@ -3,16 +3,12 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from .xmlns import MC_NS, P14_NS, P15_NS, P159_NS, P_NS
 
 _TRANSITION_NAMESPACES = {"p": P_NS, "p14": P14_NS, "p15": P15_NS, "p159": P159_NS}
-# The three extension prefixes a transition (and only a transition -- this
-# codebase's only other p14 user, AddFormula, owns a14 instead) can
-# ever need mc:Ignorable for -- see set_slide_transition's own comment on
-# why unmarking all three unconditionally before setting a new transition
-# is correct rather than fragile.
 _TRANSITION_MCE_PREFIXES = ("p14", "p15", "p159")
 
 # PowerPoint's real native transition gallery (48 effects across its own
@@ -180,8 +176,6 @@ TRANSITION_ALIASES: dict[str, str] = {
 TRANSITIONS = frozenset({*TRANSITION_SPECS, *TRANSITION_ALIASES, "none"})
 
 
-
-
 def _spd_for(duration: float) -> str:
     if duration <= 0.5:
         return "fast"
@@ -190,61 +184,134 @@ def _spd_for(duration: float) -> str:
     return "slow"
 
 
+def _holder(slide_element: Any, tag: str) -> Any | None:
+    """The slide's own element of that name, or the choice between versions that holds it."""
+    for child in slide_element:
+        if child.tag == f"{{{P_NS}}}{tag}":
+            return child
+        if child.tag == f"{{{MC_NS}}}AlternateContent":
+            if child.find(f"./*/{{{P_NS}}}{tag}") is not None:
+                return child
+    return None
+
+
+def wrapped_timing(slide_element: Any) -> Any | None:
+    """The slide's animations where they are a choice between versions, which no tool edits."""
+    holder = _holder(slide_element, "timing")
+    return None if holder is None or holder.tag == f"{{{P_NS}}}timing" else holder
+
+
+def find_transition(slide_element: Any) -> tuple[Any, Any] | None:
+    """The child of the slide that holds its transition, and the transition PowerPoint plays.
+    PowerPoint writes most of its own as a choice between a new and an old version."""
+    holder = _holder(slide_element, "transition")
+    if holder is None:
+        return None
+    tag = f"{{{P_NS}}}transition"
+    return holder, holder if holder.tag == tag else holder.find(f"./*/{tag}")
+
+
+def insert_in_order(slide_element: Any, node: Any) -> None:
+    """Put a transition or a timing where the schema wants it among the slide's children."""
+    later = [_holder(slide_element, "timing")] if node.tag == f"{{{P_NS}}}transition" else []
+    later.append(slide_element.find(f"{{{P_NS}}}extLst"))
+    following = next((element for element in later if element is not None), None)
+    if following is None:
+        slide_element.append(node)
+    else:
+        following.addprevious(node)
+
+
+# When the slide goes on and what it sounds like are settings of their own.
+_ADVANCE = ("advClick", "advTm")
+_NOT_EFFECT = {f"{{{P_NS}}}sndAc", f"{{{P_NS}}}extLst"}
+# What tells two effects with the same element apart. The rest is a direction or a variant.
+_IDENTITY = ("prst", "isContent", "isInverted")
+
+
+def _effect_of(transition: Any) -> Any | None:
+    children = (c for c in transition if isinstance(c.tag, str) and c.tag not in _NOT_EFFECT)
+    return next(children, None)
+
+
+def _is_effect(element: Any, namespace: str, spec: dict[str, Any]) -> bool:
+    return element.tag == f"{{{namespace}}}{spec['element']}" and all(
+        element.get(name) == spec["attrs"].get(name) for name in _IDENTITY
+    )
+
+
+def _lasts(transition: Any, duration: float) -> bool:
+    """Whether it is known to last this long: `spd` alone names a range, not a time."""
+    return bool(transition.get(f"{{{P14_NS}}}dur") == str(round(duration * 1000)))
+
+
 def set_slide_transition(slide_element: Any, transition: str, duration: float) -> None:
-    """Replace `slide_element`'s (a <p:sld>) transition, in place.
+    """Give the slide (a `<p:sld>`) this transition. When the slide advances and its sound stay,
+    and so does the direction of an effect it already has.
 
-    Verified empirically (round-tripped through python-pptx with warnings
-    treated as errors, and through a real LibreOffice conversion): a fresh
-    slide's only children are cSld/clrMapOvr, and per the ECMA-376 schema
-    order, <p:transition> belongs immediately after those and before any
-    <p:timing>/<p:extLst> -- since neither of those exist yet on any slide
-    this tool touches, appending at the end of `slide_element` is always
-    schema-correct here. "none" means no <p:transition> element at all,
-    which is how PowerPoint itself represents no transition.
-
-    p14:dur (precise millisecond timing) is written for every effect, not
-    just the 12 whose own preset element already lives in the base "p"
-    namespace -- same reasoning either way: the base ECMA-376 schema only
-    has the coarse `spd` (fast/med/slow) attribute, `p14:dur` is what real
-    PowerPoint XML actually carries for the exact duration a caller gave.
-    A non-"p"-namespaced effect (p14/p15/p159, e.g. "morph"/"vortex")
-    means both the effect's own preset element *and* the p14:dur attribute
-    need marking -- unmarking all three extension prefixes unconditionally
-    before marking exactly the one(s) this transition actually needs is
-    simpler and just as correct as tracking what the *previous* transition
-    used, since transitions are this codebase's sole owner of p14/p15/p159
-    (AddFormula owns a14 instead, untouched here).
-    """
+    `p14:dur` holds the exact milliseconds, since the base schema only has `spd` with its three
+    values. An effect from an extension namespace also needs its prefix declared ignorable."""
     from lxml import etree
 
-    existing = slide_element.find(f"{{{P_NS}}}transition")
-    if existing is not None:
-        slide_element.remove(existing)
-    for prefix in _TRANSITION_MCE_PREFIXES:
-        _unmark_mce_ignorable(slide_element, prefix)
-    if transition == "none":
-        return
-    canonical = TRANSITION_ALIASES.get(transition, transition)
-    spec = TRANSITION_SPECS[canonical]
+    found = find_transition(slide_element)
+    holder, old = found if found is not None else (None, None)
+    spec = TRANSITION_SPECS.get(TRANSITION_ALIASES.get(transition, transition), {})
     prefix = str(spec.get("prefix", "p"))
     namespace = _TRANSITION_NAMESPACES[prefix]
+    effect = _effect_of(old) if old is not None else None
+    if transition == "none":
+        if old is None or (effect is None and not _duration_named(old)):
+            return
+    elif effect is not None and _is_effect(effect, namespace, spec):
+        if _lasts(old, duration):
+            return
+    else:
+        effect = None
 
-    transition_element = etree.SubElement(
-        slide_element, f"{{{P_NS}}}transition", nsmap={"p14": P14_NS}
+    new = etree.Element(
+        f"{{{P_NS}}}transition", nsmap=None if transition == "none" else {"p14": P14_NS}
     )
-    transition_element.set("spd", _spd_for(duration))
-    transition_element.set(f"{{{P14_NS}}}dur", str(round(duration * 1000)))
-    effect_element = etree.SubElement(
-        transition_element,
-        f"{{{namespace}}}{spec['element']}",
-        nsmap={prefix: namespace} if prefix != "p" else None,
-    )
-    for key, value in spec["attrs"].items():
-        effect_element.set(key, str(value))
+    if transition != "none":
+        new.set("spd", _spd_for(duration))
+        new.set(f"{{{P14_NS}}}dur", str(round(duration * 1000)))
+        if effect is None:
+            effect = etree.SubElement(
+                new,
+                f"{{{namespace}}}{spec['element']}",
+                nsmap={prefix: namespace} if prefix != "p" else None,
+            )
+            for key, value in spec["attrs"].items():
+                effect.set(key, str(value))
+        else:
+            new.append(copy.deepcopy(effect))
+    if old is not None:
+        for name in _ADVANCE:
+            if old.get(name) is not None:
+                new.set(name, old.get(name))
+        new.extend(copy.deepcopy([child for child in old if child.tag in _NOT_EFFECT]))
+        slide_element.remove(holder)
+    if transition != "none" or new.attrib or len(new):
+        insert_in_order(slide_element, new)
+    for extension in _TRANSITION_MCE_PREFIXES:
+        if not _uses(slide_element, _TRANSITION_NAMESPACES[extension]):
+            _unmark_mce_ignorable(slide_element, extension)
+    if transition != "none":
+        mark_mce_ignorable(slide_element, "p14")
+        if prefix != "p":
+            mark_mce_ignorable(slide_element, prefix)
 
-    mark_mce_ignorable(slide_element, "p14")
-    if prefix != "p":
-        mark_mce_ignorable(slide_element, prefix)
+
+def _duration_named(transition: Any) -> bool:
+    return any(transition.get(name) is not None for name in ("spd", f"{{{P14_NS}}}dur"))
+
+
+def _uses(root_element: Any, namespace: str) -> bool:
+    start = f"{{{namespace}}}"
+    return any(
+        str(name).startswith(start)
+        for element in root_element.iter()
+        for name in (element.tag, *element.attrib)
+    )
 
 
 def mark_mce_ignorable(root_element: Any, prefix: str) -> None:

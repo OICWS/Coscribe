@@ -8,7 +8,7 @@ import type { DocRead } from "../../lib/docFile";
 import { loadLook, saveLook, type DocLook } from "../../lib/docLook";
 import { DocChartPreview } from "../../lib/docChartPreview";
 import { DocTableLook } from "../../lib/docTableLook";
-import { docContent, editorExtensions, loadedOf } from "../../lib/docModel";
+import { docContent, editorExtensions, loadedOf } from "./docModel";
 import { DocPictureDrop, choosePicture, pictureUrl } from "../../lib/docPictures";
 import type { CommentLink } from "../../lib/slideComments";
 import { DocPage } from "./DocReading";

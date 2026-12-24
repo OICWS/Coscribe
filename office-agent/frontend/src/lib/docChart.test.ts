@@ -24,6 +24,27 @@ describe("parseChart", () => {
   });
 });
 
+describe("a chart's data", () => {
+  const one = (cell: string) => parseChart(block("bar", `| q | n |\n| --- | --- |\n| A | ${cell} |`));
+
+  it.each(["12,5", "1,23,4", "1.234,56", "1,,5", ",5", "", "0x10", "1_000", "--"])("refuses %s, which is not one clear number", (cell) => {
+    expect(one(cell)).toMatch(/numbers/);
+  });
+
+  it.each([["1,250", 1250], ["12,345,678.5", 12345678.5], ["-3", -3], [".5", 0.5], ["1e3", 1000]])("reads %s", (cell, value) => {
+    expect(one(cell)).toMatchObject({ series: [{ values: [value] }] });
+  });
+
+  it("refuses a row with more cells than the header, and reads any line ending", () => {
+    expect(parseChart(block("bar", "| q | n |\n| --- | --- |\n| A | 1 | note |"))).toMatch(/more cells/);
+    expect(parseChart(block("bar").replace(/\n/g, "\r"))).toMatchObject({ categories: ["Q1", "Q2"] });
+  });
+
+  it("splits a row where a pipe is not escaped", () => {
+    expect(parseChart(block("bar", "| q | n |\n| -- | -- |\n| A\\|B | 3 |"))).toMatchObject({ categories: ["A|B"] });
+  });
+});
+
 describe("chartSvg", () => {
   it.each(["bar", "line", "pie"])("draws a %s chart and escapes what the text says", (kind) => {
     const chart = parseChart(block(`${kind} <b>x</b>`, "| q | n |\n| --- | --- |\n| A&B | 3 |\n| C | 5 |"));

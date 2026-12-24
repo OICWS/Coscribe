@@ -421,7 +421,8 @@ body:has(dialog[open]) { overflow: hidden; }
   box-shadow: inset 0 -1px 0 var(--line-strong);
 }
 .prose .table-wrap { margin: 0 0 16px; overflow-x: auto; }
-.prose table { width: 100%; margin: 0; border-collapse: collapse; font-size: 14px; line-height: 1.6; }
+/* Keep whole words in the table's minimum column widths. */
+.prose table { width: 100%; margin: 0; overflow-wrap: normal; border-collapse: collapse; font-size: 14px; line-height: 1.6; }
 .prose th, .prose td { padding: 10px 14px; text-align: left; vertical-align: top; box-shadow: inset 0 -1px 0 var(--line); }
 .prose th { font-weight: 600; box-shadow: inset 0 -2px 0 var(--line); background: var(--bg-2); }
 .reference .table-wrap, .help .table-wrap { border: 1px solid var(--line); border-radius: 8px; }
@@ -565,6 +566,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .brand { gap: 5px; }
 }
 @media (max-width: 560px) {
+  .prose th, .prose td { padding-inline: 8px; }
   .doc-foot { gap: 14px; font-size: 13px; }
   .split { order: 1; margin-inline-start: auto; }
   .pager { flex-direction: column; }

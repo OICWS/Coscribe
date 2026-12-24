@@ -6,6 +6,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from coscribe_ooxml import assert_ooxml_valid
+from coscribe_pptx.appearance import (
+    set_fill,
+    set_gradient,
+    set_link,
+    set_text_colour,
+    uncoloured_objects,
+)
+from coscribe_pptx.references import remove_shape
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
     read_scheme_color,
@@ -19,7 +27,7 @@ from coscribe_pptx.xmlns import (
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._file_locks import locked_by_path
-from ..._pptx_shapes import describe_members, set_slide_box, slide_box
+from ..._pptx_shapes import describe_members, inherits_frame, set_slide_box, slide_box, walk
 from ..._thumbnail import render_thumbnail
 from . import slide_builders as sb
 from . import toolkit_helpers as th
@@ -38,20 +46,27 @@ if TYPE_CHECKING:
 def _bind_shape_fields(
     edit: DeckEdit,
     slide: int,
-    shape_id: int,
+    shape: Any,
     geometry: tuple[float | None, ...],
     rotation: float | None,
     fill_color: str,
     text_color: str,
 ) -> None:
+    shape_id = shape.shape_id
     fields = ("left", "top", "width", "height", "rotation")
     for field, value in zip(fields, (*geometry, rotation), strict=True):
         if value is not None:
             edit.scope.request(slide, shape_id, field)
+    if inherits_frame(shape) and any(v is not None for v in geometry):
+        edit.scope.frames(slide, shape_id)
     if fill_color:
         edit.scope.request(slide, shape_id, "fill")
     if text_color:
-        edit.scope.request(slide, shape_id, "text")
+        edit.scope.request(slide, shape_id, "text_color")
+
+
+def _link_holder(shape: Any) -> Any:
+    return shape._element.xpath("./*/p:cNvPr")[0]
 
 
 class ShapeToolsMixin(ToolkitBase):
@@ -160,7 +175,6 @@ class ShapeToolsMixin(ToolkitBase):
         gradient_angle: float | None = None,
         text_color: str = "",
     ) -> dict[str, object]:
-        from pptx.dml.color import RGBColor
         from pptx.util import Emu, Inches
 
         if fill_color_2 and not fill_color:
@@ -190,8 +204,14 @@ class ShapeToolsMixin(ToolkitBase):
                 )
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
-        _bind_shape_fields(edit, slide, shape.shape_id, geometry, rotation, fill_color, text_color)
-        set_slide_box(shape, *(None if v is None else Inches(v) for v in geometry))
+        _bind_shape_fields(edit, slide, shape, geometry, rotation, fill_color, text_color)
+        set_slide_box(
+            shape,
+            *(
+                None if v is None or round(v, 2) == emu_to_inches(now) == v else Inches(v)
+                for v, now in zip(geometry, slide_box(shape), strict=True)
+            ),
+        )
         keys = ("left_in", "top_in", "width_in", "height_in")
         written: dict[str, object] = {
             key: Emu(value).inches
@@ -202,26 +222,20 @@ class ShapeToolsMixin(ToolkitBase):
             shape.rotation = rotation
             written["rotation"] = shape.rotation
         if fill_color:
-            fill = getattr(shape, "fill", None)
-            if fill is None:
+            if not hasattr(type(shape), "fill"):
                 raise ValueError(
                     f"Shape {shape_index} on slide {slide} ({shape.shape_type}) has no "
                     f"fill to set -- fill_color only applies to a shape with a fill "
                     f"(not a table/chart)."
                 )
             if fill_color_2:
-                fill.gradient()
-                stops = fill.gradient_stops
-                stops[0].color.rgb = RGBColor.from_string(fill_color)  # type: ignore[no-untyped-call]
-                stops[1].color.rgb = RGBColor.from_string(fill_color_2)  # type: ignore[no-untyped-call]
-                # A new gradient lacks an angle. Set the documented default so the
-                # python-pptx getter can read it back without subtracting None.
-                fill.gradient_angle = gradient_angle if gradient_angle is not None else 90.0
-                written["fill_color_2"] = str(stops[1].color.rgb)
-                written["gradient_angle"] = fill.gradient_angle
+                turned = gradient_angle if gradient_angle is not None else 90.0
+                # DrawingML counts clockwise, python-pptx and ListShapes the other way round.
+                set_gradient(shape, fill_color, fill_color_2, round((360.0 - turned) * 60000))
+                written["fill_color_2"] = fill_color_2.upper()
+                written["gradient_angle"] = shape.fill.gradient_angle
             else:
-                fill.solid()
-                fill.fore_color.rgb = RGBColor.from_string(fill_color)  # type: ignore[no-untyped-call]
+                set_fill(shape, fill_color)
             written["fill_color"] = fill_color.upper()
         if text_color:
             if not shape.has_text_frame:
@@ -230,11 +244,11 @@ class ShapeToolsMixin(ToolkitBase):
                     f"text to color -- text_color only applies to a shape with a text "
                     f"frame (not a table/chart/picture)."
                 )
-            rgb = RGBColor.from_string(text_color)  # type: ignore[no-untyped-call]
-            for paragraph in shape.text_frame.paragraphs:
-                for run in paragraph.runs:
-                    run.font.color.rgb = rgb
-                    written["text_color"] = str(rgb)
+            set_text_colour(shape, text_color)
+            if shape._element.xpath("./p:txBody/a:p/a:r | ./p:txBody/a:p/a:fld"):
+                written["text_color"] = text_color.upper()
+            if left_out := uncoloured_objects(shape):
+                written["text_color_left_out"] = f"{left_out} equation(s) or other object(s)"
         return {
             "slide": slide,
             "shape_index": shape_index,
@@ -247,15 +261,21 @@ class ShapeToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         edit.scope.request(slide, shape.shape_id, "delete")
-        element = shape._element  # noqa: SLF001
-        element.getparent().remove(element)
-        result = edit.commit(edit.files)
-        return {
-            **result,
+        names = {s.shape_id: s.name for _, s in walk(target_slide.shapes)}
+        removed = remove_shape(target_slide._element, shape._element)  # noqa: SLF001
+        assert_ooxml_valid(target_slide.element, "DeleteShape")
+        edit.scope.removes(slide, removed)
+        result: dict[str, object] = {
+            **edit.commit(edit.files),
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
         }
+        if removed.connectors:
+            result["released_connectors"] = [names[number] for number in removed.connectors]
+        if removed.animations:
+            result["removed_animations"] = removed.animations
+        return result
 
     def list_pptx_shape_types(self) -> list[str]:
         """Every `shape_type` name `AddShape` accepts, sorted -- a
@@ -711,12 +731,10 @@ class ShapeToolsMixin(ToolkitBase):
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         edit.scope.link(slide, shape.shape_id, str(target_slide.part.partname.rels_uri).lstrip("/"))
         jump_target = th.resolve_slide_jump_target(edit.prs, slide, url)
+        destination = url if jump_target is None else jump_target.part
 
         if text is None:
-            if jump_target is not None:
-                shape.click_action.target_slide = jump_target
-            else:
-                shape.click_action.hyperlink.address = url
+            set_link(_link_holder(shape), target_slide.part, destination)
             edit.relationships(target_slide.part)
             return {
                 **edit.commit(edit.files),
@@ -749,21 +767,7 @@ class ShapeToolsMixin(ToolkitBase):
                 f"{available_texts!r}. The text must match one whole run exactly; "
                 "hyperlinking part of a run isn't supported."
             )
-        if jump_target is not None:
-            from pptx.action import ActionSetting
-
-            # Run has no public `.click_action` the way Shape does (only
-            # the external-URL-only `.hyperlink`) -- ActionSetting itself
-            # is fully run-compatible (its own constructor's type union
-            # already includes CT_TextCharacterProperties, a run's own
-            # `rPr` element type), confirmed empirically before relying
-            # on it, matching Shape.click_action's own construction
-            # pattern (`ActionSetting(cNvPr, self)` there).
-            ActionSetting(matching_run._r.get_or_add_rPr(), matching_run).target_slide = (  # noqa: SLF001
-                jump_target
-            )
-        else:
-            matching_run.hyperlink.address = url
+        set_link(matching_run._r.get_or_add_rPr(), target_slide.part, destination)  # noqa: SLF001
         edit.relationships(target_slide.part)
         result = edit.commit(edit.files)
         return {

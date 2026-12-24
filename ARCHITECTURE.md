@@ -310,7 +310,8 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 - The tool list is fixed for the whole conversation: most tools start
   hidden, `ToolSearch` returns the ones the model asks for with their
   parameters, and it runs them through `UseTool`, so finding a tool never
-  changes the cached prefix.
+  changes the cached prefix. The first read of a Word, Excel or PowerPoint file
+  also brings the parameters of that format's usual edit tools.
 - Provider quirks that break the cache are handled per provider (DeepSeek
   needs its reasoning sent back; there, all built-in tools are bound up
   front instead of discovered).
