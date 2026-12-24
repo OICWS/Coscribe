@@ -271,9 +271,14 @@ def _totals_disagree(path: Path) -> bool:
             return False
         if isinstance(value, int | float) and not isinstance(value, bool):
             try:
-                return not math.isclose(value, float(before), rel_tol=1e-9, abs_tol=1e-9)
+                held = float(before)
             except ValueError:
                 return True
+            # Only fractions differ by the order of adding. A small row must show in a large total.
+            whole = float(value).is_integer() and held.is_integer()
+            if whole:
+                return bool(value != held)
+            return not math.isclose(value, held, rel_tol=1e-12, abs_tol=1e-9)
         return as_cached(value)[0] != before
 
     outdated = Reached(cell for cell in saved.keys() - totals.keys() if differs(cell))

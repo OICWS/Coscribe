@@ -1,6 +1,7 @@
 """Results that Excel works out by a workbook's own settings: filters, precision, arrays."""
 
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zipfile import ZipFile
@@ -211,6 +212,16 @@ def test_a_saved_total_that_counts_a_hidden_row_is_not_replaced(
     assert _shown(path, "D1", "E1", "G1") == [saved, 2 * saved, 6]
 
 
+def test_a_small_hidden_row_shows_in_a_large_saved_total(tmp_path: Path) -> None:
+    path = _filtered(tmp_path / "f.xlsx")
+    book = load_workbook(path)
+    book["S"]["B2"] = 10**12
+    _with_results(_saved(book, path), D1=10**12 + 120)
+
+    with pytest.raises(ValueError, match="unverified at S!D1"):
+        _write(path, "B2", [40])
+
+
 def test_an_outdated_total_says_nothing_about_hidden_rows(tmp_path: Path) -> None:
     path = _filtered(tmp_path / "f.xlsx")
     book = load_workbook(path)
@@ -296,6 +307,22 @@ def test_every_result_of_an_array_formula_is_checked_for_rounding(
     else:  # The file has no look for the cell, so it shows the whole number.
         _write(path, "B2", [2])
         assert _shown(path, "D1") == [2]
+
+
+def test_a_time_behind_a_shown_date_is_not_exact(tmp_path: Path) -> None:
+    book = _book([[datetime(2026, 1, 2), "=A1-INT(A1)", 1, "=C1+1"]])
+    book["S"]["A1"].number_format = "yyyy-mm-dd"
+    book.calculation.fullPrecision = False
+    path = _saved(book, tmp_path / "p.xlsx")
+
+    _write(path, "C1", [2])
+    assert _shown(path, "B1", "D1") == [0, 3]
+
+    book["S"]["A1"].value = datetime(2026, 1, 2, 12)
+    book["S"]["A1"].number_format = "yyyy-mm-dd"
+    _saved(book, path)
+    with pytest.raises(ValueError, match=r"unverified at S!B1\."):
+        _write(path, "C1", [2])
 
 
 def test_a_general_number_is_not_rounded_as_displayed(tmp_path: Path) -> None:

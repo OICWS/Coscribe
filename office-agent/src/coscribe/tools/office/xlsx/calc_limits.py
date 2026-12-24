@@ -167,12 +167,9 @@ class Limits:
         for sheet in self.book.worksheets:
             for (row, column), cell in sheet._cells.items():
                 where = (sheet.title, row, column)
-                formula = cell.data_type == "f"
-                if where in filled or self._exact(
-                    where, value_at(where) if formula else cell.value
-                ):
-                    continue
-                (self.unsure if formula else changed).add(where)
+                # The calculator's value also for an input: a date there is the number Excel holds.
+                if where not in filled and not self._exact(where, value_at(where)):
+                    (self.unsure if cell.data_type == "f" else changed).add(where)
 
     def _exact(self, where: Cell, value: Any) -> bool:
         if not isinstance(value, int | float) or isinstance(value, bool):
