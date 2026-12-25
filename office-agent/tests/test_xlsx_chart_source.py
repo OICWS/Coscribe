@@ -221,6 +221,9 @@ def test_the_main_pie_keeps_a_slice(tmp_path: Path, kind: str, rows: int, split:
     assert chart.find(".//{*}splitPos").get("val") == str(split)
     with pytest.raises(ValueError, match=f"`split` {rows} moves all {rows} slices"):
         modify_workbook(path, [{**op, "split": rows}])
+    for split_of_one in ({}, {"split": 1}):
+        with pytest.raises(ValueError, match="at least two slices: use kind `pie`"):
+            modify_workbook(path, [{**op, "source": "A1:B2", **split_of_one}])
 
 
 def test_a_line_goes_straight_from_point_to_point(tmp_path: Path) -> None:

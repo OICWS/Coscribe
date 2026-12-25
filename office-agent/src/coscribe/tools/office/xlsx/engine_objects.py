@@ -392,9 +392,11 @@ def _split_some(chart: Any, given: int | None) -> None:
     """Leave the main pie a slice of its own: with every one in the second, it is one colour."""
     left, first, right, last = _bounds(chart.series[0].val.numRef.f.rsplit("!", 1)[-1])
     slices = max(last - first, right - left) + 1
+    if slices < 2:
+        raise ValueError("A second pie needs at least two slices: use kind `pie`")
     if given is not None and given >= slices:
         raise ValueError(f"`split` {given} moves all {slices} slices out of the main pie: lower it")
-    _set(chart, splitPos=min(chart.splitPos, max(slices - 1, 1)))
+    _set(chart, splitPos=min(chart.splitPos, slices - 1))
 
 
 def _keep_off_the_plot(chart: Any, kind: str) -> None:
