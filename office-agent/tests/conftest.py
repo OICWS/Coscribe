@@ -45,10 +45,11 @@ def _no_carried_over_blanking(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def workbook_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Send edits of cells through openpyxl too, the way every other workbook edit is saved."""
+    """Send every workbook edit through openpyxl, the way an uncertain one is saved."""
     from coscribe.tools.office.xlsx import build
 
     monkeypatch.setattr(build, "_patch", lambda *_: None)
+    monkeypatch.setattr(build, "_patch_objects", lambda *_: None)
 
 
 @pytest.fixture

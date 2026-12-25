@@ -102,4 +102,5 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
 | [0094](0094-formulas-looks-and-new-cells-are-patched-too.md) | Formulas, looks and new cells are patched into the workbook too (accepted; extends 0091; extended by 0097) |
 | [0095](0095-a-structure-change-takes-its-references-along.md) | A structure change takes its references along, or is refused (accepted; builds on 0084, 0090 and 0094) |
-| [0097](0097-a-new-sheet-is-added-to-the-workbooks-own-parts.md) | A new sheet is added to the workbook's own parts (accepted; extends 0091 and 0094) |
+| [0097](0097-a-new-sheet-is-added-to-the-workbooks-own-parts.md) | A new sheet is added to the workbook's own parts (accepted; extends 0091 and 0094; extended by 0098) |
+| [0098](0098-charts-and-settings-are-written-into-the-workbooks-own-parts.md) | Charts and settings are written into the workbook's own parts (accepted; extends 0091, 0094 and 0097) |

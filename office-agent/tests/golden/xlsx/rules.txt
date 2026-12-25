@@ -278,6 +278,8 @@ C4 6 | fmt='General' font=Calibri,11.0
         <color rgb="0063BE7B"/>
       </colorScale>
     </cfRule>
+  </conditionalFormatting>
+  <conditionalFormatting sqref="C2:C4">
     <cfRule dxfId="0" operator="greaterThan" priority="2" type="cellIs">
       <formula>5</formula>
     </cfRule>

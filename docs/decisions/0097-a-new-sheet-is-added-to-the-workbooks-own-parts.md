@@ -1,6 +1,7 @@
 # 0097. A new sheet is added to the workbook's own parts
 
 Status: accepted (Bug 399 in #1898, batch 47 in #1341). Extends 0091 and 0094.
+Extended by 0098 to `EditSpreadsheet`.
 
 ## Context
 
@@ -22,7 +23,6 @@ went to a copy, so the user kept an undamaged file only without the new sheet.
 
 ## Consequences
 
-`EditSpreadsheet` still rebuilds, also when it adds a sheet or puts a chart on a new one. The list
-of sheets in `docProps/app.xml` stays as it was; Excel writes it anew when it saves.
+The list of sheets in `docProps/app.xml` stays as it was; Excel writes it anew when it saves.
 
 Retired wording: "Notes, new sheets, table headings"
