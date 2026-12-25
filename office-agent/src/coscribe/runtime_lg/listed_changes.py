@@ -3,7 +3,7 @@
 A tool or script that writes an Office file returns what differs from the file before it
 (tools/_what_changed.py), so the model has seen what it changed. Sending the request back beside
 the files is a whole step more, and is worth it only where a list is missing or cut, or where the
-request names something the files don't have and the lists don't show as taken out."""
+request names something the files don't have and the lists don't show as replaced by what it names beside that."""
 
 from __future__ import annotations
 
@@ -27,10 +27,23 @@ _VALUE = re.compile(
     r"|\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,})(?![A-Za-z0-9_])"
 )
 
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+
 
 def exact_values(request: str) -> list[str]:
     """The codes and amounts that a request gives."""
     return list(dict.fromkeys(_VALUE.findall(_A_FILE.sub(" ", request))))
+
+
+def holds_value(held: str, value: str) -> bool:
+    """Whether the text has this code or amount itself, not a longer one it is a part of. 1,140 may
+    be written 1140 or 1140.00."""
+    value, held = (_THOUSANDS.sub("", text.casefold()) for text in (value, held))
+    ends = (r"(?<![\d.])", r"(?!\d|\.\d*[1-9])")
+    if not value[0].isdigit():
+        ends = (r"(?<![a-z0-9_])", r"(?![a-z0-9_])")
+    zeros = "0*" if "." in value and value[0].isdigit() else ""
+    return re.search(ends[0] + re.escape(value) + zeros + ends[1], held) is not None
 
 
 class ChangeLists:
@@ -61,9 +74,10 @@ class ChangeLists:
                 self._whole[file] = self._whole.get(file, True) and _is_whole(entry)
                 self._entries.append(entry or {})
 
-    def settle(self, files: Sequence[Path], absent: Sequence[str]) -> bool:
+    def settle(self, files: Sequence[Path], absent: Sequence[str], named: Sequence[str]) -> bool:
         """Whether every one of `files` came with its whole list, something changed in them, and
-        what the request names and they lack was taken out."""
+        what the request names and they lack gave way to what it names beside that. `named` is in the
+        request's order."""
         return (
             all(self._whole.get(file, False) for file in files)
             and any(
@@ -72,17 +86,28 @@ class ChangeLists:
                 or entry.get("new_sheets")
                 for entry in self._entries
             )
-            and all(map(self._took_out, absent))
+            and all(self._gave_way(words, named) for words in absent)
         )
 
-    def _took_out(self, words: str) -> bool:
-        """Whether a list shows `words` in what was there before."""
-        return any(
-            words.casefold() in str(change.get("before", "")).casefold()
-            for entry in self._entries
-            if isinstance(entry.get("changes"), list)
-            for change in entry["changes"]
-        )
+    def _gave_way(self, words: str, named: Sequence[str]) -> bool:
+        """`Draft` to `Final`: what stands there now is what the request names next to it. A text
+        that is only gone can be one the user wanted kept."""
+        at = named.index(words)
+        beside = [*named[max(at - 1, 0) : at], *named[at + 1 : at + 2]]
+        for entry in self._entries:
+            changes = entry.get("changes")
+            places: dict[str, list[str]] = {}
+            for change in changes if isinstance(changes, list) else []:
+                # Two texts with nothing in common are listed as one removed and one added there.
+                place = places.setdefault(str(change.get("where")), ["", ""])
+                place[0] += str(change.get("before", "")).casefold() + "\n"
+                place[1] += str(change.get("after", "")).casefold() + "\n"
+            for was, now in places.values():
+                if words.casefold() in was and any(
+                    new.casefold() in now and new.casefold() not in was for new in beside
+                ):
+                    return True
+        return False
 
 
 def _is_whole(entry: dict[str, Any] | None) -> bool:

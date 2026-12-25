@@ -8,7 +8,7 @@ import pytest
 from docx import Document
 from langchain_core.messages import HumanMessage, ToolMessage
 
-from coscribe.runtime_lg.listed_changes import exact_values
+from coscribe.runtime_lg.listed_changes import exact_values, holds_value
 from coscribe.runtime_lg.request_check import request_note
 from coscribe.tools._what_changed import what_changed
 
@@ -28,9 +28,15 @@ def _letter(path: Path, *lines: str) -> bytes:
     return path.read_bytes()
 
 
-def _note(folder: Path, value: dict[str, Any], name: str = "RunPython", **args: Any) -> str | None:
+def _note(
+    folder: Path,
+    value: dict[str, Any],
+    name: str = "RunPython",
+    request: str = _REQUEST,
+    **args: Any,
+) -> str | None:
     turn = [_call("c1", name, **args), ToolMessage(json.dumps(value), tool_call_id="c1")]
-    messages = [HumanMessage(content=_REQUEST), *turn]
+    messages = [HumanMessage(content=request), *turn]
     return request_note(messages, turn, {"Save"}, lambda n: folder / n, None)
 
 
@@ -88,3 +94,49 @@ def test_codes_and_amounts_are_values_and_counts_and_file_names_are_not() -> Non
         "2. Take 12 rows from report-2024.xlsx, cell B5, on 2 slides."
     )
     assert exact_values(request) == ["TRAIN-042", "1,140", "0.64", "9999"]
+
+
+def _script(path: Path, before: list[str], after: list[str]) -> dict[str, Any]:
+    pair = _letter(path, *before), _letter(path, *after)
+    entry = {"file": path.name, **what_changed("word", *pair)}
+    return {"files_written": [path.name], "what_changed": [entry]}
+
+
+def test_a_quoted_text_that_is_only_gone_is_looked_at(tmp_path: Path) -> None:
+    request = (
+        "Finish the record: set the date to `May 2`, change the status from `Draft` to `Final`, "
+        "write the total in the last line, keep the title, and keep `Signed by the board`."
+    )
+    before = ["Record", "Draft", "Signed by the board", "?"]
+    kept = _script(tmp_path / "r.docx", before, ["Record", "Final", before[2], "May 2"])
+    assert _note(tmp_path, kept, request=request) is None
+    lost = _script(tmp_path / "r.docx", before, ["Record", "Final", "", "May 2"])
+    assert "Signed by the board" in (_note(tmp_path, lost, request=request) or "")
+
+
+def test_a_request_to_take_names_out_is_always_looked_at(tmp_path: Path) -> None:
+    request = (
+        "Before I share this: remove all personal information, change the status to `Final`, "
+        "keep the title, and keep the closing line."
+    )
+    said = _script(tmp_path / "r.docx", ["Ann Lee", "Draft", "End"], ["Ann Lee", "Final", "End"])
+    assert "Ann Lee" in (_note(tmp_path, said, request=request) or "")
+
+
+@pytest.mark.parametrize(
+    ("held", "value", "holds"),
+    [
+        ("total 21,140", "1,140", False),
+        ("total 1140.00 eur", "1,140", True),
+        ("total 1,140.50", "1,140", False),
+        ("11401", "1,140", False),
+        ("0.640", "0.64", True),
+        ("0.645", "0.64", False),
+        ("no. train-042.", "TRAIN-042", True),
+        ("train-0421", "TRAIN-042", False),
+    ],
+)
+def test_a_longer_number_does_not_stand_for_the_one_asked_for(
+    held: str, value: str, holds: bool
+) -> None:
+    assert holds_value(held, value) is holds

@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
-from .listed_changes import ChangeLists, exact_values
+from .listed_changes import ChangeLists, exact_values, holds_value
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
 from .removal_check import asks_for_removal, left_behind
 
@@ -276,9 +276,8 @@ def _without_renderings(names: list[str], request: str) -> list[str]:
 
 def _absent(request: str, held: str) -> list[str]:
     """What the request names exactly and `held` lacks."""
-    numbers = held.replace(",", "")
     words = [q for q in _quoted(request) if _plain(q) not in held]
-    values = [v for v in exact_values(request) if _plain(v).replace(",", "") not in numbers]
+    values = [v for v in exact_values(request) if not holds_value(held, v)]
     return list(dict.fromkeys([*words, *values]))
 
 
@@ -356,7 +355,10 @@ def request_note(
     # The removal check reads places that `held` lacks, such as a PDF's attachments.
     absent = [q for q in absent if f'- "{q}" in ' not in (removal or "")]
     lists = ChangeLists(turn, writers, resolve_file)
-    if not removal and all_read and lists.settle([path for _, path, _ in read], absent):
+    named = sorted({*_quoted(request), *exact_values(request)}, key=request.find)
+    files = [path for _, path, _ in read]
+    # What a request to take something private out left behind can be told only by looking.
+    if not removes and all_read and lists.settle(files, absent, named):
         return None
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
