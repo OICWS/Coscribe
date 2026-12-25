@@ -511,6 +511,7 @@
   "completedAction": "已{verb}",
   "ongoing": "正在{verb}",
   "refused": "未允许{verb}",
+  "refusedActions": "未允许 {count} 项操作",
   "failedAction": "{verb}失败",
   "verbSeparator": "：",
   "unitsCommand": {

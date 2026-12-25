@@ -59,7 +59,8 @@ export type LogItem =
       /** Set once the approved call actually executes -- the
        * "tool_result" reducer case merges it onto this same item rather
        * than pushing a separate "tool" one (see that case's own
-       * comment). Never set for a denied call, which never runs. */
+       * comment). A denied call's holds what the
+       * model was told, and is never shown. */
       result?: unknown;
       /** Same is_error signal as the "tool" variant's own, set alongside
        * `result` once the approved call actually executes. */
@@ -339,6 +340,13 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
     items[same] = { ...target, result: action.result, isError: action.is_error };
     return { ...state, items, workflowTest };
   }
+  // A refused call answers with an error of its own; its row already says that it was refused.
+  const refused = items.findIndex((item) => item.kind === "approval" && item.status === "denied" && item.toolName === action.tool_name && item.result === undefined && JSON.stringify(item.arguments) === args);
+  const denied = items[refused];
+  if (denied?.kind === "approval" && action.is_error) {
+    items[refused] = { ...denied, result: action.result, isError: true };
+    return { ...state, items, workflowTest };
+  }
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
     if (item.kind === "tool" && item.toolName === action.tool_name && item.result === undefined) {
@@ -350,21 +358,8 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
       };
       return { ...state, items, workflowTest };
     }
-    // A gated call only ever produced an "approval" LogItem live --
-    // there's no separate "tool call started" WS event to have
-    // created a "tool" placeholder for the branch above to find (see
-    // wire.ts's ToolResultEvent, the only tool-shaped message a live
-    // turn sends). Once approved and actually executed, its result
-    // belongs on *this same* item (kept as "approval", not
-    // recreated as "tool" -- that would drop its status/
-    // beforePreview/afterPreview, and ApprovalDetail still wants to
-    // show "Approved" alongside the result, not replace it). Merging
-    // here, instead of leaving the tool_result to fall through to
-    // the push below, is what fixes a real bug found live: pushing
-    // a *second* item for the same action left both it and the
-    // still-present approval item describing the same edit, so a
-    // collapsed tool-run group summarized both -- "Wrote notes.txt,
-    // Wrote notes.txt" for one Write call.
+    // An approved call has no started event of its own: its result belongs on the approval's row,
+    // or the run would say the same edit twice.
     if (item.kind === "approval" && item.toolName === action.tool_name && item.status === "approved") {
       items[i] = {
         ...item,
@@ -375,14 +370,7 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
       return { ...state, items, workflowTest };
     }
   }
-  items.push({
-    id: genId(),
-    kind: "tool",
-    toolName: action.tool_name,
-    arguments: action.arguments,
-    result: action.result,
-    isError: action.is_error,
-  });
+  items.push({ id: genId(), kind: "tool", toolName: action.tool_name, arguments: action.arguments, result: action.result, isError: action.is_error });
   return { ...state, items, workflowTest };
 }
 

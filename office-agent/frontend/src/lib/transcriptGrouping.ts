@@ -392,6 +392,8 @@ export function isRunning(item: ToolOrApprovalItem, live: boolean): boolean {
   return item.kind === "tool" || item.status === "approved";
 }
 
+const isRefused = (item: ToolOrApprovalItem) => item.kind === "approval" && item.status === "denied";
+
 function failedImageView(item: ToolOrApprovalItem): boolean {
   return isFailure(item) && item.toolName === "ViewImage";
 }
@@ -399,6 +401,7 @@ function failedImageView(item: ToolOrApprovalItem): boolean {
 function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
   const title = toolCallTitle(item.toolName, item.arguments);
   if (running) return { ...title, verb: chat("ongoing", { verb: presentTense(title.verb) }), running: true, shimmer: true };
+  if (isRefused(item)) return { ...title, verb: chat("refused", { verb: toInfinitive(title.verb) }) };
   if (failedImageView(item)) return { ...title, verb: chat("viewError"), failed: true };
   if (isFailure(item)) {
     // Chinese puts a space between a connector's Latin name and the word after it.
@@ -406,7 +409,6 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
     return { ...title, verb, failed: true };
   }
   if (item.kind === "approval" && item.status === "pending") return { ...title, verb: baseForm(title.verb) };
-  if (item.kind === "approval" && item.status === "denied") return { ...title, verb: chat("refused", { verb: toInfinitive(title.verb) }) };
   return { ...title, verb: chat("completedAction", { verb: title.verb }) };
 }
 
@@ -513,10 +515,11 @@ function filePathsArg(args: ArgRecord): string[] {
   return Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string" && p !== "") : [];
 }
 
-type SummaryCategory = Category | "failedView";
+type SummaryCategory = Category | "failedView" | "refused";
 
 function categoryClause(category: Exclude<SummaryCategory, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
   if (items.length === 1) return partsFor(items[0], isRunning(items[0], live));
+  if (category === "refused") return { verb: chat("refusedActions", { count: items.length }), object: null };
   if (category === "failedView") {
     const names = viewedNames(items.flatMap(item => filePathsArg(item.arguments)));
     return {
@@ -548,11 +551,7 @@ function categoryClause(category: Exclude<SummaryCategory, "other">, items: Tool
       if (!onlyFile) named = viewedNames([...paths].filter((key) => !key.startsWith("#"))) || null;
     }
   }
-  // The count includes every attempted path, even a denied one that never ran.
-  const incompleteWrite = category === "write" && (
-    failedCount > 0 || items.some((item) => item.kind === "approval" && item.status === "denied")
-  );
-  const verb = chat(running ? present : incompleteWrite ? "tryWrite" : past);
+  const verb = chat(running ? present : category === "write" && failedCount > 0 ? "tryWrite" : past);
   const counted = chat(noun, { count, verb });
   return {
     verb: onlyFile ? verb : counted,
@@ -592,8 +591,9 @@ export function summarizeGroupParts(
 
   const byCategory = new Map<SummaryCategory, ToolOrApprovalItem[]>();
   for (const item of items) {
+    // An action the person refused never happened, so it is never counted with those that did.
     // Separate failed attempts before deduplicating paths so a successful retry cannot hide one.
-    const category = failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
+    const category = isRefused(item) ? "refused" : failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
     const bucket = byCategory.get(category);
     if (bucket) bucket.push(item);
     else byCategory.set(category, [item]);
