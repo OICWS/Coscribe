@@ -5,7 +5,9 @@ as it was, a bookmark with another name, a sheet in the wrong place. When a turn
 Word, Excel, PowerPoint or PDF file for such a request stops, the request and what the saved
 files hold go back to the model once (turn_checks.py), so it compares the two instead of
 remembering what it meant to do. The files are read here, so the comparison costs one step and
-no reading calls when everything is there."""
+no reading calls when everything is there. That step is left out when the writes already
+returned whole lists of what they changed and the files have what the request names
+(listed_changes.py)."""
 
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
+from .listed_changes import ChangeLists, exact_values
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
 from .removal_check import asks_for_removal, left_behind
 
@@ -33,10 +36,10 @@ REQUEST_CHECK = (
     "already told the user."
 )
 ABSENT = (
-    "\n\nQuoted in the request and not found in what was read of these files. A part or an "
-    "attached file that was not read can still hold them. Otherwise that is right only for what "
-    "it asked to remove or replace, a number or date stored in another form, or words in a "
-    "picture: {quotes}"
+    "\n\nQuoted in the request, or a code or amount in it, and not found in what was read "
+    "of these files. A part or an attached file that was not read can still hold them. Otherwise "
+    "that is right only for what it asked to remove or replace, a number or date stored in "
+    "another form, or words in a picture: {quotes}"
 )
 
 # A request with fewer parts than this is held in mind whole; one more step would only cost.
@@ -265,6 +268,31 @@ def _plain(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _without_renderings(names: list[str], request: str) -> list[str]:
+    """A PDF that nobody asked for, beside an Office file, is a picture of the work."""
+    office = [name for name in names if not name.lower().endswith(".pdf")]
+    return office if office and "pdf" not in request.casefold() else names
+
+
+def _absent(request: str, held: str) -> list[str]:
+    """What the request names exactly and `held` lacks."""
+    numbers = held.replace(",", "")
+    words = [q for q in _quoted(request) if _plain(q) not in held]
+    values = [v for v in exact_values(request) if _plain(v).replace(",", "") not in numbers]
+    return list(dict.fromkeys([*words, *values]))
+
+
+def _shown(name: str, outline: list[str], text: list[str]) -> str:
+    whole = "\n".join(text)
+    if len(whole) <= _WHOLE_CHARS and _NOT_READ not in text:
+        return f'<file path="{name}">\n{whole}\n</file>'
+    lines = outline[:_OUTLINE_LINES]
+    if len(outline) > len(lines):
+        lines.append(f"... {len(outline) - len(lines)} more")
+    body = "\n".join(line[:300] for line in lines)
+    return f'<file path="{name}" shown="outline only">\n{body}\n</file>'
+
+
 def request_note(
     messages: Sequence[Any],
     turn: Sequence[Any],
@@ -273,9 +301,9 @@ def request_note(
     redact: Callable[[str], str] | None,
 ) -> str | None:
     """The note that sends the request and the written files back; None when the request has few
-    parts and removes nothing private, or the turn wrote no file that can be read. The files'
-    words reach the model here without a tool result, so a stored secret in them is blanked
-    here too."""
+    parts and removes nothing private, when the turn wrote no file that can be read, or when the
+    lists of changes already settle it. The files' words reach the model here without a tool
+    result, so a stored secret in them is blanked here too."""
     names = written_files(turn, writers, (*OFFICE_SUFFIXES, ".pdf"))
     if not names:
         return None
@@ -284,6 +312,8 @@ def request_note(
     removes = asks_for_removal(request)
     if not many and not removes:
         return None
+    if not removes:
+        names = _without_renderings(names, request)
     shown: list[str] = []
     read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []
@@ -314,26 +344,20 @@ def request_note(
         read.append((name, path, text))
         if len(shown) == _FILES:
             continue
-        whole = "\n".join(text)
         everything.append(words or "")
-        partly = _NOT_READ in text
         all_read = all_read and words is not None
-        if len(whole) <= _WHOLE_CHARS and not partly:
-            shown.append(f'<file path="{name}">\n{whole}\n</file>')
-            continue
-        lines = outline[:_OUTLINE_LINES]
-        if len(outline) > len(lines):
-            lines.append(f"... {len(outline) - len(lines)} more")
-        body = "\n".join(line[:300] for line in lines)
-        shown.append(f'<file path="{name}" shown="outline only">\n{body}\n</file>')
+        shown.append(_shown(name, outline, text))
     removal = left_behind(request, read)
     if not removal and not (many and shown):
         return None
     held = _plain("\n".join(everything))
     # What was not read can hold the words.
-    absent = [q for q in _quoted(request) if _plain(q) not in held] if all_read else []
+    absent = _absent(request, held) if all_read else []
     # The removal check reads places that `held` lacks, such as a PDF's attachments.
     absent = [q for q in absent if f'- "{q}" in ' not in (removal or "")]
+    lists = ChangeLists(turn, writers, resolve_file)
+    if not removal and all_read and lists.settle([path for _, path, _ in read], absent):
+        return None
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
     note = REQUEST_CHECK.format(

@@ -37,7 +37,12 @@ from coscribe.runtime_lg.messages import (
     starts_a_turn,
 )
 from coscribe.runtime_lg.request_check import request_note
-from coscribe.runtime_lg.turn_checks import EMPTY_END, REPEAT_NOTE, repeats_earlier_call
+from coscribe.runtime_lg.turn_checks import (
+    EMPTY_AGAIN,
+    EMPTY_END,
+    REPEAT_NOTE,
+    repeats_earlier_call,
+)
 
 
 class _Model(BaseChatModel):
@@ -261,20 +266,51 @@ def test_an_answer_with_no_card_shown_is_refused() -> None:
     assert reply.status == "error"
 
 
-def test_a_turn_that_works_then_stops_in_silence_is_sent_back_once() -> None:
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [("go", "Saved in this turn: memo.docx."), ("把这份文件改完", "这一轮保存了：memo.docx。")],
+)
+def test_a_turn_that_stays_silent_is_asked_twice_and_then_says_how_far_it_got(
+    text: str, said: str
+) -> None:
     model = _Model(
         responses=[
-            _call("c1", "TaskUpdate", task_id="1", status="completed"),
-            AIMessage(content=""),
-            AIMessage(content=""),
+            _call("c1", "Save", path="out/memo.docx"),
+            *(AIMessage(content="") for _ in range(3)),
         ]
+    )
+
+    def save(path: str) -> str:
+        """Saves a file."""
+        return json.dumps({"files_written": [path]})
+
+    save.__name__ = "Save"
+    messages = _run(model, [save], open_tasks=lambda: "", text=text)["messages"]
+
+    assert [m.content for m in messages if is_plan_check(m)] == [EMPTY_END, EMPTY_AGAIN]
+    assert model.i == 4
+    assert isinstance(messages[-1], AIMessage) and said in str(messages[-1].content)
+
+
+def test_a_model_that_answers_when_asked_again_has_the_last_word() -> None:
+    work = _call("c1", "TaskUpdate", task_id="1", status="completed")
+    model = _Model(
+        responses=[work, AIMessage(content=""), AIMessage(content=""), AIMessage(content="Done.")]
     )
 
     result = _run(model, [task_update], open_tasks=lambda: "")
 
-    notes = [m for m in result["messages"] if is_plan_check(m)]
-    assert [n.content for n in notes] == [EMPTY_END]
+    assert result["messages"][-1].content == "Done."
+
+
+def test_an_empty_end_after_the_answer_was_given_is_left_alone() -> None:
+    work = _call("c1", "TaskUpdate", task_id="1", status="in_progress")
+    model = _Model(responses=[work, AIMessage(content="Here it is."), AIMessage(content="")])
+
+    result = _run(model, [task_update], open_tasks=lambda: _OPEN)
+
     assert model.i == 3
+    assert result["messages"][-1].content == ""
 
 
 def test_a_silent_reply_without_any_work_is_left_alone() -> None:

@@ -111,7 +111,7 @@ def test_words_in_a_first_page_header_or_a_footer_table_are_found_and_shown(
     document.save(str(tmp_path / "m.docx"))
     note = _note(tmp_path / "m.docx") or ""
     assert "[first page header] Draft" in note and "[footer] Final" in note
-    assert "Quoted in the request and not found" not in note
+    assert "Quoted in the request" not in note
 
 
 def test_no_word_is_called_missing_from_a_pdf_with_a_page_without_text(tmp_path: Path) -> None:
@@ -119,7 +119,7 @@ def test_no_word_is_called_missing_from_a_pdf_with_a_page_without_text(tmp_path:
     writer.add_blank_page(200, 200)
     writer.write(tmp_path / "p.pdf")
     note = _note(tmp_path / "p.pdf") or ""
-    assert "[page 1]" in note and "Quoted in the request and not found" not in note
+    assert "[page 1]" in note and "Quoted in the request" not in note
 
 
 def test_a_filled_pdf_form_shows_its_values_and_has_no_word_called_missing(tmp_path: Path) -> None:
@@ -129,7 +129,7 @@ def test_a_filled_pdf_form_shows_its_values_and_has_no_word_called_missing(tmp_p
     page.save()
     note = _note(tmp_path / "f.pdf") or ""
     assert "[form field] status: Final" in note
-    assert "Quoted in the request and not found" not in note
+    assert "Quoted in the request" not in note
 
 
 def test_words_are_not_called_missing_when_part_of_a_workbook_was_not_read(tmp_path: Path) -> None:
@@ -140,7 +140,7 @@ def test_words_are_not_called_missing_when_part_of_a_workbook_was_not_read(tmp_p
     note = _note(tmp_path / "b.xlsx") or ""
     assert 'shown="outline only"' in note
     assert "[sheet] Decision Register" in note
-    assert "Quoted in the request and not found" not in note
+    assert "Quoted in the request" not in note
 
 
 def test_a_deck_and_a_pdf_are_shown_by_their_slides_and_bookmarks(tmp_path: Path) -> None:
