@@ -63,6 +63,7 @@ class Block:
     header: bool = False
     comment: str | None = None
     new_page: bool = False
+    indent: int = 0  # of a list item, in spaces
 
 
 def parse_blocks(content: str) -> list[Block]:
@@ -91,6 +92,7 @@ def parse_blocks(content: str) -> list[Block]:
 
     for raw_line in content.splitlines():
         line = raw_line.strip()
+        indent = len(raw_line.expandtabs(4)) - len(raw_line.expandtabs(4).lstrip())
 
         cells = _split_table_row(line)
         if cells is not None:
@@ -135,7 +137,7 @@ def parse_blocks(content: str) -> list[Block]:
             flush_paragraph()
             number_counter = 0
             text, comment = _extract_comment(bullet_match.group(1).strip())
-            blocks.append(Block(kind="bullet", text=text, comment=comment))
+            blocks.append(Block(kind="bullet", text=text, comment=comment, indent=indent))
             continue
 
         number_match = _NUMBER_RE.match(line)
@@ -143,7 +145,10 @@ def parse_blocks(content: str) -> list[Block]:
             flush_paragraph()
             number_counter += 1
             text, comment = _extract_comment(number_match.group(1).strip())
-            blocks.append(Block(kind="number", text=text, ordinal=number_counter, comment=comment))
+            number = number_counter
+            blocks.append(
+                Block(kind="number", text=text, ordinal=number, comment=comment, indent=indent)
+            )
             continue
 
         number_counter = 0

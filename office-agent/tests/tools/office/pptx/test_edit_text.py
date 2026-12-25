@@ -422,3 +422,261 @@ def test_a_line_that_only_loses_its_bullet_loses_it(tmp_path: Path) -> None:
     before = _body_xml(path, "content")
     _write(path, "content", _SAYS)
     assert _body_xml(path, "content") == before
+
+
+_LIST = (
+    ("Budget", 0, '<a:rPr lang="en-US" sz="2400"/>'),
+    ("Staff first", 1, '<a:rPr lang="en-US" sz="1800" i="1"/>'),
+    ("Rooms", 1, '<a:rPr lang="en-US" sz="1800" i="1"/>'),
+    ("Dates", 0, '<a:rPr lang="en-US" sz="2400"/>'),
+)
+
+
+def _list_deck(folder: Path, slides: int = 1) -> Path:
+    """Slides whose body is a list of two levels, each level with a look of its own."""
+    from lxml import etree
+    from pptx import Presentation
+
+    prs = Presentation()
+    for number in range(1, slides + 1):
+        slide = prs.slides.add_slide(prs.slide_layouts[1])
+        slide.shapes.title.text = f"Plan {number}"
+        body = slide.placeholders[1].text_frame._txBody
+        body.remove(body.find("{*}p"))
+        for text, level, look in _LIST:
+            props = f'<a:pPr lvl="{level}"/>' if level else ""
+            run = f"<a:r>{look}<a:t>{text}</a:t></a:r>"
+            body.append(etree.fromstring(f"<a:p {_NS}>{props}{run}</a:p>"))
+    path = folder / "deck.pptx"
+    prs.save(path)
+    return path
+
+
+def _lines(path: Path, slide: int = 1) -> list[tuple[str, int, float | None]]:
+    """Text, level and size in points of each line of the slide's body."""
+    from pptx import Presentation
+
+    body = Presentation(path).slides[slide - 1].placeholders[1].text_frame
+    return [
+        (p.text, p.level, p.runs[0].font.size.pt if p.runs and p.runs[0].font.size else None)
+        for p in body.paragraphs
+    ]
+
+
+def _edit(path: Path, *edits: dict[str, Any]) -> Any:
+    tools: Any = _tools_by_name(path.parent)
+    result = tools["EditSlideText"](path=path.name, edits=json.dumps(edits))
+    assert result["receipt"]["collateral"] == []
+    return result
+
+
+_OLD = [("Budget", 0, 24), ("Staff first", 1, 18), ("Rooms", 1, 18), ("Dates", 0, 24)]
+
+
+def test_one_call_changes_paragraphs_and_notes_on_several_slides(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    path = _list_deck(tmp_path, slides=4)
+
+    result = _edit(
+        path,
+        {"slide": 1, "after": "Rooms", "text": "Two halls\nOne yard", "notes": "Say hello"},
+        {"slide": 2, "before": "Budget", "text": "Goal"},
+        {"slide": 2, "add_notes": "Later"},
+        {"slide": 3, "paragraph": "Staff", "remove": True},
+        {"slide": 3, "paragraph": "Dates", "text": "Days", "bold": True, "color": "#c00000"},
+        {"slide": 1, "add_notes": "Ask twice"},
+        {"slide": 1, "find_notes": "hello", "replace": "goodbye"},
+    )
+
+    assert _lines(path, 1) == [
+        *_OLD[:3], ("Two halls", 1, 18), ("One yard", 1, 18), _OLD[3],
+    ]  # fmt: skip
+    assert _lines(path, 2) == [("Goal", 0, 24), *_OLD]
+    assert _lines(path, 3) == [_OLD[0], _OLD[2], ("Days", 0, 24)]
+    assert _lines(path, 4) == _OLD
+    slides = Presentation(path).slides
+    notes = [s.notes_slide.notes_text_frame.text for s in slides if s.has_notes_slide]
+    assert notes == ["Say goodbye\nAsk twice", "Later"]
+    fonts = [p.runs[0].font for p in slides[2].placeholders[1].text_frame.paragraphs]
+    assert [f.bold for f in fonts] == [None, None, True]
+    assert str(fonts[2].color.rgb) == "C00000"
+    assert result["edits"][0]["written"]["notes"] == "Say hello"
+
+
+@pytest.mark.parametrize("place", ("title", "content", "cell"))
+def test_a_new_paragraph_takes_the_usual_look_and_no_link_of_its_neighbour(
+    tmp_path: Path, place: str
+) -> None:
+    from pptx import Presentation
+
+    path = _rich_deck(tmp_path)
+    prs = Presentation(path)
+    for number, (body, _) in enumerate(_bodies(prs.slides[0])):
+        body.find(".//{*}r/{*}t").text = f"Margin of plan {number} "
+    prs.save(path)
+    before = _body_xml(path, place)
+    number = ("title", "content", "cell").index(place)
+
+    _edit(path, {"slide": 1, "after": f"plan {number}", "text": "**Next** step", "bold": False})
+
+    old, new = _body_xml(path, place).split("</a:p><a:p")
+    assert before.startswith(old)
+    # The words "Margin of plan" are more than the red "12%" and the linked "prices".
+    assert 'algn="ctr"' in new and new.count('sz="2600" b="0"') == 2
+    assert "hlinkClick" not in new and "a:fld" not in new and "FF0000" not in new
+
+
+def test_a_paragraph_that_is_not_named_clearly_is_refused(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    path = _list_deck(tmp_path)
+    prs = Presentation(path)
+    box = prs.slides[0].shapes.add_textbox(0, 0, 900_000, 900_000)
+    box.name = "Aside"
+    box.text_frame.text = "Rooms to rent"
+    prs.slides[0].notes_slide.notes_text_frame.text = "Only here"
+    prs.save(path)
+    before = path.read_bytes()
+
+    for phrase, why in (
+        ("s", r"4 paragraphs on slide 1 have 's'.*'Rooms to rent' in 'Aside'"),
+        ("Only here", "No paragraph on slide 1"),
+        ("  ", "empty text names none"),
+    ):
+        with pytest.raises(ValueError, match=why):
+            _edit(path, {"slide": 1, "paragraph": phrase, "bold": True})
+    assert path.read_bytes() == before
+    # All of its words name a paragraph, although another one has them too.
+    _edit(path, {"slide": 1, "paragraph": "Rooms", "remove": True})
+    assert [line[0] for line in _lines(path)] == ["Budget", "Staff first", "Dates"]
+
+
+@pytest.mark.parametrize(
+    "entry,why",
+    [
+        ({"after": "Rooms"}, "after needs text"),
+        ({"after": "Rooms", "text": "x", "remove": True}, "no remove"),
+        ({"paragraph": "Rooms"}, "paragraph needs remove, or else"),
+        ({"paragraph": "Rooms", "bold": True, "remove": True}, "paragraph needs remove, or else"),
+        ({"paragraph": "Rooms", "text": "a\nb"}, "one line"),
+        ({"paragraph": "Rooms", "color": "red"}, "6-hex-digit"),
+        ({"paragraph": "Rooms", "after": "Dates", "text": "x"}, "this one has paragraph, after"),
+        ({"title": "x", "find": "Rooms", "replace": "y"}, "this one has find, title"),
+        ({"title": "x", "bold": True}, "belong to a paragraph"),
+        ({"title": "x", "replace": "y"}, "replace and remove need find"),
+        ({"notes": "x", "add_notes": "y"}, "one of notes, add_notes"),
+        ({"find_notes": "absent", "replace": "y"}, "not in the notes of slide 1"),
+        ({"slide": 0, "paragraph": "Rooms", "bold": True}, "Slide 0 out of range"),
+        ({"slide": 0, "find": "Rooms", "replace": "Halls", "notes": "x"}, "Slide 0 out of range"),
+        ({"paragraph": "Rooms", "italic": True}, "italic"),
+    ],
+)
+def test_an_unclear_paragraph_edit_is_refused(
+    tmp_path: Path, entry: dict[str, Any], why: str
+) -> None:
+    path = _list_deck(tmp_path)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match=why):
+        _edit(path, {"slide": 1, **entry})
+    assert path.read_bytes() == before
+
+
+def test_the_only_paragraph_of_a_text_is_emptied_and_its_link_may_go(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    path = _rich_deck(tmp_path)
+    prs = Presentation(path)
+    prs.slides[0].shapes.title.text_frame.text = "Prices"
+    prs.slides[0].placeholders[1].text_frame.text = "More"
+    prs.save(path)
+
+    _edit(path, {"slide": 1, "paragraph": "Margin", "remove": True})
+
+    assert "Margin" not in _body_xml(path, "cell") and "<a:p" in _body_xml(path, "cell")
+
+
+def test_paragraphs_animated_one_by_one_are_not_added_or_removed(tmp_path: Path) -> None:
+    path = _list_deck(tmp_path)
+    tools: Any = _tools_by_name(tmp_path)
+    tools["AddAnimation"](
+        path="deck.pptx", slide=1, shape_index="1", animation="fade", by_paragraph=True
+    )
+    with pytest.raises(ValueError, match="animated one by one"):
+        _edit(path, {"slide": 1, "after": "Rooms", "text": "Halls"})
+    _edit(path, {"slide": 1, "paragraph": "Rooms", "text": "Halls"})
+    assert _lines(path)[2] == ("Halls", 1, 18)
+
+
+@pytest.mark.parametrize(
+    "content,levels",
+    [
+        # Without an indent each line keeps the level at its place.
+        ("- Money\n- People\n- Halls\n- Days", [0, 1, 1, 0]),
+        ("- Budget\n- Staff first\n- Rooms\n- Dates", [0, 1, 1, 0]),
+        # An indent says them all, with old and new words, also where words moved.
+        ("- Budget\n- Rooms\n  - Staff first\n  - Dates", [0, 0, 1, 1]),
+        ("- Budget\n    - Staff first\n        - Rooms\n- Dates", [0, 1, 2, 0]),
+        ("1. One\n\t1. Two\n2. Three", [0, 1, 0]),
+        # Indented as a whole, a list starts at the level the text started at.
+        ("  - Budget\n    - Rooms", [0, 1]),
+    ],
+)
+def test_a_list_keeps_or_gets_its_levels(tmp_path: Path, content: str, levels: list[int]) -> None:
+    path = _list_deck(tmp_path)
+    result = _edit(path, {"slide": 1, "content": content})
+    assert [level for _, level, _ in _lines(path)] == levels
+    assert result["edits"][0]["written"]["levels"] == levels
+    # A line at a level the text already had looks like that level's lines.
+    for text, level, size in _lines(path):
+        if text not in {line[0] for line in _LIST} and level < 2:
+            assert size == {0: 24, 1: 18}[level], text
+
+
+def test_read_shows_levels_and_its_text_written_back_changes_nothing(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    from coscribe.tools.office.pptx.reading import render_slide
+
+    path = _list_deck(tmp_path)
+    before = _lines(path)
+    shown = render_slide(Presentation(path).slides[0]).split("\n", 1)[1]
+    assert shown == "- Budget\n  - Staff first\n  - Rooms\n- Dates"
+    result = _edit(path, {"slide": 1, "content": shown})
+    assert result["receipt"]["requested"] == [] and _lines(path) == before
+
+
+def test_a_level_too_deep_is_refused_and_an_own_indent_moves_with_it(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    path = _list_deck(tmp_path)
+    deep = "\n".join(f"{'  ' * level}- {level}" for level in range(10))
+    with pytest.raises(ValueError, match="9 levels"):
+        _edit(path, {"slide": 1, "content": deep})
+    prs = Presentation(path)
+    for paragraph in prs.slides[0].placeholders[1].text_frame.paragraphs:
+        paragraph.level = 0
+        paragraph._p.get_or_add_pPr().set("marL", "285750")
+    prs.save(path)
+    _edit(path, {"slide": 1, "content": "- Budget\n  - Rooms"})
+    body = Presentation(path).slides[0].placeholders[1].text_frame
+    assert [p._p.pPr.get("marL") for p in body.paragraphs] == ["285750", "742950"]
+
+
+def test_content_fills_the_body_that_the_layout_has_and_the_slide_lacks(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    path = _list_deck(tmp_path, slides=2)
+    prs = Presentation(path)
+    for slide in prs.slides:
+        body = slide.placeholders[1]._element
+        body.getparent().remove(body)
+    prs.slides[1].shapes.add_textbox(3_000_000, 3_000_000, 900_000, 900_000)
+    prs.save(path)
+
+    _edit(path, {"slide": 1, "content": "- What did you learn?"})
+
+    assert _lines(path) == [("What did you learn?", 0, None)]
+    # Something else stands where the body would go.
+    with pytest.raises(ValueError, match="no content placeholder"):
+        _edit(path, {"slide": 2, "content": "- What did you learn?"})
