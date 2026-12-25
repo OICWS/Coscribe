@@ -301,16 +301,17 @@ class ObjectPatch:
             self._define("_xlnm.Print_Area", sheet.print_area, place)
 
     def _name(self, op: dict[str, Any]) -> None:
-        name = str(op["name"])
-        # The file's own names, and those that an operation before this one gave.
-        names = [node.text or "" for node in self._root(BOOK).iter(NAMESPACE + "definedName")]
-        texts = [*self.texts.values(), *names, *drawn_texts(self.entries)]
-        used = re.compile(rf"(?<![\w.]){re.escape(name)}(?![\w.])", re.IGNORECASE)
-        if any(map(used.search, texts)):
-            raise Unsupported("a name that a formula uses")
-        self._define(name, str(op["ref"]).lstrip("="))
+        self._define(str(op["name"]), str(op["ref"]).lstrip("="))
 
     def _define(self, name: str, text: str, place: str | None = None) -> None:
+        # The file's own names, and those that an operation before this one gave.
+        given = [node.text or "" for node in self._root(BOOK).iter(NAMESPACE + "definedName")]
+        texts = [*self.texts.values(), *given, *drawn_texts(self.entries)]
+        # A formula may use the print names too, with or without the prefix.
+        plain = re.escape(name.removeprefix("_xlnm."))
+        used = re.compile(rf"(?<![\w.])(?:_xlnm\.)?{plain}(?![\w.])", re.IGNORECASE)
+        if any(used.search(text) or _ASKS_THE_WORKBOOK.search(text) for text in texts):
+            raise Unsupported("a name that a formula uses")
         names = _child(self._root(BOOK), "definedNames", _WORKBOOK)
         for node in list(names):
             if node.get("localSheetId") == place and (

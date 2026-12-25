@@ -235,6 +235,10 @@ def _asks(path: Path) -> None:
     _put(path, (SHEET, r"<f>B2\*2</f>", '<f>IFERROR(INDIRECT("Ne"&amp;"w!A1"),42)</f>'))
 
 
+def _used_print_area(path: Path) -> None:
+    _put(path, (SHEET, r"<f>B2\*2</f>", "<f>IFERROR(SUM(Print_Area),2)</f>"))
+
+
 def _used_name(path: Path) -> None:
     _put(path, (SHEET, r"<f>B2\*2</f>", "<f>IFERROR(rate,2)</f>"))
 
@@ -245,6 +249,8 @@ def _used_name(path: Path) -> None:
         (_hidden_total, {"op": "rows", "sheet": "Sales", "rows": "2:2", "hidden": True}),
         (_asks, {"op": "add_sheet", "name": "New"}),
         (_asks, {"op": "name", "name": "Rate", "ref": "Sales!$B$2"}),
+        (_asks, {"op": "print", "sheet": "Sales", "area": "A1:B3"}),
+        (_used_print_area, {"op": "print", "sheet": "Sales", "area": "A1:B3"}),
         (_used_name, {"op": "name", "name": "Rate", "ref": "Sales!$B$2"}),
         (lambda path: None, {"op": "merge", "sheet": "Sales", "range": "A2:B2"}),
     ],
