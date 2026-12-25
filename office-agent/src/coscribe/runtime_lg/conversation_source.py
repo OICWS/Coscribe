@@ -31,6 +31,7 @@ from .checkpoints import (
     short_of_start,
 )
 from .messages import (
+    attached_files_note,
     extract_text,
     is_plan_check,
     serialize_history_for_ws_lg,
@@ -185,7 +186,7 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     # one user position so that an edit in a later visible turn still targets its own turn.
     notice = "[Folder access changed]"
     if kept:
-        notice += f"\n(Attached files, now in the workspace: {', '.join(kept)})"
+        notice += f"\n{attached_files_note(kept)}"
     metadata = dict(first.response_metadata)
     metadata.pop("coscribe_open_file", None)
     return [HumanMessage(notice, id=first.id, response_metadata=metadata)]

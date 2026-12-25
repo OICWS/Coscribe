@@ -48,5 +48,7 @@ describe("listSessions", () => {
   it("searches titles and environment names", () => {
     expect(listSessions(threads, "active", "report", name).map((t) => t.thread_id)).toEqual(["a"]);
     expect(listSessions(threads, "active", "laptop", name).map((t) => t.thread_id)).toEqual(["b"]);
+    const long = thread("d", "Quarterly operations and procurement review - Redwood renewal", "2026-11-16T12:00:00Z");
+    expect(listSessions([long], "active", "redwood", name)).toEqual([long]);
   });
 });
