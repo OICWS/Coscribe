@@ -18,7 +18,7 @@ from pptx import Presentation
 from pptx.util import Pt
 
 from coscribe.tools import _what_changed
-from coscribe.tools._compare_documents import changed_runs
+from coscribe.tools._compare_documents import TooLong, at_most, changed_runs
 from coscribe.tools._what_changed import EarlierFiles, after_a_tool, what_changed
 from coscribe.tools.exec import scripts
 
@@ -263,6 +263,17 @@ def test_thousands_of_equal_paragraphs_do_not_hold_up_the_save(text: str) -> Non
     runs = changed_runs(["first", *items, "last"], ["new", *items, "x", *items[:9000], "end"])
     assert time.perf_counter() - started < 5
     assert runs[0][:1] == (0,) and runs[-1][1::2] == (20_002, 29_003)
+
+
+def test_a_repeated_block_of_items_is_searched_in_a_bounded_time() -> None:
+    items = [str(n) for n in range(200)] * 500
+    started = time.perf_counter()
+    try:
+        with at_most(1):
+            changed_runs(items, items[1:] + items[:1])
+    except TooLong:
+        pass
+    assert time.perf_counter() - started < 5
 
 
 def test_a_link_to_another_folder_is_not_read_for_the_list(tmp_path: Path) -> None:
