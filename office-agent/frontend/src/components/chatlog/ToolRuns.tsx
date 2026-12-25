@@ -72,8 +72,7 @@ export function ToolRunGroupView({
           <SummaryLabel parts={inSentence(parts, index)} />
         </span>
       ))}
-      {header.more > 0 &&
-        chat(header.shown.length > 0 ? "plusActions" : "moreActions", { count: header.more })}
+      {header.more > 0 && chat(header.shown.length > 0 ? "plusActions" : "moreActions", { count: header.more })}
       {header.active && (
         <>
           {header.shown.length > 0 && chat("listSeparator")}
