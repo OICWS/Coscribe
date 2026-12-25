@@ -86,7 +86,8 @@ def slide_parts(
     box (canvas px, where the layout put it) and, for all but text, a picture of it alone (an SVG
     data URI covering the box plus `MARGIN`). Text is drawn by the editor itself, which lines its
     first baseline up with the slide's picture: `baseline` is where that picture puts it (canvas
-    px from the top of the slide), or null for text with no line."""
+    px from the top of the slide), or null for text with no line; `nudge`, for a converted page's
+    text, is how far right of its box that picture starts it."""
     with file_lock(deck):
         return _slide_parts(deck, index, resource_root, bind_objects, include_selection)
 
@@ -164,6 +165,8 @@ def _slide_parts(
             entry["baseline"] = (
                 float(lines[0].get("y", "0")) if lines and lines[0].get("y") else None
             )
+            if part.nudge:
+                entry["nudge"] = round(part.nudge, 2)
             if len(lines) > 1:
                 entry["previewLines"] = ["".join(line.itertext()) for line in lines]
         # A container with no card of its own draws nothing.

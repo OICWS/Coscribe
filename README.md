@@ -88,7 +88,7 @@ README says how.
 <tr>
 <td width="50%" valign="top">
 <h3>📄 Office documents done properly</h3>
-<p>Real <code>.docx</code>, <code>.xlsx</code> and <code>.pptx</code> with native charts, computed formulas, tracked changes and comments. Every file is rendered and its pages checked, so the model sees what it made. Existing PDFs can be reordered, renumbered and extended.</p>
+<p>Real <code>.docx</code>, <code>.xlsx</code> and <code>.pptx</code> with native charts, computed formulas, tracked changes and comments. Coscribe checks what each format supports, including page layout when rendering is available, and reports which checks could not run. Existing PDFs can be reordered, renumbered and extended.</p>
 </td>
 <td width="50%" valign="top">
 <h3>✅ Checks its own work</h3>

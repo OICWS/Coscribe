@@ -1,10 +1,9 @@
 ---
 name: Word Documents
-description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, apply a picture, shape or text effect or text wrapping, add an equation accent, insert SmartArt or resize a node, add a footnote or endnote or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
+description: Create the requested Word/.docx or Word-template document; edit structure, forms, layout, images, TOC, comments, tracked changes and advanced objects. Not read-only or simple final wording edits (Edit/MultiEdit).
 ---
-Deeper guidance for `WriteDocument`/`Read` -- on top of what's already in
-your base instructions (the markdown subset, and the "no partial editing,
-rewrite the whole content and overwrite=True" rule).
+Use `WriteDocument` to create a Word file, not to rebuild an existing one. For changes
+to an existing file, use the in-place tools described below.
 
 ## A new document
 
@@ -55,6 +54,10 @@ and footer -- what the markdown view leaves out -- without a script. Change word
 paragraphs with `Edit` (or `MultiEdit` for several changes): it keeps the formatting around the
 text and makes no tracked change; `ReplaceDocumentText` and friends make the change a tracked one
 for the person to review.
+
+To fill in a form (check boxes, form fields, empty answer cells), use the same tool's `fill`:
+`Read` shows each place with its address, `☐[f12]` or `[t3.r2.c4]`, and one call fills them all.
+It stores each answer as Word does, which a script gets wrong easily.
 
 A table that should read as one but shows as two (one floats beside a picture, or two tables sit
 back to back) is two tables in the file, not a page-break problem: `Read` says where one

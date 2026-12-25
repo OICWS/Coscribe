@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
+from coscribe_pptx.appearance import set_cell_fill
 from coscribe_pptx.text_edit import Line, rewrite_text
+from coscribe_pptx.theme import THEME_HEX_RE
 
 from ..._file_locks import locked_by_path
 from ..._known_fields import refuse_unknown_fields
@@ -13,6 +16,8 @@ from ..markdown_blocks import parse_inline_runs
 from . import toolkit_helpers as th
 from .edit_commit import DeckEdit
 from .toolkit_base import ToolkitBase
+
+_FIELDS = {"row", "col", "text", "fill_color"}
 
 
 def table_cell(table: Any, row: int, col: int) -> Any:
@@ -48,7 +53,25 @@ def _write_cell(edit: DeckEdit, slide: int, shape: Any, row: int, col: int, text
         edit.scope.drops_links(slide, shape.shape_id, (row, col))
 
 
-def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
+@dataclass(frozen=True)
+class _CellEdit:
+    row: int
+    col: int
+    text: str | None
+    fill_color: str
+
+    def written(self) -> dict[str, object]:
+        text = {} if self.text is None else {"text": self.text}
+        fill = {"fill_color": self.fill_color} if self.fill_color else {}
+        return {"row": self.row, "col": self.col, **text, **fill}
+
+
+def _fill_cell(edit: DeckEdit, slide: int, page: Any, shape: Any, cell: _CellEdit) -> None:
+    edit.scope.cell_fill(slide, shape.shape_id, cell.row, cell.col)
+    set_cell_fill(table_cell(shape.table, cell.row, cell.col), cell.fill_color, page)
+
+
+def _planned_edits(edits: str, table: Any) -> list[_CellEdit]:
     try:
         entries = json.loads(edits)
     except json.JSONDecodeError as exc:
@@ -56,33 +79,41 @@ def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
     if not isinstance(entries, list) or not entries:
         raise ValueError(
             "EditTableCells: edits must be a non-empty JSON array of "
-            '{"row": ..., "col": ..., "text": ...} objects.'
+            '{"row": ..., "col": ..., "text": ..., "fill_color": ...} objects.'
         )
-    planned: list[tuple[int, int, str]] = []
+    planned: list[_CellEdit] = []
     seen: set[tuple[int, int]] = set()
     for position, entry in enumerate(entries):
         row = entry.get("row") if isinstance(entry, dict) else None
         col = entry.get("col") if isinstance(entry, dict) else None
         text = entry.get("text") if isinstance(entry, dict) else None
+        fill = entry.get("fill_color", "") if isinstance(entry, dict) else None
         if (
             not isinstance(row, int)
             or isinstance(row, bool)
             or not isinstance(col, int)
             or isinstance(col, bool)
-            or not isinstance(text, str)
+            or not isinstance(fill, str)
+            or not (isinstance(text, str) or (text is None and (fill or set(entry) - _FIELDS)))
         ):
             raise ValueError(
                 f"EditTableCells: edits[{position}] must be an object with an integer "
-                "row, an integer col and a string text."
+                "row, an integer col and a string text, fill_color or both."
             )
-        refuse_unknown_fields(entry, {"row", "col", "text"}, f"EditTableCells: edits[{position}]")
+        refuse_unknown_fields(entry, _FIELDS, f"EditTableCells: edits[{position}]")
+        fill = fill.removeprefix("#").upper()
+        if fill and not THEME_HEX_RE.match(fill):
+            raise ValueError(
+                f"EditTableCells: edits[{position}] fill_color {fill!r} must be a "
+                "6-hex-digit color, e.g. 'FFF2CC'."
+            )
         table_cell(table, row, col)
         if (row, col) in seen:
             raise ValueError(
                 f"EditTableCells: cell (row={row}, col={col}) named twice in one call."
             )
         seen.add((row, col))
-        planned.append((row, col, text))
+        planned.append(_CellEdit(row, col, text, fill))
     return planned
 
 
@@ -118,16 +149,20 @@ class TableToolsMixin(ToolkitBase):
         self, path: str, slide: int, shape_index: int | str, edits: str
     ) -> dict[str, object]:
         """Replace several cells of one existing table in a single call and
-        a single save. `edits` is a JSON array of {"row", "col", "text"}
-        objects; every entry is validated before the first cell is written,
-        so one bad entry leaves the file untouched. Each cell keeps its font."""
+        a single save. `edits` is a JSON array of {"row", "col"} objects
+        with "text", "fill_color" or both; every entry is validated before the
+        first cell is written, so one bad entry leaves the file untouched.
+        Each cell keeps its font."""
         self._check_readable(path)
         edit = DeckEdit(self._scope, path)
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
         planned = _planned_edits(edits, shape.table)
-        for row, col, text in planned:
-            _write_cell(edit, slide, shape, row, col, text)
+        for cell in planned:
+            if cell.text is not None:
+                _write_cell(edit, slide, shape, cell.row, cell.col, cell.text)
+            if cell.fill_color:
+                _fill_cell(edit, slide, target_slide, shape, cell)
         edit.check_schema(target_slide.part, "EditTableCells")
         return {
             **edit.commit(edit.files),
@@ -135,5 +170,5 @@ class TableToolsMixin(ToolkitBase):
             "slide": slide,
             "shape_index": shape_index,
             "edited": len(planned),
-            "cells": [{"row": row, "col": col, "text": text} for row, col, text in planned],
+            "cells": [cell.written() for cell in planned],
         }

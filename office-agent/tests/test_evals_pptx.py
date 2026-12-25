@@ -15,7 +15,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
 from pptx.util import Inches
 
-from coscribe.tools.office.pptx import shape_tools
+from coscribe.tools.office.pptx import shape_description
 from evals import pptx_checks, prices, run, tasks
 
 # --- building small decks -------------------------------------------------------------
@@ -293,7 +293,7 @@ def test_a_crash_of_the_shape_list_is_recorded_per_slide(
     def broken(index: int, shape: Any) -> dict[str, object]:
         raise TypeError("a group shape cannot have a click action")
 
-    monkeypatch.setattr(shape_tools, "_describe_shape", broken)
+    monkeypatch.setattr(shape_description, "describe_shape", broken)
 
     result = pptx_checks.check_editability(path, tmp_path)
 

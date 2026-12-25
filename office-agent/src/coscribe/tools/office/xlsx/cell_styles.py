@@ -35,7 +35,7 @@ def _key(node: Any) -> tuple[Any, ...]:
     return node.tag, tuple(sorted(attributes.items())), tuple(sorted(map(_key, node)))
 
 
-def _element(tag: str, value: Any) -> Any:
+def spreadsheet_element(tag: str, value: Any) -> Any:
     from lxml import etree
     from openpyxl.xml.functions import tostring
 
@@ -55,8 +55,8 @@ class CellStyles:
         from lxml import etree
 
         write_in_schema_order()
-        self._root = etree.fromstring(data)
-        self._looks = self._root.find(NAMESPACE + "cellXfs")
+        self.root = etree.fromstring(data)
+        self._looks = self.root.find(NAMESPACE + "cellXfs")
         if self._looks is None:
             raise Unsupported("a workbook without a style table")
         self._known: dict[tuple[Any, ...], int] = {}
@@ -65,7 +65,7 @@ class CellStyles:
         from lxml import etree
 
         return bytes(
-            etree.tostring(self._root, xml_declaration=True, encoding="UTF-8", standalone=True)
+            etree.tostring(self.root, xml_declaration=True, encoding="UTF-8", standalone=True)
         )
 
     def look(self, base: int, old: Any, cell: Any) -> int:
@@ -80,8 +80,8 @@ class CellStyles:
         look, new = deepcopy(self._looks[base]), style_of(cell)
         for name, group, flag in _PARTS:
             if getattr(old, name + "Id") != getattr(new, name + "Id"):
-                wanted = _element(name, getattr(cell, name))
-                number = self._entry(self._root.find(NAMESPACE + group), wanted)
+                wanted = spreadsheet_element(name, getattr(cell, name))
+                number = self._entry(self.root.find(NAMESPACE + group), wanted)
                 look.set(name + "Id", str(number))
                 look.set("apply" + flag, "1")
         if old.numFmtId != new.numFmtId:
@@ -90,7 +90,7 @@ class CellStyles:
         if old.alignmentId != new.alignmentId:
             for node in look.findall(NAMESPACE + "alignment"):
                 look.remove(node)
-            if len(alignment := _element("alignment", cell.alignment).attrib):
+            if len(alignment := spreadsheet_element("alignment", cell.alignment).attrib):
                 node = look.makeelement(NAMESPACE + "alignment", dict(alignment))
                 look.insert(0, node)
             look.set("applyAlignment", "1")
@@ -115,10 +115,10 @@ class CellStyles:
         builtin = builtin_format_id(code)
         if builtin is not None:
             return int(builtin)
-        group = self._root.find(NAMESPACE + "numFmts")
+        group = self.root.find(NAMESPACE + "numFmts")
         if group is None:
             group = etree.Element(NAMESPACE + "numFmts")
-            self._root.insert(0, group)
+            self.root.insert(0, group)
         for node in group:
             if node.get("formatCode") == code:
                 return int(node.get("numFmtId"))

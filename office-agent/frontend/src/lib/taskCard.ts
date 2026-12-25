@@ -29,7 +29,7 @@ export type TurnEntry = TranscriptEntry | TaskCardEntry;
 
 const STATUSES: readonly string[] = ["pending", "in_progress", "completed"];
 
-function recordOf(value: unknown): Record<string, unknown> | null {
+export function recordOf(value: unknown): Record<string, unknown> | null {
   let parsed = value;
   if (typeof parsed === "string") {
     try {

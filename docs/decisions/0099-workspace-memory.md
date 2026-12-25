@@ -1,4 +1,4 @@
-# 0097. Keep project references separate from permissions
+# 0099. Keep project references separate from permissions
 
 Status: proposed. Extends 0044 for optional automatic notes. The instructions and acceptance
 flow in 0044 remain available.

@@ -17,7 +17,7 @@ from starlette.responses import HTMLResponse
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from .local_guard import LocalOnlyGuard
+from .local_guard import LocalOnlyGuard, keep_token_out_of_log
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ def _recovery_page(message: str, action: str) -> LocalOnlyGuard:
 
 
 async def serve_with_recovery(factory: Callable[[], FastAPI], host: str, port: int) -> None:
+    logging.getLogger("uvicorn.error").addFilter(keep_token_out_of_log)
     config_action = "Restore the last working setup or share this message with your administrator."
     try:
         app = factory()

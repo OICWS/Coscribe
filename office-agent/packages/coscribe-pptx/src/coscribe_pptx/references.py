@@ -37,6 +37,17 @@ def _named(timing: Any, ids: set[str]) -> list[Any]:
     return [target for target in timing.iter(_P + "spTgt") if target.get("spid") in ids]
 
 
+def animates_paragraphs(slide: Any, shape_id: int) -> bool:
+    """Whether an animation of the shape names single paragraphs of it, by their position."""
+    ids = {str(shape_id)}
+    # A newer-version animation stands in a wrapper, which `iter` looks into as well.
+    return any(
+        next(target.iter(_P + "pRg", _P + "charRg"), None) is not None
+        for timing in slide.iter(_P + "timing")
+        for target in _named(timing, ids)
+    )
+
+
 def _effect(target: Any) -> Any | None:
     """The animation that plays on the target, or None where the target only starts another."""
     found = None

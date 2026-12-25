@@ -59,13 +59,13 @@ def test_a_second_format_brings_only_tools_not_given_yet() -> None:
     given = _given(
         with_edit_tools([*_read("a.docx", "1"), *_read("b.xlsx", "2")], _hidden(), _describe)
     )
-    assert given == [["ReplaceDocumentText", "CheckDocument"], ["WriteCells"]]
+    assert given == [list(_USUAL_TOOLS[".docx"]), ["WriteCells"]]
 
 
 def test_a_failed_read_or_another_format_brings_nothing() -> None:
     history = [*_read("a.docx", "1", "error"), *_read("b.pdf", "2"), *_read("a.docx", "3")]
     given = _given(with_edit_tools(history, _hidden(), _describe))
-    assert given == [[], [], ["ReplaceDocumentText", "CheckDocument"]]
+    assert given == [[], [], list(_USUAL_TOOLS[".docx"])]
 
 
 def test_two_reads_in_one_answer_bring_the_tools_once() -> None:
@@ -89,7 +89,7 @@ def test_a_tool_a_search_already_gave_in_full_is_not_sent_again() -> None:
     ]
     shown = with_edit_tools([*search, *_read("a.docx", "1")], _hidden(), _describe)
     assert shown[:2] == search
-    assert _given(shown[2:]) == [["CheckDocument"]]
+    assert _given(shown[2:]) == [list(_USUAL_TOOLS[".docx"][1:])]
 
 
 def test_a_tool_the_agent_does_not_have_is_never_offered() -> None:
@@ -114,7 +114,8 @@ def test_a_request_keeps_its_tool_list_and_sends_the_real_schemas(
     model = _RecordingModel(responses=[])
     built = _session(tmp_path, monkeypatch, model, "t", tmp_path / "f")._build_lg_tools(model)  # noqa: SLF001
     by_name = {tool_name(tool): tool for tool in built}
-    usual = {name for names in _USUAL_TOOLS.values() for name in names}
+    # `Skill` is there only when skills are installed, and this conversation has none.
+    usual = {name for names in _USUAL_TOOLS.values() for name in names} - {"Skill"}
     # A renamed or newly core tool must be renamed or dropped in `_USUAL_TOOLS` as well.
     assert usual <= by_name.keys() - CORE_TOOL_NAMES
 
@@ -128,5 +129,7 @@ def test_a_request_keeps_its_tool_list_and_sends_the_real_schemas(
     )
     assert [tool.name for tool in sent[0].tools] == ["Read"]
     shown = json.loads(str(sent[0].messages[-1].content).partition("]\n")[2])
-    assert [tool["name"] for tool in shown] == list(_USUAL_TOOLS[".pptx"])
+    assert [tool["name"] for tool in shown] == [
+        name for name in _USUAL_TOOLS[".pptx"] if name != "Skill"
+    ]
     assert shown[0] == _in_full(tools[1 + sorted(usual).index("EditSlideText")])

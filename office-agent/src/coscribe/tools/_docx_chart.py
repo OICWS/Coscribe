@@ -131,6 +131,9 @@ def _chart_xml(
     for name in root.iterfind(".//c:barChart/c:ser/c:tx", ns):
         # Word draws a negative bar white when the file doesn't say.
         name.addnext(etree.Element(f"{{{_C}}}invertIfNegative", val="0"))
+    for labels in root.iterfind(".//c:catAx/c:tickLblPos", ns):
+        # Next to the axis, a category's name stands on its negative bar.
+        labels.set("val", "low")
     if colors:
         _paint_series(root, chart_type, len(categories), colors)
 

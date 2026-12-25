@@ -27,7 +27,7 @@ from coscribe_pptx.xmlns import (
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._file_locks import locked_by_path
-from ..._pptx_shapes import describe_members, inherits_frame, set_slide_box, slide_box, walk
+from ..._pptx_shapes import inherits_frame, set_slide_box, slide_box, walk
 from ..._thumbnail import render_thumbnail
 from . import slide_builders as sb
 from . import toolkit_helpers as th
@@ -35,7 +35,7 @@ from .qa import (
     shape_bbox,
 )
 from .shape_description import describe_shape as _describe_shape
-from .shape_description import emu_to_inches
+from .shape_description import describe_slide, emu_to_inches
 from .slide_layouts import MARGIN_FRACTION, content_area
 from .template_slides import duplicate_slide_part
 from .toolkit_base import ToolkitBase
@@ -70,11 +70,34 @@ def _link_holder(shape: Any) -> Any:
     return shape._element.xpath("./*/p:cNvPr")[0]
 
 
+def _complete_chart(chart: Any, legend: bool) -> None:
+    """What python-pptx leaves out or gets wrong in a chart that it adds."""
+    from pptx.chart.plot import BarPlot
+    from pptx.enum.chart import XL_LEGEND_POSITION
+
+    for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
+        # A bar chart gets negative axis numbers, against the schema.
+        number.set("val", number.get("val").lstrip("-"))
+    for plot in chart.plots:
+        if isinstance(plot, BarPlot):
+            for bars in plot.series:
+                # PowerPoint draws a negative bar white when the file doesn't say.
+                bars._element.get_or_add_invertIfNegative().val = False
+    for labels in chart._chartSpace.xpath(".//c:catAx/c:tickLblPos"):
+        # Next to the axis, a category's name stands on its negative bar.
+        labels.set("val", "low")
+    if legend:
+        # Nothing else says which colour is which series, or which slice of a pie.
+        key = chart._chartSpace.chart.get_or_add_legend()
+        key.get_or_add_legendPos().val = XL_LEGEND_POSITION.BOTTOM
+        key.get_or_add_overlay().val = False
+
+
 class ShapeToolsMixin(ToolkitBase):
     @locked_by_path
-    def list_pptx_shapes(self, path: str, slide: int) -> dict[str, object]:
+    def list_pptx_shapes(self, path: str, slide: int | list[int]) -> dict[str, object]:
         """Structured inventory of every shape on one slide of an
-        existing .pptx -- index, type, position/size, rotation, a short
+        existing .pptx, or on each slide of a list -- index, type, position/size, rotation, a short
         text preview, and fill color if it's a plain solid fill. Call
         this before `EditShape` (or any table-editing tool) on a
         slide you haven't inspected yet: `shape_index` there is this
@@ -94,22 +117,20 @@ class ShapeToolsMixin(ToolkitBase):
         file_path = self._check_readable(path)
         prs = Presentation(str(file_path))
         slide_count = len(prs.slides)
-        if not 1 <= slide <= slide_count:
-            raise ValueError(f"Slide {slide} out of range: deck has {slide_count} slides")
-        target_slide = prs.slides[slide - 1]
-        from pptx.enum.shapes import MSO_SHAPE_TYPE
-
-        shapes = [_describe_shape(index, shape) for index, shape in enumerate(target_slide.shapes)]
-        for info, shape in zip(shapes, target_slide.shapes, strict=True):
-            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
-                info["members"] = describe_members(shape, str(info["index"]), _describe_shape)
-        return {
-            "slide": slide,
-            "shape_count": len(shapes),
-            "shapes": shapes,
+        numbers = list(dict.fromkeys(slide)) if isinstance(slide, list) else [slide]
+        if not numbers:
+            raise ValueError("slides is empty: name at least one slide.")
+        for number in numbers:
+            if not 1 <= number <= slide_count:
+                raise ValueError(f"Slide {number} out of range: deck has {slide_count} slides")
+        size = {
             "slide_width_in": emu_to_inches(prs.slide_width),
             "slide_height_in": emu_to_inches(prs.slide_height),
         }
+        listed = [describe_slide(prs.slides[number - 1], number) for number in numbers]
+        if isinstance(slide, list):
+            return {"slides": listed, **size}
+        return {**listed[0], **size}
 
     @locked_by_path
     def edit_pptx_shape(
@@ -600,7 +621,6 @@ class ShapeToolsMixin(ToolkitBase):
         self, path: str, slide: int, chart_type: str, data: str, title: str = ""
     ) -> dict[str, object]:
         from pptx.chart.data import CategoryChartData
-        from pptx.chart.plot import BarPlot
         from pptx.enum.chart import XL_CHART_TYPE
         from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
@@ -685,14 +705,7 @@ class ShapeToolsMixin(ToolkitBase):
                 chart_xl_type, left, top, width, height, chart_data
             )
             chart = graphic_frame.chart
-            for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
-                # python-pptx gives a bar chart negative axis numbers, against the schema.
-                number.set("val", number.get("val").lstrip("-"))
-            for plot in chart.plots:
-                if isinstance(plot, BarPlot):
-                    for series in plot.series:
-                        # PowerPoint draws a negative bar white when the file doesn't say.
-                        series._element.get_or_add_invertIfNegative().val = False
+            _complete_chart(chart, chart_type == "pie" or len(series) > 1)
             if title:
                 chart.has_title = True
                 chart.chart_title.text_frame.text = title
