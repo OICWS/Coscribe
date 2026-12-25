@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { readCheckReport } from "./findingsReport";
-import { CheckFindings } from "./CheckFindings";
+import { checkList, readCheckReport } from "./findingsReport";
+import { ToolCardBody } from "./ToolCardBody";
 import { ViewFile } from "./contexts";
 
 const report = readCheckReport({
@@ -18,7 +18,7 @@ describe("CheckDocument's findings in the chat", () => {
   it("makes a place a button that opens the file there, and a part plain text", () => {
     const html = renderToStaticMarkup(
       <ViewFile.Provider value={() => true}>
-        <CheckFindings report={report} />
+        <ToolCardBody block={{ kind: "list", ...checkList(report) }} />
       </ViewFile.Provider>,
     );
     expect(html).toMatch(/<button[^>]*>Data!B4<\/button>/);
@@ -27,7 +27,7 @@ describe("CheckDocument's findings in the chat", () => {
   });
 
   it("lists a check that did not run, so it never reads as a pass", () => {
-    const html = renderToStaticMarkup(<CheckFindings report={report} />);
+    const html = renderToStaticMarkup(<ToolCardBody block={{ kind: "list", ...checkList(report) }} />);
     expect(html).toContain("Not checked: layout, because no office program is installed");
     expect(html).not.toContain("<button");
   });
@@ -41,10 +41,10 @@ describe("CheckDocument's findings in the chat", () => {
     })!;
     const html = renderToStaticMarkup(
       <ViewFile.Provider value={() => true}>
-        <CheckFindings report={review} />
+        <ToolCardBody block={{ kind: "list", ...checkList(review) }} />
       </ViewFile.Provider>,
     );
-    expect(html).toContain("<p class=\"[overflow-wrap:anywhere]\">One problem.</p>");
+    expect(html).toContain(">One problem.</p>");
     expect(html).toMatch(/<span class="mr-1\.5 font-medium">Slide 2<\/span>/);
   });
 });

@@ -2,7 +2,7 @@ import { chat } from "./chatCopy";
 import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
-import { taskCardPlaces, type TaskCardEntry } from "./taskCard";
+import { recordOf, taskCardPlaces, type TaskCardEntry } from "./taskCard";
 import { basename, listNames, toolCallTitle } from "./toolCallTitles";
 import { originalToolId } from "./toolLabels";
 import { baseForm, presentTense, toInfinitive } from "./toolVerbs";
@@ -364,26 +364,24 @@ export interface SummaryParts {
   shimmer?: boolean;
 }
 
-/** The one generic, works-for-every-tool failure signal this app has --
- * straight off the checkpointed ToolMessage's own `.status` field (see
- * wire.ts's ToolResultEvent/HistoryEntry, set server-side by agent.py's
- * _CatchToolErrorsMiddleware whenever the tool's Python body raised).
- * Deliberately NOT inferred by sniffing each tool's own result shape
- * (e.g. a command's exit_code) -- that would only cover the tools this
- * file happens to special-case, where this covers all of them, including
- * a failed Write/Edit/Read. `undefined` (not yet resolved, or a denied
- * approval that never ran) reads as "not a failure", same as a still-pending item. */
+/** Whether the call itself failed: the server sets it whenever a tool raised an error, for every tool
+ * alike. A call still running, and a denied one that never ran, have not failed. */
 export function isFailure(item: ToolOrApprovalItem): boolean {
   return item.isError === true;
 }
 
-/** run_python_script/run_node_script are the two tools a user would call
- * "running a command" in the Claude-Code-web sense the reference UI this
- * matches uses -- run_background_script/check_background_task have their
- * own distinct "started"/"checked" semantics and aren't folded in here. */
+/** The tools that run a command and wait for it; one started in the background is work of its own. */
 const COMMAND_TOOL_NAMES = new Set(["RunPython", "RunNode", "run_code_command"]);
 
 type Key = Parameters<typeof chat>[0];
+
+/** How a script or command that ran ended badly: its tool answers without an error either way. */
+function commandProblem(item: ToolOrApprovalItem): "commandTimedOut" | "commandError" | null {
+  if (!COMMAND_TOOL_NAMES.has(item.toolName)) return null;
+  const ended = recordOf(item.result);
+  if (ended?.timed_out === true) return "commandTimedOut";
+  return typeof ended?.exit_code === "number" && ended.exit_code !== 0 ? "commandError" : null;
+}
 
 /** A call counts as running while a live turn hasn't returned its result;
  * a denied or still-pending approval never ran. */
@@ -408,6 +406,8 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
     const verb = chat("failedAction", { verb: toInfinitive(title.verb) }).replace(/(\w)失败$/, "$1 失败");
     return { ...title, verb, failed: true };
   }
+  const problem = commandProblem(item);
+  if (problem) return { ...title, verb: chat(problem), failed: true };
   if (item.kind === "approval" && item.status === "pending") return { ...title, verb: baseForm(title.verb) };
   return { ...title, verb: chat("completedAction", { verb: title.verb }) };
 }
@@ -532,7 +532,7 @@ function categoryClause(category: Exclude<SummaryCategory, "other">, items: Tool
   const [past, present, categoryNoun] = CATEGORY_WORDS[category];
   const noun = category === "view" ? viewNoun(items) : categoryNoun;
   const running = items.some((item) => isRunning(item, live));
-  const failedCount = items.filter(isFailure).length;
+  const failedCount = items.filter((item) => isFailure(item) || commandProblem(item) !== null).length;
   // A file category counts files, not calls: five edits to one deck are
   // one edited file. A call without a path counts on its own.
   let count = items.length;

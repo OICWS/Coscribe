@@ -173,3 +173,5 @@ and the per-area catalogs, launch-token rule and size of `App.tsx` hold.
 file and test it names exists, each area has both catalogs, and no translation runs at module scope.
 2026-12-23: read against the code with the drafts and schedule form (Batch 45 R4 in #1341); every file and test it
 names exists, and the shared draft rule, wire contract, launch-token rule and both catalogs hold.
+2026-12-25: read against the code with the tool cards' content (#1998) and #1987 to #1997; every file, test and
+shared control it names exists, and the wire contract, launch-token rule, skeleton rule and both catalogs hold.
