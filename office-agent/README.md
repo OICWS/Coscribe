@@ -1,6 +1,6 @@
 # Coscribe
 
-[![coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
+[![Coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
 
 Local, user-friendly agentic system for office work. Agent runtime and
 model access go through [LangGraph](https://github.com/langchain-ai/langgraph)/
