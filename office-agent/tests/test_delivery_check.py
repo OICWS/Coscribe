@@ -16,7 +16,7 @@ from pptx import Presentation
 
 from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.agent import build_langgraph_agent
-from coscribe.runtime_lg.delivery_check import why_it_does_not_open, written_files
+from coscribe.runtime_lg.delivery_check import confirmed_writes, why_it_does_not_open, written_files
 from coscribe.runtime_lg.messages import is_plan_check
 
 from .test_turn_checks import _call, _Model
@@ -77,6 +77,22 @@ def test_the_files_named_by_writing_calls_and_by_a_scripts_result_are_collected(
     ]
 
     assert written_files(turn, {"Write"}) == ["a.docx", "c.PPTX", "d.xlsx"]
+
+
+def test_only_a_result_that_shows_a_write_confirms_it() -> None:
+    def said(value: Any, **more: Any) -> ToolMessage:
+        return ToolMessage(json.dumps(value), tool_call_id="c", **more)
+
+    turn = [
+        _call("c", "Write", path="named.docx"),
+        said({"path": "named.docx"}),
+        said({"path": "b.xlsx", "what_changed": [{"file": "b.xlsx"}]}),
+        said({"path": "c (coscribe).xlsx", "saved_as_copy": True, "what_changed": [{"file": "c"}]}),
+        said({"files_written": ["d.csv", 3]}),
+        said({"files_written": ["e.csv"]}, status="error"),
+        said(["f.csv"]),
+    ]
+    assert confirmed_writes(turn) == ["b.xlsx", "c (coscribe).xlsx", "d.csv"]
 
 
 def write_file(path: str, content: str) -> str:
