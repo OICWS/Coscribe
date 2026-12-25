@@ -232,6 +232,26 @@ def test_archive_copies_complete_records_verbatim_and_stops_under_12_kib(
     assert len(memory.view()["files"]) == 2
 
 
+@pytest.mark.parametrize(
+    "continuation",
+    ["\n  Supporting details\n", "\r\n \t\r\n  - Nested item\r\n", "\n\n\tMore details\n"],
+)
+def test_archive_keeps_a_record_with_a_continuation_after_blank_lines(
+    memory: WorkspaceMemory, tmp_path: Path, continuation: str
+) -> None:
+    record = "- Completed: Annual delivery\n" + continuation
+    eligible = "- Log: " + "x" * 2_000 + "\n"
+    rest = "\nProject notes\n" + "y" * 11_500
+    first = memory.save("MEMORY.md", record + eligible + rest, None)
+
+    memory.archive(first["revision"])
+
+    [archive] = _folder(tmp_path).glob("finished-work-*.md")
+    assert archive.read_bytes() == eligible.encode()
+    index = (_folder(tmp_path) / "MEMORY.md").read_bytes()
+    assert index.startswith(record.encode()) and index.endswith(rest.encode())
+
+
 def test_archive_skips_small_index_and_refuses_untrusted_stale_or_unsafe_notes(
     memory: WorkspaceMemory, tmp_path: Path
 ) -> None:
