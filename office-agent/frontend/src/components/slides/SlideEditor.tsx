@@ -6,7 +6,7 @@ import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { siblingOf, type Drop } from "../../lib/slideStacks";
-import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
+import { SlideChangedError, getSlideParts, saveSlideSource, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
 import type { CommentStart } from "./SlideComments";
 import { STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, parseSection, saveObjects, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, type Point } from "../../lib/slideLine";
@@ -23,7 +23,9 @@ import { useHeldKeys } from "./useHeldKeys";
 import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
 import { useTextFrame, type TextFrame } from "./useTextFrame";
-import { useTypingWindow } from "./useTypingWindow";
+import { useBoundUpload } from "./useBoundUpload";
+import { useObjectRemoval } from "./useObjectRemoval";
+import { useSaves, useTypingWindow, type Saves } from "./useTypingWindow";
 
 // The native editor uses the same outline without resize handles.
 export { Selection };
@@ -79,8 +81,8 @@ export function SlideEditor({
   onInserted,
   onExit,
 }: SlideEditorProps) {
-  const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem);
-  const canvas = slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size"));
+  const saves = useSaves();
+  const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem, saves);
   const layerRef = useRef<HTMLDivElement>(null);
   const tableAt = useState<number | null>(null);
   const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0], slide.underlay);
@@ -88,9 +90,10 @@ export function SlideEditor({
   const table = useTableEditing(slide.doc, nodes, slide.change, tableAt, slide.unchanged);
   const startTyping = (at: number, point?: { x: number; y: number }) =>
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
-  const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
+  const { remove, windows } = useObjectRemoval(slide, saves, hostRef, nodes);
+  const input = useEditorInput(slide, remove, nodes, zoom, layerRef, onExit, startTyping);
   const { boxes, selected, drag, drop, startDrag } = input;
-  usePublishedSelection(slide, selected, () => (text.stop(), table.stop()), slide.upload, input.select, onSelection);
+  usePublishedSelection(slide, remove, selected, () => (text.stop(), table.stop()), slide.upload, input.select, onSelection);
 
   // Keys go to the editor, not to the button that started an insert.
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
@@ -114,7 +117,7 @@ export function SlideEditor({
   const selectedLine = lineAt(slide.doc, selected);
   const object = element && !selectedLine && (element.localName === "img" || element.localName === "x-shape") ? element : null;
   // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
-  const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active);
+  const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active, windows, saves);
   const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active || holding;
   return (
     <div
@@ -125,7 +128,7 @@ export function SlideEditor({
       onInput={() => recordTyping(slide, nodes, text.typing, table.editing)}
     >
       <div data-slide-edit-drawing className={`absolute inset-0 overflow-hidden ${drawing ? "" : "pointer-events-none opacity-0"}`}>
-        <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ ...canvas, transform: `scale(${zoom})` }} />
+        <div ref={hostRef} className="absolute left-0 top-0 origin-top-left" style={{ ...slideCanvas(slide.doc?.documentElement.getAttribute("data-page-size")), transform: `scale(${zoom})` }} />
       </div>
       <div
         ref={layerRef}
@@ -154,9 +157,8 @@ export function SlideEditor({
         )}
       </div>
       {shown && !drag?.active && selected !== null && (
-        <EditorBar key={selected} slide={slide} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore}
-          object={object} select={input.select}
-          frame={object ? objectFrame(shown, boxes, slide.parts, zoom) : frame} />
+        <EditorBar key={selected} slide={slide} remove={remove} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore}
+          object={object} select={input.select} frame={object ? objectFrame(shown, boxes, slide.parts, zoom) : frame} />
       )}
     </div>
   );
@@ -316,6 +318,7 @@ const isTable = (doc: Document | null, at: number) => !!doc && elementsOf(doc)[a
  * made there ends any typing first, so what was typed is written back. */
 function usePublishedSelection(
   slide: ReturnType<typeof useEditedSlide>,
+  remove: (members: number[]) => void,
   selected: number | null,
   stopTyping: () => void,
   upload: NonNullable<EditorSelection["upload"]>,
@@ -339,7 +342,7 @@ function usePublishedSelection(
               latest.current.change((els) => edit(els[selected]), redraw || kind === "table" || kind === "chart");
             },
             upload: latest.current.upload,
-            arrange: arrangeEntries(slide, selected, select),
+            arrange: arrangeEntries(slide, remove, selected, select),
           }
         : null,
     );
@@ -398,6 +401,7 @@ function objectFrame(box: Box, boxes: (Box | null)[], parts: SlidePart[], zoom: 
 /** The format bar over the selection, and its More menu. */
 function EditorBar({
   slide,
+  remove,
   at,
   object,
   select,
@@ -409,6 +413,7 @@ function EditorBar({
   onMore,
 }: {
   slide: ReturnType<typeof useEditedSlide>;
+  remove: (members: number[]) => void;
   at: number;
   object: Element | null;
   select: (index: number | null) => void;
@@ -435,7 +440,7 @@ function EditorBar({
         text={format}
         colours={colours}
         objectTools={object && (
-          <ObjectTools element={object} colours={colours} arrange={arrangeEntries(slide, at, select)}
+          <ObjectTools element={object} colours={colours} arrange={arrangeEntries(slide, remove, at, select)}
             edit={apply => slide.change(els => apply(els[at]), true)} />
         )}
         actions={{
@@ -453,7 +458,12 @@ function EditorBar({
 }
 
 /** The properties panel's Arrange section: the element's place in the stack, a copy of it, and removing it. */
-function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, select: (index: number | null) => void): MenuEntry[] {
+function arrangeEntries(
+  slide: ReturnType<typeof useEditedSlide>,
+  remove: (members: number[]) => void,
+  at: number,
+  select: (index: number | null) => void,
+): MenuEntry[] {
   const el = slide.doc ? elementsOf(slide.doc)[at] : null;
   // The next or previous element among those of the same parent: on the slide, its stacking
   // order; in a container, its place in the layout.
@@ -494,7 +504,7 @@ function arrangeEntries(slide: ReturnType<typeof useEditedSlide>, at: number, se
       get label() { return slideCopy("delete"); },
       hint: "Del",
       onSelect: () => {
-        slide.change((els) => els[at].remove(), false, (parts) => parts.filter((_, i) => i !== at));
+        remove([at]);
         select(null);
       },
     },
@@ -531,6 +541,7 @@ function restoreFocus(layerRef: { current: HTMLDivElement | null }) {
 /** Selecting, dragging and the keys, over the slide's elements in canvas px. */
 function useEditorInput(
   slide: ReturnType<typeof useEditedSlide>,
+  remove: (members: number[]) => void,
   nodes: { current: (HTMLElement | null)[] },
   zoom: number,
   layerRef: { current: HTMLDivElement | null },
@@ -608,17 +619,13 @@ function useEditorInput(
     e.stopPropagation();
     if (drag) return action === "exit" && cancel();
     if (action === "exit") return selection.members.length ? setSelected(null) : onExit();
-    if (selection.frame) {
-      if (action === "delete") selection.remove();
-      else if (Array.isArray(action)) selection.move(...action);
-      return;
-    }
-    if (selected === null) return;
-    if (action === "type") return (slide.parts[selected]?.kind === "text" || isTable(slide.doc, selected)) && startText(selected);
     if (action === "delete") {
-      slide.change((els) => els[selected].remove(), false, (parts) => parts.filter((_, i) => i !== selected));
+      if (selection.members.length) remove(selection.members);
       return setSelected(null);
     }
+    if (selection.frame) return Array.isArray(action) ? selection.move(...action) : undefined;
+    if (selected === null) return;
+    if (action === "type") return (slide.parts[selected]?.kind === "text" || isTable(slide.doc, selected)) && startText(selected);
     const box = boxes[selected] && dragBox(boxes[selected], [0, 0], action[0], action[1]);
     if (!box || inStack(elementsOf(slide.doc!)[selected])) return;
     place(selected, box);
@@ -678,6 +685,7 @@ function useEditedSlide(
   pageVersion: string,
   onSaved: (saved: SavedSlide) => void,
   onProblem: (message: string | null) => void,
+  saves: Saves,
 ) {
   const [loaded, setLoaded] = useState<{ doc: Document; parts: SlideParts["parts"]; drawn: number; underlay?: string } | null>(null);
   const [reads, setReads] = useState(0);
@@ -712,10 +720,12 @@ function useEditedSlide(
 
   /** Applies `edit` to the section's elements, draws the slide again and saves. `redraw` reads
    * the slide from the server after, for pictures that must be drawn at a new size; `reorder`
-   * keeps the parts in step with elements the edit added, took out or moved in the stack. */
-  const change = (edit: (elements: Element[]) => void, redraw: boolean, reorder?: (parts: SlidePart[]) => SlidePart[]) => {
+   * keeps the parts in step with elements the edit added, took out or moved in the stack;
+   * `everyPart` says it does so for what containers hold too. */
+  const change = (edit: (elements: Element[]) => void, redraw: boolean, reorder?: (parts: SlidePart[]) => SlidePart[], everyPart = false) => {
     if (!loaded || invalid.current) return;
     const revision = ++generation.current;
+    const made = ++saves.current.made;
     const hadStack = hasStack(loaded.doc);
     const elements = elementsOf(loaded.doc);
     edit(elements);
@@ -725,7 +735,7 @@ function useEditedSlide(
     // Where a container puts what it holds is the server's layout: the slide is read again.
     const laidOut = hadStack || hasStack(loaded.doc);
     dirty.current ||= redraw || laidOut;
-    setLoaded({ ...loaded, parts: reorder && !laidOut ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
+    setLoaded({ ...loaded, parts: reorder && (everyPart || !laidOut) ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
     queue.current = queue.current.then(async () => {
       if (invalid.current) return;
       await saveObjects(acknowledged, ids, (removed) =>
@@ -734,6 +744,7 @@ function useEditedSlide(
         (saved) => {
           acknowledge();
           version.current = saved.version;
+          saves.current.saved = made;
           onProblem(saved.problems[0] ?? null);
           onSaved(saved);
           // Keep the layout request outstanding until a read actually installs it.
@@ -752,43 +763,4 @@ function useEditedSlide(
   };
   const upload = useBoundUpload(threadId, path, index, onProblem, generation, invalid, queue, version);
   return { record, unchanged: draft.unchanged, upload, underlay: loaded?.underlay, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
-}
-
-function useBoundUpload(
-  threadId: string, path: string, index: number, onProblem: (message: string | null) => void,
-  generation: React.RefObject<number>, invalid: React.RefObject<boolean>,
-  queue: React.RefObject<Promise<void>>, version: React.RefObject<string>,
-) {
-  const pending = useRef(new Set<AbortController>());
-  useEffect(() => {
-    const uploads = pending.current;
-    return () => {
-      if (uploads.size) onProblem("Picture not inserted. The slide was closed before the upload finished.");
-      for (const controller of uploads) controller.abort();
-      uploads.clear();
-    };
-  }, [onProblem]);
-
-  return useCallback(async (file: File) => {
-    const started = generation.current;
-    const controller = new AbortController();
-    pending.current.add(controller);
-    const current = () => {
-      if (!controller.signal.aborted && !invalid.current && started === generation.current) return true;
-      if (!controller.signal.aborted) onProblem("Picture not inserted. The slide changed. Try again on the current slide.");
-      return false;
-    };
-    try {
-      // A paste may have just committed the typed text. Use only that save's acknowledgement.
-      await queue.current;
-      if (!current()) return null;
-      const asset = await uploadSlidePicture(threadId, path, index, version.current, file, controller.signal);
-      return current() ? { ...asset, current } : null;
-    } catch (e) {
-      if (!controller.signal.aborted) onProblem(e instanceof Error ? e.message : String(e));
-      return null;
-    } finally {
-      pending.current.delete(controller);
-    }
-  }, [threadId, path, index, onProblem, generation, invalid, queue, version]);
 }

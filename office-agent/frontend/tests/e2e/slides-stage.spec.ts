@@ -275,3 +275,67 @@ test("the properties show the legend a chart has, and number every line of a bol
   await panel.getByRole("group", { name: "List", exact: true }).getByRole("button", { name: /Numbered/ }).click();
   await expect.poll(() => pageSource(name, "01.html")).toMatch(/<ol [^>]*><li><b>Open the valve<\/b><\/li><li><b>Check the pressure<\/b><\/li><\/ol>/);
 });
+
+test("#1382 deleting objects of a slide's first page leaves the others where they are", async ({ page }) => {
+  const name = freshDeckName();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720"><rect width="1280" height="720" fill="#FFFFFF"/>
+<text id="title" x="80" y="100" font-size="44" font-weight="bold" fill="#14375E">Quarterly review</text>
+<rect id="red" x="80" y="160" width="260" height="160" fill="#C2410C"/>
+<rect id="brown" x="400" y="160" width="260" height="160" fill="#8B5E3C"/>
+<g id="group"><rect x="760" y="160" width="420" height="260" rx="16" fill="#E8EEF6"/><text x="790" y="220" font-size="26" fill="#14375E">Orders <tspan font-weight="bold">18.4%</tspan></text></g>
+<text id="foot" x="80" y="670" font-size="18" fill="#64748B">Source: internal numbers, 2026</text></svg>`;
+  await openSectionDeck(page, name, svg);
+  await clickSlide(page, 300, 360);
+  await expect(page.locator("[data-selection]")).toBeVisible();
+  await settled(page);
+  // Off the slide, so no hover frame or pointer is in the pictures.
+  await page.mouse.move(5, 5);
+  // Canvas px around what stays: the title, the group and the footer.
+  const areas: [number, number, number, number][] = [[90, 60, 1000, 130], [1120, 220, 670, 430], [90, 950, 800, 90]];
+  const shots = async () => {
+    const from = await slideAt(page, 0, 0);
+    const zoom = ((await slideAt(page, 1920, 0)).x - from.x) / 1920;
+    const taken: Buffer[] = [];
+    for (const [x, y, width, height] of areas) {
+      taken.push(await page.screenshot({ clip: { x: from.x + x * zoom, y: from.y + y * zoom, width: width * zoom, height: height * zoom } }));
+    }
+    return taken;
+  };
+  const moved = (a: Buffer, b: Buffer) => page.evaluate(async ([first, second]) => {
+    const read = async (data: string) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    };
+    const [one, two] = [await read(first), await read(second)];
+    let changed = 0;
+    for (let i = 0; i < one.length; i += 4) if (Math.abs(one[i] - two[i]) + Math.abs(one[i + 1] - two[i + 1]) + Math.abs(one[i + 2] - two[i + 2]) > 96) changed += 1;
+    return changed / (one.length / 4);
+  }, [a.toString("base64"), b.toString("base64")]);
+
+  const before = await shots();
+  let save = () => {};
+  const held = new Promise<void>((resolve) => { save = resolve; });
+  await page.route("**/slides/0/source", async (route) => { await held; await route.continue(); }, { times: 1 });
+  await page.keyboard.press("Delete");
+  await expect(page.locator("[data-slide-edit-drawing]")).toHaveCSS("opacity", "1");
+  // Until the save lands the rest of the slide is the very same picture.
+  for (const [i, shot] of (await shots()).entries()) expect(shot.equals(before[i])).toBe(true);
+  save();
+  await expect(page.locator("[data-slide-edit-drawing]")).toHaveCSS("opacity", "0");
+  await expect.poll(() => pageSource(name, "01.html")).not.toContain('id="red"');
+  for (const [i, shot] of (await shots()).entries()) expect(await moved(before[i], shot), `area ${i}`).toBeLessThan(0.01);
+
+  await clickSlide(page, 800, 360);
+  await expect(page.locator("[data-selection]")).toBeVisible();
+  await page.keyboard.press("Delete");
+  await expect.poll(() => pageSource(name, "01.html")).not.toContain('id="brown"');
+  await settled(page);
+  await page.mouse.move(5, 5);
+  await expect(page.locator("[data-slide-edit-drawing]")).toHaveCSS("opacity", "0");
+  for (const [i, shot] of (await shots()).entries()) expect(await moved(before[i], shot), `area ${i}`).toBeLessThan(0.01);
+});

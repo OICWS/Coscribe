@@ -274,3 +274,16 @@ it("resends a failed deletion on the next edit until a save acknowledges it", as
   await saveObjects(acknowledged, ["title"], send);
   expect(send.mock.calls).toEqual([[["subtitle"]], [["subtitle"]], [[]]]);
 });
+
+it("starts a converted page's text where its picture does", () => {
+  laidOut((node) => (node.className === "slide" ? { height: 540 } : {}));
+  try {
+    const root = document.createElement("div").attachShadow({ mode: "open" });
+    const doc = parseSection('<section><p style="left:117px;top:80px;width:600px;height:90px;white-space:nowrap">Title</p><p style="left:117px;top:300px;width:600px;height:90px">Own</p></section>');
+    const [page, own] = drawSection(root, doc, [{ kind: "text", box: null, picture: null, nudge: 3 }, { kind: "text", box: null, picture: null }]);
+    expect([textNode(page)!.style.position, textNode(page)!.style.left]).toEqual(["relative", "3px"]);
+    expect(textNode(own)!.style.left).toBe("");
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
