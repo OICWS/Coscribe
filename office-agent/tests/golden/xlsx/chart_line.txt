@@ -158,6 +158,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
         </title>
         <majorTickMark val="none"/>
         <minorTickMark val="none"/>
+        <tickLblPos val="low"/>
         <crossAx val="100"/>
         <lblOffset val="100"/>
       </catAx>

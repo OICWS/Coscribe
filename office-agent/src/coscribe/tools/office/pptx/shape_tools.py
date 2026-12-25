@@ -83,6 +83,9 @@ def _complete_chart(chart: Any, legend: bool) -> None:
             for bars in plot.series:
                 # PowerPoint draws a negative bar white when the file doesn't say.
                 bars._element.get_or_add_invertIfNegative().val = False
+    for labels in chart._chartSpace.xpath(".//c:catAx/c:tickLblPos"):
+        # Next to the axis, a category's name stands on its negative bar.
+        labels.set("val", "low")
     if legend:
         # Nothing else says which colour is which series, or which slice of a pie.
         key = chart._chartSpace.chart.get_or_add_legend()

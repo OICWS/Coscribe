@@ -155,7 +155,7 @@
         <c:axPos val="b"/>
         <c:majorTickMark val="out"/>
         <c:minorTickMark val="none"/>
-        <c:tickLblPos val="nextTo"/>
+        <c:tickLblPos val="low"/>
         <c:crossAx val="2113994440"/>
         <c:crosses val="autoZero"/>
         <c:auto val="1"/>

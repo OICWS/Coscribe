@@ -49,6 +49,8 @@ def test_a_negative_bar_keeps_the_colour_of_its_series(tmp_path: Path, chart_typ
     [chart] = [shape.chart for shape in slide.shapes if shape.has_chart]
     invert = chart._chartSpace.xpath(".//c:ser/c:invertIfNegative/@val")
     assert invert == (["0", "0"] if chart_type == "bar" else [])
+    # Bug 397: next to the axis, the names of the categories stand on the negative bars.
+    assert chart._chartSpace.xpath(".//c:catAx/c:tickLblPos/@val") == ["low"]
 
 
 def test_add_pptx_chart_rejects_unknown_chart_type(tmp_path: Path) -> None:

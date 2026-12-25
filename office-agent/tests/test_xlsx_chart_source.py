@@ -231,3 +231,15 @@ def test_a_line_goes_straight_from_point_to_point(tmp_path: Path) -> None:
     with zipfile.ZipFile(path) as package:
         chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
     assert [node.get("val") for node in chart.iterfind(".//{*}ser/{*}smooth")] == ["0", "0"]
+
+
+@pytest.mark.parametrize("kind", ["column", "bar", "line", "area", "scatter"])
+def test_category_names_stand_clear_of_negative_bars(tmp_path: Path, kind: str) -> None:
+    # Bug 397: next to the axis, they stand on the bars.
+    path = _input(tmp_path)
+    modify_workbook(path, [{**_CHART, "kind": kind, "source": "Data!A1:C3"}])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    places = [axis.find("{*}tickLblPos") for axis in chart.iterfind(".//{*}catAx")]
+    assert [place.get("val") for place in places] == ([] if kind == "scatter" else ["low"])

@@ -611,6 +611,9 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
             # openpyxl puts both value axes on the left; a reader that finds the axes by their
             # side sees no horizontal one.
             _set(chart.x_axis, axPos="b")
+        else:
+            # Next to the axis, a category's name stands on its negative bar.
+            _set(chart.x_axis, tickLblPos="low")
         if op.get("gridlines") is False:
             _set(chart.x_axis, majorGridlines=None)
             _set(chart.y_axis, majorGridlines=None)
