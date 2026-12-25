@@ -66,30 +66,63 @@ def _read_presentation_tool(toolkit: PresentationToolkit) -> Callable[..., Any]:
 
 def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any]]:
     def render_pptx_preview(path: str, max_slides: int = 8) -> dict[str, object]:
-        """Render the slides of a PowerPoint file to images, to look at the
-        result: Read shows only the words. Call it after building or editing
-        a deck with RunNode, which returns no preview of its own.
+        """Render every slide of a PowerPoint file to an image so you (or
+        ReviewWork) can actually look at the rendered result, not just its
+        text content. Call this after building/editing a deck with
+        RunNode, which -- unlike WritePresentation -- returns no
+        preview_path of its own; Read alone can't catch a plain,
+        undesigned slide, since bullet text reads the same whether or not
+        the slide behind it looks good.
 
-        `contact_sheets` holds the slides drawn small, nine to a numbered
-        sheet: ViewImage the sheets (all in one reply), and a single
-        slide's preview only for a detail. Pass `preview_paths_csv` as
-        ReviewWork's `preview_name` to have the reviewer see every slide.
-        Without an office program `preview_paths` is empty and
-        `preview_skipped_reason` says why; that is no error.
+        A deck built from SVG pages is drawn from them; any other deck needs
+        Microsoft Office or WPS -- when neither is there, or drawing fails,
+        `preview_paths` comes back empty and `preview_skipped_reason` says
+        why; this is never an error.
 
-        Always filled in, and to be fixed before calling the deck done:
-        `text_overlap_warnings` (text boxes that cover each other),
-        `slides_missing_visual_elements` (slides of plain text only) and
-        `low_contrast_warnings` (text too close to its background's color;
-        text on a photo or gradient is not checked). Measured on the drawn
-        slides: `small_text_slides` (body text under 14pt: raise the size
-        or cut words) and `sparse_slides` (content ends in the upper half,
-        at `content_ends_at_pct`: enlarge it, add what belongs there or
-        merge the slide; a title or closing slide may be sparse).
+        `contact_sheets` holds the same slides drawn small, nine to a
+        numbered sheet: to look at the deck yourself, ViewImage the sheets
+        (all in one reply), and open a single slide's preview only for a
+        detail a sheet doesn't show.
+
+        Pass the returned `preview_paths_csv` straight through as
+        ReviewWork's `preview_name` argument to have the reviewer look at
+        every rendered slide in one call.
+
+        Three more fields need no rendering at all, so they're always
+        populated regardless of the drawing: `text_overlap_warnings`
+        flags pairs of text boxes on the same slide whose bounding boxes
+        significantly overlap (a real, reproduced defect -- a subtitle box
+        landing on top of the body text), `slides_missing_visual_elements`
+        lists 1-based slide numbers with no picture/chart/table/colored
+        shape at all, just plain text -- a slide's background color alone
+        doesn't count -- and `low_contrast_warnings` flags text whose own
+        color falls below WCAG's minimum contrast ratio against its
+        resolved background (computed directly from the known colors, not
+        a rendered pixel check -- so it only catches text/background pairs
+        with an explicit solid color on both sides; text on a photo or a
+        gradient needs the existing scrim guidance and a human/ReviewWork
+        look instead). All three are objective checks, not a design
+        opinion: treat any hit as something to actually fix (move the
+        overlapping box, add a shape/icon/image to a flagged slide, darken/
+        lighten the text or its background) before calling the deck done,
+        the same way you'd react to overflow_warnings.
+
+        Two more are measured on the rendered slides (so they need
+        an office program, and are empty without one):
+        `small_text_slides` lists slides whose body text renders under
+        14pt (`body_text_pt`) -- raise the size, or cut the words, until
+        it reads from across a room -- and `sparse_slides` lists content
+        slides whose text/chart/picture stops in their upper half
+        (`content_ends_at_pct`): the lower half is empty, so enlarge the
+        text, add the chart/table/picture that belongs there, or merge the
+        slide into a neighbour. A title or closing slide may be sparse on
+        purpose; a content slide may not.
 
         Args:
             path: the .pptx file to render, relative to the workspace root
-            max_slides: cap on how many slides to render (default 8)
+            max_slides: cap on how many slides to render (default 8) -- a
+                large deck's every slide isn't worth the token cost of
+                reviewing each one
         """
         return toolkit.render_pptx_preview(path=path, max_slides=max_slides)
 
