@@ -12,31 +12,28 @@ export function useSlideDraft(threadId: string, path: string, index: number, onP
   const unsaved = useRef<Kept | null>(null);
 
   return useMemo(() => {
-    const keep = (version: string, text: string) =>
-      (kept.current = { version, text, clear: writer(version, { index, text }) });
+    const store = (version: string, text: string) => writer(version, { index, text });
     return {
-      typed: (version: string, text: string) => void keep(version, text),
+      typed: (version: string, text: string) => void (kept.current = { version, text, clear: store(version, text) }),
       /** Keeps a change on its way to the file; the function it returns is for when it is saved. */
       changed: (version: string, text: string) => {
-        const own = (unsaved.current = keep(version, text));
+        const own: Kept = { version, text, clear: store(version, text) };
+        kept.current = unsaved.current = own;
         return () => {
+          own.clear();
           if (unsaved.current === own) unsaved.current = null;
-          // Later typing that was taken back can have kept this same change again.
-          const latest = kept.current?.text === text ? kept.current : own;
-          latest.clear();
-          if (kept.current === latest) kept.current = null;
+          if (kept.current === own) kept.current = null;
         };
       },
       /** The typing ended with nothing changed. */
       unchanged: () => {
         const left = unsaved.current;
         if (!kept.current || kept.current === left) return;
-        // The change keeps the version it was made on, so it is never offered for a newer slide.
-        if (left) unsaved.current = keep(left.version, left.text);
-        else {
-          kept.current.clear();
-          kept.current = null;
-        }
+        // The typing took the place of the change's draft. The change is kept again, with the version
+        // it was made on, so it is never offered for a newer slide, and its own save clears it.
+        if (left) left.clear = store(left.version, left.text);
+        else kept.current.clear();
+        kept.current = left;
       },
     };
   }, [writer, index]);

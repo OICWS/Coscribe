@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
 import { SlideEditor } from "./SlideEditor";
 import { SlideRecovery } from "./SlideRecovery";
+import { useSlideDraft } from "./useSlideDraft";
 
 // What the reported deck held: the section spells the text in a way typing does not write back.
 const TEXT = '<p id="word" style="left:160px;top:140px;width:900px;height:120px;font-size:32px">Source <strong>rich</strong> original<br/></p>';
@@ -107,6 +108,51 @@ it("a change that could not be saved keeps its draft through typing that is take
   const last = drafts[drafts.length - 1];
   expect(last).toMatchObject({ version: "v1", edits: [{ text: saves[0].source }] });
   expect(Math.max(...drafts.map((draft) => draft.sequence))).toBe(last.sequence);
+});
+
+/** The draft the server keeps for the slide: the newest one it was sent, unless that one was cleared. */
+const stored = () => {
+  const newest = Math.max(...drafts.map((draft) => draft.sequence));
+  const last = drafts.filter((draft) => draft.sequence === newest);
+  return last.some((draft) => !draft.edits.length) ? null : last[0].edits[0].text;
+};
+async function draftHook() {
+  let draft!: ReturnType<typeof useSlideDraft>;
+  const report = () => {};
+  function Probe() {
+    draft = useSlideDraft("t", "deck.pptx", 0, report);
+    return null;
+  }
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => root.render(<Probe />));
+  return draft;
+}
+
+it("an earlier save of the same words does not clear a later change's draft", async () => {
+  const draft = await draftHook();
+  const first = draft.changed("v1", "A");
+  const second = draft.changed("v1", "B");
+  const third = draft.changed("v1", "A");
+  first();
+  second();
+  // The file holds B now, and the last change is still on its way.
+  expect(stored()).toBe("A");
+  third();
+  expect(stored()).toBeNull();
+});
+
+it("a change saved while later typing was taken back is not brought back as a draft", async () => {
+  const draft = await draftHook();
+  const saved = draft.changed("v1", "A");
+  draft.typed("v1", "A and more");
+  draft.unchanged();
+  expect(stored()).toBe("A");
+  saved();
+  expect(stored()).toBeNull();
+  draft.typed("v2", "A and other words");
+  draft.unchanged();
+  expect(stored()).toBeNull();
 });
 
 it("typed words are still kept and saved, and the draft goes once they are", async () => {
