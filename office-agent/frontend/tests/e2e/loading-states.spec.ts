@@ -86,7 +86,7 @@ test("a running call seen before the history stays in place when the history arr
   });
   await page.reload();
   const log = page.getByTestId("chat-log");
-  const row = log.getByRole("button", { name: /report\.docx/ });
+  const row = log.getByText(/^Check(ing|ed) report\.docx/);
   await expect(row).toHaveCount(1);
   await expect(log.getByTestId("history-skeleton").locator("span").first()).toBeVisible();
   await expect(page.getByText("Still loading this conversation. It appears here by itself.")).toBeVisible({ timeout: 10_000 });
