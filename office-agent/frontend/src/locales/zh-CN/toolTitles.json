@@ -23,7 +23,7 @@
   "foundFiles": "查找匹配的文件：{name}",
   "searchedFiles": "搜索文件：{name}",
   "searchedImages": "搜索图片：{name}",
-  "searchedTheWeb": "联网搜索：{name}",
+  "searchedTheWeb": "搜索网页：{name}",
   "searchedTools": "搜索工具：{name}",
   "sentWebRequest": "发送网络请求：{name}",
   "addedTextTo": "添加文字：{name}",

@@ -56,7 +56,7 @@ describe("what a title names", () => {
 
   it("is a kind of thing, or nothing, when the call names none", () => {
     expect(both(call("WebFetch"))).toEqual(["Read a web page", "已读取 网页"]);
-    expect(both(call("WebSearch"))).toEqual(["Searched the web", "已联网搜索"]);
+    expect(both(call("WebSearch"))).toEqual(["Searched the web", "已搜索网页"]);
   });
 });
 
