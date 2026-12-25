@@ -386,6 +386,23 @@ def _title(text: str | None, font: dict[str, Any] | None, bold: bool = False) ->
     return Title(tx=_rich(text, font, bold), overlay=False) if font else text
 
 
+def _split_some(chart: Any, given: int | None) -> None:
+    """Leave the main pie a slice of its own: with every one in the second, it is one colour."""
+    left, first, right, last = _bounds(chart.series[0].val.numRef.f.rsplit("!", 1)[-1])
+    slices = max(last - first, right - left) + 1
+    if given is not None and given >= slices:
+        raise ValueError(f"`split` {given} moves all {slices} slices out of the main pie: lower it")
+    _set(chart, splitPos=min(chart.splitPos, max(slices - 1, 1)))
+
+
+def _keep_off_the_plot(chart: Any, kind: str) -> None:
+    """Excel lays a title or a legend over the plot when the file doesn't say."""
+    axes = [] if kind in PIE_KINDS else [chart.x_axis, chart.y_axis]
+    for item in (chart.legend, *(owner.title for owner in (chart, *axes))):
+        if item is not None:
+            _set(item, overlay=False)
+
+
 def _run_font(font: dict[str, Any] | None, bold: bool = False) -> Any:
     from openpyxl.drawing.text import CharacterProperties, Font
 
@@ -576,6 +593,8 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         bool(op.get("by_rows")),
     )
     _refuse_text_numbers(workbook, chart)
+    if op["kind"] in ("pie_of_pie", "bar_of_pie"):
+        _split_some(chart, op.get("split"))
     if op.get("legend") is False:
         chart.legend = None
     font = op.get("font")
@@ -594,6 +613,7 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
             _set(chart.x_axis, majorGridlines=None)
             _set(chart.y_axis, majorGridlines=None)
         _axes(chart, op)
+    _keep_off_the_plot(chart, op["kind"])
     _colour_series(chart, op["kind"], op.get("colors", []))
     if op.get("point_labels"):
         _point_labels(workbook, chart, op["point_labels"], source_name, font)

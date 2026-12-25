@@ -70,6 +70,26 @@ def _link_holder(shape: Any) -> Any:
     return shape._element.xpath("./*/p:cNvPr")[0]
 
 
+def _complete_chart(chart: Any, legend: bool) -> None:
+    """What python-pptx leaves out or gets wrong in a chart that it adds."""
+    from pptx.chart.plot import BarPlot
+    from pptx.enum.chart import XL_LEGEND_POSITION
+
+    for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
+        # A bar chart gets negative axis numbers, against the schema.
+        number.set("val", number.get("val").lstrip("-"))
+    for plot in chart.plots:
+        if isinstance(plot, BarPlot):
+            for bars in plot.series:
+                # PowerPoint draws a negative bar white when the file doesn't say.
+                bars._element.get_or_add_invertIfNegative().val = False
+    if legend:
+        # Nothing else says which colour is which series, or which slice of a pie.
+        key = chart._chartSpace.chart.get_or_add_legend()
+        key.get_or_add_legendPos().val = XL_LEGEND_POSITION.BOTTOM
+        key.get_or_add_overlay().val = False
+
+
 class ShapeToolsMixin(ToolkitBase):
     @locked_by_path
     def list_pptx_shapes(self, path: str, slide: int) -> dict[str, object]:
@@ -600,7 +620,6 @@ class ShapeToolsMixin(ToolkitBase):
         self, path: str, slide: int, chart_type: str, data: str, title: str = ""
     ) -> dict[str, object]:
         from pptx.chart.data import CategoryChartData
-        from pptx.chart.plot import BarPlot
         from pptx.enum.chart import XL_CHART_TYPE
         from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
@@ -685,14 +704,7 @@ class ShapeToolsMixin(ToolkitBase):
                 chart_xl_type, left, top, width, height, chart_data
             )
             chart = graphic_frame.chart
-            for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
-                # python-pptx gives a bar chart negative axis numbers, against the schema.
-                number.set("val", number.get("val").lstrip("-"))
-            for plot in chart.plots:
-                if isinstance(plot, BarPlot):
-                    for series in plot.series:
-                        # PowerPoint draws a negative bar white when the file doesn't say.
-                        series._element.get_or_add_invertIfNegative().val = False
+            _complete_chart(chart, chart_type == "pie" or len(series) > 1)
             if title:
                 chart.has_title = True
                 chart.chart_title.text_frame.text = title

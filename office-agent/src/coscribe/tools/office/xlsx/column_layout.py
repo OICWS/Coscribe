@@ -12,7 +12,7 @@ from xml.etree import ElementTree as ET
 
 from coscribe_xlsx.columns import Span, explicit_width_starts, sheet_spans
 
-from .column_widths import DEFAULT_WIDTH, MAX_WIDTH, needed_width
+from .column_widths import DEFAULT_WIDTH, MAX_WIDTH, cell_width
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -148,7 +148,7 @@ def apply_spans(sheet: Worksheet, spans: list[Span]) -> None:
 def _cell_needed(sheet: Worksheet, spans: list[Span], cell: Any, value: Any) -> float:
     """The width `cell` needs in its own column: 0 for a merged cell, and for text no longer than
     the empty cells to its right that it runs on over."""
-    width = needed_width(value, cell.number_format)
+    width = cell_width(cell, value)
     if not isinstance(value, str):
         return width
 
@@ -292,9 +292,7 @@ def widen_after_recalc(path: Path, sheet_name: str, formula_cells: list[str]) ->
         needed: dict[int, float] = {}
         for coordinate in formula_cells:
             cell = sheet[coordinate]
-            needed[cell.column] = max(
-                needed.get(cell.column, 0.0), needed_width(cell.value, cell.number_format)
-            )
+            needed[cell.column] = max(needed.get(cell.column, 0.0), cell_width(cell, cell.value))
     finally:
         values.close()
     _patch_cols(path, sheet_name, needed, default)

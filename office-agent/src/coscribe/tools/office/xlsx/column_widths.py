@@ -117,3 +117,20 @@ def needed_width(value: Any, number_format: str = "General") -> float:
     """The column width that shows the value whole; 0 for an empty cell."""
     width = text_width(measured_text(value, number_format))
     return width + PADDING if width else 0.0
+
+
+# Excel sets one step of indent as wide as three spaces, which in an East Asian default font
+# are as wide as three digits.
+_INDENT = 3.0
+_BOLD = 1.07
+
+
+def cell_width(cell: Any, value: Any) -> float:
+    """`needed_width` of `value` in the font and indent of `cell`; a smaller font asks no less."""
+    width = needed_width(value, cell.number_format)
+    if not width or not cell.has_style:
+        return width
+    font = cell.font
+    normal = cell.parent.parent._named_styles["Normal"].font.sz or 11
+    scale = max((font.sz or normal) / normal, 1.0) * (_BOLD if font.b else 1.0)
+    return (width - PADDING) * scale + PADDING + _INDENT * (cell.alignment.indent or 0)
