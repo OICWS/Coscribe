@@ -58,6 +58,48 @@ test("an existing conversation shows its skeleton until its history arrives", as
   await expect(page.getByText("Reply with just OK.")).toBeVisible();
 });
 
+test("a running call seen before the history stays in place when the history arrives", async ({ page }) => {
+  const path = freshThreadPath("loading-live-row");
+  await page.goto(path);
+  await waitForConnected(page);
+  await page.locator("textarea").fill("Reply with just OK.");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
+
+  // The server reads the history while a call starts, so the call's event comes first.
+  const call = { tool_name: "CheckDocument", arguments: { path: "report.docx" } };
+  let release!: () => void;
+  let finish!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const ended = new Promise<void>((resolve) => { finish = resolve; });
+  await page.routeWebSocket(/\/ws\//, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((message) => server.send(message));
+    server.onMessage((message) => {
+      const event = JSON.parse(String(message));
+      if (event.type === "state") return ws.send(JSON.stringify({ ...event, turn_in_flight: true }));
+      if (event.type !== "history") return ws.send(message);
+      ws.send(JSON.stringify({ type: "tool_started", ...call }));
+      void held.then(() => ws.send(message));
+      void ended.then(() => ws.send(JSON.stringify({ type: "tool_result", ...call, result: { path: "report.docx" }, is_error: false })));
+    });
+  });
+  await page.reload();
+  const log = page.getByTestId("chat-log");
+  const row = log.getByRole("button", { name: /report\.docx/ });
+  await expect(row).toHaveCount(1);
+  await expect(log.getByTestId("history-skeleton").locator("span").first()).toBeVisible();
+  await expect(page.getByText("Still loading this conversation. It appears here by itself.")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Retry conversation")).toHaveCount(0);
+  release();
+  await expect(log.getByText("Reply with just OK.")).toBeVisible();
+  await expect(log.getByTestId("history-skeleton")).toHaveCount(0);
+  await expect(row).toHaveCount(1);
+  finish();
+  await expect(row).toHaveText(/^Checked report\.docx/);
+  await expect(row).toHaveCount(1);
+});
+
 // An answer that comes late or as an error, while the person has already gone on: what they typed,
 // chose or opened since stays. The requests are held back or refused here; the rest is the real app.
 
