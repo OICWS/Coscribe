@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
-from .listed_changes import ChangeLists, exact_values, holds_value, names_it, replaced
+from .listed_changes import ChangeLists, exact_values, holds_value, replaced
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
 from .removal_check import asks_for_removal, left_behind
 
@@ -375,8 +375,7 @@ def request_note(
     files = [path for _, path, _ in read]
     # What a request to take something private out left behind can be told only by looking.
     stands = _plain("\n".join(standing))
-    lacking = [words for words in named if not names_it(stands, _plain(words))]
-    if not removes and all_read and lists.settle(files, lacking, replaced(request, named)):
+    if not removes and all_read and lists.settle(files, stands, named, replaced(request, named)):
         return None
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"

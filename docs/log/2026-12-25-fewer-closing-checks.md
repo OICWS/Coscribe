@@ -5,9 +5,9 @@ beside the file. The writes now return what they changed, so most of those steps
 new. Row W4 of batch 48 in #1341.
 
 ## Shipped
-- The step is left out when each file the turn wrote came with its whole list of changes, and every
-  quoted text, code and amount of the request is in the file or gave way to the one named
-  beside it (`Draft` to `Final`). It runs
+- The step is left out when each file the turn wrote came with its whole list of changes, and the request can be
+  held against them without a reader: what it says to replace (`Draft` to `Final`) was replaced and
+  is left nowhere, and at most one more text, code or amount it names is there. It runs
   as before for a new file, a list that is cut or could not be made, and a request to take
   something private out.
 - A code or amount of the request (`TRAIN-042`, `1,140`) that the files lack is named, as quoted

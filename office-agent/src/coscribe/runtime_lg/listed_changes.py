@@ -106,10 +106,13 @@ class ChangeLists:
                 self._entries.append(entry or {})
 
     def settle(
-        self, files: Sequence[Path], absent: Sequence[str], pairs: Mapping[str, str]
+        self, files: Sequence[Path], text: str, named: Sequence[str], pairs: Mapping[str, str]
     ) -> bool:
-        """Whether every one of `files` came with its whole list, something changed in them, and
-        what the request names and they lack gave way to what `pairs` says it should."""
+        """Whether every one of `files` came with its whole list, something changed in them, each
+        text of `pairs` gave way to the one the request puts for it and is left nowhere, and what
+        else the request names is in the files' `text`. Of that there can be one: two amounts
+        that are both there can stand in each other's place, which only a reader sees."""
+        others = [name for name in named if name not in pairs and name not in pairs.values()]
         return (
             all(self._whole.get(file, False) for file in files)
             and any(
@@ -118,14 +121,13 @@ class ChangeLists:
                 or entry.get("new_sheets")
                 for entry in self._entries
             )
-            and all(self._gave_way(words, pairs.get(words)) for words in absent)
+            and all(not names_it(text, old) and self._gave_way(old, pairs[old]) for old in pairs)
+            and len(others) < 2
+            and all(names_it(text, name) for name in others)
         )
 
-    def _gave_way(self, words: str, new: str | None) -> bool:
-        """Whether `new` stands where `words` did. A text that is only gone can be one the user
-        wanted kept."""
-        if new is None:
-            return False
+    def _gave_way(self, words: str, new: str) -> bool:
+        """Whether `new` stands where `words` did."""
         for entry in self._entries:
             changes = entry.get("changes")
             places: dict[str, list[str]] = {}

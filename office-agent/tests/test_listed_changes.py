@@ -20,8 +20,9 @@ from .test_turn_checks import _call
 
 _REQUEST = (
     "Finish the record: set the number to TRAIN-042, change the status from `Draft` to `Final`, "
-    "write the total 1,140 in the last line, keep the title, and keep the closing line."
+    "write the total in the last line, keep the title, and keep the closing line."
 )
+_AMOUNT_TOO = _REQUEST.replace("the total in", "the total 1,140 in")
 
 
 def _letter(path: Path, *lines: str) -> bytes:
@@ -87,7 +88,8 @@ def test_a_word_or_value_of_the_request_that_is_missing_is_named(
     lines = [line.replace(missed, "?") for line in ("No. TRAIN-042", "Final", "Total 1140")]
     after = _letter(tmp_path / "r.docx", *lines)
     entry = {"file": "r.docx", **what_changed("word", before, after)}
-    note = _note(tmp_path, {"files_written": ["r.docx"], "what_changed": [entry]}) or ""
+    listed = {"files_written": ["r.docx"], "what_changed": [entry]}
+    note = _note(tmp_path, listed, request=_AMOUNT_TOO) or ""
     named = note.rsplit("words in a picture: ", 1)[1]
     assert ("1,140" if missed == "1140" else missed) in named
 
@@ -108,7 +110,7 @@ def _script(path: Path, before: list[str], after: list[str]) -> dict[str, Any]:
 
 def test_a_quoted_text_that_is_only_gone_is_looked_at(tmp_path: Path) -> None:
     request = (
-        "Finish the record: set the date to `May 2`, change the status from `Draft` to `Final`, "
+        "Finish the record: set the date to May 2, change the status from `Draft` to `Final`, "
         "write the total in the last line, keep the title, and keep `Signed by the board`."
     )
     before = ["Record", "Draft", "Signed by the board", "?"]
@@ -116,6 +118,20 @@ def test_a_quoted_text_that_is_only_gone_is_looked_at(tmp_path: Path) -> None:
     assert _note(tmp_path, kept, request=request) is None
     lost = _script(tmp_path / "r.docx", before, ["Record", "Final", "", "May 2"])
     assert "Signed by the board" in (_note(tmp_path, lost, request=request) or "")
+
+
+def test_two_values_that_can_stand_in_each_others_place_are_looked_at(
+    tmp_path: Path, edited: dict[str, Any]
+) -> None:
+    said = {"files_written": ["r.docx"], "what_changed": [edited]}
+    assert _note(tmp_path, said) is None
+    assert _note(tmp_path, said, request=_AMOUNT_TOO)
+
+
+def test_a_text_replaced_only_once_is_looked_at(tmp_path: Path) -> None:
+    before = ["No. TRAIN-042", "Draft", "Draft", "?"]
+    said = _script(tmp_path / "r.docx", before, [before[0], "Final", "Draft", "12"])
+    assert _note(tmp_path, said)
 
 
 def test_a_replacement_made_the_wrong_way_round_is_looked_at(tmp_path: Path) -> None:
