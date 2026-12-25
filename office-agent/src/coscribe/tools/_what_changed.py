@@ -14,16 +14,25 @@ from zipfile import ZipFile
 
 from ._change_notes import NOTES
 from ._compare_documents import TooLong, at_most, office_kind, text_changes
+from ._deck_texts import DeckTexts, deck_texts
 from ._files_written import snapshot_workspace, with_files_written
-from ._revisions import mark_this_turn
+from ._revisions import mark_this_turn, source_this_turn, start_this_turn
 
 NOTE = (
     "Read from the saved files: everything that differs from what each is compared with, save what "
     "`not_compared` names. A script to check that is not needed. Hold it against the request. Put "
     "back what nobody asked for, or tell the user about it."
 )
+DECK_NOTE = (
+    " For slides these points are checked already: each changed text with the format it is shown "
+    "in, a new paragraph against the ones beside it, the lines a changed text takes and whether "
+    "its box holds it, and that everything else and the source file are as they were. No script "
+    "to read them again."
+)
 # The list is for reading, not for storing: a longer one is cut and says so.
 _CHARS = 5000
+_LINE = 400
+_ON_SLIDE = re.compile(r"slide (\d+)")
 _NOTES = 25
 _TEXTS = 40
 # Unpacked, this is a workbook of about half a million cells, and some seconds to compare.
@@ -49,9 +58,14 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
         return {"not_compared": ["the whole file: it can't be opened, so it may be damaged"]}
     result: dict[str, Any] = {}
     not_compared: list[str] = []
+    slides = DeckTexts()
+    unread: list[str] = []
     try:
         with at_most(_SECONDS):
-            texts, _ = text_changes(kind, before, after)
+            if kind == "deck":
+                slides = deck_texts(before, after)
+            texts, unread = text_changes(kind, before, after, slides.read)
+            texts = slides.changed + texts
     except TooLong:
         texts = []
         not_compared.append("words and values: comparing these two takes too long")
@@ -60,7 +74,8 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
         not_compared.append(f"words and values: the file can't be read ({type(exc).__name__})")
     try:
         with at_most(_SECONDS):
-            notes = NOTES[kind](before, after)
+            told = (slides.bodies,) if kind == "deck" else ()
+            notes = NOTES[kind](before, after, *told)
         not_compared += notes.not_compared
     except TooLong:
         notes = None
@@ -71,19 +86,38 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
         not_compared.append(
             f"format, objects and settings: the file can't be read ({type(exc).__name__})"
         )
-    other = notes.changes if notes else []
+    changes = notes.changes if notes else []
+    not_compared += _unread_and_changed(unread, notes.drawn_from if notes else set())
+    other = slides.rest + changes
     if texts:
         result["changes"] = _short(texts)
     if notes and notes.new_sheets:
         result["new_sheets"] = notes.new_sheets
     if other:
-        result["other_changes"] = [line[:400] for line in other[:_NOTES]]
+        result["other_changes"] = [
+            line if len(line) <= _LINE else line[: _LINE - 1] + "…" for line in other[:_NOTES]
+        ]
     left = len(texts) - len(result.get("changes", [])) + max(len(other) - _NOTES, 0)
     if left:
         result["changes_not_listed"] = left
     if not_compared:
         result["not_compared"] = not_compared[:10]
+    elif slides.count and not left and not any("not_shown" in text for text in texts):
+        result["everything_else"] = (
+            f"the same: every other text, object, position, picture, note and setting of all "
+            f"{slides.count} slides, their layouts and theme. Compared part by part; a script that "
+            "compares bytes finds only another way of writing the same XML"
+        )
     return result or {"changes": "none that shows: only how the file is stored"}
+
+
+def _unread_and_changed(unread: list[str], drawn_from: set[int]) -> list[str]:
+    """The objects whose content can't be read, on slides where a part that an object draws from
+    differs, or on any where that part belongs to no known slide (0). The others are byte for byte
+    the same."""
+    return [
+        line for line in unread if (at := _ON_SLIDE.search(line)) and drawn_from & {0, int(at[1])}
+    ]
 
 
 def _short(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -106,7 +140,8 @@ def with_what_changed(result: dict[str, Any], entries: list[dict[str, Any]]) -> 
     if entries:
         result["what_changed"] = entries
         if not mark_this_turn("what changed"):
-            result["what_changed_note"] = NOTE
+            decks = any("everything_else" in entry for entry in entries)
+            result["what_changed_note"] = NOTE + (DECK_NOTE if decks else "")
     return result
 
 
@@ -122,10 +157,55 @@ def after_a_tool(result: Any, name: str, before: bytes | None, path: Path, writt
         after = None
     if after == before:
         return result
+    if written != path:
+        start_this_turn(written, path, before)
+    else:
+        _begun_as_copy(path, before)
     entry: dict[str, Any] = {"file": written.name if written != path else name}
     entry["compared_with"] = name if written != path else "the version before"
-    said = {"not_compared": [_UNREAD]} if after is None else what_changed(kind, before, after)
-    return with_what_changed(result, [entry | said])
+    if after is None:
+        return with_what_changed(result, [entry | {"not_compared": [_UNREAD]}])
+    whole = _since_the_source(kind, written, after)
+    return with_what_changed(result, [entry | (whole or what_changed(kind, before, after))])
+
+
+def _since_the_source(kind: str, path: Path, after: bytes) -> dict[str, Any] | None:
+    """Everything that differs from the file that `path` began as a copy of in this request, the
+    earlier writes' changes with it: what the user gets against what they gave."""
+    source = source_this_turn(path) if kind == "deck" else None
+    if source is None or source == path:
+        return None
+    try:
+        data = source.read_bytes()
+    except OSError:
+        return None
+    if not start_this_turn(path, source, data):
+        # The source itself was written since, so it no longer says how the copy began.
+        return None
+    return {
+        "compared_with": f"{source.name}, all changes so far",
+        **what_changed(kind, data, after),
+        "source_file": f"{source.name} has not changed",
+    }
+
+
+def _begun_as_copy(path: Path, before: bytes) -> None:
+    """Notes which file beside it `path` was a copy of until now."""
+    if source_this_turn(path) is not None:
+        return
+    try:
+        beside = [p for p in path.parent.iterdir() if p.suffix == path.suffix and p != path]
+        for other in beside[:_FILES]:
+            if (
+                not other.is_symlink()
+                and other.is_file()
+                and other.stat().st_size == len(before)
+                and other.read_bytes() == before
+            ):
+                start_this_turn(path, other, before)
+                return
+    except OSError:
+        return
 
 
 class EarlierFiles:
@@ -187,8 +267,14 @@ class EarlierFiles:
             source = name if name in self._held else self._source(kind, after)
             if source is None or self._held[source] == after == self._held.get(name):
                 continue
+            path = self._root / name
+            if source == name:
+                _begun_as_copy(path, self._held[name])
+            else:
+                start_this_turn(path, self._root / source, self._held[source])
             entry["compared_with"] = "the version before" if source == name else source
-            entries.append(entry | what_changed(kind, self._held[source], after))
+            whole = _since_the_source(kind, path, after)
+            entries.append(entry | (whole or what_changed(kind, self._held[source], after)))
         return with_what_changed(result, entries)
 
     def _source(self, kind: str, after: bytes) -> str | None:

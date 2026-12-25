@@ -75,8 +75,9 @@ class _Unit:
 Line = list[tuple[str, Run]]
 
 
-def line_count(paragraph: Paragraph, width: float) -> int:
-    available = (width - paragraph.indent) * _WIDTH_MARGIN
+def line_count(paragraph: Paragraph, width: float, margin: float = _WIDTH_MARGIN) -> int:
+    """`margin` 1 is the likeliest count, for a text that is described and not laid out."""
+    available = (width - paragraph.indent) * margin
     lines, used = 1, 0.0
     for unit in _units(paragraph.runs):
         if unit.newline:
