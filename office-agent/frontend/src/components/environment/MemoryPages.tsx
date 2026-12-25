@@ -2,7 +2,7 @@ import { memo, useId } from "react";
 import ReactMarkdown from "react-markdown";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { formatDate, formatNumber } from "../../lib/i18n";
-import { byteSize, INDEX_LIMIT, nearLimit, notes, type MemoryView, type NoteFile } from "./workspaceNotes";
+import { byteSize, INDEX_LIMIT, nearLimit, noteName, notes, type MemoryView, type NoteFile } from "./workspaceNotes";
 import { PlusIcon } from "../icons";
 import { ToggleRow } from "../ToggleSwitch";
 
@@ -51,7 +51,7 @@ export function MemoryIndex({ view, goal, onGoal, onSave, onOpen, onNew }: {
         <span className={`text-[13px] tabular-nums ${muted}`}>{formatNumber(goal.length)} / {formatNumber(8000)}</span>
         {changed && <>
           <button type="button" className={secondaryButton} onClick={() => onGoal(view.goal)}>{notes("cancel")}</button>
-          <button type="button" className={primaryButton} onClick={() => onSave(view.auto)}>{notes("save")}</button>
+          <button type="button" className={primaryButton} disabled={!view.writable} onClick={() => onSave(view.auto)}>{notes("save")}</button>
         </>}
       </div>
       <ToggleRow className="items-start [&>span>span:first-child]:font-medium [&_.text-xs]:text-sm" label={notes("auto")} hint={notes("autoHint")} on={view.auto} onChange={onSave} disabled={!view.writable || changed} />
@@ -121,10 +121,10 @@ export function NoteEditor({ draft, onChange, onCancel, onSave }: {
   draft: NoteDraft;
   onChange: (next: NoteDraft) => void;
   onCancel: () => void;
-  onSave: (name: string) => void;
+  onSave?: () => void;
 }) {
   const name = draft.file.trim();
-  const file = name.endsWith(".md") ? name : name + ".md";
+  const file = noteName(name);
   const size = byteSize(draft.text);
   const limit = file === "MEMORY.md" ? INDEX_LIMIT : 128 * 1024;
   const invalidName = !/^[\p{L}\p{N}_][\p{L}\p{N}_ .-]{0,99}\.md$/u.test(file)
@@ -135,18 +135,18 @@ export function NoteEditor({ draft, onChange, onCancel, onSave }: {
     <>
       {draft.revision == null ?
         <label className="block">{notes("name")}
-          <input className={`${inputClass} mt-1`} value={draft.file} maxLength={103} aria-invalid={!!name && invalidName}
+          <input className={`${inputClass} mt-1`} value={draft.file} readOnly={!onSave} maxLength={103} aria-invalid={!!name && invalidName}
             onChange={e => onChange({ ...draft, file: e.target.value })} />
           {name && invalidName && <span className="text-xs text-[var(--danger)]">{notes("invalidName")}</span>}
         </label> : <p>{name}</p>}
-      <textarea aria-label={notes("content")} className={`${inputClass} my-3 block h-80 resize-y font-mono`} value={draft.text}
+      <textarea aria-label={notes("content")} className={`${inputClass} my-3 block h-80 resize-y font-mono`} value={draft.text} readOnly={!onSave}
         onChange={e => onChange({ ...draft, text: e.target.value })} />
       <div className="flex flex-wrap items-center justify-end gap-2">
         <span className={`mr-auto text-xs ${size > limit ? "text-[var(--danger)]" : muted}`}>
           {notes("size", { bytes: formatNumber(size), limit: formatNumber(limit) })}
         </span>
         <button type="button" className={secondaryButton} onClick={onCancel}>{notes("cancel")}</button>
-        <button type="button" className={primaryButton} disabled={invalid} onClick={() => onSave(file)}>{notes("save")}</button>
+        <button type="button" className={primaryButton} disabled={invalid || !onSave} onClick={onSave}>{notes("save")}</button>
       </div>
     </>
   );

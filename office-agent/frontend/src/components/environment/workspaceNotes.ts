@@ -10,6 +10,11 @@ export function byteSize(text: string) {
   return new TextEncoder().encode(text).length;
 }
 
+export function noteName(raw: string) {
+  const name = raw.trim();
+  return name.endsWith(".md") ? name : name + ".md";
+}
+
 export function nearLimit(size: number) {
   return size >= INDEX_LIMIT * 0.8;
 }

@@ -84,7 +84,7 @@ function MemoryContent({ m, stale, onBack, onRemove }: {
           {!view.writable && <p className="mb-4 text-[var(--muted)]">{notes("readOnly")}</p>}
           {draft ? (
             <NoteEditor draft={draft} onChange={m.edit} onCancel={onBack}
-              onSave={name => m.write({ ...draft, file: name })} />
+              onSave={view.writable ? () => m.write(draft) : undefined} />
           ) : file ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
@@ -177,7 +177,7 @@ export function WorkspaceNotesDialog({ threadId, workspaceName, onClose, onDraft
   }
   function accept() {
     setConfirm(null);
-    if (confirm === "close") onClose();
+    if (confirm === "close") { m.discard(); onClose(); }
     if (confirm === "back") m.back();
     if (confirm === "delete" && m.file) void m.remove(m.file);
     if (confirm === "archive") void m.archive();
