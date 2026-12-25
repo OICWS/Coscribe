@@ -118,9 +118,9 @@ def test_a_moved_and_reformatted_shape_is_named_with_its_place() -> None:
     title.left, title.top, title.width, title.height = Pt(10), Pt(20), Pt(300), Pt(50)
     title.text_frame.paragraphs[0].runs[0].font.bold = True
     said = what_changed("deck", before, _saved(deck))
-    assert "changes" not in said
     line = next(line for line in said["other_changes"] if 'slide 2, "Title 1"' in line)
-    assert "10 pt" in line and "b=1" in line
+    assert "10 pt" in line and "b=1" not in line
+    assert "not bold" in said["changes"][0]["format_was"]
 
 
 def test_a_long_text_is_shown_from_where_it_differs() -> None:
@@ -232,7 +232,7 @@ def test_a_deck_from_sharepoint_can_be_compared() -> None:
 
     before = with_properties(_deck("Plan"), "x")
     said = what_changed("deck", before, with_properties(_deck("New plan"), "x"))
-    assert said["changes"][0]["after"].startswith("New plan") and "not_compared" not in said
+    assert said["changes"][0]["now"] == "New plan" and "not_compared" not in said
     said = what_changed("deck", before, with_properties(_deck("Plan"), "y"))
     assert "customXml" in " ".join(said["other_changes"])
 

@@ -73,10 +73,10 @@ def office_kind(path: Path) -> str | None:
 
 
 def text_changes(
-    kind: str | None, before: bytes, after: bytes
+    kind: str | None, before: bytes, after: bytes, told: dict[int, Counter[str]] | None = None
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Every text and value that differs between two files of one kind, and what in them can't
-    be read as text."""
+    be read as text. `told` is, by slide id, the lines of a deck to leave out."""
     not_compared: list[str] = []
     if kind == "word":
         (old, left), (new, right) = _word_items(before), _word_items(after)
@@ -84,8 +84,8 @@ def text_changes(
         changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
         not_compared = sorted({*left, *right})
     elif kind == "deck":
-        slides = _deck_items(before, "before", not_compared)
-        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
+        slides = _deck_items(before, "before", not_compared, told)
+        changes = _diff(slides, _deck_items(after, "after", not_compared, told), lines=True)
     else:
         changes, not_compared = _book_changes(before, after)
     return changes, not_compared
@@ -139,7 +139,9 @@ def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -
     return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
-def _deck_items(data: bytes, version: str, unread: list[str]) -> list[Item]:
+def _deck_items(
+    data: bytes, version: str, unread: list[str], told: dict[int, Counter[str]] | None
+) -> list[Item]:
     """Each slide's text, its charts' and notes' included; what can't be read goes to `unread`."""
     from coscribe_pptx.slide_text import read_slide
     from pptx import Presentation
@@ -147,11 +149,16 @@ def _deck_items(data: bytes, version: str, unread: list[str]) -> list[Item]:
     items: list[Item] = []
     for number, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
         lines: list[str] = []
+        here = (told or {}).get(slide.slide_id)
         for passage in read_slide(slide):
             if passage.kind == "unread":
                 unread.append(f"{version}, slide {number}: {passage.text}")
-            elif passage.kind != "picture":
+            elif passage.kind == "picture" or (here is not None and passage.kind == "row"):
+                continue
+            else:
                 lines += [line.strip() for line in passage.text.split("\n") if line.strip()]
+        if here is not None:
+            lines = [line for line in lines if line not in here]
         items.append(({"slide": number}, "\n".join(lines)))
     return items
 

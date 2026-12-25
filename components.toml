@@ -102,7 +102,7 @@ protected_modules = [
     "coscribe.tools.presentations",
     "coscribe.tools._change_notes", "coscribe.tools._chart_data",
     "coscribe.tools._check_document",
-    "coscribe.tools._compare_documents",
+    "coscribe.tools._compare_documents", "coscribe.tools._deck_texts",
     "coscribe.tools._doc_marker",
     "coscribe.tools._document_commit",
     "coscribe.tools._docx_chart",
