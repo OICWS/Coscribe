@@ -51,23 +51,25 @@ class PreviewHandles:
             ],
         }
 
+    def _normalize_result(self, result: Any) -> Any:
+        if not isinstance(result, dict):
+            return result
+        picture = result.pop(LOOK, None)
+        if picture is None:
+            return self.describe(result)
+        url, receipt = picture
+        described = self.describe(result)
+        # Named again, the handles would ask for the look the picture below already gives.
+        described.pop("previews", None)
+        return [
+            {"type": "text", "text": json.dumps(described, ensure_ascii=False)},
+            {"type": "image_url", "image_url": {"url": url}, UNASKED_PICTURE: receipt},
+        ]
+
     def bind(self, tool: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(tool)
         def run(*args: Any, **kwargs: Any) -> Any:
-            result = tool(*args, **kwargs)
-            if not isinstance(result, dict):
-                return result
-            picture = result.pop(LOOK, None)
-            if picture is None:
-                return self.describe(result)
-            url, receipt = picture
-            described = self.describe(result)
-            # Named again, the handles would ask for the look the picture below already gives.
-            described.pop("previews", None)
-            return [
-                {"type": "text", "text": json.dumps(described, ensure_ascii=False)},
-                {"type": "image_url", "image_url": {"url": url}, UNASKED_PICTURE: receipt},
-            ]
+            return self._normalize_result(tool(*args, **kwargs))
 
         return run
 

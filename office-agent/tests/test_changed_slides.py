@@ -133,6 +133,70 @@ def _size(result: Any) -> tuple[int, int]:
         return picture.size
 
 
+@pytest.mark.parametrize("value", ["ordinary text", ["ordinary content"], None, {"plain": 1}])
+def test_bound_tool_keeps_results_without_preview_handles(value: Any) -> None:
+    def read(path: str, *, start: int = 1) -> Any:
+        """Read ordinary content."""
+        assert path == "d.pptx" and start == 2
+        return value
+
+    bound = PreviewHandles().bind(read)
+    assert bound.__name__ == read.__name__ and bound.__doc__ == read.__doc__
+    assert bound("d.pptx", start=2) is value
+
+
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_bound_tool_keeps_ordinary_handles_and_unverified_notice(unavailable: bool) -> None:
+    handles = PreviewHandles()
+    values: dict[str, Any] = {
+        "preview_paths": ["slide.png"],
+        "contact_sheets": ["sheet.png"],
+        "path": "d.pptx",
+    }
+    if unavailable:
+        values["picture"] = "Changed slides were not visually verified by this model."
+    result = handles.bind(lambda: dict(values))()
+    assert result == {
+        **values,
+        "previews": [{"type": "preview", "handle": "sheet.png", "tool": "ViewImage"}],
+    }
+    for name in ("slide.png", "sheet.png"):
+        assert (
+            handles.missing(name)
+            == f'This is a preview handle. Use ViewImage(path="{name}") to see it.'
+        )
+
+
+@pytest.mark.parametrize("has_handles", [False, True])
+def test_bound_picture_keeps_receipt_and_text_metadata(has_handles: bool) -> None:
+    handles = PreviewHandles()
+    url = "data:image/png;base64,AA=="
+    receipt = "opaque-visual-receipt"
+    values: dict[str, Any] = {
+        "path": "中文.pptx",
+        "picture": "Below, as they look now.",
+        "pictures": 1,
+        "next": "Review the edit",
+    }
+    if has_handles:
+        values.update(preview_paths=["slide.png"], contact_sheets=["sheet.png"])
+    # Only the internal image marker and the now-redundant model-facing previews are stripped.
+    raw = {**values, _thumbnail.LOOK: (url, receipt)}
+    result = handles.bind(lambda: raw)()
+    assert result == [
+        {"type": "text", "text": json.dumps(values, ensure_ascii=False)},
+        {"type": "image_url", "image_url": {"url": url}, UNASKED_PICTURE: receipt},
+    ]
+    assert "中文.pptx" in result[0]["text"]
+    assert raw == values
+    if has_handles:
+        for name in ("slide.png", "sheet.png"):
+            assert (
+                handles.missing(name)
+                == f'This is a preview handle. Use ViewImage(path="{name}") to see it.'
+            )
+
+
 def test_the_preview_after_an_edit_brings_the_picture(tmp_path: Path, drawn: list[int]) -> None:
     path = tmp_path / "d.pptx"
     before = _deck(path, 12)
