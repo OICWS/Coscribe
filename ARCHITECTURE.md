@@ -50,8 +50,11 @@ tools, and repeat work on a schedule. It needs only a model API key.
   runners and more, `web/provider_catalog.py`). The web context-window indicator uses bundled
   model metadata and a conservative estimate when needed, so it can render offline.
 - **Persistence.** Plain files under `state_dir` (JSON records, previews,
-  tasks, memory) and a SQLite checkpointer for conversation state. No
-  database server. The records go through `coscribe/state_files.py`: one that can't be read is
+  tasks, memory). Chat, scheduled and workflow messages live in one append-only JSONL
+  file per thread. SQLite publishes the line references with each checkpoint and holds
+  pending writes and approvals. Both hosts import the original database once and keep
+  it unchanged ([decision 0096](docs/decisions/0096-chat-messages.md)).
+  No database server. JSON records go through `coscribe/state_files.py`: one that can't be read is
   never written over, and a damaged one is kept beside the new one.
 - **Two modes in the nav rail.** Chat, and Scheduled (tasks and workflows); the sidebar also
   opens the Artifacts page and, from "View all", the Sessions page of every conversation.
@@ -307,7 +310,8 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 - The tool list is fixed for the whole conversation: most tools start
   hidden, `ToolSearch` returns the ones the model asks for with their
   parameters, and it runs them through `UseTool`, so finding a tool never
-  changes the cached prefix.
+  changes the cached prefix. The first read of a Word, Excel or PowerPoint file
+  also brings the parameters of that format's usual edit tools.
 - Provider quirks that break the cache are handled per provider (DeepSeek
   needs its reasoning sent back; there, all built-in tools are bound up
   front instead of discovered).

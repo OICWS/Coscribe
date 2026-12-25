@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..._known_fields import refuse_unknown_fields
 from .helpers import _validate_and_normalize_formula
 
 _CELL_TEXT_LIMIT = 32_767
@@ -71,7 +72,9 @@ def _hex(value: Any, where: str) -> str:
 
 def _border(value: Any, where: str) -> dict[str, str]:
     sides = {side: value for side in _SIDES} if isinstance(value, str) else value
-    if not isinstance(sides, dict) or not set(sides) <= set(_SIDES):
+    if isinstance(sides, dict):
+        refuse_unknown_fields(sides, _SIDES, where)
+    if not isinstance(sides, dict):
         raise ValueError(f"{where}: border is a style or {{side: style}} for {_SIDES}")
     for side, kind in sides.items():
         if kind not in _BORDER_STYLES:
@@ -117,8 +120,8 @@ def _cell(raw: Any, style: dict[str, Any], named: dict[str, dict[str, Any]], whe
     note = None
     literal = False
     if isinstance(raw, dict):
-        unknown = set(raw) - {"v", "f", "s", "note", "text"}
-        if unknown or ("v" in raw and "f" in raw):
+        refuse_unknown_fields(raw, {"v", "f", "s", "note", "text"}, where)
+        if "v" in raw and "f" in raw:
             raise ValueError(f"{where}: a cell object has `v` or `f`, and `s`, `note`, `text`")
         style = {**style, **_resolve(raw.get("s"), named, where)}
         note = raw.get("note")
@@ -185,7 +188,26 @@ def _per_index(raw: Any, size: int, named: dict[str, Any], where: str) -> list[d
     return styles
 
 
+_BLOCK_FIELDS = frozenset(
+    {
+        "sheet",
+        "at",
+        "rows",
+        "s",
+        "style",
+        "row_styles",
+        "col_styles",
+        "fill_down_to",
+        "like_row",
+        "like",
+        "from_csv",
+    }
+)
+
+
 def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block:
+    if isinstance(raw, dict):
+        refuse_unknown_fields(raw, _BLOCK_FIELDS, where)
     if not isinstance(raw, dict) or not isinstance(raw.get("rows"), list):
         raise ValueError(f"{where}: a block has `sheet`, `at` and `rows` (a list of rows)")
     sheet = str(raw.get("sheet") or "")
@@ -311,6 +333,10 @@ def _check_op_values(op: dict[str, Any], where: str) -> None:
     kind = op["op"]
     if kind == "chart" and op["kind"] not in CHART_KINDS:
         raise ValueError(f"{where}: chart kind is one of {sorted(CHART_KINDS)}")
+    if kind == "chart" and op.get("font"):
+        if not isinstance(op["font"], dict):
+            raise ValueError(f'{where}: font is an object, e.g. {{"size": 12, "latin": "Arial"}}')
+        refuse_unknown_fields(op["font"], {"size", "latin", "east_asian"}, f"{where}.font")
     if kind == "chart" and "combined_label" in op:
         label = op["combined_label"]
         if op["kind"] != "pie_of_pie" or not isinstance(label, str) or not label.strip():

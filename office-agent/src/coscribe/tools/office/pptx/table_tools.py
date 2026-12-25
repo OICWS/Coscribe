@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from typing import Any
 
-from coscribe_ooxml import assert_ooxml_valid
-from coscribe_pptx.xmlns import A_NS
+from coscribe_pptx.text_edit import Line, rewrite_text
 
 from ..._file_locks import locked_by_path
-from . import slide_builders as sb
+from ..._known_fields import refuse_unknown_fields
+from ..markdown_blocks import parse_inline_runs
 from . import toolkit_helpers as th
 from .edit_commit import DeckEdit
 from .toolkit_base import ToolkitBase
@@ -35,31 +34,18 @@ def table_cell(table: Any, row: int, col: int) -> Any:
     return cell
 
 
-def replace_cell_text(cell: Any, text: str) -> None:
-    """Replaces the cell's text and keeps how it looked: the new runs take the first existing
-    run's font (size, colour, bold, face), which python-pptx's clear() would otherwise drop,
-    leaving the table style's defaults. `**bold**` / `*italic*` markup still applies on top."""
-    # The first run's own properties, if it has any: not the first run that has some, which would
-    # give a plain "Revenue " the bold of a later "2026".
-    run = cell.text_frame._txBody.find(f".//{{{A_NS}}}r")
-    first = run.find(f"{{{A_NS}}}rPr") if run is not None else None
-    look = copy.deepcopy(first) if first is not None else None
-    cell.text_frame.clear()
-    paragraph = cell.text_frame.paragraphs[0]
-    sb.add_inline_runs(paragraph, text)
-    if look is None:
-        return
-    for run in paragraph.runs:
-        bold, italic = run.font.bold, run.font.italic
-        r = run._r
-        old = r.find(f"{{{A_NS}}}rPr")
-        if old is not None:
-            r.remove(old)
-        r.insert(0, copy.deepcopy(look))
-        if bold:
-            run.font.bold = True
-        if italic:
-            run.font.italic = True
+def replace_cell_text(cell: Any, text: str, where: str = "This cell") -> bool:
+    """The cell says `text`, with `**bold**` and `*italic*` markup applied on top of the look its
+    words have. Returns whether a link or field went with a line that is no longer there."""
+    lines = [Line(parse_inline_runs(line)) for line in text.split("\n")]
+    return rewrite_text(cell.text_frame._txBody, lines, where)
+
+
+def _write_cell(edit: DeckEdit, slide: int, shape: Any, row: int, col: int, text: str) -> None:
+    edit.scope.cell(slide, shape.shape_id, row, col)
+    where = f"Cell row={row}, col={col} on slide {slide}"
+    if replace_cell_text(table_cell(shape.table, row, col), text, where):
+        edit.scope.drops_links(slide, shape.shape_id, (row, col))
 
 
 def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
@@ -89,6 +75,7 @@ def _planned_edits(edits: str, table: Any) -> list[tuple[int, int, str]]:
                 f"EditTableCells: edits[{position}] must be an object with an integer "
                 "row, an integer col and a string text."
             )
+        refuse_unknown_fields(entry, {"row", "col", "text"}, f"EditTableCells: edits[{position}]")
         table_cell(table, row, col)
         if (row, col) in seen:
             raise ValueError(
@@ -113,9 +100,8 @@ class TableToolsMixin(ToolkitBase):
         edit = DeckEdit(self._scope, path)
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
-        edit.scope.cell(slide, shape.shape_id, row, col)
-        replace_cell_text(table_cell(shape.table, row, col), text)
-        assert_ooxml_valid(target_slide.element, "EditTableCell")
+        _write_cell(edit, slide, shape, row, col, text)
+        edit.check_schema(target_slide.part, "EditTableCell")
 
         return {
             **edit.commit(edit.files),
@@ -139,12 +125,10 @@ class TableToolsMixin(ToolkitBase):
         edit = DeckEdit(self._scope, path)
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_table_shape(target_slide, slide, shape_index)
-        table = shape.table
-        planned = _planned_edits(edits, table)
+        planned = _planned_edits(edits, shape.table)
         for row, col, text in planned:
-            edit.scope.cell(slide, shape.shape_id, row, col)
-            replace_cell_text(table.cell(row, col), text)
-        assert_ooxml_valid(target_slide.element, "EditTableCells")
+            _write_cell(edit, slide, shape, row, col, text)
+        edit.check_schema(target_slide.part, "EditTableCells")
         return {
             **edit.commit(edit.files),
             "path": self._scope.relative(edit.files.target),

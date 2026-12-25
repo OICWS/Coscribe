@@ -490,6 +490,40 @@ def test_export_returns_the_conversation_as_a_markdown_download(
     assert "## Coscribe\n\nhi there!" in response.text
 
 
+def test_export_holds_what_each_compaction_folded_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replies = ["one", "two", "SUMMARY", "three", "four", "SUMMARY", "five"]
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content=text) for text in replies])
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_all") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            for text in ("q1", "q2", "/compact", "q3", "q4", "/compact", "q5"):
+                ws.send_json({"type": "user_message", "text": text})
+                _receive_until(ws, "compacted" if text == "/compact" else "tasks_changed")
+            # A tab pages back while the conversation is exported.
+            ws.send_json({"type": "load_older_messages"})
+            pages = [_receive_until(ws, "older_messages")[-1]]
+            exported = client.get("/api/threads/t_all/export").text
+            ws.send_json({"type": "load_older_messages"})
+            pages.append(_receive_until(ws, "older_messages")[-1])
+        assert client.get("/api/threads/t_all/export").text == exported
+        fake_model.responses, fake_model.i = [AIMessage(content="Five.")], 0
+        client.post(
+            "/api/threads/t_all/side-chat",
+            json={"messages": [{"role": "user", "text": "What was last?"}]},
+        )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        assert client.get("/api/threads/t_all/export").text == exported
+
+    said = [line for line in exported.splitlines() if line and not line.startswith("#")][1:]
+    assert said == ["q1", "one", "q2", "two", "q3", "three", "q4", "four", "q5", "five"]
+    asked = [[e["text"] for e in page["entries"] if e["kind"] == "user"] for page in pages]
+    assert asked == [["q3", "q4"], ["q1", "q2"]]
+    assert "q1" not in str(fake_model.received[-1])
+
+
 def test_side_chat_answers_from_the_conversation_and_adds_nothing_to_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -389,8 +389,10 @@
     "other": "找到 {count} 处"
   },
   "noMatches": "没有找到匹配的内容",
+  "noMatchesInPart": "已搜索的部分里没有找到匹配的内容",
   "moreMatches": "这里只显示了部分匹配结果。",
   "unsearched": "未搜索：{where}",
+  "partlySearched": "只搜索了部分内容：{files}",
   "skippedFiles": {
     "one": "无法读取 {count} 个文件。",
     "other": "无法读取 {count} 个文件。"

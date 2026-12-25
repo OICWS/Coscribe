@@ -97,6 +97,11 @@ def slide_box(shape: Any) -> tuple[int, int, int, int]:
     return round(left), round(top), round(width), round(height)
 
 
+def inherits_frame(shape: Any) -> bool:
+    """Whether the shape takes its position and size from its layout."""
+    return not shape.element.xpath("./p:spPr/a:xfrm | ./p:grpSpPr/a:xfrm | ./p:xfrm")
+
+
 def set_slide_box(
     shape: Any,
     left: float | None = None,
@@ -111,6 +116,18 @@ def set_slide_box(
         top = None if top is None else ch_y + (top - off_y) / scale_y
         width = None if width is None else width / scale_x
         height = None if height is None else height / scale_y
+    given = (left, top, width, height)
+    if any(v is not None for v in given) and inherits_frame(shape):
+        # The file holds all four values or none.
+        frame = (shape.left, shape.top, shape.width, shape.height)
+        if None in [now if new is None else new for new, now in zip(given, frame, strict=True)]:
+            raise ValueError(
+                f"{shape.name!r} has no position of its own and its layout gives none. Give "
+                "left, top, width and height together."
+            )
+        left, top, width, height = (
+            now if new is None else new for new, now in zip(given, frame, strict=True)
+        )
     if left is not None:
         shape.left = round(left)
     if top is not None:

@@ -2,7 +2,7 @@ import { editText } from "../../lib/editorCopy";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { getTools } from "../../lib/rest";
-import { moveStep, newStep, renameValue, versionFor } from "../../lib/workflowEdit";
+import { moveStep, newStep, renameValues, versionFor } from "../../lib/workflowEdit";
 import { KIND_COLOR, stepOutput } from "../../lib/workflowLabels";
 import {
   AFTER_FAILURE,
@@ -561,12 +561,13 @@ export function WorkflowEditor({
     }
     if (isNew) steps.splice(index, 0, updated);
     else steps[index] = updated;
-    let next = versionFor(updated, withList(workflow, list, steps));
+    const renames: [string, string][] = [];
     const before = current ? stepOutput(current) : null;
     const after = stepOutput(updated);
-    if (before && after && before !== after) next = renameValue(next, before, after, updated.id);
-    if (itemRename) next = renameValue(next, itemRename.from, itemRename.to, updated.id);
-    const problem = await persist(next);
+    if (before && after) renames.push([before, after]);
+    if (itemRename) renames.push([itemRename.from, itemRename.to]);
+    const next = versionFor(updated, withList(workflow, list, steps));
+    const problem = await persist(renameValues(next, renames, updated.id));
     if (!problem && isNew) {
       setPending(null);
       setExpandedId(null);
@@ -576,11 +577,8 @@ export function WorkflowEditor({
 
   // Inputs and remembered values are both read by name, so a rename carries into the steps.
   const saveNamed =
-    (field: "inputs" | "memory") => (values: WorkflowInput[] | MemoryEntry[], renames: [string, string][]) => {
-      let next: Workflow = { ...workflow, [field]: values };
-      for (const [from, to] of renames) next = renameValue(next, from, to, null);
-      return persist(next);
-    };
+    (field: "inputs" | "memory") => (values: WorkflowInput[] | MemoryEntry[], renames: [string, string][]) =>
+      persist(renameValues({ ...workflow, [field]: values }, renames, null));
 
   const confirmDelete = async () => {
     if (!deleting) return;

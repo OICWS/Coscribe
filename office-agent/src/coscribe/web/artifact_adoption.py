@@ -8,6 +8,7 @@ from typing import Any
 
 from ..config import Settings
 from ..conversation import ArtifactRegistry, ChatSessionLG, adopt_thread
+from ..state_files import UnreadableChat
 from ..tools import SCHEDULED_THREAD_PREFIX
 from .thread_files import ThreadFiles
 
@@ -48,12 +49,16 @@ class ArtifactAdoption:
             ):
                 continue
             files = self._thread_files
-            await adopt_thread(
-                self.registry,
-                checkpointer,
-                thread_id,
-                session.tool_catalog(),
-                files.workspace_scope(thread_id),
-                [str(folder) for folder in files.workspace_folders(thread_id)],
-            )
+            try:
+                await adopt_thread(
+                    self.registry,
+                    checkpointer,
+                    thread_id,
+                    session.tool_catalog(),
+                    files.workspace_scope(thread_id),
+                    [str(folder) for folder in files.workspace_folders(thread_id)],
+                )
+            except UnreadableChat:
+                # A restored file can be retried even when its checkpoint id has not changed.
+                continue
             self._adopted[thread_id] = latest

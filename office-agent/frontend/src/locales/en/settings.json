@@ -105,6 +105,8 @@
   "defaultFont": "Figtree",
   "chineseFont": "Figtree + Simplified Chinese",
   "system": "System",
+  "segoeUi": "Segoe UI",
+  "segoeUiInfo": "Uses Segoe UI if installed on this device. Otherwise, Coscribe uses the system font.",
   "dyslexic": "OpenDyslexic",
   "motionSystem": "System",
   "reduced": "Reduced",

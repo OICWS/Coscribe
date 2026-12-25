@@ -12,12 +12,13 @@ from __future__ import annotations
 import html
 import re
 import zipfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
+from .removal_check import asks_for_removal, left_behind
 
 REQUEST_CHECK = (
     "Before you end your turn, hold the request against what the saved files contain now, one "
@@ -32,9 +33,10 @@ REQUEST_CHECK = (
     "already told the user."
 )
 ABSENT = (
-    "\n\nQuoted in the request and not found in these files, which is right only for what it "
-    "asked to remove or replace, a number or date stored in another "
-    "form, or words in a picture: {quotes}"
+    "\n\nQuoted in the request and not found in what was read of these files. A part or an "
+    "attached file that was not read can still hold them. Otherwise that is right only for what "
+    "it asked to remove or replace, a number or date stored in another form, or words in a "
+    "picture: {quotes}"
 )
 
 # A request with fewer parts than this is held in mind whole; one more step would only cost.
@@ -49,7 +51,7 @@ _PACKAGE_BYTES = 50_000_000
 _ATTRIBUTE = re.compile(r'="([^"]{2,500})"')
 _TEXT_END = re.compile(r"</(?:\w+:)?(?:p|c|v|f|si)>|<(?:\w+:)?(?:br|tab|cr)\b[^>]*>")
 _TAG = re.compile(r"<[^>]*>")
-_NOT_READ = "[the rest of the workbook was not read]"
+_NOT_READ = "[the rest of the file was not read]"
 _PART_ENDS = re.compile(r"[\n;；。，、]|,\s|[.!?]\s|\band\b")
 _WORD = re.compile(r"[^\W_]+")
 _QUOTED = re.compile(
@@ -91,55 +93,65 @@ _RUNNING_TEXTS = (
 )
 
 
-def _paragraphs(part: Any) -> Any:
-    from docx.oxml.ns import qn
-
-    # The part's own list leaves out the paragraphs of its tables and text boxes.
-    return part._element.iter(qn("w:p"))
+def _inside(texts: Iterable[Any]) -> list[str]:
+    """What inner tables and text boxes say."""
+    return [text.text for text in texts if "inside" in text.place and text.text.strip()]
 
 
 def _word(path: Path) -> tuple[list[str], list[str]]:
+    from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, texts
     from docx import Document
-    from docx.oxml.ns import qn
-    from docx.table import Table
+    from docx.text.paragraph import Paragraph as Styled
 
     document = Document(str(path))
     outline: list[str] = []
     text: list[str] = []
-    for block in document.iter_inner_content():
-        if isinstance(block, Table):
-            rows = [" | ".join(cell.text.strip() for cell in row.cells) for row in block.rows]
-            outline.append(f"[table, {len(rows)} rows] {rows[0] if rows else ''}")
-            text += ["[table]", *rows]
+    for block in blocks(document.element.body):
+        if isinstance(block, Unread):
+            text.append(_NOT_READ)
             continue
-        broken = block.paragraph_format.page_break_before or 'w:type="page"' in block._p.xml
+        if isinstance(block, Table):
+            rows = [" | ".join(cell.text.strip() for cell in row) for row in block.rows]
+            outline.append(f"[table, {len(rows)} rows] {rows[0] if rows else ''}")
+            text += ["[table]", *rows, *_inside(texts([block]))]
+            continue
+        styled = Styled(block.element, document)
+        broken = styled.paragraph_format.page_break_before or 'w:type="page"' in styled._p.xml
         mark = "[page break] " if broken else ""
-        style = (block.style.name if block.style else None) or ""
+        style = (styled.style.name if styled.style else None) or ""
         if style.startswith("Heading") or style == "Title":
             mark += f"[{style}] "
             outline.append(mark + block.text)
         if block.text.strip() or mark:
             text.append(mark + block.text)
+        text += _inside(texts([block]))
+    opened = open_document(path.read_bytes())
+    if unread := [name for name in opened.unread() if name != LIST_MARKERS]:
+        text.append(f"[not read: {', '.join(unread)}]")
+    for name, story in opened.stories:
+        if "note" in name:
+            words = (said.text.strip() for said in texts(blocks(story)))
+            text.append(f"[{name}] {' / '.join(filter(None, words))}")
     seen: dict[str, None] = {}
     for section in document.sections:
         for name in _RUNNING_TEXTS:
             part = getattr(section, name)
             if part.is_linked_to_previous:
                 continue
-            words = ("".join(t.text or "" for t in p.iter(qn("w:t"))) for p in _paragraphs(part))
-            line = " / ".join(text.strip() for text in words if text.strip())
+            words = (text.text.strip() for text in texts(blocks(part._element)))
+            line = " / ".join(filter(None, words))
             if line:
                 seen[f"[{name.replace('_', ' ')}] {line}"] = None
     return [*outline, *seen], [*text, *seen]
 
 
 def _workbook(path: Path) -> tuple[list[str], list[str]]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook, value_text
 
     outline: list[str] = []
     text: list[str] = []
     cells = 0
-    for sheet in (book := load_workbook(path)).worksheets:
+    for sheet in (book := open_workbook(path)).worksheets:
         hidden = "" if sheet.sheet_state == "visible" else f", {sheet.sheet_state}"
         tables = "".join(f", table {name}" for name in sheet.tables)
         head = f"[sheet] {sheet.title} ({sheet.dimensions}{hidden}{tables})"
@@ -148,9 +160,14 @@ def _workbook(path: Path) -> tuple[list[str], list[str]]:
         for row in sheet.iter_rows():
             cells += len(row)
             if cells > _MAX_CELLS:
-                text.append(_NOT_READ)
+                left = f"[not read: sheet {sheet.title}, row {row[0].row} and below]"
+                text += [_NOT_READ, left]
                 break
-            values = [str(cell.value) for cell in row if cell.value is not None]
+            values = [
+                value_text(cell.value, cell.data_type == "f")
+                for cell in row
+                if cell.value is not None
+            ]
             if values:
                 line = f"{row[0].row}: " + " | ".join(values)
                 first = first or line
@@ -172,8 +189,6 @@ def _deck(path: Path) -> tuple[list[str], list[str]]:
         shown = next((line for line in body if line.strip()), "")
         outline.append(f"[slide {number}] {shown.lstrip('# ')[:200]}")
         text += [f"[slide {number}]", *body]
-        if slide.has_notes_slide and slide.notes_slide.notes_text_frame:
-            text.append(f"[notes] {slide.notes_slide.notes_text_frame.text}")
     return outline, text
 
 
@@ -258,15 +273,19 @@ def request_note(
     redact: Callable[[str], str] | None,
 ) -> str | None:
     """The note that sends the request and the written files back; None when the request has few
-    parts or the turn wrote no file that can be read. The files' words reach the model here
-    without a tool result, so a stored secret in them is blanked here too."""
+    parts and removes nothing private, or the turn wrote no file that can be read. The files'
+    words reach the model here without a tool result, so a stored secret in them is blanked
+    here too."""
     names = written_files(turn, writers, (*OFFICE_SUFFIXES, ".pdf"))
     if not names:
         return None
     request = request_of(messages, turn)
-    if not has_many_parts(request):
+    many = has_many_parts(request)
+    removes = asks_for_removal(request)
+    if not many and not removes:
         return None
     shown: list[str] = []
+    read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []
     all_read = True
     seen: set[Path] = set()
@@ -274,7 +293,10 @@ def request_note(
     for name in reversed(names):
         if len(shown) == _FILES:
             all_read = False
-            break
+            # What was taken out has to be gone from every file, also one that isn't shown.
+            if not removes:
+                break
+        path = None
         try:
             path = resolve_file(name)
             if path in seen or not path.is_file():
@@ -283,8 +305,14 @@ def request_note(
             outline, text = _READERS[path.suffix.lower()](path)
             words = _all_words(path, text)
         except Exception:
-            # A file these libraries can't read is the delivery check's to report.
+            # The delivery check reports a damaged Office file. That nobody looked for what was to
+            # be taken out is said for every kind, such as a PDF behind a password.
             all_read = False
+            if removes and path is not None:
+                read.append((name, path, None))
+            continue
+        read.append((name, path, text))
+        if len(shown) == _FILES:
             continue
         whole = "\n".join(text)
         everything.append(words or "")
@@ -298,11 +326,14 @@ def request_note(
             lines.append(f"... {len(outline) - len(lines)} more")
         body = "\n".join(line[:300] for line in lines)
         shown.append(f'<file path="{name}" shown="outline only">\n{body}\n</file>')
-    if not shown:
+    removal = left_behind(request, read)
+    if not removal and not (many and shown):
         return None
     held = _plain("\n".join(everything))
     # What was not read can hold the words.
     absent = [q for q in _quoted(request) if _plain(q) not in held] if all_read else []
+    # The removal check reads places that `held` lacks, such as a PDF's attachments.
+    absent = [q for q in absent if f'- "{q}" in ' not in (removal or "")]
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
     note = REQUEST_CHECK.format(
@@ -310,4 +341,5 @@ def request_note(
         files="\n\n".join(reversed(shown)),
         absent=ABSENT.format(quotes="; ".join(absent)) if absent else "",
     )
+    note += removal or ""
     return redact(note) if redact is not None else note

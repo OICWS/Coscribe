@@ -18,7 +18,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from coscribe_xlsx import full_calc_on_load, snapshot
+from coscribe_xlsx import full_calc_on_load, snapshot, write_in_schema_order
 from coscribe_xlsx.columns import explicit_width_starts
 from coscribe_xlsx.parts import sheet_parts
 
@@ -75,7 +75,7 @@ def _open(
     base = edit.evidence["base"] if edit else CommitFiles({}, path).snapshot()
     if base["target"] is None:
         raise ValueError("Document revision conflict. The workbook disappeared.")
-    path = source or path
+    path = written.before = source or path
     workbook, dropped = load_watching(path)
     for sheet in workbook.worksheets:
         restore_inherited_widths(path, sheet)
@@ -141,11 +141,13 @@ def _save(workbook: Any, path: Path, *, empty_text: tuple[Any, ...] = ()) -> Pat
         workbook.calculation = CalcProperties()
     if workbook.calculation is not None:
         workbook.calculation.fullCalcOnLoad = on_load
+    write_in_schema_order()
     refresh_chart_caches(workbook)
     link_pivot_records(workbook)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = _temporary(path)
     wrapped = []
+    linked: list[Any] = []
     try:
         for cell in empty_text:
             # Do not mask a value changed in preparing the save.
@@ -153,12 +155,20 @@ def _save(workbook: Any, path: Path, *, empty_text: tuple[Any, ...] = ()) -> Pat
                 value = CellRichText([""])
                 cell.value = value
                 wrapped.append((cell, value))
+        for sheet in workbook.worksheets:
+            for cell in sheet._cells.values():
+                # openpyxl leaves out a cell without a value or a look, and its link with it.
+                if cell.hyperlink and cell._value is None and not (cell.has_style or cell.comment):
+                    cell._value = ""
+                    linked.append(cell)
         workbook.save(str(temporary))
         return temporary
     except BaseException:
         temporary.unlink(missing_ok=True)
         raise
     finally:
+        for cell in linked:
+            cell._value = None
         for cell, value in wrapped:
             if cell.value is value:
                 cell.value = ""
@@ -262,22 +272,22 @@ def _results(workbook: Any, values: Any, written: Written) -> dict[str, Any]:
 
 def recalculate_workbook(path: Path) -> dict[str, Any]:
     """The standalone tool has no requested cells. Only the derived caches may change."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     edit = _edit(path, "RecalculateSpreadsheet")
     if edit is None:
-        return recalculate(path)
+        return recalculate(path, original=path)
     workbook, _ = load_watching(path)
     edit.scope.before = snapshot(path, workbook)
     temporary = _temporary(path)
     try:
         shutil.copyfile(path, temporary)
-        result = recalculate(temporary)
+        result = recalculate(temporary, original=path)
         if result["status"] == "skipped":
             return result
         edit.require_checked(result)
-        saved = load_workbook(temporary)
-        fill_chart_values(temporary, saved, load_workbook(temporary, data_only=True))
+        saved = open_workbook(temporary)
+        fill_chart_values(temporary, saved, open_workbook(temporary, data_only=True))
         edit.verify(temporary, saved, result)
         if edit.scope.lost:
             raise ValueError("Excel save refused, it would lose " + ", ".join(edit.scope.lost))
@@ -330,7 +340,7 @@ def _finish(
     cell_edit: bool = False,
     edit: WorkbookEdit | None = None,
 ) -> dict[str, Any]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     existed = base is not None
     before = inventory(path) if existed else None
@@ -356,13 +366,17 @@ def _finish(
         # file could not carry; those are named here so the original is still kept.
         if refused and not any("form controls" in item for item in lost):
             lost.append(f"form controls on {', '.join(refused)}")
-        recalc = recalculate(temporary, before=edit.scope.before if edit else None)
+        recalc = recalculate(
+            temporary,
+            before=edit.scope.before if edit else None,
+            original=path if existed else None,
+        )
         if edit:
             edit.require_checked(recalc)
         if recalc.get("status") != "skipped":
             _widen(temporary, _formula_cells(workbook, written))
-        saved = load_workbook(str(temporary))
-        values = load_workbook(str(temporary), data_only=True)
+        saved = open_workbook(str(temporary))
+        values = open_workbook(str(temporary), data_only=True)
         if edit:
             fill_chart_values(temporary, saved, values)
             edit.original.charts(temporary, workbook, edit.scope.charts)
@@ -410,7 +424,7 @@ def _report(
         ),
         "recalc": recalc,
         **_results(saved, values, written),
-        "findings": check(saved, values, temporary, written),
+        **check(saved, values, temporary, written),
     }
     return report
 
@@ -460,7 +474,7 @@ def _finish_patch(
     like_left: dict[str, set[int]],
 ) -> dict[str, Any] | None:
     """Save changed cells without rebuilding the workbook, or None when that is not certain."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     temporary = _temporary(path)
     try:
@@ -474,8 +488,8 @@ def _finish_patch(
                     temporary, sheet, [sheet[c] for c, _ in cells], starts, like_left.get(name)
                 )
             _widen(temporary, _formula_cells(workbook, written))
-            saved = load_workbook(str(temporary))
-            values = load_workbook(str(temporary), data_only=True)
+            saved = open_workbook(str(temporary))
+            values = open_workbook(str(temporary), data_only=True)
             edit.verify(temporary, saved, recalc)
             if edit.scope.lost:
                 raise Unsupported("a change nobody asked for")
@@ -487,6 +501,36 @@ def _finish_patch(
         return {**report, **edit.commit(edit.files)}
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _array_values(workbook: Any) -> dict[tuple[str, str], dict[str, Any]]:
+    """What each range filled by one array formula holds, by sheet and range."""
+    from openpyxl.worksheet.formula import ArrayFormula
+
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+    for sheet in workbook.worksheets:
+        for cell in list(sheet._cells.values()):
+            if isinstance(cell.value, ArrayFormula) and ":" in cell.value.ref:
+                rows = sheet[cell.value.ref]
+                found[sheet.title, cell.value.ref] = {
+                    c.coordinate: c.value for row in rows for c in row
+                }
+    return found
+
+
+def _refuse_part_of_an_array(
+    workbook: Any, arrays: dict[tuple[str, str], dict[str, Any]], written: Written
+) -> None:
+    """Excel changes such a range only as a whole: the formula would write over the new value."""
+    for (name, area), values in arrays.items():
+        touched = {c for c, _ in written.cells.get(name, ())} & values.keys()
+        if touched == values.keys():
+            continue
+        if any(workbook[name][c].value != values[c] for c in touched):
+            raise ValueError(
+                f"{name}!{area} is filled by one array formula, so part of it cannot be changed. "
+                "Change the cells the formula reads, or write all of the range"
+            )
 
 
 def write_cells(
@@ -506,9 +550,11 @@ def write_cells(
             "read them, then write again with overwrite=true if they should be replaced"
         )
     patch = _patch(path, workbook, parsed, edit) if edit else None
+    arrays = _array_values(workbook)
     for block in parsed:
         for cell, looked in write_block(workbook, block):
             written.add(block.sheet, cell.coordinate, looked)
+    _refuse_part_of_an_array(workbook, arrays, written)
     followed = follow_headings(
         workbook, {name: [c for c, _ in cells] for name, cells in written.cells.items()}
     )

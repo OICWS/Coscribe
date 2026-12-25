@@ -18,15 +18,17 @@ from .findings import sheet_findings
 def workbook_findings(path: Path) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """The findings, and each check that could not run with why. Raises what openpyxl raises for
     a file it cannot read as a workbook."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     out_dir = Path(tempfile.mkdtemp(prefix="coscribe_book_check_"))
     try:
         copy = out_dir / path.name
         shutil.copyfile(path, copy)
-        recalc = recalculate(copy, cache_source=lambda: snapshot(copy, load_workbook(copy)))
-        workbook = load_workbook(str(copy))
-        shown = load_workbook(str(copy), data_only=True)
+        recalc = recalculate(
+            copy, cache_source=lambda: snapshot(copy, open_workbook(copy)), original=path
+        )
+        workbook = open_workbook(str(copy))
+        shown = open_workbook(str(copy), data_only=True)
         found = sheet_findings(workbook, shown, copy)
     finally:
         shutil.rmtree(out_dir, ignore_errors=True)

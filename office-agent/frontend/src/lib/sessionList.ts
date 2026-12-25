@@ -46,7 +46,8 @@ export function listSessions<T extends Listed>(
     .filter(
       (t) =>
         !text ||
-        threadLabel(t).toLowerCase().includes(text) ||
+        // The whole name, not the part of it the list has room for.
+        (t.preview || threadLabel(t)).replace(/\s+/g, " ").toLowerCase().includes(text) ||
         environmentName(t.environment).toLowerCase().includes(text),
     )
     .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""));

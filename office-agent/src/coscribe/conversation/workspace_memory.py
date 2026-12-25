@@ -66,6 +66,19 @@ def _limit(name: str) -> int:
     return 16_384 if name == _INDEX else 131_072
 
 
+def _continues_record(lines: list[bytes], index: int) -> bool:
+    # A blank line ends a paragraph, but an indented block still belongs to the list item.
+    following = index + 1
+    while following < len(lines) and not lines[following].strip(b" \t\r\n"):
+        following += 1
+    if following == len(lines):
+        return False
+    line = lines[following]
+    if following > index + 1:
+        return line.startswith((b" ", b"\t"))
+    return not line.startswith((b"- ", b"#"))
+
+
 def _archive_entries(raw: bytes, name: str) -> tuple[bytes, bytes]:
     # A record must be explicitly labelled, top-level and complete on one line.
     # Keep the original bytes, including any mixed line endings and trailing spaces.
@@ -81,7 +94,7 @@ def _archive_entries(raw: bytes, name: str) -> tuple[bytes, bytes]:
             protected = bool(_PROTECTED.search(text))
         if protected or not _HISTORICAL.match(text) or _PROTECTED.search(text):
             continue
-        if i + 1 < len(lines) and not lines[i + 1].startswith((b"- ", b"#", b"\r", b"\n")):
+        if _continues_record(lines, i):
             continue
         lines[i] = b"" if moved else pointer
         moved.extend(line)

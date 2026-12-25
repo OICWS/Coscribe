@@ -4,7 +4,8 @@ import math
 from pathlib import Path
 from typing import Any, Literal
 
-from .column_widths import chart_number_scale, displayed_text
+from .cell_text import displayed_text
+from .column_widths import chart_number_scale
 
 ChartKind = Literal["bar", "line", "stacked", "pie"]
 
@@ -66,7 +67,7 @@ def _series(sheet: Any, address: str, length: int) -> tuple[dict[str, Any], set[
             raise ValueError(_NO_VALUE.format(reference=reference))
         values.append(value)
         number_format = cell.number_format or "General"
-        display = displayed_text(value, number_format)
+        display = displayed_text(value, number_format).strip()
         formatted.append(display if len(display) <= 120 else str(value))
         scales.add(chart_number_scale(value, number_format))
     return {
@@ -90,7 +91,7 @@ def _keep_top(
         if rest:
             total = sum(item["values"][i] for i in rest)
             values.append(total)
-            display.append(displayed_text(total, item["format"]))
+            display.append(displayed_text(total, item["format"]).strip())
         item["values"], item["display"] = values, display
     return [labels[i] for i in kept] + ([rest_label] if rest else []), len(rest)
 
@@ -106,7 +107,7 @@ def read_chat_chart(
     top: int = 0,
     rest_label: str = "Other",
 ) -> dict[str, object]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     if path.suffix.lower() != ".xlsx":
         raise ValueError("Chat charts use an .xlsx workbook.")
@@ -123,7 +124,7 @@ def read_chat_chart(
             "Use 1 to 120 characters for a title, up to 40 for a unit and 1 to 40 for rest_label."
         )
     most = _MAX_LINE_POINTS if kind == "line" else _MAX_GROUPED if top else shown
-    workbook = load_workbook(path, read_only=True, data_only=True)
+    workbook = open_workbook(path, read_only=True, data_only=True)
     try:
         if sheet_name not in workbook.sheetnames:
             raise ValueError(f"Sheet {sheet_name!r} was not found in the workbook.")

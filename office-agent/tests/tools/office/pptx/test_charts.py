@@ -35,6 +35,22 @@ def test_add_pptx_chart_adds_a_chart_of_the_right_type(tmp_path: Path) -> None:
     assert charts[0].chart.chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED
 
 
+@pytest.mark.parametrize("chart_type", ["bar", "line"])
+def test_a_negative_bar_keeps_the_colour_of_its_series(tmp_path: Path, chart_type: str) -> None:
+    # Bug 389: with the element left out, PowerPoint fills the bar white.
+    from pptx import Presentation
+
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
+    data = CHART_TABLE.replace("120", "-120")
+    tools["AddSlideChart"](path="deck.pptx", slide=1, chart_type=chart_type, data=data)
+
+    slide = Presentation(tmp_path / "deck.pptx").slides[0]
+    [chart] = [shape.chart for shape in slide.shapes if shape.has_chart]
+    invert = chart._chartSpace.xpath(".//c:ser/c:invertIfNegative/@val")
+    assert invert == (["0", "0"] if chart_type == "bar" else [])
+
+
 def test_add_pptx_chart_rejects_unknown_chart_type(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")

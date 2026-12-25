@@ -4,7 +4,6 @@ its downloads, its comments, and the editor's reads and saves of one slide."""
 from __future__ import annotations
 
 import asyncio
-import getpass
 import sqlite3
 import zipfile
 from collections.abc import Callable
@@ -46,6 +45,7 @@ from ...tools import (
     slide_svg,
     step_history,
 )
+from ..comment_author import person_name, reply_author
 from ..doc_drafts import read_drafts, store_draft
 from ..preview_revision import read_preview
 from ..schemas import (
@@ -192,16 +192,14 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
         if found is None:
             return _no_deck(body.path)
         fields = body.model_dump(exclude={"path"})
-        return await _run(lambda: add_comment(found[0], author=_author(), **fields))
+        return await _run(lambda: add_comment(found[0], author=person_name(), **fields))
 
     async def post_reply(thread_id: str, comment_id: str, body: SlideCommentReply) -> Any:
         found = await _deck_file(state, thread_id, body.path)
         if found is None:
             return _no_deck(body.path)
-        author = "coscribe" if body.from_coscribe else _author()
-        return await _run(
-            lambda: reply_to_comment(found[0], comment_id, text=body.text, author=author)
-        )
+        author = reply_author(body.from_coscribe)
+        return await _run(lambda: reply_to_comment(found[0], comment_id, text=body.text, **author))
 
     async def post_state(thread_id: str, comment_id: str, body: SlideCommentState) -> Any:
         found = await _deck_file(state, thread_id, body.path)
@@ -405,11 +403,6 @@ def _edit_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(history, post_history, methods=["POST"])
     router.add_api_route("/api/threads/{thread_id}/slides/arrange", post_arrange, methods=["POST"])
     router.add_api_route("/api/threads/{thread_id}/slides/assets", post_asset, methods=["POST"])
-
-
-def _author() -> str:
-    # Word names a reviewer after the computer's user until one is set; comments do the same.
-    return getpass.getuser()
 
 
 async def _deck_file(

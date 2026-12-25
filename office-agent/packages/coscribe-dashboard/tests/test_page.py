@@ -81,3 +81,34 @@ def test_failed_read_leaves_a_renderable_page_without_partial_figures(
     assert b"draw()" in body
     assert page.read_bytes() == PAGE
     assert data.read_bytes() == b'[{"amount": 12}]'
+
+
+@pytest.mark.parametrize("number", ["9007199254740993", "-9007199254740993", "1" + "0" * 400 + "1"])
+def test_a_number_the_page_would_change_is_refused(page: Path, number: str) -> None:
+    data = dashboard_folder(page) / "data/sales.json"
+    data.write_text(f'[{{"order": {number}}}]', encoding="utf-8")
+    with pytest.raises(DashboardDataError, match="write it as text"):
+        read_dashboard_data(page)
+
+
+def test_numbers_and_ids_the_page_keeps_are_read(page: Path) -> None:
+    data = dashboard_folder(page) / "data/sales.json"
+    rows = [{"order": 9007199254740992}, {"order": "9007199254740993"}, {"order": 1.5}]
+    data.write_text(json.dumps(rows), encoding="utf-8")
+    assert read_dashboard_data(page)["datasets"]["sales"]["rows"] == rows
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        b'<!-- <head><script data-coscribe-lib="d3"></script></body> -->',
+        b'<!--><script>const note = "<!-- </body>";</script>',
+        b"<style>/* <!-- */</style>",
+    ],
+)
+def test_a_tag_in_a_comment_or_a_script_is_not_a_tag(page: Path, before: bytes) -> None:
+    plain = render_dashboard(page, PAGE)
+    assert render_dashboard(page, before + PAGE) == before + plain
+    inside = PAGE.replace(b"<script data", before.replace(b"<head>", b"") + b"<script data")
+    assert render_dashboard(page, inside).count(b"d3js.org") == plain.count(b"d3js.org") > 0
+    assert b'"d3"></script></head>' not in render_dashboard(page, inside)

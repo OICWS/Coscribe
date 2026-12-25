@@ -36,3 +36,7 @@ describe("amounts", () => {
     expect(escapeCurrencyDollars("$5$ and $2x$")).toBe("$5$ and $2x$");
   });
 });
+
+it("keeps every digit of an amount after an emoji", () => {
+  expect(escapeCurrencyDollars("💵 Budget: $125 and $350.")).toBe("💵 Budget: \\$125 and \\$350.");
+});

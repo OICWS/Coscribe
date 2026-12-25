@@ -19,9 +19,10 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
-from ._document_commit import copy_whole
+from . import document_files
 from ._edit_every_format import fold_office_editors
 from ._file_locks import file_lock, locked_by_path
+from ._known_fields import refuse_unknown_fields
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._read_every_format import PreviewHandles, fold_office_readers
@@ -420,9 +421,8 @@ class FileToolkit:
 
     @locked_by_path
     def edit_file_batch(self, path: str, edits: Sequence[Mapping[str, Any]]) -> dict[str, object]:
-        """Apply Edit's (old_text, new_text, replace_all) edits to one file in order, each
-        against the result of the ones before it, and write once: nothing is written unless
-        every edit applies."""
+        """Apply Edit's edits to one file in order, each against the result of the ones before
+        it, and write once: nothing is written unless every edit applies."""
         if not edits:
             raise ValueError("edits needs at least one {old_text, new_text} edit.")
         file_path = self._resolve(path, write=True)
@@ -433,15 +433,14 @@ class FileToolkit:
         original_content, encoding = self._read_for_edit(path, file_path)
         content = original_content
         for index, edit in enumerate(edits):
+            refuse_unknown_fields(edit, {"old_text", "new_text", "replace_all"}, f"edit {index}")
             old_text, new_text = edit.get("old_text"), edit.get("new_text")
             if not isinstance(old_text, str) or not old_text:
                 raise ValueError(f"edit {index} has no old_text.")
             if not isinstance(new_text, str):
                 raise ValueError(f'edit {index} has no new_text (to delete the text, pass "").')
             if old_text == new_text:
-                raise ValueError(
-                    f"edit {index}: old_text and new_text are identical -- nothing to change."
-                )
+                raise ValueError(f"edit {index}: old_text and new_text are identical.")
             occurrences = content.count(old_text)
             if occurrences == 0:
                 raise ValueError(
@@ -536,12 +535,16 @@ class FileToolkit:
                 f"Destination is a directory: {destination} -- give the copy's own file name."
             )
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        digest = copy_whole(source_path, dest_path, self._revisions.get(dest_path))
+        read, written = document_files.copy_document(
+            source_path, dest_path, self._revisions.get(dest_path), self._scope
+        )
         self._carry_revision(source_path, dest_path)
+        if dest_path in self._revisions:
+            self._revisions[dest_path] = bytes.fromhex(written)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
-            "receipt": {"source_sha256": digest, "output_sha256": digest},
+            "receipt": {"source_sha256": read, "output_sha256": written},
         }
 
 
@@ -643,9 +646,9 @@ def build_file_tools(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Search files under the workspace (or an allowed extra folder): text files by line,
-        Word by paragraph or table cell, Excel by sheet and cell (saved values), PowerPoint by
-        slide, PDF by page and line. Use it to find where something is before reading a
-        whole document; change what it finds with Edit, or RunPython for a bulk rewrite.
+        Word by paragraph or table cell (headers and notes too, not list numbers), Excel by sheet
+        and cell (saved values), PowerPoint by slide, PDF by page and line. Use it to find where
+        something is before reading a whole file; change it with Edit, or in bulk with RunPython.
 
         "content" returns `matches` (`{"path", location, "text"}`, with `before`/`after`
         when `context` is set), "files_with_matches" `files`, "count" `counts`. When

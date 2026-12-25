@@ -57,6 +57,10 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   request that ends by opening a page asks `markPage()` in `lib/nav.ts` before it sends. Add a new
   box or opener to the list in the matching class test (`components/keptDrafts.test.tsx`,
   `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
+- A key or a drop acts on the dialog in front only. A full-window layer that is not a form of its own
+  sits on `components/ModalDialog.tsx`. `lib/useWindowFileDrop.ts` finds an open dialog by its role or
+  its dimmed layer. A box where Enter sends ignores it while `isComposing`; add a new one to
+  `components/composingKeys.test.tsx`.
 - Unused files and exports fail `knip` (`knip.json`).
 - In the generated Slides source editor, free pictures and shapes show four corner grips.
   Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
@@ -101,8 +105,9 @@ directory to find them. A test that needs a DOM asks for jsdom in that file only
 
 `tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`) runs against a live `coscribe-web` and `npm run dev` (nightly, by hand, and before a matching UI or backend PR merges, in `.github/workflows/e2e.yml` with
 a stub model; `slides.spec.ts` builds a deck into the server's workspace
-(`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `e2e.yml` keeps one `SPECS` and one
-`EXCLUDED` list, and a spec file in neither fails the run, so add a new spec to one of them. The
+(`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `tests/e2e/specs.json` lists the
+specs that run and those left out with the reason. A spec file in neither fails the run, so add a new
+one there. Taking one off `run` needs the maintainer's label (`scripts/loosened.py`). The
 Slides specs also run on Windows in `windows-more-checks.yml`. `office-agent/tests/test_wire_ts.py` covers the generator.
 
 `tests/e2e/files-panel.spec.ts` checks original PowerPoint and Excel downloads after

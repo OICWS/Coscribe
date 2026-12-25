@@ -29,3 +29,26 @@ it("downloads nothing when what is typed can't be saved", async () => {
   await expect(exportDoc("t", "a.md", "markdown", () => Promise.reject(new Error("Unsaved")))).rejects.toThrow("Unsaved");
   expect(saved).not.toHaveBeenCalled();
 });
+
+it("prints a chart without its source, also while its data is edited", async () => {
+  document.body.innerHTML = `<div class="doc-page"><p class="doc-commented">Before</p><div class="doc-chart"><svg></svg></div>
+    <pre data-raw="chart">| Week | Sales |</pre><pre data-raw="html">&lt;b&gt;</pre><div class="doc-comment-row">Check this</div></div>`;
+  let printed = "";
+  const append = document.body.appendChild.bind(document.body);
+  vi.spyOn(document.body, "appendChild").mockImplementation((node) => {
+    append(node);
+    const frame = node as unknown as HTMLIFrameElement;
+    Object.defineProperty(frame.contentDocument, "fonts", { value: { ready: Promise.resolve() } });
+    frame.contentWindow!.print = () => {
+      printed = frame.contentDocument!.body.innerHTML;
+      frame.contentWindow!.dispatchEvent(new Event("afterprint"));
+    };
+    return node;
+  });
+  await exportDoc("t", "a.md", "pdf", null);
+  expect(printed).toContain("<svg>");
+  expect(printed).toContain("Before");
+  expect(printed).toContain("&lt;b&gt;");
+  expect(printed).not.toMatch(/Week|Check this|doc-commented/);
+  expect(document.querySelector("iframe")).toBeNull();
+});
