@@ -3,6 +3,7 @@ import { act, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScheduledTask } from "../types/settings";
+import "../lib/modalDialog.test.setup";
 
 window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
 const { TaskNotesSection } = await import("./TaskNotesSection");
@@ -78,7 +79,7 @@ afterEach(() => {
 });
 
 describe("workspace memory across conversation switches", () => {
-  const dialog = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+  const dialog = () => [...document.querySelectorAll("dialog")].at(-1)!;
   const box = () => dialog().querySelector("textarea")!;
   const click = (label: string) => act(async () => {
     [...dialog().querySelectorAll("button")].find(el => el.textContent?.trim() === label || el.getAttribute("aria-label") === label)!.click();

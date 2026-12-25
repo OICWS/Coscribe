@@ -1,4 +1,4 @@
-import { notes, WorkspaceNotesDialog } from "./environment";
+import { notes, useNotesLink, WorkspaceNotesDialog } from "./environment";
 import { msg } from "../lib/workspaceCopy";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -140,22 +140,6 @@ function useEnvironments(current: string) {
   const chosen = environments.find((e) => e.id === current);
   const label = chosen?.name ?? (current === DEFAULT_ENVIRONMENT ? msg("default") : msg("workspace"));
   return { environments, reload, label };
-}
-
-function useNotesLink(threadId?: string) {
-  const [dialog, setDialog] = useState<{ file?: string; revision?: string } | null>(null);
-  useEffect(() => {
-    if (!threadId) return;
-    const show = (event: Event) => {
-      const { detail } = event as CustomEvent<{ threadId: string; file: string; revision?: string }>;
-      if (detail?.threadId === threadId) {
-        setDialog({ file: detail.file, revision: detail.revision });
-      }
-    };
-    window.addEventListener("coscribe:memory", show);
-    return () => window.removeEventListener("coscribe:memory", show);
-  }, [threadId]);
-  return { dialog, setDialog };
 }
 
 /** Which environment this conversation uses: search, pick, edit one with its gear, or make a new

@@ -5,6 +5,7 @@ import { formatNumber } from "../../lib/i18n";
 import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
 import { byteSize, nearLimit, notes } from "./workspaceNotes";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ModalDialog } from "../ModalDialog";
 import { AlertCircleIcon, ArrowLeftIcon, ArrowUpIcon, CloseIcon, FolderIcon } from "../icons";
 import { ListSkeleton } from "../Skeleton";
 import { MemoryIndex, NoteEditor, NotePreview } from "./MemoryPages";
@@ -25,26 +26,6 @@ interface Props {
   initialTab?: Tab;
   rules?: ReactNode;
   rulesCount?: number;
-}
-
-// Keep the underlying conversation (or memory panel, during confirmation)
-// out of the tab order. Restore focus to the opener when the portal closes.
-function useDialogFocus<T extends HTMLElement>(open: boolean) {
-  const ref = useRef<T>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current?.closest<HTMLElement>('[role="dialog"]');
-    if (!open || !dialog) return;
-    const previous = document.activeElement;
-    const background = Array.from(document.body.children).filter((node): node is HTMLElement =>
-      node instanceof HTMLElement && !node.inert && !node.contains(dialog));
-    (dialog.querySelector("button") ?? dialog).focus({ preventScroll: true });
-    for (const node of background) node.inert = true;
-    return () => {
-      for (const node of background) node.inert = false;
-      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
-    };
-  }, [open]);
-  return ref;
 }
 
 function MemoryContent({ m, stale, onBack, onRemove }: {
@@ -162,8 +143,6 @@ export function WorkspaceNotesDialog({ threadId, workspaceName, onClose, onDraft
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [request, setRequest] = useState("");
   const titleId = useId();
-  const dialog = useDialogFocus<HTMLDivElement>(true);
-  const question = useDialogFocus<HTMLSpanElement>(!!confirm);
   const changed = !!m.view && m.goal !== m.view.goal;
   const stale = !!m.file && !!initialRevision && initialFile === m.file.file && initialRevision !== m.file.revision;
   function close() {
@@ -183,16 +162,18 @@ export function WorkspaceNotesDialog({ threadId, workspaceName, onClose, onDraft
     if (confirm === "archive") void m.archive();
   }
   return createPortal(
-    <div className={DIALOG_BACKDROP_CLASS} onClick={event => { if (event.target === event.currentTarget) close(); }}
+    // Escape goes back one step here. Left to the browser, a second one would close it unasked.
+    <ModalDialog className={DIALOG_BACKDROP_CLASS} aria-labelledby={titleId} closedby="none"
+      onClick={event => { if (event.target === event.currentTarget) close(); }}
       onKeyDown={event => {
         if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
+        event.preventDefault();
         event.stopPropagation();
         if (confirm) setConfirm(null);
         else if (!m.busy && tab === "memory" && (m.draft || m.file)) back();
         else close();
       }}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
-        className="flex h-[min(780px,100%)] w-full max-w-[768px] flex-col overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] text-[14.25px] leading-[21px] tracking-[0.01em] [--muted:#686665] dark:[--muted:#bfbdbc] shadow-[var(--shadow)]">
+      <div className="flex h-[min(780px,100%)] w-full max-w-[768px] flex-col overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] text-[14.25px] leading-[21px] tracking-[0.01em] [--muted:#686665] dark:[--muted:#bfbdbc] shadow-[var(--shadow)]">
         <header className="flex min-h-[39px] shrink-0 items-center gap-2 pt-1.5 pr-2 pb-1 pl-3.5">
           <FolderIcon className="size-4 shrink-0" />
           <h2 className="mr-auto truncate font-medium" id={titleId}>{workspaceName}</h2>
@@ -216,10 +197,10 @@ export function WorkspaceNotesDialog({ threadId, workspaceName, onClose, onDraft
       </div>
       {confirm && <ConfirmDialog tone={confirm === "archive" ? "neutral" : "danger"}
         title={confirm === "archive" ? notes("confirmArchive") : confirm === "delete" ? notes("confirmDelete", { file: m.file!.file }) : notes("confirmDiscard")}
-        description={<span ref={question}>{notes(confirm === "archive" ? "archiveHint" : confirm === "delete" ? "deleteHint" : "discardHint")}</span>}
+        description={notes(confirm === "archive" ? "archiveHint" : confirm === "delete" ? "deleteHint" : "discardHint")}
         confirmLabel={notes(confirm === "archive" ? "organize" : confirm === "delete" ? "delete" : "discard")} cancelLabel={notes("cancel")}
         onCancel={() => setConfirm(null)} onConfirm={accept} />}
-    </div>,
+    </ModalDialog>,
     document.body,
   );
 }

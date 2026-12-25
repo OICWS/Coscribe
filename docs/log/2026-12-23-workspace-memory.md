@@ -7,6 +7,8 @@
   If it changed outside Coscribe, review the new contents first.
 - Draft a request without sending it, or explicitly archive labelled completed work and logs.
   The original index stays in place until the archive has been verified. See decision 0099.
+- The dialog is the browser's own modal: Tab stays inside it, fields included, and Escape goes back
+  one step or asks before it drops unsaved text. A confirmation opened over a modal is modal too.
 
 ## Not verified
 - A synchronized folder on Windows, real model responses and translated text at every zoom.

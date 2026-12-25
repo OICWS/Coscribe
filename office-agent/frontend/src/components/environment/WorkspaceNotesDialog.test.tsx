@@ -3,6 +3,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
+import "../../lib/modalDialog.test.setup";
 import { WorkspaceNotesDialog } from "./WorkspaceNotesDialog";
 
 const index = { file: "MEMORY.md", revision: "r1", trusted: true, text: "汉".repeat(4500) };
@@ -37,7 +38,7 @@ const render = (props: Partial<ComponentProps<typeof WorkspaceNotesDialog>> = {}
   root.render(<WorkspaceNotesDialog threadId="a/b" workspaceName="Test" onClose={onClose} onDraft={onDraft} {...props}/>);
 });
 const body = () => document.body.textContent;
-const dialog = () => Array.from(document.querySelectorAll('[role="dialog"]')).at(-1)!;
+const dialog = () => Array.from(document.querySelectorAll("dialog")).at(-1)!;
 const find = (name: string) => Array.from(dialog().querySelectorAll("button")).find(el =>
   el.getAttribute("aria-label") === name || el.textContent?.trim() === name);
 const click = (name: string) => act(async () => { find(name)!.click(); });
@@ -100,12 +101,12 @@ it("saves goal and auto memory separately with the currently confirmed settings 
 it("respects read-only permissions, escapes the file first and restores keyboard focus on close", async () => {
   respond({ ...view, writable: false }, topic);
   await render({ initialFile: topic.file });
-  expect(opener.inert).toBe(true);
+  expect(dialog().open).toBe(true);
   expect(document.activeElement).toBe(find("Close workspace"));
   expect(find("Use this file")).toBeUndefined();
   expect(find("Edit")).toBeUndefined();
   expect(find("Delete")).toBeUndefined();
-  const escape = () => act(async () => { dialog().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  const escape = () => act(async () => { dialog().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await escape();
   expect(find("Auto memory")?.disabled).toBe(true);
   expect(dialog().querySelector("textarea")?.readOnly).toBe(true);
@@ -114,7 +115,6 @@ it("respects read-only permissions, escapes the file first and restores keyboard
   await escape();
   expect(onClose).toHaveBeenCalledOnce();
   await act(async () => root.render(null));
-  expect(opener.inert).toBe(false);
   expect(document.activeElement).toBe(opener);
 });
 
@@ -210,4 +210,45 @@ it("rejects paths before a request, including forged links, and accepts a short 
   await edit("input", "项目");
   expect(find("保存")?.disabled).toBe(false);
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+const key = (name: string, shiftKey = false) => act(async () => {
+  document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
+});
+
+it("keeps Tab in the layer in front, past fields as well as buttons, and Escape takes one step back", async () => {
+  respond({ ...view, workspace: "another folder" });
+  await render();
+  const first = find("Close workspace")!;
+  const last = dialog().querySelector<HTMLElement>("textarea[aria-label^='Tell']")!;
+  expect(document.activeElement).toBe(first);
+  await key("Tab", true);
+  expect(document.activeElement).toBe(last);
+  await key("Tab");
+  expect(document.activeElement).toBe(first);
+
+  await edit("textarea", "Read");
+  await click("Close workspace");
+  // The question is a modal dialog of its own, over the one it asks about.
+  expect(document.querySelectorAll("dialog[open]")).toHaveLength(2);
+  expect(document.activeElement).toBe(find("Cancel"));
+  await key("Tab", true);
+  expect(document.activeElement).toBe(find("Discard changes"));
+  await key("Tab");
+  expect(document.activeElement).toBe(find("Cancel"));
+  await key("Escape");
+  expect(document.querySelectorAll("dialog")).toHaveLength(1);
+  expect(document.activeElement).toBe(find("Close workspace"));
+  expect(dialog().querySelector("textarea")?.value).toBe("Read");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("does not close when a dialog or a file picker inside it is cancelled", async () => {
+  respond({ ...view, workspace: "another folder" });
+  await render();
+  await edit("textarea", "Read");
+  await click("Close workspace");
+  await act(async () => { dialog().dispatchEvent(new Event("cancel", { cancelable: true })); });
+  expect(document.querySelectorAll("dialog")).toHaveLength(1);
+  expect(onClose).not.toHaveBeenCalled();
 });
