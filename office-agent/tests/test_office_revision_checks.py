@@ -14,6 +14,7 @@ from coscribe.config import Settings
 from coscribe.coordinator import build_coordinator_agent
 from coscribe.runtime import current_agent, get_tool_metadata
 from coscribe.runtime_lg.agent import _edit_guard
+from coscribe.tools import _what_changed
 from coscribe.tools.exec import isolation, node_scripts, scripts
 
 from .web.helpers import _stub_script_env
@@ -196,14 +197,14 @@ def test_scans_cannot_establish_a_revision(
         b["WriteCells"](path.name, _cells(120), overwrite=True)
 
     module = scripts if runner == "RunPython" else node_scripts
-    scan = module.with_files_written
+    scan = _what_changed.with_files_written
 
     def during(*args: Any) -> Any:
         if when in {"during", "replaced"}:
             save()
         return scan(*args)
 
-    monkeypatch.setattr(module, "with_files_written", during)
+    monkeypatch.setattr(_what_changed, "with_files_written", during)
     if when == "before":
         save()
     code = "print(7)" if runner == "RunPython" else "console.log(7)"
@@ -392,14 +393,14 @@ def test_word_review_accepts_only_the_script_output(
         peer.save(path)
 
     module = scripts if runner == "RunPython" else node_scripts
-    scan = module.with_files_written
+    scan = _what_changed.with_files_written
 
     def during(*args: Any) -> Any:
         if when == "during":
             peer_save()
         return scan(*args)
 
-    monkeypatch.setattr(module, "with_files_written", during)
+    monkeypatch.setattr(_what_changed, "with_files_written", during)
     if when == "before":
         peer_save()
     code = "print(7)" if runner == "RunPython" else "console.log(7)"
