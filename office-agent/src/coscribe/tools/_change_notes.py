@@ -507,20 +507,25 @@ def _held_behind(part: Any, kind: str, number: int, found: dict[str, tuple[str, 
             _held_behind(link.target_part, kind, number, found)
 
 
-def _parts_drawn_from(parts: list[str], held: dict[str, tuple[str, int]], notes: Notes) -> None:
-    """Notes the slides whose objects draw from a part that differs, and what of it no list says."""
+def _whose(key: str) -> str:
+    """The part whose links a `.rels` part holds; any other part is its own."""
+    return key.replace("_rels/", "").removesuffix(".rels") if key.endswith(".rels") else key
+
+
+def _parts_drawn_from(
+    parts: list[str], held: dict[str, tuple[str, int]], both: Collection[str], notes: Notes
+) -> None:
+    """Notes the slides whose objects draw from a part that differs, and what of it no list says.
+    `both` names the parts that the deck had and has."""
+    charted = {held[part][1] for part in both if held[part][0] == "chart"}
     for key in parts:
-        folder, name = posixpath.split(key)
-        owner = key
-        if key.endswith(".rels"):
-            owner = posixpath.join(posixpath.dirname(folder), name.removesuffix(".rels"))
+        owner = _whose(key)
         kind, number = held.get(owner, ("", 0))
         if kind in ("slide", "notes", "image") or key.startswith(("added slide", "[Content")):
             continue
         notes.drawn_from.add(number)
-        # A chart that is itself the same doesn't show what its workbook now says.
-        charts = {p for p, at in held.items() if at == ("chart", number)}
-        if kind == "package behind the chart" and not charts & set(parts):
+        # A chart is no proof of what its workbook says, unless both came or went.
+        if kind == "package behind the chart" and (owner in both or number in charted):
             notes.not_compared.append(f"slide {number}: the cells of the workbook behind a chart")
 
 
@@ -565,7 +570,8 @@ def deck_notes(before: bytes, after: bytes, told: Collection[tuple[Any, ...]] = 
             label = _shape_name(shape_now) if shape_now is not None else f"object {shape_at}"
             notes.changes.append(f'slide {slide_at}, "{label}": {"; ".join(said_of)}')
     before_parts = _held_by_slides(old)
-    held = before_parts | _held_by_slides(new)
+    after_parts = _held_by_slides(new)
+    held = before_parts | after_parts
     for key in report.unverified:
         part = key.removeprefix("Missing or ambiguous slide: ")
         if part != key and part in before_parts:
@@ -580,7 +586,7 @@ def deck_notes(before: bytes, after: bytes, told: Collection[tuple[Any, ...]] = 
         if at_now := later.get(slide.slide_id):
             notes.changes += _slide_rest(slide, new[at_now], at_now)
     notes.changes += _other_types(before, after)
-    _parts_drawn_from(parts, held, notes)
+    _parts_drawn_from(parts, held, before_parts.keys() & after_parts.keys(), notes)
     for key in parts:
         notes.changes += _deck_part(key, parts, held, before_parts, old, new, later, by_shape)
     notes.changes = list(dict.fromkeys(notes.changes))
@@ -670,12 +676,9 @@ def _deck_part(
     if key == "[Content_Types].xml":
         # It lists the parts, so one that came or went is in it too.
         return []
-    owner = key
-    if key.endswith(".rels"):
-        folder, name = posixpath.split(key)
-        owner = posixpath.join(posixpath.dirname(folder), name.removesuffix(".rels"))
-        if owner in parts and owner not in before_parts:
-            return []
+    owner = _whose(key)
+    if owner != key and owner in parts and owner not in before_parts:
+        return []
     if owner in before_parts and before_parts[owner][0] == "slide":
         then = old[before_parts[owner][1]]
         number = later.get(then.slide_id)

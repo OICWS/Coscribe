@@ -510,11 +510,22 @@ def test_a_changed_workbook_behind_the_same_chart_is_said_to_be_unread(cached: b
     assert "workbook behind a chart" in str(said["not_compared"]) and "everything_else" not in said
     assert ("unsupported chart data" in str(said["not_compared"])) != cached
 
-    def retell(deck: Any) -> None:
+    # A chart that differs too, here by its title, doesn't show what its workbook says.
+    def rename_too(deck: Any) -> None:
+        edit(deck)
+        chart = next(s.chart for s in deck.slides[0].shapes if s.has_chart)
+        chart.chart_title.text_frame.text = "Stock update"
+
+    said = _edited(_saved(deck), rename_too)
+    assert "workbook behind a chart" in str(said["not_compared"]) and "everything_else" not in said
+
+
+def test_a_new_chart_has_no_earlier_workbook_to_compare() -> None:
+    def edit(deck: Any) -> None:
         data = CategoryChartData()
         data.categories = ["East", "West"]
-        data.add_series("Units", (99, 20))
-        next(s for s in deck.slides[0].shapes if s.has_chart).chart.replace_data(data)
+        data.add_series("Units", (17, 20))
+        size = Inches(1), Inches(1), Inches(4), Inches(3)
+        deck.slides[0].shapes.add_chart(XL_CHART_TYPE.PIE, *size, data)
 
-    if cached:
-        assert "everything_else" in _edited(_saved(deck), retell)
+    assert "not_compared" not in _edited(_deck(), edit)
