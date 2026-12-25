@@ -36,5 +36,14 @@ export function replayWithLiveRows(
   // A replay on a connection that already had one comes after a turn, and holds all of it.
   if (state.historyReceived) return replayed;
   const shown = state.items.filter((item) => !state.earlier.has(item.id));
-  return shown.length === 0 ? replayed : [...replayed, ...liveRows(replayed, shown, state.turnInFlight)];
+  if (shown.length === 0) return replayed;
+  const live = liveRows(replayed, shown, state.turnInFlight);
+  // A reply is saved a moment before the event that ends it. The saved row then stands for the
+  // one being written, and stays open so that event closes it instead of adding another.
+  const writing = live.at(-1);
+  const last = replayed.at(-1);
+  if (writing?.kind === "agent" && writing.streaming && writing.text.trim() && last?.kind === "agent" && last.text.trim().endsWith(writing.text.trim())) {
+    return [...replayed.slice(0, -1), { ...last, id: writing.id, streaming: true }];
+  }
+  return [...replayed, ...live];
 }

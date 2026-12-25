@@ -45,6 +45,15 @@ describe("a history that arrives after the running turn's events", () => {
     expect(rows(run(replied, history(asked, { kind: "agent", text: "Here is the deck" })))).toEqual(["Make a deck", "Here is the deck"]);
   });
 
+  it("shows a reply once when it was saved before the event that ends it", () => {
+    const writing = run(opened(), { type: "agent_delta", text: "is the deck" });
+    const loaded = run(writing, history(asked, { kind: "agent", text: "Here is the deck" }));
+    expect(rows(loaded)).toEqual(["Make a deck", "Here is the deck"]);
+    const ended = run(loaded, { type: "agent_message", text: "Here is the deck" });
+    expect(rows(ended)).toEqual(["Make a deck", "Here is the deck"]);
+    expect(ended.items[1]).toMatchObject({ streaming: false });
+  });
+
   it("drops what the connection before it showed, and an approval the server sends again", () => {
     const old = run(opened(), history(asked), started);
     const back = run(old, { type: "local_connection_reset" }, waits("Write", {}), history(asked, saved));
