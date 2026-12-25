@@ -81,7 +81,9 @@ function MemoryContent({ m, stale, onBack, onRemove }: {
                 onTrust={view.writable ? () => m.write(file) : undefined} />
             </>
           ) : (
-            <MemoryIndex view={view} goal={m.goal} onGoal={m.setGoal} onSave={m.save} onOpen={m.open}
+            <MemoryIndex view={view} goal={m.goal}
+              conflict={m.goalConflict && view.writable ? { onKeep: m.keepGoal, onDrop: m.dropGoal } : undefined}
+              onGoal={m.setGoal} onSave={m.save} onOpen={m.open}
               onNew={name => m.edit({ file: name, text: "", revision: null })} />
           )}
         </fieldset>

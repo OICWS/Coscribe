@@ -28,8 +28,25 @@ function NoteRow({ entry, onClick }: { entry: MemoryView["files"][number]; onCli
   );
 }
 
-export function MemoryIndex({ view, goal, onGoal, onSave, onOpen, onNew }: {
+/** The goal was changed elsewhere while this one was being written: both texts, and a choice. */
+function GoalConflict({ saved, onKeep, onDrop }: { saved: string; onKeep: () => void; onDrop: () => void }) {
+  return (
+    <div role="group" aria-label={notes("goalChanged")} className="mt-3 mb-6 rounded-xl border border-[var(--border)] p-3">
+      <p className="font-medium">{notes("goalChanged")}</p>
+      <p className={`mt-1 ${muted}`}>{notes("goalChangedHint")}</p>
+      <p className="mt-2 max-h-40 overflow-y-auto rounded-lg bg-[var(--card-bg)] px-3 py-2 whitespace-pre-wrap">{saved || notes("noGoal")}</p>
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <button type="button" className={secondaryButton} onClick={onDrop}>{notes("useSavedGoal")}</button>
+        <button type="button" className={secondaryButton} onClick={onKeep}>{notes("keepMyGoal")}</button>
+      </div>
+    </div>
+  );
+}
+
+export function MemoryIndex({ view, goal, conflict, onGoal, onSave, onOpen, onNew }: {
   view: MemoryView;
+  /** Set while the stored goal changed under an unsaved one. */
+  conflict?: { onKeep: () => void; onDrop: () => void };
   goal: string;
   onGoal: (value: string) => void;
   onSave: (auto: boolean) => void;
@@ -49,11 +66,12 @@ export function MemoryIndex({ view, goal, onGoal, onSave, onOpen, onNew }: {
         className={`${inputClass} mt-3 block h-20 resize-y border-transparent! bg-[var(--card-bg)]!`} />
       <div className="mt-2 mb-6 flex min-h-8 flex-wrap items-center justify-end gap-2">
         <span className={`text-[13px] tabular-nums ${muted}`}>{formatNumber(goal.length)} / {formatNumber(8000)}</span>
-        {changed && <>
+        {changed && !conflict && <>
           <button type="button" className={secondaryButton} onClick={() => onGoal(view.goal)}>{notes("cancel")}</button>
           <button type="button" className={primaryButton} disabled={!view.writable} onClick={() => onSave(view.auto)}>{notes("save")}</button>
         </>}
       </div>
+      {conflict && <GoalConflict saved={view.goal} {...conflict} />}
       <ToggleRow className="items-start [&>span>span:first-child]:font-medium [&_.text-xs]:text-sm" label={notes("auto")} hint={notes("autoHint")} on={view.auto} onChange={onSave} disabled={!view.writable || changed} />
       <h3 className="mt-5 mb-3 font-medium">{notes("index")}</h3>
       <div className="-mx-2 border-t border-[var(--border)]">

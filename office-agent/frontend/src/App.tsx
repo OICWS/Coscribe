@@ -795,7 +795,7 @@ function App() {
           />
         )
       }
-      environmentPicker={<EnvironmentPicker key={JSON.stringify([threadId, state.environment, state.workspaceRoot])}
+      environmentPicker={<EnvironmentPicker
           conversation={{ threadId, canDraft: !composerHasDraft, onDraft: (text) => setPendingComposerDraft({ text }) }}
           current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />}
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}

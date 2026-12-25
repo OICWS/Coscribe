@@ -121,9 +121,12 @@ describe("workspace memory across conversation switches", () => {
     expect(box().value).toBe("Draft goal");
     await click("Auto memory");
     expect(put).toHaveBeenCalledTimes(2);
+    // The goal was written on v1 and v2 is stored: it is saved only after a look at both.
+    expect(dialog().textContent).toContain("This is the goal saved now");
+    await click("Keep my text");
     await click("Save");
     expect(put).toHaveBeenLastCalledWith("/api/threads/again/memory",
-      { workspace: "team", expected_revision: "v1", goal: "Draft goal", auto: false });
+      { workspace: "team", expected_revision: "v2", goal: "Draft goal", auto: false });
     await open("retry", "team", "v2", put);
     expect(box().value).toBe("Draft goal");
     await click("Cancel");

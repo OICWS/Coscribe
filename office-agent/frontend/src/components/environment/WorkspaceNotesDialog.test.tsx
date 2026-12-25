@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
 import "../../lib/modalDialog.test.setup";
+import { useNotesLink } from "./useNotesLink";
 import { WorkspaceNotesDialog } from "./WorkspaceNotesDialog";
 
 const index = { file: "MEMORY.md", revision: "r1", trusted: true, text: "汉".repeat(4500) };
@@ -251,4 +252,45 @@ it("does not close when a dialog or a file picker inside it is cancelled", async
   await act(async () => { dialog().dispatchEvent(new Event("cancel", { cancelable: true })); });
   expect(document.querySelectorAll("dialog")).toHaveLength(1);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("shows the goal another window saved beside the refused one, and saves only what was chosen", async () => {
+  const mine = { ...view, workspace: "two windows" };
+  const theirs = { ...mine, goal: "Theirs", revision: "s2" };
+  respond(mine, 409, theirs, { ...theirs, goal: "Mine", revision: "s3" });
+  await render();
+  await edit("textarea", "Mine");
+  await click("Save");
+  expect(dialog().querySelector("textarea")?.value).toBe("Mine");
+  expect(dialog().querySelector('[role="group"]')?.textContent).toContain("Theirs");
+  expect(find("Save")).toBeUndefined();
+  // Choosing one's own text writes nothing yet.
+  await click("Keep my text");
+  expect(request).toHaveBeenCalledTimes(3);
+  await click("Save");
+  expect(lastBody()).toEqual({ workspace: "two windows", expected_revision: "s2", goal: "Mine", auto: false });
+  expect(find("Keep my text")).toBeUndefined();
+
+  respond(409, { ...theirs, revision: "s4" });
+  await edit("textarea", "Mine again");
+  await click("Save");
+  await click("Use the saved goal");
+  expect(dialog().querySelector("textarea")?.value).toBe("Theirs");
+  expect(body()).not.toContain("changed elsewhere");
+  expect(request).toHaveBeenCalledTimes(6);
+});
+
+it("closes the dialog when the conversation moves to another workspace, without a new picker", async () => {
+  let link!: ReturnType<typeof useNotesLink>;
+  function Picker({ scope }: { scope: string }) {
+    link = useNotesLink("a/b", scope);
+    return <button>{link.dialog ? "open" : "closed"}</button>;
+  }
+  await act(async () => root.render(<Picker scope="one" />));
+  const picker = document.querySelector("div button")!;
+  await act(async () => link.setDialog({}));
+  expect(picker.textContent).toBe("open");
+  await act(async () => root.render(<Picker scope="two" />));
+  expect(picker.textContent).toBe("closed");
+  expect(picker.isConnected).toBe(true);
 });
