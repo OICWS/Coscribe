@@ -25,7 +25,7 @@ _A_FILE = re.compile(r"[\w./\\-]+\.[A-Za-z]{2,5}\b")
 # A code (TRAIN-042) or an amount. A small whole number is more often a count of things to do.
 _VALUE = re.compile(
     r"(?<![A-Za-z0-9_.])(?:(?<!-)[A-Za-z]+(?:[-_/][A-Za-z0-9]+)*[-_/]\d[A-Za-z0-9_-]*"
-    r"|\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,})(?![A-Za-z0-9_])"
+    r"|(?:(?<![\w)])[-\u2212])?(?:\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,}))(?![A-Za-z0-9_])"
 )
 
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
@@ -38,12 +38,15 @@ def exact_values(request: str) -> list[str]:
 
 def holds_value(held: str, value: str) -> bool:
     """Whether the text has this code or amount itself, not a longer one it is a part of. 1,140 may
-    be written 1140 or 1140.00."""
-    value, held = (_THOUSANDS.sub("", text.casefold()) for text in (value, held))
-    ends = (r"(?<![\d.])", r"(?!\d|\.\d*[1-9])")
-    if not value[0].isdigit():
+    be written 1140 or 1140.00, but not -1140."""
+    value, held = (
+        _THOUSANDS.sub("", text.casefold().replace("\u2212", "-")) for text in (value, held)
+    )
+    number = value.lstrip("-")[0].isdigit()
+    ends = (r"(?<![\d.])(?<!\s-)(?<!\(-)(?<!^-)", r"(?!\d|\.\d*[1-9])")
+    if not number:
         ends = (r"(?<![a-z0-9_])", r"(?![a-z0-9_])")
-    zeros = "0*" if "." in value and value[0].isdigit() else ""
+    zeros = "0*" if number and "." in value else ""
     return re.search(ends[0] + re.escape(value) + zeros + ends[1], held) is not None
 
 
@@ -91,10 +94,10 @@ class ChangeLists:
         )
 
     def _gave_way(self, words: str, named: Sequence[str]) -> bool:
-        """`Draft` to `Final`: what stands there now is what the request names next to it. A text
-        that is only gone can be one the user wanted kept."""
+        """`Draft` to `Final`: what stands there now is what the request names next. A text that
+        is only gone can be one the user wanted kept, and `Final` to `Draft` is the wrong way."""
         at = named.index(words)
-        beside = [*named[max(at - 1, 0) : at], *named[at + 1 : at + 2]]
+        after = named[at + 1 : at + 2]
         for entry in self._entries:
             changes = entry.get("changes")
             places: dict[str, list[str]] = {}
@@ -105,7 +108,7 @@ class ChangeLists:
                 place[1] += str(change.get("after", "")).casefold() + "\n"
             for was, now in places.values():
                 if words.casefold() in was and any(
-                    new.casefold() in now and new.casefold() not in was for new in beside
+                    new.casefold() in now and new.casefold() not in was for new in after
                 ):
                     return True
         return False

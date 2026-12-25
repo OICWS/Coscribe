@@ -93,7 +93,7 @@ def test_codes_and_amounts_are_values_and_counts_and_file_names_are_not() -> Non
         "1. 填 TRAIN-042，金额 $1,140，比例 0.64，缺测值 -9999。\n"
         "2. Take 12 rows from report-2024.xlsx, cell B5, on 2 slides."
     )
-    assert exact_values(request) == ["TRAIN-042", "1,140", "0.64", "9999"]
+    assert exact_values(request) == ["TRAIN-042", "1,140", "0.64", "-9999"]
 
 
 def _script(path: Path, before: list[str], after: list[str]) -> dict[str, Any]:
@@ -112,6 +112,12 @@ def test_a_quoted_text_that_is_only_gone_is_looked_at(tmp_path: Path) -> None:
     assert _note(tmp_path, kept, request=request) is None
     lost = _script(tmp_path / "r.docx", before, ["Record", "Final", "", "May 2"])
     assert "Signed by the board" in (_note(tmp_path, lost, request=request) or "")
+
+
+def test_a_replacement_made_the_wrong_way_round_is_looked_at(tmp_path: Path) -> None:
+    before = ["Record", "No. TRAIN-042", "Final", "Total 1140"]
+    said = _script(tmp_path / "r.docx", before, [*before[:2], "Draft", before[3]])
+    assert "Final" in (_note(tmp_path, said) or "").rsplit("words in a picture: ", 1)[1]
 
 
 def test_a_request_to_take_names_out_is_always_looked_at(tmp_path: Path) -> None:
@@ -134,6 +140,10 @@ def test_a_request_to_take_names_out_is_always_looked_at(tmp_path: Path) -> None
         ("0.645", "0.64", False),
         ("no. train-042.", "TRAIN-042", True),
         ("train-0421", "TRAIN-042", False),
+        ("missing: 9999", "-9999", False),
+        ("missing: \u22129999", "-9999", True),
+        ("total -1140", "1,140", False),
+        ("2019-1140", "1,140", True),
     ],
 )
 def test_a_longer_number_does_not_stand_for_the_one_asked_for(
