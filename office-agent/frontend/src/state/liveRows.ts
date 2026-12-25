@@ -1,6 +1,6 @@
 import type { LogItem } from "./reducer";
 
-const callOf = (item: Extract<LogItem, { kind: "tool" | "approval" }>) => JSON.stringify([item.toolName, item.arguments]);
+const callOf = (item: Extract<LogItem, { kind: "tool" | "approval" }>) => JSON.stringify([item.toolName, item.arguments, item.result]);
 // The replay draws these calls as cards of their own, and the saved card says how they ended.
 const SHOWN_AS_CARDS = new Set(["ExitPlanMode", "CreateScheduledTask", "EditScheduledTask"]);
 
@@ -8,7 +8,7 @@ const SHOWN_AS_CARDS = new Set(["ExitPlanMode", "CreateScheduledTask", "EditSche
  * added on this connection. `earlier` holds the rows of the connection before it.
  *
  * The server reads the history while the turn goes on, and a turn's events can arrive first. The
- * replay never holds a call still running, and may lack the newest results or reply. A row saved
+ * replay never holds a call still running, and may lack the newest results or reply. A reply saved
  * just before the event that ends it is the live one, left open so its event closes it instead
  * of adding another. The server sends open approvals and questions again after the replay. */
 export function replayWithLiveRows(
@@ -31,15 +31,15 @@ export function replayWithLiveRows(
       if (at < 0 || (item.streaming && at < rows.length - 1)) added.push(item);
       else if (item.streaming && saved.kind === "agent") rows[at] = { ...saved, id: item.id, streaming: true };
     } else if (item.kind === "tool" || (item.kind === "approval" && item.status === "approved")) {
-      const running = item.result === undefined && item.isError === undefined;
-      if (running && !state.turnInFlight) continue;
-      const at = rows.findLastIndex((row, i) => i >= turn && !matched.has(i) && row.kind === "tool" && callOf(row) === callOf(item));
-      // A call followed by a reply ended before that reply: it isn't the one running now.
-      if (at < 0 || (running && rows.slice(at).some((row) => row.kind === "agent"))) added.push(item);
-      else {
-        matched.add(at);
-        if (running) rows[at] = item;
+      if (item.result === undefined && item.isError === undefined) {
+        // Nothing tells a call saved just before its result event from an earlier one like it, so
+        // both stay: a row shown twice until the next load is better than a hidden result.
+        if (state.turnInFlight) added.push(item);
+        continue;
       }
+      const at = rows.findIndex((row, i) => i >= turn && !matched.has(i) && row.kind === "tool" && callOf(row) === callOf(item));
+      if (at < 0) added.push(item);
+      else matched.add(at);
     }
   }
   return [...rows, ...added];

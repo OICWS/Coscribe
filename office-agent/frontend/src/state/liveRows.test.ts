@@ -54,13 +54,12 @@ describe("a history that arrives after the running turn's events", () => {
     expect(ended.items[1]).toMatchObject({ streaming: false });
   });
 
-  it("shows a call once when it was saved before its result event", () => {
+  it("keeps an earlier call's result when the same call runs again", () => {
     const loaded = run(opened(), started, history(asked, saved));
-    expect(rows(loaded)).toEqual(["Make a deck", "BuildPresentation:running"]);
-    expect(rows(run(loaded, finished))).toEqual(["Make a deck", "BuildPresentation:built"]);
-    // The same call made again after a reply is another one.
-    const again = run(opened(), started, history(asked, saved, { kind: "agent", text: "Once more" }));
-    expect(rows(run(again, finished))).toEqual(["Make a deck", "BuildPresentation:built", "Once more", "BuildPresentation:built"]);
+    expect(rows(loaded)).toEqual(["Make a deck", "BuildPresentation:built", "BuildPresentation:running"]);
+    expect(rows(run(loaded, { ...finished, result: "built again" } as ChatAction))).toEqual(["Make a deck", "BuildPresentation:built", "BuildPresentation:built again"]);
+    const both = run(opened(), started, { ...finished, result: "built again" } as ChatAction, history(asked, saved));
+    expect(rows(both)).toEqual(["Make a deck", "BuildPresentation:built", "BuildPresentation:built again"]);
   });
 
   it("shows a plan answered in another tab as its card only", () => {
