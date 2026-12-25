@@ -46,6 +46,7 @@
   "loading": "Opening rules",
   "readOnly": "Rules are read-only. Check access to this folder and review any pending workspace settings.",
   "legacy": "This rule can only be viewed here.",
+  "configured": "Configured as {verdict}. It only affects actions that go through this approval step.",
   "notGated": "Configured as {verdict}. Reading and searching skip this approval step.",
   "unavailable": "Couldn’t open rules. Try again.",
   "denied": "Check your access to this folder and review pending workspace settings before trying again.",

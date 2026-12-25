@@ -23,7 +23,9 @@ const actionHint = { Write: "writeHint", Edit: "editHint", MultiEdit: "multiEdit
 const hint = "text-[13px] leading-snug text-[var(--muted)]";
 
 function behavior(row: WorkspaceRule) {
-  return /^(Read|Grep|Glob)(\(|$)/.test(row.rule) ? copy("notGated", { verdict: row.verdict }) : copy(row.verdict);
+  if (/^(Write|Edit|MultiEdit)(\(|$)/.test(row.rule)) return copy(row.verdict);
+  // Any other tool may never reach the approval step, so say what is set, not what will happen.
+  return copy(/^(Read|Grep|Glob)(\(|$)/.test(row.rule) ? "notGated" : "configured", { verdict: row.verdict });
 }
 
 export function WorkspaceSettingsDialog(props: SettingsProps) {

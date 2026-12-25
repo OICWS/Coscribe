@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 
-/** The workspace dialog of a conversation: open or not, and at which tab or file. A reference elsewhere on the
- * page opens it with a `coscribe:memory` event. */
-export function useNotesLink(threadId?: string) {
+/** The workspace dialog of a conversation: open or not, and at which tab or file. A reference
+ * elsewhere on the page opens it with a `coscribe:memory` event. It closes when `scope` (the workspace
+ * shown) changes. */
+export function useNotesLink(threadId: string | undefined, scope: string) {
   const [dialog, setDialog] = useState<{ tab?: "memory" | "rules"; file?: string; revision?: string } | null>(null);
+  const [shown, setShown] = useState(scope);
+  if (shown !== scope) {
+    setShown(scope);
+    setDialog(null);
+  }
   useEffect(() => {
     if (!threadId) return;
     const show = (event: Event) => {

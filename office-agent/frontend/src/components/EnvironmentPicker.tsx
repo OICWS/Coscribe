@@ -151,7 +151,7 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, c
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   useEffect(() => setPreview(false), [current, update?.saved]);
-  const { dialog, setDialog } = useNotesLink(!forTask && folder ? conversation?.threadId : undefined);
+  const { dialog, setDialog } = useNotesLink(!forTask && folder ? conversation?.threadId : undefined, JSON.stringify([conversation?.threadId, current, folder]));
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
   const [placement, setPlacement] = useState<CSSProperties | undefined>(undefined);

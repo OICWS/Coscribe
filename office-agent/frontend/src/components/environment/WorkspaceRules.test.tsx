@@ -273,3 +273,16 @@ it("opens a choice inside the rule editor's modal, where Escape closes only the 
   expect(document.querySelectorAll("dialog")).toHaveLength(2);
   expect(document.activeElement).toBe(button("Choose an action"));
 });
+
+it("promises a behavior only for the actions it knows go through approval", async () => {
+  const rules = ["Write(a.md)", "Read", "ReadDocumentReview", "Bash(git push)"]
+    .map((rule, id): WorkspaceRule => ({ id: String(id), rule, verdict: "deny", description: "", editable: id === 0 }));
+  await mount({ ...initial, workspace: "kinds", rules });
+  const shown = rules.map(({ rule }) => button(rule)!.textContent);
+  expect(shown[0]).toContain("Won’t do this");
+  expect(shown[1]).toContain("Reading and searching skip this approval step");
+  for (const text of shown.slice(2)) {
+    expect(text).toContain("Configured as deny. It only affects actions");
+    expect(text).not.toContain("Won’t do this");
+  }
+});

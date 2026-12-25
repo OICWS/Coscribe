@@ -78,16 +78,35 @@ export function useWorkspaceMemory(thread: string, initialFile?: string) {
   const [unedited, setUnedited] = useState<NoteDraft | null>(null);
   const goalEdit = usePendingEdit<GoalDraft>(`memory-goal:${view?.workspace}`, next =>
     run(async current => {
-      setView(await savePreferences(thread, { ...current, revision: next.revision }, next.goal, current.auto));
+      try {
+        setView(await savePreferences(thread, { ...current, revision: next.revision }, next.goal, current.auto));
+      } catch (reason) {
+        // Show what is stored now beside the text that was refused. The draft keeps its old
+        // revision, so nothing is saved over the other change until the person says so.
+        const latest = reason instanceof MemoryConflict && await memoryView(thread).catch(() => null);
+        if (latest && latest.workspace === current.workspace) setView(latest);
+        throw reason;
+      }
     }, "writeFailed"));
   const noteEdit = usePendingEdit<NoteDraft>(`memory-note:${view?.workspace}`, publish);
   const goal = goalEdit.value?.goal ?? view?.goal ?? "";
+  const goalConflict = !!view && !!goalEdit.value && goal !== view.goal && goalEdit.value.revision !== view.revision;
   const draft = noteEdit.value ?? unedited;
 
   function setGoal(text: string) {
     if (!view) return;
     if (text === view.goal) goalEdit.discard();
     else goalEdit.edit({ goal: text, revision: goalEdit.value?.revision ?? view.revision });
+  }
+  /** After the person has seen the stored goal: their text may now replace it. */
+  function keepGoal() {
+    if (!view) return;
+    setError(null);
+    goalEdit.edit({ goal, revision: view.revision });
+  }
+  function dropGoal() {
+    setError(null);
+    goalEdit.discard();
   }
   function save(auto: boolean) {
     if (goalEdit.value && goal !== view?.goal) return goalEdit.save();
@@ -152,5 +171,5 @@ export function useWorkspaceMemory(thread: string, initialFile?: string) {
   }
   return { view, file, draft, goal, dirty: !!noteEdit.value,
     busy: busy || (!!view && (goalEdit.busy || noteEdit.busy)),
-    error, setGoal, write, save, open, back, edit, remove, archive, retry, discard };
+    error, goalConflict, setGoal, keepGoal, dropGoal, write, save, open, back, edit, remove, archive, retry, discard };
 }
