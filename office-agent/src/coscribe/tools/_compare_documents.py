@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import difflib
 import re
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -160,6 +163,41 @@ def _diff(old: list[Item], new: list[Item], lines: bool = False) -> list[dict[st
     return changes
 
 
+class TooLong(Exception):
+    """The comparison was given a time and used it up."""
+
+
+_until: ContextVar[float | None] = ContextVar("comparison_until", default=None)
+
+
+@contextmanager
+def at_most(seconds: float) -> Iterator[None]:
+    """Stops with `TooLong` a comparison that takes longer: a few odd files (thousands of
+    reordered paragraphs, many long ones rewritten) would hold up the save they follow."""
+    token = _until.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _until.reset(token)
+
+
+class _Alignment(difflib.SequenceMatcher[Any]):
+    # Every alignment comes through one of these, again and again when it is a long one.
+    def set_seq2(self, b: Any) -> None:
+        _check_time()
+        super().set_seq2(b)
+
+    def find_longest_match(self, *args: Any, **kwargs: Any) -> Any:
+        _check_time()
+        return super().find_longest_match(*args, **kwargs)
+
+
+def _check_time() -> None:
+    until = _until.get()
+    if until is not None and time.monotonic() > until:
+        raise TooLong
+
+
 def changed_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int, int]]:
     """Where the two differ, as (from, to) in each. A list that repeats an item thousands of times
     is not searched for the shortest answer, which would take minutes."""
@@ -172,7 +210,7 @@ def changed_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int, in
     a, b = old[start : len(old) - end], new[start : len(new) - end]
     counts = Counter(b)
     many = sum(counts[item] for item in a) > _REPEATS
-    matcher = difflib.SequenceMatcher(None, a, b, autojunk=many)
+    matcher = _Alignment(None, a, b, autojunk=many)
     return [
         (start + i1, start + i2, start + j1, start + j2)
         for op, i1, i2, j1, j2 in matcher.get_opcodes()
@@ -235,12 +273,12 @@ def _first_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
 def _likeness(was: str, now: str) -> float:
     """How alike two items read, 0 below `_SAME_ITEM`: by letters, long ones by words, and very
     long ones by which words they have."""
-    matcher = difflib.SequenceMatcher(None, was, now, autojunk=False)
+    matcher = _Alignment(None, was, now, autojunk=False)
     if matcher.real_quick_ratio() < _SAME_ITEM or matcher.quick_ratio() < _SAME_ITEM:
         return 0.0
     if len(was) * len(now) > _BY_LETTERS:
         words = A_WORD.findall(was), A_WORD.findall(now)
-        by_words = difflib.SequenceMatcher(None, *words, autojunk=False)
+        by_words = _Alignment(None, *words, autojunk=False)
         exact = len(words[0]) * len(words[1]) <= _BY_WORDS
         ratio = by_words.ratio() if exact else by_words.quick_ratio()
     else:
@@ -254,9 +292,9 @@ def _change(
     if lines and was is not None and now is not None:
         # A slide's text is many lines: show the lines that differ, not the whole slide twice.
         old, new = was.split("\n"), now.split("\n")
-        ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
-        was = "\n".join(line for op, i1, i2, _, _ in ops if op != "equal" for line in old[i1:i2])
-        now = "\n".join(line for op, _, _, j1, j2 in ops if op != "equal" for line in new[j1:j2])
+        runs = changed_runs(old, new)
+        was = "\n".join(line for i1, i2, _, _ in runs for line in old[i1:i2])
+        now = "\n".join(line for _, _, j1, j2 in runs for line in new[j1:j2])
     change: dict[str, Any] = {"change": kind, "where": where}
     if was and was == now:
         change["moved"] = True
