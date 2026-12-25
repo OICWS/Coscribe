@@ -31,7 +31,7 @@ def test_the_sixth_open_pull_request_waits_and_the_first_five_do_not() -> None:
     assert gate.ahead(6, pulls[1:], OWNERS)[1] == []
 
 
-@pytest.mark.parametrize("name", ["codex", "planner"])
+@pytest.mark.parametrize("name", ["codex", "dots", "planner"])
 def test_an_agent_with_its_own_limit_may_have_eight_open(name: str) -> None:
     pulls = [_pull(n, name) for n in range(1, 10)]
     assert gate.ahead(8, pulls, OWNERS)[1] == []
