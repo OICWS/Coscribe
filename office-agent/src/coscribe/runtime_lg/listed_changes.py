@@ -3,7 +3,8 @@
 A tool or script that writes an Office file returns what differs from the file before it
 (tools/_what_changed.py), so the model has seen what it changed. Sending the request back beside
 the files is a whole step more, and is worth it only where a list is missing or cut, or where the
-request names something the files don't have and the lists don't show as replaced by what it names beside that."""
+request names something the files don't have and the lists don't show as replaced
+by what it names beside that."""
 
 from __future__ import annotations
 
@@ -76,8 +77,8 @@ class ChangeLists:
 
     def settle(self, files: Sequence[Path], absent: Sequence[str], named: Sequence[str]) -> bool:
         """Whether every one of `files` came with its whole list, something changed in them, and
-        what the request names and they lack gave way to what it names beside that. `named` is in the
-        request's order."""
+        what the request names and they lack gave way to what it names beside that. `named` is in
+        the request's order."""
         return (
             all(self._whole.get(file, False) for file in files)
             and any(
