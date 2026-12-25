@@ -123,7 +123,7 @@ class ChangeLists:
             )
             and all(not names_it(text, old) and self._gave_way(old, pairs[old]) for old in pairs)
             and len(others) < 2
-            and all(names_it(text, name) for name in others)
+            and all(names_it(text, name) for name in [*others, *pairs.values()])
         )
 
     def _gave_way(self, words: str, new: str) -> bool:

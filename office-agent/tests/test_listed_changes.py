@@ -128,6 +128,14 @@ def test_two_values_that_can_stand_in_each_others_place_are_looked_at(
     assert _note(tmp_path, said, request=_AMOUNT_TOO)
 
 
+def test_a_replacement_a_later_write_undid_is_looked_at(tmp_path: Path) -> None:
+    lines = ["No. TRAIN-042", "Draft", "?"]
+    first = _script(tmp_path / "r.docx", lines, [lines[0], "Final", "12"])
+    then = _script(tmp_path / "r.docx", [lines[0], "Final", "12"], [lines[0], "Rejected", "12"])
+    said = {**first, "what_changed": [*first["what_changed"], *then["what_changed"]]}
+    assert _note(tmp_path, said)
+
+
 def test_a_text_replaced_only_once_is_looked_at(tmp_path: Path) -> None:
     before = ["No. TRAIN-042", "Draft", "Draft", "?"]
     said = _script(tmp_path / "r.docx", before, [before[0], "Final", "Draft", "12"])
