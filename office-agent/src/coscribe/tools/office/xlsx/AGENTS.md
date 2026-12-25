@@ -25,7 +25,6 @@ or PowerPoint, or how the viewer draws a workbook.
   carry self-contained sparkline groups into the guarded copy. Keep the original untouched
   and distinguish `retained_in_copy` from `lost_if_saved_over_original`. Structural edits
   can invalidate the sparkline ranges and do not use this path.
-
 - Finish recalculation and chart caches on the stage. Compare fields against the bound
   edit before publishing an existing XLSX through `SingleFileCommit` (0084).
   Keep the requested changes and allowed consequences separate in the receipt.
@@ -35,9 +34,9 @@ or PowerPoint, or how the viewer draws a workbook.
   0097), and so are charts and the settings of a sheet (`object_patch.py`, 0098). Every other part
   keeps its bytes. What cannot be settled raises `Unsupported` and goes to the rebuild. A new
   operation of `EditSpreadsheet` is carried out in `engine_objects.py` first, and is patched only
-  where it can change no formula result. `affected.py` may name a formula too many, never one too few, except for an add-in or
-  a macro, whose kept result `recalc.unchanged` lists. A test of the rebuild
-  uses the `workbook_rebuild` fixture.
+  where it can change no formula result. `affected.py` may name a formula too many, never one too
+  few, except for an add-in or   a macro, whose kept result `recalc.unchanged` lists. A test of the
+  rebuild   uses the `workbook_rebuild` fixture.
 - A workbook with a locked structure refuses a new, renamed or deleted sheet
   (`refuse_locked_structure`), as Excel does.
 - A structure operation takes every reference along or is refused with the places named (0095):
@@ -48,9 +47,9 @@ or PowerPoint, or how the viewer draws a workbook.
   (`tests/test_xlsx_untouched_content.py`).
 
 ## Tests
-`tests/test_xlsx_patch.py`, `tests/test_xlsx_object_patch.py`, `tests/test_xlsx_untouched_content.py`, `tests/test_xlsx_structure.py`,
-`tests/test_verified_xlsx.py`,
-`tests/test_office_revision_checks.py`,
+`tests/test_xlsx_patch.py`, `tests/test_xlsx_object_patch.py`,
+`tests/test_xlsx_untouched_content.py`, `tests/test_xlsx_structure.py`,
+`tests/test_verified_xlsx.py`, `tests/test_office_revision_checks.py`,
 `tests/test_spreadsheets_tool.py`, `tests/test_xlsx_blocks.py`, `tests/test_xlsx_calc.py`,
 `tests/test_xlsx_column_widths.py`, `tests/test_evals_xlsx.py`.
 
