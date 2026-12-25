@@ -15,8 +15,8 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
   getConfig.mockResolvedValue({ COSCRIBE_UI_LANGUAGE: null });
   startAppearance();
   expect(root.lang).toBe("zh-CN");
-  expect(root.dataset.interfaceFont).toBe("simplified-chinese");
-  expect(root.hasAttribute("data-default-font")).toBe(true);
+  expect(root.dataset.interfaceFont).toBe("default");
+  expect(root.hasAttribute("data-simplified-chinese")).toBe(true);
   await Promise.resolve();
   expect(root.lang).toBe("en");
   expect(setUiLanguage).toHaveBeenCalledWith("en");
@@ -36,16 +36,70 @@ it("uses a validated hint until the server answers and rolls back an unsaved lan
   await setAppearance("uiLanguage", "zh-CN");
   expect(updateConfig).toHaveBeenLastCalledWith({ COSCRIBE_UI_LANGUAGE: "zh-CN" });
   expect(root.dataset.interfaceFont).toBe("system");
-  expect(root.hasAttribute("data-default-font")).toBe(false);
   expect(root.lang).toBe("zh-CN");
 
-  await setAppearance("interfaceFont", "segoe-ui");
-  expect(updateConfig).toHaveBeenLastCalledWith({ COSCRIBE_INTERFACE_FONT: "segoe-ui" });
-  expect(root.dataset.interfaceFont).toBe("segoe-ui");
-  expect(root.hasAttribute("data-default-font")).toBe(false);
-  expect(JSON.parse(localStorage.getItem("coscribe-appearance")!).interfaceFont).toBe("segoe-ui");
+  await setAppearance("interfaceFont", "default");
+  expect(updateConfig).toHaveBeenLastCalledWith({ COSCRIBE_INTERFACE_FONT: "default" });
+  expect(root.dataset.interfaceFont).toBe("default");
+  expect(JSON.parse(localStorage.getItem("coscribe-appearance")!).interfaceFont).toBe("default");
   localStorage.setItem("coscribe-appearance", JSON.stringify({ uiLanguage: "en" }));
   window.dispatchEvent(new StorageEvent("storage", { key: "coscribe-appearance" }));
   expect(root.lang).toBe("en");
+  expect(root.dataset.interfaceFont).toBe("default");
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  ["simplified-chinese", "default"],
+  ["segoe-ui", "system"],
+  ["dyslexic", "default"],
+  ["unrecognised", "default"],
+  ["default", "default"],
+  ["system", "system"],
+])("restores the %s hint and server value as %s without rewriting it", async (stored, expected) => {
+  vi.resetModules();
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
+  updateConfig.mockClear();
+  localStorage.setItem("coscribe-appearance", JSON.stringify({ uiLanguage: "en", interfaceFont: stored }));
+  getConfig.mockResolvedValue({ COSCRIBE_UI_LANGUAGE: "en", COSCRIBE_INTERFACE_FONT: stored });
+  const { startAppearance } = await import("./appearance");
+  const root = document.documentElement;
+  startAppearance();
+  expect(root.dataset.interfaceFont).toBe(expected);
+  await Promise.resolve();
+  expect(root.dataset.interfaceFont).toBe(expected);
+  expect(JSON.parse(localStorage.getItem("coscribe-appearance")!).interfaceFont).toBe(expected);
+  expect(updateConfig).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  ["en-US", true],
+  ["zh-CN", true],
+  ["zh-TW", false],
+  ["ja-JP", false],
+  ["ko-KR", false],
+])("uses a locale-aware fallback for %s without changing the saved font", async (locale, preferSimplified) => {
+  vi.resetModules();
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
+  const language = vi.spyOn(navigator, "language", "get").mockReturnValue(locale);
+  localStorage.setItem("coscribe-appearance", JSON.stringify({ uiLanguage: "en", interfaceFont: "default" }));
+  getConfig.mockResolvedValue({ COSCRIBE_UI_LANGUAGE: "en", COSCRIBE_INTERFACE_FONT: "default" });
+  updateConfig.mockResolvedValue({ rejected: {} });
+  const { startAppearance, setAppearance } = await import("./appearance");
+  const root = document.documentElement;
+  startAppearance();
+  await Promise.resolve();
+  expect(root.dataset.interfaceFont).toBe("default");
+  expect(root.hasAttribute("data-simplified-chinese")).toBe(preferSimplified);
+  await setAppearance("uiLanguage", "zh-CN");
+  expect(root.dataset.interfaceFont).toBe("default");
+  expect(root.hasAttribute("data-simplified-chinese")).toBe(true);
+  await setAppearance("interfaceFont", "system");
+  expect(root.dataset.interfaceFont).toBe("system");
+  await setAppearance("uiLanguage", "en");
+  expect(root.dataset.interfaceFont).toBe("system");
+  expect(root.hasAttribute("data-simplified-chinese")).toBe(preferSimplified);
+  language.mockRestore();
   vi.unstubAllGlobals();
 });
