@@ -73,6 +73,27 @@ def written_files(
     return list(dict.fromkeys(paths))
 
 
+def confirmed_writes(turn: Sequence[Any]) -> list[str]:
+    """The files that a result of this turn shows as written: their bytes or their time differ from
+    before (`what_changed`, `files_written`), or they are the copy a write says it made. A call's
+    own arguments don't show it: some calls of a writing tool only look at the file they name."""
+    paths: list[Any] = []
+    for message in turn:
+        if not isinstance(message, ToolMessage) or message.status == "error":
+            continue
+        result = tool_result_value(message.content)
+        if not isinstance(result, dict):
+            continue
+        if result.get("saved_as_copy"):
+            paths.append(result.get("path"))
+            continue
+        for key in ("files_written", "what_changed"):
+            listed = result.get(key)
+            for entry in listed if isinstance(listed, list) else []:
+                paths.append(entry.get("file") if isinstance(entry, dict) else entry)
+    return list(dict.fromkeys(p for p in paths if isinstance(p, str)))
+
+
 def why_it_does_not_open(path: Path) -> str | None:
     """None when the file opens; else what went wrong, in the library's words."""
     from coscribe_xlsx import open_workbook

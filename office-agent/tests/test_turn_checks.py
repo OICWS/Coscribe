@@ -276,8 +276,8 @@ def test_an_answer_with_no_card_shown_is_refused() -> None:
 @pytest.mark.parametrize(
     ("text", "said"),
     [
-        ("go", "Saved in this turn: memo.docx, stock (coscribe).xlsx. Check"),
-        ("把这份文件改完", "这一轮保存了：memo.docx、stock (coscribe).xlsx。"),
+        ("go", "in this turn include memo.docx, stock (coscribe).xlsx. Check"),
+        ("把这份文件改完", "这一轮写入的文件有：memo.docx、stock (coscribe).xlsx。"),
     ],
 )
 def test_a_turn_that_stays_silent_is_asked_twice_and_then_names_what_it_saved(
@@ -287,9 +287,10 @@ def test_a_turn_that_stays_silent_is_asked_twice_and_then_names_what_it_saved(
         _call("c1", "Script", path="memo.docx"),
         _call("c2", "Save", path="stock.xlsx"),
         _call("c3", "Trash", path="old.docx"),
+        _call("c4", "Look", path="house.pptx"),
     ]
     model = _Model(responses=[*calls, *(AIMessage(content="") for _ in range(3))])
-    for theirs in ("stock.xlsx", "old.docx"):
+    for theirs in ("stock.xlsx", "old.docx", "house.pptx"):
         (tmp_path / theirs).write_text("theirs")
 
     def script(path: str) -> str:
@@ -308,10 +309,16 @@ def test_a_turn_that_stays_silent_is_asked_twice_and_then_names_what_it_saved(
         (tmp_path / path).unlink()
         return "ok"
 
+    def look(path: str) -> str:
+        """Describes a template, as BuildPresentation does with no pages."""
+        return json.dumps({"template": path, "next": "write the pages, then build"})
+
     script.__name__, save.__name__, trash.__name__ = "Script", "Save", "Trash"
+    look.__name__ = "Look"
+    tool_metadata(look, category="documents", risk_category="WRITE_LOCAL")
     tool_metadata(save, category="documents", risk_category="WRITE_LOCAL")
     tool_metadata(trash, category="documents", risk_category="WRITE_LOCAL")
-    tools = [script, save, trash]
+    tools = [script, save, trash, look]
     result = _run(
         model, tools, open_tasks=lambda: "", text=text, resolve_file=lambda name: tmp_path / name
     )
@@ -321,7 +328,7 @@ def test_a_turn_that_stays_silent_is_asked_twice_and_then_names_what_it_saved(
     # The copy is what gets opened, not the workbook it stands beside.
     assert first.startswith(EMPTY_END) and "- stock (coscribe).xlsx: " in first
     assert "- stock.xlsx: " not in first and second == EMPTY_AGAIN
-    assert model.i == 6
+    assert model.i == 7
     assert isinstance(messages[-1], AIMessage) and said in str(messages[-1].content)
 
 

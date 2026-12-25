@@ -6,8 +6,8 @@ Row W4 of batch 48 in #1341.
 
 ## Shipped
 - A turn that ends without a word is asked twice instead of once. If the model still says nothing,
-  the app says so in the user's language (Chinese or English) and names the files it saved, those
-  that are there.
+  the app says so in the user's language (Chinese or English) and names files that a result
+  shows as written and that are still there.
 - A code or amount of the request (`TRAIN-042`, `1,140`) that the files lack is named in the
   closing check, as quoted words were already.
 - Every turn-end check looks at the copy a write saved beside a workbook it could not keep whole,

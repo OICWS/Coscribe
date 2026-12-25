@@ -23,7 +23,7 @@ from langchain_core.tools import BaseTool
 
 from ..runtime import get_tool_metadata
 from ..tool_titles import current_tool_name
-from .delivery_check import broken_office_files, written_files
+from .delivery_check import broken_office_files, confirmed_writes
 from .messages import (
     extract_text,
     is_plan_check,
@@ -60,8 +60,8 @@ _STOPPED = {
     "work may not be finished. {files}Send a message to have me go on.",
 }
 _SAVED = {
-    "zh": "这一轮保存了：{names}。使用前请先检查。",
-    "en": "Saved in this turn: {names}. Check it before you use it. ",
+    "zh": "这一轮写入的文件有：{names}。使用前请先检查。",
+    "en": "Files written in this turn include {names}. Check them before you use them. ",
 }
 _SAVED_NAMES = 5
 _PLAN_TOOLS = frozenset({"TaskCreate", "TaskUpdate"})
@@ -110,14 +110,14 @@ def _silent(turn: Sequence[Any]) -> bool:
 def _stopped_note(
     messages: Sequence[Any],
     turn: Sequence[Any],
-    writers: set[str],
     resolve_file: Callable[[str], Path] | None,
 ) -> str:
-    """How far a turn got whose model stays silent. Only files that are there are named; that a
-    turn saved none can't be told, since a command can write without saying so."""
+    """How far a turn got whose model stays silent. Only files that a result shows as written and
+    that are still there are named, and nothing is said of others: a new document or a command's
+    output can be missing here."""
     language = "zh" if "Chinese" in language_note(request_of(messages, turn)) else "en"
     names: list[str] = []
-    for name in written_files(turn, writers, ("",)) if resolve_file else ():
+    for name in confirmed_writes(turn) if resolve_file else ():
         try:
             path = resolve_file(name)  # type: ignore[misc]
             names += [path.name] if path.is_file() else []
@@ -186,11 +186,7 @@ def _turn_end(
         if not notes:
             if asked or not _silent(turn):
                 return None
-            return {
-                "messages": [
-                    AIMessage(content=_stopped_note(messages, turn, writers, resolve_file))
-                ]
-            }
+            return {"messages": [AIMessage(content=_stopped_note(messages, turn, resolve_file))]}
         return {"messages": [plan_check_message("\n\n".join(notes))], "jump_to": "model"}
 
     return turn_end_check
