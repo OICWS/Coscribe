@@ -435,7 +435,12 @@ describe("summarizeItem for the file tools", () => {
   it("does not count refused writes as files written in a collapsed group", () => {
     const refused = approval("Write", "denied", { arguments: { path: "a.txt" } });
     const other = tool("Write", { arguments: { path: "b.txt" }, isError: false });
-    expect(summarizeGroupParts([refused, other]).shown[0].verb).toBe("Tried to write 2 files");
+    expect(summarizeGroupParts([refused, other]).shown).toMatchObject([
+      { verb: "Not allowed to write", object: "a.txt" }, { verb: "Wrote", object: "b.txt" },
+    ]);
+    const edit = approval("EditSlideText", "denied", { arguments: { path: "a.pptx" }, result: "Not run", isError: true });
+    expect(summarizeGroupParts([edit]).shown).toEqual([{ verb: "Not allowed to change text in", object: "a.pptx" }]);
+    expect(summarizeGroupParts([edit, { ...edit, id: "e2" }]).shown).toEqual([{ verb: "Not allowed: 2 actions", object: null }]);
     expect(summarizeGroupParts([{ ...other, isError: true }, other]).shown[0]).toMatchObject({
       verb: "Tried to write", object: "b.txt", failedCount: 1,
     });
