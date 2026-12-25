@@ -29,6 +29,8 @@ class Notes:
     not_compared: list[str] = field(default_factory=list)
     new_sheets: dict[str, list[str]] = field(default_factory=dict)
     """What a sheet that was added holds, row by row."""
+    drawn_from: set[int] = field(default_factory=set)
+    """The slides with an object that draws from a part that differs; 0 for a part of no slide."""
 
 
 def _local(tag: Any) -> str:
@@ -477,6 +479,9 @@ def _slide_notes(was: Any, now: Any, number: int) -> list[str]:
     return [] if same else [f"notes of slide {number}: objects or settings"]
 
 
+_SHARED_PARTS = ("ppt/slides/", "ppt/slideLayouts/", "ppt/slideMasters/", "ppt/notesSlides/")
+
+
 def _held_by_slides(slides: dict[int, Any]) -> dict[str, tuple[str, int]]:
     """The notes, chart or other part that belongs to a slide."""
     found: dict[str, tuple[str, int]] = {}
@@ -487,7 +492,36 @@ def _held_by_slides(slides: dict[int, Any]) -> dict[str, tuple[str, int]]:
             if not link.is_external and kind != "slideLayout":
                 part = str(link.target_part.partname).lstrip("/")
                 found.setdefault(part, ("notes" if kind == "notesSlide" else kind, number))
+                if kind != "notesSlide":
+                    _held_behind(link.target_part, kind, number, found)
     return found
+
+
+def _held_behind(part: Any, kind: str, number: int, found: dict[str, tuple[str, int]]) -> None:
+    """The parts that a chart or another object of a slide draws from, such as its workbook."""
+    for link in part.rels.values():
+        name = "" if link.is_external else str(link.target_part.partname).lstrip("/")
+        if name and name not in found and not name.startswith(_SHARED_PARTS):
+            behind = f"{link.reltype.rpartition('/')[2]} behind the {kind}"
+            found[name] = behind, number
+            _held_behind(link.target_part, kind, number, found)
+
+
+def _parts_drawn_from(parts: list[str], held: dict[str, tuple[str, int]], notes: Notes) -> None:
+    """Notes the slides whose objects draw from a part that differs, and what of it no list says."""
+    for key in parts:
+        folder, name = posixpath.split(key)
+        owner = key
+        if key.endswith(".rels"):
+            owner = posixpath.join(posixpath.dirname(folder), name.removesuffix(".rels"))
+        kind, number = held.get(owner, ("", 0))
+        if kind in ("slide", "notes", "image") or key.startswith(("added slide", "[Content")):
+            continue
+        notes.drawn_from.add(number)
+        # A chart that is itself the same doesn't show what its workbook now says.
+        charts = {p for p, at in held.items() if at == ("chart", number)}
+        if kind == "package behind the chart" and not charts & set(parts):
+            notes.not_compared.append(f"slide {number}: the cells of the workbook behind a chart")
 
 
 def deck_notes(before: bytes, after: bytes, told: Collection[tuple[Any, ...]] = ()) -> Notes:
@@ -546,6 +580,7 @@ def deck_notes(before: bytes, after: bytes, told: Collection[tuple[Any, ...]] = 
         if at_now := later.get(slide.slide_id):
             notes.changes += _slide_rest(slide, new[at_now], at_now)
     notes.changes += _other_types(before, after)
+    _parts_drawn_from(parts, held, notes)
     for key in parts:
         notes.changes += _deck_part(key, parts, held, before_parts, old, new, later, by_shape)
     notes.changes = list(dict.fromkeys(notes.changes))

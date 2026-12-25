@@ -1,5 +1,6 @@
 """What the change list of a deck says of each text, so that no script has to read it again."""
 
+import re
 from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
@@ -7,7 +8,7 @@ from typing import Any
 
 import pytest
 from coscribe_pptx.build import check_file
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
@@ -445,3 +446,75 @@ def test_a_changed_embedded_file_is_said_to_be_unread() -> None:
     assert "package of slide 1" in said["other_changes"]
     # One that is byte for byte the same is no gap in the comparison.
     assert "everything_else" in _edited(_saved(deck), _retitle(0))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "named"),
+    [
+        # Within a word that stays, and within one that is replaced.
+        ("12 m[3]", "18 [m]3", "m3"),
+        ("12 m[3]", "18 [k]m3", "km3"),
+        ("12 m[3]", "18 k[m3]", "km3"),
+        ("a[1]b then", "ab[2] then", "ab2"),
+        # From one replaced word to another, as many or not.
+        ("[alpha] beta", "gamma [delta]", "gamma"),
+        ("[alpha] beta", "gamma new [delta]", "gamma"),
+        # Kept where they were.
+        ("12 m[3]", "18 m[3]", ""),
+        ("12 m[3]", "12 km[3]", ""),
+        ("the 1[st] day", "the 22[nd] day", ""),
+        ("[alpha] beta", "[gamma] delta", ""),
+        ("[alpha] beta", "[alpha] new beta", ""),
+    ],
+)
+def test_a_mark_is_followed_to_the_letter(old: str, new: str, named: str) -> None:
+    def write(deck: Any, text: str) -> None:
+        paragraph = deck.slides[0].placeholders[1].text_frame.paragraphs[0]
+        paragraph.clear()
+        # What stands in brackets is raised.
+        for n, piece in enumerate(re.split(r"[\[\]]", text)):
+            if piece:
+                run = paragraph.add_run()
+                run.text = piece
+                if n % 2:
+                    run._r.get_or_add_rPr().set("baseline", "30000")
+
+    deck = Presentation(BytesIO(_deck()))
+    write(deck, old)
+    others = _others(_saved(deck), lambda d: write(d, new))
+    assert (f'"{named}"' in others) if named else not others
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_a_changed_workbook_behind_the_same_chart_is_said_to_be_unread(cached: bool) -> None:
+    data = CategoryChartData()
+    data.categories = ["East", "West"]
+    data.add_series("Units", (17, 20))
+    deck = Presentation(BytesIO(_deck()))
+    size = Inches(1), Inches(1), Inches(4), Inches(3)
+    chart = deck.slides[0].shapes.add_chart(XL_CHART_TYPE.PIE, *size, data).chart
+    if not cached:
+        for node in list(chart._chartSpace.iter("{*}numCache")):
+            node.getparent().remove(node)
+
+    def edit(deck: Any) -> None:
+        shape = next(s for s in deck.slides[0].shapes if s.has_chart)
+        part = shape.chart.part.chart_workbook.xlsx_part
+        book = load_workbook(BytesIO(part.blob))
+        book.active["B2"] = 99
+        out = BytesIO()
+        book.save(out)
+        part._blob = out.getvalue()
+
+    said = _edited(_saved(deck), edit)
+    assert "workbook behind a chart" in str(said["not_compared"]) and "everything_else" not in said
+    assert ("unsupported chart data" in str(said["not_compared"])) != cached
+
+    def retell(deck: Any) -> None:
+        data = CategoryChartData()
+        data.categories = ["East", "West"]
+        data.add_series("Units", (99, 20))
+        next(s for s in deck.slides[0].shapes if s.has_chart).chart.replace_data(data)
+
+    if cached:
+        assert "everything_else" in _edited(_saved(deck), retell)

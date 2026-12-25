@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass, field
 from io import BytesIO
+from itertools import groupby
 from typing import Any
 
 from ._change_notes import SPELLING, TOLD, deck_marks, difference, xml_marks
@@ -264,20 +265,38 @@ def _beside_what_is_shown(was: Any, now: Any, told: bool) -> str:
 _RUNS = {"pPr", "r", "br", "endParaRPr"}
 
 
-_Words = list[tuple[str, tuple[str, ...]]]
+# Runs of letters that have the same marks: how many, and which marks.
+_Spans = tuple[tuple[int, tuple[str, ...]], ...]
+_Words = list[tuple[str, _Spans]]
 
 
 def _untold(paragraph: Any, listed: set[str]) -> _Words:
-    """Each word with those of its marks that the list never says."""
+    """Each word with those of its marks that the list never says, and the letters they are on."""
     letters: list[tuple[str, tuple[str, ...]]] = []
     for run in paragraph.iter("{*}r", "{*}fld"):
         marks = tuple(sorted(m for m in deck_marks(run) if not TOLD.match(m) and m not in listed))
         letters += [(letter, marks) for letter in _text(run)]
     text = "".join(letter for letter, _ in letters)
     return [
-        (word.group(), tuple(sorted({m for _, ms in letters[slice(*word.span())] for m in ms})))
+        (
+            word.group(),
+            tuple(
+                (len(list(same)), marks)
+                for marks, same in groupby(ms for _, ms in letters[slice(*word.span())])
+            ),
+        )
         for word in A_WORD.finditer(text)
     ]
+
+
+def _placed(spans: _Spans) -> _Spans:
+    """What a word must share with the one it replaces. One of another length keeps its marks when
+    only the piece without any of its own grew, as "m" to "km" before a raised 3."""
+    if len(spans) == 1:
+        return ((0, spans[0][1]),)
+    shared = set.intersection(*(set(marks) for _, marks in spans))
+    plain = [n for n, (_, marks) in enumerate(spans) if set(marks) == shared]
+    return tuple((0 if plain == [n] else count, marks) for n, (count, marks) in enumerate(spans))
 
 
 def _moved_marks(old: _Words, new: _Words) -> str:
@@ -289,14 +308,26 @@ def _moved_marks(old: _Words, new: _Words) -> str:
         found += [
             word for (_, had), (word, has) in zip(old[i:i1], new[j:j1], strict=True) if had != has
         ]
-        # Words written into the text take after those they replace, or stand beside.
-        near = old[i1:i2] or old[max(i1 - 1, 0) : i1 + 1]
-        usual = {marks for _, marks in near} or {()}
-        found += [word for word, has in new[j1:j2] if has not in usual]
+        if j1 < j2:
+            found += _newly_marked(old[i1:i2], old[max(i1 - 1, 0) : i1 + 1], new[j1:j2])
         i, j = i2, j2
     quoted = [f'"{_cut(word, _QUOTED)}"' for word in found[:_PARTS]]
     more = f" and {len(found) - _PARTS} more" if len(found) > _PARTS else ""
     return ", ".join(quoted) + more
+
+
+def _newly_marked(gone: _Words, beside: _Words, written: _Words) -> list[str]:
+    """The written words that don't have the marks of the ones they replace, or stand beside."""
+    if len(gone) == len(written):
+        pairs = zip(gone, written, strict=True)
+        return [word for (_, had), (word, has) in pairs if _placed(had) != _placed(has)]
+    usual = {_placed(spans) for _, spans in gone or beside} or {((0, ()),)}
+    if len(usual) > 1 and gone:
+        # Which of them stands for which of the old ones can't be told.
+        return [word for word, _ in written]
+    # Between two that differ, the one with fewer marks is what plain writing gives.
+    fewest = min(usual, key=lambda spans: sum(len(marks) for _, marks in spans))
+    return [word for word, has in written if _placed(has) != fewest]
 
 
 def _name(node: Any) -> str:

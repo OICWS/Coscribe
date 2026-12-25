@@ -32,8 +32,6 @@ DECK_NOTE = (
 # The list is for reading, not for storing: a longer one is cut and says so.
 _CHARS = 5000
 _LINE = 400
-# A part of its own that a slide shows, as `_change_notes.py` names it, and where an unread one is.
-_A_PART = re.compile(r"(?:added: |removed: )?(?!notes|image|links)\w+ of slide (\d+)")
 _ON_SLIDE = re.compile(r"slide (\d+)")
 _NOTES = 25
 _TEXTS = 40
@@ -89,7 +87,7 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
             f"format, objects and settings: the file can't be read ({type(exc).__name__})"
         )
     changes = notes.changes if notes else []
-    not_compared += _unread_and_changed(unread, changes)
+    not_compared += _unread_and_changed(unread, notes.drawn_from if notes else set())
     other = slides.rest + changes
     if texts:
         result["changes"] = _short(texts)
@@ -113,11 +111,13 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
     return result or {"changes": "none that shows: only how the file is stored"}
 
 
-def _unread_and_changed(unread: list[str], changes: list[str]) -> list[str]:
+def _unread_and_changed(unread: list[str], drawn_from: set[int]) -> list[str]:
     """The objects whose content can't be read, on slides where a part that an object draws from
-    differs. The others are byte for byte the same."""
-    slides = {match[1] for line in changes if (match := _A_PART.fullmatch(line))}
-    return [line for line in unread if (at := _ON_SLIDE.search(line)) and at[1] in slides]
+    differs, or on any where that part belongs to no known slide (0). The others are byte for byte
+    the same."""
+    return [
+        line for line in unread if (at := _ON_SLIDE.search(line)) and drawn_from & {0, int(at[1])}
+    ]
 
 
 def _short(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
