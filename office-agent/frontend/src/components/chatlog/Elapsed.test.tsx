@@ -2,7 +2,6 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
 import { waitsOnTheModel } from "../../lib/simpleView";
@@ -55,10 +54,12 @@ describe("the line while the model hasn't answered", () => {
 });
 
 describe("a running command", () => {
-  const draw = (...items: LogItem[]) =>
-    renderToStaticMarkup(
-      <ToolRunGroupView group={{ kind: "tool_run", id: "g", items } as ToolRunGroup} live onApprove={() => {}} onPptxShapePicked={() => {}} />,
-    ).replace(/<[^>]+>/g, "");
+  let drawn = 0;
+  const draw = (...items: LogItem[]) => {
+    const group = { kind: "tool_run", id: "g", items } as ToolRunGroup;
+    act(() => root.render(<ToolRunGroupView key={drawn++} group={group} live onApprove={() => {}} onPptxShapePicked={() => {}} />));
+    return box.textContent;
+  };
   const started = (tool_name: string) =>
     chatReducer(initialChatState, { type: "tool_started", tool_name, arguments: { description: "Add up March", path: "a.md" } }).items.at(-1)!;
 
