@@ -511,7 +511,7 @@ def _shapes_tools_8(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
     def edit_pptx_table_cells(
         path: str, slide: int, shape_index: str, edits: str
     ) -> dict[str, object]:
-        """Replace several cells of one existing table on an existing
+        """Change text or fill of several cells of one existing table on an existing
         PowerPoint (.pptx) file's slide in a single call and a single
         save -- the tool for updating many values of an already-built
         table at once (a real uploaded template's table, or one coscribe
@@ -535,9 +535,9 @@ def _shapes_tools_8(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
             slide: 1-based slide index the table is on
             shape_index: ListShapes's index, a member's path, or a name
             edits: JSON array of {"row": 0-based row, "col": 0-based
-                column, "text": new text} objects, e.g.
-                [{"row": 1, "col": 2, "text": "42"},
-                {"row": 2, "col": 0, "text": "Q3"}]
+                column} objects with "text", "fill_color" (6 hex digits) or
+                both, e.g. [{"row": 1, "col": 2, "text": "42"},
+                {"row": 2, "col": 0, "fill_color": "FFF2CC"}]
         """
         return toolkit.edit_pptx_table_cells(
             path=path, slide=slide, shape_index=shape_index, edits=edits

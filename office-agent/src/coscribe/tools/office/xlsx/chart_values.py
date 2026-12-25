@@ -55,7 +55,7 @@ def _numbers(ref: str, formulas: Any, values: Any) -> list[float | None] | None:
     return points
 
 
-def _fill(root: Any, formulas: Any, values: Any) -> bool:
+def fill_points(root: Any, formulas: Any, values: Any) -> bool:
     from lxml import etree
 
     changed = False
@@ -89,7 +89,7 @@ def fill_chart_values(path: Path, formulas: Any, values: Any) -> None:
         for name in archive.namelist():
             if name.startswith("xl/charts/chart") and name.endswith(".xml"):
                 root = etree.fromstring(archive.read(name))
-                if _fill(root, formulas, values):
+                if fill_points(root, formulas, values):
                     updates[name] = etree.tostring(root, encoding="UTF-8")
     if not updates:
         return

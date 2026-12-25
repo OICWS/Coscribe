@@ -5,23 +5,41 @@ so one inserted paragraph or slide is one change rather than every later one shi
 from __future__ import annotations
 
 import difflib
+import re
+import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from ..runtime import tool_metadata
+from ._table_row import table_row
 from ._workspace import WorkspaceScope
 
 _WORD = {".docx", ".docm"}
 _BOOK = {".xlsx", ".xlsm"}
 _DECK = {".pptx", ".pptm"}
+_KINDS = {"word": _WORD, "book": _BOOK, "deck": _DECK}
 _LISTED = 60
 _SHOWN = 200
+_LEAD = 60
 # Below this likeness a replaced item is one removed and another added, not one edited.
 _SAME_ITEM = 0.4
 # A replaced run bigger than this many item pairs is aligned greedily: the full alignment compares
 # every pair.
 _ALIGNED = 4000
+# Past that, how far ahead an alike item is looked for.
+_AHEAD = 100
+# Pairs of equal items, and of letters and words in two texts, that are still compared exactly.
+_REPEATS = 2_000_000
+_BY_LETTERS = 20_000
+_BY_WORDS = 250_000
+# A word, or one character of a script that writes no spaces.
+A_WORD = re.compile(r"[^\W\u2e80-\uffff]+|\S")
 
 # The body of a Word document, then what stands around it.
 _STORIES = ("", "header", "footer", "footnote", "endnote")
@@ -30,23 +48,14 @@ Item = tuple[dict[str, Any], str]
 
 
 def compare_files(before: Path, after: Path) -> dict[str, Any]:
-    kinds = {before.suffix.lower(), after.suffix.lower()}
-    not_compared: list[str] = []
-    if kinds <= _WORD:
-        (old, left), (new, right) = _word_items(before), _word_items(after)
-        # Each kind on its own, so that a new footnote is not matched with a paragraph.
-        changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
-        not_compared = sorted({*left, *right})
-    elif kinds <= _DECK:
-        slides = _deck_items(before, "before", not_compared)
-        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
-    elif kinds <= _BOOK:
-        changes, not_compared = _book_changes(before, after)
-    else:
+    if office_kind(before) is None or office_kind(before) != office_kind(after):
         raise ValueError(
             "CompareDocuments compares two Word, two Excel or two PowerPoint files, not "
             f"{before.name} and {after.name}."
         )
+    changes, not_compared = text_changes(
+        office_kind(before), before.read_bytes(), after.read_bytes()
+    )
     counts = {
         kind: sum(c["change"] == kind for c in changes) for kind in ("added", "removed", "changed")
     }
@@ -58,12 +67,36 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
     return result
 
 
-def _word_items(path: Path) -> tuple[dict[str, list[Item]], list[str]]:
+def office_kind(path: Path) -> str | None:
+    suffix = path.suffix.lower()
+    return next((kind for kind, held in _KINDS.items() if suffix in held), None)
+
+
+def text_changes(
+    kind: str | None, before: bytes, after: bytes
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Every text and value that differs between two files of one kind, and what in them can't
+    be read as text."""
+    not_compared: list[str] = []
+    if kind == "word":
+        (old, left), (new, right) = _word_items(before), _word_items(after)
+        # Each kind on its own, so that a new footnote is not matched with a paragraph.
+        changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
+        not_compared = sorted({*left, *right})
+    elif kind == "deck":
+        slides = _deck_items(before, "before", not_compared)
+        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
+    else:
+        changes, not_compared = _book_changes(before, after)
+    return changes, not_compared
+
+
+def _word_items(data: bytes) -> tuple[dict[str, list[Item]], list[str]]:
     """The text of each kind of story, a table by its rows, and what of it can't be read."""
     from coscribe_docx import blocks, open_document
 
     items: dict[str, list[Item]] = {}
-    document = open_document(path.read_bytes())
+    document = open_document(data)
     for name, story in document.stories:
         lines = _word_lines(blocks(story))
         found = items.setdefault(name.partition(" ")[0], [])
@@ -73,8 +106,6 @@ def _word_items(path: Path) -> tuple[dict[str, list[Item]], list[str]]:
 
 def _word_lines(story: Iterable[Any]) -> Iterator[Item]:
     from coscribe_docx import Paragraph, Table
-
-    from .office.markdown_blocks import table_row
 
     paragraphs = tables = 0
     for block in story:
@@ -108,13 +139,13 @@ def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -
     return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
-def _deck_items(path: Path, version: str, unread: list[str]) -> list[Item]:
+def _deck_items(data: bytes, version: str, unread: list[str]) -> list[Item]:
     """Each slide's text, its charts' and notes' included; what can't be read goes to `unread`."""
     from coscribe_pptx.slide_text import read_slide
     from pptx import Presentation
 
     items: list[Item] = []
-    for number, slide in enumerate(Presentation(str(path)).slides, 1):
+    for number, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
         lines: list[str] = []
         for passage in read_slide(slide):
             if passage.kind == "unread":
@@ -126,15 +157,77 @@ def _deck_items(path: Path, version: str, unread: list[str]) -> list[Item]:
 
 
 def _diff(old: list[Item], new: list[Item], lines: bool = False) -> list[dict[str, Any]]:
-    matcher = difflib.SequenceMatcher(
-        None, [t for _, t in old], [t for _, t in new], autojunk=False
-    )
     changes: list[dict[str, Any]] = []
-    for op, i1, i2, j1, j2 in matcher.get_opcodes():
-        if op == "equal":
-            continue
+    for i1, i2, j1, j2 in changed_runs([t for _, t in old], [t for _, t in new]):
         changes += _matched(old[i1:i2], new[j1:j2], lines)
     return changes
+
+
+class TooLong(Exception):
+    """The comparison was given a time and used it up."""
+
+
+_until: ContextVar[float | None] = ContextVar("comparison_until", default=None)
+
+
+@contextmanager
+def at_most(seconds: float) -> Iterator[None]:
+    """Stops with `TooLong` a comparison that takes longer: a few odd files (thousands of
+    reordered paragraphs, many long ones rewritten) would hold up the save they follow."""
+    token = _until.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _until.reset(token)
+
+
+class _Alignment(difflib.SequenceMatcher[Any]):
+    # Every alignment comes through one of these, again and again when it is a long one.
+    def set_seq2(self, b: Any) -> None:
+        _check_time()
+        super().set_seq2(b)
+
+    def find_longest_match(self, *args: Any, **kwargs: Any) -> Any:
+        _check_time()
+        return super().find_longest_match(*args, **kwargs)
+
+
+def _check_time() -> None:
+    until = _until.get()
+    if until is not None and time.monotonic() > until:
+        raise TooLong
+
+
+def _too_common(a: list[str], b: list[str]) -> set[str]:
+    """The items to match only beside a rarer one, so that one search for a match, which looks at
+    every pair of equal items and can't be stopped halfway, stays below `_REPEATS` pairs."""
+    here, there = Counter(a), Counter(b)
+    pairs = sorted((n * there[item], item) for item, n in here.items() if item in there)
+    total = 0
+    for number, (count, _) in enumerate(pairs):
+        total += count
+        if total > _REPEATS:
+            return {item for _, item in pairs[number:]}
+    return set()
+
+
+def changed_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int, int]]:
+    """Where the two differ, as (from, to) in each. A list that repeats an item thousands of times
+    is not searched for the shortest answer, which would take minutes."""
+    start = 0
+    while start < min(len(old), len(new)) and old[start] == new[start]:
+        start += 1
+    end = 0
+    while end < min(len(old), len(new)) - start and old[-1 - end] == new[-1 - end]:
+        end += 1
+    a, b = old[start : len(old) - end], new[start : len(new) - end]
+    crowd = _too_common(a, b)
+    matcher = _Alignment(crowd.__contains__ if crowd else None, a, b, autojunk=False)
+    return [
+        (start + i1, start + i2, start + j1, start + j2)
+        for op, i1, i2, j1, j2 in matcher.get_opcodes()
+        if op != "equal"
+    ]
 
 
 def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, Any]]:
@@ -142,7 +235,7 @@ def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, 
     alike in all: a later item left unpaired was added, an earlier one removed. Taking the first
     item that is alike enough instead would let an inserted item like its neighbours shift every
     pair after it."""
-    pairs = _best_pairs([t for _, t in gone], [t for _, t in came])
+    pairs = best_pairs([t for _, t in gone], [t for _, t in came])
     changes: list[dict[str, Any]] = []
     i = j = 0
     for pi, pj in [*pairs, (len(gone), len(came))]:
@@ -154,7 +247,7 @@ def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, 
     return changes
 
 
-def _best_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
+def best_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
     """The ordered pairs of alike items with the highest total likeness (a sequence alignment);
     past `_ALIGNED` cells, the first alike item in order, which is cheap and good enough there."""
     if len(old) * len(new) > _ALIGNED:
@@ -180,19 +273,28 @@ def _best_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
 def _first_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
     pairs, k = [], 0
     for i, was in enumerate(old):
-        match = next((m for m in range(k, len(new)) if _likeness(was, new[m])), None)
+        ahead = range(k, min(k + _AHEAD, len(new)))
+        match = next((m for m in ahead if _likeness(was, new[m])), None)
         if match is not None:
             pairs.append((i, match))
             k = match + 1
     return pairs
 
 
+@lru_cache(maxsize=8192)
 def _likeness(was: str, now: str) -> float:
-    """How alike two items read, 0 below `_SAME_ITEM`."""
-    matcher = difflib.SequenceMatcher(None, was, now, autojunk=False)
+    """How alike two items read, 0 below `_SAME_ITEM`: by letters, long ones by words, and very
+    long ones by which words they have."""
+    matcher = _Alignment(None, was, now, autojunk=False)
     if matcher.real_quick_ratio() < _SAME_ITEM or matcher.quick_ratio() < _SAME_ITEM:
         return 0.0
-    ratio = matcher.ratio()
+    if len(was) * len(now) > _BY_LETTERS:
+        words = A_WORD.findall(was), A_WORD.findall(now)
+        by_words = _Alignment(None, *words, autojunk=False)
+        exact = len(words[0]) * len(words[1]) <= _BY_WORDS
+        ratio = by_words.ratio() if exact else by_words.quick_ratio()
+    else:
+        ratio = matcher.ratio()
     return ratio if ratio >= _SAME_ITEM else 0.0
 
 
@@ -202,10 +304,14 @@ def _change(
     if lines and was is not None and now is not None:
         # A slide's text is many lines: show the lines that differ, not the whole slide twice.
         old, new = was.split("\n"), now.split("\n")
-        ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
-        was = "\n".join(line for op, i1, i2, _, _ in ops if op != "equal" for line in old[i1:i2])
-        now = "\n".join(line for op, _, _, j1, j2 in ops if op != "equal" for line in new[j1:j2])
+        runs = changed_runs(old, new)
+        was = "\n".join(line for i1, i2, _, _ in runs for line in old[i1:i2])
+        now = "\n".join(line for _, _, j1, j2 in runs for line in new[j1:j2])
     change: dict[str, Any] = {"change": kind, "where": where}
+    if was and was == now:
+        change["moved"] = True
+    elif was and now:
+        was, now = _from_the_difference(was, now)
     if was:
         change["before"] = _cut(was)
     if now:
@@ -213,14 +319,23 @@ def _change(
     return change
 
 
+def _from_the_difference(was: str, now: str) -> tuple[str, str]:
+    """A long text from shortly before the first difference, which would else be cut off."""
+    same = next((n for n, (a, b) in enumerate(zip(was, now, strict=False)) if a != b), None)
+    start = (min(len(was), len(now)) if same is None else same) - _LEAD
+    if start <= 0 or max(len(was), len(now)) <= _SHOWN:
+        return was, now
+    return "…" + was[start:], "…" + now[start:]
+
+
 def _cut(text: str) -> str:
     return text if len(text) <= _SHOWN else text[: _SHOWN - 1] + "…"
 
 
-def _book_changes(before: Path, after: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _book_changes(before: bytes, after: bytes) -> tuple[list[dict[str, Any]], list[str]]:
     from coscribe_xlsx import open_workbook
 
-    old, new = open_workbook(before), open_workbook(after)
+    old, new = open_workbook(BytesIO(before)), open_workbook(BytesIO(after))
     was_sheets, now_sheets = ({s.title: s for s in book._sheets} for book in (old, new))
     changes: list[dict[str, Any]] = []
     not_compared = []
@@ -315,7 +430,8 @@ def build_compare_documents_tools(
         Returns `added`, `removed` and `changed` (counts) and `changes`, each with `change`,
         `where` (`paragraph`, `table` and `row`, `sheet` and `cell`, or `slide`: the place in
         `after`, or in `before` for a removed item) and the `before` and `after` text where
-        there is one; past 60 the rest are counted in `changes_not_listed`.
+        there is one, with `moved` for lines of a slide that only stand elsewhere on it; past
+        60 the rest are counted in `changes_not_listed`.
         `not_compared` names what both files show but this can't read.
 
         Args:

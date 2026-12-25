@@ -656,7 +656,8 @@ where to read more.
 - **Checking and handing over.** `CheckDocument` checks a finished Word, Excel, PowerPoint or PDF
   file and reports findings by page, slide, cell or part, and each check it could not run;
   `CompareDocuments` lists what changed between two versions of a Word, Excel or PowerPoint file
-  (text and values, not formatting). In the chat, a finding, or a changed slide or cell, opens
+  (text and values, not formatting). An edit tool or a script that wrote such a file also gets
+  the list of what changed in it, with format, objects and settings. In the chat, a finding, or a changed slide or cell, opens
   the file's preview at its place. `SendUserFile` names a task's finished files, and the reply
   ends with them as its result.
 - **Artifacts** (decisions 0015, 0027): what coscribe makes from a source it owns opens in a panel

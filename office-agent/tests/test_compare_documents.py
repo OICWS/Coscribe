@@ -238,6 +238,7 @@ def test_a_slide_s_moved_or_repeated_line_still_shows(tmp_path: Path) -> None:
         {
             "change": "changed",
             "where": {"slide": 1},
+            "moved": True,
             "before": "Hire staff",
             "after": "Hire staff",
         },

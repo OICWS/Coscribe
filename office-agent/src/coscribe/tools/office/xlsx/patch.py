@@ -12,7 +12,7 @@ import re
 import tempfile
 import zipfile
 from bisect import bisect_left
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from html import unescape
 from itertools import count
 from pathlib import Path
@@ -26,6 +26,7 @@ from .calc import CellError, as_cached, evaluate, put_result, report_errors
 from .cell_styles import PART as STYLES
 from .cell_styles import CellStyles, style_of
 from .chart_caches import refresh, shows
+from .package_parts import part_xml
 from .precedents import Fields
 from .sheet_names import vml_formulas
 
@@ -34,10 +35,10 @@ _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _EXCEL_ERRORS = {"#DIV/0!", "#N/A", "#NULL!", "#NUM!", "#REF!", "#VALUE!"}
 _CHAIN = "xl/calcChain.xml"
 # A total skips the cells that hold another total. The other two read the formula itself.
-_TOTALS = re.compile(r"\b(?:SUBTOTAL|AGGREGATE)\s*\(", re.IGNORECASE)
+TOTALS = re.compile(r"\b(?:SUBTOTAL|AGGREGATE)\s*\(", re.IGNORECASE)
 _READS_FORMULAS = re.compile(r"\b(?:ISFORMULA|FORMULATEXT)\s*\(", re.IGNORECASE)
 _COUNTS_SHEETS = re.compile(r"\bSHEETS?\s*\(", re.IGNORECASE)
-_BOOK, _BOOK_LINKS, _TYPES = "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "[Content_Types].xml"
+BOOK, BOOK_LINKS, _TYPES = "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "[Content_Types].xml"
 _LINKED = "{http://schemas.openxmlformats.org/package/2006/relationships}Relationship"
 _LISTED = "{http://schemas.openxmlformats.org/package/2006/content-types}Override"
 _WORKSHEET = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"
@@ -65,12 +66,12 @@ def _targets(workbook: Any, blocks: list[Block]) -> set[Cell]:
     return cells
 
 
-def _add_sheet(entries: dict[str, bytes], name: str) -> str:
+def add_sheet(entries: dict[str, bytes], name: str) -> str:
     """Put an empty sheet after the others and return its part. Excel allows a sheet without
     sizes and margins of its own, and then uses its defaults."""
     from lxml import etree
 
-    book, links, types = (etree.fromstring(entries[p]) for p in (_BOOK, _BOOK_LINKS, _TYPES))
+    book, links, types = (etree.fromstring(entries[p]) for p in (BOOK, BOOK_LINKS, _TYPES))
     sheets = book.find(NAMESPACE + "sheets")
     if sheets is None:
         raise Unsupported("a workbook without a list of sheets")
@@ -84,12 +85,54 @@ def _add_sheet(entries: dict[str, bytes], name: str) -> str:
     )
     etree.SubElement(links, _LINKED, Id=link, Type=_WORKSHEET, Target=f"/{part}")
     etree.SubElement(types, _LISTED, PartName=f"/{part}", ContentType=_WORKSHEET_TYPE)
-    for where, root in ((_BOOK, book), (_BOOK_LINKS, links), (_TYPES, types)):
-        entries[where] = _xml(root)
+    for where, root in ((BOOK, book), (BOOK_LINKS, links), (_TYPES, types)):
+        entries[where] = part_xml(root)
     sheet = etree.Element(NAMESPACE + "worksheet", nsmap={None: NAMESPACE[1:-1]})
     etree.SubElement(sheet, NAMESPACE + "sheetData")
-    entries[part] = _xml(sheet)
+    entries[part] = part_xml(sheet)
     return part
+
+
+def refuse_waiting_formulas(
+    entries: dict[str, bytes],
+    added: list[str],
+    formulas: dict[Cell, str],
+    written: Collection[Cell] = (),
+) -> None:
+    """What a new sheet changes without a changed cell that a formula reads: the number of
+    sheets, and every address on the sheet that was an error until now."""
+    if not added:
+        return
+    texts = [text for cell, text in formulas.items() if cell not in written]
+    texts += names_of(entries).values()
+    if any(map(_COUNTS_SHEETS.search, [*texts, *formulas.values()])):
+        raise Unsupported("a formula that counts the sheets")
+    texts += drawn_texts(entries)
+    for sheet in added:
+        name = re.escape(sheet.replace("'", "''"))
+        named = re.compile(rf"[':]{name}'!|(?<![\w.\]']){name}!", re.IGNORECASE)
+        if any(map(named.search, texts)):
+            raise Unsupported("a formula that already names the new sheet")
+
+
+def names_of(entries: dict[str, bytes]) -> dict[tuple[str, str], str]:
+    """The text of each defined name, by the number of its sheet, if any, and itself."""
+    from lxml import etree
+
+    return {
+        (node.get("localSheetId", ""), node.get("name", "")): node.text or ""
+        for node in etree.fromstring(entries[BOOK]).iter(NAMESPACE + "definedName")
+    }
+
+
+def drawn_texts(entries: dict[str, bytes]) -> list[str]:
+    """The charts, shapes and controls as text, for a search of the formulas in them."""
+    return [
+        unescape(data.decode("utf-8", "replace"))
+        for part, data in entries.items()
+        if part.startswith(("xl/charts/", "xl/drawings/", "xl/ctrlProps/"))
+        and part.endswith((".xml", ".vml"))
+    ]
 
 
 def _refuse_bound_cells(
@@ -144,7 +187,7 @@ class CellPatch:
             if name not in workbook.sheetnames
         ]
         for name in self.added:
-            self.infos.append(zipfile.ZipInfo(_add_sheet(self.entries, name)))
+            self.infos.append(zipfile.ZipInfo(add_sheet(self.entries, name)))
         self.parts = sheet_parts(self.entries)
 
     def bind(self) -> None:
@@ -153,7 +196,7 @@ class CellPatch:
         _refuse_bound_cells(self.workbook, self.values, self.old_formulas)
         self.references = References(self.workbook)
         self.texts = {cell: text for cell, text, _ in formulas(self.workbook)}
-        self._refuse_waiting_formulas()
+        refuse_waiting_formulas(self.entries, self.added, self.texts, self.values)
         stale = {
             cell
             for cell in self.texts
@@ -162,28 +205,6 @@ class CellPatch:
         self.affected = reached(self.workbook, self.values, stale, self.references)
         self.changed = Reached({*self.values, *self.affected})
         self._refuse_repeated_text()
-
-    def _refuse_waiting_formulas(self) -> None:
-        """What a new sheet changes without a changed cell that a formula reads: the number of
-        sheets, and every address on the sheet that was an error until now."""
-        if not self.added:
-            return
-        names = [self.workbook.defined_names, *(s.defined_names for s in self.workbook.worksheets)]
-        texts = [text for cell, text in self.texts.items() if cell not in self.values]
-        texts += [name.attr_text or "" for scope in names for name in scope.values()]
-        if any(map(_COUNTS_SHEETS.search, [*texts, *self.texts.values()])):
-            raise Unsupported("a formula that counts the sheets")
-        texts += [
-            unescape(data.decode("utf-8", "replace"))
-            for part, data in self.entries.items()
-            if part.startswith(("xl/charts/", "xl/drawings/", "xl/ctrlProps/"))
-            and part.endswith((".xml", ".vml"))
-        ]
-        for sheet in self.added:
-            name = re.escape(sheet.replace("'", "''"))
-            named = re.compile(rf"[':]{name}'!|(?<![\w.\]']){name}!", re.IGNORECASE)
-            if any(map(named.search, texts)):
-                raise Unsupported("a formula that already names the new sheet")
 
     def _changes(self) -> tuple[dict[Cell, tuple[str, Any]], dict[Cell, Any]]:
         """The type and value, and the look, of each cell where they really change."""
@@ -217,7 +238,7 @@ class CellPatch:
         if any(name.startswith("_xmlsignatures/") for name in self.entries):
             raise Unsupported("a digital signature")
         if self.affected:
-            root = etree.fromstring(self.entries[_BOOK])
+            root = etree.fromstring(self.entries[BOOK])
             rules = root.find(NAMESPACE + "calcPr")
             if rules is not None and (rules.get("iterate") in ("1", "true")):
                 raise Unsupported("iterative calculation")
@@ -247,7 +268,7 @@ class CellPatch:
 
         touched = {cell[0] for cell in (*self.changed.cells, *self.looks)}
         roots = {name: etree.fromstring(self.entries[self.parts[name]]) for name in touched}
-        sheets = {name: _Sheet(root) for name, root in roots.items()}
+        sheets = {name: SheetCells(root) for name, root in roots.items()}
         self._release_shared_formulas(sheets)
         for cell, (kind, value) in self.values.items():
             _put_value(sheets[cell[0]].node(cell), kind, value)
@@ -270,9 +291,9 @@ class CellPatch:
         return report
 
     def _keep(self, sheet: str, root: Any) -> None:
-        self.entries[self.parts[sheet]] = _xml(root)
+        self.entries[self.parts[sheet]] = part_xml(root)
 
-    def _release_shared_formulas(self, sheets: dict[str, _Sheet]) -> None:
+    def _release_shared_formulas(self, sheets: dict[str, SheetCells]) -> None:
         """Cells that repeat the formula of a cell get their own text before it goes."""
         for name, sheet in sheets.items():
             shared: dict[str, list[tuple[str, Any]]] = {}
@@ -289,7 +310,7 @@ class CellPatch:
                         formula.attrib.clear()
                         formula.text = self.texts[cell]
 
-    def _put_looks(self, sheets: dict[str, _Sheet]) -> None:
+    def _put_looks(self, sheets: dict[str, SheetCells]) -> None:
         if not self.looks:
             return
         if STYLES not in self.entries:
@@ -307,7 +328,7 @@ class CellPatch:
         gone = {cell for cell in self.values if cell in self.old_formulas} - self.texts.keys()
         if not gone or _CHAIN not in self.entries:
             return
-        order = etree.fromstring(self.entries[_BOOK]).iter(NAMESPACE + "sheet")
+        order = etree.fromstring(self.entries[BOOK]).iter(NAMESPACE + "sheet")
         numbers = {node.get("sheetId"): node.get("name") for node in order}
         root = etree.fromstring(self.entries[_CHAIN])
         sheet = "0"
@@ -319,20 +340,20 @@ class CellPatch:
                 root.remove(node)
         if not len(root):
             raise Unsupported("the last formula of the workbook")
-        self.entries[_CHAIN] = _xml(root)
+        self.entries[_CHAIN] = part_xml(root)
 
     def _refuse_read_formulas(self) -> None:
         """The other cells are only values while the affected ones are worked out."""
         names = [self.workbook.defined_names, *(s.defined_names for s in self.workbook.worksheets)]
         for name in (defined for scope in names for defined in scope.values()):
             text = name.attr_text or ""
-            if _TOTALS.search(text) or _READS_FORMULAS.search(text):
+            if TOTALS.search(text) or _READS_FORMULAS.search(text):
                 raise Unsupported("a name that stands for a total or reads a formula")
         affected = [self.texts[cell] for cell in self.affected]
         if any(map(_READS_FORMULAS.search, affected)):
             raise Unsupported("a formula that reads another formula")
-        if any(map(_TOTALS.search, affected)) and any(
-            _TOTALS.search(text) for cell, text in self.texts.items() if cell not in self.affected
+        if any(map(TOTALS.search, affected)) and any(
+            TOTALS.search(text) for cell, text in self.texts.items() if cell not in self.affected
         ):
             raise Unsupported("a total that can hold another total")
 
@@ -389,10 +410,10 @@ class CellPatch:
             if refresh(
                 root, self.references, self.changed, lambda cell: sheets[cell[0]][_address(cell)]
             ):
-                self.entries[name] = _xml(root)
+                self.entries[name] = part_xml(root)
 
 
-class _Sheet:
+class SheetCells:
     """A worksheet's cells by address, with room for a cell the file does not have yet."""
 
     def __init__(self, root: Any) -> None:
@@ -409,7 +430,7 @@ class _Sheet:
 
         address = _address(cell)
         if address not in self.nodes:
-            row = self._row(cell[1])
+            row = self.row(cell[1])
             node = etree.Element(NAMESPACE + "c", r=address)
             before = [c for c in row if _position(c.get("r"))[1] < cell[2]]
             row.insert(len(before), node)
@@ -419,7 +440,7 @@ class _Sheet:
             self._stretch(cell)
         return self.nodes[address]
 
-    def _row(self, number: int) -> Any:
+    def row(self, number: int) -> Any:
         from lxml import etree
 
         if number not in self._rows:
@@ -443,12 +464,6 @@ class _Sheet:
         first = f"{get_column_letter(min(left, cell[2]))}{min(top, cell[1])}"
         last = f"{get_column_letter(max(right, cell[2]))}{max(bottom, cell[1])}"
         used.set("ref", first if first == last else f"{first}:{last}")
-
-
-def _xml(root: Any) -> bytes:
-    from lxml import etree
-
-    return bytes(etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True))
 
 
 def _nodes(root: Any) -> dict[str, Any]:

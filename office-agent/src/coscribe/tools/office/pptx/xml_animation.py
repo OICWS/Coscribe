@@ -20,7 +20,6 @@ from coscribe_pptx.animation import (
     timing_root_child_list,
     verify_animation_readback,
 )
-from coscribe_pptx.text_edit import plain_lines, rewrite_text
 from coscribe_pptx.transitions import (
     TRANSITIONS,
     set_slide_transition,
@@ -33,6 +32,7 @@ from ..._file_locks import locked_by_path
 from ..._pptx_shapes import in_group
 from . import toolkit_helpers as th
 from .smartart import is_smartart, smartart_data_part
+from .text_tools import write_notes
 from .toolkit_base import ToolkitBase
 
 if TYPE_CHECKING:
@@ -179,15 +179,7 @@ class XmlAnimationMixin(ToolkitBase):
     @locked_by_path
     def set_pptx_notes(self, path: str, slide: int, notes: str) -> dict[str, object]:
         edit, file_path, target_slide = self._edit_slide(path, slide)
-        with edit.related_parts(target_slide.part):
-            notes_slide = target_slide.notes_slide
-            frame = notes_slide.notes_text_frame
-            if frame is None:
-                raise ValueError(f"The notes page of slide {slide} has no place for text.")
-            rewrite_text(frame._txBody, plain_lines(notes), f"The notes of slide {slide}")
-        # First use creates a notes master linked from the presentation.
-        edit.relationships(edit.prs.part)
-        edit.target_part(notes_slide.part)
+        write_notes(edit, slide, target_slide, notes)
         return {**edit.commit(edit.files), "path": self._scope.relative(file_path), "slide": slide}
 
     @locked_by_path

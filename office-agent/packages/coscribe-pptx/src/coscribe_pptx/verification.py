@@ -57,7 +57,17 @@ class Comparison:
 
 def _xml(node: Any) -> bytes:
     # Ignore the XML declaration and attribute order, but retain text whitespace.
-    return bytes(etree.tostring(node, method="c14n", with_tail=False))
+    try:
+        return bytes(etree.tostring(node, method="c14n", with_tail=False))
+    except etree.C14NError:
+        # SharePoint names the namespaces of its properties by a bare GUID, which is a relative
+        # address and has no canonical form.
+        return repr(_plain(node)).encode()
+
+
+def _plain(node: Any) -> tuple[Any, ...]:
+    children = [(_plain(child), child.tail) for child in node if isinstance(child.tag, str)]
+    return node.tag, sorted(node.attrib.items()), node.text, children
 
 
 def _parse(name: str, data: bytes) -> Any:
@@ -214,6 +224,12 @@ def _shape_fields(shape: Any, at: str, fields: dict[str, Any], asked: set[str]) 
     for row, tr in enumerate(shape.iterfind(f".//{_A}tbl/{_A}tr")):
         for col, cell in enumerate(tr.iterfind(_A + "tc")):
             body = cell.find(_A + "txBody")
+            key = f"cell_fill {at} row {row} col {col}"
+            props = cell.find(_A + "tcPr")
+            if key in asked and props is not None:
+                fields[key] = [_take(child) for child in list(props) if child.tag in _FILL]
+                if not len(props) and not props.attrib:
+                    cell.remove(props)
             if body is not None:
                 key = f"cell {at} row {row} col {col}"
                 if key in asked:
@@ -465,6 +481,9 @@ class EditScope:
         if address is not None:
             at = f"cell {at} row {address[0]} col {address[1]}"
         self.consequences.add(f"links {at}")
+
+    def cell_fill(self, slide: int, shape: int, row: int, col: int) -> None:
+        self.requested.add(f"cell_fill slide {slide} shape {shape} row {row} col {col}")
 
     def cell(self, slide: int, shape: int, row: int, col: int) -> None:
         self.requested.add(f"cell slide {slide} shape {shape} row {row} col {col}")
