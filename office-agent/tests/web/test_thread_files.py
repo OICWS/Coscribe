@@ -319,7 +319,7 @@ async def test_a_file_another_chat_mentioned_before_it_was_compacted_is_not_offe
     from coscribe.conversation.chat_files import named_elsewhere
     from coscribe.runtime_lg import CheckpointConversations
 
-    async with CheckpointConversations.open(tmp_path / "c.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         await saver.setup()
         config = {"configurable": {"thread_id": "other", "checkpoint_ns": "", "checkpoint_id": "1"}}
         await saver.aput_writes(
@@ -343,7 +343,7 @@ async def test_a_file_a_trimmed_chat_mentioned_is_still_seen(tmp_path: Path) -> 
     graph.add_node("reply", lambda state: {"messages": [AIMessage("ok")]})
     graph.add_edge(START, "reply")
     config = {"configurable": {"thread_id": "other"}}
-    async with CheckpointConversations.open(tmp_path / "c.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         agent = graph.compile(checkpointer=saver)
         for text in ("hello", "keep Budget-2026.xlsx", "next", "next"):
             await agent.ainvoke({"messages": [HumanMessage(text)]}, config)
@@ -641,7 +641,7 @@ async def test_only_committed_lines_protect_files_even_after_a_clear(tmp_path):
     from coscribe.runtime_lg import CheckpointConversations
 
     cfg = {"configurable": {"thread_id": "other", "checkpoint_ns": "nested"}}
-    async with CheckpointConversations.open(tmp_path / "old.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         for chat in (
             [
                 HumanMessage("file 中文.docx"),
@@ -662,49 +662,21 @@ async def test_only_committed_lines_protect_files_even_after_a_clear(tmp_path):
         assert await named_elsewhere(saver, "mine", names) == names
 
 
-@pytest.mark.parametrize("damaged", [True, False])
-async def test_an_unconverted_chat_withholds_all_file_offers_after_restart(tmp_path, damaged):
-    from langgraph.checkpoint.base import empty_checkpoint
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-
-    from coscribe.conversation.chat_files import named_elsewhere
-    from coscribe.runtime_lg import CheckpointConversations
-
-    original = tmp_path / "runtime_lg_checkpoints.sqlite"
-    cfg = {"configurable": {"thread_id": "other", "checkpoint_ns": ""}}
-    async with AsyncSqliteSaver.from_conn_string(str(original)) as old:
-        cp = empty_checkpoint()
-        cp["channel_values"]["messages"] = [AIMessage("keep shared.txt")]
-        await old.aput(cfg, cp, {}, {})
-        if damaged:
-            await old.conn.execute("UPDATE checkpoints SET metadata = 'invalid json'")
-            await old.conn.commit()
-
-    names = {"shared.txt", "mine.txt"}
-    for _ in range(2):
-        async with CheckpointConversations.open(original) as saver:
-            assert (await saver.aget_tuple(cfg) is None) == damaged
-            assert await named_elsewhere(saver, "mine", names) == (
-                names if damaged else {"shared.txt"}
-            )
-
-
 async def test_workflow_file_references_survive_without_messages(tmp_path):
     from langgraph.checkpoint.base import empty_checkpoint
 
     from coscribe.conversation.chat_files import named_elsewhere
     from coscribe.runtime_lg import CheckpointConversations
 
-    original = tmp_path / "runtime_lg_checkpoints.sqlite"
     cfg = {"configurable": {"thread_id": "run~step", "checkpoint_ns": ""}}
-    async with CheckpointConversations.open(original) as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         cp = empty_checkpoint()
         cp["channel_values"]["values"] = {"input": "docs/Report.xlsx"}
         saved = await saver.aput(cfg, cp, {}, {})
         await saver.aput_writes(saved, [("values", {"result": "out.docx"})], "task")
         await saver.aput(saved, empty_checkpoint(), {}, {})
     assert not list((tmp_path / "chats").glob("*.jsonl"))
-    async with CheckpointConversations.open(original) as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         names = {"report.xlsx", "out.docx", "unrelated.txt"}
         assert await named_elsewhere(saver, "mine", names) == {"report.xlsx", "out.docx"}
         assert await named_elsewhere(saver, "run~step", names) == set()

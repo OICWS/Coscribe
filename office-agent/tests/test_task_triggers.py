@@ -135,7 +135,7 @@ async def test_a_new_file_in_the_folder_starts_a_run_with_its_path(
     async def on_ended(trigger_id: str, run: Any) -> None:
         ended.append((trigger_id, run.status))
 
-    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(
             settings, checkpointer, FakeToolCallingChatModel(responses=[]), monkeypatch
         )
@@ -170,7 +170,7 @@ async def test_only_a_finished_run_moves_the_memory_on_and_quiet_runs_fold(
     quiet = create_trigger(store, name="Quiet", kind="manual", at="", prompt="",
                            workflow={**_REMEMBERS, "steps": quiet_steps})  # fmt: skip
 
-    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(
             settings, checkpointer, FakeToolCallingChatModel(responses=[]), monkeypatch
         )

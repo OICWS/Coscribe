@@ -12,7 +12,6 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from coscribe.runtime_lg import CheckpointConversations
 from coscribe.workflow_spec import parse_workflow
@@ -159,7 +158,7 @@ async def test_a_failed_check_stops_the_run_and_retrying_from_an_earlier_step_fi
 ) -> None:
     short = {**GOOD_SUMMARY, "accounts": ["4410-97"]}
     h = Harness(tmp_path, [short, GOOD_SUMMARY])
-    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         run = h.run(checkpointer)
         failed = await run.start({})
 
@@ -502,7 +501,7 @@ async def test_a_loop_runs_its_steps_per_item_and_collects_a_list(tmp_path: Path
 async def test_a_failure_inside_a_loop_resumes_at_that_item(tmp_path: Path) -> None:
     h, files = _files_harness(tmp_path)
     files.failing["b.txt"] = 1
-    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         run = h.run(checkpointer, _loop_workflow())
         failed = await run.start({})
 
@@ -819,26 +818,19 @@ async def test_a_saved_write_step_replaces_the_file_a_last_run_left(tmp_path: Pa
     assert (tmp_path / "report.md").read_text(encoding="utf-8") == "this run"
 
 
-@pytest.mark.parametrize("converted", [True, False])
 @pytest.mark.parametrize("thread", ["scheduled-daily-1", "run~step~1", "run-1"])
-async def test_restart_retry_and_approval_from_disk(tmp_path, converted, thread):
-    path = tmp_path / "runtime_lg_checkpoints.sqlite"
+async def test_restart_retry_and_approval_from_disk(tmp_path, thread):
     h = Harness(
         tmp_path,
         [{**GOOD_SUMMARY, "accounts": ["4410-97"]}, {**GOOD_SUMMARY, "boilerplate": False}],
     )
-    first = (
-        AsyncSqliteSaver.from_conn_string(str(path))
-        if converted
-        else CheckpointConversations.open(path)
-    )
-    async with first as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         failed = await h.run(saver, thread_id=thread).start({})
         assert failed.status == "failed" and failed.step_id == "reconcile"
         before = [
             r.checkpoint["id"] async for r in saver.alist({"configurable": {"thread_id": thread}})
         ]
-    async with CheckpointConversations.open(path) as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         assert saver.path == tmp_path / "chats" / "runtime_lg_checkpoints.sqlite"
         await CheckpointConversations(saver).prune_stored()
         assert [
@@ -846,7 +838,7 @@ async def test_restart_retry_and_approval_from_disk(tmp_path, converted, thread)
         ] == before
         waiting = await h.run(saver, thread_id=thread).retry_from("summarize")
         assert waiting.status == "waiting" and waiting.step_id == "review"
-    async with CheckpointConversations.open(path) as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         done = await h.run(saver, thread_id=thread).answer(approved=True)
         assert done.status == "completed"
     assert len(h.scripts) == 1 and h.model.i == 2

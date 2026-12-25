@@ -14,7 +14,7 @@ import sqlite3
 import time
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import asynccontextmanager, closing
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, BinaryIO, cast
@@ -25,7 +25,7 @@ from langgraph.checkpoint.base import get_checkpoint_metadata
 from langgraph.checkpoint.serde.base import SerializerProtocol
 
 from ..state_files import UnreadableChat
-from .checkpoint_store import BoundedSqliteSaver
+from .checkpoint_store import WAL_LIMIT, BoundedSqliteSaver
 
 logger = logging.getLogger(__name__)
 SCHEMA = """
@@ -33,7 +33,6 @@ CREATE TABLE IF NOT EXISTS files(thread TEXT PRIMARY KEY,name TEXT,end INT,range
 CREATE TABLE IF NOT EXISTS lines(thread TEXT,n INT,pos INT,size INT,digest BLOB,
     PRIMARY KEY(thread,n)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS garbage(name TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS unconverted(thread TEXT PRIMARY KEY);
 """
 Ranges = list[list[int]]
 
@@ -331,9 +330,6 @@ class ChatSaver(BoundedSqliteSaver):
         async for result in super().alist(config, **kwargs):
             yield await asyncio.get_running_loop().run_in_executor(self.reads, self._load, result)
 
-    async def has_unconverted(self) -> bool:
-        return bool(await self.conn.execute_fetchall("SELECT 1 FROM unconverted LIMIT 1"))
-
     def mentioned_files(self, thread: str, names: set[str]) -> set[str]:
         """Look beyond the current history, including lines superseded by edits and clears."""
         wanted = {name: name.lower().encode() for name in names}
@@ -346,9 +342,6 @@ class ChatSaver(BoundedSqliteSaver):
 
         with closing(sqlite3.connect(self.database)) as db:
             db.execute("BEGIN")
-            # A chat left in the original can name any of these files.
-            if db.execute("SELECT 1 FROM unconverted LIMIT 1").fetchone():
-                return names
             # Workflow inputs and step results can exist only in state or a pending write.
             for (value,) in db.execute(
                 "SELECT value FROM writes WHERE thread_id != ?"
@@ -387,3 +380,41 @@ class ChatSaver(BoundedSqliteSaver):
             await asyncio.to_thread(self._delete, thread_id)
             self._recent.pop(thread_id, None)
             self._bounded.pop(thread_id, None)
+
+
+def _prepare(saver: ChatSaver) -> None:
+    folder = saver.database.parent
+    saver.log = MessageLog(folder, saver.serde)
+    with closing(sqlite3.connect(saver.database)) as db:
+        db.executescript(SCHEMA)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            cleanup(db, folder)
+            names = db.execute("SELECT name FROM files UNION SELECT name FROM garbage")
+            known = {r[0] for r in names}
+            for path in folder.glob("*.jsonl"):
+                if path.name not in known:
+                    logger.warning("Keeping unindexed chat file %s", path)
+
+
+@asynccontextmanager
+async def open_chat_store(state_dir: Path) -> AsyncIterator[ChatSaver]:
+    """Open the store in the state directory's `chats/`, the index beside its logs."""
+    path = state_dir / "chats" / "runtime_lg_checkpoints.sqlite"
+    if path.resolve() != state_dir.resolve() / "chats" / path.name:
+        raise ValueError("Linked chat database or directory")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    async with ChatSaver.from_conn_string(str(path)) as opened:
+        saver = cast(ChatSaver, opened)
+        saver.path = saver.database = path
+        await saver.setup()
+        await saver.conn.execute(f"PRAGMA journal_size_limit = {WAL_LIMIT}")
+        await asyncio.to_thread(_prepare, saver)
+        # Reuse one reader across the sidebar's short lookups. On cancellation finish
+        # outstanding reads before closing their connection.
+        with (
+            closing(sqlite3.connect(path, check_same_thread=False)) as reader,
+            ThreadPoolExecutor(max_workers=1) as reads,
+        ):
+            saver.reader, saver.reads = reader, reads
+            yield saver

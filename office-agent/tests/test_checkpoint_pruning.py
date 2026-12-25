@@ -74,7 +74,7 @@ async def _texts(agent: Any, thread: str) -> list[Any]:
 async def test_storage_stays_within_a_fixed_multiple_of_the_latest_checkpoint(
     tmp_path: Path,
 ) -> None:
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         agent = _agent(saver)
         await _turns(agent, "kept", 16, prune=False)
         await _turns(agent, "pruned", 16, prune=True)
@@ -95,7 +95,7 @@ async def test_storage_stays_within_a_fixed_multiple_of_the_latest_checkpoint(
 
 
 async def test_paging_back_still_finds_each_compacted_epoch(tmp_path: Path) -> None:
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         agent = _agent(saver)
         config = {"configurable": {"thread_id": "t"}}
         await _turns(agent, "t", 3, prune=True)
@@ -122,16 +122,15 @@ async def test_paging_back_still_finds_each_compacted_epoch(tmp_path: Path) -> N
 
 
 async def test_an_open_approval_resumes_after_a_restart(tmp_path: Path) -> None:
-    path = tmp_path / "cp.db"
     config = {"configurable": {"thread_id": "t"}}
-    async with CheckpointConversations.open(path) as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         await _turns(_agent(saver), "t", 2, prune=True)
         asking = _agent(saver, ask=True)
         await asking.ainvoke({"messages": [HumanMessage(content="write it")]}, config)
         await CheckpointConversations.prune(saver, "t")
         assert (await asking.aget_state(config)).next == ("tool",)
 
-    async with CheckpointConversations.open(path) as reopened:
+    async with CheckpointConversations.open(tmp_path) as reopened:
         resumed = _agent(reopened, ask=True)
         state = await resumed.aget_state(config)
         assert state.tasks[0].interrupts[0].value == {"approve": "Write"}
@@ -143,7 +142,7 @@ async def test_an_open_approval_resumes_after_a_restart(tmp_path: Path) -> None:
 
 
 async def test_other_threads_and_namespaces_are_untouched(tmp_path: Path) -> None:
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         agent = _agent(saver)
         await _turns(agent, "mine", 3, prune=False)
         await _turns(agent, "other", 3, prune=False)
@@ -205,7 +204,7 @@ async def test_a_single_long_turn_stays_bounded_while_it_runs(tmp_path: Path) ->
     from coscribe.runtime_lg.checkpoint_store import BoundedSqliteSaver
 
     peak = {"rows": 0}
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         original = BoundedSqliteSaver.aput
 
         async def counting(self: Any, *args: Any) -> Any:
@@ -236,7 +235,7 @@ async def test_a_released_or_deleted_chat_is_not_kept_by_the_saver(tmp_path: Pat
         def stop(self, free: int) -> None:
             pass
 
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         session = Session()
         alive = weakref.ref(session)
         CheckpointConversations.bound(saver, "kept", session.stop)
@@ -249,7 +248,7 @@ async def test_a_released_or_deleted_chat_is_not_kept_by_the_saver(tmp_path: Pat
 
 
 async def test_the_latest_checkpoint_and_its_parent_survive_a_prune(tmp_path: Path) -> None:
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         agent = _agent(saver)
         await _turns(agent, "t", 3, prune=True)
         latest = await saver.aget_tuple({"configurable": {"thread_id": "t"}})
@@ -265,7 +264,7 @@ async def test_low_space_stops_a_chat_and_fails_other_runs(
     from coscribe.runtime_lg.checkpoint_store import STOP_RESERVE, LowDiskSpace
 
     stops: list[int] = []
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         assert CheckpointConversations.short_of_start(saver) is None
         CheckpointConversations.bound(saver, "chat", stops.append)
         monkeypatch.setattr(checkpoint_store, "free_space", lambda path: STOP_RESERVE - 1)
@@ -343,7 +342,7 @@ async def test_a_run_refused_on_low_space_keeps_its_finished_results(
     )
     graph.add_edge("tool", "call")
     config = {"configurable": {"thread_id": "scheduled-x-1"}}
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         agent = graph.compile(checkpointer=saver)
         with pytest.raises(LowDiskSpace):
             await agent.ainvoke({"messages": [HumanMessage("go")]}, config, durability="sync")
@@ -362,7 +361,7 @@ async def test_a_run_refused_on_low_space_keeps_its_finished_results(
 
 
 async def test_stored_chats_are_trimmed_but_runs_are_not(tmp_path: Path) -> None:
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         agent = _agent(saver)
         for thread in ("chat", "scheduled-t-1", "run~step~1"):
             if thread != "chat":
@@ -387,7 +386,7 @@ async def test_a_failed_append_keeps_the_previous_recovery_points(tmp_path, monk
 
     from langgraph.checkpoint.base import empty_checkpoint
 
-    async with CheckpointConversations.open(tmp_path / "cp.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         root = {"configurable": {"thread_id": "chat", "checkpoint_ns": ""}}
         cfg = root
         CheckpointConversations.bound(saver, "chat", lambda free: None)
@@ -431,7 +430,7 @@ async def test_sync_graph_put_also_publishes_only_references(tmp_path):
     cfg = {"configurable": {"thread_id": "sync", "checkpoint_ns": ""}}
     checkpoint = empty_checkpoint()
     checkpoint["channel_values"]["messages"] = [HumanMessage("synchronous", id="a")]
-    async with CheckpointConversations.open(tmp_path / "original.db") as saver:
+    async with CheckpointConversations.open(tmp_path) as saver:
         with pytest.raises(asyncio.InvalidStateError):
             saver.put(cfg, checkpoint, {}, {})
         saved = await asyncio.to_thread(saver.put, cfg, checkpoint, {}, {})
