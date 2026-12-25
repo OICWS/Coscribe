@@ -10,6 +10,7 @@ import type { HistoryEntry, OpenFile, QuestionSpec, StateEvent, TaskDraft, WsSer
 import type { ProgressItem } from "../lib/workflowProgress";
 import { planTasksField } from "../lib/planTasksResult";
 import { closeStreamingBubble } from "./streamingBubble";
+import { replayWithLiveRows, withoutSavedCopy } from "./liveRows";
 import { isFolderAccessEvent, reduceFolderAccess, type FolderAccessAction, type FolderAccessItem } from "./folderAccess";
 import { isPackageInstallEvent, reducePackageInstall, type PackageInstallAction, type PackageInstallItem } from "./packageInstall";
 
@@ -31,12 +32,14 @@ export type LogItem =
       kind: "tool";
       toolName: string;
       arguments: Record<string, unknown>;
+      startedAt?: number; // When this page saw the call start; one read from the history has none.
       result?: unknown;
       /** True iff the call errored (ToolMessage.status == "error" --
        * see wire.ts's ToolResultEvent/HistoryEntry). Absent, not false,
        * until a result actually arrives -- same "no data yet" convention
        * `result` itself uses. */
       isError?: boolean;
+      savedAs?: string; // the row of the history that may be this same call (liveRows.ts)
     }
   | {
       id: string;
@@ -59,11 +62,13 @@ export type LogItem =
       /** Set once the approved call actually executes -- the
        * "tool_result" reducer case merges it onto this same item rather
        * than pushing a separate "tool" one (see that case's own
-       * comment). Never set for a denied call, which never runs. */
+       * comment). A denied call's holds what the
+       * model was told, and is never shown. */
       result?: unknown;
       /** Same is_error signal as the "tool" variant's own, set alongside
        * `result` once the approved call actually executes. */
       isError?: boolean;
+      startedAt?: number;
       /** What the user wrote in the chat instead of approving; the call was denied with it. */
       reply?: string;
     }
@@ -168,6 +173,8 @@ export interface ChatState {
    * fresh history event to wait for), not by this reducer, since the
    * reducer has no notion of "a new connection started." */
   historyReceived: boolean;
+  /** Ids of the rows shown when this connection began: its history replaces them (liveRows.ts). */
+  earlier: ReadonlySet<string>;
   /** Earlier, pre-/compact messages revealed via "load older messages" --
    * kept separate from `items` (not prepended into it) since these are
    * read-only replay (no turnIndex an edit could target -- see LogItem's
@@ -225,6 +232,7 @@ export const initialChatState: ChatState = {
   turnTick: 0,
   workflowTest: null,
   historyReceived: false,
+  earlier: new Set(),
   olderItems: [],
   olderStatus: "none",
 };
@@ -337,6 +345,13 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
   const target = items[same];
   if (target?.kind === "tool") {
     items[same] = { ...target, result: action.result, isError: action.is_error };
+    return { ...state, items: withoutSavedCopy(items, items[same]), workflowTest };
+  }
+  // A refused call answers with an error of its own; its row already says that it was refused.
+  const refused = items.findIndex((item) => item.kind === "approval" && item.status === "denied" && item.toolName === action.tool_name && item.result === undefined && JSON.stringify(item.arguments) === args);
+  const denied = items[refused];
+  if (denied?.kind === "approval" && action.is_error) {
+    items[refused] = { ...denied, result: action.result, isError: true };
     return { ...state, items, workflowTest };
   }
   for (let i = items.length - 1; i >= 0; i -= 1) {
@@ -350,21 +365,8 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
       };
       return { ...state, items, workflowTest };
     }
-    // A gated call only ever produced an "approval" LogItem live --
-    // there's no separate "tool call started" WS event to have
-    // created a "tool" placeholder for the branch above to find (see
-    // wire.ts's ToolResultEvent, the only tool-shaped message a live
-    // turn sends). Once approved and actually executed, its result
-    // belongs on *this same* item (kept as "approval", not
-    // recreated as "tool" -- that would drop its status/
-    // beforePreview/afterPreview, and ApprovalDetail still wants to
-    // show "Approved" alongside the result, not replace it). Merging
-    // here, instead of leaving the tool_result to fall through to
-    // the push below, is what fixes a real bug found live: pushing
-    // a *second* item for the same action left both it and the
-    // still-present approval item describing the same edit, so a
-    // collapsed tool-run group summarized both -- "Wrote notes.txt,
-    // Wrote notes.txt" for one Write call.
+    // An approved call has no started event of its own: its result belongs on the approval's row,
+    // or the run would say the same edit twice.
     if (item.kind === "approval" && item.toolName === action.tool_name && item.status === "approved") {
       items[i] = {
         ...item,
@@ -375,14 +377,7 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
       return { ...state, items, workflowTest };
     }
   }
-  items.push({
-    id: genId(),
-    kind: "tool",
-    toolName: action.tool_name,
-    arguments: action.arguments,
-    result: action.result,
-    isError: action.is_error,
-  });
+  items.push({ id: genId(), kind: "tool", toolName: action.tool_name, arguments: action.arguments, result: action.result, isError: action.is_error });
   return { ...state, items, workflowTest };
 }
 
@@ -393,7 +388,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "local_connection_reset":
       // The server's paging cursor lives on the session, so a new connection starts it over:
       // keeping olderItems would show a stale "no_more" or reveal a batch twice.
-      return { ...state, docDrafts: {}, historyReceived: false, olderItems: [], olderStatus: "none",
+      return { ...state, docDrafts: {}, historyReceived: false, olderItems: [], olderStatus: "none", earlier: new Set(state.items.map((item) => item.id)),
         compaction: state.compaction?.status === "running" ? null : state.compaction };
 
     case "local_switch_thread":
@@ -476,7 +471,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         items: state.items.map((item) =>
           item.kind === "approval" && item.id === action.id
-            ? { ...item, status: action.approved ? "approved" : "denied", reply: action.reply }
+            ? { ...item, status: action.approved ? "approved" : "denied", reply: action.reply, startedAt: action.approved ? Date.now() : undefined }
             : item,
         ),
       };
@@ -529,7 +524,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         retainedUserTurns: 0,
         olderStatus: action.has_older ? "idle" : "none",
         olderItems: historyToItems(action.older_entries ?? []).map(item => item.kind === "user" ? { ...item, turnIndex: -1 } : item),
-        items: historyToItems(action.entries),
+        items: replayWithLiveRows(historyToItems(action.entries), state),
       };
     }
 
@@ -572,7 +567,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         items: [
           ...closeStreamingBubble(state.items),
-          { id: genId(), kind: "tool", toolName: action.tool_name, arguments: action.arguments },
+          { id: genId(), kind: "tool", toolName: action.tool_name, arguments: action.arguments, startedAt: Date.now() },
         ],
       };
 

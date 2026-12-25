@@ -5,7 +5,6 @@ import pytest
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
 from langchain_core.messages import AIMessage, HumanMessage
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 
 from coscribe.runtime_lg import CheckpointConversations
@@ -25,7 +24,7 @@ async def test_the_transcript_is_the_user_and_assistant_text_of_a_real_checkpoin
     graph.add_node("reply", answer)
     graph.add_edge(START, "reply")
     graph.add_edge("reply", END)
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.db")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         agent = graph.compile(checkpointer=checkpointer)
         for thread in ("b", f"{SCHEDULED_THREAD_PREFIX}x"):
             await agent.ainvoke(
@@ -33,7 +32,7 @@ async def test_the_transcript_is_the_user_and_assistant_text_of_a_real_checkpoin
                 {"configurable": {"thread_id": thread}},
             )
 
-    async with CheckpointConversations.open(tmp_path / "cp.db") as reopened:
+    async with CheckpointConversations.open(tmp_path) as reopened:
         source = CheckpointConversations(reopened)
 
         ids = await source.thread_ids()

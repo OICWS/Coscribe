@@ -84,6 +84,7 @@ def test_partly_bold_text_elsewhere_sends_the_edit_to_a_copy(tmp_path: Path) -> 
     assert load_workbook(result["path"])["Sales"]["B2"].value == 125
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 @pytest.mark.parametrize(
     ("bold_at", "lost"),
     [("B1", []), ("A1", ["rich text Sales!A1"]), ("D1", ["rich text Sales!D1"])],

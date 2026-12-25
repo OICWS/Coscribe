@@ -242,8 +242,15 @@ def _ranked(
     connector tool named "search" must not drop everything else for the word "search"). Equal
     scores go to the name that is little else, since a rank can decide who gets a schema. A
     tool's old id (decision 0063) is searched as its current one: a skill may still name it."""
+    # A model that knows what it needs asks for several names at once ("CopyFile, ViewImage").
+    # As words they match nothing in a name, so each is looked up by itself.
+    by_name = {entry.name.lower(): entry for entry in entries}
+    asked = dict.fromkeys(current_tool_name(w).lower() for w in re.split(r"[\s,;]+", query) if w)
+    if len(asked) > 1 and all(name in by_name for name in asked):
+        return [(by_name[name], True) for name in asked]
     query = current_tool_name(query.strip())
-    query_tokens = sorted(query_words(query))
+    # A tool's name among other words counts as the words it is made of, as names do.
+    query_tokens = sorted(query_words(_PASCAL_BREAK.sub(" ", query)))
     query_lower = query.strip().lower()
     scored = [(_score(entry, query_tokens, query_lower), entry) for entry in entries]
     best = max((score for score, _ in scored), default=0.0)
@@ -311,8 +318,8 @@ def build_search_tools_tool(
                 about what they do.
         """
         matches = _ranked(entries, query, _turn_source(state))[:_MAX_RESULTS]
-        # A search by name fetches that tool's schema; its neighbours are only a reminder.
-        full = 1 if matches and matches[0][1] else _FULL_RESULTS
+        # A search by name fetches the schemas it names; the neighbours are only a reminder.
+        full = sum(named for _, named in matches) or _FULL_RESULTS
         return json.dumps(
             [
                 _in_full(tools_by_name[entry.name])

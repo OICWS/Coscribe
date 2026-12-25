@@ -21,6 +21,7 @@ _NOT_TEXT = {_A + "pPr", _A + "endParaRPr"}
 _BULLETS = (_A + "buAutoNum", _A + "buChar", _A + "buBlip")
 # Stands for an equation or another object among the words. No request can spell it.
 _OBJECT = "\ufffc"
+_LEVEL_INDENT = 457200
 # A word is replaced as a whole, so that "Alpha" to "Gamma" does not keep the look of its last
 # letter. Han characters stand alone: a sentence has no spaces between them.
 _WORD = re.compile(r"[^\W\u3040-\u30ff\u3400-\u9fff]")
@@ -31,10 +32,11 @@ Runs = Sequence[tuple[str, bool, bool]]
 
 @dataclass(frozen=True)
 class Line:
-    """One paragraph to write. `bulleted` None leaves the paragraph's bullet as it is."""
+    """One paragraph to write. `bulleted` and `level` None leave the paragraph's own as they are."""
 
     runs: Runs
     bulleted: bool | None = None
+    level: int | None = None
 
     @property
     def text(self) -> str:
@@ -365,8 +367,88 @@ def _bullet(paragraph: Any, bulleted: bool | None) -> None:
         props.insert_element_before(OxmlElement("a:buNone"), "a:tabLst", "a:defRPr", "a:extLst")
 
 
+def paragraph_level(paragraph: Any) -> int:
+    """The list level, from 0. python-pptx's own property writes into the paragraph it reads."""
+    props = paragraph.find(_A + "pPr")
+    return int(props.get("lvl", "0")) if props is not None else 0
+
+
+def _set_level(paragraph: Any, level: int | None, models: dict[int, Any]) -> None:
+    """Move the paragraph to a list level. It looks like the text's other lines there, or, where
+    there are none, shifts its own indent as the Tab key does in PowerPoint."""
+    now = paragraph_level(paragraph)
+    if level is None or level == now:
+        return
+    props = paragraph.find(_A + "pPr")
+    if level in models:
+        if props is not None:
+            paragraph.remove(props)
+        if (model := models[level].find(_A + "pPr")) is not None:
+            paragraph.insert(0, copy.deepcopy(model))
+        return
+    props = paragraph.get_or_add_pPr()
+    if level:
+        props.set("lvl", str(level))
+    else:
+        props.attrib.pop("lvl", None)
+    if margin := props.get("marL"):
+        props.set("marL", str(max(0, int(margin) + (level - now) * _LEVEL_INDENT)))
+
+
 def _clear(paragraph: Any) -> None:
     _set(paragraph, [])
+
+
+def _blank_copy(paragraph: Any) -> Any:
+    """An empty paragraph like this one. New words take the look most of its words have, not
+    that of a bold lead-in."""
+    new = copy.deepcopy(paragraph)
+    if runs := [piece for piece in _pieces(new) if _is_run(piece)]:
+        _set(new, [max(runs, key=lambda piece: len(piece.text))])
+    _clear(new)
+    return new
+
+
+def insert_lines(
+    neighbour: Any, lines: Sequence[Line], *, before: bool = False, where: str = "This text"
+) -> list[Any]:
+    """New paragraphs beside `neighbour` that look like it."""
+    added: list[Any] = []
+    for line in lines:
+        paragraph = _blank_copy(neighbour)
+        _write_line(paragraph, line, where)
+        if before:
+            neighbour.addprevious(paragraph)
+        else:
+            (added[-1] if added else neighbour).addnext(paragraph)
+        added.append(paragraph)
+    return added
+
+
+def write_paragraph(paragraph: Any, line: Line, where: str = "This text") -> bool:
+    """The paragraph says `line`. Returns whether a link went with words no longer there."""
+    return _write_line(paragraph, line, where)
+
+
+def remove_paragraph(paragraph: Any) -> bool:
+    """Take the paragraph out. The last one of a text is emptied, since a text needs one.
+    Returns whether a link, field or object went with it."""
+    dropped = _holds_objects(paragraph)
+    body = paragraph.getparent()
+    if len(body.findall(_A + "p")) > 1:
+        body.remove(paragraph)
+    else:
+        _clear(paragraph)
+    return dropped
+
+
+def set_bold(paragraph: Any, bold: bool) -> None:
+    for piece in paragraph.iterchildren(_A + "r", _A + "fld"):
+        look = piece.find(_A + "rPr")
+        if look is None:
+            look = OxmlElement("a:rPr")
+            piece.insert(0, look)
+        look.set("b", "1" if bold else "0")
 
 
 def _holds_objects(paragraph: Any) -> bool:
@@ -389,6 +471,9 @@ def rewrite_text(body: Any, lines: Sequence[Line], where: str = "This text") -> 
         if _pieces(old[0]):
             _clear(old[0])
         return dropped
+    models: dict[int, Any] = {}
+    for paragraph in old:
+        models.setdefault(paragraph_level(paragraph), copy.deepcopy(paragraph))
     limit = min(len(old), len(lines))
     head = next((i for i in range(limit) if texts[i] != wanted[i]), limit)
     tail = next((i for i in range(limit - head) if texts[-1 - i] != wanted[-1 - i]), limit - head)
@@ -396,6 +481,7 @@ def rewrite_text(body: Any, lines: Sequence[Line], where: str = "This text") -> 
     same += zip(old[len(old) - tail :], lines[len(lines) - tail :], strict=True)
     for paragraph, line in same:
         _write_line(paragraph, line, where)
+        _set_level(paragraph, line.level, models)
         # Read shows every line of a body as a bullet, so writing one back as a bullet says
         # nothing about it. A line without one asks to take it off.
         if line.bulleted is False:
@@ -404,17 +490,31 @@ def rewrite_text(body: Any, lines: Sequence[Line], where: str = "This text") -> 
     last = old[head - 1] if head else None
     dropped = False
     for index, line in enumerate(new):
+        model = models.get(line.level) if line.level is not None else None
         if index < len(middle):
             last = middle[index]
+            if (
+                model is not None
+                and line.level != paragraph_level(last)
+                and line.text != paragraph_text(last)
+            ):
+                dropped |= _holds_objects(last)
+                blank = _blank_copy(model)
+                body.replace(last, blank)
+                last = blank
         else:
-            model = last if last is not None else old[0]
-            last = copy.deepcopy(model)
-            _clear(last)
-            if index == 0 and not head:
-                model.addprevious(last)
+            beside = last if last is not None else old[0]
+            if model is not None and line.level != paragraph_level(beside):
+                last = _blank_copy(model)
             else:
-                model.addnext(last)
+                last = copy.deepcopy(beside)
+                _clear(last)
+            if index == 0 and not head:
+                beside.addprevious(last)
+            else:
+                beside.addnext(last)
         dropped |= _write_line(last, line, where)
+        _set_level(last, line.level, models)
         _bullet(last, line.bulleted)
     for paragraph in middle[len(new) :]:
         dropped |= _holds_objects(paragraph)

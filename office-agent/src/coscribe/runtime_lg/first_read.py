@@ -17,11 +17,13 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 
-# Few on purpose: each schema is sent again with every later request. Scripts are left out so
-# that they stay the choice for what no edit tool does.
-_WORD = ("ReplaceDocumentText", "CheckDocument")
-_EXCEL = ("WriteCells", "CheckDocument")
-_POWERPOINT = ("EditSlideText", "ListShapes", "CheckDocument")
+# Few on purpose: each schema is sent again with every later request. Beside the edit tools they
+# are those that recorded edits searched for by name before they changed anything. Scripts are
+# left out so that they stay the choice for what no edit tool does, and so is `ReadSlideXml`:
+# once it came unasked, it was called several times as often, and each result is long.
+_WORD = ("ReplaceDocumentText", "CheckDocument", "Skill", "CopyFile")
+_EXCEL = ("WriteCells", "CheckDocument", "Skill", "CopyFile")
+_POWERPOINT = ("EditSlideText", "ListShapes", "CheckDocument", "Skill", "CopyFile")
 _USUAL_TOOLS = {".docx": _WORD, ".xlsx": _EXCEL, ".xlsm": _EXCEL, ".pptx": _POWERPOINT}
 _INTRO = (
     "\n\n[Tools for editing this kind of file, ready to run with UseTool(name, arguments) "

@@ -185,7 +185,18 @@ SWEEPS = [
     Edit("every animation", _every_animation),
 ]
 CELLS = json.dumps([{"row": 0, "col": 0, "text": "A"}, {"row": 1, "col": 1, "text": "B"}])
-TEXTS = json.dumps([{"slide": 1, "title": "Plan"}])
+FILLS = json.dumps([{"row": 0, "col": 0, "fill_color": "FFF2CC", "text": "A"}])
+TEXTS = json.dumps(
+    [
+        {"slide": 1, "title": "Plan", "notes": "Greet"},
+        {"slide": 1, "add_notes": "Thank"},
+        {"slide": 1, "after": "North", "text": "East gave most", "bold": True},
+        {"slide": 1, "paragraph": "East", "color": "C00000"},
+        {"slide": 1, "paragraph": "South", "remove": True},
+        {"slide": 2, "find_notes": "thanks", "replace": "hello"},
+        {"slide": 1, "content": "- One\n  - Two"},
+    ]
+)
 EDITS = [
     _write("write"),
     _write("write with a theme", theme="bg=0F172A,text=F8FAFC,accent=38BDF8,heading_font=Georgia"),
@@ -215,6 +226,7 @@ EDITS = [
     Edit("RecolorIcon", _icon),
     _on_shape("EditTableCell", kind=_is_table, row=0, col=0, text="Changed"),
     _on_shape("EditTableCells", kind=_is_table, edits=CELLS),
+    _on_shape("EditTableCells", "fill", kind=_is_table, edits=FILLS),
     _on_shape("MergeTableCells", kind=_is_table, start_row=0, start_col=0, end_row=1, end_col=1),
     *(
         _on_slide("AddSlideChart", kind, chart_type=kind, data=data, title="Crops")

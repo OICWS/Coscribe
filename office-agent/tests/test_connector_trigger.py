@@ -212,7 +212,7 @@ async def test_the_poll_asks_the_connector_and_starts_a_run_per_new_item(
     async def on_ended(trigger_id: str, run: Any) -> None:
         ended.append(run.status)
 
-    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(
             settings, checkpointer, FakeToolCallingChatModel(responses=[]), monkeypatch
         )

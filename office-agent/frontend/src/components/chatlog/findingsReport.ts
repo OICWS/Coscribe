@@ -1,5 +1,6 @@
 import { chat } from "../../lib/chatCopy";
 import type { FilePlace } from "../../lib/viewers";
+import type { CardList } from "./toolCard";
 
 interface CheckFinding {
   severity: "error" | "warning";
@@ -89,4 +90,33 @@ export function whereLabel(where: Record<string, unknown>): string {
   if (place?.sheet) return typeof where.cell === "string" && where.cell ? `${place.sheet}!${where.cell}` : place.sheet;
   const part = typeof where.part === "string" && where.part ? where.part : chat("locationFile");
   return part.charAt(0).toUpperCase() + part.slice(1);
+}
+
+/** The report as a card's list. What could not be checked comes first, so it never reads as a pass. */
+export function checkList(report: CheckReport): CardList {
+  const errors = report.findings.filter((item) => item.severity === "error").length;
+  const total = report.findings.length + report.notListed;
+  return {
+    before: [
+      ...(report.summary ? [{ text: report.summary }] : []),
+      {
+        text: (total === 0 ? chat("allClear") : chat(errors ? "toFix" : "findings", { count: total, errors }))
+          + (report.checked.length > 0 ? chat("checked", { names: report.checked.join(chat("listSeparator")) }) : ""),
+        tone: "muted",
+      },
+      ...report.notChecked.map(([name, why]) => ({ text: chat("unchecked", { name, why }), tone: "muted" as const })),
+    ],
+    rows: report.findings.map((item) => {
+      const place = placeOf(item.where);
+      return {
+        name: whereLabel(item.where),
+        open: place && report.path ? { path: report.path, place } : undefined,
+        dot: item.severity,
+        text: item.problem,
+        note: item.evidence && `(${item.evidence})`,
+        lines: item.fix ? [{ text: chat("fix", { fix: item.fix }), tone: "muted" }] : [],
+      };
+    }),
+    after: report.notListed > 0 ? [chat("notListed", { count: report.notListed })] : [],
+  };
 }

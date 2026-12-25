@@ -172,18 +172,25 @@ def mark_office_tools(
     return tools
 
 
+# (result, name, bytes before, path, file written) -> the result to give.
+AfterAWrite = Callable[[Any, str, bytes | None, Path, Path], Any]
+
+
 def bind_revisions(
-    tools: Sequence[Callable[..., Any]], revisions: Revisions
+    tools: Sequence[Callable[..., Any]], revisions: Revisions, after_a_write: AfterAWrite
 ) -> list[Callable[..., Any]]:
     bound = []
     for tool in tools:
         scope = getattr(tool, _SCOPE_ATTR, None)
-        bound.append(_checked(tool, scope, revisions) if scope is not None else tool)
+        bound.append(_checked(tool, scope, revisions, after_a_write) if scope is not None else tool)
     return bound
 
 
 def _checked(
-    tool: Callable[..., Any], scope: WorkspaceScope, by_agent: Revisions
+    tool: Callable[..., Any],
+    scope: WorkspaceScope,
+    by_agent: Revisions,
+    after_a_write: AfterAWrite,
 ) -> Callable[..., Any]:
     signature = inspect.signature(tool)
     write = get_tool_metadata(tool).risk_category == "WRITE_LOCAL"
@@ -208,6 +215,7 @@ def _checked(
                 if keep is not None:
                     keep(path, revisions[path], arguments)
                 raise ValueError(f"{name} changed since this conversation read it. Read it again.")
+            before = path.read_bytes() if write and path.is_file() else None
             binding = report_undo.get() if write else None
             if binding and binding[0] == path and path.is_file():
                 result = _save_report(path, lambda: tool(*args, **kwargs))
@@ -216,11 +224,12 @@ def _checked(
             # With no pages the engine only describes the input template.
             if tool.__name__ == "BuildPresentation" and "path" not in result:
                 return result
+            written = path
             if write and isinstance(result, dict) and result.get("saved_as_copy"):
-                path = path.with_name(Path(result["path"]).name)
-            if path.is_file():
-                revisions[path] = _digest(path)
-            return result
+                written = path.with_name(Path(result["path"]).name)
+            if written.is_file():
+                revisions[written] = _digest(written)
+            return after_a_write(result, name, before, path, written)
 
     return checked
 

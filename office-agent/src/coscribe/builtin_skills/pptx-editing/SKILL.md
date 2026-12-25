@@ -6,7 +6,7 @@ These edits work on any .pptx: one the user brought or one you built. Read the s
 (`Read`, `ListShapes`) and change only what was asked; everything else in the file stays
 as it was.
 Work in one pass: read what you need once (`Read` with `slide` for just those slides, or
-the whole deck once), make all the edits in as few calls as possible (`EditTableCells` for several
+the whole deck once; `ListShapes` with `slides` for several), make all the edits in as few calls as possible (`EditTableCells` for several
 table cells) -- not a read-edit-read loop, which spends context on the same slides over and over.
 Edit results echo what they wrote, so a text or number change needs no re-read and no picture to
 confirm it; look at the changed slides once, after the last edit, only where the look itself changed
@@ -25,7 +25,10 @@ speaker notes are not carried over to the copy), and MoveSlide(path, slide, new_
 For several text or shape changes in one deck, call EditSlideText or EditShape once per
 tool with just `path` and `edits`. Encode the list as a JSON string, with the usual single
 edit fields and a slide number in each entry. For example, EditSlideText accepts
-`[{"slide":1,"title":"Sales"},{"slide":2,"find":"May","replace":"June"}]`.
+`[{"slide":1,"title":"Sales"},{"slide":2,"find":"May","replace":"June"}]`. An entry of
+EditSlideText can also add a paragraph beside another (`after` or `before` with `text`), change
+or remove one (`paragraph` with `text`, `bold`, `color` or `remove`) and change speaker notes
+(`notes`, `add_notes`, or `find_notes` with `replace`).
 Use the shape indices from ListShapes for EditShape. Entries run in order. A bad target
 cancels the batch. Check the returned entries for what was written.
 
@@ -127,7 +130,7 @@ generated) without rebuilding the whole slide, use ListShapes to find the table'
 and table_dimensions, then EditTableCell(path, slide, shape_index, row, col, text) with
 0-based row/col to replace that one cell's text -- every other cell is untouched, and the result
 echoes the new text. For several cells at once use EditTableCells(path, slide, shape_index, edits)
-with a JSON array of {"row", "col", "text"} objects: one call and one save instead of one
+with a JSON array of {"row", "col"} objects that have "text", "fill_color" or both: one call and one save instead of one
 EditTableCell per cell, every entry checked before any write, and every written cell echoed back.
 MergeTableCells(path, slide, shape_index, start_row, start_col, end_row, end_col) merges a
 rectangular range into one cell (e.g. a spanning header) -- the merged cell keeps every merged-away

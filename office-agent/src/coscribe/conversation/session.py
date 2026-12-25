@@ -1078,7 +1078,7 @@ class ChatSessionLG(PermissionModes):
             turn_input = await self._prepare_turn(
                 text, prompt, websocket, images, notice, artifact, design_system, open_file
             )
-            self._assembly.memory_turn = await self._assembly.start_memory(text, turn_input)
+            turn_input = await self._assembly.start_memory(text, turn_input)
         except asyncio.CancelledError:
             if self._stop_requested:
                 await self._turn_streamer.send_cancelled(websocket, before_stream=True)

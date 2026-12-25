@@ -54,25 +54,54 @@ test("long tool summaries wrap without making the conversation scroll sideways",
   }
 });
 
-// An opened tool call reads as "name: value" lines; the JSON is only behind "Raw".
-test("an opened tool call shows plain lines, and its JSON only behind Raw", async ({ page }) => {
-  await page.goto(freshThreadPath("tool-rows"));
+// A card holds a list, words or pictures for a person to read, never a field name or JSON.
+test("a tool card opens to a list, words or pictures, and to nothing when its title says it all", async ({ page }) => {
+  const deck = { path: "pptx-test/deck.pptx" };
+  const call = (tool_name: string, args: Record<string, unknown>, result: unknown, is_error = false): HistoryEntry =>
+    ({ kind: "tool", tool_name, arguments: args, result, is_error });
+  await page.route("**/api/previews/*", route => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"/>',
+  }));
+  await page.routeWebSocket("**/ws/**", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    server.onMessage((message) => {
+      const event = JSON.parse(String(message));
+      if (event.type === "history") event.entries = [
+        { kind: "user", text: "Check the deck." },
+        call("Glob", { pattern: "*.pptx" }, { files: [deck.path], truncated: false, total_count: 1 }),
+        { kind: "agent", text: "Found it." },
+        call("PreviewSlides", deck, { preview_paths: ["0123456789abcdef0123456789abcdef.png"], contact_sheets: [] }),
+        { kind: "agent", text: "Looked at it." },
+        call("EditSlideText", { ...deck, slide: 2 }, { ...deck, replaced: { shape_index: 4 }, written: true }),
+        { kind: "agent", text: "Changed it." },
+        call("EditSlideText", { ...deck, slide: 9 }, "There is no slide 9.", true),
+        call("RunPython", { script: "check()", description: "Compare the totals" }, { exit_code: 1, stdout: "", stderr: "KeyError: 'Region'", timed_out: false }),
+        { kind: "agent", text: "Done." },
+      ];
+      socket.send(JSON.stringify(event));
+    });
+  });
+  await page.goto(freshThreadPath("tool-cards"));
   await waitForConnected(page);
-  await page.locator("textarea").fill('list them [[stub-tool Glob {"path":".","pattern":"*.md"}]]');
-  await page.keyboard.press("Enter");
+  const log = page.getByTestId("chat-log");
 
-  const header = page.getByRole("button", { name: "Found files matching *.md" });
-  await header.click();
+  await log.getByRole("button", { name: "Found files matching *.pptx" }).click();
+  await expect(log.getByRole("button", { name: "deck.pptx", exact: true })).toBeVisible();
 
-  // The header names the pattern too, so the value is read from its own line.
-  const pattern = page.getByText("pattern:", { exact: true });
-  await expect(pattern).toBeVisible();
-  await expect(pattern.locator("..")).toContainText("*.md");
-  const raw = page.locator("details pre");
-  await expect(raw).toBeHidden();
+  await log.getByRole("button", { name: "Previewed deck.pptx" }).click();
+  await expect(log.getByRole("img", { name: "Slide 1" })).toBeVisible();
 
-  await page.getByText("Raw", { exact: true }).click();
-  await expect(raw).toContainText('"pattern": "*.md"');
+  await expect(log.getByText("Changed text in deck.pptx")).toBeVisible();
+  await expect(log.getByRole("button", { name: "Changed text in deck.pptx" })).toHaveCount(0);
+
+  await log.getByRole("button", { name: /^Failed to change text in deck.pptx, / }).click();
+  await log.getByRole("button", { name: "Failed to change text in deck.pptx", exact: true }).click();
+  await expect(log.getByText("There is no slide 9.", { exact: true })).toBeVisible();
+  await log.getByRole("button", { name: "Command ended with an error: Compare the totals", exact: true }).click();
+  await expect(log.getByText("KeyError: 'Region'", { exact: true })).toBeVisible();
+  await expect(log.getByText("check()")).toHaveCount(0);
+  for (const hidden of ["preview_paths", "shape_index", "exit_code", "Raw"]) await expect(log.getByText(hidden)).toHaveCount(0);
 });
 
 test("equipment search opens the requested PDF page again and preserves slide links", async ({ page }) => {
@@ -166,6 +195,9 @@ for (const { name, attempts, headline } of [
   { name: "retry", attempts: [denied, { ...denied, failed: false }], headline: "Couldn’t view proof.png, viewed proof.png" },
 ]) {
   test(`ViewImage shows each outcome live and on reload: ${name}`, async ({ page }) => {
+    await page.route(/\/files\/download\?path=/, route => route.fulfill({
+      contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"/>',
+    }));
     const text = "Check the image proof.";
     const history: HistoryEntry[] = [];
     let send!: (event: WsServerEvent) => void;
@@ -187,8 +219,9 @@ for (const { name, attempts, headline } of [
     for (const [index, { path, failed }] of attempts.entries()) {
       const call = { tool_name: "ViewImage", arguments: { path } };
       send({ type: "tool_started", ...call });
-      if (index === 0) await expect(header).toHaveText(`Viewing ${path.split("/").pop()}`);
-      const result = { ...call, result: failed ? reason : "Image loaded", is_error: failed };
+      // A call that is still running has nothing to open.
+      if (index === 0) await expect(chat.getByText(`Viewing ${path.split("/").pop()}`, { exact: true })).toBeVisible();
+      const result = { ...call, result: failed ? reason : { path, size: "320x180", shown: "320x180", pictures: 1 }, is_error: failed };
       send({ type: "tool_result", ...result });
       history.push({ kind: "tool", ...result });
     }
@@ -213,8 +246,8 @@ for (const { name, attempts, headline } of [
         await page.keyboard.press("Space");
       }
       const attempt = attempts[Math.max(0, failedIndex)];
-      await expect(chat.getByText(attempt.path, { exact: true })).toBeVisible();
-      await expect(chat.getByText(attempt.failed ? reason : "Image loaded", { exact: true })).toBeVisible();
+      if (attempt.failed) await expect(chat.getByText(reason, { exact: true })).toBeVisible();
+      else await expect(chat.getByRole("img", { name: attempt.path.split("/").pop(), exact: true })).toBeVisible();
     }
   });
 }

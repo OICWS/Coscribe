@@ -87,7 +87,7 @@ export function SlideRecovery({ thread, path, deck, clearNotice, refresh }: {
         }
         setOffers([...latest.values()]);
       })
-      .catch(() => { if (!controller.signal.aborted) setProblem("Could not check for slide drafts. Reopen to try again."); });
+      .catch(() => { if (!controller.signal.aborted) setProblem(copy("draftsNotRead")); });
     return () => controller.abort();
   }, [thread, path]);
 
@@ -109,24 +109,24 @@ export function SlideRecovery({ thread, path, deck, clearNotice, refresh }: {
         } else result = await editNative(thread, path, draft.version, deck.native!.slides[index].id, { action: "text", target, value: text });
         refresh(index, result);
       }
-      if (!await store(thread, path, { ...draft, edits: [] })) throw new Error("Draft changed. Reopen to review it.");
+      if (!await store(thread, path, { ...draft, edits: [] })) throw new Error(copy("draftChanged"));
       setOffers((list) => list.slice(1));
       setProblem("");
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : "Could not update the draft.");
+      setProblem(error instanceof Error ? error.message : copy("draftNotUpdated"));
     } finally { setBusy(false); }
   };
   const button = "rounded-md border border-[var(--border)] bg-[var(--bg)] px-2.5 py-1.5 font-medium hover:bg-[var(--hover)]";
   return (
-    <section aria-label="Slide recovery" className="mx-3 my-2 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card-bg)] px-4 py-3 text-xs text-[var(--fg)]">
+    <section aria-label={copy("slideRecovery")} className="mx-3 my-2 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--card-bg)] px-4 py-3 text-xs text-[var(--fg)]">
       <div className="min-w-40 flex-1">
-        <h3 className="mb-1 text-sm font-semibold">Unsaved draft · Slide {index + 1}</h3>
-        <p>{current ? "Review your private copy before applying it." : "The presentation changed. Keep a copy to compare your edits."}</p>
+        <h3 className="mb-1 text-sm font-semibold">{copy("draftOnSlide", { slide: index + 1 })}</h3>
+        <p>{copy(current ? "draftCanApply" : "draftOutdated")}</p>
         {problem && <p role="alert">{problem}</p>}
       </div>
-      <button className={button} disabled={busy} onClick={() => saveBlob(new Blob([text], { type: "text/plain" }), `slide-${index + 1}-draft.txt`)}>Download copy</button>
-      <button className={button} disabled={busy} onClick={() => void finish(false)}>Discard draft</button>
-      {current && <button className="rounded-md bg-[var(--fg)] px-3 py-1.5 font-medium text-[var(--bg)]" disabled={busy} onClick={() => void finish(true)}>Apply draft</button>}
+      <button className={button} disabled={busy} onClick={() => saveBlob(new Blob([text], { type: "text/plain" }), `slide-${index + 1}-draft.txt`)}>{copy("downloadDraftContent")}</button>
+      <button className={button} disabled={busy} onClick={() => void finish(false)}>{copy("discardDraft")}</button>
+      {current && <button className="rounded-md bg-[var(--fg)] px-3 py-1.5 font-medium text-[var(--bg)]" disabled={busy} onClick={() => void finish(true)}>{copy("applyDraft")}</button>}
     </section>
   );
 }

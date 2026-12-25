@@ -1,4 +1,4 @@
-# 0097. Keep project references separate from permissions
+# 0099. Keep project references separate from permissions
 
 Status: proposed. Extends 0044 for optional automatic notes. The instructions and acceptance
 flow in 0044 remain available.
@@ -17,6 +17,8 @@ the model. An editable Markdown document can also arrive from an untrusted colle
   completed interactive turns. A repeated statement cannot restore a removed note.
 - At each applicable model call check access and the approved bytes again. Send the index
   and relevant topics as reference material in that request. Keep them out of checkpoints.
+  To resume a pending approval, tag the original message with the folder identity and
+  length of the user's text. Re-select notes from that text after reconnecting.
   Conversation history can still include the original user message and model replies.
 - Manage files through checked saves. Direct file tools cannot write the managed notes.
   To shorten the 16 KiB index, copy complete labelled historical records first and verify

@@ -17,6 +17,7 @@ from .._document_commit import CommitFiles, SingleFileCommit, reserve_files
 from .._file_locks import file_lock
 from .._output_truncation import truncate_script_output
 from .._revisions import OFFICE_SUFFIXES, Revisions, observations
+from .._what_changed import after_a_tool
 from .._workspace import WorkspaceScope
 from . import _edit_scope, isolation
 from ._edit_scope import Target
@@ -185,6 +186,8 @@ def run_edit(
             if not edit.begin():
                 _run(edit, script, description, timeout, detachable, command, runtime, result)
             result.update(files_written=[edit.name], files_created=[])
+            path = edit.files.target
+            after_a_tool(result, edit.name, edit.original, path, path)
         except Exception as exc:
             # Package parser errors can include document contents.
             if "expected" in edit.evidence:

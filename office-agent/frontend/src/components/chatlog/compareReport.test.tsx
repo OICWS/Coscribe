@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { changeLabel, changePlace, readCompareReport } from "./compareReport";
-import { CompareChanges } from "./CompareChanges";
+import { changeLabel, changePlace, compareList, readCompareReport } from "./compareReport";
+import { ToolCardBody } from "./ToolCardBody";
 import { ViewFile } from "./contexts";
 
 const deck = readCompareReport(
@@ -48,7 +48,7 @@ describe("CompareDocuments' changes in the chat", () => {
   it("makes a slide a button, strikes the old text of a change, and counts the rest", () => {
     const html = renderToStaticMarkup(
       <ViewFile.Provider value={() => true}>
-        <CompareChanges report={deck} />
+        <ToolCardBody block={{ kind: "list", ...compareList(deck) }} />
       </ViewFile.Provider>,
     );
     expect(html).toContain("1 changed, 1 added, 1 removed");
@@ -60,6 +60,6 @@ describe("CompareDocuments' changes in the chat", () => {
 
   it("says when the two files hold the same", () => {
     const same = readCompareReport({ before: "a.docx", after: "b.docx", added: 0, removed: 0, changed: 0, changes: [] })!;
-    expect(renderToStaticMarkup(<CompareChanges report={same} />)).toContain("No differences");
+    expect(renderToStaticMarkup(<ToolCardBody block={{ kind: "list", ...compareList(same) }} />)).toContain("No differences");
   });
 });

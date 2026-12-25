@@ -91,8 +91,7 @@ PLACES: tuple[Place, ...] = (
     Place("skills", "elsewhere", ("skills.json", "plugin_sources.json")),
     Place("templates", "elsewhere"),
     Place("browser_data", "elsewhere", (), ("Partitions", "electron")),
-    # `chats` is where #1922 puts a file for each conversation.
-    Place("chat_database", "shown", ("runtime_lg_checkpoints.sqlite*", "chats")),
+    Place("chat_database", "shown", ("chats",)),
     Place("web_pictures", "shown", ("screenshots",)),
     Place("keys", "shown", ("mcp_oauth", "secrets.json*")),
     Place(

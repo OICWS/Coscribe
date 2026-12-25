@@ -9,6 +9,7 @@ import {
 } from "./workspaceRules";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ArrowLeftIcon, BanIcon, ChevronRightIcon, CloseIcon, HelpIcon, PlusIcon, SparkIcon } from "../icons";
+import { ModalDialog } from "../ModalDialog";
 import { SelectMenu } from "../SelectMenu";
 import { ListSkeleton } from "../Skeleton";
 import { WorkspaceNotesDialog } from "./WorkspaceNotesDialog";
@@ -32,26 +33,6 @@ export function WorkspaceSettingsDialog(props: SettingsProps) {
 function WorkspaceSettings(props: SettingsProps) {
   const rules = useWorkspaceRules(props.threadId);
   return <WorkspaceNotesDialog {...props} rulesCount={rules.state?.rules.length} rules={<WorkspaceRules model={rules} />} />;
-}
-
-// The editor and confirmation are separate portals above the workspace. Keep
-// their keyboard focus inside the top layer, including when one closes.
-function useRuleLayer<T extends HTMLElement>(visible: boolean) {
-  const ref = useRef<T>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current?.closest<HTMLElement>('[role="dialog"]');
-    if (!dialog || !visible) return;
-    const previous = document.activeElement;
-    const background = Array.from(document.body.children).filter((node): node is HTMLElement =>
-      node instanceof HTMLElement && !node.inert && !node.contains(dialog));
-    (dialog.querySelector("textarea") ?? dialog.querySelector("button"))?.focus({ preventScroll: true });
-    for (const node of background) node.inert = true;
-    return () => {
-      for (const node of background) node.inert = false;
-      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
-    };
-  }, [visible]);
-  return ref;
 }
 
 function RuleList({ model, open, add }: { model: Controller; open: (id: string) => void; add: () => void }) {
@@ -170,8 +151,8 @@ function RuleEditor({ model, row, changes, close }: {
   const setDraft = (next: RuleDraft) => changes.edit(JSON.stringify(next));
   const [discard, setDiscard] = useState(false);
   const titleId = useId();
-  const editor = useRuleLayer<HTMLDivElement>(true);
-  const question = useRuleLayer<HTMLSpanElement>(discard);
+  const description = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => { description.current?.focus({ preventScroll: true }); }, []);
   const state = model.state!;
   const syntax = previewRule(draft, state.windows);
   const changed = changes.text !== changes.saved;
@@ -187,16 +168,17 @@ function RuleEditor({ model, row, changes, close }: {
     if (await changes.save()) close();
   }
   return createPortal(
-    <div className={DIALOG_BACKDROP_CLASS} onClick={event => { if (event.target === event.currentTarget) cancel(); }}
+    <ModalDialog className={DIALOG_BACKDROP_CLASS} aria-labelledby={titleId} closedby="none"
+      onClick={event => { if (event.target === event.currentTarget) cancel(); }}
       onKeyDown={event => {
         event.stopPropagation();
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
+          event.preventDefault();
           if (discard) setDiscard(false);
           else cancel();
         }
       }}>
-      <div ref={editor} role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className="max-h-full w-full max-w-[520px] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-[14.25px] leading-[21px] tracking-[0.01em] [--muted:#686665] dark:[--muted:#bfbdbc] wrap-anywhere shadow-[var(--shadow)] sm:p-6 sm:pt-4">
+      <div className="max-h-full w-full max-w-[520px] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-[14.25px] leading-[21px] tracking-[0.01em] [--muted:#686665] dark:[--muted:#bfbdbc] wrap-anywhere shadow-[var(--shadow)] sm:p-6 sm:pt-4">
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 id={titleId} className="text-lg font-semibold">{copy(row ? "edit" : "add")}</h2>
           <button type="button" aria-label={copy("close")} className="flex size-7 items-center justify-center rounded-md hover:bg-[var(--card-bg)]"
@@ -204,7 +186,7 @@ function RuleEditor({ model, row, changes, close }: {
         </div>
         <fieldset disabled={busy} className="min-w-0">
           <label>{copy("description")}
-            <textarea rows={2} maxLength={500} className={`${inputClass} mt-1 block resize-y bg-[var(--card-bg)]!`} value={draft.description}
+            <textarea ref={description} rows={2} maxLength={500} className={`${inputClass} mt-1 block resize-y bg-[var(--card-bg)]!`} value={draft.description}
               onChange={event => setDraft({ ...draft, description: event.target.value })} />
           </label>
           <p className={`${hint} mt-1`}>{copy("descriptionHint")}</p>
@@ -232,9 +214,9 @@ function RuleEditor({ model, row, changes, close }: {
           </div>
         </fieldset>
       </div>
-      {discard && <ConfirmDialog title={copy("confirmDiscard")} description={<span ref={question}>{copy("discardHint")}</span>}
+      {discard && <ConfirmDialog title={copy("confirmDiscard")} description={copy("discardHint")}
         confirmLabel={copy("discard")} cancelLabel={copy("cancel")} onCancel={() => setDiscard(false)} onConfirm={() => { changes.revert(); close(); }} />}
-    </div>,
+    </ModalDialog>,
     document.body,
   );
 }
@@ -253,7 +235,6 @@ function RulesPage({ model }: { model: Controller }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const question = useRuleLayer<HTMLSpanElement>(removing);
   const pane = useRef<HTMLDivElement>(null);
   const state = model.state!;
   const row = state.rules.find(rule => rule.id === selected);
@@ -295,6 +276,7 @@ function RulesPage({ model }: { model: Controller }) {
     <div ref={pane} key={selected} className="min-h-0 flex-1 overflow-y-auto px-3.5 pt-4 pb-5 wrap-anywhere sm:pr-5"
       onKeyDown={event => {
         if (event.key !== "Escape" || !row || event.nativeEvent.isComposing) return;
+        event.preventDefault();
         event.stopPropagation();
         if (removing) setRemoving(false);
         else if (!model.busy) open(null);
@@ -304,7 +286,7 @@ function RulesPage({ model }: { model: Controller }) {
         : <RuleList model={model} open={open} add={() => edit(blank)} />}
       {editing && <RuleEditor model={model} row={row} changes={changes} close={close} />}
       {removing && row && <ConfirmDialog title={copy("confirmRemove")} description={
-        <span ref={question} className="block wrap-anywhere">{copy(row.verdict)} · <code>{row.rule}</code>
+        <span className="block wrap-anywhere">{copy(row.verdict)} · <code>{row.rule}</code>
           <span className="mt-2 block">{copy("removeHint")}</span>
         </span>} confirmLabel={copy("remove")} cancelLabel={copy("cancel")} onCancel={() => setRemoving(false)} onConfirm={remove} />}
     </div>

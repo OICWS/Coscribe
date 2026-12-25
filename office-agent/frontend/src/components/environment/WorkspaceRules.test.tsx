@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
+import "../../lib/modalDialog.test.setup";
 import { previewRule, readRule, type RuleDraft, type WorkspaceRule } from "./workspaceRules";
 import { WorkspaceSettingsDialog } from "./WorkspaceRules";
 
@@ -39,7 +40,7 @@ const mount = (...responses: (typeof initial | number)[]) => act(async () => {
     ? new Response(null, { status: value }) : Response.json(value));
   root.render(<WorkspaceSettingsDialog threadId="a/b" initialTab="rules" workspaceName="Team" onDraft={vi.fn()} onClose={onClose} />);
 });
-const getDialog = () => [...document.querySelectorAll('[role="dialog"]')].at(-1)!;
+const getDialog = () => [...document.querySelectorAll("dialog")].at(-1)!;
 const button = (name: string) => [...getDialog().querySelectorAll("button")].find(el =>
   el.getAttribute("aria-label") === name || el.textContent?.trim().startsWith(name));
 const click = (name: string) => act(async () => { button(name)!.click(); });
@@ -56,7 +57,7 @@ const fill = (value: string, selector = "input:not([type=radio])") => act(async 
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
 const escape = () => act(async () => {
-  getDialog().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+  getDialog().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
 });
 const lastBody = () => JSON.parse(String(api.mock.calls.at(-1)![1]?.body));
 
@@ -126,7 +127,7 @@ it("requires explicit all-files selection, shows external access limits and keep
   expect(getDialog().querySelector("textarea")?.value).toBe("Some prose about just one file");
   await click("Cancel");
   await click("Discard changes");
-  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  expect(document.querySelectorAll("dialog")).toHaveLength(1);
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -256,4 +257,19 @@ it("keeps a conflicting edit when closed, never applying it to a replacement rul
   await click("Discard changes");
   await click("Edit rule");
   expect(getDialog().querySelector("textarea")?.value).toBe(first.description);
+});
+
+it("opens a choice inside the rule editor's modal, where Escape closes only the choice", async () => {
+  await mount({ ...initial, workspace: "layers" });
+  await click("Add a rule");
+  expect(document.querySelectorAll("dialog[open]")).toHaveLength(2);
+  await click("Choose an action");
+  const menu = getDialog().querySelector('[role="menu"]')!;
+  expect(menu.contains(document.activeElement)).toBe(true);
+  await act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
+  });
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  expect(document.querySelectorAll("dialog")).toHaveLength(2);
+  expect(document.activeElement).toBe(button("Choose an action"));
 });

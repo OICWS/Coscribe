@@ -23,7 +23,7 @@ def _line(passage: Passage) -> str:
     text = passage.text
     match passage.kind:
         case "text":
-            return f"- {text}"
+            return f"{'  ' * passage.level}- {text}"
         case "row":
             return f"| {text} |"
         case "chart":

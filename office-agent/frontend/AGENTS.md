@@ -58,7 +58,8 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   box or opener to the list in the matching class test (`components/keptDrafts.test.tsx`,
   `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
 - A key or a drop acts on the dialog in front only. A full-window layer that is not a form of its own
-  sits on `components/ModalDialog.tsx`. `lib/useWindowFileDrop.ts` finds an open dialog by its role or
+  sits on `components/ModalDialog.tsx`; one opened over it has to be modal too, as `ConfirmDialog`
+  is there. `lib/useWindowFileDrop.ts` finds an open dialog by its role or
   its dimmed layer. A box where Enter sends ignores it while `isComposing`; add a new one to
   `components/composingKeys.test.tsx`.
 - Unused files and exports fail `knip` (`knip.json`).
@@ -173,3 +174,7 @@ and the per-area catalogs, launch-token rule and size of `App.tsx` hold.
 file and test it names exists, each area has both catalogs, and no translation runs at module scope.
 2026-12-23: read against the code with the drafts and schedule form (Batch 45 R4 in #1341); every file and test it
 names exists, and the shared draft rule, wire contract, launch-token rule and both catalogs hold.
+2026-12-25: read against the code with the tool cards' content (#1998) and #1987 to #1997; every file, test and
+shared control it names exists, and the wire contract, launch-token rule, skeleton rule and both catalogs hold.
+2026-12-25: checked again for the running time and the waiting line (#1999) after #1998 merged; the files and
+tests it names exist, both catalogs have the new entries, and the wire contract and size of `App.tsx` hold.

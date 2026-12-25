@@ -64,7 +64,6 @@ class _Pages:
     def __init__(self, state: AppState) -> None:
         self._state_dir = state.settings.state_dir
         self._storage = places.Storage(state.settings)
-        self._checkpointer_holder = state.checkpointer_holder
         self._previews = PreviewCleanup(
             self._state_dir, lambda: state.checkpointer_holder["checkpointer"], state.sessions
         )
@@ -173,17 +172,8 @@ class _Pages:
             self._audit(f"clear_{place_id}", result)
             return result
 
-    async def _uploads_blocked(self) -> bool:
-        # Even a direct recycle request must respect references left in the original database.
-        try:
-            return bool(await self._checkpointer_holder["checkpointer"].has_unconverted())
-        except Exception:  # noqa: BLE001 -- unknown references must keep the uploads
-            return True
-
     async def get_uploads(self) -> Any:
         """The uploaded files, each with the conversations and scheduled tasks that name it."""
-        if await self._uploads_blocked():
-            return _refused("cannot_tell")
         files = await asyncio.to_thread(places.uploads, self._storage)
         names = {name: _spellings(name) for name in {f["name"] for f in files}}
         try:
@@ -213,8 +203,6 @@ class _Pages:
 
     async def recycle_uploads(self, payload: UploadsToRecycle) -> Any:
         async with self._clearing:
-            if await self._uploads_blocked():
-                return _refused("cannot_tell")
             known = {f["path"] for f in await asyncio.to_thread(places.uploads, self._storage)}
             if refused := await self._refusal():
                 return refused

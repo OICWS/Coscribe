@@ -135,9 +135,18 @@ def test_browser_host_is_closed_when_not_started_by_the_desktop_app(
         assert client.get("/internal/browser-host", headers=headers).status_code == 403
 
 
-@pytest.mark.parametrize("font", ["segoe-ui", "dyslexic", "simplified-chinese"])
+@pytest.mark.parametrize(
+    ("font", "stored"),
+    [
+        ("default", "default"),
+        ("system", "system"),
+        ("segoe-ui", "system"),
+        ("dyslexic", "default"),
+        ("simplified-chinese", "default"),
+    ],
+)
 def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, font: str, stored: str
 ) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
@@ -153,7 +162,32 @@ def test_appearance_settings_save_to_env_and_come_back_without_a_restart(
         config = client.get("/api/config").json()
 
     assert body == {"restart_required": False, "rejected": {}}
-    assert {key: config[key] for key in updates} == updates
+    expected = {**updates, "COSCRIBE_INTERFACE_FONT": stored}
+    assert {key: config[key] for key in updates} == expected
+    assert {key: dotenv_values(tmp_path / ".env")[key] for key in updates} == expected
+
+
+@pytest.mark.parametrize(
+    ("stored", "shown"),
+    [
+        ("segoe-ui", "system"),
+        ("dyslexic", "default"),
+        ("simplified-chinese", "default"),
+        ("unknown", "unknown"),
+    ],
+)
+def test_appearance_reads_legacy_fonts_without_rewriting_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str, shown: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    env = tmp_path / ".env"
+    env.write_text(f"COSCRIBE_INTERFACE_FONT={stored}\nCOSCRIBE_THEME=dark\n", encoding="utf-8")
+    before = env.read_bytes()
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        config = client.get("/api/config").json()
+        assert config["COSCRIBE_INTERFACE_FONT"] == shown
+        assert config["COSCRIBE_THEME"] == "dark"
+    assert env.read_bytes() == before
 
 
 def test_appearance_settings_refuse_values_the_app_does_not_know(
@@ -163,10 +197,13 @@ def test_appearance_settings_refuse_values_the_app_does_not_know(
     (tmp_path / ".env").write_text("", encoding="utf-8")
     fake_model = FakeToolCallingChatModel(responses=[])
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        body = client.post("/api/config", json={"updates": {"COSCRIBE_THEME": "purple"}}).json()
+        body = client.post(
+            "/api/config",
+            json={"updates": {"COSCRIBE_THEME": "purple", "COSCRIBE_INTERFACE_FONT": "unknown"}},
+        ).json()
 
-    assert "COSCRIBE_THEME" in body["rejected"]
-    assert "COSCRIBE_THEME" not in dotenv_values(tmp_path / ".env")
+    assert set(body["rejected"]) == {"COSCRIBE_THEME", "COSCRIBE_INTERFACE_FONT"}
+    assert not set(body["rejected"]) & set(dotenv_values(tmp_path / ".env"))
 
 
 def test_push_notification_reaches_the_desktop_app_with_the_conversation_title(

@@ -246,6 +246,11 @@ def test_a_chart_shows_the_new_values_and_the_other_chart_keeps_its_bytes(
     assert _points(path, 1) == ["Label", "New name", "2"]
 
 
+def _name(path: Path, text: str) -> None:
+    named = f'</sheets><definedNames><definedName name="N">{text}</definedName></definedNames>'
+    _put(path, ("xl/workbook.xml", "</sheets>(?:<definedNames ?/>)?", named))
+
+
 def _with_table(path: Path) -> None:
     book = load_workbook(path)
     book["Archive"].append(["Head", "Sum"])
@@ -265,7 +270,18 @@ def _with_merge(path: Path) -> None:
     [
         (_with_table, "Archive", "A2", "Header"),
         (lambda path: None, "Sales", "A1", {"v": "Label", "note": "a note"}),
-        (lambda path: None, "Added", "A1", "a new sheet"),
+        # The number of sheets is an input that no address shows.
+        (lambda path: _put(path, _cell("D1", "<f>SHEETS()</f><v>2</v>")), "Added", "A1", 1),
+        (lambda path: _name(path, "SHEETS()"), "Added", "A1", 1),
+        # An error until now, and B1 is not one of the cells that the edit writes.
+        (lambda path: _put(path, _cell("D1", "<f>added!B1</f><v>0</v>")), "Added", "A1", 1),
+        (lambda path: _name(path, "'It''s'!$B$1"), "It's", "A1", 1),
+        (
+            lambda path: _put(path, **{"xl/charts/chart9.xml": "<c><f>'Q &amp; A'!$B$1</f></c>"}),
+            "Q & A",
+            "A1",
+            1,
+        ),
         (
             lambda path: _put(path, ("xl/workbook.xml", "<calcPr ", '<calcPr iterate="1" ')),
             "Sales",
@@ -570,3 +586,126 @@ def test_a_name_that_stands_for_a_total_goes_to_the_rebuild(path: Path, local: b
     book.save(path)
     with pytest.raises(affected.Unsupported, match="stands for a total"):
         _saved_patch(path, "=Total")
+
+
+def _with_what_a_rebuild_loses(path: Path) -> None:
+    title = "<is><r><t>Sales </t></r><r><rPr><b/></rPr><t>2025</t></r></is>"
+    _put(
+        path,
+        _cell("A1", title, "inlineStr"),
+        (
+            SHEET,
+            "</worksheet>",
+            '<headerFooter differentOddEven="1"><oddHeader>&amp;L&amp;"Arial,Bold"Office'
+            "</oddHeader><evenHeader>Even</evenHeader></headerFooter></worksheet>",
+        ),
+        (
+            "xl/workbook.xml",
+            'name="Archive"([^>]*)state="visible"',
+            'name="Archive" sheetId="2" state="hidden"',
+        ),
+        (
+            "xl/workbook.xml",
+            "</sheets>(?:<definedNames ?/>)?",
+            '</sheets><definedNames><definedName name="Rate">Sales!$B$2</definedName>'
+            "</definedNames>",
+        ),
+        (
+            "_rels/.rels",
+            "</Relationships>",
+            '<Relationship Id="own" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+            'relationships/customXml" Target="customXml/item1.xml"/></Relationships>',
+        ),
+        **{"customXml/item1.xml": "<own>kept</own>"},
+    )
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_new_sheet_leaves_the_parts_of_the_others_as_they_are(path: Path) -> None:
+    _with_what_a_rebuild_loses(path)
+    before = _parts(path)
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(path.parent)}
+    rows = [
+        ["Item", {"v": "Value", "s": {"bold": True}}],
+        ["From a sheet", {"f": "=Sales!D1*2", "s": {"num": "0.0"}}],
+        ["From a name", "=Rate+1"],
+        ["From a hidden sheet, with a long label", "=Archive!C1"],
+    ]
+    report = tools["WriteCells"](
+        path=path.name, blocks=[{"sheet": "Q & A", "at": "A1", "rows": rows}]
+    )
+    after = _parts(path)
+
+    assert report["saved_as_copy"] is False and report["lost_if_saved_over_original"] == []
+    assert "sheet Q & A" in report["receipt"]["requested"]
+    assert report["receipt"]["collateral"] == []
+    changed = {name for name in before if before[name] != after[name]}
+    assert changed == {
+        "xl/workbook.xml",
+        "xl/_rels/workbook.xml.rels",
+        "[Content_Types].xml",
+        "xl/styles.xml",
+    }
+    assert after.keys() - before.keys() == {"xl/worksheets/sheet3.xml"}
+    book, values = load_workbook(path), load_workbook(path, data_only=True)
+    assert book.sheetnames == ["Sales", "Archive", "Q & A"]
+    assert [sheet.sheet_state for sheet in book] == ["visible", "hidden", "visible"]
+    new = book["Q & A"]
+    assert [cell.value for cell in values["Q & A"]["B"]] == ["Value", 8, 6, 14]
+    assert (new["B1"].font.b, new["B2"].number_format) == (True, "0.0")
+    assert new.column_dimensions["A"].width > 30
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_new_sheet_and_edits_of_an_old_one_in_one_call(path: Path) -> None:
+    _put(
+        path,
+        (
+            "[Content_Types].xml",
+            "</Types>",
+            '<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-'
+            'officedocument.spreadsheetml.calcChain+xml"/></Types>',
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            "</Relationships>",
+            '<Relationship Id="chain" Type="http://schemas.openxmlformats.org/officeDocument/2006/'
+            'relationships/calcChain" Target="calcChain.xml"/></Relationships>',
+        ),
+        **{
+            "xl/calcChain.xml": '<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml'
+            '/2006/main"><c r="D1" i="1"/><c r="E1"/><c r="D2"/><c r="E2"/><c r="C1" i="2"/>'
+            "</calcChain>"
+        },
+    )
+    chain = _parts(path)["xl/calcChain.xml"]
+    tools = {tool.__name__: tool for tool in build_spreadsheet_tools(path.parent)}
+    blocks = [
+        {"sheet": "Totals", "at": "A1", "rows": [["=Sales!E1", "=Notes!A1*2"]]},
+        {"sheet": "Sales", "at": "B1", "rows": [[10]]},
+        {"sheet": "Notes", "at": "A1", "rows": [[21]]},
+    ]
+    tools["WriteCells"](path=path.name, blocks=blocks, overwrite=True)
+
+    values = load_workbook(path, data_only=True)
+    assert values.sheetnames == ["Sales", "Archive", "Totals", "Notes"]
+    assert [cell.value for cell in values["Totals"][1]] == [23, 42]
+    assert [cell.value for cell in values["Sales"][1]] == ["Label", 10, 3, 20, 23]
+    # Excel adds the formulas that its list does not have yet.
+    assert _parts(path)["xl/calcChain.xml"] == chain
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_new_sheet_takes_numbers_that_are_free(path: Path) -> None:
+    _put(
+        path,
+        ("xl/workbook.xml", 'sheetId="1"', 'sheetId="9"'),
+        **{"xl/worksheets/Sheet3.xml": "<unused/>"},
+    )
+    _write(path, "A1", "x", "New")
+    parts = _parts(path)
+    assert "xl/worksheets/sheet4.xml" in parts
+    book = parts["xl/workbook.xml"].decode()
+    assert re.search(r'name="New" sheetId="10"', book)
+    ids = re.findall(r'Id="([^"]+)"', parts["xl/_rels/workbook.xml.rels"].decode())
+    assert len(ids) == len(set(ids))

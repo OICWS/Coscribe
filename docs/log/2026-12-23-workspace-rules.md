@@ -10,6 +10,8 @@
   change does not gain approval. A file grant must also cover the resolved path.
 - An approval uses the updated rule on its next decision. Denials take priority, followed
   by requests to ask. External actions keep their existing protections.
+- The rule editor is a modal dialog over the workspace dialog. A choice list opened in a modal
+  dialog hangs off that dialog, where it can be reached.
 
 ## Not verified
 - Windows filesystem aliases and live provider responses.

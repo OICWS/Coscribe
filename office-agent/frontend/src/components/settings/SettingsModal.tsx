@@ -46,7 +46,6 @@ interface CategoryDef {
   id: SettingsCategory;
   label: MessageKey;
   keywords?: MessageKey;
-  description?: MessageKey;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -67,36 +66,30 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
   {
     label: "customize",
     categories: [
-      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", description: "skillsInfo", icon: BookOpenIcon },
-      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", description: "pluginsInfo", icon: LinkIcon },
+      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", icon: BookOpenIcon },
+      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", icon: LinkIcon },
       { id: "design-systems", label: "designSystems", keywords: "designKeywords", icon: SparkIcon },
     ],
   },
 ];
 
-function CategoryButton({ cat, selected, help, onPick }: {
+function CategoryButton({ cat, selected, onPick }: {
   cat: CategoryDef;
   selected: boolean;
-  help?: MessageKey;
   onPick: (category: SettingsCategory) => void;
 }) {
-  const helpId = `settings-${cat.id}-help`;
   return (
     <button
       type="button" data-tour={`settings-${cat.id}`}
       aria-current={selected ? "page" : undefined}
       aria-label={t(cat.label)}
-      aria-describedby={help ? helpId : undefined}
       className={`flex min-h-9 items-center gap-3 rounded-lg px-3 text-left text-[15px] [&:lang(zh)]:text-base ${
         selected ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
       }`}
       onClick={() => onPick(cat.id)}
     >
       <cat.icon className="h-[18px] w-[18px] shrink-0" />
-      <span className="min-w-0">
-        {t(cat.label)}
-        {help && <span id={helpId} className="zh-hint block pb-1 text-sm font-normal leading-5">{t(help)}</span>}
-      </span>
+      <span className="min-w-0">{t(cat.label)}</span>
     </button>
   );
 }
@@ -276,7 +269,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
                 {group.categories.map((cat) => (
                   <CategoryButton
                     key={cat.id} cat={cat} selected={category === cat.id}
-                    help={chinese ? cat.description : undefined} onPick={setCategory}
+                    onPick={setCategory}
                   />
                 ))}
               </div>

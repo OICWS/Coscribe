@@ -13,6 +13,7 @@ from typing import Any, Literal
 from lxml import etree
 from pptx.oxml.ns import qn
 
+from .text_edit import paragraph_level
 from .xmlns import A_NS, R_NS
 
 _A = "{" + A_NS + "}"
@@ -34,13 +35,15 @@ Kind = Literal[
 @dataclass(frozen=True)
 class Passage:
     """One thing a slide says. `shape` numbers the shape it is from, in drawing order; `cells`
-    are a table row's; `chart` is a chart's kind. An `unread` passage's text names the part."""
+    are a table row's; `chart` is a chart's kind; `level` is how deep a list's line is. An
+    `unread` passage's text names the part."""
 
     kind: Kind
     text: str
     shape: int = 0
     cells: tuple[str, ...] = ()
     chart: str = ""
+    level: int = 0
 
 
 @dataclass(frozen=True)
@@ -155,7 +158,7 @@ def _shape(shape: Any, number: int, is_title: bool) -> Iterator[Passage]:
             return
         for paragraph in shape.text_frame.paragraphs:
             if paragraph.text:
-                yield Passage("text", paragraph.text, number)
+                yield Passage("text", paragraph.text, number, level=paragraph_level(paragraph._p))
     elif getattr(shape, "has_table", False):
         for row in shape.table.rows:
             cells = tuple(cell.text for cell in row.cells)

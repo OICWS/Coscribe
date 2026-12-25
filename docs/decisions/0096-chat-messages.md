@@ -22,14 +22,12 @@ references count.
 Pending writes, including tool results and approvals, stay in SQLite. Missing or damaged
 references fail the read. A deletion records the file for cleanup in the same commit.
 
-On first startup, lock the original `runtime_lg_checkpoints.sqlite` in the state directory
-against writers. It stays outside `chats/`.
-Copy the retained checkpoints and verify each one with its pending writes before advancing
-a durable cursor. Log unreadable threads and leave them in the original. Keep that database
-in place until its owner removes it. The conversion never runs again after completion.
+A `runtime_lg_checkpoints.sqlite` directly in the state directory is from an earlier version.
+The application neither reads, converts nor deletes it (Collins, 2026-12-25: Coscribe is still
+in testing, so earlier versions' chats need no support). Its chats don't appear.
 
 ## Consequences
 
 A crash can leave unreferenced bytes. Keep them and start a fresh line after a torn write.
-An older application sees only the original state, including chats deleted since conversion.
+An older application sees none of the chats in this store.
 Back up the new database and the message files together while the application is closed.

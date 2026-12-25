@@ -576,9 +576,10 @@ def without_reply_times(request: Any) -> Any:
     changed = False
     for index, message in enumerate(messages):
         key = _REPLY_TIME if isinstance(message, AIMessage) else "coscribe_memory"
-        if key in message.response_metadata:
+        if key in message.response_metadata or "coscribe_memory_scope" in message.response_metadata:
             metadata = message.response_metadata.copy()
-            del metadata[key]
+            metadata.pop(key, None)
+            metadata.pop("coscribe_memory_scope", None)
             messages[index] = message.model_copy(update={"response_metadata": metadata})
             changed = True
     return request.override(messages=messages) if changed else request

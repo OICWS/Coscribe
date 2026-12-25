@@ -106,3 +106,10 @@ def test_a_negative_bar_keeps_the_colour_of_its_series(kind: str) -> None:
             before = ["idx", "order", "tx", *(["spPr"] if colors else [])]
             assert tags[: len(before) + 1] == [*before, "invertIfNegative"]
             assert found.xpath("string(c:invertIfNegative/@val)", namespaces=_C) == "0"
+
+
+@pytest.mark.parametrize("kind", ["bar", "line"])
+def test_category_names_stand_clear_of_negative_bars(kind):
+    # Bug 397: next to the axis, they stand on the bars.
+    chart = etree.fromstring(_chart_xml(kind, ["North", "South"], {"Change": [3, -2]}, "")[0])
+    assert chart.xpath("//c:catAx/c:tickLblPos/@val", namespaces=_C) == ["low"]

@@ -1,6 +1,6 @@
 # Coscribe
 
-[![coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
+[![Coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
 
 Local, user-friendly agentic system for office work. Agent runtime and
 model access go through [LangGraph](https://github.com/langchain-ai/langgraph)/
@@ -656,7 +656,8 @@ where to read more.
 - **Checking and handing over.** `CheckDocument` checks a finished Word, Excel, PowerPoint or PDF
   file and reports findings by page, slide, cell or part, and each check it could not run;
   `CompareDocuments` lists what changed between two versions of a Word, Excel or PowerPoint file
-  (text and values, not formatting). In the chat, a finding, or a changed slide or cell, opens
+  (text and values, not formatting). An edit tool or a script that wrote such a file also gets
+  the list of what changed in it, with format, objects and settings. In the chat, a finding, or a changed slide or cell, opens
   the file's preview at its place. `SendUserFile` names a task's finished files, and the reply
   ends with them as its result.
 - **Artifacts** (decisions 0015, 0027): what coscribe makes from a source it owns opens in a panel
@@ -1504,12 +1505,11 @@ The **+** button next to the message box opens three things:
   `COSCRIBE_PROVIDERS_CONFIG_PATH` setting points at (see
   [Custom LLM providers](#custom-llm-providers) above).
 - **Appearance** (top of Settings → General) -- Theme (match the system,
-  light or dark). Interface font applies to the whole interface. Choose
-  Figtree (the default), Figtree with a Simplified Chinese fallback,
-  Segoe UI, the system font or OpenDyslexic. The Segoe UI option uses the
-  system font if the device lacks Segoe UI. Default Figtree prefers the
-  Simplified Chinese fallback when the browser's primary language uses
-  Simplified Chinese. Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
+  light or dark). Interface font applies to menus, panels and conversations,
+  not to the fonts inside Office documents. Choose Default (bundled Figtree
+  with local script fallbacks) or System (the operating system's UI fonts).
+  The font choice is independent of the app language, which offers English
+  and Simplified Chinese. Figtree is bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a
   turn; or Simple, the reply and, while it works, one status line). Applied
   the moment you pick it, and saved as `COSCRIBE_THEME`,
