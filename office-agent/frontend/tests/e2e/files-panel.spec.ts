@@ -96,8 +96,12 @@ test("a CSV saved on a Chinese system shows its characters and downloads unchang
   try {
     await page.goto(freshThreadPath("csv-encoding"));
     await waitForConnected(page);
+    // The Files button comes with the conversation's first message.
+    await page.locator("textarea").fill("Reply with just the word ok.");
+    await page.keyboard.press("Enter");
     await page.getByTitle("Files", { exact: true }).click();
     const panel = page.getByRole("region", { name: "Files", exact: true });
+    await panel.getByLabel("Filter files").fill(name);
     await panel.getByRole("button", { name: new RegExp(name) }).click();
     await expect(panel.getByRole("columnheader")).toHaveText(["仓库", "数量"]);
     await expect(panel.getByRole("cell")).toHaveText(["北架B", "27", "𠀀区", "18", "ḿ", "9"]);
