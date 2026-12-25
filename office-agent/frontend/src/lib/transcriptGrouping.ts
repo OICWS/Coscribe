@@ -335,28 +335,15 @@ function str(args: ArgRecord, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** A summary split into a plain verb phrase and an optional "object" (a
- * filename, query, or other identifier) the UI renders as an emphasized
- * inline chip -- e.g. verb "Wrote", object "deck.pptx" -- rather than one
- * flat string, so a row can visually distinguish "what happened" from
- * "what it happened to" the way Claude Code's own transcript rows do.
- * `glue` is the text between them when both are present -- a space for
- * the common "Verb object" phrasing ("Wrote deck.pptx"), ": " for the
- * handful that read better as "Verb: object" (a query or question).
- */
+/** A summary as a verb phrase and the thing it names ("Wrote", "deck.pptx"), which the UI draws with
+ * more weight. `glue` is the text between them when it isn't a space: ": " before a query, say. */
 export interface SummaryParts {
   verb: string;
   object: string | null;
   glue?: string;
-  /** This label represents one call that itself errored (see `isFailure`
-   * below) -- rendered as red text for the whole label, not just a
-   * marker. */
+  /** The one call this stands for failed: the whole label is red. */
   failed?: boolean;
-  /** This label represents an *aggregated* run of several calls (see
-   * summarizeGroupParts' command-run collapsing) -- how many of them
-   * errored, rendered as a red "(N failed)" suffix. Mutually exclusive
-   * with `failed` in practice: an aggregated clause is never also a
-   * single failed item. */
+  /** How many of the calls this stands for failed, as a red "(N failed)" after it. */
   failedCount?: number;
   /** Still running: the verb is in the present tense ("Reading"). */
   running?: boolean;
@@ -372,12 +359,13 @@ export function isFailure(item: ToolOrApprovalItem): boolean {
 
 /** The tools that run a command and wait for it; one started in the background is work of its own. */
 const COMMAND_TOOL_NAMES = new Set(["RunPython", "RunNode", "run_code_command"]);
+export const isCommand = (toolName: string) => COMMAND_TOOL_NAMES.has(toolName);
 
 type Key = Parameters<typeof chat>[0];
 
 /** How a script or command that ran ended badly: its tool answers without an error either way. */
 function commandProblem(item: ToolOrApprovalItem): "commandTimedOut" | "commandError" | null {
-  if (!COMMAND_TOOL_NAMES.has(item.toolName)) return null;
+  if (!isCommand(item.toolName)) return null;
   const ended = recordOf(item.result);
   if (ended?.timed_out === true) return "commandTimedOut";
   return typeof ended?.exit_code === "number" && ended.exit_code !== 0 ? "commandError" : null;
@@ -442,7 +430,7 @@ const VIEW_TOOL_IDS = new Set(["look_at_image", "look_at_page"]);
 
 function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Category {
   if (connectorTools.has(toolName)) return "connector";
-  if (COMMAND_TOOL_NAMES.has(toolName) || toolName === "RunScriptInBackground" || toolName === "RunCommandInBackground")
+  if (isCommand(toolName) || toolName === "RunScriptInBackground" || toolName === "RunCommandInBackground")
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   const id = originalToolId(toolName);

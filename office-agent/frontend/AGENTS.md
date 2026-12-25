@@ -175,3 +175,5 @@ file and test it names exists, each area has both catalogs, and no translation r
 names exists, and the shared draft rule, wire contract, launch-token rule and both catalogs hold.
 2026-12-25: read against the code with the tool cards' content (#1998) and #1987 to #1997; every file, test and
 shared control it names exists, and the wire contract, launch-token rule, skeleton rule and both catalogs hold.
+2026-12-25: checked again for the running time and the waiting line (#1999) after #1998 merged; the files and
+tests it names exist, both catalogs have the new entries, and the wire contract and size of `App.tsx` hold.

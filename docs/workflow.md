@@ -211,7 +211,7 @@ step and nothing is tested. `CI room` starts it again once there is room: it loo
 `Coscribe CI` run finishes. It does so once per run: a PR turned away again needs `main` merged into it. The merge candidate is never held back, and running `test` again by hand passes the brake.
 Only the merger does that, for an accepted PR.
 
-- **At most 5 open PRs per agent, 8 for Codex and for Planner**, drafts and stacked ones included,
+- **At most 5 open PRs per agent, 8 for Codex, dots and Planner**, drafts and stacked ones included,
   counted by the owner label
   (`max_open` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
   Collins plans in, all its threads together. PRs without an owner label share one limit. The
@@ -254,7 +254,7 @@ and handles them at once.
 Confirmed defects bypass planning triage. In [#1609](https://github.com/OICWS/Coscribe/issues/1609),
 dots keeps one row per defect with its symptom, sample file, status and PR link. A
 `[dots] Bug N` comment gives the reproduction steps and proposed fix. dots may implement the fix
-and open the PR. Fixes in one component share one PR, and at most 5 dots PRs are open at a time.
+and open the PR. Fixes in one component share one PR, and at most 8 dots PRs are open at a time.
 It leaves alone the defects named in the current batch and the
 files a batch item is changing, so two agents never edit the same code. The Bug PR requirements in “Review and merge” apply. Feature requests,
 direction changes and proposals to relax acceptance go to the planner and Collins.

@@ -5,7 +5,7 @@ import { foldTaskCard } from "../../lib/taskCard";
 import { groupToolRuns, type Turn } from "../../lib/transcriptGrouping";
 import { takeReaction } from "../../lib/reactions";
 import { useAppearance } from "../../lib/appearance";
-import { simpleEntries, waitsOnThePerson } from "../../lib/simpleView";
+import { simpleEntries, waitsOnTheModel, waitsOnThePerson } from "../../lib/simpleView";
 import { type LogItem } from "../../state/reducer";
 import { CopyButton } from "../CopyButton";
 import { type PptxShapeCapture } from "../PptxShapeOverlay";
@@ -39,6 +39,7 @@ import { FileCards } from "./FileCards";
 import { SystemCards } from "./SystemCards";
 import { splitStopped } from "./helpers";
 import { StoppedNote } from "./StoppedNote";
+import { WaitingForModel } from "./Elapsed";
 import { HoverTip } from "./HoverTip";
 import { fullTime } from "../../lib/messageActions";
 import { timeAgo } from "../../lib/sessionList";
@@ -129,6 +130,7 @@ export function TurnView({
       {(!waiting || (live && !!building?.length)) && <FileCards items={calls} pending={filesPending(turn.items, live)} building={building} />}
       <SystemCards items={calls} />
       {simple && live && !waitsOnThePerson(turn) && <SimpleStatus turn={turn} />}
+      {!simple && live && waitsOnTheModel(turn) && <WaitingForModel key={turn.items.at(-1)?.id} />}
       {canFooter && !(simple && live) && (
         <div className={`${compactAfter ? "absolute left-0 top-full mt-1" : "-mt-2"} flex items-center gap-0.5 self-start opacity-0 transition-opacity group-hover/turn:opacity-100`}>
           <CopyButton
