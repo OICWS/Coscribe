@@ -3,9 +3,10 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
+vi.hoisted(() => { window.matchMedia ??= (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList; });
 import "../../lib/modalDialog.test.setup";
 import { previewRule, readRule, type RuleDraft, type WorkspaceRule } from "./workspaceRules";
-import { WorkspaceSettingsDialog } from "./WorkspaceRules";
+import { WorkspaceRuleScope, WorkspaceRulesEntry, WorkspaceSettingsDialog } from "./WorkspaceRules";
 
 const path = "/api/threads/a%2Fb/rules";
 const first: WorkspaceRule = { id: "1", rule: "Edit(drafts/**)", verdict: "ask", description: "Drafts", editable: true };
@@ -38,7 +39,7 @@ afterEach(async () => {
 const mount = (...responses: (typeof initial | number)[]) => act(async () => {
   for (const value of responses) api.mockResolvedValueOnce(typeof value === "number"
     ? new Response(null, { status: value }) : Response.json(value));
-  root.render(<WorkspaceSettingsDialog threadId="a/b" initialTab="rules" workspaceName="Team" onDraft={vi.fn()} onClose={onClose} />);
+  root.render(<WorkspaceSettingsDialog threadId="a/b" workspaceName="Team" folder="/synthetic/Team" onClose={onClose} />);
 });
 const getDialog = () => [...document.querySelectorAll("dialog")].at(-1)!;
 const button = (name: string) => [...getDialog().querySelectorAll("button")].find(el =>
@@ -79,7 +80,7 @@ it("requires an explicit action and scope, previews a folder and updates the rul
   expect(lastBody()).toEqual({ workspace: "folder", expected_revision: "r1", id: null, description: "Drafts",
     rule: "Edit(drafts/**)", verdict: "ask" });
   expect(api.mock.calls.at(-1)?.[1]?.method).toBe("PUT");
-  expect(button("Rules")?.textContent).toBe("Rules1");
+  expect(getDialog().querySelector("h2")?.textContent).toBe("Rules 1");
   expect(button("Drafts")).toBeDefined();
 });
 
@@ -149,7 +150,7 @@ it("opens the editor before committing a verdict and confirms removal using the 
   await click("Remove");
   expect(lastBody()).toEqual({ workspace: "folder", expected_revision: "r2", id: "1" });
   expect(api.mock.calls.at(-1)?.[1]?.method).toBe("DELETE");
-  expect(button("Rules")?.textContent).toBe("Rules0");
+  expect(getDialog().querySelector("h2")?.textContent).toBe("Rules 0");
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -194,17 +195,14 @@ it("explains invalid rules and access revocation without dropping a draft or cha
   expect(getDialog().querySelector<HTMLInputElement>("input:not([type=radio])")?.value).toBe("drafts/new.md");
 });
 
-it("retries loading, preserves unsaved Memory text across tabs and returns focus on Escape", async () => {
+it("retries loading and returns focus when the rule editor closes", async () => {
   await mount(503, initial);
   await click("Try again");
-  await click("Memory");
-  await fill("Not saved yet", "textarea");
-  await click("Rules");
   await click("Add a rule");
   expect(document.activeElement).toBe(getDialog().querySelector("textarea"));
   await escape();
-  await click("Memory");
-  expect(getDialog().querySelector("textarea")?.value).toBe("Not saved yet");
+  expect(document.querySelectorAll("dialog")).toHaveLength(1);
+  expect(button("Add a rule")).toBeDefined();
   expect(onClose).not.toHaveBeenCalled();
   expect(api).toHaveBeenCalledTimes(2);
 });
@@ -285,4 +283,27 @@ it("promises a behavior only for the actions it knows go through approval", asyn
     expect(text).toContain("Configured as deny. It only affects actions");
     expect(text).not.toContain("Won’t do this");
   }
+});
+
+it("never opens or reads another workspace's rules from the active conversation", async () => {
+  const scope = { threadId: "a/b", environment: "team", folder: "/synthetic/Team", ready: true };
+  const render = (id: string, dirty = false) => act(async () => root.render(
+    <WorkspaceRuleScope value={scope}><WorkspaceRulesEntry id={id} name={id} dirty={dirty} /></WorkspaceRuleScope>
+  ));
+  await render("other");
+  expect(document.body.textContent).toContain("Switch a conversation to this workspace");
+  expect(document.querySelector("button")).toBeNull();
+  expect(api).not.toHaveBeenCalled();
+  await render("team", true);
+  expect(document.body.textContent).toContain("Save workspace settings first");
+  expect(api).not.toHaveBeenCalled();
+  api.mockResolvedValueOnce(Response.json(initial));
+  await render("team");
+  await act(async () => document.querySelector("button")!.click());
+  expect(api.mock.calls[0][0]).toBe(path);
+  expect(getDialog().textContent).toContain("/synthetic/Team");
+  expect(getDialog().textContent).not.toContain("Initial goal");
+  await render("other");
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(api).toHaveBeenCalledOnce();
 });

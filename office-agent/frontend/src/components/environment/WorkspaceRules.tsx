@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from "react";
+import { formatNumber } from "../../lib/i18n";
 import { createPortal } from "react-dom";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { useServerDraft } from "../../lib/serverDraft";
@@ -12,10 +13,10 @@ import { ArrowLeftIcon, BanIcon, ChevronRightIcon, CloseIcon, HelpIcon, PlusIcon
 import { ModalDialog } from "../ModalDialog";
 import { SelectMenu } from "../SelectMenu";
 import { ListSkeleton } from "../Skeleton";
-import { WorkspaceNotesDialog } from "./WorkspaceNotesDialog";
+import { EnvironmentRow } from "./EnvironmentPages";
 
 type Controller = ReturnType<typeof useWorkspaceRules>;
-type SettingsProps = Omit<ComponentProps<typeof WorkspaceNotesDialog>, "rules" | "rulesCount">;
+type SettingsProps = { threadId: string; workspaceName: string; folder: string; onClose: () => void };
 
 const blank: RuleDraft = { action: "", scope: "", path: "", verdict: "ask", description: "" };
 const icon = { deny: BanIcon, ask: HelpIcon, allow: SparkIcon };
@@ -28,13 +29,59 @@ function behavior(row: WorkspaceRule) {
   return copy(/^(Read|Grep|Glob)(\(|$)/.test(row.rule) ? "notGated" : "configured", { verdict: row.verdict });
 }
 
+type RuleScope = { threadId: string; environment: string; folder: string | null | undefined; ready: boolean };
+export const WorkspaceRuleScope = createContext<RuleScope | null>(null);
+
+/** Only the active conversation can grant authority to the existing thread-scoped endpoint. */
+export function WorkspaceRulesEntry({ id, name, dirty }: { id: string; name: string; dirty: boolean }) {
+  const scope = useContext(WorkspaceRuleScope);
+  const active = !!scope?.ready && scope.environment === id && !!scope.folder;
+  if (!active || dirty) return <div className="rounded-lg border border-[var(--border)] px-3.5 py-2.5">
+    <p className="text-sm font-medium">{copy("title")}</p>
+    <p className={hint}>{copy(active ? "saveFirst" : "switchFirst")}</p>
+  </div>;
+  return <RulesEntry key={JSON.stringify([scope.threadId, scope.environment, scope.folder])}
+    threadId={scope.threadId} workspaceName={name} folder={scope.folder!} />;
+}
+
+function RulesEntry(props: Omit<SettingsProps, "onClose">) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <EnvironmentRow title={copy("title")} value={copy("settingsHint")} onOpen={() => setOpen(true)} />
+    {open && <WorkspaceSettingsDialog {...props} onClose={() => setOpen(false)} />}
+  </>;
+}
+
 export function WorkspaceSettingsDialog(props: SettingsProps) {
   return <WorkspaceSettings key={props.threadId} {...props} />;
 }
 
-function WorkspaceSettings(props: SettingsProps) {
-  const rules = useWorkspaceRules(props.threadId);
-  return <WorkspaceNotesDialog {...props} rulesCount={rules.state?.rules.length} rules={<WorkspaceRules model={rules} />} />;
+function WorkspaceSettings({ threadId, workspaceName, folder, onClose }: SettingsProps) {
+  const rules = useWorkspaceRules(threadId);
+  const title = useId();
+  return createPortal(
+    <ModalDialog className={DIALOG_BACKDROP_CLASS} aria-labelledby={title} closedby="none"
+      onClick={event => { if (event.target === event.currentTarget && !rules.busy) onClose(); }}
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === "Escape" && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          if (!rules.busy) onClose();
+        }
+      }}>
+      <div className="flex h-[min(650px,100%)] w-full max-w-[680px] flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--panel-bg)] text-[14.25px] leading-[21px] shadow-[var(--shadow)]">
+        <header className="flex shrink-0 items-start gap-2 border-b border-[var(--border)] p-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg font-semibold" id={title}>{copy("title")} {rules.state && <span className="text-sm font-normal text-[var(--muted)]">{formatNumber(rules.state.rules.length)}</span>}</h2>
+            <p className="mt-1 truncate font-medium" title={workspaceName}>{workspaceName}</p>
+            <p className="truncate text-xs text-[var(--muted)]" title={folder}>{folder}</p>
+          </div>
+          <button type="button" aria-label={copy("closeRules")} className="flex size-7 items-center justify-center rounded-md hover:bg-[var(--card-bg)]" disabled={rules.busy} onClick={onClose}><CloseIcon className="size-4" /></button>
+        </header>
+        <section aria-label={copy("title")} className="flex min-h-0 flex-1 flex-col"><WorkspaceRules model={rules} /></section>
+      </div>
+    </ModalDialog>, document.body,
+  );
 }
 
 function RuleList({ model, open, add }: { model: Controller; open: (id: string) => void; add: () => void }) {
@@ -180,7 +227,7 @@ function RuleEditor({ model, row, changes, close }: {
           else cancel();
         }
       }}>
-      <div className="max-h-full w-full max-w-[520px] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-[14.25px] leading-[21px] tracking-[0.01em] [--muted:#686665] dark:[--muted:#bfbdbc] wrap-anywhere shadow-[var(--shadow)] sm:p-6 sm:pt-4">
+      <div className="max-h-full w-full max-w-[520px] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--panel-bg)] p-4 text-[14.25px] leading-[21px] [--muted:#686665] dark:[--muted:#bfbdbc] wrap-anywhere shadow-[var(--shadow)] sm:p-6 sm:pt-4">
         <div className="mb-3 flex items-center justify-between gap-2">
           <h2 id={titleId} className="text-lg font-semibold">{copy(row ? "edit" : "add")}</h2>
           <button type="button" aria-label={copy("close")} className="flex size-7 items-center justify-center rounded-md hover:bg-[var(--card-bg)]"

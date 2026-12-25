@@ -1,4 +1,8 @@
 {
+  "switchFirst": "Switch a conversation to this workspace to review its rules.",
+  "saveFirst": "Save workspace settings first.",
+  "settingsHint": "Review the file actions and when Coscribe asks.",
+  "closeRules": "Close rules",
   "title": "Rules",
   "intro": "Choose when Coscribe asks for permission in this workspace.",
   "shared": "Rules apply to conversations using this folder. They take effect on the next matching action.",

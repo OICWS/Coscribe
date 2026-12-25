@@ -72,7 +72,7 @@ function CompactAt({ data, onChange, saving }: {
 
 function BreakdownRows({ data, onFile }: {
   data: ContextBreakdown;
-  onFile: (file: string, revision?: string) => void;
+  onFile?: (file: string, revision?: string) => void;
 }) {
   const id = useId();
   const groups = (data.groups ?? []).filter(group => group.items.length);
@@ -110,7 +110,7 @@ function BreakdownRows({ data, onFile }: {
   );
 }
 
-function GroupDetails({ group, id, onFile }: { group: Group; id: string; onFile: (file: string, revision?: string) => void }) {
+function GroupDetails({ group, id, onFile }: { group: Group; id: string; onFile?: (file: string, revision?: string) => void }) {
   return (
     <details id={id} className="group">
       <summary className="-mx-1.5 flex min-h-6 cursor-pointer list-none items-center gap-2.5 rounded-md px-1.5 hover:bg-[var(--card-bg)]">
@@ -119,10 +119,11 @@ function GroupDetails({ group, id, onFile }: { group: Group; id: string; onFile:
         <span className="ml-auto">{formatNumber(group.items.length)}</span>
       </summary>
       {group.deferred && <p className="py-1 pl-6 text-xs">{chat("deferredHint")}</p>}
+      {!onFile && group.key === "memory_files" && group.items.some(item => item.file) && <p className="py-1 pl-6 text-xs">{chat("memoryReferenceWait")}</p>}
       {group.items.map(({ name, tokens, file, revision }, i) => (
         <div key={i} className="flex items-baseline justify-between gap-2 py-0.5 pl-6 [overflow-wrap:anywhere]">
           {group.key === "memory_files" && file
-            ? <button type="button" className="text-left underline underline-offset-2" onClick={() => onFile(file, revision)}>{name}</button>
+            ? <button type="button" disabled={!onFile} className="text-left underline underline-offset-2 disabled:opacity-60" onClick={() => onFile?.(file, revision)}>{name}</button>
             : <span>{name}</span>}
           <span className="shrink-0">{amount(tokens)}</span>
         </div>
@@ -135,9 +136,10 @@ interface PanelProps {
   threadId: string;
   cacheStats: { cacheReadTokens: number; inputTokens: number; hitRate: number } | null;
   onClose: () => void;
+  onMemoryFile?: (file: string, revision?: string) => void;
 }
 
-export function ContextBreakdownPanel({ threadId, cacheStats, onClose }: PanelProps) {
+export function ContextBreakdownPanel({ threadId, cacheStats, onClose, onMemoryFile }: PanelProps) {
   const [data, setData] = useState<ContextBreakdown | null>(null);
   const [error, setError] = useState<"loadError" | "compactBusy" | "compactFailed" | null>(null);
   const [saving, setSaving] = useState(false);
@@ -166,8 +168,9 @@ export function ContextBreakdownPanel({ threadId, cacheStats, onClose }: PanelPr
   }
 
   function openFile(file: string, revision?: string) {
+    if (!onMemoryFile) return;
     onClose();
-    window.dispatchEvent(new CustomEvent("coscribe:memory", { detail: { threadId, file, revision } }));
+    onMemoryFile(file, revision);
   }
 
   if (error === "loadError") return <p role="alert">{chat(error)}</p>;
@@ -192,7 +195,7 @@ export function ContextBreakdownPanel({ threadId, cacheStats, onClose }: PanelPr
       </div>
       {data.compact_auto != null && <CompactAt data={data} saving={saving} onChange={change} />}
       {error && <p role="alert" className="mb-2 text-[var(--danger)]">{chat(error)}</p>}
-      <BreakdownRows data={data} onFile={openFile} />
+      <BreakdownRows data={data} onFile={onMemoryFile ? openFile : undefined} />
       {cache && (
         <div className="mt-1.5 flex flex-wrap justify-between text-[var(--muted)]">
           <span title={chat("lastCall")}>{chat("cache")}</span>
