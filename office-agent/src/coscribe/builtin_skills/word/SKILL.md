@@ -1,10 +1,9 @@
 ---
 name: Word Documents
-description: When and how to use WriteDocument's table-of-contents, comments, tracked-changes, and template features, and how to crop a picture, rotate a shape, apply a picture, shape or text effect or text wrapping, add an equation accent, insert SmartArt or resize a node, add a footnote or endnote or lay out a header or footer in a user's .docx -- load before writing a Word (.docx) file the person asked for by name, built on their template, or with tracked changes, and before such an edit; other documents are Docs.
+description: Create the requested Word/.docx or Word-template document; edit structure, forms, layout, images, TOC, comments, tracked changes and advanced objects. Not read-only or simple final wording edits (Edit/MultiEdit).
 ---
-Deeper guidance for `WriteDocument`/`Read` -- on top of what's already in
-your base instructions (the markdown subset, and the "no partial editing,
-rewrite the whole content and overwrite=True" rule).
+Use `WriteDocument` to create a Word file, not to rebuild an existing one. For changes
+to an existing file, use the in-place tools described below.
 
 ## A new document
 
