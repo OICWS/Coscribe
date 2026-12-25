@@ -262,7 +262,7 @@ _LOOK_SIZES = (
     (_SHEET_PER_SHEET, (_SHEET_COLUMNS, _SHEET_TILE_WIDTH)),
 )
 LOOK_AT_MOST = _SHEET_PER_SHEET
-# A result's picture for the model itself, a data URL; it leaves the toolkit as an image block.
+# A result's picture for the model itself and its opaque revision receipt.
 LOOK = "_look"
 # On an image block the model did not ask for: only a model known to take pictures gets it.
 UNASKED_PICTURE = "unasked"

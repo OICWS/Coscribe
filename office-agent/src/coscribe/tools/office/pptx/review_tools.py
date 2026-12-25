@@ -13,7 +13,12 @@ from coscribe_pptx.theme import (
     set_scheme_color,
 )
 
-from ..._changed_slides import changed_slides, were_shown
+from ..._changed_slides import (
+    changed_slides,
+    deck_look,
+    register_slide_picture,
+    unsupported_picture,
+)
 from ..._file_locks import locked_by_path
 from ..._presentation_record import MANIFEST, pages_folder
 from ..._revisions import TurnCheck, _revision, mark_this_turn
@@ -175,17 +180,41 @@ class ReviewToolsMixin(ToolkitBase):
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
         deck = file_path.resolve()
-        changed = changed_slides(deck)
-        shown = changed[:LOOK_AT_MOST]
-        result = self._preview(file_path, max_slides, max(shown, default=0))
+        look = deck_look(deck)
+        changed = changed_slides(deck, look) if look is not None else []
+        unsupported = unsupported_picture(deck, look, changed) if look and changed else None
+        shown = changed[:LOOK_AT_MOST] if not unsupported else []
+        through = max(shown, default=0)
+        basis = _preview_basis(file_path) if shown else None
+        result = self._preview(file_path, max_slides, through)
         drawn = cast("list[str]", result.pop("drawn"))
-        slides = [(number, drawn[number - 1]) for number in shown if number <= len(drawn)]
-        if slides and self._state_dir is not None:
-            picture = picture_of_slides(slides, Path(self._state_dir))
-            if picture is not None:
-                were_shown(deck, shown)
-                result[LOOK] = picture
-                result["picture"] = _said_of(shown, changed[LOOK_AT_MOST:])
+        if unsupported:
+            result["picture"] = unsupported
+        elif look is not None and shown:
+            expected = min(len(look.slides), max(max_slides, through))
+            # Office PDF export may skip hidden slides. A truncated set containing hidden slides
+            # cannot prove where the remaining page numbers belong.
+            if len(drawn) != expected or (look.hidden and len(drawn) != len(look.slides)):
+                result["picture"] = (
+                    "Changed slides were not visually verified: "
+                    "the preview pages could not be matched to their slide numbers."
+                )
+            elif self._state_dir is not None:
+                slides = [(number, drawn[number - 1]) for number in shown]
+                picture = picture_of_slides(slides, Path(self._state_dir))
+                stable = basis is not None and basis == _preview_basis(file_path)
+                receipt = (
+                    register_slide_picture(deck, look, shown, changed)
+                    if picture is not None and stable else None
+                )
+                if receipt is not None:
+                    result[LOOK] = picture, receipt
+                    result["picture"] = _said_of(shown, changed[LOOK_AT_MOST:])
+                else:
+                    result["picture"] = (
+                        "Changed slides were not visually verified: "
+                        "the deck or its drawing changed or was unavailable."
+                    )
         # A look counts only when there was something to look at.
         looked = result.get("built_from_pages") and result.get("preview_paths")
         if looked and mark_this_turn("looked at deck", deck):

@@ -449,8 +449,8 @@ counterpart on the same palette) and call `PreviewSlides` again
 to confirm, before doing anything else.
 
 **`preview_path`/`preview_paths` are filenames, not a look at the slides.**
-After an edit, `PreviewSlides` brings a picture of the slides it changed with
-its result. For a new deck the visual check is `ReviewWork`, whose
+After an edit, `PreviewSlides` can bring a verified picture of the changed slides with
+its result. If it reports that visual verification did not occur, do not claim a visual check. For a new deck the visual check is `ReviewWork`, whose
 reviewer sees the images passed as `preview_name`. For a new deck of more
 than one slide, this is not optional the way a `WebSearch` call is --
 call `PreviewSlides(path)` and pass its `preview_paths_csv` as

@@ -60,12 +60,13 @@ class PreviewHandles:
             picture = result.pop(LOOK, None)
             if picture is None:
                 return self.describe(result)
+            url, receipt = picture
             described = self.describe(result)
             # Named again, the handles would ask for the look the picture below already gives.
             described.pop("previews", None)
             return [
                 {"type": "text", "text": json.dumps(described, ensure_ascii=False)},
-                {"type": "image_url", "image_url": {"url": picture}, UNASKED_PICTURE: True},
+                {"type": "image_url", "image_url": {"url": url}, UNASKED_PICTURE: receipt},
             ]
 
         return run

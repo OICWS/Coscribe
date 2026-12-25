@@ -28,8 +28,8 @@ DECK_NOTE = (
     " For slides these points are checked already: each changed text with the format it is shown "
     "in, a new paragraph against the ones beside it, the lines a changed text takes and whether "
     "its box holds it, and that everything else and the source file are as they were. No script "
-    "to read them again. Where you want to see the changed slides, one PreviewSlides after the "
-    "last edit brings their picture."
+    "to read them again. Where you want to see the changed slides, use one PreviewSlides after "
+    "the last edit. It reports whether the numbered picture was visually verified."
 )
 # The list is for reading, not for storing: a longer one is cut and says so.
 _CHARS = 5000
