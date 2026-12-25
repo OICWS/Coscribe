@@ -13,6 +13,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from openpyxl import Workbook
 from openpyxl.comments import Comment
 
+from coscribe.runtime_lg import request_check
 from coscribe.runtime_lg.listed_changes import exact_values, holds_value, replaced
 from coscribe.runtime_lg.request_check import request_note
 from coscribe.tools._what_changed import what_changed
@@ -173,7 +174,7 @@ def test_a_text_replaced_only_once_is_looked_at(tmp_path: Path) -> None:
 def test_a_text_left_where_the_reader_does_not_show_it_is_looked_at(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept_in: str
 ) -> None:
-    monkeypatch.setattr("coscribe.runtime_lg.request_check._MAX_CELLS", 2)
+    monkeypatch.setattr(request_check, "_MAX_CELLS", 2)
     path = tmp_path / "b.xlsx"
 
     def book(status: str, left: bool) -> bytes:
