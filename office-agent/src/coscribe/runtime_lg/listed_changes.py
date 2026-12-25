@@ -32,6 +32,13 @@ _QUOTE = r"[\s`\"'“”‘’「」]*"
 _INTO = rf"{_QUOTE}(?:→|->|=>|改为|改成|换成|替换为|替换成|变为){_QUOTE}"
 # These alone can as well add one amount to another.
 _WITH_VERB = rf"{_QUOTE}\b(?:to|with|into)\b{_QUOTE}"
+# Earlier in its sentence, these make of a replacement one that is unwanted or may be.
+_NOT_ASKED = re.compile(
+    r"\b(?:not|never|no|without|avoid|instead|rather|unless|if|only|cannot|stop|undo|revert)\b"
+    r"|n['’]t\b|不|别|勿|莫|禁|如果|若|除非|撤销|避免",
+    re.IGNORECASE,
+)
+_SENTENCE_END = re.compile(r"[.;!?。；！？\n](?=\s|$|[^\x00-\x7f])")
 _VERB = r"\b(?:chang|replac|renam|updat|correct|turn|switch|set)\w*\b[^,;.\n]{0,60}?"
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 
@@ -67,7 +74,8 @@ def names_it(text: str, named: str) -> bool:
 def replaced(request: str, named: Sequence[str]) -> dict[str, str]:
     """What the request says gives way to what: `Draft` to `Final`. Two names it only gives one
     after the other, such as a total to keep and a reserve to set, are no such pair. Nor is a name
-    it gives twice: `Draft` can be replaced in one place and kept in another."""
+    it gives twice: `Draft` can be replaced in one place and kept in another. A replacement it
+    forbids or ties to a condition is left to the closing check too."""
     pairs: dict[str, str] = {}
     for old in named:
         if len(re.findall(rf"(?<!\w){re.escape(old)}(?!\w)", request, re.IGNORECASE)) > 1:
@@ -75,7 +83,10 @@ def replaced(request: str, named: Sequence[str]) -> dict[str, str]:
         for new in named:
             one, other = re.escape(old), rf"{re.escape(new)}(?!\w)"
             stated = rf"{one}{_INTO}{other}|{_VERB}(?<!\w){one}{_WITH_VERB}{other}"
-            if old != new and re.search(stated, request, re.IGNORECASE):
+            if old == new or (found := re.search(stated, request, re.IGNORECASE)) is None:
+                continue
+            sentence = _SENTENCE_END.split(request[: found.end()])[-1]
+            if _NOT_ASKED.search(sentence) is None:
                 pairs[old] = new
     return pairs
 

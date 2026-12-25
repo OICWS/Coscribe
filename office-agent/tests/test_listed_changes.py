@@ -136,10 +136,14 @@ def test_two_values_that_can_stand_in_each_others_place_are_looked_at(
         ("合计 1,140 改为 2,000", {"1,140": "2,000"}),
         ("increase the total from 1,140 by 2,000", {}),
         ("add 1,140 to 2,000", {}),
+        ("do not change the total from 1,140 to 2,000", {}),
+        ("Don't, for any reason, change 1,140 to 2,000", {}),
+        ("不要把合计 1,140 改为 2,000", {}),
+        ("Do not touch the title. Change 1,140 to 2,000", {"1,140": "2,000"}),
         ("change the title, then add 1,140 to 2,000", {}),
     ],
 )
-def test_a_replacement_is_not_a_sum(words: str, pairs: dict[str, str]) -> None:
+def test_only_a_replacement_the_request_asks_for_counts(words: str, pairs: dict[str, str]) -> None:
     assert replaced(words, exact_values(words)) == pairs
 
 
