@@ -23,7 +23,9 @@ WebSocket handshakes.
 
 import hmac
 import json
+import logging
 import os
+import re
 import secrets
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -40,6 +42,7 @@ _HINT = f" (list the names it is served under in {ALLOWED_HOSTS_ENV}, comma-sepa
 # to what it proxies); every other launch makes a new one.
 TOKEN_ENV = "COSCRIBE_LAUNCH_TOKEN"
 TOKEN_HEADER = b"x-coscribe-token"
+_TOKEN_IN_ADDRESS = re.compile(r"([?&]token=)[^&\s]+")
 _READ_ONLY = frozenset({"GET", "HEAD", "OPTIONS"})
 # These routes check a token of their own (the desktop app's browser host); a new route under
 # this prefix must check it too.
@@ -104,6 +107,17 @@ def violation(scope: Scope) -> str | None:
 
 def launch_token() -> str:
     return os.environ.get(TOKEN_ENV) or secrets.token_urlsafe(32)
+
+
+def keep_token_out_of_log(record: logging.LogRecord) -> bool:
+    """Filter for the server's logger, which writes a WebSocket's whole address even when the
+    access log is off. People share that log when they ask for help."""
+    if isinstance(record.args, tuple):
+        record.args = tuple(
+            _TOKEN_IN_ADDRESS.sub(r"\1[hidden]", arg) if isinstance(arg, str) else arg
+            for arg in record.args
+        )
+    return True
 
 
 def page_with_token(page: Path, token: str) -> HTMLResponse:
