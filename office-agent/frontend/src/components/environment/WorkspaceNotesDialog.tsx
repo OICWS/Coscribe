@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { secondaryButton } from "../../lib/formStyles";
 import { formatNumber } from "../../lib/i18n";
 import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
-import { byteSize, nearLimit, notes } from "../../lib/workspaceNotes";
+import { byteSize, nearLimit, notes } from "./workspaceNotes";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { AlertCircleIcon, ArrowLeftIcon, ArrowUpIcon, CloseIcon, FolderIcon } from "../icons";
 import { ListSkeleton } from "../Skeleton";

@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from ... import conversation
+from ...conversation import WorkspaceFolders
 from ...thread_paths import is_thread_id
 from ...tools import SCHEDULED_THREAD_PREFIX
 from ..state import AppState
@@ -40,7 +40,7 @@ def current_folder(
     workspace: str | None = None,
     *,
     write: bool = False,
-) -> Iterator[conversation.workspace_memory.WorkspaceMemory]:
+) -> Iterator[WorkspaceFolders.Panel]:
     """Validate grants on every operation, including links from a previous request."""
     response.headers["Cache-Control"] = "no-store"
     if not is_thread_id(thread_id) or thread_id.startswith(SCHEDULED_THREAD_PREFIX):
@@ -51,14 +51,14 @@ def current_folder(
     try:
         session = state.sessions.get(thread_id)
         if session and not Path(session.workspace_root).samefile(scope.root):
-            raise conversation.workspace_memory.MemoryConflict("Workspace changed")
-        store = conversation.workspace_memory.WorkspaceMemory(state.settings.state_dir, scope.root)
-        if workspace is not None and store.workspace != workspace:
-            raise conversation.workspace_memory.MemoryConflict("Workspace changed")
-        if write and not store.writable:
+            raise WorkspaceFolders.Conflict("Workspace changed")
+        store = WorkspaceFolders.Panel(state.settings.state_dir, scope.root)
+        if workspace is not None and store.memory.workspace != workspace:
+            raise WorkspaceFolders.Conflict("Workspace changed")
+        if write and not store.memory.writable:
             raise PermissionError
         yield store
-    except conversation.workspace_memory.MemoryConflict as exc:
+    except WorkspaceFolders.Conflict as exc:
         raise HTTPException(409, "The folder or note changed. Reopen it to review.") from exc
     except PermissionError as exc:
         raise HTTPException(403, "The folder is unavailable.") from exc
@@ -70,8 +70,8 @@ def current_folder(
         raise HTTPException(503, "The workspace could not be accessed.") from exc
 
 
-def _view(store: conversation.workspace_memory.WorkspaceMemory) -> dict[str, Any]:
-    return dict(store.view(), writable=store.writable)
+def _view(store: WorkspaceFolders.Panel) -> dict[str, Any]:
+    return dict(store.memory.view(), writable=store.memory.writable)
 
 
 def router(state: AppState) -> APIRouter:
@@ -83,27 +83,27 @@ def router(state: AppState) -> APIRouter:
 
     def configure(thread_id: str, body: MemoryPreferences, response: Response) -> dict[str, Any]:
         with current_folder(state, thread_id, response, body.workspace, write=True) as store:
-            store.configure(body.goal, body.auto, body.expected_revision)
+            store.memory.configure(body.goal, body.auto, body.expected_revision)
             return _view(store)
 
     def read(thread_id: str, file: str, workspace: str, response: Response) -> dict[str, Any]:
         with current_folder(state, thread_id, response, workspace) as store:
-            return store.read(file)
+            return store.memory.read(file)
 
     def save(thread_id: str, file: str, body: SaveNote, response: Response) -> dict[str, Any]:
         with current_folder(state, thread_id, response, body.workspace, write=True) as store:
-            return store.save(file, body.text, body.expected_revision)
+            return store.memory.save(file, body.text, body.expected_revision)
 
     def delete(
         thread_id: str, file: str, body: MemoryVersion, response: Response
     ) -> dict[str, bool]:
         with current_folder(state, thread_id, response, body.workspace, write=True) as store:
-            store.remove(file, body.expected_revision)
+            store.memory.remove(file, body.expected_revision)
             return {"ok": True}
 
     def archive(thread_id: str, body: MemoryVersion, response: Response) -> dict[str, Any]:
         with current_folder(state, thread_id, response, body.workspace, write=True) as store:
-            return store.archive(body.expected_revision)
+            return store.memory.archive(body.expected_revision)
 
     routes.add_api_route("", view, methods=["GET"])
     routes.add_api_route("", configure, methods=["PUT"])

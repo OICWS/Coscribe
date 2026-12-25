@@ -1,6 +1,6 @@
-import { area } from "./i18n";
-import english from "../locales/en/workspaceNotes.json";
-import chinese from "../locales/zh-CN/workspaceNotes.json";
+import { area } from "../../lib/i18n";
+import english from "../../locales/en/workspaceNotes.json";
+import chinese from "../../locales/zh-CN/workspaceNotes.json";
 
 export const notes = area(english, chinese);
 

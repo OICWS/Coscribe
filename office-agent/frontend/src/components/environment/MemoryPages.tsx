@@ -2,7 +2,7 @@ import { memo, useId } from "react";
 import ReactMarkdown from "react-markdown";
 import { inputClass, primaryButton, secondaryButton } from "../../lib/formStyles";
 import { formatDate, formatNumber } from "../../lib/i18n";
-import { byteSize, INDEX_LIMIT, nearLimit, notes, type MemoryView, type NoteFile } from "../../lib/workspaceNotes";
+import { byteSize, INDEX_LIMIT, nearLimit, notes, type MemoryView, type NoteFile } from "./workspaceNotes";
 import { PlusIcon } from "../icons";
 import { ToggleRow } from "../ToggleSwitch";
 
