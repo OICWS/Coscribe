@@ -52,9 +52,9 @@ describe("the line while the model hasn't answered", () => {
 });
 
 describe("a running command", () => {
-  const draw = (item: LogItem) =>
+  const draw = (...items: LogItem[]) =>
     renderToStaticMarkup(
-      <ToolRunGroupView group={{ kind: "tool_run", id: "g", items: [item] } as ToolRunGroup} live onApprove={() => {}} onPptxShapePicked={() => {}} />,
+      <ToolRunGroupView group={{ kind: "tool_run", id: "g", items } as ToolRunGroup} live onApprove={() => {}} onPptxShapePicked={() => {}} />,
     ).replace(/<[^>]+>/g, "");
   const started = (tool_name: string) =>
     chatReducer(initialChatState, { type: "tool_started", tool_name, arguments: { description: "Add up March", path: "a.md" } }).items.at(-1)!;
@@ -64,6 +64,14 @@ describe("a running command", () => {
     vi.setSystemTime(1_042_000);
     expect(draw(item)).toBe("Running a command: Add up March · 42s");
     expect(draw(started("Read"))).toBe("Reading a.md");
+  });
+
+  it("shows its time in the folded line of a run that began with other calls", () => {
+    const read: LogItem = { id: "r", kind: "tool", toolName: "Read", arguments: { path: "a.md" }, result: "x" };
+    const item = started("RunPython");
+    vi.setSystemTime(1_042_000);
+    expect(draw(read, item)).toMatch(/running a command: Add up March · 42s$/);
+    expect(draw(item, { ...read, id: "r2", result: undefined })).not.toContain("42s");
   });
 
   it("shows no time for one read from the history", () => {

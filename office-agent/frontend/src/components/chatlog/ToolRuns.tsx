@@ -79,7 +79,7 @@ export function ToolRunGroupView({
           <SummaryLabel parts={inSentence(header.active, header.shown.length)} />
         </>
       )}
-      {single && header.active && <CommandTime item={single} />}
+      {header.active && <CommandTime item={group.items[group.items.length - 1]} />}
     </span>
   );
   const labelClass = "max-w-full text-left text-[var(--muted)] [overflow-wrap:anywhere]";
