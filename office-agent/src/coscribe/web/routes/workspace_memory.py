@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from ... import conversation
+from ...conversation import WorkspaceFolders
 from ...thread_paths import is_thread_id
 from ...tools import SCHEDULED_THREAD_PREFIX
 from ..state import AppState
@@ -40,7 +40,7 @@ def current_folder(
     workspace: str | None = None,
     *,
     write: bool = False,
-) -> Iterator[conversation.workspace.WorkspacePanel]:
+) -> Iterator[WorkspaceFolders.Panel]:
     """Validate grants on every operation, including links from a previous request."""
     response.headers["Cache-Control"] = "no-store"
     if not is_thread_id(thread_id) or thread_id.startswith(SCHEDULED_THREAD_PREFIX):
@@ -51,14 +51,14 @@ def current_folder(
     try:
         session = state.sessions.get(thread_id)
         if session and not Path(session.workspace_root).samefile(scope.root):
-            raise conversation.workspace.MemoryConflict("Workspace changed")
-        store = conversation.workspace.WorkspacePanel(state.settings.state_dir, scope.root)
+            raise WorkspaceFolders.Conflict("Workspace changed")
+        store = WorkspaceFolders.Panel(state.settings.state_dir, scope.root)
         if workspace is not None and store.memory.workspace != workspace:
-            raise conversation.workspace.MemoryConflict("Workspace changed")
+            raise WorkspaceFolders.Conflict("Workspace changed")
         if write and not store.memory.writable:
             raise PermissionError
         yield store
-    except conversation.workspace.MemoryConflict as exc:
+    except WorkspaceFolders.Conflict as exc:
         raise HTTPException(409, "The folder or note changed. Reopen it to review.") from exc
     except PermissionError as exc:
         raise HTTPException(403, "The folder is unavailable.") from exc
@@ -70,7 +70,7 @@ def current_folder(
         raise HTTPException(503, "The workspace could not be accessed.") from exc
 
 
-def _view(store: conversation.workspace.WorkspacePanel) -> dict[str, Any]:
+def _view(store: WorkspaceFolders.Panel) -> dict[str, Any]:
     return dict(store.memory.view(), writable=store.memory.writable)
 
 

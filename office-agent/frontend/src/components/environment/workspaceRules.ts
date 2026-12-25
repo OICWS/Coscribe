@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { area } from "./i18n";
-import english from "../locales/en/workspaceRules.json";
-import chinese from "../locales/zh-CN/workspaceRules.json";
+import { area } from "../../lib/i18n";
+import english from "../../locales/en/workspaceRules.json";
+import chinese from "../../locales/zh-CN/workspaceRules.json";
 
 export const ruleText = area(english, chinese);
 export const ACTIONS = ["Write", "Edit", "MultiEdit"] as const;

@@ -1,5 +1,4 @@
-import { notes } from "../lib/workspaceNotes";
-import { WorkspaceSettingsDialog } from "./environment";
+import { notes, WorkspaceSettingsDialog } from "./environment";
 import { msg } from "../lib/workspaceCopy";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type RefObject } from "react";
 import { createPortal } from "react-dom";

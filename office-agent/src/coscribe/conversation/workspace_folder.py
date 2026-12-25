@@ -21,6 +21,7 @@ from .. import tools
 from ..state_files import read_state, write_state
 from ..tools import SkillInfo, load_skills
 from .memory_turn import MemoryTurn as MemoryTurn
+from .workspace_memory import MemoryConflict, WorkspaceMemory
 from .workspace_permissions import WorkspacePermissions
 
 COSCRIBE_DIR = ".coscribe"
@@ -259,6 +260,16 @@ class WorkspaceTrust:
 
 class WorkspaceFolders:
     """What a conversation's folders keep in `.coscribe/`, for its context and its side panel."""
+
+    Conflict = MemoryConflict
+
+    class Panel:
+        def __init__(self, state_dir: Path, folder: Path) -> None:
+            # The rule store itself uses this module's checked folder snapshot.
+            from .workspace_rules import WorkspaceRules
+
+            self.memory = WorkspaceMemory(state_dir, folder)
+            self.rules = WorkspaceRules(state_dir, folder)
 
     def __init__(self, state_dir: Path) -> None:
         self.trust = WorkspaceTrust(state_dir)

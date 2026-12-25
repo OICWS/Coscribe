@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
-import { previewRule, readRule, type RuleDraft, type WorkspaceRule } from "../../lib/workspaceRules";
+import { previewRule, readRule, type RuleDraft, type WorkspaceRule } from "./workspaceRules";
 import { WorkspaceSettingsDialog } from "./WorkspaceRules";
 
 const path = "/api/threads/a%2Fb/rules";

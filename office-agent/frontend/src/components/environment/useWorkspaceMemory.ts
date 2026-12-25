@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   archiveIndex, deleteFile, memoryFile, memoryView, MemoryConflict, NoSafeEntries, saveFile, savePreferences,
   type MemoryView, type NoteFile,
-} from "../../lib/workspaceNotes";
+} from "./workspaceNotes";
 import type { NoteDraft } from "./MemoryPages";
 
 type ErrorKey = "unavailable" | "readFailed" | "writeFailed" | "changed" | "noEntries";
