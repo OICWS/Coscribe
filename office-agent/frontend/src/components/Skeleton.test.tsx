@@ -96,12 +96,12 @@ describe("ChatLog", () => {
     expect(container.querySelector('[data-testid="conversation-skeleton"]')).toBeNull();
     expect(container.querySelector('[data-testid="chat-log"]')).not.toBeNull();
 
-    // A running turn's row can come before the history: the page says the rest is on its way.
+    // A running turn's row can come before the history: its place above shows the rest is on its way.
     const running: LogItem = { id: "t1", kind: "tool", toolName: "BuildPresentation", arguments: { path: "deck.pptx" } };
     render(true, [running]);
     act(() => vi.advanceTimersByTime(200));
-    expect(visibleText()).toContain("Loading conversation…");
+    expect(container.querySelector('[data-testid="history-skeleton"]')?.childElementCount).toBe(1);
     render(false, [{ id: "u1", kind: "user", text: "Make a deck", turnIndex: 0 }, running]);
-    expect(visibleText()).not.toContain("Loading conversation…");
+    expect(container.querySelector('[data-testid="history-skeleton"]')).toBeNull();
   });
 });

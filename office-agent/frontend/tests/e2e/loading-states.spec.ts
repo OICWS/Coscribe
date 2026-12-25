@@ -88,12 +88,12 @@ test("a running call seen before the history stays in place when the history arr
   const log = page.getByTestId("chat-log");
   const row = log.getByRole("button", { name: /report\.docx/ });
   await expect(row).toHaveCount(1);
-  await expect(log.getByText("Loading conversation…")).toBeVisible();
+  await expect(log.getByTestId("history-skeleton").locator("span").first()).toBeVisible();
   await expect(page.getByText("Still loading this conversation. It appears here by itself.")).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText("Retry conversation")).toHaveCount(0);
   release();
   await expect(log.getByText("Reply with just OK.")).toBeVisible();
-  await expect(log.getByText("Loading conversation…")).toHaveCount(0);
+  await expect(log.getByTestId("history-skeleton")).toHaveCount(0);
   await expect(row).toHaveCount(1);
   finish();
   await expect(row).toHaveText(/^Checked report\.docx/);

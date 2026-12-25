@@ -5,7 +5,8 @@ task's row with no word about the missing messages, and the row vanished when th
 had already stopped calling an open connection's wait a failure.
 
 ## Shipped
-- A running task's row that arrives before the messages has "Loading conversation…" above it.
+- A running task's row that arrives before the messages has a loading skeleton above it, and
+  after five seconds the page says that the conversation is still loading.
 - The row stays in place when the messages arrive, and gets its own result. A call that finished,
   or a reply being written, in that moment stays too, and nothing shows twice.
 - "Retry conversation" shows when the connection was lost, or after a minute with no answer. A
