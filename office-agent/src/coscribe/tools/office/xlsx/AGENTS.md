@@ -13,7 +13,7 @@ or PowerPoint, or how the viewer draws a workbook.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools._known_fields`, `coscribe.tools._output_truncation`,
-`coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.office.markdown_blocks`.
+`coscribe.tools._revisions`, `coscribe.tools._table_row`, `coscribe.tools._workspace`.
 
 ## Invariants
 - Open a workbook with `open_workbook` (`coscribe_xlsx`), never `openpyxl.load_workbook`, which loses texts and print settings.

@@ -57,7 +57,17 @@ class Comparison:
 
 def _xml(node: Any) -> bytes:
     # Ignore the XML declaration and attribute order, but retain text whitespace.
-    return bytes(etree.tostring(node, method="c14n", with_tail=False))
+    try:
+        return bytes(etree.tostring(node, method="c14n", with_tail=False))
+    except etree.C14NError:
+        # SharePoint names the namespaces of its properties by a bare GUID, which is a relative
+        # address and has no canonical form.
+        return repr(_plain(node)).encode()
+
+
+def _plain(node: Any) -> tuple[Any, ...]:
+    children = [(_plain(child), child.tail) for child in node if isinstance(child.tag, str)]
+    return node.tag, sorted(node.attrib.items()), node.text, children
 
 
 def _parse(name: str, data: bytes) -> Any:

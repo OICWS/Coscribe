@@ -100,7 +100,7 @@ protected_modules = [
     "coscribe.tools.plugin_sources",
     "coscribe.tools.pptx_templates",
     "coscribe.tools.presentations",
-    "coscribe.tools._chart_data",
+    "coscribe.tools._change_notes", "coscribe.tools._chart_data",
     "coscribe.tools._check_document",
     "coscribe.tools._compare_documents",
     "coscribe.tools._doc_marker",
@@ -128,7 +128,7 @@ protected_modules = [
     "coscribe.tools._svg_preview",
     "coscribe.tools._svg_slide",
     "coscribe.tools._thumbnail",
-    "coscribe.tools._workspace",
+    "coscribe.tools._table_row", "coscribe.tools._what_changed", "coscribe.tools._workspace",
 ]
 
 [[component]]
