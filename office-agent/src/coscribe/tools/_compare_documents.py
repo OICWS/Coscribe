@@ -41,6 +41,7 @@ _BY_WORDS = 250_000
 # A word, or one character of a script that writes no spaces.
 A_WORD = re.compile(r"[^\W\u2e80-\uffff]+|\S")
 
+FURTHER_ON = "the two differ further on too"
 # The body of a Word document, then what stands around it.
 _STORIES = ("", "header", "footer", "footnote", "endnote")
 
@@ -328,7 +329,9 @@ def _change(
     if was and was == now:
         change["moved"] = True
     elif was and now:
-        was, now = _from_the_difference(was, now)
+        was, now = from_the_difference(was, now)
+        if differ_further_on(was, now, _SHOWN - 1):
+            change["not_shown"] = FURTHER_ON
     if was:
         change["before"] = _cut(was)
     if now:
@@ -336,13 +339,20 @@ def _change(
     return change
 
 
-def _from_the_difference(was: str, now: str) -> tuple[str, str]:
+def from_the_difference(was: str, now: str, most: int = _SHOWN) -> tuple[str, str]:
     """A long text from shortly before the first difference, which would else be cut off."""
     same = next((n for n, (a, b) in enumerate(zip(was, now, strict=False)) if a != b), None)
     start = (min(len(was), len(now)) if same is None else same) - _LEAD
-    if start <= 0 or max(len(was), len(now)) <= _SHOWN:
+    if start <= 0 or max(len(was), len(now)) <= most:
         return was, now
     return "…" + was[start:], "…" + now[start:]
+
+
+def differ_further_on(was: str, now: str, shown: int) -> bool:
+    """Whether the first `shown` letters of the two leave out a part that differs."""
+    rest = min(len(was), len(now))
+    same = next((n for n in range(rest) if was[-1 - n] != now[-1 - n]), rest)
+    return max(len(was), len(now)) - same > shown
 
 
 def _cut(text: str) -> str:

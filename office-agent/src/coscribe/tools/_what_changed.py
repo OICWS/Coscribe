@@ -31,6 +31,10 @@ DECK_NOTE = (
 )
 # The list is for reading, not for storing: a longer one is cut and says so.
 _CHARS = 5000
+_LINE = 400
+# A part of its own that a slide shows, as `_change_notes.py` names it, and where an unread one is.
+_A_PART = re.compile(r"(?:added: |removed: )?(?!notes|image|links)\w+ of slide (\d+)")
+_ON_SLIDE = re.compile(r"slide (\d+)")
 _NOTES = 25
 _TEXTS = 40
 # Unpacked, this is a workbook of about half a million cells, and some seconds to compare.
@@ -57,11 +61,12 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
     result: dict[str, Any] = {}
     not_compared: list[str] = []
     slides = DeckTexts()
+    unread: list[str] = []
     try:
         with at_most(_SECONDS):
             if kind == "deck":
                 slides = deck_texts(before, after)
-            texts, _ = text_changes(kind, before, after, slides.read)
+            texts, unread = text_changes(kind, before, after, slides.read)
             texts = slides.changed + texts
     except TooLong:
         texts = []
@@ -83,25 +88,36 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
         not_compared.append(
             f"format, objects and settings: the file can't be read ({type(exc).__name__})"
         )
-    other = slides.rest + (notes.changes if notes else [])
+    changes = notes.changes if notes else []
+    not_compared += _unread_and_changed(unread, changes)
+    other = slides.rest + changes
     if texts:
         result["changes"] = _short(texts)
     if notes and notes.new_sheets:
         result["new_sheets"] = notes.new_sheets
     if other:
-        result["other_changes"] = [line[:400] for line in other[:_NOTES]]
+        result["other_changes"] = [
+            line if len(line) <= _LINE else line[: _LINE - 1] + "…" for line in other[:_NOTES]
+        ]
     left = len(texts) - len(result.get("changes", [])) + max(len(other) - _NOTES, 0)
     if left:
         result["changes_not_listed"] = left
     if not_compared:
         result["not_compared"] = not_compared[:10]
-    elif slides.count and not left:
+    elif slides.count and not left and not any("not_shown" in text for text in texts):
         result["everything_else"] = (
             f"the same: every other text, object, position, picture, note and setting of all "
             f"{slides.count} slides, their layouts and theme. Compared part by part; a script that "
             "compares bytes finds only another way of writing the same XML"
         )
     return result or {"changes": "none that shows: only how the file is stored"}
+
+
+def _unread_and_changed(unread: list[str], changes: list[str]) -> list[str]:
+    """The objects whose content can't be read, on slides where a part that an object draws from
+    differs. The others are byte for byte the same."""
+    slides = {match[1] for line in changes if (match := _A_PART.fullmatch(line))}
+    return [line for line in unread if (at := _ON_SLIDE.search(line)) and at[1] in slides]
 
 
 def _short(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:

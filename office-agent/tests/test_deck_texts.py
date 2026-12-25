@@ -7,10 +7,12 @@ from typing import Any
 
 import pytest
 from coscribe_pptx.build import check_file
+from openpyxl import Workbook
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.shapes import PROG_ID
 from pptx.enum.text import MSO_AUTO_SIZE, MSO_UNDERLINE
 from pptx.util import Inches, Pt
 
@@ -378,3 +380,68 @@ def test_the_last_paragraphs_can_go_while_another_is_reworded() -> None:
     said = _edited(_deck(), edit)
     assert [c.get("removed") for c in said["changes"]] == [None, *POINTS[1:]]
     assert "everything_else" in said and "other_changes" not in said
+
+
+@pytest.mark.parametrize(
+    ("marked", "named"),
+    [("today", '"due", "today"'), ("due", ""), ("Total", '"Total", "due"')],
+)
+def test_a_mark_that_moves_to_another_word_of_a_reworded_text_is_named(
+    marked: str, named: str
+) -> None:
+    def write(deck: Any, first: str, raised: str) -> None:
+        paragraph = deck.slides[0].placeholders[1].text_frame.paragraphs[0]
+        paragraph.clear()
+        for word in (first, " due", " today"):
+            run = paragraph.add_run()
+            run.text = word
+            if word.strip() == raised:
+                run._r.get_or_add_rPr().set("baseline", "30000")
+
+    deck = Presentation(BytesIO(_deck()))
+    write(deck, "Amount", "due")
+    others = _others(_saved(deck), lambda d: write(d, "Total", marked))
+    assert others.partition("than before: ")[2].rstrip("'] ") == named
+
+
+def test_a_change_late_in_a_long_text_is_shown_or_said_to_be_missing() -> None:
+    start = "word " * 70
+
+    def tail(*said: str) -> Callable[[Any], None]:
+        def edit(deck: Any) -> None:
+            _runs(deck)[0].text = said[0] + start + said[1]
+
+        return edit
+
+    deck = Presentation(BytesIO(_deck()))
+    tail("A ", "USD100")(deck)
+    said = _edited(_saved(deck), tail("A ", "USD900"))
+    (entry,) = said["changes"]
+    assert "USD100" in entry["was"] and "USD900" in entry["now"]
+    assert "not_shown" not in entry and "everything_else" in said
+    said = _edited(_saved(deck), tail("B ", "USD900"))
+    assert "not_shown" in said["changes"][0] and "everything_else" not in said
+
+
+def test_a_changed_embedded_file_is_said_to_be_unread() -> None:
+    def book(value: int) -> BytesIO:
+        workbook = Workbook()
+        workbook.active["A1"] = value
+        out = BytesIO()
+        workbook.save(out)
+        return BytesIO(out.getvalue())
+
+    deck = Presentation(BytesIO(_deck()))
+    size = Inches(1), Inches(1)
+    deck.slides[0].shapes.add_ole_object(book(123), PROG_ID.XLSX, *size)
+
+    def change(deck: Any) -> None:
+        links = deck.slides[0].part.rels.values()
+        part = next(link.target_part for link in links if link.reltype.endswith("/package"))
+        part._blob = book(456).getvalue()
+
+    said = _edited(_saved(deck), change)
+    assert "embedded object" in str(said["not_compared"]) and "everything_else" not in said
+    assert "package of slide 1" in said["other_changes"]
+    # One that is byte for byte the same is no gap in the comparison.
+    assert "everything_else" in _edited(_saved(deck), _retitle(0))

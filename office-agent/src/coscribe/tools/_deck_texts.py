@@ -12,7 +12,14 @@ from io import BytesIO
 from typing import Any
 
 from ._change_notes import SPELLING, TOLD, deck_marks, difference, xml_marks
-from ._compare_documents import best_pairs, changed_runs
+from ._compare_documents import (
+    A_WORD,
+    FURTHER_ON,
+    best_pairs,
+    changed_runs,
+    differ_further_on,
+    from_the_difference,
+)
 
 _SHOWN = 160
 _QUOTED = 40
@@ -245,7 +252,11 @@ def _beside_what_is_shown(was: Any, now: Any, told: bool) -> str:
     ends = [[_xml(node) for node in p.findall("{*}endParaRPr")] for p in (old, new)]
     if ends[0] != ends[1]:
         said.append("the format of words typed after it")
-    if not said and (not told or _text(old) == _text(new) and _untold(old) != _untold(new)):
+    # Named above already.
+    listed = old_marks ^ new_marks
+    if moved := _moved_marks(_untold(old, listed), _untold(new, listed)):
+        said.append(f"text format, on other words than before: {moved}")
+    if not said and not told:
         said.append("text format, on other words than before")
     return "; ".join(said)
 
@@ -253,17 +264,39 @@ def _beside_what_is_shown(was: Any, now: Any, told: bool) -> str:
 _RUNS = {"pPr", "r", "br", "endParaRPr"}
 
 
-def _untold(paragraph: Any) -> list[tuple[str, list[str]]]:
-    """Each piece of the text with those of its marks that the list never says."""
-    pieces: list[tuple[str, list[str]]] = []
+_Words = list[tuple[str, tuple[str, ...]]]
+
+
+def _untold(paragraph: Any, listed: set[str]) -> _Words:
+    """Each word with those of its marks that the list never says."""
+    letters: list[tuple[str, tuple[str, ...]]] = []
     for run in paragraph.iter("{*}r", "{*}fld"):
-        marks = sorted(m for m in deck_marks(run) if not TOLD.match(m))
-        text = _text(run)
-        if pieces and pieces[-1][1] == marks:
-            pieces[-1] = pieces[-1][0] + text, marks
-        elif text:
-            pieces.append((text, marks))
-    return pieces
+        marks = tuple(sorted(m for m in deck_marks(run) if not TOLD.match(m) and m not in listed))
+        letters += [(letter, marks) for letter in _text(run)]
+    text = "".join(letter for letter, _ in letters)
+    return [
+        (word.group(), tuple(sorted({m for _, ms in letters[slice(*word.span())] for m in ms})))
+        for word in A_WORD.finditer(text)
+    ]
+
+
+def _moved_marks(old: _Words, new: _Words) -> str:
+    """The words whose marks differ from what they, or the words they took the place of, had."""
+    runs = changed_runs([word for word, _ in old], [word for word, _ in new])
+    found: list[str] = []
+    i = j = 0
+    for i1, i2, j1, j2 in [*runs, (len(old), len(old), len(new), len(new))]:
+        found += [
+            word for (_, had), (word, has) in zip(old[i:i1], new[j:j1], strict=True) if had != has
+        ]
+        # Words written into the text take after those they replace, or stand beside.
+        near = old[i1:i2] or old[max(i1 - 1, 0) : i1 + 1]
+        usual = {marks for _, marks in near} or {()}
+        found += [word for word, has in new[j1:j2] if has not in usual]
+        i, j = i2, j2
+    quoted = [f'"{_cut(word, _QUOTED)}"' for word in found[:_PARTS]]
+    more = f" and {len(found) - _PARTS} more" if len(found) > _PARTS else ""
+    return ", ".join(quoted) + more
 
 
 def _name(node: Any) -> str:
@@ -329,7 +362,7 @@ def _reworded(was: Any, now: Any) -> dict[str, Any]:
     same = old == new or not was.text.strip()
     entry: dict[str, Any] = {}
     if was.text != now.text:
-        entry = {"was": _cut(was.text), "now": _cut(now.text)}
+        entry = _both(was.text, now.text)
         entry["format"] = f"as before: {new[0]}" if old == new else _format(now)
     elif old != new:
         entry = {"text": _cut(now.text), "format": _format(now)}
@@ -340,6 +373,14 @@ def _reworded(was: Any, now: Any) -> dict[str, Any]:
             entry["lines"] = f"about {now.lines}, was {was.lines}"
         elif now.text != was.text:
             entry["lines"] = f"{now.lines}, as before" if now.lines == was.lines else "fewer"
+    return entry
+
+
+def _both(was: str, now: str) -> dict[str, Any]:
+    was, now = from_the_difference(was, now, _SHOWN)
+    entry = {"was": _cut(was), "now": _cut(now)}
+    if differ_further_on(was, now, _SHOWN - 1):
+        entry["not_shown"] = FURTHER_ON
     return entry
 
 
