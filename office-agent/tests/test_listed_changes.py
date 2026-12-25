@@ -11,6 +11,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from langchain_core.messages import HumanMessage, ToolMessage
 from openpyxl import Workbook
+from openpyxl.comments import Comment
 
 from coscribe.runtime_lg.listed_changes import exact_values, holds_value, replaced
 from coscribe.runtime_lg.request_check import request_note
@@ -159,6 +160,31 @@ def test_a_text_replaced_only_once_is_looked_at(tmp_path: Path) -> None:
     before = ["No. TRAIN-042", "Draft", "Draft", "?"]
     said = _script(tmp_path / "r.docx", before, [before[0], "Final", "Draft", "12"])
     assert _note(tmp_path, said)
+
+
+@pytest.mark.parametrize("kept_in", ["a cell past the reading limit", "a comment"])
+def test_a_text_left_where_the_reader_does_not_show_it_is_looked_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept_in: str
+) -> None:
+    monkeypatch.setattr("coscribe.runtime_lg.request_check._MAX_CELLS", 2)
+    path = tmp_path / "b.xlsx"
+
+    def book(status: str, left: bool) -> bytes:
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet["A1"], sheet["A2"] = status, "TRAIN-042"
+        if left and kept_in == "a comment":
+            sheet["A2"].comment = Comment("Draft", "Ann")
+        elif left:
+            for row in range(3, 9):
+                sheet.cell(row, 1, "Draft")
+        workbook.save(path)
+        return path.read_bytes()
+
+    for left in (False, True):
+        entry = {"file": "b.xlsx", **what_changed("book", book("Draft", left), book("Final", left))}
+        note = _note(tmp_path, {"files_written": ["b.xlsx"], "what_changed": [entry]})
+        assert (note is not None) is left
 
 
 def test_a_replacement_made_the_wrong_way_round_is_looked_at(tmp_path: Path) -> None:

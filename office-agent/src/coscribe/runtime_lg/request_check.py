@@ -55,6 +55,7 @@ _ATTRIBUTE = re.compile(r'="([^"]{2,500})"')
 _TEXT_END = re.compile(r"</(?:\w+:)?(?:p|c|v|f|si)>|<(?:\w+:)?(?:br|tab|cr)\b[^>]*>")
 _TAG = re.compile(r"<[^>]*>")
 _NOT_READ = "[the rest of the file was not read]"
+_UNREAD = re.compile(r"\[(?:not read: |the rest of the file was not read)")
 _PART_ENDS = re.compile(r"[\n;；。，、]|,\s|[.!?]\s|\band\b")
 _WORD = re.compile(r"[^\W_]+")
 _QUOTED = re.compile(
@@ -331,7 +332,7 @@ def request_note(
     read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []
     standing: list[str] = []
-    all_read = True
+    all_read = shown_whole = True
     seen: set[Path] = set()
     # The last files a turn writes are the ones it hands over; the first can be working copies.
     for name in reversed(names):
@@ -361,6 +362,7 @@ def request_note(
         everything.append(words or "")
         standing.append(_final_text(text))
         all_read = all_read and words is not None
+        shown_whole = shown_whole and not any(_UNREAD.match(line) for line in text)
         shown.append(_shown(name, outline, text))
     removal = left_behind(request, read)
     if not removal and not (many and shown):
@@ -375,8 +377,9 @@ def request_note(
     files = [path for _, path, _ in read]
     # What a request to take something private out left behind can be told only by looking.
     stands = _plain("\n".join(standing))
-    if not removes and all_read and lists.settle(files, stands, named, replaced(request, named)):
-        return None
+    if not removes and all_read and shown_whole:
+        if lists.settle(files, stands, held, named, replaced(request, named)):
+            return None
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
     note = REQUEST_CHECK.format(

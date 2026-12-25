@@ -120,12 +120,18 @@ class ChangeLists:
                 self._entries.append(entry or {})
 
     def settle(
-        self, files: Sequence[Path], text: str, named: Sequence[str], pairs: Mapping[str, str]
+        self,
+        files: Sequence[Path],
+        text: str,
+        held: str,
+        named: Sequence[str],
+        pairs: Mapping[str, str],
     ) -> bool:
         """Whether every one of `files` came with its whole list, something changed in them, each
-        text of `pairs` gave way to the one the request puts for it and is left nowhere, and what
-        else the request names is in the files' `text`. Of that there can be one: two amounts
-        that are both there can stand in each other's place, which only a reader sees."""
+        text of `pairs` gave way to the one the request puts for it and is nowhere in all that the
+        files hold (`held`), and what else the request names is in the `text` they show. Of that
+        there can be one: two amounts that are both there can stand in each other's place, which
+        only a reader sees."""
         others = [name for name in named if name not in pairs and name not in pairs.values()]
         return (
             all(self._whole.get(file, False) for file in files)
@@ -135,7 +141,9 @@ class ChangeLists:
                 or entry.get("new_sheets")
                 for entry in self._entries
             )
-            and all(not names_it(text, old) and self._gave_way(old, pairs[old]) for old in pairs)
+            and all(
+                not _still_there(held, old) and self._gave_way(old, pairs[old]) for old in pairs
+            )
             and len(others) < 2
             and all(names_it(text, name) for name in [*others, *pairs.values()])
         )
@@ -154,6 +162,11 @@ class ChangeLists:
                 if names_it(was, words) and names_it(now, new) and not names_it(was, new):
                     return True
         return False
+
+
+def _still_there(held: str, old: str) -> bool:
+    """`held` joins what stands in neighbouring parts, so a word counts also inside a longer one."""
+    return names_it(held, old) or (exact_values(old) != [old] and old.casefold() in held)
 
 
 def _is_whole(entry: dict[str, Any] | None) -> bool:
