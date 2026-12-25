@@ -1,8 +1,6 @@
 import type { LogItem } from "./reducer";
 
-type Call = Extract<LogItem, { kind: "tool" | "approval" }>;
-const callOf = (item: Call) => JSON.stringify([item.toolName, item.arguments]);
-const isCall = (item: LogItem): item is Call => item.kind === "tool" || (item.kind === "approval" && item.status === "approved");
+const callOf = (item: Extract<LogItem, { kind: "tool" | "approval" }>) => JSON.stringify([item.toolName, item.arguments]);
 
 /** What the conversation shows once its history arrives: the replay, with the rows a live turn
  * added on this connection. `earlier` holds the rows of the connection before it.
@@ -12,8 +10,7 @@ const isCall = (item: LogItem): item is Call => item.kind === "tool" || (item.ki
  * just before the event that ends it is the live one, left open so its event closes it instead
  * of adding another. The server sends open approvals and questions again after the replay. */
 export function replayWithLiveRows(
-  replayed: LogItem[],
-  state: { items: LogItem[]; earlier: ReadonlySet<string>; historyReceived: boolean; turnInFlight: boolean },
+  replayed: LogItem[], state: { items: LogItem[]; earlier: ReadonlySet<string>; historyReceived: boolean; turnInFlight: boolean },
 ): LogItem[] {
   // A replay on a connection that already had one comes after a turn, and holds all of it.
   if (state.historyReceived) return replayed;
@@ -31,7 +28,7 @@ export function replayWithLiveRows(
       const saved = rows[at];
       if (at < 0 || (item.streaming && at < rows.length - 1)) added.push(item);
       else if (item.streaming && saved.kind === "agent") rows[at] = { ...saved, id: item.id, streaming: true };
-    } else if (isCall(item)) {
+    } else if (item.kind === "tool" || (item.kind === "approval" && item.status === "approved")) {
       const running = item.result === undefined && item.isError === undefined;
       if (running && !state.turnInFlight) continue;
       const at = rows.findLastIndex((row, i) => i >= turn && !matched.has(i) && row.kind === "tool" && callOf(row) === callOf(item));

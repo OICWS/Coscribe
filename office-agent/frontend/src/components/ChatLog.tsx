@@ -13,11 +13,7 @@ import { type TaskDraftItem } from "./chatlog/index";
 import { MessageActionsContext, NO_CONNECTOR_TOOLS } from "./chatlog/index";
 import { useMessageActions } from "../lib/messageActions";
 import type { ComposerDraft } from "../lib/steerNotes";
-import { greet } from "../lib/greetings";
-import { ConversationSkeleton, Skeleton } from "./Skeleton";
-import { ChatContexts } from "./chatlog/index";
-import { ToolRunGroupView } from "./chatlog/index";
-import { TurnView, LogItemView } from "./chatlog/index";
+import { ChatContexts, ConversationSkeleton, HistoryLoading, LogItemView, ToolRunGroupView, TurnView } from "./chatlog/index";
 import type { ApprovalScope } from "../types/session";
 
 interface ChatLogProps {
@@ -165,10 +161,7 @@ export function ChatLog({
         {olderStatus === "loading" && (
           <p className="self-center text-xs text-[var(--muted)]">{chat("earlier")}</p>
         )}
-        {/* A running turn's rows can come before the history they belong under. */}
-        {loading && !turns.some((turn) => turn.userItem) && (
-          <Skeleton testId="history-loading" className="self-center text-xs text-[var(--muted)]">{greet("connecting")}</Skeleton>
-        )}
+        {loading && !turns.some((turn) => turn.userItem) && <HistoryLoading />}
         {olderTurns.map((turn, i) => (
           // Read-only: the server's history starts after the compaction, so these can't be cut.
           <TurnView
