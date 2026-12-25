@@ -13,6 +13,7 @@ import tempfile
 import zipfile
 from bisect import bisect_left
 from collections.abc import Callable
+from html import unescape
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -152,8 +153,7 @@ class CellPatch:
         _refuse_bound_cells(self.workbook, self.values, self.old_formulas)
         self.references = References(self.workbook)
         self.texts = {cell: text for cell, text, _ in formulas(self.workbook)}
-        if self.added and any(map(_COUNTS_SHEETS.search, self.texts.values())):
-            raise Unsupported("a formula that counts the sheets")
+        self._refuse_waiting_formulas()
         stale = {
             cell
             for cell in self.texts
@@ -162,6 +162,28 @@ class CellPatch:
         self.affected = reached(self.workbook, self.values, stale, self.references)
         self.changed = Reached({*self.values, *self.affected})
         self._refuse_repeated_text()
+
+    def _refuse_waiting_formulas(self) -> None:
+        """What a new sheet changes without a changed cell that a formula reads: the number of
+        sheets, and every address on the sheet that was an error until now."""
+        if not self.added:
+            return
+        names = [self.workbook.defined_names, *(s.defined_names for s in self.workbook.worksheets)]
+        texts = [text for cell, text in self.texts.items() if cell not in self.values]
+        texts += [name.attr_text or "" for scope in names for name in scope.values()]
+        if any(map(_COUNTS_SHEETS.search, [*texts, *self.texts.values()])):
+            raise Unsupported("a formula that counts the sheets")
+        texts += [
+            unescape(data.decode("utf-8", "replace"))
+            for part, data in self.entries.items()
+            if part.startswith(("xl/charts/", "xl/drawings/", "xl/ctrlProps/"))
+            and part.endswith((".xml", ".vml"))
+        ]
+        for sheet in self.added:
+            name = re.escape(sheet.replace("'", "''"))
+            named = re.compile(rf"[':]{name}'!|(?<![\w.\]']){name}!", re.IGNORECASE)
+            if any(map(named.search, texts)):
+                raise Unsupported("a formula that already names the new sheet")
 
     def _changes(self) -> tuple[dict[Cell, tuple[str, Any]], dict[Cell, Any]]:
         """The type and value, and the look, of each cell where they really change."""

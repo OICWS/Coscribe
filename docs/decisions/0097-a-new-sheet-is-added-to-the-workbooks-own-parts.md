@@ -13,9 +13,10 @@ went to a copy, so the user kept an undamaged file only without the new sheet.
 - A new sheet is an empty part of its own, listed last in the workbook, its relationships and its
   content types. Its cells then follow 0091 and 0094, together with edits of other sheets in the same
   call. Its sizes and margins are left to Excel's defaults.
-- A formula that already named the missing sheet counts as reached and gets a new value.
-- A workbook with a formula that counts the sheets (`SHEETS`, `SHEET`) is rebuilt, because no
-  address in it shows that input. So is a new sheet with a note.
+- A workbook is rebuilt where the sheet itself is an input: a formula or name counts the sheets
+  (`SHEETS`, `SHEET`), or a formula, name, chart or shape already names the missing sheet. Its
+  cells that the edit does not write also stop being errors, and no changed cell shows that.
+  A new sheet with a note is rebuilt too.
 - What the patch cannot settle keeps the copy and its message. Kinds of workbooks are not proved
   safe one by one.
 

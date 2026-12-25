@@ -246,6 +246,11 @@ def test_a_chart_shows_the_new_values_and_the_other_chart_keeps_its_bytes(
     assert _points(path, 1) == ["Label", "New name", "2"]
 
 
+def _name(path: Path, text: str) -> None:
+    named = f'</sheets><definedNames><definedName name="N">{text}</definedName></definedNames>'
+    _put(path, ("xl/workbook.xml", "</sheets>(?:<definedNames ?/>)?", named))
+
+
 def _with_table(path: Path) -> None:
     book = load_workbook(path)
     book["Archive"].append(["Head", "Sum"])
@@ -267,6 +272,16 @@ def _with_merge(path: Path) -> None:
         (lambda path: None, "Sales", "A1", {"v": "Label", "note": "a note"}),
         # The number of sheets is an input that no address shows.
         (lambda path: _put(path, _cell("D1", "<f>SHEETS()</f><v>2</v>")), "Added", "A1", 1),
+        (lambda path: _name(path, "SHEETS()"), "Added", "A1", 1),
+        # An error until now, and B1 is not one of the cells that the edit writes.
+        (lambda path: _put(path, _cell("D1", "<f>added!B1</f><v>0</v>")), "Added", "A1", 1),
+        (lambda path: _name(path, "'It''s'!$B$1"), "It's", "A1", 1),
+        (
+            lambda path: _put(path, **{"xl/charts/chart9.xml": "<c><f>'Q &amp; A'!$B$1</f></c>"}),
+            "Q & A",
+            "A1",
+            1,
+        ),
         (
             lambda path: _put(path, ("xl/workbook.xml", "<calcPr ", '<calcPr iterate="1" ')),
             "Sales",
@@ -591,7 +606,7 @@ def _with_what_a_rebuild_loses(path: Path) -> None:
         ),
         (
             "xl/workbook.xml",
-            "</sheets>|</sheets><definedNames ?/>",
+            "</sheets>(?:<definedNames ?/>)?",
             '</sheets><definedNames><definedName name="Rate">Sales!$B$2</definedName>'
             "</definedNames>",
         ),
@@ -694,11 +709,3 @@ def test_a_new_sheet_takes_numbers_that_are_free(path: Path) -> None:
     assert re.search(r'name="New" sheetId="10"', book)
     ids = re.findall(r'Id="([^"]+)"', parts["xl/_rels/workbook.xml.rels"].decode())
     assert len(ids) == len(set(ids))
-
-
-@pytest.mark.usefixtures("no_rebuild")
-def test_a_formula_that_waited_for_the_sheet_finds_it(path: Path) -> None:
-    _put(path, _cell("D1", "<f>Rates!A1*2</f><v>0</v>"))
-    _write(path, "A1", 4, "Rates")
-    values = load_workbook(path, data_only=True)["Sales"]
-    assert (values["D1"].value, values["E1"].value) == (8, 11)
