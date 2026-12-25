@@ -9,7 +9,7 @@ import type { NoteDraft } from "./MemoryPages";
 type ErrorKey = "unavailable" | "readFailed" | "writeFailed" | "changed" | "noEntries";
 type GoalDraft = Pick<MemoryView, "goal" | "revision">;
 
-function useMemoryView(thread: string, initialFile?: string) {
+function useMemoryView(thread: string) {
   const [view, setView] = useState<MemoryView | null>(null);
   const [file, setFile] = useState<NoteFile | null>(null);
   const [error, setError] = useState<ErrorKey | null>(null);
@@ -21,20 +21,10 @@ function useMemoryView(thread: string, initialFile?: string) {
       const list = await memoryView(thread);
       if (!active) return;
       setView(list);
-      if (!initialFile) return;
-      setBusy(true);
-      try {
-        const selected = await memoryFile(thread, list.workspace, initialFile);
-        if (active) setFile(selected);
-      } catch {
-        if (active) setError("readFailed");
-      } finally {
-        if (active) setBusy(false);
-      }
     }
     load().catch(() => { if (active) setError("unavailable"); });
     return () => { active = false; };
-  }, [thread, initialFile, attempt]);
+  }, [thread, attempt]);
 
   async function run(task: (current: MemoryView) => Promise<void>, failure: ErrorKey) {
     if (!view || busy) return false;
@@ -73,8 +63,8 @@ function usePendingEdit<T>(key: string, write: (value: T) => Promise<boolean>) {
   };
 }
 
-export function useWorkspaceMemory(thread: string, initialFile?: string) {
-  const { view, file, busy, error, run, setView, setFile, setError, retry } = useMemoryView(thread, initialFile);
+export function useWorkspaceMemory(thread: string) {
+  const { view, file, busy, error, run, setView, setFile, setError, retry } = useMemoryView(thread);
   const [unedited, setUnedited] = useState<NoteDraft | null>(null);
   const goalEdit = usePendingEdit<GoalDraft>(`memory-goal:${view?.workspace}`, next =>
     run(async current => {
@@ -167,7 +157,7 @@ export function useWorkspaceMemory(thread: string, initialFile?: string) {
   }
   function discard() {
     goalEdit.discard();
-    noteEdit.discard();
+    if (draft) back();
   }
   return { view, file, draft, goal, dirty: !!noteEdit.value,
     busy: busy || (!!view && (goalEdit.busy || noteEdit.busy)),

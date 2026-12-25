@@ -6,6 +6,7 @@ import { ContextBreakdownPanel } from "./sessions";
 
 interface ContextRingProps {
   threadId: string;
+  onMemoryFile?: (file: string, revision?: string) => void;
   totalTokens: number;
   contextWindow: number;
   /** The total was worked out after a compaction, not reported by the provider. */
@@ -35,7 +36,7 @@ function panelPosition(anchor: DOMRect, panel: DOMRect) {
 }
 
 /** Viewport-bound usage details, independent of the conversation panel's clipping. */
-export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, estimated = false }: ContextRingProps) {
+export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, estimated = false, onMemoryFile }: ContextRingProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -126,6 +127,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
             key={`${threadId}:${contextWindow}:${totalTokens}:${estimated}`}
             threadId={threadId}
             cacheStats={cacheStats}
+            onMemoryFile={onMemoryFile}
             onClose={() => setOpen(false)}
           />
         </div>, document.body

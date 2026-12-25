@@ -1,31 +1,30 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { secondaryButton } from "../../lib/formStyles";
 import { formatNumber } from "../../lib/i18n";
-import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
 import { byteSize, nearLimit, notes } from "./workspaceNotes";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { ModalDialog } from "../ModalDialog";
-import { AlertCircleIcon, ArrowLeftIcon, ArrowUpIcon, CloseIcon, FolderIcon } from "../icons";
+import { useDockPanel } from "../dock";
+import { AlertCircleIcon, ArrowLeftIcon, ArrowUpIcon, FolderIcon } from "../icons";
 import { ListSkeleton } from "../Skeleton";
 import { MemoryIndex, NoteEditor, NotePreview } from "./MemoryPages";
 import { useWorkspaceMemory } from "./useWorkspaceMemory";
 
-type Tab = "memory" | "rules";
-type Confirm = "delete" | "back" | "close" | "archive";
+type Confirm = "delete" | "back" | "close" | "archive" | "reference";
 type Memory = ReturnType<typeof useWorkspaceMemory>;
 
 interface Props {
   threadId: string;
   workspaceName: string;
+  folder: string;
+  scope: string;
+  closeRef: RefObject<(() => void) | null>;
   onClose: () => void;
   onDraft: (text: string) => void;
   canDraft?: boolean;
   initialFile?: string;
   initialRevision?: string;
-  initialTab?: Tab;
-  rules?: ReactNode;
-  rulesCount?: number;
+  referenceKey?: number;
+  onReferenceHandled?: (key: number) => void;
 }
 
 function MemoryContent({ m, stale, onBack, onRemove }: {
@@ -137,72 +136,112 @@ function MemoryRequest({ request, setRequest, onDraft, bytes, disabled, canDraft
   );
 }
 
-const tabStyle = "flex h-[37px] items-center gap-1.5 border-b-2 border-transparent text-[var(--muted)] hover:text-[var(--fg)] aria-pressed:border-[var(--fg)] aria-pressed:font-semibold aria-pressed:text-[var(--fg)]";
+// Open references only after the current workspace's drafts have recovered. A clicked
+// reference stays visible until it is opened or explicitly cancelled, even after a failed save.
+function useReferenceNavigation(m: Memory, file: string | undefined, revision: string | undefined, key: number, blocked: boolean, onHandled?: (key: number) => void) {
+  const [handled, setHandled] = useState<string | null>(null);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [opened, setOpened] = useState<{ file: string; revision?: string } | null>(null);
+  const token = file ? JSON.stringify([key, file, revision]) : null;
+  const pending = token !== handled ? file : undefined;
+  useEffect(() => {
+    if (!pending || !m.view || m.busy || blocked) return;
+    setHandled(token);
+    void m.open(pending).then(ok => {
+      if (!mounted.current) return;
+      if (ok) setOpened({ file: pending, revision });
+      onHandled?.(key);
+    });
+  }, [pending, token, revision, m.view, m.busy, m.open, blocked, key, onHandled]);
+  return {
+    pending, cancel: () => { setHandled(token); onHandled?.(key); },
+    stale: !!m.file && !!opened?.revision && opened.file === m.file.file && opened.revision !== m.file.revision,
+  };
+}
 
-export function WorkspaceNotesDialog({ threadId, workspaceName, onClose, onDraft, initialFile, initialRevision, initialTab, rules, rulesCount, canDraft = true }: Props) {
-  const m = useWorkspaceMemory(threadId, initialFile);
-  const [tab, setTab] = useState<Tab>(rules ? initialTab ?? "memory" : "memory");
+function PendingReference({ file, disabled, onCancel, onDiscard }: {
+  file: string; disabled: boolean; onCancel: () => void; onDiscard: () => void;
+}) {
+  return <div className="mx-3.5 mt-2 rounded-lg border border-[var(--border)] bg-[var(--card-bg)] p-3">
+    <p role="status" className="font-medium wrap-anywhere">{notes("referencePending", { file })}</p>
+    <p className="mt-1 text-xs text-[var(--muted)]">{notes("referenceHint")}</p>
+    <div className="mt-2 flex flex-wrap gap-2">
+      <button type="button" className={secondaryButton} onClick={onCancel}>{notes("cancelReference")}</button>
+      <button type="button" className={secondaryButton} disabled={disabled} onClick={onDiscard}>{notes("discardReference")}</button>
+    </div>
+  </div>;
+}
+
+// A pending request belongs to the conversation and workspace it was written in.
+const requests = new Map<string, string>();
+
+export function WorkspaceMemoryPanel({ threadId, workspaceName, folder, scope, closeRef, onClose, onDraft, initialFile, initialRevision, referenceKey = 0, onReferenceHandled, canDraft = true }: Props) {
+  const dock = useDockPanel();
+  const m = useWorkspaceMemory(threadId);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [request, setRequest] = useState("");
-  const titleId = useId();
+  const [request, setText] = useState(() => requests.get(scope) ?? "");
+  function setRequest(value: string) {
+    setText(value);
+    if (value) requests.set(scope, value);
+    else requests.delete(scope);
+  }
   const changed = !!m.view && m.goal !== m.view.goal;
-  const stale = !!m.file && !!initialRevision && initialFile === m.file.file && initialRevision !== m.file.revision;
+  const editing = changed || !!m.draft;
+  const reference = useReferenceNavigation(m, initialFile, initialRevision, referenceKey, editing || !!confirm, onReferenceHandled);
   function close() {
-    if (m.busy) return;
+    if (m.busy || confirm) return;
     if (changed || m.dirty || request.trim()) setConfirm("close");
     else onClose();
   }
+  useLayoutEffect(() => {
+    closeRef.current = close;
+    return () => { closeRef.current = null; };
+  });
   function back() {
     if (m.dirty) setConfirm("back");
     else m.back();
   }
   function accept() {
     setConfirm(null);
-    if (confirm === "close") { m.discard(); onClose(); }
+    if (confirm === "close") { m.discard(); setRequest(""); onClose(); }
     if (confirm === "back") m.back();
+    if (confirm === "reference") m.discard();
     if (confirm === "delete" && m.file) void m.remove(m.file);
     if (confirm === "archive") void m.archive();
   }
-  return createPortal(
-    // Escape goes back one step here. Left to the browser, a second one would close it unasked.
-    <ModalDialog className={DIALOG_BACKDROP_CLASS} aria-labelledby={titleId} closedby="none"
-      onClick={event => { if (event.target === event.currentTarget) close(); }}
+  return (
+    <section aria-label={dock.id === null ? notes("memory") : undefined} className="flex h-full min-h-0 flex-col text-sm leading-normal"
       onKeyDown={event => {
-        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented) return;
+        if (event.key !== "Escape" || event.nativeEvent.isComposing || event.defaultPrevented || confirm) return;
         event.preventDefault();
         event.stopPropagation();
-        if (confirm) setConfirm(null);
-        else if (!m.busy && tab === "memory" && (m.draft || m.file)) back();
+        if (!m.busy && (m.draft || m.file)) back();
         else close();
       }}>
-      <div className="flex h-[min(780px,100%)] w-full max-w-[768px] flex-col overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] text-[14.25px] leading-[21px] tracking-[0.01em] [--muted:#686665] dark:[--muted:#bfbdbc] shadow-[var(--shadow)]">
-        <header className="flex min-h-[39px] shrink-0 items-center gap-2 pt-1.5 pr-2 pb-1 pl-3.5">
-          <FolderIcon className="size-4 shrink-0" />
-          <h2 className="mr-auto truncate font-medium" id={titleId}>{workspaceName}</h2>
-          <button type="button" className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-[var(--card-bg)]"
-            onClick={close} aria-label={notes("close")} disabled={m.busy}><CloseIcon className="size-4" /></button>
-        </header>
-        <div className="flex shrink-0 items-center gap-5 border-b border-[var(--border)] px-3.5">
-          <button type="button" className={tabStyle} aria-pressed={tab === "memory"} onClick={() => setTab("memory")}>{notes("memory")}</button>
-          {rules && <button type="button" className={tabStyle} aria-pressed={tab === "rules"} onClick={() => setTab("rules")}>
-            {notes("rules")}{rulesCount != null && <span className="text-xs font-normal text-[var(--muted)]">{formatNumber(rulesCount)}</span>}
-          </button>}
-        </div>
-        <section className={tab === "memory" ? "flex min-h-0 flex-1 flex-col" : "hidden"} aria-label={notes("memory")}>
-          <MemoryContent m={m} stale={stale} onBack={back} onRemove={() => setConfirm("delete")} />
-          {m.view?.writable && !m.draft && <MemoryRequest request={request} setRequest={setRequest} canDraft={canDraft}
-            bytes={m.file?.file === "MEMORY.md" ? byteSize(m.file.text) : 0} disabled={m.busy || changed}
-            onArchive={m.file?.trusted ? () => setConfirm("archive") : undefined}
-            onDraft={text => { onDraft(text); onClose(); }} />}
-        </section>
-        {rules && <section className={tab === "rules" ? "flex min-h-0 flex-1 flex-col" : "hidden"} aria-label={notes("rules")}>{rules}</section>}
+      <div className="flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+        <h2 className="min-w-0 flex-1 truncate px-1 text-[15px]">{notes("memory")}</h2>
+        {dock.controls}
       </div>
-      {confirm && <ConfirmDialog tone={confirm === "archive" ? "neutral" : "danger"}
+      <div className="mx-3.5 mb-1 flex min-w-0 items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2">
+        <FolderIcon className="size-4 shrink-0 text-[var(--muted)]" />
+        <div className="min-w-0">
+          <p className="truncate font-medium" title={workspaceName}>{workspaceName}</p>
+          <p className="truncate text-xs text-[var(--muted)]" title={folder}>{folder}</p>
+        </div>
+      </div>
+      {reference.pending && editing && <PendingReference file={reference.pending} disabled={m.busy}
+        onCancel={reference.cancel} onDiscard={() => setConfirm("reference")} />}
+      <MemoryContent m={m} stale={reference.stale} onBack={back} onRemove={() => setConfirm("delete")} />
+      {m.view?.writable && !m.draft && <MemoryRequest request={request} setRequest={setRequest} canDraft={canDraft}
+        bytes={m.file?.file === "MEMORY.md" ? byteSize(m.file.text) : 0} disabled={m.busy || changed}
+        onArchive={m.file?.trusted ? () => setConfirm("archive") : undefined}
+        onDraft={text => { onDraft(text); setRequest(""); onClose(); }} />}
+      {confirm && <ConfirmDialog modal tone={confirm === "archive" ? "neutral" : "danger"}
         title={confirm === "archive" ? notes("confirmArchive") : confirm === "delete" ? notes("confirmDelete", { file: m.file!.file }) : notes("confirmDiscard")}
-        description={notes(confirm === "archive" ? "archiveHint" : confirm === "delete" ? "deleteHint" : "discardHint")}
-        confirmLabel={notes(confirm === "archive" ? "organize" : confirm === "delete" ? "delete" : "discard")} cancelLabel={notes("cancel")}
+        description={notes(confirm === "archive" ? "archiveHint" : confirm === "delete" ? "deleteHint" : confirm === "reference" ? "discardReferenceHint" : "discardHint")}
+        confirmLabel={notes(confirm === "archive" ? "organize" : confirm === "delete" ? "delete" : confirm === "reference" ? "discardAndOpen" : "discard")} cancelLabel={notes("cancel")}
         onCancel={() => setConfirm(null)} onConfirm={accept} />}
-    </ModalDialog>,
-    document.body,
+    </section>
   );
 }

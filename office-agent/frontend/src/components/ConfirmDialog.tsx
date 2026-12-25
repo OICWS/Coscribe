@@ -13,6 +13,7 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   /** "neutral" for a confirm that destroys nothing (an acknowledgement). */
   tone?: "danger" | "neutral";
+  modal?: boolean;
 }
 
 /** Shared styled confirm dialog -- matches SettingsModal's overlay/card
@@ -27,9 +28,10 @@ export function ConfirmDialog({
   onCancel,
   onConfirm,
   tone = "danger",
+  modal = false,
 }: ConfirmDialogProps) {
   const titleId = useId();
-  const inModal = useInModal();
+  const inModal = useInModal() || modal;
   const Frame = inModal ? ModalDialog : "div";
   // Portaled to document.body -- same fix, same reason as SettingsModal's
   // own (see its docstring): a modal rendered in place, deep in App's
@@ -41,6 +43,7 @@ export function ConfirmDialog({
       aria-labelledby={inModal ? titleId : undefined}
       onClick={onCancel}
       onCancel={inModal ? onCancel : undefined}
+      onKeyDown={inModal ? event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onCancel(); } } : undefined}
     >
       <div
         role={inModal ? undefined : "dialog"}

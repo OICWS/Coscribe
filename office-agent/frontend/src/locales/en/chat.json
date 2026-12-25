@@ -122,6 +122,7 @@
   "deferredHint": "Only loaded tools count toward the limit.",
   "contextEstimate": "Estimated usage. The model hasn’t reported a total for this context yet.",
   "categoryEstimate": "The model reports the total. Each category is an estimate.",
+  "memoryReferenceWait": "Wait for this workspace to reconnect before opening a memory reference.",
   "memory_files": "Memory files",
   "mcp_tools_deferred": "MCP tools (deferred)",
   "system_tools_deferred": "System tools (deferred)",

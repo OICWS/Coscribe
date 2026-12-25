@@ -53,9 +53,9 @@ afterEach(async () => {
   setLocale("en");
 });
 
-const render = (threadId = "a", totalTokens = 0, estimated = false) => act(async () => root.render(
+const render = (threadId = "a", totalTokens = 0, estimated = false, onMemoryFile?: (file: string, revision?: string) => void) => act(async () => root.render(
   <ContextRing threadId={threadId} totalTokens={totalTokens} contextWindow={400_000} estimated={estimated}
-    cacheStats={{ cacheReadTokens: 10, inputTokens: 20, hitRate: 0.5 }} />,
+    cacheStats={{ cacheReadTokens: 10, inputTokens: 20, hitRate: 0.5 }} onMemoryFile={onMemoryFile} />,
 ));
 const dialog = () => document.querySelector('[role="dialog"]');
 const click = (selector: string) => act(async () => {
@@ -187,4 +187,25 @@ it("reports a read failure in the current language without stale totals", async 
   await click(ring);
   expect(dialog()?.textContent).toContain("暂时无法查看容量明细");
   expect(dialog()?.textContent).not.toContain("400K");
+});
+
+it("keeps a reference explicitly unavailable until its conversation scope is ready", async () => {
+  const ref = { name: "Reference.md", file: "Reference.md", revision: "r1", tokens: 10 };
+  request.mockResolvedValueOnce(Response.json({ ...snapshot, groups: [{ key: "memory_files", deferred: false, items: [ref] }] }));
+  await render();
+  await click(ring);
+  await act(async () => { (dialog()!.querySelector("details") as HTMLDetailsElement).open = true; });
+  const reference = () => [...dialog()!.querySelectorAll("button")].find(b => b.textContent === ref.name)!;
+  expect(reference().disabled).toBe(true);
+  expect(dialog()?.textContent).toContain("Wait for this workspace to reconnect");
+  await act(async () => reference().click());
+  expect(dialog()).not.toBeNull();
+  const open = vi.fn();
+  await render("a", 0, false, open);
+  expect(reference().disabled).toBe(false);
+  expect(open).not.toHaveBeenCalled();
+  await act(async () => reference().click());
+  expect(open).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledWith(ref.file, ref.revision);
+  expect(dialog()).toBeNull();
 });

@@ -79,22 +79,24 @@ afterEach(() => {
 });
 
 describe("workspace memory across conversation switches", () => {
-  const dialog = () => [...document.querySelectorAll("dialog")].at(-1)!;
+  const closeRef = { current: null as (() => void) | null };
+  const dialog = () => [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.querySelector<HTMLElement>('section[aria-label="Memory"]')!;
   const box = () => dialog().querySelector("textarea")!;
   const click = (label: string) => act(async () => {
-    [...dialog().querySelectorAll("button")].find(el => el.textContent?.trim() === label || el.getAttribute("aria-label") === label)!.click();
+    if (label === "Close workspace") closeRef.current?.();
+    else [...dialog().querySelectorAll("button")].find(el => el.textContent?.trim() === label || el.getAttribute("aria-label") === label)!.click();
   });
   async function open(thread: string, workspace: string, revision: string, put: (url: string, body: unknown) => Promise<Response>, writable = true) {
-    const { WorkspaceNotesDialog } = await import("./environment/WorkspaceNotesDialog");
+    const { WorkspaceMemoryPanel } = await import("./environment/WorkspaceNotesDialog");
     await act(async () => root.render(null));
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
       if (init?.method === "PUT") return put(url, JSON.parse(String(init.body)));
       return Promise.resolve(Response.json(url.endsWith("/memory")
-        ? { workspace, revision, writable, goal: "Stored", auto: false, files: [] }
+        ? { workspace, revision, writable, goal: "Stored", auto: false, files: [{ file: "word.md", revision, trusted: true, description: "Topic", bytes: 11, modified: "2026-05-01T01:01:01Z" }] }
         : { file: "word.md", revision, trusted: true, text: "Stored text" }));
     });
     await act(async () => root.render(
-      <WorkspaceNotesDialog threadId={thread} workspaceName="Project" onDraft={vi.fn()} onClose={vi.fn()}
+      <WorkspaceMemoryPanel threadId={thread} workspaceName="Project" folder="/synthetic/project" scope={thread + workspace} closeRef={closeRef} onDraft={vi.fn()} onClose={vi.fn()}
         initialFile={thread === "link" ? "word.md" : undefined} />,
     ));
   }
@@ -104,6 +106,10 @@ describe("workspace memory across conversation switches", () => {
     await open("first", "team", "v1", put);
     await typeIn(box(), "Draft goal");
     await open("link", "team", "v1", put);
+    expect(dialog().textContent).toContain("Open reference: word.md");
+    expect(box().value).toBe("Draft goal");
+    await click("Cancel reference");
+    await act(async () => (dialog().querySelector('[title="word.md"]') as HTMLElement).click());
     await click("Edit");
     await typeIn(box(), "Draft text");
     await click("Save");

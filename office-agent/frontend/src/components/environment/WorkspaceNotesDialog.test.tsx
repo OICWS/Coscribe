@@ -3,9 +3,10 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
+vi.hoisted(() => { window.matchMedia ??= (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList; });
 import "../../lib/modalDialog.test.setup";
 import { useNotesLink } from "./useNotesLink";
-import { WorkspaceNotesDialog } from "./WorkspaceNotesDialog";
+import { WorkspaceMemoryPanel } from "./WorkspaceNotesDialog";
 
 const index = { file: "MEMORY.md", revision: "r1", trusted: true, text: "汉".repeat(4500) };
 const entry = { ...index, description: "Index", bytes: 13_500, modified: "2026-05-01T01:01:01Z" };
@@ -17,6 +18,7 @@ const onClose = vi.fn();
 const onDraft = vi.fn();
 let root: ReturnType<typeof createRoot>;
 let opener: HTMLButtonElement;
+const closeRef = { current: null as (() => void) | null };
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -35,14 +37,15 @@ afterEach(async () => {
   setLocale("en");
 });
 
-const render = (props: Partial<ComponentProps<typeof WorkspaceNotesDialog>> = {}) => act(async () => {
-  root.render(<WorkspaceNotesDialog threadId="a/b" workspaceName="Test" onClose={onClose} onDraft={onDraft} {...props}/>);
+const render = (props: Partial<ComponentProps<typeof WorkspaceMemoryPanel>> = {}) => act(async () => {
+  root.render(<WorkspaceMemoryPanel threadId="a/b" workspaceName="Test" folder="/synthetic/Test" scope="test" closeRef={closeRef} onClose={onClose} onDraft={onDraft} {...props}/>);
 });
 const body = () => document.body.textContent;
-const dialog = () => Array.from(document.querySelectorAll("dialog")).at(-1)!;
+const panel = () => document.querySelector<HTMLElement>('section[aria-label="Memory"],section[aria-label="记忆"]')!;
+const dialog = () => Array.from(document.querySelectorAll("dialog")).at(-1) ?? panel();
 const find = (name: string) => Array.from(dialog().querySelectorAll("button")).find(el =>
   el.getAttribute("aria-label") === name || el.textContent?.trim() === name);
-const click = (name: string) => act(async () => { find(name)!.click(); });
+const click = (name: string) => act(async () => { if (name === "Close workspace") closeRef.current?.(); else find(name)!.click(); });
 const edit = (selector: string, value: string) => act(async () => {
   const el = dialog().querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
@@ -67,13 +70,11 @@ it("scopes deep links to this workspace, shows exactly what will be trusted and 
   expect(document.querySelector("img")).toBeNull();
 });
 
-it("preserves unsaved edits on conflicts and across tabs, then saves a separate copy without overwriting", async () => {
+it("preserves unsaved edits on conflicts, then saves a separate copy without overwriting", async () => {
   respond(view, topic, 409, { ...topic, file: "new.md", revision: "w3", trusted: true, text: "Edited" }, view);
-  await render({ initialFile: topic.file, rules: <p>Rule list</p> });
+  await render({ initialFile: topic.file });
   await click("Edit");
   await edit("textarea", "Edited");
-  await click("Rules");
-  await click("Memory");
   await click("Save");
   expect(lastBody()).toEqual({ workspace: "folder", expected_revision: "w2", text: "Edited" });
   expect(dialog().querySelector("textarea")?.value).toBe("Edited");
@@ -99,11 +100,11 @@ it("saves goal and auto memory separately with the currently confirmed settings 
   expect(find("Auto memory")?.getAttribute("aria-checked")).toBe("true");
 });
 
-it("respects read-only permissions, escapes the file first and restores keyboard focus on close", async () => {
+it("respects read-only permissions and escapes the file before closing the dock", async () => {
   respond({ ...view, writable: false }, topic);
   await render({ initialFile: topic.file });
-  expect(dialog().open).toBe(true);
-  expect(document.activeElement).toBe(find("Close workspace"));
+  expect(panel()).toBeTruthy();
+  expect(document.querySelector("dialog")).toBeNull();
   expect(find("Use this file")).toBeUndefined();
   expect(find("Edit")).toBeUndefined();
   expect(find("Delete")).toBeUndefined();
@@ -116,7 +117,6 @@ it("respects read-only permissions, escapes the file first and restores keyboard
   await escape();
   expect(onClose).toHaveBeenCalledOnce();
   await act(async () => root.render(null));
-  expect(document.activeElement).toBe(opener);
 });
 
 it("requires confirmation and the exact revision to delete a topic", async () => {
@@ -217,40 +217,23 @@ const key = (name: string, shiftKey = false) => act(async () => {
   document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, shiftKey, bubbles: true, cancelable: true }));
 });
 
-it("keeps Tab in the layer in front, past fields as well as buttons, and Escape takes one step back", async () => {
+it("keeps confirmation modal and returns the still-unsaved text when cancelled", async () => {
   respond({ ...view, workspace: "another folder" });
   await render();
-  const first = find("Close workspace")!;
-  const last = dialog().querySelector<HTMLElement>("textarea[aria-label^='Tell']")!;
-  expect(document.activeElement).toBe(first);
-  await key("Tab", true);
-  expect(document.activeElement).toBe(last);
-  await key("Tab");
-  expect(document.activeElement).toBe(first);
-
   await edit("textarea", "Read");
+  panel().querySelector("textarea")!.focus();
+  const editor = document.activeElement;
   await click("Close workspace");
-  // The question is a modal dialog of its own, over the one it asks about.
-  expect(document.querySelectorAll("dialog[open]")).toHaveLength(2);
+  expect(document.querySelectorAll("dialog[open]")).toHaveLength(1);
   expect(document.activeElement).toBe(find("Cancel"));
   await key("Tab", true);
   expect(document.activeElement).toBe(find("Discard changes"));
   await key("Tab");
   expect(document.activeElement).toBe(find("Cancel"));
-  await key("Escape");
-  expect(document.querySelectorAll("dialog")).toHaveLength(1);
-  expect(document.activeElement).toBe(find("Close workspace"));
-  expect(dialog().querySelector("textarea")?.value).toBe("Read");
-  expect(onClose).not.toHaveBeenCalled();
-});
-
-it("does not close when a dialog or a file picker inside it is cancelled", async () => {
-  respond({ ...view, workspace: "another folder" });
-  await render();
-  await edit("textarea", "Read");
-  await click("Close workspace");
   await act(async () => { dialog().dispatchEvent(new Event("cancel", { cancelable: true })); });
-  expect(document.querySelectorAll("dialog")).toHaveLength(1);
+  expect(document.querySelectorAll("dialog")).toHaveLength(0);
+  expect(document.activeElement).toBe(editor);
+  expect(panel().querySelector("textarea")?.value).toBe("Read");
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -283,7 +266,7 @@ it("shows the goal another window saved beside the refused one, and saves only w
 it("closes the dialog when the conversation moves to another workspace, without a new picker", async () => {
   let link!: ReturnType<typeof useNotesLink>;
   function Picker({ scope }: { scope: string }) {
-    link = useNotesLink("a/b", scope);
+    link = useNotesLink(scope);
     return <button>{link.dialog ? "open" : "closed"}</button>;
   }
   await act(async () => root.render(<Picker scope="one" />));
@@ -293,4 +276,100 @@ it("closes the dialog when the conversation moves to another workspace, without 
   await act(async () => root.render(<Picker scope="two" />));
   expect(picker.textContent).toBe("closed");
   expect(picker.isConnected).toBe(true);
+});
+
+it("queues the last explicit reference while a note is dirty, then opens it after a confirmed discard", async () => {
+  respond({ ...view, workspace: "queued ref" }, topic);
+  await render({ initialFile: topic.file, referenceKey: 1 });
+  await click("Edit");
+  await edit("textarea", "Unsent note");
+  await render({ initialFile: index.file, initialRevision: "old", referenceKey: 2 });
+  expect(body()).toContain("Open reference: MEMORY.md");
+  expect(dialog().querySelector("textarea")?.value).toBe("Unsent note");
+  expect(request).toHaveBeenCalledTimes(2);
+  await click("Cancel reference");
+  expect(body()).not.toContain("Open reference:");
+  expect(dialog().querySelector("textarea")?.value).toBe("Unsent note");
+  await render({ initialFile: "other.md", referenceKey: 3 });
+  await render({ initialFile: index.file, initialRevision: "old", referenceKey: 4 });
+  expect(body()).toContain("Open reference: MEMORY.md");
+  expect(body()).not.toContain("Open reference: other.md");
+  await click("Discard edits…");
+  await click("Cancel");
+  expect(dialog().querySelector("textarea")?.value).toBe("Unsent note");
+  expect(request).toHaveBeenCalledTimes(2);
+  respond(403);
+  await click("Save");
+  expect(dialog().querySelector("textarea")?.value).toBe("Unsent note");
+  expect(body()).toContain("Open reference: MEMORY.md");
+  expect(request).toHaveBeenCalledTimes(3);
+  respond(index);
+  await click("Discard edits…");
+  await click("Discard and open");
+  expect(body()).toContain("has changed since Coscribe read it");
+  expect(body()).not.toContain("Open reference:");
+  expect(request.mock.calls.at(-1)?.[0]).toBe(api + "/files/MEMORY.md?workspace=queued%20ref");
+  expect(body()).toContain(index.text);
+});
+
+it("opens a queued reference only after saving the original note, without replacing its revision", async () => {
+  const folder = { ...view, workspace: "saved ref" };
+  respond(folder, topic);
+  await render({ initialFile: topic.file, referenceKey: 1 });
+  await click("Edit");
+  await edit("textarea", "Saved note");
+  await render({ initialFile: index.file, referenceKey: 2 });
+  respond({ ...topic, text: "Saved note", revision: "w3", trusted: true }, folder, index);
+  await click("Save");
+  expect(request.mock.calls[2][1]?.method).toBe("PUT");
+  expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual({ workspace: folder.workspace, expected_revision: "w2", text: "Saved note" });
+  expect(request.mock.calls.at(-1)?.[0]).toBe(api + "/files/MEMORY.md?workspace=saved%20ref");
+  expect(body()).toContain(index.text);
+  expect(body()).not.toContain("Open reference:");
+});
+
+it("preserves the pending goal and independent request while resolving a reference", async () => {
+  respond({ ...view, workspace: "pending goal" });
+  await render();
+  await edit("textarea", "Unsaved goal");
+  await edit('textarea[aria-label="Tell Coscribe what to change or remove"]', "Independent request");
+  await render({ initialFile: topic.file, referenceKey: 1 });
+  expect(body()).toContain("Open reference: word.md");
+  expect(request).toHaveBeenCalledTimes(1);
+  respond(topic);
+  await click("Cancel"); // Cancel the goal edit, not the pending reference.
+  expect(body()).toContain(topic.text);
+  expect(dialog().querySelector('textarea[aria-label="Tell Coscribe what to change or remove"]')?.textContent).toBe("Independent request");
+  expect(request.mock.calls.at(-1)?.[0]).toBe(api + "/files/word.md?workspace=pending%20goal");
+  // Clear the independent request through the normal confirmed close path.
+  await click("Close workspace");
+  await click("Discard changes");
+});
+
+it("acknowledges a handled reference across a panel remount without clearing a newer click", async () => {
+  let link!: ReturnType<typeof useNotesLink>;
+  function Links({ scope }: { scope: string }) {
+    link = useNotesLink(scope);
+    return <span>{link.dialog?.file}</span>;
+  }
+  await act(async () => root.render(<Links scope="one" />));
+  await act(async () => link.setDialog({ file: "alpha.md" }));
+  const first = link.key;
+  const staleAck = link.clearReference;
+  await act(async () => link.clearReference(first));
+  expect(link.dialog).toBeNull();
+  await act(async () => link.setDialog({ file: "alpha.md" }));
+  expect(link.key).toBeGreaterThan(first);
+  await act(async () => staleAck(first));
+  expect(link.dialog?.file).toBe("alpha.md");
+  const second = link.key;
+  await act(async () => root.render(<Links scope="two" />));
+  await act(async () => link.setDialog({ file: "beta.md" }));
+  await act(async () => staleAck(second));
+  expect(link.dialog?.file).toBe("beta.md");
+  await act(async () => root.render(<Links scope="one" />));
+  await act(async () => link.setDialog({ file: "alpha.md" }));
+  expect(link.key).toBeGreaterThan(second);
+  await act(async () => staleAck(second));
+  expect(link.dialog?.file).toBe("alpha.md");
 });
