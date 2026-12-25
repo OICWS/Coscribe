@@ -6,7 +6,7 @@ These edits work on any .pptx: one the user brought or one you built. Read the s
 (`Read`, `ListShapes`) and change only what was asked; everything else in the file stays
 as it was.
 Work in one pass: read what you need once (`Read` with `slide` for just those slides, or
-the whole deck once; `ListShapes` with a list of slides), make all the edits in as few calls as possible (`EditTableCells` for several
+the whole deck once; `ListShapes` with `slides` for several), make all the edits in as few calls as possible (`EditTableCells` for several
 table cells) -- not a read-edit-read loop, which spends context on the same slides over and over.
 Edit results echo what they wrote, so a text or number change needs no re-read and no picture to
 confirm it; look at the changed slides once, after the last edit, only where the look itself changed

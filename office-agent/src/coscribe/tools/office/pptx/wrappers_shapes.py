@@ -51,7 +51,11 @@ def _shapes_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         """
         return toolkit.reorder_pptx_slide(path=path, slide=slide, new_position=new_position)
 
-    def list_pptx_shapes(path: str, slide: int | list[int]) -> dict[str, object]:
+    def list_pptx_shapes(
+        path: str,
+        slide: Optional[int] = None,  # noqa: UP045
+        slides: Optional[list[int]] = None,  # noqa: UP045
+    ) -> dict[str, object]:
         """List every shape on one or several slides of an existing PowerPoint
         (.pptx) file: index, type, position and size (inches), rotation, a
         short text preview, plain fill color (`"#RRGGBB"` or
@@ -69,10 +73,14 @@ def _shapes_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
 
         Args:
             path: the .pptx file to inspect, relative to the workspace root
-            slide: 1-based slide number, or a list such as [2, 5, 8] to
-                look at several slides in one call
+            slide: 1-based slide number to list shapes on
+            slides: several slide numbers in one call, such as [2, 5, 8],
+                in place of slide
         """
-        return toolkit.list_pptx_shapes(path=path, slide=slide)
+        wanted = slide if slides is None else slides
+        if wanted is None or (slide is not None and slides is not None):
+            raise ValueError("Give slide for one slide or slides for several, not both.")
+        return toolkit.list_pptx_shapes(path=path, slide=wanted)
 
     def delete_pptx_shape(path: str, slide: int, shape_index: str) -> dict[str, object]:
         """Remove one shape from an existing slide, in place -- every

@@ -119,7 +119,7 @@ class ShapeToolsMixin(ToolkitBase):
         slide_count = len(prs.slides)
         numbers = list(dict.fromkeys(slide)) if isinstance(slide, list) else [slide]
         if not numbers:
-            raise ValueError("slide is empty: give a slide number, or several as a list.")
+            raise ValueError("slides is empty: name at least one slide.")
         for number in numbers:
             if not 1 <= number <= slide_count:
                 raise ValueError(f"Slide {number} out of range: deck has {slide_count} slides")
