@@ -23,15 +23,16 @@ from langchain_core.tools import BaseTool
 
 from ..runtime import get_tool_metadata
 from ..tool_titles import current_tool_name
-from .delivery_check import broken_office_files
+from .delivery_check import broken_office_files, confirmed_writes
 from .messages import (
     extract_text,
     is_plan_check,
+    language_note,
     plan_check_message,
     starts_a_turn,
     tool_result_value,
 )
-from .request_check import request_note
+from .request_check import request_note, request_of
 from .tool_deferral import unwrap_use_tool_call
 
 PLAN_CHECK = (
@@ -47,6 +48,22 @@ EMPTY_END = (
     "You ended your turn without a word to the user. If the work isn't finished, continue it "
     "now; if it is, tell the user what you did."
 )
+EMPTY_AGAIN = (
+    "You ended your turn again without a word to the user. Finish what you can now, then tell the "
+    "user what is done, what is not, and why. If you can't go on, say only that."
+)
+# For the person, from the app, when the model stays silent: in Chinese or in English.
+_STOPPED = {
+    "zh": "模型没有给出答复，再次提醒后仍然没有，所以这一轮在这里停下，工作可能还没做完。{files}"
+    "需要的话，发一条消息让我接着做。",
+    "en": "The model gave no answer, even after being asked again, so this turn stops here and the "
+    "work may not be finished. {files}Send a message to have me go on.",
+}
+_SAVED = {
+    "zh": "这一轮写入的文件有：{names}。使用前请先检查。",
+    "en": "Files written in this turn include {names}. Check them before you use them. ",
+}
+_SAVED_NAMES = 5
 _PLAN_TOOLS = frozenset({"TaskCreate", "TaskUpdate"})
 _ASK_TOOL = "AskUserQuestion"
 _ANSWER_TOOL = "AnswerQuestion"
@@ -80,6 +97,36 @@ def _asked(turn: Sequence[Any]) -> bool:
     )
 
 
+def _silent(turn: Sequence[Any]) -> bool:
+    """Whether the turn worked and then stopped without having told the user anything since."""
+    for message in reversed(turn):
+        if isinstance(message, ToolMessage):
+            return message is not turn[-1]
+        if isinstance(message, AIMessage) and extract_text(message.content).strip():
+            return False
+    return False
+
+
+def _stopped_note(
+    messages: Sequence[Any],
+    turn: Sequence[Any],
+    resolve_file: Callable[[str], Path] | None,
+) -> str:
+    """How far a turn got whose model stays silent. Only files that a result shows as written and
+    that are still there are named, and nothing is said of others: a new document or a command's
+    output can be missing here."""
+    language = "zh" if "Chinese" in language_note(request_of(messages, turn)) else "en"
+    names: list[str] = []
+    for name in confirmed_writes(turn) if resolve_file else ():
+        try:
+            path = resolve_file(name)  # type: ignore[misc]
+            names += [path.name] if path.is_file() else []
+        except Exception:
+            continue
+    shown = ("、" if language == "zh" else ", ").join(names[-_SAVED_NAMES:])
+    return _STOPPED[language].format(files=_SAVED[language].format(names=shown) if names else "")
+
+
 def _end_notes(
     messages: Sequence[Any],
     turn: Sequence[Any],
@@ -90,16 +137,14 @@ def _end_notes(
     *,
     asked: bool = False,
 ) -> list[str]:
-    if any(is_plan_check(m) for m in turn):
-        return []
+    checks = sum(is_plan_check(m) for m in turn)
+    if checks:
+        # The person would still see no reply, so this one thing is asked for twice.
+        return [EMPTY_AGAIN] if checks == 1 and not asked and _silent(turn) else []
     notes = []
     # A model that stops in silence after working (often right after a tool error) has
     # usually lost its place, not finished; the user would see no reply at all.
-    if (
-        turn
-        and not extract_text(turn[-1].content).strip()
-        and any(isinstance(m, ToolMessage) for m in turn)
-    ):
+    if _silent(turn):
         notes.append(EMPTY_END)
     # After a question the model may stop on purpose: what's left waits on the answer
     # (decision 0060).
@@ -126,7 +171,8 @@ def _turn_end(
 ) -> AgentMiddleware:
     """When the model ends a turn that worked on its plan with tasks still open, that wrote an
     Office file which doesn't open or answers a request of many parts, or that worked and then
-    stopped without a word, send that back to it once in that turn."""
+    stopped without a word, send that back to it once in that turn. A model that then still says
+    nothing is asked once more, and after that the app says how far the turn got."""
 
     @after_model(can_jump_to=["model"])
     def turn_end_check(state: Any, runtime: Any) -> dict[str, Any] | None:
@@ -135,11 +181,12 @@ def _turn_end(
         if not isinstance(last, AIMessage) or last.tool_calls:
             return None
         turn = _this_turn(messages)
-        notes = _end_notes(
-            messages, turn, open_tasks, writers, resolve_file, redact, asked=_asked(turn)
-        )
+        asked = _asked(turn)
+        notes = _end_notes(messages, turn, open_tasks, writers, resolve_file, redact, asked=asked)
         if not notes:
-            return None
+            if asked or not _silent(turn):
+                return None
+            return {"messages": [AIMessage(content=_stopped_note(messages, turn, resolve_file))]}
         return {"messages": [plan_check_message("\n\n".join(notes))], "jump_to": "model"}
 
     return turn_end_check

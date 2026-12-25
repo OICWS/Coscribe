@@ -18,6 +18,7 @@ from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
+from .named_values import exact_values, holds_value
 from .removal_check import asks_for_removal, left_behind
 
 REQUEST_CHECK = (
@@ -33,10 +34,10 @@ REQUEST_CHECK = (
     "already told the user."
 )
 ABSENT = (
-    "\n\nQuoted in the request and not found in what was read of these files. A part or an "
-    "attached file that was not read can still hold them. Otherwise that is right only for what "
-    "it asked to remove or replace, a number or date stored in another form, or words in a "
-    "picture: {quotes}"
+    "\n\nQuoted in the request, or a code or amount in it, and not found in what was read "
+    "of these files. A part or an attached file that was not read can still hold them. Otherwise "
+    "that is right only for what it asked to remove or replace, a number or date stored in "
+    "another form, or words in a picture: {quotes}"
 )
 
 # A request with fewer parts than this is held in mind whole; one more step would only cost.
@@ -265,6 +266,24 @@ def _plain(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def _absent(request: str, held: str) -> list[str]:
+    """What the request names exactly and `held` lacks."""
+    words = [q for q in _quoted(request) if _plain(q) not in held]
+    values = [v for v in exact_values(request) if not holds_value(held, v)]
+    return list(dict.fromkeys([*words, *values]))
+
+
+def _shown(name: str, outline: list[str], text: list[str]) -> str:
+    whole = "\n".join(text)
+    if len(whole) <= _WHOLE_CHARS and _NOT_READ not in text:
+        return f'<file path="{name}">\n{whole}\n</file>'
+    lines = outline[:_OUTLINE_LINES]
+    if len(outline) > len(lines):
+        lines.append(f"... {len(outline) - len(lines)} more")
+    body = "\n".join(line[:300] for line in lines)
+    return f'<file path="{name}" shown="outline only">\n{body}\n</file>'
+
+
 def request_note(
     messages: Sequence[Any],
     turn: Sequence[Any],
@@ -314,24 +333,15 @@ def request_note(
         read.append((name, path, text))
         if len(shown) == _FILES:
             continue
-        whole = "\n".join(text)
         everything.append(words or "")
-        partly = _NOT_READ in text
         all_read = all_read and words is not None
-        if len(whole) <= _WHOLE_CHARS and not partly:
-            shown.append(f'<file path="{name}">\n{whole}\n</file>')
-            continue
-        lines = outline[:_OUTLINE_LINES]
-        if len(outline) > len(lines):
-            lines.append(f"... {len(outline) - len(lines)} more")
-        body = "\n".join(line[:300] for line in lines)
-        shown.append(f'<file path="{name}" shown="outline only">\n{body}\n</file>')
+        shown.append(_shown(name, outline, text))
     removal = left_behind(request, read)
     if not removal and not (many and shown):
         return None
     held = _plain("\n".join(everything))
     # What was not read can hold the words.
-    absent = [q for q in _quoted(request) if _plain(q) not in held] if all_read else []
+    absent = _absent(request, held) if all_read else []
     # The removal check reads places that `held` lacks, such as a PDF's attachments.
     absent = [q for q in absent if f'- "{q}" in ' not in (removal or "")]
     if len(request) > _REQUEST_CHARS:
