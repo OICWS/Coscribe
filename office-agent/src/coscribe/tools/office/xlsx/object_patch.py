@@ -242,9 +242,6 @@ class ObjectPatch:
             if len(node) and not CellRange(address).isdisjoint(area):
                 if address != f"{get_column_letter(first[1])}{first[0]}":
                     raise Unsupported("merged cells that lose what is in them")
-        border = self.workbook[sheet].cell(*first).border
-        if not any(getattr(border, side).style for side in ("left", "right", "top", "bottom")):
-            return
         styles = self._cell_styles()
         blank = type(self.workbook[sheet].cell(*first)._style)()
         for row, column in {*area.top, *area.bottom, *area.left, *area.right} - {first}:

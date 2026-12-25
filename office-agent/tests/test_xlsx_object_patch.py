@@ -210,6 +210,23 @@ def test_a_sheet_put_first_takes_the_places_of_the_others_along(path: Path) -> N
     assert book["Archive"].print_area == "'Archive'!$A$1:$B$2"
 
 
+def test_merged_cells_take_a_border_on_one_side_along(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = load_workbook(path)
+    book["Archive"]["A5"].border = Border(bottom=Side(style="thin"))
+    book.save(path)
+    build.recalculate_workbook(path)
+    monkeypatch.setattr(build, "_save", lambda *_, **__: pytest.fail("rebuilt"))
+    _edit(path, {"op": "merge", "sheet": "Archive", "range": "A5:B5"})
+    parts = _parts(path)
+    _edit(path, {"op": "merge", "sheet": "Archive", "range": "D5:E5"})
+    # Cells without a border get no look.
+    assert _parts(path)["xl/styles.xml"].count(b"<xf ") == parts["xl/styles.xml"].count(b"<xf ")
+    _edit(path, {"op": "merge", "sheet": "Archive", "range": "A5:B5", "undo": True})
+    assert load_workbook(path)["Archive"]["B5"].border.bottom.style == "thin"
+
+
 def _hidden_total(path: Path) -> None:
     _put(path, (SHEET, r"<f>B2\*2</f>", "<f>SUBTOTAL(109,B2:B4)</f>"))
 
