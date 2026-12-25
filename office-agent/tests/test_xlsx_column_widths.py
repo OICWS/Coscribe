@@ -395,6 +395,10 @@ def test_a_larger_font_a_bold_one_and_an_indent_take_more_width(tmp_path: Path) 
     assert cell_width(cell, "Total tons") == pytest.approx((plain - 2) * 2 + 2)
     cell.font = Font(size=22, bold=True)
     assert cell_width(cell, "Total tons") > (plain - 2) * 2 + 2
+    cell.font, cell.alignment = Font(size=8), Alignment(indent=1)
+    assert cell_width(cell, "Total tons") == plain + 3
+    cell.alignment = Alignment(indent=1, horizontal="center")
+    assert cell_width(cell, "Total tons") == plain + 6
 
 
 def test_a_number_that_its_indent_leaves_no_room_for_is_named(tmp_path: Path) -> None:

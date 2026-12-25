@@ -221,3 +221,13 @@ def test_the_main_pie_keeps_a_slice(tmp_path: Path, kind: str, rows: int, split:
     assert chart.find(".//{*}splitPos").get("val") == str(split)
     with pytest.raises(ValueError, match=f"`split` {rows} moves all {rows} slices"):
         modify_workbook(path, [{**op, "split": rows}])
+
+
+def test_a_line_goes_straight_from_point_to_point(tmp_path: Path) -> None:
+    # Excel draws a curve when the file doesn't say.
+    path = _input(tmp_path)
+    modify_workbook(path, [{**_CHART, "kind": "line", "source": "Data!A1:C3"}])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    assert [node.get("val") for node in chart.iterfind(".//{*}ser/{*}smooth")] == ["0", "0"]

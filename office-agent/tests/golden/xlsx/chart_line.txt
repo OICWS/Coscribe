@@ -128,6 +128,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               </numCache>
             </numRef>
           </val>
+          <smooth val="0"/>
         </ser>
         <axId val="10"/>
         <axId val="100"/>

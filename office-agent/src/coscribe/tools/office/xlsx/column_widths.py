@@ -133,4 +133,8 @@ def cell_width(cell: Any, value: Any) -> float:
     font = cell.font
     normal = cell.parent.parent._named_styles["Normal"].font.sz or 11
     scale = max((font.sz or normal) / normal, 1.0) * (_BOLD if font.b else 1.0)
-    return (width - PADDING) * scale + PADDING + _INDENT * (cell.alignment.indent or 0)
+    indent = _INDENT * (cell.alignment.indent or 0)
+    if cell.alignment.horizontal == "center":
+        # Excel moves centred text by the whole indent, so the other side needs as much.
+        indent *= 2
+    return (width - PADDING) * scale + PADDING + indent

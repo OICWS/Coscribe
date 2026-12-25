@@ -360,6 +360,8 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
             series.graphicalProperties.line = LineProperties(noFill=True)
         elif kind == "line":
             series.graphicalProperties.line.solidFill = color
+            # Excel bends a line through its points when the file doesn't say.
+            _set(series, smooth=False)
         else:
             series.graphicalProperties.solidFill = color
             if kind in ("column", "bar"):

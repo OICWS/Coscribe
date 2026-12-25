@@ -12,4 +12,14 @@ PowerPoint 16 exported from 60 results of the edit tools; the schema check can't
 - A column is widened, and a number that prints as `###` is reported, by the size and weight of
   the font and the indent of the cell too, not only by its value and number format (395).
 
+- A line chart that `WriteCells` adds goes straight from point to point; Excel bent it, because
+  the file did not say. Seen in the second run.
+
 A chart that is already in a file is left as it is.
+
+A second run opened new files with these changes in Excel and PowerPoint 16: titles, legends, pies
+and numbers are right there.
+
+## Not verified
+- In real Excel: the straight lines, and the extra room for a centred header with an indent, whose
+  first letter was still cut in the second run. LibreOffice shows both right.
