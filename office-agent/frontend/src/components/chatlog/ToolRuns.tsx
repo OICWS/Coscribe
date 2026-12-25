@@ -1,5 +1,5 @@
 import { chat } from "../../lib/chatCopy";
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { blockedWriteOf, groupHasPendingApproval, isRunning, summarizeGroupParts, summarizeItemParts, type ToolRunGroup } from "../../lib/transcriptGrouping";
 import { type LogItem } from "../../state/reducer";
 import { type PptxShapeCapture } from "../PptxShapeOverlay";
@@ -10,16 +10,12 @@ import { ConnectorTools } from "./contexts";
 import { SummaryLabel, Disclosure } from "./SummaryLabel";
 import { ToolPreview } from "./ToolPreview";
 import { ApprovalPreview } from "./ApprovalPreview";
-import { commandOf } from "./toolFieldLines";
 import { RunInBackground } from "./RunInBackground";
 import { ScriptIsolationNote } from "./ScriptIsolationNote";
-import { ArgLines, CommandBox, CommandOutput, RawFold, ResultText } from "./ToolFields";
-import { CheckFindings } from "./CheckFindings";
-import { readCheckReport } from "./findingsReport";
-import { CompareChanges } from "./CompareChanges";
-import { readCompareReport } from "./compareReport";
-import { GrepMatches } from "./GrepMatches";
-import { readGrepReport } from "./grepReport";
+import { ThreadIdContext } from "../threadContext";
+import { cardBlock } from "./toolCard";
+import { ToolCardBody } from "./ToolCardBody";
+import { ArgLines, CommandBox } from "./ToolFields";
 import { askedBecauseText } from "../../lib/askedBecause";
 import type { ApprovalScope } from "../../types/session";
 
@@ -52,6 +48,7 @@ export function ToolRunGroupView({
       return next;
     });
   const connectorTools = useContext(ConnectorTools);
+  const threadId = useContext(ThreadIdContext);
 
   if (groupHasPendingApproval(group)) {
     return (
@@ -65,74 +62,77 @@ export function ToolRunGroupView({
 
   const header = summarizeGroupParts(group.items, live, connectorTools);
   const single = group.items.length === 1 ? group.items[0] : null;
+  const detail = single && callDetail(single, threadId, onPptxShapePicked);
+  const label = (
+    <span className="min-w-0">
+      {header.shown.map((parts, index) => (
+        <span key={index}>
+          {index > 0 && chat("listSeparator")}
+          <SummaryLabel parts={inSentence(parts, index)} />
+        </span>
+      ))}
+      {header.more > 0 &&
+        chat(header.shown.length > 0 ? "plusActions" : "moreActions", { count: header.more })}
+      {header.active && (
+        <>
+          {header.shown.length > 0 && chat("listSeparator")}
+          <SummaryLabel parts={inSentence(header.active, header.shown.length)} />
+        </>
+      )}
+    </span>
+  );
+  const labelClass = "max-w-full text-left text-[var(--muted)] [overflow-wrap:anywhere]";
   return (
     <div className="w-full text-sm">
-      <button
-        type="button"
-        aria-expanded={open}
-        className="inline-flex max-w-full items-center gap-1 text-left text-[var(--muted)] [overflow-wrap:anywhere] hover:text-[var(--fg)]"
-        onClick={() => {
-          // A lone call's detail is its group's body; it stays open when more calls join.
-          if (single) toggleCall(single.id);
-          setOpen((v) => !v);
-        }}
-      >
-        <span className="min-w-0">
-          {header.shown.map((parts, index) => (
-            <span key={index}>
-              {index > 0 && chat("listSeparator")}
-              <SummaryLabel parts={inSentence(parts, index)} />
-            </span>
-          ))}
-          {header.more > 0 &&
-            chat(header.shown.length > 0 ? "plusActions" : "moreActions", { count: header.more })}
-          {header.active && (
-            <>
-              {header.shown.length > 0 && chat("listSeparator")}
-              <SummaryLabel parts={inSentence(header.active, header.shown.length)} />
-            </>
-          )}
-        </span>
-        <Disclosure open={open} />
-      </button>
+      {single && !detail ? (
+        <div className={labelClass}>{label}</div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          className={`inline-flex items-center gap-1 hover:text-[var(--fg)] ${labelClass}`}
+          onClick={() => {
+            // A lone call's detail is its group's body; it stays open when more calls join.
+            if (single) toggleCall(single.id);
+            setOpen((v) => !v);
+          }}
+        >
+          {label}
+          <Disclosure open={open} />
+        </button>
+      )}
       {single && <ToolPreview item={single} onPptxShapePicked={onPptxShapePicked} />}
       {single && <RunInBackground item={single} live={live} />}
       {group.items.map((item) => {
         const blocked = blockedWriteOf(item);
         return blocked ? <BlockedFolderCard key={item.id} blocked={blocked} /> : null;
       })}
-      {open && (
+      {open && (!single || detail) && (
         <div className="mt-2 overflow-hidden rounded-xl border border-[var(--border)]">
-          {single ? (
-            <ToolDetail item={single} onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />
-          ) : (
-            group.items.map((item, index) => (
-              <ToolStepRow
-                key={item.id}
-                item={item}
-                running={isRunning(item, live)}
-                first={index === 0}
-                open={openCalls.has(item.id)}
-                onToggle={() => toggleCall(item.id)}
-                onApprove={onApprove}
-                onPptxShapePicked={onPptxShapePicked}
-              />
-            ))
-          )}
+          {detail ?? group.items.map((item, index) => (
+            <ToolStepRow
+              key={item.id}
+              item={item}
+              running={isRunning(item, live)}
+              first={index === 0}
+              open={openCalls.has(item.id)}
+              onToggle={() => toggleCall(item.id)}
+              onPptxShapePicked={onPptxShapePicked}
+            />
+          ))}
         </div>
       )}
     </div>
   );
 }
 
-/** One call inside an opened run. */
+/** One call inside an opened run: a button when it holds something to open, else its title. */
 function ToolStepRow({
   item,
   running,
   first,
   open,
   onToggle,
-  onApprove,
   onPptxShapePicked,
 }: {
   item: ToolOrApprovalItem;
@@ -140,106 +140,65 @@ function ToolStepRow({
   first: boolean;
   open: boolean;
   onToggle: () => void;
-  onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
   onPptxShapePicked: (capture: PptxShapeCapture) => void;
 }) {
+  const detail = callDetail(item, useContext(ThreadIdContext), onPptxShapePicked);
+  const label = (
+    <span className="min-w-0 flex-1 truncate">
+      <SummaryLabel parts={summarizeItemParts(item, running)} />
+    </span>
+  );
   return (
     <div className={first ? "" : "border-t border-[var(--border)]"}>
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[var(--card-bg)]"
-        onClick={onToggle}
-      >
-        <span className="min-w-0 flex-1 truncate">
-          <SummaryLabel parts={summarizeItemParts(item, running)} />
-        </span>
-        <span className="text-[var(--muted)]">
-          <Disclosure open={open} />
-        </span>
-      </button>
+      {detail ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[var(--card-bg)]"
+          onClick={onToggle}
+        >
+          {label}
+          <span className="text-[var(--muted)]">
+            <Disclosure open={open} />
+          </span>
+        </button>
+      ) : (
+        <div className="flex px-3 py-2">{label}</div>
+      )}
       <div className="px-3">
         <ToolPreview item={item} onPptxShapePicked={onPptxShapePicked} />
         {running && <RunInBackground item={item} live />}
       </div>
-      {open && (
-        <div className="border-t border-[var(--border)]">
-          <ToolDetail item={item} onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />
+      {open && detail && <div className="border-t border-[var(--border)]">{detail}</div>}
+    </div>
+  );
+}
+
+/** What an opened call shows, or null when its title says it all. A decided edit keeps the
+ * before and after pictures it was decided on. */
+function callDetail(item: ToolOrApprovalItem, threadId: string, onPptxShapePicked: (capture: PptxShapeCapture) => void): ReactNode {
+  const block = cardBlock(item, threadId);
+  const previews = item.kind === "approval" && (item.beforePreview || item.afterPreview) ? item : null;
+  if (!block && !previews) return null;
+  return (
+    <>
+      {previews && (
+        <div className="px-3 pt-2">
+          <ApprovalPreview
+            beforePreview={previews.beforePreview}
+            afterPreview={previews.afterPreview}
+            pptxTarget={pptxOverlayTargetOf(item.arguments)}
+            onPptxShapePicked={onPptxShapePicked}
+          />
         </div>
       )}
-    </div>
+      {block && <ToolCardBody block={block} />}
+    </>
   );
 }
 
-/** What an opened call shows: its result, or for an approval, what was
- * asked and decided. */
-function ToolDetail({
-  item,
-  onApprove,
-  onPptxShapePicked,
-}: {
-  item: ToolOrApprovalItem;
-  onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
-  onPptxShapePicked: (capture: PptxShapeCapture) => void;
-}) {
-  if (item.kind === "approval") {
-    return (
-      <div className="px-3 py-2">
-        <ApprovalDetail item={item} onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />
-      </div>
-    );
-  }
-  const command = commandOf(item.toolName, item.arguments);
-  if (command !== null) return <CommandDetail item={item} command={command} />;
-  const report = item.toolName === "CheckDocument" || item.toolName === "ReviewWork" ? readCheckReport(item.result) : null;
-  if (report) {
-    return (
-      <div className="flex flex-col">
-        <CheckFindings report={report} />
-        <RawFold args={item.arguments} result={item.result} />
-      </div>
-    );
-  }
-  const comparison = item.toolName === "CompareDocuments" ? readCompareReport(item.result) : null;
-  const search = item.toolName === "Grep" ? readGrepReport(item.result) : null;
-  if (comparison || search) {
-    return (
-      <div className="flex flex-col">
-        {comparison ? <CompareChanges report={comparison} /> : search && <GrepMatches report={search} />}
-        <RawFold args={item.arguments} result={item.result} />
-      </div>
-    );
-  }
-  return (
-    <div className="flex flex-col">
-      <ArgLines args={item.arguments} />
-      {item.result === undefined ? (
-        <p className="px-3 py-2 text-[var(--muted)]">{chat("noResult")}</p>
-      ) : (
-        <ResultText result={item.result} />
-      )}
-      <RawFold args={item.arguments} result={item.result} />
-    </div>
-  );
-}
-
-/** A command opened: the command as a terminal line, then what it printed. */
-function CommandDetail({ item, command }: { item: Extract<ToolOrApprovalItem, { kind: "tool" }>; command: string }) {
-  return (
-    <div className="flex flex-col gap-1.5 px-3 py-2">
-      <CommandBox command={command} maxHeight="max-h-40" />
-      {item.result === undefined ? (
-        <p className="text-[var(--muted)]">{chat("noResult")}</p>
-      ) : (
-        <CommandOutput result={item.result} />
-      )}
-      <RawFold args={item.arguments} result={item.result} pad={false} />
-    </div>
-  );
-}
-
-/** A call waiting on the user's approval: a bordered card, open by
- * default, with the Approve/Deny controls. */
+/** A call of a run that waits on the user's approval, in a bordered card of its own. The waiting one
+ * is open by default, with the Approve/Deny controls; one already done is as it is elsewhere. */
 function ToolCallRow({
   item,
   onApprove,
@@ -249,16 +208,17 @@ function ToolCallRow({
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
   onPptxShapePicked: (capture: PptxShapeCapture) => void;
 }) {
-  const [open, setOpen] = useState(() => item.kind === "approval" && item.status === "pending");
-  const isPendingApproval = item.kind === "approval" && item.status === "pending";
-
+  const pending = item.kind === "approval" && item.status === "pending" ? item : null;
+  const [open, setOpen] = useState(pending !== null);
+  if (!pending) {
+    return (
+      <div className="w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card-bg)] text-sm">
+        <ToolStepRow item={item} running={false} first open={open} onToggle={() => setOpen((v) => !v)} onPptxShapePicked={onPptxShapePicked} />
+      </div>
+    );
+  }
   return (
-    <div
-      data-waiting={isPendingApproval ? item.id : undefined}
-      className={`w-full rounded-xl border px-3 py-2 text-sm ${
-        isPendingApproval ? "border-[var(--accent)] bg-[var(--bg)]" : "border-[var(--border)] bg-[var(--card-bg)] hover:bg-[var(--panel-bg)]"
-      }`}
-    >
+    <div data-waiting={item.id} className="w-full rounded-xl border border-[var(--accent)] bg-[var(--bg)] px-3 py-2 text-sm">
       <button
         type="button"
         aria-expanded={open}
@@ -266,23 +226,16 @@ function ToolCallRow({
         onClick={() => setOpen((v) => !v)}
       >
         {/* The label carries a script's description, the only place a waiting card says what it is for. */}
-        <span className={isPendingApproval ? "min-w-0 [overflow-wrap:anywhere]" : "truncate"}>
+        <span className="min-w-0 [overflow-wrap:anywhere]">
           <SummaryLabel parts={summarizeItemParts(item)} />
         </span>
         <span className="text-[var(--muted)]">
           <Disclosure open={open} />
         </span>
       </button>
-      <ToolPreview item={item} onPptxShapePicked={onPptxShapePicked} />
       {open && (
         <div className="mt-1.5">
-          {item.kind === "tool" ? (
-            <div className="-mx-3">
-              <ToolDetail item={item} onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />
-            </div>
-          ) : (
-            <ApprovalDetail item={item} onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />
-          )}
+          <ApprovalDetail item={pending} onApprove={onApprove} onPptxShapePicked={onPptxShapePicked} />
         </div>
       )}
     </div>
@@ -321,10 +274,8 @@ function ApprovalDetail({
   const askedLine = askedBecauseText(item.askedBecause, item.reviewerNote);
   return (
     <>
-      {item.reviewerNote && item.status === "pending" && (
-        <p className="mb-1.5 text-[13px] text-[var(--muted)]">{item.reviewerNote}</p>
-      )}
-      {askedLine && item.status === "pending" && <p className="mb-1.5 text-[13px] text-[var(--muted)]">{askedLine}</p>}
+      {item.reviewerNote && <p className="mb-1.5 text-[13px] text-[var(--muted)]">{item.reviewerNote}</p>}
+      {askedLine && <p className="mb-1.5 text-[13px] text-[var(--muted)]">{askedLine}</p>}
       {hasPreview && (
         <ApprovalPreview
           beforePreview={item.beforePreview}
@@ -345,22 +296,9 @@ function ApprovalDetail({
           </div>
         </div>
       ) : (
-        <ArgLines args={item.arguments} pad={false} />
+        <ArgLines args={item.arguments} />
       )}
-      {item.status === "pending" ? (
-        <ApprovalButtons item={item} codeAction={codeAction} onApprove={onApprove} />
-      ) : (
-        <>
-          <div className="mt-1 text-xs text-[var(--muted)]">{item.status === "approved" ? chat("approved") : item.reply ? chat("deniedReply") : chat("denied")}</div>
-          {item.reply && <div className="mt-1 whitespace-pre-wrap text-sm">{item.reply}</div>}
-          {item.result !== undefined && (
-            <div className="mt-1">
-              {isScript ? <CommandOutput result={item.result} /> : <ResultText result={item.result} pad={false} />}
-            </div>
-          )}
-          <RawFold args={item.arguments} result={item.result} pad={false} />
-        </>
-      )}
+      <ApprovalButtons item={item} codeAction={codeAction} onApprove={onApprove} />
     </>
   );
 }

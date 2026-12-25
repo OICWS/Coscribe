@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ViewFile } from "./contexts";
-import { GrepMatches } from "./GrepMatches";
-import { matchLabel, matchPlace, readGrepReport } from "./grepReport";
+import { grepList, matchLabel, matchPlace, readGrepReport } from "./grepReport";
+import { ToolCardBody } from "./ToolCardBody";
 
 const report = readGrepReport(
   JSON.stringify({
@@ -63,7 +63,7 @@ describe("Grep's matches in the chat", () => {
   it("makes each file and place a button, with the counts and what was left out", () => {
     const html = renderToStaticMarkup(
       <ViewFile.Provider value={() => true}>
-        <GrepMatches report={report} />
+        <ToolCardBody block={{ kind: "list", ...grepList(report) }} />
       </ViewFile.Provider>,
     );
     expect(html).toMatch(/<button[^>]*title="deals\/terms.docx"[^>]*>terms.docx<\/button><span[^>]*>2 matches<\/span>/);
@@ -76,7 +76,7 @@ describe("Grep's matches in the chat", () => {
 
   it("names the files that were searched only in part, with and without a match", () => {
     const html = (matches: object[], partly: unknown) =>
-      renderToStaticMarkup(<GrepMatches report={readGrepReport({ matches, partly_searched: partly })!} />);
+      renderToStaticMarkup(<ToolCardBody block={{ kind: "list", ...grepList(readGrepReport({ matches, partly_searched: partly })!) }} />);
     const hit = { path: "q3.xlsx", sheet: "Data", cell: "B4", text: "Renewal" };
     expect(html([], ["in/big.xlsx", 3, "long.pdf"])).toContain("No matches in the part that was searched<");
     expect(html([], ["in/big.xlsx", 3, "long.pdf"])).toContain("Only partly searched: big.xlsx, long.pdf<");
@@ -88,6 +88,6 @@ describe("Grep's matches in the chat", () => {
   });
 
   it("says when nothing matched", () => {
-    expect(renderToStaticMarkup(<GrepMatches report={{ files: [], truncated: false, skipped: 0 }} />)).toContain("No matches");
+    expect(renderToStaticMarkup(<ToolCardBody block={{ kind: "list", ...grepList({ files: [], truncated: false, skipped: 0 }) }} />)).toContain("No matches");
   });
 });

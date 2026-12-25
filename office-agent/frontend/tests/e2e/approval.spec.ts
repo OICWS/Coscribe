@@ -25,7 +25,7 @@ test("approval-gated tool call: approve card appears, approving runs the tool an
   await page.getByRole("button", { name: "Approve", exact: true }).click();
 
   // Once approved and run, the card folds into the tool row it became.
-  await expect(page.getByRole("button", { name: /^Wrote e2e-approval-test\.txt/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("chat-log").getByText("Wrote e2e-approval-test.txt")).toBeVisible({ timeout: 20_000 });
   // reducer.ts's tool_result case merges an approved call's result onto
   // the *same* approval item rather than pushing a second "tool" one, so
   // the row never names the same edit twice.

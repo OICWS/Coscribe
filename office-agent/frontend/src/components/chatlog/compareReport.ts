@@ -1,6 +1,7 @@
 import { chat } from "../../lib/chatCopy";
 import type { FilePlace } from "../../lib/viewers";
 import { placeOf } from "./findingsReport";
+import type { CardList } from "./toolCard";
 
 type ChangeKind = "added" | "removed" | "changed";
 
@@ -78,4 +79,28 @@ export function changeLabel(where: Record<string, unknown>): string {
   if (table) return count(where.row) ? chat("locationRow", { table, row: count(where.row) }) : chat("locationTable", { n: table });
   const paragraph = count(where.paragraph);
   return paragraph ? chat("locationParagraph", { n: paragraph }) : chat("locationFile");
+}
+
+const MARK = { added: "mark_added", removed: "mark_removed", changed: "mark_changed" } as const;
+
+/** The report as a card's list: each change by its place, with the words it took out and put in. */
+export function compareList(report: CompareReport): CardList {
+  const counts = [
+    report.changed && chat("count_changed", { count: report.changed }),
+    report.added && chat("count_added", { count: report.added }),
+    report.removed && chat("count_removed", { count: report.removed }),
+  ].filter(Boolean);
+  return {
+    before: [{ text: counts.length ? counts.join(chat("listSeparator")) : chat("same"), tone: "muted" }],
+    rows: report.changes.map((item) => ({
+      name: changeLabel(item.where),
+      open: changePlace(report, item) ?? undefined,
+      note: chat(MARK[item.change]),
+      lines: [
+        ...(item.before ? [{ text: item.before, tone: item.after ? "struck" as const : "muted" as const }] : []),
+        ...(item.after ? [{ text: item.after }] : []),
+      ],
+    })),
+    after: report.notListed > 0 ? [chat("notListed", { count: report.notListed })] : [],
+  };
 }
