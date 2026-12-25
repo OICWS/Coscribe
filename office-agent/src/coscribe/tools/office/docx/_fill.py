@@ -516,6 +516,9 @@ def _number(value: str, picture: str, what: str) -> str:
     if not (form := _PICTURE.fullmatch(picture)):
         raise ValueError(f"{what} shows numbers as {picture!r}, which can't be filled here")
     sign, thousands, decimals, percent, brackets = form.groups()
+    if percent and not value.strip().endswith("%"):
+        # Whether 0.5 means 50% or 0.5% is the person's to say.
+        raise ValueError(f"{what} shows a percentage: give the value with its sign, such as 50%")
     plain = value.strip().removesuffix("%").replace(sign or " ", "").strip()
     if not _NUMBER.fullmatch(plain):
         raise ValueError(f"{what} takes a number such as 1234.5, not {value!r}")

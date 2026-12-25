@@ -174,10 +174,6 @@ def _control(sdt: Any) -> Field | None:
                     found.choices.append((shown, value))
     elif "date" in kinds:
         found.kind = DATE
-    if "dataBinding" in kinds:
-        found.locked = (
-            "it shows a value kept in the file's own data, which Word would put back over the text"
-        )
     return found
 
 
@@ -253,6 +249,12 @@ def locked_by_control(element: Any) -> str:
         properties = control.find(W + "sdtPr") if control.tag == W + "sdt" else None
         if properties is None:
             continue
+        if any(local(node) == "dataBinding" for node in properties):
+            # Also around it: Word builds a whole repeating section again from the data.
+            return (
+                "it shows a value kept in the file's own data, which Word would put back over "
+                "the text"
+            )
         group = control is not element and properties.find(W + "group") is not None
         if group and element.tag == W + "sdt":
             continue  # What stays open in a group is its controls, whatever its own lock says.

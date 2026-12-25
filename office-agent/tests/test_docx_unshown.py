@@ -352,6 +352,7 @@ def test_an_older_field_that_holds_an_answer(tmp_path: Path) -> None:
         ("number", "$#,##0.00;($#,##0.00)", "$1,234.5", "$1,234.50"),
         ("number", "$#,##0.00;($#,##0.00)", "-5", "($5.00)"),
         ("number", "0%", "8%", "8%"),
+        ("number", "0.00%", "0.5", None),
         ("number", "", "8 units", "8 units"),
         ("number", "0.00", "1,5", None),
         ("number", "#.##0,00", "8", None),
@@ -367,7 +368,9 @@ def test_an_older_field_shows_an_answer_in_its_format(
     form = f'<w:type w:val="{kind}"/><w:format w:val="{picture}"/>'
     tools = _form(tmp_path, _older(f"<w:textInput>{form}</w:textInput>", "FORMTEXT", ""))
     if shown is None:
-        with pytest.raises(ValueError, match="takes a number|can't be filled here|YYYY-MM-DD"):
+        with pytest.raises(
+            ValueError, match="takes a number|with its sign|can't be filled here|YYYY-MM-DD"
+        ):
             _fill(tools, {"place": "f1", "value": value})
         return
     assert f"f1 (text field): {shown} " in _fill(tools, {"place": "f1", "value": value})[0]
@@ -480,6 +483,14 @@ _LOCKED = '<w:alias w:val="Total"/><w:lock w:val="contentLocked"/>'
         (_control(_LOCKED, _box()), {"place": "f1"}, "locked content control .'Total'"),
         (
             _control('<w:dataBinding w:xpath="/a" w:storeItemID="{1}"/>'),
+            {"place": "f1"},
+            "kept in the file's own data",
+        ),
+        (
+            _control(
+                '<w15:repeatingSection/><w15:dataBinding w:xpath="/a" w:storeItemID="{1}"/>',
+                _control("<w:showingPlcHdr/>"),
+            ),
             {"place": "f1"},
             "kept in the file's own data",
         ),
