@@ -23,6 +23,7 @@ from coscribe.tools.office.xlsx.column_widths import (
     cell_width,
     displayed_text,
     measured_text,
+    needed_width,
     text_width,
 )
 from coscribe.tools.office.xlsx.findings import sheet_findings
@@ -411,3 +412,19 @@ def test_a_number_that_its_indent_leaves_no_room_for_is_named(tmp_path: Path) ->
     book.save(path)
     (found,) = sheet_findings(book, book, path)
     assert found.text.startswith("prints as ###")
+
+
+def test_a_default_style_with_a_local_name(tmp_path: Path) -> None:
+    # A Chinese Excel calls the default style "常规".
+    path, local = tmp_path / "t.xlsx", tmp_path / "local.xlsx"
+    book = Workbook()
+    book.active["A1"].font = Font(size=22)
+    book.save(path)
+    with zipfile.ZipFile(path) as old, zipfile.ZipFile(local, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, old.read(name).replace(b'name="Normal"', 'name="常规"'.encode()))
+
+    sheet = load_workbook(local)["Sheet"]
+    assert sheet.parent.named_styles == ["常规"]
+    plain = needed_width("Total tons")
+    assert cell_width(sheet["A1"], "Total tons") == pytest.approx((plain - 2) * 2 + 2)

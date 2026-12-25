@@ -131,7 +131,10 @@ def cell_width(cell: Any, value: Any) -> float:
     if not width or not cell.has_style:
         return width
     font = cell.font
-    normal = cell.parent.parent._named_styles["Normal"].font.sz or 11
+    # The first cell format is the default one. The default style can't be looked up by its
+    # name: a Chinese or German Excel writes it as "常规" or "Standard".
+    book = cell.parent.parent
+    normal = book._fonts[book._cell_styles[0].fontId].sz or 11
     scale = max((font.sz or normal) / normal, 1.0) * (_BOLD if font.b else 1.0)
     indent = _INDENT * (cell.alignment.indent or 0)
     if cell.alignment.horizontal == "center":
