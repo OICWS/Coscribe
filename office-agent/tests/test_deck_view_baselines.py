@@ -62,6 +62,37 @@ def test_each_converted_text_keeps_its_first_baseline_in_the_drawing() -> None:
         assert abs(drawn - y * _SCALE) < 1, (start, drawn, y * _SCALE)
 
 
+def test_each_converted_text_starts_where_the_page_started_it(tmp_path: Path) -> None:
+    folder = tmp_path / "pages"
+    folder.mkdir()
+    page = PAGE.replace(
+        "</svg>", '<text x="1200" y="700" font-size="14" text-anchor="end">7</text></svg>'
+    )
+    (folder / "01.svg").write_text(page, encoding="utf-8")
+    deck = tmp_path / "deck.pptx"
+    assert build_deck(folder, deck, resource_root=tmp_path).ok
+    found = slide_parts(deck, 0, tmp_path)
+    drawn = {
+        "".join(t.itertext()): (float(t.get("x", "0")), t.get("text-anchor"))
+        for t in section_drawing(found["source"]).iter(f"{_SVG_NS}text")
+    }
+    starts = {"第三季度经营回顾": 64, "12.6": 88, "目标完成率 104%": 88, "Q3": 710, "7": 1200}
+    for text, x in starts.items():
+        assert abs(drawn[text][0] - x * _SCALE) < 0.1, (text, drawn[text], x * _SCALE)
+    assert (drawn["Q3"][1], drawn["7"][1]) == ("middle", "end")
+    # The editor's own text moves as far from its box: 0.04 em, at most 2 px of the page.
+    nudges = [p.get("nudge", 0) for p in found["parts"] if p["kind"] == "text"]
+    assert (max(nudges), min(nudges)) == (3.0, -0.84)
+
+
+def test_a_text_that_wraps_in_its_box_is_drawn_from_the_box() -> None:
+    source = (
+        '<section><p style="left:160px;top:140px;width:600px;height:90px">Own box</p></section>'
+    )
+    (line,) = section_drawing(source).iter(f"{_SVG_NS}text")
+    assert float(line.get("x", "0")) == 160
+
+
 def test_a_text_with_its_own_line_breaks_is_drawn_on_those_lines() -> None:
     source, _ = convert_page(PAGE)
     lines = dict(_lines(section_drawing(source)))

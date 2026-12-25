@@ -39,9 +39,12 @@ LINE = """<section>
 workspace, name = Path(sys.argv[1]), sys.argv[2]
 folder = workspace / f"{name}-pages"
 shutil.rmtree(folder, ignore_errors=True)
+# The build refuses to replace a deck whose pages folder is not the one it was made from.
+(workspace / f"{name}.pptx").unlink(missing_ok=True)
 folder.mkdir(parents=True)
 if len(sys.argv) > 3 and sys.argv[3]:
-    (folder / "01.html").write_text(sys.argv[3], encoding="utf-8")
+    page = "01.svg" if sys.argv[3].lstrip().startswith("<svg") else "01.html"
+    (folder / page).write_text(sys.argv[3], encoding="utf-8")
 else:
     (folder / "01-panels.html").write_text(PANELS, encoding="utf-8")
     (folder / "02-empty.html").write_text(EMPTY, encoding="utf-8")

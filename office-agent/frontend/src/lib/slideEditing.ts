@@ -14,6 +14,8 @@ export interface SlidePart {
   picture: string | null;
   /** Text only: where the slide's picture puts its first baseline, canvas px from the top. */
   baseline?: number | null;
+  /** Text only: how far right of its box the slide's picture starts it, canvas px. */
+  nudge?: number;
   /** Soft lines in the saved drawing, when the text spans multiple lines. */
   previewLines?: string[];
   /** Set by the editor when it reads the slide: the element's style then, less where it sits, so

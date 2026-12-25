@@ -208,7 +208,7 @@ branches to try CI, no closing and reopening; only the comments a person needs.
 All agents also share the account's limit on running CI jobs, so CI holds two limits itself (decision 0092,
 `office-agent/scripts/ci_gate.py`). Over either one, the required `test` check fails at its first
 step and nothing is tested. `CI room` starts it again once there is room: it looks each time a
-`coscribe CI` run finishes. It does so once per run: a PR turned away again needs `main` merged into it. The merge candidate is never held back, and running `test` again by hand passes the brake.
+`Coscribe CI` run finishes. It does so once per run: a PR turned away again needs `main` merged into it. The merge candidate is never held back, and running `test` again by hand passes the brake.
 Only the merger does that, for an accepted PR.
 
 - **At most 5 open PRs per agent, 8 for Codex and for Planner**, drafts and stacked ones included,

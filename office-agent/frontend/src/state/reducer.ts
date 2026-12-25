@@ -10,6 +10,7 @@ import type { HistoryEntry, OpenFile, QuestionSpec, StateEvent, TaskDraft, WsSer
 import type { ProgressItem } from "../lib/workflowProgress";
 import { planTasksField } from "../lib/planTasksResult";
 import { closeStreamingBubble } from "./streamingBubble";
+import { replayWithLiveRows, withoutSavedCopy } from "./liveRows";
 import { isFolderAccessEvent, reduceFolderAccess, type FolderAccessAction, type FolderAccessItem } from "./folderAccess";
 import { isPackageInstallEvent, reducePackageInstall, type PackageInstallAction, type PackageInstallItem } from "./packageInstall";
 
@@ -37,6 +38,7 @@ export type LogItem =
        * until a result actually arrives -- same "no data yet" convention
        * `result` itself uses. */
       isError?: boolean;
+      savedAs?: string; // the row of the history that may be this same call (liveRows.ts)
     }
   | {
       id: string;
@@ -169,6 +171,8 @@ export interface ChatState {
    * fresh history event to wait for), not by this reducer, since the
    * reducer has no notion of "a new connection started." */
   historyReceived: boolean;
+  /** Ids of the rows shown when this connection began: its history replaces them (liveRows.ts). */
+  earlier: ReadonlySet<string>;
   /** Earlier, pre-/compact messages revealed via "load older messages" --
    * kept separate from `items` (not prepended into it) since these are
    * read-only replay (no turnIndex an edit could target -- see LogItem's
@@ -226,6 +230,7 @@ export const initialChatState: ChatState = {
   turnTick: 0,
   workflowTest: null,
   historyReceived: false,
+  earlier: new Set(),
   olderItems: [],
   olderStatus: "none",
 };
@@ -338,7 +343,7 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
   const target = items[same];
   if (target?.kind === "tool") {
     items[same] = { ...target, result: action.result, isError: action.is_error };
-    return { ...state, items, workflowTest };
+    return { ...state, items: withoutSavedCopy(items, items[same]), workflowTest };
   }
   // A refused call answers with an error of its own; its row already says that it was refused.
   const refused = items.findIndex((item) => item.kind === "approval" && item.status === "denied" && item.toolName === action.tool_name && item.result === undefined && JSON.stringify(item.arguments) === args);
@@ -381,7 +386,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "local_connection_reset":
       // The server's paging cursor lives on the session, so a new connection starts it over:
       // keeping olderItems would show a stale "no_more" or reveal a batch twice.
-      return { ...state, docDrafts: {}, historyReceived: false, olderItems: [], olderStatus: "none",
+      return { ...state, docDrafts: {}, historyReceived: false, olderItems: [], olderStatus: "none", earlier: new Set(state.items.map((item) => item.id)),
         compaction: state.compaction?.status === "running" ? null : state.compaction };
 
     case "local_switch_thread":
@@ -517,7 +522,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         retainedUserTurns: 0,
         olderStatus: action.has_older ? "idle" : "none",
         olderItems: historyToItems(action.older_entries ?? []).map(item => item.kind === "user" ? { ...item, turnIndex: -1 } : item),
-        items: historyToItems(action.entries),
+        items: replayWithLiveRows(historyToItems(action.entries), state),
       };
     }
 

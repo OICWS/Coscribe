@@ -3,13 +3,15 @@ name, and a file served as it is. Read only; nothing here writes."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ...tools.office.xlsx import decode_csv
 from ..state import AppState
 
 # Never worth showing: git's own store and the lock files Office leaves beside an open document.
@@ -27,6 +29,8 @@ _RAW_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Cache-Control": "no-store",
 }
+# Text over this is offered to open in its own program (MAX_TEXT_BYTES in workspaceFiles.ts).
+_MAX_TEXT_BYTES = 2 * 1024 * 1024
 _PDF_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
 
 
@@ -97,6 +101,26 @@ def _inside(root: Path, path: str) -> Path | None:
     return resolved if resolved == root or resolved.is_relative_to(root) else None
 
 
+def _converted_csv(file: Path) -> Response | None:
+    """A CSV that isn't UTF-8, sent as UTF-8 for the panel to show: a browser's own GB18030
+    differs from the one the app reads files with. None for a file to send as it is."""
+    if file.stat().st_size > _MAX_TEXT_BYTES:
+        return None
+    raw = file.read_bytes()
+    try:
+        text, encoding = decode_csv(raw)
+    except UnicodeDecodeError:
+        encoding = ""
+    # Text holds no NUL, and GB18030 accepts most byte pairs: a binary file would become noise.
+    if not encoding or b"\x00" in raw:
+        return JSONResponse({"error": "Not text in an encoding the app reads"}, status_code=415)
+    if encoding == "utf-8":
+        return None
+    # The length sent is the converted text's, so the page can't take it for the file's own size.
+    headers = {**_RAW_HEADERS, "X-Decoded-From": encoding}
+    return Response(text.encode("utf-8"), media_type="text/csv", headers=headers)
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
 
@@ -145,11 +169,18 @@ def router(state: AppState) -> APIRouter:
         except OSError as exc:
             return JSONResponse({"error": f"Couldn't read it: {exc.strerror}"}, status_code=403)
 
-    async def get_raw(thread_id: str, root: int, path: str) -> Response:
+    async def get_raw(
+        thread_id: str,
+        root: int,
+        path: str,
+        decoded: Annotated[bool, Query(include_in_schema=False)] = False,
+    ) -> Response:
         base = await root_of(thread_id, root)
         file = _inside(base, path) if base else None
         if file is None or not file.is_file():
             return JSONResponse({"error": f"No file {path!r}"}, status_code=404)
+        if decoded and (shown := await asyncio.to_thread(_converted_csv, file)) is not None:
+            return shown
         # A PDF keeps the browser's own viewer, which a CSP without plugins would refuse.
         headers = _RAW_HEADERS if file.suffix.lower() != ".pdf" else _PDF_HEADERS
         return FileResponse(file, headers=headers, content_disposition_type="inline")
