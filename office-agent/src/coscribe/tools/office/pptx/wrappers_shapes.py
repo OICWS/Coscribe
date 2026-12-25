@@ -51,31 +51,36 @@ def _shapes_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[..., Any
         """
         return toolkit.reorder_pptx_slide(path=path, slide=slide, new_position=new_position)
 
-    def list_pptx_shapes(path: str, slide: int) -> dict[str, object]:
-        """List every shape on one slide of an existing PowerPoint
-        (.pptx) file -- index, type, position/size (inches), rotation, a
-        short text preview, fill color (if it's a plain solid fill, as
-        `"#RRGGBB"` or `"theme:ACCENT_1"`), whole-shape hyperlink if one
-        is set, and whether it's real SmartArt (`is_smartart`) -- if so,
-        `smartart_text` lists every node's own text, since neither this
-        tool nor python-pptx can generate or edit real SmartArt (the
-        layout algorithm lives in PowerPoint itself). See its text here,
-        then DeleteShape it and rebuild the idea with this file's
-        other shape/icon/table tools if the user wants it replaced.
+    def list_pptx_shapes(
+        path: str,
+        slide: Optional[int] = None,  # noqa: UP045
+        slides: Optional[list[int]] = None,  # noqa: UP045
+    ) -> dict[str, object]:
+        """List every shape on one or several slides of an existing PowerPoint
+        (.pptx) file: index, type, position and size (inches), rotation, a
+        short text preview, plain fill color (`"#RRGGBB"` or
+        `"theme:ACCENT_1"`), whole-shape hyperlink, and whether it's real
+        SmartArt (`is_smartart`). `smartart_text` then lists its nodes' text:
+        no tool here edits SmartArt's layout, so to replace it, note the
+        text, DeleteShape it and rebuild with shape/icon/table tools.
 
-        Call this before EditShape/DeleteShape (or before
-        editing a table's cells) on any slide you haven't already
-        inspected. To make shapes look like another one (same size,
-        fill, border, text format), call CopyShapeFormat, not a
-        script. `shape_index` takes this list's `index`, a group
-        member's `path` ("3/1": member 1 of the group at index 3, listed
-        under its `members`) or a `name` only one shape has.
+        Call this before EditShape/DeleteShape (or before editing a table's
+        cells) on any slide you haven't already inspected. To make shapes
+        look like another one (same size, fill, border, text format), call
+        CopyShapeFormat, not a script. `shape_index` takes this list's
+        `index`, a group member's `path` ("3/1": member 1 of the group at
+        index 3, listed under its `members`) or a `name` only one shape has.
 
         Args:
             path: the .pptx file to inspect, relative to the workspace root
             slide: 1-based slide number to list shapes on
+            slides: several slide numbers in one call, such as [2, 5, 8],
+                in place of slide
         """
-        return toolkit.list_pptx_shapes(path=path, slide=slide)
+        wanted = slide if slides is None else slides
+        if wanted is None or (slide is not None and slides is not None):
+            raise ValueError("Give slide for one slide or slides for several, not both.")
+        return toolkit.list_pptx_shapes(path=path, slide=wanted)
 
     def delete_pptx_shape(path: str, slide: int, shape_index: str) -> dict[str, object]:
         """Remove one shape from an existing slide, in place -- every

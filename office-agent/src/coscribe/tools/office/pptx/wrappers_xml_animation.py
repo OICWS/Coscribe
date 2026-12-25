@@ -14,29 +14,20 @@ def _xml_animation_tools_1(toolkit: PresentationToolkit) -> dict[str, Callable[.
     def read_pptx_xml(
         path: str, slide: int, shape_index: str, part: str = "auto"
     ) -> dict[str, object]:
-        """Read one shape's raw underlying OOXML from a PowerPoint (.pptx)
-        file -- the escape hatch for anything not covered by a dedicated
-        tool (ListShapes/EditShape and friends), most notably
-        the real text inside an *existing* SmartArt diagram: python-pptx
-        has no SmartArt API at all, and SmartArt's own real text doesn't
-        even live in the slide's own XML -- it's in a separate linked
-        part this tool resolves automatically (`part="auto"`, the
-        default). Always call this before EditSlideXml on a shape you
-        haven't inspected yet -- its own `xpath` argument has to target
-        real element names/namespaces/nesting you can only see here.
+        """Read one shape's raw OOXML from a PowerPoint (.pptx) file, for
+        what no dedicated tool covers, most of all the text inside an
+        existing SmartArt diagram, which lives in a linked part. Call this
+        before EditSlideXml on a shape you haven't inspected yet: its
+        `xpath` has to name real elements you can only see here.
 
         Args:
             path: presentation file to read, relative to the workspace root
             slide: 1-based slide number the shape is on
-            shape_index: which shape on that slide -- call ListShapes
-                first to find it (is_smartart there flags a SmartArt one)
+            shape_index: ListShapes's index, a member's path, or a name
             part: "auto" (default) reads a SmartArt shape's linked data
-                part (where its real text lives) or a normal shape's own
-                inline XML, whichever applies. "shape" always reads the
-                shape's own inline slide XML, even for SmartArt (its
-                `<p:graphicFrame>` wrapper -- position/size/relationship
-                pointers, not the diagram's own content). "smartart_data"
-                always reads the linked data part, and raises if this
+                part, or any other shape's own XML. "shape" always reads
+                the shape's own XML, for SmartArt only its frame.
+                "smartart_data" reads the linked part, and raises if the
                 shape isn't SmartArt.
         """
         return toolkit.read_pptx_xml(path=path, slide=slide, shape_index=shape_index, part=part)
