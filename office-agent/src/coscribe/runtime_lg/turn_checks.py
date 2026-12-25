@@ -60,8 +60,8 @@ _STOPPED = {
     "work may not be finished. {files}Send a message to have me go on.",
 }
 _SAVED = {
-    "zh": ("这一轮保存了：{names}。使用前请先检查。", "这一轮没有保存文件。"),
-    "en": ("Saved in this turn: {names}. Check it before you use it. ", "It saved no file. "),
+    "zh": "这一轮保存了：{names}。使用前请先检查。",
+    "en": "Saved in this turn: {names}. Check it before you use it. ",
 }
 _SAVED_NAMES = 5
 _PLAN_TOOLS = frozenset({"TaskCreate", "TaskUpdate"})
@@ -107,13 +107,24 @@ def _silent(turn: Sequence[Any]) -> bool:
     return False
 
 
-def _stopped_note(messages: Sequence[Any], turn: Sequence[Any], writers: set[str]) -> str:
-    """How far a turn got whose model stays silent."""
+def _stopped_note(
+    messages: Sequence[Any],
+    turn: Sequence[Any],
+    writers: set[str],
+    resolve_file: Callable[[str], Path] | None,
+) -> str:
+    """How far a turn got whose model stays silent. Only files that are there are named; that a
+    turn saved none can't be told, since a command can write without saying so."""
     language = "zh" if "Chinese" in language_note(request_of(messages, turn)) else "en"
-    names = [Path(name).name for name in written_files(turn, writers, ("",))]
-    saved, nothing = _SAVED[language]
+    names: list[str] = []
+    for name in written_files(turn, writers, ("",)) if resolve_file else ():
+        try:
+            path = resolve_file(name)  # type: ignore[misc]
+            names += [path.name] if path.is_file() else []
+        except Exception:
+            continue
     shown = ("、" if language == "zh" else ", ").join(names[-_SAVED_NAMES:])
-    return _STOPPED[language].format(files=saved.format(names=shown) if names else nothing)
+    return _STOPPED[language].format(files=_SAVED[language].format(names=shown) if names else "")
 
 
 def _end_notes(
@@ -175,7 +186,11 @@ def _turn_end(
         if not notes:
             if asked or not _silent(turn):
                 return None
-            return {"messages": [AIMessage(content=_stopped_note(messages, turn, writers))]}
+            return {
+                "messages": [
+                    AIMessage(content=_stopped_note(messages, turn, writers, resolve_file))
+                ]
+            }
         return {"messages": [plan_check_message("\n\n".join(notes))], "jump_to": "model"}
 
     return turn_end_check

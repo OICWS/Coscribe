@@ -6,11 +6,12 @@ Row W4 of batch 48 in #1341.
 
 ## Shipped
 - A turn that ends without a word is asked twice instead of once. If the model still says nothing,
-  the app says so in the user's language (Chinese or English) and names the files it saved.
+  the app says so in the user's language (Chinese or English) and names the files it saved, those
+  that are there.
 - A code or amount of the request (`TRAIN-042`, `1,140`) that the files lack is named in the
   closing check, as quoted words were already.
-- A PDF that nobody asked for, beside an Office file, is no longer read for the check: it is a
-  rendering of the work.
+- Every turn-end check looks at the copy a write saved beside a workbook it could not keep whole,
+  no longer at the untouched original.
 
 ## Not done
 - The closing check still runs after every request of many parts. Leaving it out where the lists of

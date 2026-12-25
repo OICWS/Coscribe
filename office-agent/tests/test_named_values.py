@@ -7,7 +7,7 @@ from docx import Document
 from langchain_core.messages import HumanMessage
 
 from coscribe.runtime_lg.named_values import exact_values, holds_value
-from coscribe.runtime_lg.request_check import _without_renderings, request_note
+from coscribe.runtime_lg.request_check import request_note
 
 from .test_turn_checks import _call
 
@@ -39,14 +39,6 @@ def test_a_word_or_value_of_the_request_that_is_missing_is_named(
 def test_a_file_with_every_word_and_value_has_none_called_missing(tmp_path: Path) -> None:
     note = _note(tmp_path, "No. TRAIN-042", "Draft, now Final", "Total 1140")
     assert "No. TRAIN-042" in note and "words in a picture: " not in note
-
-
-@pytest.mark.parametrize("asked", [False, True])
-def test_a_pdf_that_nobody_asked_for_is_not_read_beside_an_office_file(asked: bool) -> None:
-    names = ["r.docx", "r.pdf"]
-    request = "Finish the record" + (" and export a PDF" if asked else "")
-    assert _without_renderings(names, request) == (names if asked else ["r.docx"])
-    assert _without_renderings(["r.pdf"], request) == ["r.pdf"]
 
 
 def test_codes_and_amounts_are_values_and_counts_and_file_names_are_not() -> None:

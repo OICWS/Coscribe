@@ -14,6 +14,7 @@ from typing import Any
 
 from langchain_core.messages import ToolMessage
 
+from .messages import tool_result_value
 from .tool_deferral import unwrap_use_tool_call
 
 OFFICE_SUFFIXES = (".docx", ".xlsx", ".pptx")
@@ -35,6 +36,14 @@ def _destinations(args: dict[str, Any]) -> list[Any]:
     return [args[key]]
 
 
+def _saved_copy(message: ToolMessage) -> str | None:
+    """Where a write that would have lost something put its result, beside the file it was told."""
+    if '"saved_as_copy"' not in str(message.content):
+        return None
+    result = tool_result_value(message.content)
+    return result.get("path") if isinstance(result, dict) and result.get("saved_as_copy") else None
+
+
 def written_files(
     turn: Sequence[Any], writers: set[str], suffixes: tuple[str, ...] = OFFICE_SUFFIXES
 ) -> list[str]:
@@ -46,12 +55,14 @@ def written_files(
 
     # A call that failed wrote nothing, and the file it named may be one the person had already.
     failed = {m.tool_call_id for m in turn if isinstance(m, ToolMessage) and m.status == "error"}
+    copies = {m.tool_call_id: _saved_copy(m) for m in turn if isinstance(m, ToolMessage)}
     paths: list[str] = []
     for message in turn:
         for call in getattr(message, "tool_calls", None) or []:
             name, args = unwrap_use_tool_call(call["name"], call.get("args") or {})
             if name in writers and call.get("id") not in failed:
-                paths += matching(_destinations(args))
+                copy = copies.get(call.get("id"))
+                paths += matching([copy] if copy else _destinations(args))
         if isinstance(message, ToolMessage) and "files_written" in str(message.content):
             try:
                 result = json.loads(str(message.content))

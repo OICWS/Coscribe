@@ -266,12 +266,6 @@ def _plain(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _without_renderings(names: list[str], request: str) -> list[str]:
-    """A PDF that nobody asked for, beside an Office file, is a picture of the work."""
-    office = [name for name in names if not name.lower().endswith(".pdf")]
-    return office if office and "pdf" not in request.casefold() else names
-
-
 def _absent(request: str, held: str) -> list[str]:
     """What the request names exactly and `held` lacks."""
     words = [q for q in _quoted(request) if _plain(q) not in held]
@@ -309,8 +303,6 @@ def request_note(
     removes = asks_for_removal(request)
     if not many and not removes:
         return None
-    if not removes:
-        names = _without_renderings(names, request)
     shown: list[str] = []
     read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []

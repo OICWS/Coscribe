@@ -16,6 +16,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 from openpyxl import Workbook
 from openpyxl.workbook.defined_name import DefinedName
 from pptx import Presentation
@@ -74,12 +75,18 @@ def _call(call_id: str, name: str, **args: Any) -> AIMessage:
     return AIMessage(content="", tool_calls=[{"id": call_id, "name": name, "args": args}])
 
 
-def _run(model: _Model, tools: list[Any], open_tasks: Any = None, text: str = "go") -> Any:
+def _run(
+    model: _Model, tools: list[Any], open_tasks: Any = None, text: str = "go", **more: Any
+) -> Any:
     agent = build_langgraph_agent(
-        model, tools, "be helpful", checkpointer=InMemorySaver(), open_tasks=open_tasks
+        model, tools, "be helpful", checkpointer=InMemorySaver(), open_tasks=open_tasks, **more
     )
-    config = {"configurable": {"thread_id": "t"}}
-    return agent.invoke({"messages": [HumanMessage(content=text)]}, config=config)
+    config: Any = {"configurable": {"thread_id": "t"}}
+    result = agent.invoke({"messages": [HumanMessage(content=text)]}, config=config)
+    while (tasks := agent.get_state(config).tasks) and tasks[0].interrupts:
+        approved = {tasks[0].interrupts[0].id: {"decisions": [{"type": "approve"}]}}
+        result = agent.invoke(Command(resume=approved), config)
+    return result
 
 
 def task_update(task_id: str, status: str) -> str:
@@ -268,28 +275,61 @@ def test_an_answer_with_no_card_shown_is_refused() -> None:
 
 @pytest.mark.parametrize(
     ("text", "said"),
-    [("go", "Saved in this turn: memo.docx."), ("把这份文件改完", "这一轮保存了：memo.docx。")],
+    [
+        ("go", "Saved in this turn: memo.docx, stock (coscribe).xlsx. Check"),
+        ("把这份文件改完", "这一轮保存了：memo.docx、stock (coscribe).xlsx。"),
+    ],
 )
-def test_a_turn_that_stays_silent_is_asked_twice_and_then_says_how_far_it_got(
-    text: str, said: str
+def test_a_turn_that_stays_silent_is_asked_twice_and_then_names_what_it_saved(
+    tmp_path: Path, text: str, said: str
 ) -> None:
-    model = _Model(
-        responses=[
-            _call("c1", "Save", path="out/memo.docx"),
-            *(AIMessage(content="") for _ in range(3)),
-        ]
-    )
+    calls = [
+        _call("c1", "Script", path="memo.docx"),
+        _call("c2", "Save", path="stock.xlsx"),
+        _call("c3", "Trash", path="old.docx"),
+    ]
+    model = _Model(responses=[*calls, *(AIMessage(content="") for _ in range(3))])
+    for theirs in ("stock.xlsx", "old.docx"):
+        (tmp_path / theirs).write_text("theirs")
+
+    def script(path: str) -> str:
+        """Runs a script."""
+        (tmp_path / path).write_text("new")
+        return json.dumps({"files_written": [path, "gone.txt"]})
 
     def save(path: str) -> str:
-        """Saves a file."""
-        return json.dumps({"files_written": [path]})
+        """Saves beside a file it can't keep whole."""
+        copy = path.replace(".", " (coscribe).")
+        (tmp_path / copy).write_text("new")
+        return json.dumps({"path": copy, "saved_as_copy": True})
 
-    save.__name__ = "Save"
-    messages = _run(model, [save], open_tasks=lambda: "", text=text)["messages"]
+    def trash(path: str) -> str:
+        """Moves a file to the trash."""
+        (tmp_path / path).unlink()
+        return "ok"
 
-    assert [m.content for m in messages if is_plan_check(m)] == [EMPTY_END, EMPTY_AGAIN]
-    assert model.i == 4
+    script.__name__, save.__name__, trash.__name__ = "Script", "Save", "Trash"
+    tool_metadata(save, category="documents", risk_category="WRITE_LOCAL")
+    tool_metadata(trash, category="documents", risk_category="WRITE_LOCAL")
+    tools = [script, save, trash]
+    result = _run(
+        model, tools, open_tasks=lambda: "", text=text, resolve_file=lambda name: tmp_path / name
+    )
+    messages = result["messages"]
+
+    first, second = (m.content for m in messages if is_plan_check(m))
+    # The copy is what gets opened, not the workbook it stands beside.
+    assert first.startswith(EMPTY_END) and "- stock (coscribe).xlsx: " in first
+    assert "- stock.xlsx: " not in first and second == EMPTY_AGAIN
+    assert model.i == 6
     assert isinstance(messages[-1], AIMessage) and said in str(messages[-1].content)
+
+
+def test_no_claim_is_made_about_files_when_none_is_known() -> None:
+    work = _call("c1", "TaskUpdate", task_id="1", status="completed")
+    model = _Model(responses=[work, *(AIMessage(content="") for _ in range(3))])
+    last = _run(model, [task_update], open_tasks=lambda: "")["messages"][-1]
+    assert "may not be finished. Send a message" in last.content
 
 
 def test_a_model_that_answers_when_asked_again_has_the_last_word() -> None:
