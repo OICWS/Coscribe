@@ -100,7 +100,7 @@ def _word_paragraph(markup: Any, properties: Any) -> _Paragraph:
         settings = next((child for child in node[3] if _local(child[0]) in _SETTINGS), None)
         if settings is not None:
             marks.update(_marks(settings))
-        look = ("" if tag == "r" else around) + (repr(settings) if settings is not None else "")
+        own = repr(settings) if settings is not None else ""
         if tag == "t":
             if spans and spans[-1][0] == around:
                 spans[-1] = around, spans[-1][1] + (node[2] or "")
@@ -108,13 +108,13 @@ def _word_paragraph(markup: Any, properties: Any) -> _Paragraph:
                 spans.append((around, node[2] or ""))
             return
         if tag not in ("p", "r"):
-            look = f"{around} {tag} {sorted(_attributes(node).items())} {look}"
+            own = f" {tag} {sorted(_attributes(node).items())} {own}"
             if not node[3] or tag in ("drawing", "pict", "object"):
-                spans.append((f"{look} {node!r}", ""))
+                spans.append((f"{around}{own} {node!r}", ""))
                 return
         for child in node[3]:
             if child is not settings:
-                visit(child, around + look if tag != "p" else around)
+                visit(child, around + own if tag != "p" else around)
 
     visit(markup, "")
     return _Paragraph("".join(text for _, text in spans), spans, marks, repr(properties))

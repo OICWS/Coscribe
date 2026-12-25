@@ -10,6 +10,8 @@ from zipfile import ZipFile
 import pytest
 from docx import Document
 from docx.enum.text import WD_BREAK
+from docx.oxml import parse_xml
+from docx.oxml.ns import nsdecls
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 from pptx import Presentation
@@ -288,3 +290,31 @@ def test_a_file_held_by_another_program_after_the_save_is_still_a_save(
     monkeypatch.setattr(Path, "read_bytes", held)
     said = after_a_tool({"ok": True}, "a.docx", before, path, path)
     assert said["ok"] and "could not be read" in said["what_changed"][0]["not_compared"][0]
+
+
+@pytest.mark.parametrize("many", [False, True])
+def test_a_comparison_that_takes_too_long_says_so(
+    many: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_what_changed, "_SECONDS", 0.05)
+    order = range(4000) if many else range(1)
+    before = _letter(*(f"Item {n}" for n in order))
+    after = _letter(*(f"Item {n if n % 2 else 3998 - n}" for n in order), "End")
+    started = time.perf_counter()
+    said = what_changed("word", before, after)
+    assert time.perf_counter() - started < 5
+    assert ("takes too long" in " ".join(said.get("not_compared", []))) is many
+
+
+def test_nested_content_controls_are_compared_without_growing(tmp_path: Path) -> None:
+    def nested(words: str) -> bytes:
+        document = Document()
+        inner = f"<w:r><w:t>{words}</w:t></w:r>"
+        for _ in range(20):
+            inner = f"<w:sdt><w:sdtPr/><w:sdtContent>{inner}</w:sdtContent></w:sdt>"
+        paragraph = document.add_paragraph()._p
+        paragraph.append(parse_xml(f"<w:sdt {nsdecls('w')}>{inner[len('<w:sdt>') :]}"))
+        return _saved(document)
+
+    said = what_changed("word", nested("One"), nested("Two"))
+    assert "not_compared" not in said and said["changes"][-1]["after"] == "Two"

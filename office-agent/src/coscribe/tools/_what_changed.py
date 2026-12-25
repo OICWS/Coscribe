@@ -13,7 +13,7 @@ from typing import Any
 from zipfile import ZipFile
 
 from ._change_notes import NOTES
-from ._compare_documents import office_kind, text_changes
+from ._compare_documents import TooLong, at_most, office_kind, text_changes
 from ._files_written import snapshot_workspace, with_files_written
 from ._revisions import mark_this_turn
 
@@ -33,6 +33,8 @@ _SAME_FILE = 0.5
 _HELD = 60_000_000
 _FILES = 30
 _SOURCES = 4
+# For the words, and as much again for the rest.
+_SECONDS = 5.0
 _UNREAD = "the whole file: it could not be read after it was saved"
 
 
@@ -48,13 +50,21 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
     result: dict[str, Any] = {}
     not_compared: list[str] = []
     try:
-        texts, _ = text_changes(kind, before, after)
+        with at_most(_SECONDS):
+            texts, _ = text_changes(kind, before, after)
+    except TooLong:
+        texts = []
+        not_compared.append("words and values: comparing these two takes too long")
     except Exception as exc:
         texts = []
         not_compared.append(f"words and values: the file can't be read ({type(exc).__name__})")
     try:
-        notes = NOTES[kind](before, after)
+        with at_most(_SECONDS):
+            notes = NOTES[kind](before, after)
         not_compared += notes.not_compared
+    except TooLong:
+        notes = None
+        not_compared.append("format, objects and settings: comparing these two takes too long")
     except Exception as exc:
         # A parser's message can hold what the file says, so only its kind is given.
         notes = None
