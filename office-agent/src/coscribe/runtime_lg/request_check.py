@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
-from .listed_changes import ChangeLists, exact_values, holds_value
+from .listed_changes import ChangeLists, exact_values, holds_value, names_it
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
 from .removal_check import asks_for_removal, left_behind
 
@@ -230,10 +230,19 @@ _READERS: dict[str, Callable[[Path], tuple[list[str], list[str]]]] = {
 }
 
 
-def _all_words(path: Path, text: list[str]) -> str | None:
+# Names a file is made with, not words in it: a style named Title is in every document.
+_MADE_WITH = re.compile(
+    r"/(styles|theme/|settings|webSettings|fontTable|numbering|slideLayouts/|slideMasters/)"
+    r"|^(docProps|customXml)/|\.rels$"
+)
+_SHEET_NAME = re.compile(r'<(?:\w+:)?sheet\s[^>]*?\bname="([^"]*)"')
+
+
+def _all_words(path: Path, text: list[str]) -> tuple[str, str] | None:
     """Everything a word of the request could stand in, shown to the model or not, so that no word
     is called missing because its place was not read: text boxes, comments, alt text, links,
-    charts. None when that can't be told."""
+    charts. Then only what stands as text in the document itself, for what has to be there. None
+    when that can't be told."""
     if path.suffix.lower() == ".pdf":
         from pypdf import PdfReader
 
@@ -245,8 +254,9 @@ def _all_words(path: Path, text: list[str]) -> str | None:
             line.startswith("[page ") and (n + 1 == len(text) or text[n + 1].startswith("[page "))
             for n, line in enumerate(text)
         )
-        return None if blank else "\n".join(text)
+        return None if blank else ("\n".join(text), "\n".join(text))
     words: list[str] = []
+    stands: list[str] = []
     with zipfile.ZipFile(path) as package:
         parts = [i for i in package.infolist() if i.filename.endswith((".xml", ".rels"))]
         if sum(part.file_size for part in parts) > _PACKAGE_BYTES:
@@ -256,7 +266,9 @@ def _all_words(path: Path, text: list[str]) -> str | None:
             words += _ATTRIBUTE.findall(xml)
             # A word can be split over runs, so only the end of a paragraph or cell parts two.
             words.append(_TAG.sub("", _TEXT_END.sub(" ", xml)))
-    return html.unescape("\n".join([*text, *words]))
+            if not _MADE_WITH.search(part.filename):
+                stands += [words[-1], *_SHEET_NAME.findall(xml)]
+    return html.unescape("\n".join([*text, *words])), html.unescape("\n".join(stands))
 
 
 def _quoted(request: str) -> list[str]:
@@ -316,6 +328,7 @@ def request_note(
     shown: list[str] = []
     read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []
+    standing: list[str] = []
     all_read = True
     seen: set[Path] = set()
     # The last files a turn writes are the ones it hands over; the first can be working copies.
@@ -343,7 +356,8 @@ def request_note(
         read.append((name, path, text))
         if len(shown) == _FILES:
             continue
-        everything.append(words or "")
+        everything.append(words[0] if words else "")
+        standing.append(words[1] if words else "")
         all_read = all_read and words is not None
         shown.append(_shown(name, outline, text))
     removal = left_behind(request, read)
@@ -358,7 +372,9 @@ def request_note(
     named = sorted({*_quoted(request), *exact_values(request)}, key=request.find)
     files = [path for _, path, _ in read]
     # What a request to take something private out left behind can be told only by looking.
-    if not removes and all_read and lists.settle(files, absent, named):
+    stands = _plain("\n".join(standing))
+    lacking = [words for words in named if not names_it(stands, _plain(words))]
+    if not removes and all_read and lists.settle(files, lacking, named):
         return None
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"

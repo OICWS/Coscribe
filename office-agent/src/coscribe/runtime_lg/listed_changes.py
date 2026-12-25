@@ -50,6 +50,15 @@ def holds_value(held: str, value: str) -> bool:
     return re.search(ends[0] + re.escape(value) + zeros + ends[1], held) is not None
 
 
+def names_it(text: str, named: str) -> bool:
+    """`total` does not name `Subtotal`, nor 1,140 the amount 11,140."""
+    if exact_values(named) == [named]:
+        return holds_value(text, named)
+    return re.search(rf"(?<!\w){re.escape(named.casefold())}(?!\w)", text) is not None or (
+        not named.isascii() and named.casefold() in text
+    )
+
+
 class ChangeLists:
     """The lists the writes of a turn returned, by file."""
 
@@ -107,8 +116,8 @@ class ChangeLists:
                 place[0] += str(change.get("before", "")).casefold() + "\n"
                 place[1] += str(change.get("after", "")).casefold() + "\n"
             for was, now in places.values():
-                if words.casefold() in was and any(
-                    new.casefold() in now and new.casefold() not in was for new in after
+                if names_it(was, words) and any(
+                    names_it(now, new) and not names_it(was, new) for new in after
                 ):
                     return True
         return False

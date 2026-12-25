@@ -120,6 +120,28 @@ def test_a_replacement_made_the_wrong_way_round_is_looked_at(tmp_path: Path) -> 
     assert "Final" in (_note(tmp_path, said) or "").rsplit("words in a picture: ", 1)[1]
 
 
+def test_a_style_or_a_longer_word_is_no_sign_that_a_text_was_written(tmp_path: Path) -> None:
+    request = (
+        "Finish the record: add a heading `Title`, change the status from `Draft` to `Final`, "
+        "write the total in the last line, keep the date, and keep the closing line."
+    )
+    before = ["Record", "Draft", "?"]
+    right = _script(tmp_path / "r.docx", before, ["Record", "Final", "12", "Title"])
+    assert _note(tmp_path, right, request=request) is None
+    for lines in (["Record", "Final", "12"], ["Record", "Final", "12", "Subtitle"]):
+        wrong = _script(tmp_path / "r.docx", before, lines)
+        assert _note(tmp_path, wrong, request=request)
+
+
+def test_a_longer_amount_that_went_is_not_the_one_asked_for(tmp_path: Path) -> None:
+    request = (
+        "Finish the budget: set the total to 1,140, set the reserve to 2,000, keep the title, "
+        "keep the notes under the table, and keep the closing line."
+    )
+    said = _script(tmp_path / "r.docx", ["Total ?", "11,140"], ["Total ?", "2,000"])
+    assert _note(tmp_path, said, request=request)
+
+
 def test_a_request_to_take_names_out_is_always_looked_at(tmp_path: Path) -> None:
     request = (
         "Before I share this: remove all personal information, change the status to `Final`, "
