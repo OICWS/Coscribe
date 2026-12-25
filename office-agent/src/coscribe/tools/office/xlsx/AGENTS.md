@@ -9,7 +9,7 @@ content (`guard.py`, `scope.py`, `chart_values.py`, with field comparison in `co
 or PowerPoint, or how the viewer draws a workbook.
 
 ## Public interface
-`SpreadsheetToolkit` (including `drafts` for chat-scoped WriteCells conflicts), `build_spreadsheet_tools`, `displayed_text`, the one reading of number formats, `sheet_default_width`, and `workbook_findings`, a finished workbook's findings by cell for CheckDocument (computed on a copy). Import them from `coscribe.tools.office.xlsx`.
+`SpreadsheetToolkit` (including `drafts` for chat-scoped WriteCells conflicts), `build_spreadsheet_tools`, `decode_csv`, the text of a CSV file in UTF-8 or GB18030, `displayed_text`, the one reading of number formats, `sheet_default_width`, and `workbook_findings`, a finished workbook's findings by cell for CheckDocument (computed on a copy). Import them from `coscribe.tools.office.xlsx`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools._known_fields`, `coscribe.tools._output_truncation`,
@@ -31,8 +31,8 @@ or PowerPoint, or how the viewer draws a workbook.
   Keep the requested changes and allowed consequences separate in the receipt.
 - What the save drops without a field of its own goes to a copy, or is named in `not_kept` when
   it is only a printer, program or note-display setting (0090).
-- New values, formulas, looks and cells are patched into the file, and every other part keeps its
-  bytes (`patch.py`, 0091, 0094). What it cannot settle raises `Unsupported` and goes to the
+- New values, formulas, looks, cells and sheets are patched into the file, and every other part
+  keeps its bytes (`patch.py`, 0091, 0094, 0097). What it cannot settle raises `Unsupported` and goes to the
   rebuild. `affected.py` may name a formula too many, never one too few, except for an add-in or
   a macro, whose kept result `recalc.unchanged` lists. A test of the rebuild with a cell edit
   uses the `workbook_rebuild` fixture.

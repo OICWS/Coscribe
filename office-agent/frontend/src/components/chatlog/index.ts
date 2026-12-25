@@ -2,6 +2,7 @@
 // the feature's files, so the files can move and change behind this list.
 
 export { ChatContexts } from "./ChatContexts";
+export { ConversationSkeleton, HistorySkeleton } from "./ConversationLoading";
 export { FileChip } from "./FileChip";
 export { Disclosure } from "./SummaryLabel";
 export { ToolRunGroupView } from "./ToolRuns";

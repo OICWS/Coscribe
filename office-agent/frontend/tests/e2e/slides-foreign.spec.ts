@@ -329,7 +329,7 @@ test("discard waits for the deck to reload before accepting another draft", asyn
   await page.getByRole("button", { name: `${name}.pptx Read` }).click();
   const offer = page.getByRole("region", { name: "Slide recovery" });
   const download = page.waitForEvent("download");
-  await offer.getByRole("button", { name: "Download copy" }).click();
+  await offer.getByRole("button", { name: "Download draft content (.txt)" }).click();
   expect(readFileSync(await (await download).path(), "utf8")).toBe("Second draft");
   expect(bytes()).toEqual(original);
 });

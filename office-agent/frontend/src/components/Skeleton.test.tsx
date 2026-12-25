@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConversationConnection } from "./ConversationConnection";
+import type { LogItem } from "../state/reducer";
 import { ListSkeleton } from "./Skeleton";
 
 window.matchMedia ??= (query) => ({
@@ -15,6 +16,8 @@ window.matchMedia ??= (query) => ({
   removeEventListener() {},
   dispatchEvent: () => true,
 });
+
+Element.prototype.scrollIntoView ??= () => {};
 
 let container: HTMLDivElement;
 let root: Root;
@@ -48,10 +51,12 @@ describe("ConversationConnection", () => {
     expect(container.querySelector('.sr-only[role="status"]')?.textContent).toBe("Loading conversation…");
   });
 
-  it("offers a retry once the wait has gone on too long", () => {
+  it("offers a retry once a wait that never failed has gone on too long", () => {
     const onRetry = vi.fn();
     act(() => root.render(<ConversationConnection ready={false} status="connecting" attempt={0} onRetry={onRetry} />));
     act(() => vi.advanceTimersByTime(5000));
+    expect(visibleText()).toBe("Still loading this conversation. It appears here by itself.");
+    act(() => vi.advanceTimersByTime(55_000));
     expect(visibleText()).toContain("Retry conversation");
     act(() => container.querySelector("button")?.click());
     expect(onRetry).toHaveBeenCalled();
@@ -77,9 +82,9 @@ describe("Skeleton", () => {
 describe("ChatLog", () => {
   it("shows the conversation's skeleton only while its history is on the way", async () => {
     const { ChatLog } = await import("./ChatLog");
-    const render = (loading: boolean) => act(() => root.render(
+    const render = (loading: boolean, items: LogItem[] = []) => act(() => root.render(
       <ChatLog
-        items={[]} olderItems={[]} olderStatus="none" loading={loading}
+        items={items} olderItems={[]} olderStatus="none" loading={loading}
         onApprove={vi.fn()} onLoadOlder={vi.fn()} onPptxShapePicked={vi.fn()}
         onReviewTaskDraft={vi.fn()} onDismissTaskDraft={vi.fn()}
       />,
@@ -90,5 +95,13 @@ describe("ChatLog", () => {
     render(false);
     expect(container.querySelector('[data-testid="conversation-skeleton"]')).toBeNull();
     expect(container.querySelector('[data-testid="chat-log"]')).not.toBeNull();
+
+    // A running turn's row can come before the history: its place above shows the rest is on its way.
+    const running: LogItem = { id: "t1", kind: "tool", toolName: "BuildPresentation", arguments: { path: "deck.pptx" } };
+    render(true, [running]);
+    act(() => vi.advanceTimersByTime(200));
+    expect(container.querySelector('[data-testid="history-skeleton"]')?.childElementCount).toBe(1);
+    render(false, [{ id: "u1", kind: "user", text: "Make a deck", turnIndex: 0 }, running]);
+    expect(container.querySelector('[data-testid="history-skeleton"]')).toBeNull();
   });
 });

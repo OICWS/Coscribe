@@ -6,7 +6,7 @@ name: CI room
   # A finished run is when room appears. GitHub starts a schedule hours late or not at all, so the
   # schedule only covers what no finished run follows.
   workflow_run:
-    workflows: ["coscribe CI"]
+    workflows: ["Coscribe CI"]
     types: [completed]
   schedule:
     - cron: "13,43 * * * *"

@@ -88,6 +88,31 @@ test("conversation files show sent attachments and use the same preview as the w
   await expect(file).toHaveCount(0);
 });
 
+test("a CSV saved on a Chinese system shows its characters and downloads unchanged", async ({ page }) => {
+  const name = `stock-${randomUUID().slice(0, 8)}.csv`;
+  // GB18030: 仓库,数量 / 北架B,27 / 𠀀区,18 / ḿ,9. The last two are where a browser's own reading differs or fails.
+  const bytes = Buffer.from("b2d6bfe22ccafdc1bf0d0ab1b1bcdc422c32370d0a95328236c7f82c31380d0a8135f4372c390d0a", "hex");
+  writeFileSync(join(workspace, name), bytes);
+  try {
+    await page.goto(freshThreadPath("csv-encoding"));
+    await waitForConnected(page);
+    // The Files button comes with the conversation's first message.
+    await page.locator("textarea").fill("Reply with just the word ok.");
+    await page.keyboard.press("Enter");
+    await page.getByTitle("Files", { exact: true }).click();
+    const panel = page.getByRole("region", { name: "Files", exact: true });
+    await panel.getByLabel("Filter files").fill(name);
+    await panel.getByRole("button", { name: new RegExp(name) }).click();
+    await expect(panel.getByRole("columnheader")).toHaveText(["仓库", "数量"]);
+    await expect(panel.getByRole("cell")).toHaveText(["北架B", "27", "𠀀区", "18", "ḿ", "9"]);
+    const thread = new URL(page.url()).searchParams.get("thread")!;
+    const download = await page.request.get(threadFileDownloadUrl(thread, name));
+    expect((await download.body()).equals(bytes)).toBe(true);
+  } finally {
+    unlinkSync(join(workspace, name));
+  }
+});
+
 function originals(path: string) {
   if (path.endsWith(".pptx")) {
     // Keep real source pages so the viewer needs no external Office renderer.
