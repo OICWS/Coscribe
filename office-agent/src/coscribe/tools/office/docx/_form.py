@@ -5,7 +5,7 @@ markdown of a read shows none of them, so `marked_copy` writes the addresses int
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from typing import Any
 from zipfile import ZIP_STORED, ZipFile
@@ -234,6 +234,19 @@ def fields(root: Any) -> list[Field]:
     return found
 
 
+def twin(found: Field) -> Field | None:
+    """The same field in the copy of its text box that the file keeps for older programs."""
+    alternate = next(found.element.iterancestors(MC + "AlternateContent"), None)
+    if alternate is None or (fallback := alternate.find(MC + "Fallback")) is None:
+        return None
+    tag = found.element.tag
+    choice = next(found.element.iterancestors(MC + "Choice"))
+    ours, theirs = list(choice.iter(tag)), list(fallback.iter(tag))
+    if len(ours) != len(theirs):
+        return None
+    return replace(found, element=theirs[ours.index(found.element)])
+
+
 def locked_by_control(element: Any) -> str:
     """Why a content control, this one or one around it, keeps its content from changing."""
     for control in (element, *element.iterancestors(W + "sdt")):
@@ -242,7 +255,7 @@ def locked_by_control(element: Any) -> str:
             continue
         group = control is not element and properties.find(W + "group") is not None
         if group and element.tag == W + "sdt":
-            return ""  # The controls in a group are what stays open in it.
+            continue  # What stays open in a group is its controls, whatever its own lock says.
         if group or _value(properties, "lock") in ("contentLocked", "sdtContentLocked"):
             name = _value(properties, "alias") or _value(properties, "tag")
             if control is element:
@@ -362,7 +375,8 @@ def marked_copy(data: bytes) -> tuple[bytes, str]:
         return data, ""
     for place in open_cells:
         next(place.cell.element.iter(W + "p")).append(_run(f"[{place.id}]"))
-    for one in found:
+    # A read shows the copy of a text box that is kept for older programs.
+    for one in [*found, *filter(None, map(twin, found))]:
         _write_mark(one)
     said = []
     if found:

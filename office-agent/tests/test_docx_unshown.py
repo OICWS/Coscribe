@@ -344,6 +344,58 @@ def test_an_older_field_that_holds_an_answer(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    ("kind", "picture", "value", "shown"),
+    [
+        ("number", "0.00", "8", "8.00"),
+        ("number", "#,##0", "1234.5", "1,235"),
+        ("number", "$#,##0.00;($#,##0.00)", "$1,234.5", "$1,234.50"),
+        ("number", "$#,##0.00;($#,##0.00)", "-5", "($5.00)"),
+        ("number", "0%", "8%", "8%"),
+        ("number", "", "8 units", "8 units"),
+        ("number", "0.00", "1,5", None),
+        ("number", "#.##0,00", "8", None),
+        ("date", "MMMM d, yyyy", "2026-03-04", "March 4, 2026"),
+        ("date", "M/d/yyyy", "tomorrow", None),
+        ("date", "h:mm am/pm", "2026-03-04", None),
+        ("regular", "Title case", "o'neil and son", "O'neil And Son"),
+    ],
+)
+def test_an_older_field_shows_an_answer_in_its_format(
+    tmp_path: Path, kind: str, picture: str, value: str, shown: str | None
+) -> None:
+    form = f'<w:type w:val="{kind}"/><w:format w:val="{picture}"/>'
+    tools = _form(tmp_path, _older(f"<w:textInput>{form}</w:textInput>", "FORMTEXT", ""))
+    if shown is None:
+        with pytest.raises(ValueError, match="takes a number|can't be filled here|YYYY-MM-DD"):
+            _fill(tools, {"place": "f1", "value": value})
+        return
+    assert f"f1 (text field): {shown} " in _fill(tools, {"place": "f1", "value": value})[0]
+    assert f"Q: {shown}" in Document(str(tmp_path / "form.docx")).paragraphs[0].text
+
+
+def test_an_answer_of_several_lines_stays_in_its_section(tmp_path: Path) -> None:
+    section = '<w:sectPr><w:cols w:num="2"/></w:sectPr>'
+    tools = _form(
+        tmp_path,
+        blocks=f"<w:p><w:r><w:t>Why:</w:t></w:r></w:p><w:p><w:pPr>{section}</w:pPr></w:p>",
+    )
+    _fill(tools, {"after": "Why:", "value": "a\nb\nc"})
+    ends = {
+        p.text: p._p.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None
+        for p in Document(str(tmp_path / "form.docx")).paragraphs
+    }
+    assert ends == {"Why:": False, "a": False, "b": False, "c": True}
+
+
+def test_a_group_leaves_its_controls_open_but_not_a_lock_around_it(tmp_path: Path) -> None:
+    group = _control('<w:lock w:val="contentLocked"/><w:group/>', _box())
+    tools = _form(tmp_path, group, _control('<w:lock w:val="contentLocked"/>', group))
+    _fill(tools, {"place": "f1", "value": "checked"})
+    with pytest.raises(ValueError, match="locked content control"):
+        _fill(tools, {"place": "f2", "value": "checked"})
+
+
 @pytest.mark.parametrize("answer", ["<w:drawing/>", '<w:sym w:font="Wingdings" w:char="F0FE"/>'])
 def test_a_control_that_holds_no_words_is_not_empty(tmp_path: Path, answer: str) -> None:
     from coscribe.tools.office.docx._form import fields
@@ -372,6 +424,10 @@ def test_a_field_in_a_text_box_is_filled_in_both_copies(tmp_path: Path) -> None:
     _form(tmp_path, box)
     document = Document(str(tmp_path / "form.docx"))
     assert [one.id for one in fields(document.element.body)] == ["f1"]
+
+    # A read shows the copy for older programs, so the address has to be there too.
+    tools = {tool.__name__: tool for tool in build_document_tools(tmp_path)}
+    assert "[f1 prompt: Click here]" in tools["ReadDocument"](path="form.docx")
 
     Form(document).bind({"op": "fill", "place": "f1", "value": "Ada"}, "")()
 

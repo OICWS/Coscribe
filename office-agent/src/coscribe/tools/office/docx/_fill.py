@@ -6,14 +6,14 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from copy import deepcopy
-from dataclasses import replace
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from itertools import islice
 from typing import Any
 
 from coscribe_docx import Paragraph, blocks, read_paragraph
 from coscribe_docx.package import W14, W
-from coscribe_docx.walk import MC, Block
+from coscribe_docx.walk import Block
 from lxml import etree
 
 from ._form import (
@@ -31,6 +31,7 @@ from ._form import (
     locked_by_control,
     more_than_text,
     tables,
+    twin,
 )
 
 _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -88,17 +89,17 @@ def _set_paragraphs(first: Any, words: str, look: Any) -> None:
     """The first line into this paragraph, each further line into a new one like it."""
     lines = words.split("\n")
     _set_runs(first, lines[0], look)
-    after = first
+    after, properties = first, first.find(W + "pPr")
     for line in lines[1:]:
         paragraph = etree.Element(W + "p")
-        if (properties := first.find(W + "pPr")) is not None:
+        if properties is not None:
             paragraph.append(deepcopy(properties))
-            for section in paragraph.iter(W + "sectPr"):
-                section.getparent().remove(section)
-                break
+            # A section ends with its last paragraph, which is now the new one.
+            if (section := properties.find(W + "sectPr")) is not None:
+                properties.remove(section)
         _set_runs(paragraph, line, deepcopy(look))
         after.addnext(paragraph)
-        after = paragraph
+        after, properties = paragraph, paragraph.find(W + "pPr")
 
 
 class Form:
@@ -180,15 +181,16 @@ class Form:
             words, day = _day(found, value, what)
             return self._written(found, lambda one: self._date(one, words, day), words)
         self._check_text(found, value, what)
+        value = value if found.control else _pictured(found.element, value, what)
         return self._written(found, lambda one: self._answer(one, value), value)
 
     def _written(
         self, found: Field, write: Callable[[Field], None], said: str
     ) -> Callable[[], str]:
-        twin = _twin(found)
+        copy = twin(found)
 
         def run() -> str:
-            for one in (found, twin):
+            for one in (found, copy):
                 if one is not None:
                     write(one)
             return f"{found.said}: {_cut(said)}{self._around(found.element)}"
@@ -206,13 +208,12 @@ class Form:
             holders = list(content.iter(W + "p")) or [content]
             if not found.prompt and (held := [h for p in holders for h in more_than_text(p)]):
                 raise ValueError(f"{what} holds more than text ({', '.join(held[:3])})")
+            if any(p.find(f"{W}pPr/{W}sectPr") is not None for p in holders[1:]):
+                raise ValueError(f"{what} holds more than text (a section break)")
             return
         parts = field_parts(found.element)
         if held := [local(node) for node in parts.result if node.tag not in PLAIN]:
             raise ValueError(f"{what} holds more than text ({', '.join(held[:3])})")
-        kind = found.element.find(f"{W}ffData/{W}textInput/{W}type")
-        if kind is not None and kind.get(W + "val") == "number" and not re.search(r"\d", value):
-            raise ValueError(f"{what} takes a number, not {value!r}")
         limit = found.element.find(f"{W}ffData/{W}textInput/{W}maxLength")
         if limit is not None and len(value) > int(limit.get(W + "val", "0")) > 0:
             raise ValueError(f"{what} takes {limit.get(W + 'val')} characters at most")
@@ -383,19 +384,6 @@ def _holds(what: str, text: str) -> str:
     return f"{what} already says {_cut(text, 200)!r}. To write over it, give that text as old"
 
 
-def _twin(found: Field) -> Field | None:
-    """The same field in the copy of its text box that the file keeps for older programs."""
-    alternate = next(found.element.iterancestors(MC + "AlternateContent"), None)
-    if alternate is None or (fallback := alternate.find(MC + "Fallback")) is None:
-        return None
-    tag = found.element.tag
-    choice = next(found.element.iterancestors(MC + "Choice"))
-    ours, theirs = list(choice.iter(tag)), list(fallback.iter(tag))
-    if len(ours) != len(theirs):
-        return None
-    return replace(found, element=theirs[ours.index(found.element)])
-
-
 # ---- what each kind of field stores
 
 
@@ -490,14 +478,58 @@ _CASES: dict[str, Callable[[str], str]] = {
     "UPPERCASE": str.upper,
     "LOWERCASE": str.lower,
     "FIRST CAPITAL": lambda words: words[:1].upper() + words[1:],
-    "TITLE CASE": str.title,
+    "TITLE CASE": lambda words: re.sub(r"(?<!\S)\S", lambda m: m[0].upper(), words),
 }
+
+
+_NUMBER = re.compile(r"-?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?")
+# The pictures Word's own list offers, with any currency sign.
+_PICTURE = re.compile(r"([^\w\s#.,;()%+'-]?)(#,##)?0(\.0+)?(%?)(;\(\1\2?0\3\))?")
+
+
+def _pictured(begin: Any, value: str, what: str) -> str:
+    """What an older text field shows for an answer: Word applies the field's format to it."""
+    data = begin.find(f"{W}ffData/{W}textInput")
+
+    def said(name: str) -> str:
+        node = data.find(W + name) if data is not None else None
+        return str(node.get(W + "val", "")) if node is not None else ""
+
+    kind, picture = said("type"), said("format")
+    if kind == "number":
+        return _number(value, picture, what)
+    if kind == "date" and picture:
+        if re.search(r"[hHsS]|[aA][mM]/", re.sub(r"'[^']*'", "", picture)):
+            raise ValueError(f"{what} shows a time, {picture!r}, which can't be filled here")
+        try:
+            return _formatted(date.fromisoformat(value.strip()), picture)
+        except ValueError as exc:
+            raise ValueError(f"{what}: value is a date as YYYY-MM-DD, not {value!r}") from exc
+    return _CASES.get(picture.upper(), str)(value)
+
+
+def _number(value: str, picture: str, what: str) -> str:
+    if not picture:
+        if not re.search(r"\d", value):
+            raise ValueError(f"{what} takes a number, not {value!r}")
+        return value
+    if not (form := _PICTURE.fullmatch(picture)):
+        raise ValueError(f"{what} shows numbers as {picture!r}, which can't be filled here")
+    sign, thousands, decimals, percent, brackets = form.groups()
+    plain = value.strip().removesuffix("%").replace(sign or " ", "").strip()
+    if not _NUMBER.fullmatch(plain):
+        raise ValueError(f"{what} takes a number such as 1234.5, not {value!r}")
+    places = Decimal(1).scaleb(-len((decimals or ".")[1:]))
+    number = Decimal(plain.replace(",", "")).quantize(places, ROUND_HALF_UP)
+    # Word pads the places of `#` that have no digit with spaces, which an answer does not need.
+    words = f"{sign}{abs(number):{',' if thousands else ''}f}{percent}"
+    if number >= 0:
+        return words
+    return f"({words})" if brackets else f"-{words}"
 
 
 def _set_result(begin: Any, words: str) -> None:
     parts = field_parts(begin)
-    form = begin.find(f"{W}ffData/{W}textInput/{W}format")
-    words = _CASES.get(form.get(W + "val", ""), str)(words) if form is not None else words
     if parts.separate is None:
         # A field nobody filled yet can lack the mark its result follows.
         parts.separate = etree.Element(W + "fldChar")
