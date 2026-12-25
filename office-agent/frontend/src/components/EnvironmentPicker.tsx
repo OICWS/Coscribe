@@ -233,8 +233,8 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, c
           returnFocus={trigger}
           onSaved={(environment) => {
             reload();
-            // A new one is made to be used here.
-            if (editing === null && !disabled) onPick(environment.id);
+            // A new one is made to be used here: not in a conversation opened while it was being saved.
+            if (editing === null && !disabled && trigger.current) onPick(environment.id);
           }}
           onDeleted={reload}
           onClose={() => setEditing(undefined)}
