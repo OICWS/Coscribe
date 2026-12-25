@@ -593,7 +593,7 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
           (YYYY-MM-DD), a text field, or a table cell (`t2.r3.c1`: table, row,
           column). `"after": "<paragraph text>"` instead of `place` fills the
           empty line below that paragraph. A place that already has an answer
-          needs it repeated as `old`. Give one fill for each place, all in one
+          needs it repeated as `old`, except a check box. Give one fill for each place, all in one
           call; `done` tells the row and column each went to.
 
         `<place>` is exactly one of `"after": "<paragraph text>"`,

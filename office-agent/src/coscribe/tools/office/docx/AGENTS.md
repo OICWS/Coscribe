@@ -40,7 +40,7 @@ reaches them through `coscribe.tools.office.document_tools`.
   `assert_wml_valid` the part as it was (`before`).
 - Heavy libraries (`mammoth`, `python-docx`, `markdownify`) are imported inside the method that needs them (startup time); tool signatures name no library type.
 - A Word document gains a document style, not a script route (`docs/decisions/0013-word-documents-gain-a-document-style-not-a-script-route.md`).
-- An address of a form's place counts fields and tables in the order of `_form.py`, in the read and in `fill` alike, and is bound to its element before a call's first operation. An answer over an older one needs `old`; what Word itself would refuse (a lock, protection, a bound value) is refused by name.
+- An address of a form's place counts fields and tables in the order of `_form.py`, in the read and in `fill` alike, and is bound to its element before a call's first operation. An answer over an older one needs `old` (a check box does not); what Word itself would refuse (a lock, protection, a bound value) is refused by name.
 - Every list of tracked changes comes from `_tracked.py`. One it can't settle stays as it was and is named in `not_settled`, never counted as done.
 - Read or list text with the walk in `coscribe_docx` (`blocks`, `texts`), which also reaches content controls, inner tables and text boxes. Find a part by its link (`Package`), never by its name. A Strict Open XML file is read, and refused before an edit is saved. A new tracked change takes an unused ID (`_ChangeIdCounter.after`, `_next_markup_id`): two with one ID are settled together.
 

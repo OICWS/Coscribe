@@ -21,6 +21,17 @@ _NOT_FILLED = {
     *("picture", "docPartObj", "docPartList", "citation", "bibliography", "equation", "group"),
     *("repeatingSection", "repeatingSectionItem", "webExtension", "entityPicker"),
 }
+PLAIN = {
+    W + name
+    for name in ("rPr t tab ptab br cr noBreakHyphen softHyphen lastRenderedPageBreak".split())
+}
+MARKS = {
+    W + name
+    for name in (
+        "pPr bookmarkStart bookmarkEnd commentRangeStart commentRangeEnd permStart permEnd "
+        "proofErr".split()
+    )
+}
 _ON = {"1", "true", "on"}
 _CHOICES_SHOWN = 12
 
@@ -91,6 +102,21 @@ def field_parts(begin: Any) -> FieldParts:
     return parts
 
 
+def more_than_text(parent: Any) -> list[Any]:
+    """What it holds besides text, by name: a new answer would throw it away."""
+    found = []
+    for child in parent:
+        if child.tag == W + "r":
+            found += [local(node) for node in child if node.tag not in PLAIN]
+        elif child.tag == W + "hyperlink":
+            found += more_than_text(child)
+        elif child.tag == W + "sdt":
+            found.append("content control")
+        elif child.tag not in MARKS:
+            found.append(local(child))
+    return found
+
+
 def _shown(content: Any) -> str:
     """The words of a control's content: of its paragraphs, or of the runs it holds itself."""
     if content is None:
@@ -129,8 +155,12 @@ def _control(sdt: Any) -> Field | None:
     if name.startswith("goog_rdk") and not (prompt and text):
         # Google Docs wraps plain words in a control when it saves a Word file.
         return None
+    box = properties.find(W14 + "checkbox")
+    holders = list(content.iter(W + "p")) or [content]
+    if box is None and not text and any(more_than_text(holder) for holder in holders):
+        return None  # A picture or an equation is an answer, though not one of words.
     found = Field("", TEXT, sdt, name, prompt or not text, text)
-    if (box := properties.find(W14 + "checkbox")) is not None:
+    if box is not None:
         found.kind, found.prompt = CHECK, False
         checked = box.find(W14 + "checked")
         found.checked = is_on(checked, W14 + "val")
@@ -169,13 +199,18 @@ def _older(begin: Any) -> Field | None:
         found.kind = LIST
         entries = [entry.get(W + "val", "") for entry in choices.iterfind(W + "listEntry")]
         found.choices = [(entry, str(at)) for at, entry in enumerate(entries)]
+        # Until somebody chooses, it shows its default or else its first entry.
+        found.prompt = choices.find(W + "result") is None
         chosen = int(_value(choices, "result") or _value(choices, "default") or 0)
         found.text = entries[chosen] if chosen < len(entries) else ""
     else:
         given = data.find(W + "textInput")
         given = given if given is not None else data
-        found.text = "".join(node.text or "" for node in parts.result if node.tag == W + "t")
-        found.prompt = found.text.strip() in ("", _value(given, "default").strip())
+        shown = read_paragraph(next(begin.iterancestors(W + "p"))).characters
+        found.text = "".join(c.text for c in shown if c.element in parts.result)
+        found.prompt = found.text.strip() in ("", _value(given, "default").strip()) and all(
+            node.tag in PLAIN for node in parts.result
+        )
         if _value(given, "type") in ("calculated", "currentDate", "currentTime"):
             found.locked = "Word works out its value"
     return found
@@ -281,7 +316,8 @@ def _mark(found: Field) -> str:
         more = len(found.choices) - len(shown)
         said += f"; choices: {' / '.join(shown)}" + (f" / {more} more" if more else "")
     # An older list keeps only the number of its choice, so nothing else shows the words.
-    return f"{found.text if found.kind == LIST and not found.control else ''}[{said}]"
+    unseen = found.kind == LIST and not found.control and not found.prompt
+    return f"{found.text if unseen else ''}[{said}]"
 
 
 def _write_mark(found: Field) -> None:

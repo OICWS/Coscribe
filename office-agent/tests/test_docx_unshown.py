@@ -252,6 +252,7 @@ def test_a_check_box_gets_its_own_sign(
     assert next(first.iter(_W14 + "checked")).get(_W14 + "val") == "1"
     assert next(second.iter(_W14 + "checked")).get(_W14 + "val") == "0"
     assert next(second.iter(qn("w:t"))).text == "☐"
+    assert "☒[f1]" in (read := tools["ReadDocument"](path="form.docx")) and "☐[f2]" in read
 
 
 def test_controls_store_the_answer_and_lose_the_prompt(tmp_path: Path) -> None:
@@ -318,6 +319,44 @@ def test_older_form_fields_keep_their_marks(tmp_path: Path) -> None:
     assert next(chooser.iter(qn("w:result"))).get(qn("w:val")) == "1"
     read = tools["ReadDocument"](path="form.docx")
     assert "*Ada*[f1]" in read and "Blue[f4 list; choices: Red / Blue]" in read
+
+
+def test_an_older_field_that_holds_an_answer(tmp_path: Path) -> None:
+    entries = '<w:result w:val="0"/><w:listEntry w:val="Red"/><w:listEntry w:val="Blue"/>'
+    answer = _older("<w:textInput/>", "FORMTEXT", "A</w:t><w:tab/><w:t>B")
+    tools = _form(
+        tmp_path, _older(f"<w:ddList>{entries}</w:ddList>", "FORMDROPDOWN", "Red"), answer
+    )
+
+    for place, value, old in (("f1", "Blue", "Red"), ("f2", "C", "A B")):
+        with pytest.raises(ValueError, match="already says"):
+            _fill(tools, {"place": place, "value": value, "old": old.replace(" ", "")[:2] + "x"})
+        _fill(tools, {"place": place, "value": value, "old": old})
+
+    drawn, text = [
+        p for p in _body(tmp_path).iter(qn("w:p")) if p.find(f".//{qn('w:ffData')}") is not None
+    ]
+    # The words some programs keep beside the number change with it.
+    assert next(drawn.iter(qn("w:result"))).get(qn("w:val")) == "1"
+    assert ["".join(t.text for t in p.iter(qn("w:t"))) for p in (drawn, text)] == [
+        "Q: Blue",
+        "Q: C",
+    ]
+
+
+@pytest.mark.parametrize("answer", ["<w:drawing/>", '<w:sym w:font="Wingdings" w:char="F0FE"/>'])
+def test_a_control_that_holds_no_words_is_not_empty(tmp_path: Path, answer: str) -> None:
+    from coscribe.tools.office.docx._form import fields
+
+    _form(tmp_path, _control("", f"<w:r>{answer}</w:r>"), _older("<w:textInput/>", "FORMTEXT", ""))
+    root = Document(str(tmp_path / "form.docx")).element.body
+
+    (older,) = fields(root)
+    assert older.prompt
+    next(root.iter(qn("w:fldChar"))).getparent().getnext().getnext().getnext().append(
+        parse_xml(f"<w:body {_NS}>{answer}</w:body>")[0]
+    )
+    assert not fields(root)[0].prompt
 
 
 def test_a_field_in_a_text_box_is_filled_in_both_copies(tmp_path: Path) -> None:
@@ -404,9 +443,10 @@ _LOCKED = '<w:alias w:val="Total"/><w:lock w:val="contentLocked"/>'
         (_control("<w:text/>"), {"place": "f1"}, "already says 'Click here'"),
         (
             _control('<w:dropDownList><w:listItem w:value="Red"/></w:dropDownList>'),
-            {"place": "f1", "value": "Green"},
+            {"place": "f1", "value": "Green", "old": "Click here"},
             "choices: Red",
         ),
+        (_control("<w:dropDownList/>"), {"place": "f1"}, "already says 'Click here'"),
         ("", {"place": "f9"}, "no place 'f9'"),
         ("", {"place": "t1.r1.c1"}, "already says 'Item'"),
         ("", {"after": "Q:"}, "no empty line follows"),

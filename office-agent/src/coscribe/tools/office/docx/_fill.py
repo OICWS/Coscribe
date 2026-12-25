@@ -20,6 +20,8 @@ from ._form import (
     CHECK,
     DATE,
     LIST,
+    MARKS,
+    PLAIN,
     Field,
     Place,
     field_parts,
@@ -27,6 +29,7 @@ from ._form import (
     is_on,
     local,
     locked_by_control,
+    more_than_text,
     tables,
 )
 
@@ -34,17 +37,6 @@ _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _FONTS = ("ascii", "eastAsia", "hAnsi", "cs")
 # Word stores a character of these by its place in the font, not as a letter.
 _SYMBOL_FONTS = {"wingdings", "wingdings 2", "wingdings 3", "webdings", "symbol"}
-_PLAIN = {
-    W + name
-    for name in ("rPr t tab ptab br cr noBreakHyphen softHyphen sym lastRenderedPageBreak".split())
-}
-_MARKS = {
-    W + name
-    for name in (
-        "pPr bookmarkStart bookmarkEnd commentRangeStart commentRangeEnd permStart permEnd "
-        "proofErr".split()
-    )
-}
 _MONTHS = (
     "January February March April May June July August September October November December"
 ).split()
@@ -65,24 +57,9 @@ def _text(words: str) -> list[Any]:
     return nodes
 
 
-def _held(parent: Any) -> list[Any]:
-    """What it holds besides text, by name: a new answer would throw it away."""
-    found = []
-    for child in parent:
-        if child.tag == W + "r":
-            found += [local(node) for node in child if node.tag not in _PLAIN]
-        elif child.tag == W + "hyperlink":
-            found += _held(child)
-        elif child.tag == W + "sdt":
-            found.append("content control")
-        elif child.tag not in _MARKS:
-            found.append(local(child))
-    return found
-
-
 def _set_runs(holder: Any, words: str, look: Any) -> None:
     """One run with the words in place of the holder's runs, where the first of them stood."""
-    old = [child for child in holder if child.tag not in _MARKS]
+    old = [child for child in holder if child.tag not in MARKS]
     run = etree.Element(W + "r")
     if look is not None and len(look):
         run.append(look)
@@ -194,11 +171,11 @@ class Form:
             if state not in ("checked", "unchecked"):
                 raise ValueError(f"{what}: value is checked or unchecked, not {value!r}")
             return self._written(found, lambda one: _tick(one, state == "checked"), state)
+        if not found.prompt and not _same(old, found.text):
+            raise ValueError(_holds(what, found.text))
         if found.kind == LIST:
             words, stored = _choice(found, value, what)
             return self._written(found, lambda one: self._choose(one, words, stored), words)
-        if not found.prompt and not _same(old, found.text):
-            raise ValueError(_holds(what, found.text))
         if found.kind == DATE:
             words, day = _day(found, value, what)
             return self._written(found, lambda one: self._date(one, words, day), words)
@@ -227,11 +204,11 @@ class Form:
             if "\n" in value and not lines:
                 raise ValueError(f"{what} takes one line of text")
             holders = list(content.iter(W + "p")) or [content]
-            if not found.prompt and (held := [h for p in holders for h in _held(p)]):
+            if not found.prompt and (held := [h for p in holders for h in more_than_text(p)]):
                 raise ValueError(f"{what} holds more than text ({', '.join(held[:3])})")
             return
         parts = field_parts(found.element)
-        if held := [local(node) for node in parts.result if node.tag not in _PLAIN]:
+        if held := [local(node) for node in parts.result if node.tag not in PLAIN]:
             raise ValueError(f"{what} holds more than text ({', '.join(held[:3])})")
         kind = found.element.find(f"{W}ffData/{W}textInput/{W}type")
         if kind is not None and kind.get(W + "val") == "number" and not re.search(r"\d", value):
@@ -272,6 +249,9 @@ class Form:
                 result = etree.Element(W + "result")
                 choices.insert(0, result)
             result.set(W + "val", stored)
+            if field_parts(found.element).result:
+                # Most programs keep no words there, but those that do show them.
+                _set_result(found.element, words)
             return
         self._answer(found, words)
         for chooser in found.element.find(W + "sdtPr").iter(W + "dropDownList", W + "comboBox"):
@@ -297,7 +277,7 @@ class Form:
             if cell in one.element.iterancestors() or one.element in cell.iterancestors():
                 raise ValueError(f"{what} is for the field {one.said}: fill that")
         own = [b.element for b in place.cell.blocks if isinstance(b, Paragraph)]
-        held = [h for paragraph in own for h in _held(paragraph)]
+        held = [h for paragraph in own for h in more_than_text(paragraph)]
         if (
             held
             or len(own) != len(place.cell.blocks)
@@ -339,7 +319,7 @@ class Form:
         if (
             not isinstance(line, Paragraph)
             or line.text.strip()
-            or _held(line.element)
+            or more_than_text(line.element)
             or any(node.tag == W + "br" for node in line.element.iter())
         ):
             raise ValueError(
