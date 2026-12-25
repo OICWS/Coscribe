@@ -24,7 +24,7 @@ OFFICE_SUFFIXES = (".docx", ".xlsx", ".pptx")
 _DESTINATIONS = ("save_as", "output_path", "destination", "path")
 
 
-def destinations(args: dict[str, Any]) -> list[Any]:
+def _destinations(args: dict[str, Any]) -> list[Any]:
     key = next((key for key in _DESTINATIONS if args.get(key)), None)
     if key is None:
         return []
@@ -51,7 +51,7 @@ def written_files(
         for call in getattr(message, "tool_calls", None) or []:
             name, args = unwrap_use_tool_call(call["name"], call.get("args") or {})
             if name in writers and call.get("id") not in failed:
-                paths += matching(destinations(args))
+                paths += matching(_destinations(args))
         if isinstance(message, ToolMessage) and "files_written" in str(message.content):
             try:
                 result = json.loads(str(message.content))

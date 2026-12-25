@@ -5,9 +5,7 @@ as it was, a bookmark with another name, a sheet in the wrong place. When a turn
 Word, Excel, PowerPoint or PDF file for such a request stops, the request and what the saved
 files hold go back to the model once (turn_checks.py), so it compares the two instead of
 remembering what it meant to do. The files are read here, so the comparison costs one step and
-no reading calls when everything is there. That step is left out when the writes already
-returned whole lists of what they changed and the files have what the request names
-(listed_changes.py)."""
+no reading calls when everything is there."""
 
 from __future__ import annotations
 
@@ -19,8 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from .delivery_check import OFFICE_SUFFIXES, written_files
-from .listed_changes import ChangeLists, exact_values, holds_value, replaced
 from .messages import extract_text, is_steer, split_attached_files, strip_mode_note
+from .named_values import exact_values, holds_value
 from .removal_check import asks_for_removal, left_behind
 
 REQUEST_CHECK = (
@@ -55,7 +53,6 @@ _ATTRIBUTE = re.compile(r'="([^"]{2,500})"')
 _TEXT_END = re.compile(r"</(?:\w+:)?(?:p|c|v|f|si)>|<(?:\w+:)?(?:br|tab|cr)\b[^>]*>")
 _TAG = re.compile(r"<[^>]*>")
 _NOT_READ = "[the rest of the file was not read]"
-_UNREAD = re.compile(r"\[(?:not read: |the rest of the file was not read)")
 _PART_ENDS = re.compile(r"[\n;；。，、]|,\s|[.!?]\s|\band\b")
 _WORD = re.compile(r"[^\W_]+")
 _QUOTED = re.compile(
@@ -231,20 +228,6 @@ _READERS: dict[str, Callable[[Path], tuple[list[str], list[str]]]] = {
 }
 
 
-# What a reader puts before a line to say where it stands, and after a sheet's name its range.
-_PLACE = re.compile(r"^(?:\s*\[[^\]]*\])+|^\d+: ")
-_RANGE = re.compile(r"^(\[sheet\] .*) \([^()]*\)$")
-# What a formula is written with is not what its cell shows.
-_FORMULA = re.compile(r"(?:^|(?<= \| ))=.*?(?= \| |$)")
-
-
-def _final_text(text: list[str]) -> str:
-    """The words the finished file shows, which is less than `_all_words`: not what its package
-    also holds, such as a style's name, a tracked deletion or a text no cell has any more."""
-    lines = (_PLACE.sub("", _RANGE.sub(r"\1", line)) for line in text)
-    return "\n".join(_FORMULA.sub("", line) for line in lines)
-
-
 def _all_words(path: Path, text: list[str]) -> str | None:
     """Everything a word of the request could stand in, shown to the model or not, so that no word
     is called missing because its place was not read: text boxes, comments, alt text, links,
@@ -315,9 +298,9 @@ def request_note(
     redact: Callable[[str], str] | None,
 ) -> str | None:
     """The note that sends the request and the written files back; None when the request has few
-    parts and removes nothing private, when the turn wrote no file that can be read, or when the
-    lists of changes already settle it. The files' words reach the model here without a tool
-    result, so a stored secret in them is blanked here too."""
+    parts and removes nothing private, or the turn wrote no file that can be read. The files'
+    words reach the model here without a tool result, so a stored secret in them is blanked
+    here too."""
     names = written_files(turn, writers, (*OFFICE_SUFFIXES, ".pdf"))
     if not names:
         return None
@@ -331,8 +314,7 @@ def request_note(
     shown: list[str] = []
     read: list[tuple[str, Path, list[str] | None]] = []
     everything: list[str] = []
-    standing: list[str] = []
-    all_read = shown_whole = True
+    all_read = True
     seen: set[Path] = set()
     # The last files a turn writes are the ones it hands over; the first can be working copies.
     for name in reversed(names):
@@ -360,9 +342,7 @@ def request_note(
         if len(shown) == _FILES:
             continue
         everything.append(words or "")
-        standing.append(_final_text(text))
         all_read = all_read and words is not None
-        shown_whole = shown_whole and not any(_UNREAD.match(line) for line in text)
         shown.append(_shown(name, outline, text))
     removal = left_behind(request, read)
     if not removal and not (many and shown):
@@ -372,14 +352,6 @@ def request_note(
     absent = _absent(request, held) if all_read else []
     # The removal check reads places that `held` lacks, such as a PDF's attachments.
     absent = [q for q in absent if f'- "{q}" in ' not in (removal or "")]
-    lists = ChangeLists(turn, writers, resolve_file)
-    named = sorted({*_quoted(request), *exact_values(request)}, key=request.find)
-    files = [path for _, path, _ in read]
-    # What a request to take something private out left behind can be told only by looking.
-    stands = _plain("\n".join(standing))
-    if not removes and all_read and shown_whole:
-        if lists.settle(files, stands, held, named, replaced(request, named)):
-            return None
     if len(request) > _REQUEST_CHARS:
         request = request[:_REQUEST_CHARS] + "\n... (the rest is in the user's message)"
     note = REQUEST_CHECK.format(
