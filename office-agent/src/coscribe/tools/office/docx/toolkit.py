@@ -18,6 +18,7 @@ from ..doc_body import DocBody
 from ..toolkit import WorkspaceToolkit
 from ._doc_body import DocWriter
 from ._edit_text import edit_paragraph_text
+from ._form import marked_copy
 from ._named_styles import ListStyles, body_style
 from ._review import add_comments, edit_review, read_review, unused_comment_ids
 from ._structure import (
@@ -111,7 +112,9 @@ class DocxToolkit(WorkspaceToolkit):
             return cap_read_output(describe(Document(str(file_path)), file_path.read_bytes()), rest)
         if view != "text":
             raise ValueError('view is "text" or "structure"')
-        with file_path.open("rb") as docx_file:
+        # A form's check boxes, prompts and empty cells have no markdown: their marks do.
+        data, places = marked_copy(file_path.read_bytes())
+        with BytesIO(data) as docx_file:
             # A document's title reads back as `#`, the way WriteDocument takes it.
             # A picture becomes a short marker: inline as base64 it can fill most of the read
             # and push the notes at the end past where the model stops reading.
@@ -130,7 +133,7 @@ class DocxToolkit(WorkspaceToolkit):
         from docx import Document
 
         document = Document(str(file_path))
-        text += unshown_objects(document)
+        text += places + unshown_objects(document)
         pieces = tables_in_two_pieces(document)
         if pieces:
             starts = "; ".join(f'"{start}"' for start in pieces)

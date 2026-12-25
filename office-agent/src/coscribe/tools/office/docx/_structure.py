@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -12,6 +12,7 @@ from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, te
 
 from ..._known_fields import refuse_unknown_fields
 from ..markdown_blocks import Block, parse_blocks
+from ._fill import Form
 from ._named_styles import ListStyles, heading_style
 from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
 from ._tables import join_tables
@@ -35,6 +36,7 @@ _FIELDS = {
     "move_section": ("section", *_PLACES),
     "delete_section": ("section",),
     "join_tables": ("table",),
+    "fill": ("place", "after", "value", "old"),
 }
 OPERATIONS = tuple(_FIELDS)
 
@@ -495,6 +497,28 @@ def _insert(
     return written
 
 
+def _bind_fills(
+    document: Any, operations: list[dict[str, str]], change_author: str | None
+) -> dict[int, Callable[[], str]]:
+    """Every fill by its number, bound to its place before another operation moves anything."""
+    named = {n: op for n, op in enumerate(operations, start=1) if op.get("op") == "fill"}
+    if named and change_author is not None:
+        raise ValueError("fill can't be tracked: Word keeps no old answer. Use no track_changes")
+    form = Form(document) if named else None
+    fills: dict[int, Callable[[], str]] = {}
+    places: set[str] = set()
+    for number, operation in named.items():
+        what = f"operation {number} (fill)"
+        refuse_unknown_fields(operation, {"op", *_FIELDS["fill"]}, what)
+        assert form is not None
+        named_place = operation.get("place") or operation.get("after") or ""
+        if named_place.strip().lower() in places:
+            raise ValueError(f"{what}: {named_place!r} is filled twice")
+        places.add(named_place.strip().lower())
+        fills[number] = form.bind(operation, what)
+    return fills
+
+
 def apply_operations(
     document: Any,
     operations: list[dict[str, str]],
@@ -504,9 +528,13 @@ def apply_operations(
     """Apply `operations` in order; returns one line per operation saying what it did."""
     done: list[str] = []
     tocs: list[Any] = []
+    fills = _bind_fills(document, operations, change_author)
     for number, operation in enumerate(operations, start=1):
         op = operation.get("op", "")
         what = f"operation {number} ({op or 'no op'})"
+        if op == "fill":
+            done.append(f"{what}: {fills[number]()}")
+            continue
         if op not in OPERATIONS:
             raise ValueError(f"{what}: op must be one of {', '.join(OPERATIONS)}")
         refuse_unknown_fields(operation, {"op", *_FIELDS[op]}, what)
