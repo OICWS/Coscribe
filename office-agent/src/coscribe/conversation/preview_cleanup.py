@@ -46,9 +46,6 @@ _PICTURE = re.compile(r"[0-9a-f]{32}\.png")
 _NAMED = re.compile(rb"[0-9a-f]{32}\.png")
 
 _LAST_RUN = "preview-cleanup.json"
-# Every conversation's store until the conversion of #1922. It stays on disk afterwards, and a
-# conversation it could not convert is only there.
-_FIRST_STORE = "runtime_lg_checkpoints.sqlite"
 
 # Programs, their data and scratch files. None is a record of what the app shows.
 _NO_RECORDS = frozenset(
@@ -263,10 +260,6 @@ class PreviewCleanup:
         return Removed(files, size)
 
     async def _named(self, saver: Any) -> set[str]:
-        first = self._state_dir / _FIRST_STORE
-        at = getattr(saver, "path", None)
-        if first.exists() and (at is None or Path(at).resolve() != first.resolve()):
-            raise _CannotTell("some conversations may still be only in the earlier store")
         named = self._on_screen() | await asyncio.to_thread(self._in_files)
         async for _, data in self.stored_conversations():
             named |= await asyncio.to_thread(_names, data)

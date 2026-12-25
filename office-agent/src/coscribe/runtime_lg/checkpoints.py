@@ -11,7 +11,7 @@ from langgraph.runtime import get_runtime
 from langgraph.types import Command, interrupt
 
 from ..workflows import WorkflowRun
-from .chat_conversion import open_chat_store as open_checkpointer
+from .chat_store import open_chat_store as open_checkpointer
 from .checkpoint_store import (
     bound_thread,
     prune_all,

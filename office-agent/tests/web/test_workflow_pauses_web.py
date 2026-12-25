@@ -93,7 +93,7 @@ async def test_the_poll_wakes_a_run_whose_wait_is_over(
     async def on_woken(trigger_id: str, run: Any) -> None:
         woken.append((trigger_id, run.status))
 
-    async with CheckpointConversations.open(tmp_path / "cp.sqlite") as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(
             settings, checkpointer, ResumeModel(responses=[]), monkeypatch
         )

@@ -3,6 +3,7 @@
 import asyncio
 import errno
 import json
+import math
 import multiprocessing
 import os
 import sqlite3
@@ -15,9 +16,12 @@ import pytest
 pytest.importorskip("langgraph")
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.checkpoint.base import empty_checkpoint
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.types import Command, interrupt
 
 from coscribe.runtime_lg import chat_store, checkpoint_store
-from coscribe.runtime_lg.chat_conversion import open_chat_store
+from coscribe.runtime_lg.chat_store import open_chat_store
 
 
 def config(thread="t", ns=""):
@@ -49,8 +53,7 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
     answer = AIMessage("你好\na", id="2")
     result = ToolMessage("result", tool_call_id="c", id="3", artifact=b"\x00\x80")
     text = HumanMessage("lone \ud800", id="4")
-    src = tmp_path / "old.db"
-    async with open_chat_store(src) as s:
+    async with open_chat_store(tmp_path) as s:
         await put(s, [])
         assert not list((tmp_path / "chats").glob("*.jsonl"))
         with patch.object(chat_store, "_encode", wraps=chat_store._encode) as pack:
@@ -79,8 +82,7 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
         ]
         for kind, blob in await s.conn.execute_fetchall("SELECT type,checkpoint FROM checkpoints"):
             assert s.serde.loads_typed((kind, blob))["channel_values"] == {"other": 17}
-    assert not src.exists()
-    async with open_chat_store(src) as s:
+    async with open_chat_store(tmp_path) as s:
         assert await messages(s) == [answer]
         history = [r async for r in s.alist(config(), filter={"step": 3})]
         assert len(history) == 7
@@ -90,7 +92,7 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
 
 @pytest.mark.parametrize("damage", ["file", "header", "body", "index", "short", "name"])
 async def test_never_reads_a_prefix(tmp_path, damage):
-    async with open_chat_store(tmp_path / "old.db") as s:
+    async with open_chat_store(tmp_path) as s:
         await put(s, [HumanMessage("first"), HumanMessage("last")])
         path = next((tmp_path / "chats").glob("*.jsonl"))
         if damage == "file":
@@ -115,9 +117,8 @@ async def test_never_reads_a_prefix(tmp_path, damage):
 
 
 async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
-    src = tmp_path / "old.db"
     cfg = config("../CON:TeSt")
-    async with open_chat_store(src) as s:
+    async with open_chat_store(tmp_path) as s:
         await put(s, [HumanMessage("one")], cfg)
         folder = tmp_path / "chats"
         stale = next(folder.glob("*.jsonl"))
@@ -129,7 +130,7 @@ async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
         await put(s, [HumanMessage("two")], cfg)
         await put(s, [HumanMessage("three")], config("../con:test"))
         assert len(list(folder.glob("*.jsonl"))) == 4
-    async with open_chat_store(src) as s:
+    async with open_chat_store(tmp_path) as s:
         assert not stale.exists()
         assert orphan.read_bytes() == b"unpublished" and orphan.name in caplog.text
         assert await messages(s, cfg) == [HumanMessage("two")]
@@ -137,7 +138,7 @@ async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
 
 
 async def test_reserves_apply_before_append(tmp_path, monkeypatch):
-    async with open_chat_store(tmp_path / "old.db") as s:
+    async with open_chat_store(tmp_path) as s:
         for amount in (1023, 511, 127):
             monkeypatch.setattr(checkpoint_store, "free_space", lambda _, n=amount: n * 1024**2)
             assert checkpoint_store.short_of_start(s) == amount * 1024**2
@@ -160,7 +161,7 @@ class Full(sqlite3.Connection):
 @pytest.mark.parametrize("stage", ["append", "commit"])
 async def test_disk_full_loses_only_one_step(tmp_path, stage):
     connect = sqlite3.connect
-    async with open_chat_store(tmp_path / "old.db") as s:
+    async with open_chat_store(tmp_path) as s:
         a, b, c = map(HumanMessage, ["a", "b", "c"])
         await put(s, [a])
         fault = (
@@ -178,9 +179,9 @@ async def test_disk_full_loses_only_one_step(tmp_path, stage):
         assert [r["n"] for r in lines(tmp_path) if "n" in r] == [1, 2, 2, 3]
 
 
-def _crash(path, stage):
+def _crash(tmp_path, stage):
     async def run():
-        async with open_chat_store(path) as s:
+        async with open_chat_store(tmp_path) as s:
             real_open = chat_store._open
             real_sync = os.fsync
             connect = sqlite3.connect
@@ -246,13 +247,12 @@ def finished(process, code=0):
 
 @pytest.mark.parametrize("stage", ["before", "middle", "append", "sync", "commit", "after"])
 async def test_process_death(tmp_path, stage):
-    path = tmp_path / "old.db"
     a, b, c = map(HumanMessage, ["a", "b", "c"])
-    async with open_chat_store(path) as s:
+    async with open_chat_store(tmp_path) as s:
         await put(s, [a])
-    finished(child(_crash, path, stage), 33)
+    finished(child(_crash, tmp_path, stage), 33)
     expected = [a, b] if stage == "after" else [a]
-    async with open_chat_store(path) as s:
+    async with open_chat_store(tmp_path) as s:
         assert await messages(s) == expected
         await put(s, [*expected, c])
         assert await messages(s) == [*expected, c]
@@ -261,9 +261,9 @@ async def test_process_death(tmp_path, stage):
             assert len(raw[2]) == 10 and json.loads(raw[3])["n"] == 2
 
 
-def _writer(src, prefix, barrier):
+def _writer(tmp_path, prefix, barrier):
     async def run():
-        async with open_chat_store(src) as s:
+        async with open_chat_store(tmp_path) as s:
             barrier.wait(30)
             for i in range(6):
                 for thread in ("scheduled-shared", prefix + "~run"):
@@ -273,14 +273,13 @@ def _writer(src, prefix, barrier):
 
 
 async def test_two_processes(tmp_path):
-    src = tmp_path / "old.db"
-    async with open_chat_store(src):
+    async with open_chat_store(tmp_path):
         pass
     barrier = multiprocessing.get_context("spawn").Barrier(2)
-    jobs = [child(_writer, src, k, barrier) for k in "AB"]
+    jobs = [child(_writer, tmp_path, k, barrier) for k in "AB"]
     for proc in jobs:
         finished(proc)
-    async with open_chat_store(src) as s:
+    async with open_chat_store(tmp_path) as s:
         for thread, prefixes in (("scheduled-shared", "AB"), ("A~run", "A"), ("B~run", "B")):
             texts = [
                 r.checkpoint["channel_values"]["messages"][0].content
@@ -303,10 +302,9 @@ def _lock(path, ready, done):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Win32 share mode")
 async def test_windows_lock(tmp_path):
-    src = tmp_path / "old.db"
     ctx = multiprocessing.get_context("spawn")
     ready, done = ctx.Event(), ctx.Event()
-    async with open_chat_store(src) as s:
+    async with open_chat_store(tmp_path) as s:
         await put(s, [HumanMessage("a")])
         path = next((tmp_path / "chats").glob("*.jsonl"))
         proc = child(_lock, path, ready, done)
@@ -320,12 +318,11 @@ async def test_windows_lock(tmp_path):
         finally:
             done.set()
             finished(proc)
-    async with open_chat_store(src):
+    async with open_chat_store(tmp_path):
         assert not path.exists()
 
 
 async def test_compaction_metadata_keeps_tuples_on_disk(tmp_path):
-    src = tmp_path / "original.sqlite"
     summary = HumanMessage(
         "summary",
         additional_kwargs={"lc_source": "summarization"},
@@ -334,15 +331,15 @@ async def test_compaction_metadata_keeps_tuples_on_disk(tmp_path):
             "nested": [(1, (2, 3))],
         },
     )
-    async with open_chat_store(src) as saver:
+    async with open_chat_store(tmp_path) as saver:
         await put(saver, [summary])
-    async with open_chat_store(src) as saver:
+    async with open_chat_store(tmp_path) as saver:
         assert await messages(saver) == [summary]
         assert "packed" in lines(tmp_path)[1]
 
 
 async def test_alternating_threads_reuse_bounded_independent_snapshots(tmp_path):
-    async with open_chat_store(tmp_path / "old.db") as saver:
+    async with open_chat_store(tmp_path) as saver:
         a, b = HumanMessage("a", id="same"), HumanMessage("b", id="same")
         with patch.object(chat_store, "_encode", wraps=chat_store._encode) as pack:
             for _ in range(3):
@@ -367,7 +364,7 @@ def test_nan_does_not_mask_other_round_trip_changes():
 
 
 async def test_an_oversized_chat_is_not_cached(tmp_path):
-    async with open_chat_store(tmp_path / "old.db") as saver:
+    async with open_chat_store(tmp_path) as saver:
         await put(saver, [HumanMessage("x" * (8 * 1024**2))])
         assert not saver.log.cache
         assert len((await messages(saver))[0].content) == 8 * 1024**2
@@ -377,7 +374,7 @@ async def test_list_conversations_skips_only_the_unreadable_transcript(tmp_path)
     from coscribe.runtime_lg import CheckpointConversations
     from coscribe.tools import build_conversation_tools
 
-    async with open_chat_store(tmp_path / "old.db") as saver:
+    async with open_chat_store(tmp_path) as saver:
         for thread in ("bad", "good"):
             await put(saver, [HumanMessage("hello")], config(thread))
         path = next((tmp_path / "chats").glob("bad-*.jsonl"))
@@ -388,3 +385,92 @@ async def test_list_conversations_skips_only_the_unreadable_transcript(tmp_path)
         assert [item["id"] for item in await listing()] == ["good"]
         path.write_bytes(intact)
         assert {item["id"] for item in await listing()} == {"bad", "good"}
+
+
+async def test_parallel_result_survives_restart_and_approval(tmp_path):
+    calls = []
+
+    def agent(saver):
+        def complete(_state):
+            calls.append("sent")
+            return {"messages": [HumanMessage("done", id="done")]}
+
+        def ask(_state):
+            answer = interrupt({"approve": "write"})
+            return {"messages": [HumanMessage(answer, id="answer")]}
+
+        graph = StateGraph(MessagesState)
+        graph.add_node("send", complete)
+        graph.add_node("approval", ask)
+        graph.add_edge(START, "send")
+        graph.add_edge(START, "approval")
+        return graph.compile(checkpointer=saver)
+
+    cfg = config("scheduled-job")
+    async with open_chat_store(tmp_path) as saver:
+        graph = agent(saver)
+        await graph.ainvoke({"messages": [HumanMessage("start")]}, cfg)
+        waiting = await graph.aget_state(cfg)
+        assert waiting.interrupts[0].value == {"approve": "write"}
+        assert calls == ["sent"]
+    async with open_chat_store(tmp_path) as saver:
+        graph = agent(saver)
+        restored = await graph.aget_state(cfg)
+        assert restored.interrupts == waiting.interrupts
+        assert restored.values == waiting.values
+        result = await graph.ainvoke(Command(resume="yes"), cfg)
+        assert sorted(m.content for m in result["messages"]) == ["done", "start", "yes"]
+        assert calls == ["sent"]
+
+
+async def test_nan_in_artifact_and_metadata_survives_reopen(tmp_path):
+    chat = [HumanMessage(str(i), id=str(i)) for i in range(100)]
+    chat.append(
+        ToolMessage(
+            "value",
+            tool_call_id="call",
+            id="result",
+            artifact={"v": float("nan")},
+            response_metadata={"nested": [float("nan")]},
+        )
+    )
+    async with open_chat_store(tmp_path) as saver:
+        await put(saver, chat)
+    async with open_chat_store(tmp_path) as saver:
+        restored = await messages(saver)
+        assert restored[:-1] == chat[:-1]
+        assert restored[-1].id == "result"
+        assert math.isnan(restored[-1].artifact["v"])
+        assert math.isnan(restored[-1].response_metadata["nested"][0])
+
+
+@pytest.mark.parametrize("link", ["file", "folder"])
+async def test_a_linked_store_is_refused(tmp_path, link):
+    state, elsewhere = tmp_path / "state", tmp_path / "elsewhere"
+    async with open_chat_store(elsewhere) as saver:
+        await put(saver, [HumanMessage("theirs")])
+    state.mkdir()
+    folder = state / "chats"
+    index = elsewhere / "chats" / "runtime_lg_checkpoints.sqlite"
+    try:
+        if link == "folder":
+            folder.symlink_to(elsewhere / "chats", target_is_directory=True)
+        else:
+            folder.mkdir()
+            (folder / index.name).symlink_to(index)
+    except OSError:
+        pytest.skip("links unavailable")
+    with pytest.raises(ValueError, match="Linked chat"):
+        async with open_chat_store(state):
+            pytest.fail("the store must stay inside the state directory")
+
+
+async def test_a_database_beside_the_store_is_left_alone(tmp_path):
+    beside = tmp_path / "runtime_lg_checkpoints.sqlite"
+    async with AsyncSqliteSaver.from_conn_string(str(beside)) as other:
+        await put(other, [HumanMessage("earlier")])
+    before = beside.read_bytes()
+    async with open_chat_store(tmp_path) as saver:
+        assert [r async for r in saver.alist(None)] == []
+        await put(saver, [HumanMessage("new")])
+    assert beside.read_bytes() == before
