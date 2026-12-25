@@ -1,15 +1,13 @@
-"""Toolkit methods for writing a deck, template fill and extract, and text edits."""
+"""Toolkit methods for writing a deck and template fill and extract."""
 
 from __future__ import annotations
 
 import re
-import tempfile
 from io import BytesIO
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING
 
 from coscribe_pptx.slide_removal import forget_last_save
-from coscribe_pptx.text_edit import Line, rewrite_text
 from coscribe_pptx.theme import (
     apply_cjk_font_fix,
     apply_theme,
@@ -19,18 +17,13 @@ from coscribe_pptx.theme import (
 
 from ..._document_commit import publish_group
 from ..._file_locks import locked_by_path
-from ..._pptx_text import replace_text
 from ..._revisions import WholeFileWrite
 from ..._svg_slide import add_svg_slide
-from ..._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf, render_thumbnail
 from ...pptx_templates import load_builtin_templates as _load_builtin_templates
 from ...pptx_templates import load_pptx_templates as _load_pptx_templates
-from ..markdown_blocks import parse_blocks, parse_inline_runs
+from ..markdown_blocks import parse_blocks
 from . import slide_builders as sb
-from .qa import (
-    check_overflow,
-    leftover_placeholder_warnings,
-)
+from .qa import leftover_placeholder_warnings
 from .template_slides import adjust_template_content_slides
 from .toolkit_base import ToolkitBase
 
@@ -54,52 +47,7 @@ _WIDESCREEN_WIDTH_EMU = 12192000
 _TEMPLATE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$")
 
 
-def _echo(text: str) -> str:
-    """Keep a long placeholder from repeating a whole slide in the tool result."""
-    return text if len(text) <= 160 else text[:159] + "…"
-
-
 class TemplateToolsMixin(ToolkitBase):
-    def _check_and_preview(self, file_path: Path) -> dict[str, object]:
-        # Office lays out the entire deck even for a single thumbnail.
-        state = Path(self._state_dir) if self._state_dir is not None else None
-        try:
-            directory = tempfile.TemporaryDirectory(
-                prefix="coscribe_pptx_qa_", ignore_cleanup_errors=True
-            )
-        except OSError:
-            return {
-                "overflow_warnings": [],
-                "qa_skipped_reason": "could not create temporary folder",
-                "preview_path": None,
-                "preview_skipped_reason": "could not create temporary folder",
-            }
-        with directory as folder:
-            pdf = Path(folder) / f"{file_path.stem}.pdf"
-            try:
-                program = lay_out_as_pdf(file_path, pdf, state)
-                reason = None if program else NO_OFFICE_PROGRAM
-            except (ValueError, SyntaxError, RuntimeError, OSError):
-                reason = "page rendering failed"
-            warnings = []
-            if reason is None:
-                try:
-                    preview, skipped = render_thumbnail(pdf, state)
-                except OSError:
-                    preview, skipped = None, "could not store preview"
-                try:
-                    warnings = check_overflow(pdf)
-                except Exception:  # A broken PDF must not turn a successful write into a retry.
-                    reason = "could not check the rendered PDF"
-            else:
-                preview, skipped = None, reason if state is not None else "no state_dir configured"
-            return {
-                "overflow_warnings": warnings,
-                "qa_skipped_reason": reason,
-                "preview_path": preview,
-                "preview_skipped_reason": skipped,
-            }
-
     @locked_by_path
     def write_pptx(
         self,
@@ -437,108 +385,3 @@ class TemplateToolsMixin(ToolkitBase):
             "accent": accent,
             "saved_to": str(template_dir),
         }
-
-    @locked_by_path
-    def edit_pptx_text(
-        self,
-        path: str,
-        slide: int | None = None,
-        title: Optional[str] = None,  # noqa: UP045
-        content: Optional[str] = None,  # noqa: UP045
-        placeholder_index: int = 0,
-        find: str = "",
-        replace: str = "",
-        remove: bool = False,
-        edits: str = "",
-    ) -> dict[str, object]:
-        single = None
-        if (
-            slide is not None
-            or title is not None
-            or content is not None
-            or any((placeholder_index, find, replace, remove))
-        ):
-            if slide is None:
-                raise ValueError("EditSlideText requires a slide for a single edit.")
-            single = dict(
-                slide=slide,
-                title=title,
-                content=content,
-                placeholder_index=placeholder_index,
-                find=find,
-                replace=replace,
-                remove=remove,
-            )
-        prs, file_path, result = self._edit_targets(path, edits, self._change_text, single)
-        return {
-            **result,
-            **self._check_and_preview(file_path),
-            "placeholder_warnings": leftover_placeholder_warnings(prs),
-        }
-
-    @staticmethod
-    def _rewrite(edit: Any, slide: int, shape: Any, lines: list[Line], what: str) -> None:
-        edit.scope.text(slide, shape.shape_id, None)
-        if rewrite_text(shape.text_frame._txBody, lines, f"{what} of slide {slide}"):
-            edit.scope.drops_links(slide, shape.shape_id)
-
-    def _change_text(
-        self,
-        edit: Any,
-        path: str,
-        /,
-        *,
-        slide: int,
-        title: str | None = None,
-        content: str | None = None,
-        placeholder_index: int = 0,
-        find: str = "",
-        replace: str = "",
-        remove: bool = False,
-    ) -> dict[str, object]:
-        if (title is None and content is None) == (not find):
-            raise ValueError("EditSlideText needs title and/or content, or find, to change.")
-        prs = edit.prs
-        target_slide = self._slide_in(prs, slide or int(bool(find)))
-        replaced = (
-            replace_text(
-                prs,
-                slide,
-                find,
-                replace,
-                remove,
-                record=edit.scope.text,
-                drops_links=edit.scope.drops_links,
-            )
-            if find else None
-        )
-        written = {"replace": _echo(replace)} if find else {}
-        if title is not None:
-            if target_slide.shapes.title is None:
-                raise ValueError(
-                    f"Slide {slide} of {path!r} has no title placeholder to receive "
-                    f"new title text -- Read the slide first to see what's "
-                    f"actually there."
-                )
-            lines = [Line(parse_inline_runs(line)) for line in title.split("\n")]
-            self._rewrite(edit, slide, target_slide.shapes.title, lines, "The title")
-            written["title"] = _echo(target_slide.shapes.title.text)
-        if content is not None:
-            blocks = parse_blocks(content)
-            if any(block.kind == "table" for block in blocks):
-                raise ValueError(
-                    "EditSlideText doesn't support tables -- EditSlideText is "
-                    "for a slide's own title/bullet placeholders only."
-                )
-            body_placeholder = sb.find_body_placeholder(target_slide, placeholder_index)
-            if body_placeholder is None:
-                raise ValueError(
-                    f"Slide {slide} of {path!r} has no content placeholder at "
-                    f"placeholder_index={placeholder_index} to receive new body "
-                    f"text -- Read the slide first to see what's actually "
-                    f"there, or try a different placeholder_index."
-                )
-            lines = [Line(parse_inline_runs(b.text), b.kind != "paragraph") for b in blocks]
-            self._rewrite(edit, slide, body_placeholder, lines, "The body text")
-            written["content"] = _echo(body_placeholder.text)
-        return {"slide": slide, "replaced": replaced, "written": written}

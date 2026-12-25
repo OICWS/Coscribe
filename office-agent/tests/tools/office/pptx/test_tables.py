@@ -1,4 +1,6 @@
+import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -460,3 +462,49 @@ def test_a_table_edit_is_checked_against_the_schema_before_it_is_saved(
                 path="deck.pptx", slide=1, shape_index=table_index, row=1, col=1, text="x"
             )
     assert (tmp_path / "deck.pptx").read_bytes() == before
+
+
+def test_a_cell_gets_a_fill_and_keeps_its_text_borders_and_neighbours(tmp_path: Path) -> None:
+    from lxml import etree
+    from pptx import Presentation
+
+    tools: Any = _tools_by_name(tmp_path)
+    index = _table_deck(tmp_path, tools)
+    path = tmp_path / "deck.pptx"
+    prs = Presentation(path)
+    table = list(prs.slides[0].shapes)[index].table
+    props = table.cell(1, 0)._tc.get_or_add_tcPr()
+    props.set("marL", "12345")
+    prs.save(path)
+
+    def cells() -> list[str]:
+        saved = list(Presentation(path).slides[0].shapes)[index].table
+        return [etree.tostring(cell._tc).decode() for cell in saved.iter_cells()]
+
+    def edit(*edits: dict[str, Any]) -> Any:
+        return tools["EditTableCells"](
+            path="deck.pptx", slide=1, shape_index=str(index), edits=json.dumps(edits)
+        )
+
+    before, wide = cells(), len(table.columns)
+    result = edit(
+        {"row": 1, "col": 0, "fill_color": "#fff2cc"},
+        {"row": 2, "col": 1, "fill_color": "C55A11", "text": "New"},
+    )
+
+    assert result["receipt"]["collateral"] == []
+    assert result["cells"][0] == {"row": 1, "col": 0, "fill_color": "FFF2CC"}
+    after = cells()
+    fill = '<a:solidFill><a:srgbClr val="FFF2CC"/></a:solidFill>'
+    assert after[wide] == before[wide].replace("<a:noFill/></a:tcPr>", f"{fill}</a:tcPr>")
+    assert "C55A11" in after[2 * wide + 1] and ">New<" in after[2 * wide + 1]
+    named = {wide, 2 * wide + 1}
+    assert [c for i, c in enumerate(after) if i not in named] == [
+        c for i, c in enumerate(before) if i not in named
+    ]
+
+    saved = path.read_bytes()
+    for bad in ({"fill_color": "yellow"}, {"fill_color": ""}, {"fill_color": 5}, {}):
+        with pytest.raises(ValueError, match="fill_color"):
+            edit({"row": 0, "col": 0, **bad})
+    assert path.read_bytes() == saved

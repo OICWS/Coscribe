@@ -168,18 +168,26 @@ def set_gradient(shape: Any, first: str, second: str, angle: int) -> bool:
     return _put(props, fill, new, _AFTER_SHAPE_FILL)
 
 
+def set_cell_fill(cell: Any, value: str, slide: Any) -> bool:
+    return _solid(cell._tc.get_or_add_tcPr(), value, slide, ("a:headers", "a:extLst"))
+
+
 def set_text_colour(shape: Any, value: str) -> bool:
     """Colour the shape's words, page numbers and dates."""
-    body = shape._element.find(_P + "txBody")
+    lines = shape._element.iterfind(f"{_P}txBody/{_A}p")
+    return any([set_paragraph_colour(line, value, shape.part.slide) for line in lines])
+
+
+def set_paragraph_colour(paragraph: Any, value: str, slide: Any) -> bool:
     changed = False
-    for piece in body.iterfind(f"{_A}p/*"):
+    for piece in paragraph:
         if piece.tag not in (_A + "r", _A + "fld"):
             continue
         look = piece.find(_A + "rPr")
         if look is None:
             look = OxmlElement("a:rPr")
             piece.insert(0, look)
-        changed |= _solid(look, value, shape.part.slide, _AFTER_TEXT_FILL)
+        changed |= _solid(look, value, slide, _AFTER_TEXT_FILL)
     return changed
 
 

@@ -34,7 +34,7 @@ For picture redraws see `picture_measure.py`, `picture_reference.py` (text geome
 - Compile whole pages (`docs/decisions/0010-office-files-are-compiled-from-whole-page-sources.md`).
   Read the numbered design decisions in `office-agent/PPTX_DESIGN.md` before changing a tool.
 - A wrapper change must preserve the fixed tool schemas in `tests/tool_schemas/`.
-- `EditSlideText` and `EditShape` take a single target or `edits` as a JSON array string.
+- `EditSlideText` (`text_tools.py`) and `EditShape` take a single target or `edits` as a JSON array string. Paragraph and notes edits exist only as entries of `edits`, which keeps the schema short. A paragraph is named by its words, and a name that fits several is refused.
   Verify native edits with `DeckEdit` in `edit_commit.py`. For a page picture, bind the compiled page before save and verify it inside the panel commit.
 - Every write is validated against the OOXML schemas before the file is touched, for faults the edit brings in (`DeckEdit.check_schema`). Slides leave through `coscribe_pptx.slide_removal`, pictures enter through `coscribe_ooxml.upright_picture`.
 - Protect the entire generated PPTX, including themes, document settings and embedded data.
