@@ -4,7 +4,7 @@ import { tableEntry } from "./tableEntry";
 import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
 import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
-import { useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { siblingOf, type Drop } from "../../lib/slideStacks";
 import { SlideChangedError, getSlideParts, saveSlideSource, uploadSlidePicture, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
 import type { CommentStart } from "./SlideComments";
@@ -18,7 +18,7 @@ import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useFormatting } from "./useFormatting";
 import { useStackDrop } from "./useStackDrop";
-import { slideWriter } from "./SlideRecovery";
+import { useSlideDraft } from "./useSlideDraft";
 import { useHeldKeys } from "./useHeldKeys";
 import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
@@ -41,6 +41,8 @@ interface SlideEditorProps {
   pageVersion: string;
   /** Where the click that started editing was (canvas px), to select what is there. */
   firstPoint: { x: number; y: number } | null;
+  /** That click has done its work, so it is not repeated on a slide read or built again. */
+  onStarted: () => void;
   onSaved: (saved: SavedSlide) => void;
   onProblem: (message: string | null) => void;
   /** Opens a new comment on an element, at its centre. */
@@ -67,6 +69,7 @@ export function SlideEditor({
   refreshKey,
   pageVersion,
   firstPoint,
+  onStarted,
   onSaved,
   onProblem,
   onComment,
@@ -81,8 +84,8 @@ export function SlideEditor({
   const layerRef = useRef<HTMLDivElement>(null);
   const tableAt = useState<number | null>(null);
   const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0], slide.underlay);
-  const text = useTextEditing(slide.doc, nodes, slide.change);
-  const table = useTableEditing(slide.doc, nodes, slide.change, tableAt);
+  const text = useTextEditing(slide.doc, nodes, slide.change, slide.unchanged);
+  const table = useTableEditing(slide.doc, nodes, slide.change, tableAt, slide.unchanged);
   const startTyping = (at: number, point?: { x: number; y: number }) =>
     isTable(slide.doc, at) ? table.start(at, point) : text.start(at, point);
   const input = useEditorInput(slide, nodes, zoom, layerRef, onExit, startTyping);
@@ -93,7 +96,7 @@ export function SlideEditor({
   const focusLayer = useCallback(() => layerRef.current?.focus(), []);
   // After the table's own effect, which puts the caret in the cell.
   const keys = useHeldKeys(text.typing !== null || table.editing !== null);
-  const first = useFirstGesture(slide, firstPoint, input, layerRef, zoom, startTyping, keys);
+  const first = useFirstGesture(slide, firstPoint, onStarted, input, layerRef, zoom, startTyping, keys);
   const { addPicture, command, finish } = usePictureInsert(
     slide.upload, insert, onInserted, slide.doc !== null,
     text.typing !== null || table.editing !== null, () => { text.stop(); table.stop(); },
@@ -190,6 +193,7 @@ type MovePoint = Pick<PointerEvent, "pointerId" | "clientX" | "clientY" | "shift
 function useFirstGesture(
   slide: ReturnType<typeof useEditedSlide>,
   firstPoint: { x: number; y: number } | null,
+  onStarted: () => void,
   input: ReturnType<typeof useEditorInput>,
   layerRef: { current: HTMLDivElement | null },
   zoom: number,
@@ -223,6 +227,7 @@ function useFirstGesture(
     const hit = pending.current;
     pending.current = null;
     applied.current = firstPoint;
+    if (firstPoint) onStarted();
     const point = hit ?? firstPoint;
     if (!point) return;
     layerRef.current?.focus({ preventScroll: true });
@@ -679,8 +684,8 @@ function useEditedSlide(
   // A later preview can include a different author’s save. Advance only on our own reply.
   const version = useRef(pageVersion);
   const acknowledged = useRef<string[]>([]);
-  const writer = useMemo(() => slideWriter(threadId, path, onProblem), [threadId, path, onProblem]);
-  const record = (text: string) => writer(version.current, { index, text });
+  const draft = useSlideDraft(threadId, path, index, onProblem);
+  const record = (text: string) => draft.typed(version.current, text);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
   const dirty = useRef(false);
@@ -716,7 +721,7 @@ function useEditedSlide(
     edit(elements);
     const ids = elementsOf(loaded.doc).map((el) => el.id);
     const source = writeSection(loaded.doc);
-    const acknowledge = record(source);
+    const acknowledge = draft.changed(version.current, source);
     // Where a container puts what it holds is the server's layout: the slide is read again.
     const laidOut = hadStack || hasStack(loaded.doc);
     dirty.current ||= redraw || laidOut;
@@ -746,7 +751,7 @@ function useEditedSlide(
     });
   };
   const upload = useBoundUpload(threadId, path, index, onProblem, generation, invalid, queue, version);
-  return { record, upload, underlay: loaded?.underlay, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
+  return { record, unchanged: draft.unchanged, upload, underlay: loaded?.underlay, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
 }
 
 function useBoundUpload(
