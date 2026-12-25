@@ -1,6 +1,8 @@
 import type { LogItem } from "./reducer";
 
 const callOf = (item: Extract<LogItem, { kind: "tool" | "approval" }>) => JSON.stringify([item.toolName, item.arguments]);
+// The replay draws these calls as cards of their own, and the saved card says how they ended.
+const SHOWN_AS_CARDS = new Set(["ExitPlanMode", "CreateScheduledTask", "EditScheduledTask"]);
 
 /** What the conversation shows once its history arrives: the replay, with the rows a live turn
  * added on this connection. `earlier` holds the rows of the connection before it.
@@ -19,7 +21,7 @@ export function replayWithLiveRows(
   const matched = new Set<number>();
   const added: LogItem[] = [];
   for (const item of state.items) {
-    if (state.earlier.has(item.id)) continue;
+    if (state.earlier.has(item.id) || (item.kind === "tool" && SHOWN_AS_CARDS.has(item.toolName))) continue;
     if (item.kind === "agent") {
       const text = item.text.trim();
       if (item.streaming ? !state.turnInFlight : text === "") continue;

@@ -63,6 +63,12 @@ describe("a history that arrives after the running turn's events", () => {
     expect(rows(run(again, finished))).toEqual(["Make a deck", "BuildPresentation:built", "Once more", "BuildPresentation:built"]);
   });
 
+  it("shows a plan answered in another tab as its card only", () => {
+    const plan = { tool_name: "ExitPlanMode", arguments: { plan: "1. Draft" }, result: "Approved", is_error: false };
+    const loaded = run(opened(), { type: "tool_result", ...plan }, history(asked, { kind: "tool", ...plan }));
+    expect(loaded.items.map((item) => item.kind)).toEqual(["user", "plan"]);
+  });
+
   it("drops what the connection before it showed, and an approval the server sends again", () => {
     const old = run(opened(), history(asked), started);
     const back = run(old, { type: "local_connection_reset" }, waits("Write", {}), history(asked, saved));
