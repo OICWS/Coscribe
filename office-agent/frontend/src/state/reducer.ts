@@ -31,13 +31,13 @@ export type LogItem =
       kind: "tool";
       toolName: string;
       arguments: Record<string, unknown>;
+      startedAt?: number; // When this page saw the call start; one read from the history has none.
       result?: unknown;
       /** True iff the call errored (ToolMessage.status == "error" --
        * see wire.ts's ToolResultEvent/HistoryEntry). Absent, not false,
        * until a result actually arrives -- same "no data yet" convention
        * `result` itself uses. */
       isError?: boolean;
-      startedAt?: number; // When this page saw the call start; one read from the history has none.
     }
   | {
       id: string;
