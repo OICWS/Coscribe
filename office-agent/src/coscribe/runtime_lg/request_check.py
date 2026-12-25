@@ -233,12 +233,15 @@ _READERS: dict[str, Callable[[Path], tuple[list[str], list[str]]]] = {
 # What a reader puts before a line to say where it stands, and after a sheet's name its range.
 _PLACE = re.compile(r"^(?:\s*\[[^\]]*\])+|^\d+: ")
 _RANGE = re.compile(r"^(\[sheet\] .*) \([^()]*\)$")
+# What a formula is written with is not what its cell shows.
+_FORMULA = re.compile(r"(?:^|(?<= \| ))=.*?(?= \| |$)")
 
 
 def _final_text(text: list[str]) -> str:
     """The words the finished file shows, which is less than `_all_words`: not what its package
     also holds, such as a style's name, a tracked deletion or a text no cell has any more."""
-    return "\n".join(_PLACE.sub("", _RANGE.sub(r"\1", line)) for line in text)
+    lines = (_PLACE.sub("", _RANGE.sub(r"\1", line)) for line in text)
+    return "\n".join(_FORMULA.sub("", line) for line in lines)
 
 
 def _all_words(path: Path, text: list[str]) -> str | None:

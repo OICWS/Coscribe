@@ -63,9 +63,12 @@ def names_it(text: str, named: str) -> bool:
 
 def replaced(request: str, named: Sequence[str]) -> dict[str, str]:
     """What the request says gives way to what: `Draft` to `Final`. Two names it only gives one
-    after the other, such as a total to keep and a reserve to set, are no such pair."""
+    after the other, such as a total to keep and a reserve to set, are no such pair. Nor is a name
+    it gives twice: `Draft` can be replaced in one place and kept in another."""
     pairs: dict[str, str] = {}
     for old in named:
+        if len(re.findall(rf"(?<!\w){re.escape(old)}(?!\w)", request, re.IGNORECASE)) > 1:
+            continue
         for new in named:
             if old != new and re.search(
                 rf"{re.escape(old)}{_INTO}{re.escape(new)}(?!\w)", request, re.IGNORECASE

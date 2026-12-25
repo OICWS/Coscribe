@@ -195,6 +195,30 @@ def test_a_tracked_deletion_is_not_the_text_it_took_out(tmp_path: Path) -> None:
     assert _note(tmp_path, said, request=request)
 
 
+def test_a_text_replaced_in_one_place_and_kept_in_another_is_looked_at(tmp_path: Path) -> None:
+    request = (
+        "Finish the record: change the heading from `Draft` to `Final`, but keep Draft in the "
+        "appendix, set the date, keep the title, and keep the closing line."
+    )
+    said = _script(tmp_path / "r.docx", ["Draft", "Appendix", "Draft"], ["Final", "Appendix", "-"])
+    assert _note(tmp_path, said, request=request)
+
+
+def test_an_amount_inside_a_formula_is_not_the_amount_shown(tmp_path: Path) -> None:
+    request = (
+        "Finish the sheet: set the total to 1,140, keep the header, keep the notes, keep the "
+        "formats, and keep the column widths."
+    )
+    for total in ("=1140*2", 1140):
+        book = Workbook()
+        book.active.append(["Total", total, "note"])
+        book.save(tmp_path / "b.xlsx")
+        change = {"where": {"cell": "B1"}, "before": "", "after": str(total)}
+        entry = {"file": "b.xlsx", "changes": [change]}
+        said = {"files_written": ["b.xlsx"], "what_changed": [entry]}
+        assert (_note(tmp_path, said, request=request) is None) is (total == 1140)
+
+
 def test_a_request_to_take_names_out_is_always_looked_at(tmp_path: Path) -> None:
     request = (
         "Before I share this: remove all personal information, change the status to `Final`, "
