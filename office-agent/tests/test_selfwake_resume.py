@@ -121,8 +121,7 @@ async def test_past_due_timer_wake_resumes_its_thread(
 ) -> None:
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="good morning!")])
-    checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         wake_store = WakeStore(settings.state_dir)
         wake_store.save(
@@ -152,8 +151,7 @@ async def test_future_timer_wake_stays_pending(
 ) -> None:
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="too early")])
-    checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         wake_store = WakeStore(settings.state_dir)
         wake_store.save(
@@ -200,8 +198,7 @@ async def test_wake_hitting_a_gated_tool_call_resolves_promptly_not_hangs(
     settings = _settings(tmp_path)
     call = ToolCall(name="Write", args={"path": "note.txt", "content": "hi"}, id="call_1")
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="", tool_calls=[call])])
-    checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         wake_store = WakeStore(settings.state_dir)
         wake_store.save(
@@ -237,8 +234,7 @@ async def test_unattended_wake_in_auto_mode_keeps_the_persons_file(
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=[call]), AIMessage(content="done")]
     )
-    checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         make_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
 
         async def get_session(thread_id: str) -> ChatSessionLG:
@@ -283,8 +279,7 @@ async def test_task_wake_fires_once_the_background_task_is_no_longer_running(
             exit_code=0,
         )
     )
-    checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         wake_store = WakeStore(settings.state_dir)
         wake_store.save(
@@ -322,8 +317,7 @@ async def test_task_wake_stays_pending_while_the_task_is_still_running(
     task_store.save(running)
     # A task this process holds no handle for counts as interrupted, not running.
     monkeypatch.setitem(background_tasks._LIVE, "task-2", (running, object()))
-    checkpoint_path = tmp_path / "checkpoints.sqlite"
-    async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(settings, checkpointer, fake_model, monkeypatch)
         wake_store = WakeStore(settings.state_dir)
         wake_store.save(
@@ -368,7 +362,7 @@ async def test_a_chain_of_sub_agent_reports_winds_down_then_waits_for_the_user(
     fake_model = FakeToolCallingChatModel(
         responses=[AIMessage(content=f"noted {i}") for i in range(3)]
     )
-    async with CheckpointConversations.open(tmp_path / "c.sqlite") as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         session = await (await _make_get_session(settings, checkpointer, fake_model, monkeypatch))(
             "thread-1"
         )
