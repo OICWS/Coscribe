@@ -32,10 +32,22 @@ _QUOTE = r"[\s`\"'“”‘’「」]*"
 _INTO = rf"{_QUOTE}(?:→|->|=>|改为|改成|换成|替换为|替换成|变为){_QUOTE}"
 # These alone can as well add one amount to another.
 _WITH_VERB = rf"{_QUOTE}\b(?:to|with|into)\b{_QUOTE}"
-# Earlier in its sentence, these make of a replacement one that is unwanted or may be.
+# Earlier in its sentence, these make a replacement unwanted. Later ones guard something else.
 _NOT_ASKED = re.compile(
-    r"\b(?:not|never|no|without|avoid|instead|rather|unless|if|only|cannot|stop|undo|revert)\b"
-    r"|n['’]t\b|不|别|勿|莫|禁|如果|若|除非|撤销|避免",
+    r"\b(?:not|never|no|without|avoid|instead|rather|cannot|stop|undo|revert)\b"
+    r"|n['’]t\b|不|别|勿|莫|禁|撤销|避免",
+    re.IGNORECASE,
+)
+# Anywhere in its sentence, these can tie it to something only a reader can tell.
+_MAYBE = re.compile(
+    r"\b(?:only|when|whenever|where|wherever|after|before|until|once|while|except|subject)\b"
+    r"|仅|只|后|前|时|才|除了",
+    re.IGNORECASE,
+)
+# These do so from another sentence too.
+_CONDITION = re.compile(
+    r"\b(?:if|unless|provided|providing|assuming|otherwise|in case|as long as|approv\w*"
+    r"|condition(?:al(?:ly)?)?)\b|如果|如若|若|假如|要是|除非|否则|前提|条件|批准|同意|获批",
     re.IGNORECASE,
 )
 _SENTENCE_END = re.compile(r"[.;!?。；！？\n](?=\s|$|[^\x00-\x7f])")
@@ -77,6 +89,8 @@ def replaced(request: str, named: Sequence[str]) -> dict[str, str]:
     it gives twice: `Draft` can be replaced in one place and kept in another. A replacement it
     forbids or ties to a condition is left to the closing check too."""
     pairs: dict[str, str] = {}
+    if _CONDITION.search(request):
+        return pairs
     for old in named:
         if len(re.findall(rf"(?<!\w){re.escape(old)}(?!\w)", request, re.IGNORECASE)) > 1:
             continue
@@ -85,8 +99,9 @@ def replaced(request: str, named: Sequence[str]) -> dict[str, str]:
             stated = rf"{one}{_INTO}{other}|{_VERB}(?<!\w){one}{_WITH_VERB}{other}"
             if old == new or (found := re.search(stated, request, re.IGNORECASE)) is None:
                 continue
-            sentence = _SENTENCE_END.split(request[: found.end()])[-1]
-            if _NOT_ASKED.search(sentence) is None:
+            before = _SENTENCE_END.split(request[: found.end()])[-1]
+            sentence = before + _SENTENCE_END.split(request[found.end() :])[0]
+            if _NOT_ASKED.search(before) is None and _MAYBE.search(sentence) is None:
                 pairs[old] = new
     return pairs
 
