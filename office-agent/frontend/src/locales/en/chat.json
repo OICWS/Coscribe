@@ -514,6 +514,7 @@
   "completedAction": "{verb}",
   "ongoing": "{verb}",
   "refused": "Not allowed to {verb}",
+  "refusedActions": "Not allowed: {count} actions",
   "failedAction": "Failed to {verb}",
   "verbSeparator": ": ",
   "unitsCommand": {
