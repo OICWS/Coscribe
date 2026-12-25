@@ -473,7 +473,7 @@ class FileToolkit:
         if file_path.is_dir():
             raise ValueError(
                 f"Path is a directory: {path} -- DeleteFile only removes a single "
-                "file; use RunPython for a whole directory."
+                "file. Directory deletion is not supported."
             )
         # Loaded on first use: only a delete needs it.
         from send2trash import send2trash
@@ -497,7 +497,7 @@ class FileToolkit:
                 raise ValueError(
                     f"Destination already exists and is a directory: {destination} "
                     "-- MoveFile won't merge into or replace an existing "
-                    "directory; use RunPython for that."
+                    "directory. Give the full, new destination path instead."
                 )
             if not overwrite:
                 raise FileExistsError(f"Destination already exists: {destination}")
@@ -754,8 +754,7 @@ def build_file_tools(
         delete"; the destination in any writable folder. `destination` must not already exist unless
         `overwrite=True` -- and even then, an existing *directory* at
         `destination` is always rejected (moving into vs. replacing it is
-        ambiguous either way overwrite is set); use RunPython for
-        that case.
+        ambiguous either way overwrite is set). Give the full, new destination path.
 
         Args:
             source: file or directory to move, relative to the workspace
