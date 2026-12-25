@@ -485,6 +485,43 @@ test("the source title and mixed text keep their in-place controls at 25% zoom",
   await expect(editor).toHaveText("Annual results");
 });
 
+test("#1382 a double-click and Escape write nothing, however the section spells its text", async ({ page }) => {
+  const name = freshDeckName();
+  const text = `Source <strong>rich</strong> original<br/>`;
+  await openSectionDeck(page, name, `<section>
+  <p id="word" style="left:160px;top:140px;width:900px;height:120px;font-size:32px">${text}</p>
+  <table id="grid" style="left:160px;top:380px;width:900px;height:240px;font-size:28px"><tr><th><strong>Name</strong></th></tr><tr><td>Alpha</td></tr></table>
+</section>`);
+  const files = () => [readFileSync(join(WORKSPACE!, name + ".pptx")), pageSource(name, "01.html")];
+  const before = files();
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().includes("/slides/")) writes.push(request.url());
+  });
+  const editor = page.locator('[contenteditable="true"]');
+  for (const [x, y] of [[300, 165], [300, 560]]) {
+    await clickSlide(page, x, y);
+    await settled(page);
+    await clickSlide(page, x, y, { dbl: true });
+    await expect(editor.first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+  }
+  // Typing that is taken back leaves the files and no draft either.
+  await clickSlide(page, 300, 165, { dbl: true });
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect(writes.every((url) => url.endsWith("/slides/drafts"))).toBe(true);
+  expect(files()).toEqual(before);
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  const read = page.waitForResponse((response) => response.url().includes("/slides/drafts?"));
+  await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+  expect(await (await read).json()).toEqual([]);
+});
+
 for (const scenario of ["panel closes", "save fails", "save reply is lost"]) {
   test(`private slide draft survives when the ${scenario}`, async ({ page }) => {
     const name = freshDeckName();
@@ -512,10 +549,10 @@ for (const scenario of ["panel closes", "save fails", "save reply is lost"]) {
     await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
     await page.getByRole("button", { name: `${name}.pptx Read` }).click();
     const offer = page.getByRole("region", { name: "Slide recovery" });
-    await expect(offer).toContainText("Unsaved draft · Slide 1");
+    await expect(offer).toContainText("Slide 1 has an unsaved draft");
     if (lost) {
       await expect(offer.getByText("Apply draft")).toHaveCount(0);
-      await expect(offer.getByText("Download copy")).toBeVisible();
+      await expect(offer.getByText("Download draft content (.txt)")).toBeVisible();
       await offer.getByText("Discard draft").click();
     } else {
       expect(file()).toEqual(original);
