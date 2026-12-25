@@ -110,12 +110,12 @@ def _converted_csv(file: Path) -> Response | None:
     try:
         text, encoding = decode_csv(raw)
     except UnicodeDecodeError:
-        text, encoding = "", ""
-    if encoding == "utf-8":
-        return None
-    # GB18030 accepts most byte pairs, so a binary file would "decode" into noise.
+        encoding = ""
+    # Text holds no NUL, and GB18030 accepts most byte pairs: a binary file would become noise.
     if not encoding or b"\x00" in raw:
         return JSONResponse({"error": "Not text in an encoding the app reads"}, status_code=415)
+    if encoding == "utf-8":
+        return None
     # The length sent is the converted text's, so the page can't take it for the file's own size.
     headers = {**_RAW_HEADERS, "X-Decoded-From": encoding}
     return Response(text.encode("utf-8"), media_type="text/csv", headers=headers)

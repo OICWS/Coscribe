@@ -147,12 +147,14 @@ def test_bytes_that_are_no_text_are_refused_not_guessed_and_a_long_file_is_sent_
         workspace.mkdir(exist_ok=True)
         (workspace / "broken.csv").write_bytes(b"site\xff\xff,1\r\n")
         (workspace / "book.csv").write_bytes(b"PK\x03\x04\x00\xb1\xb1")
+        # A NUL far into a file that is UTF-8 otherwise.
+        (workspace / "late.csv").write_bytes(b"a,b\r\n" * 4 + b"\x00")
         (workspace / "long.csv").write_bytes(long)
         refused = [
             client.get(f"{base}/{name}", params={"decoded": "true"}).status_code
-            for name in ("broken.csv", "book.csv")
+            for name in ("broken.csv", "book.csv", "late.csv")
         ]
         sent = client.get(f"{base}/long.csv", params={"decoded": "true"})
 
-    assert refused == [415, 415]
+    assert refused == [415, 415, 415]
     assert sent.content == long and "x-decoded-from" not in sent.headers
