@@ -108,8 +108,8 @@ export function filesByName(calls: Iterable<Call>): Map<string, string> {
 /** What a mention's link carries, so the renderer can tell it from a web link. */
 export const FILE_LINK = "coscribe-file:";
 
-/** The path in a mention's link. The markdown pipeline percent-encodes what is not ASCII in a link,
- * so a file named in Chinese arrives as `%E6%96...`. */
+/** The path in a mention's link, which carries it percent-encoded: a file can have `%20` in its own
+ * name, and the markdown pipeline leaves that as it is while encoding what is not ASCII. */
 export function fileLinkPath(href: string): string {
   const path = href.slice(FILE_LINK.length);
   try {
@@ -133,7 +133,7 @@ const escapeForPattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "
 export function remarkFileChips(files: ReadonlyMap<string, string>) {
   const names = [...files.keys()].sort((a, b) => b.length - a.length);
   const pattern = names.length ? new RegExp(`(?<![\\w./\\\\-])(${names.map(escapeForPattern).join("|")})(?![\\w-])`, "g") : null;
-  const link = (name: string): Node => ({ type: "link", url: FILE_LINK + (files.get(name) ?? name), children: [{ type: "text", value: name }] });
+  const link = (name: string): Node => ({ type: "link", url: FILE_LINK + encodeURIComponent(files.get(name) ?? name), children: [{ type: "text", value: name }] });
   const walk = (node: Node) => {
     if (!node.children || ["link", "linkReference", "code", "definition"].includes(node.type)) return;
     node.children = node.children.flatMap((child): Node[] => {

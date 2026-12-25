@@ -47,10 +47,9 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
         `template_path`, if given, is an existing .pptx file (e.g. one with
         the user's own branding/theme) to build the new deck on: its theme,
         fonts, and colors carry over, and its own slides are removed before
-        the new ones from `content` are added. The template needs at least
-        the standard "Title and Content" and "Title Only" layouts; a
-        template missing those raises a clear error rather than a
-        confusing one deep inside slide creation.
+        the new ones from `content` are added. Each slide uses a layout of
+        the template with a title and room for its text; a template that
+        has none is refused.
 
         `theme`, if given, gives a from-scratch deck (no `template_path`
         needed) a cohesive background/color/typography identity instead of

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import errno
-import getpass
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -26,8 +25,8 @@ from ...tools import (
     add_doc_asset,
     add_doc_comment,
     delete_doc_comment,
-    docx_from_markdown,
-    docx_markdown,
+    doc_body,
+    docx_from_doc,
     edit_doc_comment,
     mark_doc_comment_sent,
     read_doc_asset,
@@ -40,6 +39,7 @@ from ...tools import (
     restore_doc_version,
     save_doc_edits,
 )
+from ..comment_author import person_name, reply_author
 from ..doc_drafts import read_drafts, store_draft
 from ..schemas import (
     DocCommentNew,
@@ -175,11 +175,6 @@ def _restore_route(router: APIRouter, state: AppState) -> None:
     router.add_api_route("/api/threads/{thread_id}/doc/restore", restore, methods=["POST"])
 
 
-def _author() -> str:
-    # Word names a reviewer after the computer's user until one is set; comments do the same.
-    return getpass.getuser()
-
-
 async def _run(job: Callable[..., Any], *args: Any) -> Any:
     """`job` off the event loop, or the response its failure gets."""
     try:
@@ -221,24 +216,14 @@ def _export_route(router: APIRouter, state: AppState) -> None:
 
 
 def _word_file(file: Path, version: str | None) -> bytes:
-    from secrets import token_hex
-    from urllib.parse import unquote
-
-    pictures: dict[str, tuple[bytes, str]] = {}
-
-    def picture(src: str, alt: str) -> str | None:
+    def picture(src: str) -> bytes | None:
         try:
-            asset = read_doc_asset(file, unquote(src))
+            asset = read_doc_asset(file, src)
         except OSError:
             return None
-        if asset is None:
-            return None
-        marker = f"§picture:{token_hex(16)}§"
-        pictures[marker] = (asset[0], alt)
-        return marker
+        return asset[0] if asset else None
 
-    content = docx_markdown(file, expected=version, picture=picture)
-    return docx_from_markdown(content, pictures=pictures)
+    return docx_from_doc(doc_body(file, expected=version, picture=picture))
 
 
 def _asset_routes(router: APIRouter, state: AppState) -> None:
@@ -290,7 +275,7 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
                 file,
                 block=body.block,
                 text=body.text,
-                author=_author(),
+                author=person_name(),
                 sent=body.sent,
                 quote=body.quote,
                 seen=body.block_text,
@@ -301,9 +286,9 @@ def _comment_routes(router: APIRouter, state: AppState) -> None:
         file = await _file(thread_id, body.path)
         if isinstance(file, JSONResponse):
             return file
-        author = "coscribe" if body.from_coscribe else _author()
+        author = reply_author(body.from_coscribe)
         return await _run(
-            lambda: reply_to_doc_comment(file, comment_id, text=body.text, author=author)
+            lambda: reply_to_doc_comment(file, comment_id, text=body.text, **author)
         )
 
     router.add_api_route(base, get_comments, methods=["GET"])

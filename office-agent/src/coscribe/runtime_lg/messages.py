@@ -309,15 +309,35 @@ _ATTACHED_FILES_RE = re.compile(
 )
 
 
+def attached_files_note(paths: list[str]) -> str:
+    """The note naming the files a message came with, as the composer writes it: a list with a
+    comma in one of its names is JSON, or that name would come back as two files."""
+    plain = not any(", " in path or path.startswith("[") for path in paths)
+    listed = ", ".join(paths) if plain else json.dumps(
+        paths, ensure_ascii=False, separators=(",", ":")
+    )
+    return f"(Attached files, now in the workspace: {listed})"
+
+
+def _noted_paths(noted: str) -> list[str]:
+    if noted.startswith("["):
+        try:
+            paths = json.loads(noted)
+        except ValueError:
+            paths = None  # a name that starts with a bracket, noted before JSON was used
+        if isinstance(paths, list) and all(isinstance(path, str) for path in paths):
+            return paths
+    return [path for path in noted.split(", ") if path]
+
+
 def split_attached_files(text: str) -> tuple[str, list[str]]:
     """A user message's text without the note that names the files it came with, and those
     files' workspace paths. The note stays in what the model reads; the page shows the files as
-    cards instead (the composer joins the paths with ", ")."""
+    cards instead."""
     found = _ATTACHED_FILES_RE.search(text)
     if found is None:
         return text, []
-    paths = [path for path in found.group("paths").split(", ") if path]
-    return text[: found.start()], paths
+    return text[: found.start()], _noted_paths(found.group("paths"))
 
 
 _OPEN_QUESTION_NOTE_RE = re.compile(

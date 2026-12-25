@@ -169,7 +169,7 @@ Nothing is pushed to `main` directly.
   reviews).
 - A PR that loosens a limit only the maintainer raises (decision 0009: the ratchet baseline, the
   size budgets in `quality/budgets.json`, import exceptions, the coverage floor, checks turned off
-  in `pyproject.toml`) says why on a `Loosened:` line and waits for the maintainer's
+  in `pyproject.toml`, a browser spec that stops running before a merge) says why on a `Loosened:` line and waits for the maintainer's
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
@@ -200,6 +200,9 @@ A changed tool signature or description edits that tool's file in `tests/tool_sc
 same PR: `UPDATE_TOOL_SCHEMAS=1 pytest tests/test_tool_schema_snapshot.py` rewrites them, on any
 Python (descriptions are hashed without their indentation). One file per tool and no totals, so
 two PRs that change different tools never conflict there.
+
+A new Office tool, operation or chart kind needs an edit in `tests/openxml/`. CI checks what the
+edits write against Microsoft's schema (`scripts/openxml_check/README.md`).
 
 A test that fails and then passes on the one rerun CI allows (`--reruns 1`) is a flake, not a
 pass: the run lists it at the end and in the job summary. Open an issue for it and mark it

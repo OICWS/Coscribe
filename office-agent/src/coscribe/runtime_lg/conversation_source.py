@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 
 from ..config import Settings
 from ..runtime import Environments
+from ..state_files import UnreadableChat
 from ..thread_paths import script_output_dir
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -30,6 +31,7 @@ from .checkpoints import (
     short_of_start,
 )
 from .messages import (
+    attached_files_note,
     extract_text,
     is_plan_check,
     serialize_history_for_ws_lg,
@@ -184,7 +186,7 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     # one user position so that an edit in a later visible turn still targets its own turn.
     notice = "[Folder access changed]"
     if kept:
-        notice += f"\n(Attached files, now in the workspace: {', '.join(kept)})"
+        notice += f"\n{attached_files_note(kept)}"
     metadata = dict(first.response_metadata)
     metadata.pop("coscribe_open_file", None)
     return [HumanMessage(notice, id=first.id, response_metadata=metadata)]
@@ -328,7 +330,12 @@ class CheckpointConversations:
 
     async def read(self, thread_id: str) -> Transcript | None:
         """Read a stored thread without opening a session or constructing a graph."""
-        checkpoint = await self._checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+        try:
+            config = {"configurable": {"thread_id": thread_id}}
+            checkpoint = await self._checkpointer.aget_tuple(config)
+        except UnreadableChat:
+            # The sidebar still has the id for deletion. Opening a chat reads the graph directly.
+            return None
         if checkpoint is None:
             return None
         data = checkpoint.checkpoint

@@ -188,8 +188,10 @@ def _with_style(start_tag: str, style: dict[str, str]) -> str:
     if found:
         for part in (found.group(1) or found.group(2) or "").split(";"):
             name, sep, value = part.partition(":")
-            if sep and name.strip():
-                declarations[name.strip().lower()] = value.strip()
+            name = name.strip()
+            if sep and name:
+                # CSS reads the case of a custom property only: --Brand and --brand are two.
+                declarations[name if name.startswith("--") else name.lower()] = value.strip()
     for name, value in style.items():
         if value:
             declarations[name] = value

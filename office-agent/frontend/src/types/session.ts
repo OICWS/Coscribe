@@ -39,6 +39,8 @@ export type ThreadRenameResult = { thread_id: string; title: string } | { error:
 export interface CommandInfo {
   name: string;
   description: string;
+  /** "app": one of the app's own, which the page describes in its own language. */
+  source?: "app";
 }
 
 export type CommandsResponse = CommandInfo[];

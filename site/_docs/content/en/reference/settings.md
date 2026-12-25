@@ -18,7 +18,7 @@ Click the gear at the top right to open **Settings**. In the desktop app, you ca
 | Setting | What it does |
 |---|---|
 | **Theme** | Light, dark, or the same as Windows. |
-| **Interface font** | Choose Figtree, the system font or OpenDyslexic for menus, panels and conversations. |
+| **Interface font** | Choose Figtree, Figtree + Simplified Chinese, Segoe UI, the system font or OpenDyslexic for menus, panels and conversations. If Segoe UI isn’t installed, Coscribe uses the system font. |
 | **Motion** | **Reduced** cuts animation in streaming replies and elsewhere. |
 | **Conversation view** | **Simple** shows each reply without the steps behind it, and one line saying what Coscribe is doing. **Detailed** shows every step. |
 | **What should Coscribe call you?** | The name in the greeting on the home screen. |

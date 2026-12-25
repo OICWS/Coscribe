@@ -63,7 +63,11 @@ export const setChartTitle = (el: Element, title: string) =>
     else delete spec.title;
   });
 
-export const showsLegend = (el: Element) => readSpec(el)?.show_legend === true;
+/** As the engine reads it: the chart's own key, whatever it holds, before the one in its style. */
+export const showsLegend = (el: Element) => {
+  const spec = record(readSpec(el));
+  return Boolean(Object.hasOwn(spec, "show_legend") ? spec.show_legend : record(spec.style).show_legend);
+};
 export const setLegend = (el: Element, on: boolean) => update(el, (spec) => void (spec.show_legend = on));
 
 export const showsLabels = (el: Element) => {

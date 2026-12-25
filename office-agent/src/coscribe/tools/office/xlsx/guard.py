@@ -98,14 +98,14 @@ def inventory(path: Path) -> Counter[str]:
 
 def load_watching(path: Path) -> tuple[Any, list[str]]:
     """The workbook, and the features openpyxl says it will drop when it saves."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     from .chart_labels import install_chart_readers
 
     install_chart_readers()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        workbook = load_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
+        workbook = open_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
     dropped = sorted(
         {
             str(w.message).split(" is not supported")[0]

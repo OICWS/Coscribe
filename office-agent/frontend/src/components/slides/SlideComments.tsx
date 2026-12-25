@@ -4,11 +4,13 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState, type Keyboard
 import { createPortal } from "react-dom";
 import {
   addComment,
+  authorName,
   commentMessage,
   commentPlace,
   deleteComment,
   elementAt,
   getComments,
+  isAnswered,
   replyChannel,
   replyToComment,
   resolveComment,
@@ -55,7 +57,7 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
     channel.onmessage = () => { answerSaved(); void refresh(); };
     return () => channel.close();
   }, [threadId, path, refresh]);
-  const waiting = comments.some((c) => c.sent && !c.resolved && !c.replies.some((r) => r.author === "coscribe"));
+  const waiting = comments.some((c) => c.sent && !c.resolved && !isAnswered(c));
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh(), ANSWER_POLL_MS);
@@ -207,7 +209,7 @@ function CommentPin({ comment, onOpen }: { comment: SlideComment; onOpen: (slide
   return (
     <button
       type="button"
-      aria-label={copy("by", { author: comment.author, text: comment.text })}
+      aria-label={copy("by", { author: authorName(comment), text: comment.text })}
       className={`absolute z-[5] flex h-7 w-7 -translate-y-full items-center justify-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold text-white shadow ${comment.resolved ? "bg-[var(--muted)]" : "bg-[var(--accent)]"}`}
       style={{ left: `${comment.x * 100}%`, top: `${comment.y * 100}%` }}
       onClick={(e) => {
@@ -216,7 +218,7 @@ function CommentPin({ comment, onOpen }: { comment: SlideComment; onOpen: (slide
         if (slide) onOpen(slide);
       }}
     >
-      {comment.author.charAt(0).toUpperCase()}
+      {authorName(comment).charAt(0).toUpperCase()}
     </button>
   );
 }
@@ -346,7 +348,7 @@ function Thread({
   onClose: () => void;
 }) {
   const reply = useSentText();
-  const waiting = comment.sent && !comment.replies.some((r) => r.author === "coscribe");
+  const waiting = comment.sent && !isAnswered(comment);
   const iconButton =
     "flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
   return (
@@ -369,7 +371,7 @@ function Thread({
       <div className="max-h-[260px] space-y-2.5 overflow-auto">
         {[{ author: comment.author, text: comment.text }, ...comment.replies].map((entry, i) => (
           <div key={i}>
-            <div className="text-[13px] font-semibold text-[var(--fg)]">{entry.author}</div>
+            <div className="text-[13px] font-semibold text-[var(--fg)]">{authorName(entry)}</div>
             <div className="whitespace-pre-wrap text-sm text-[var(--fg)]">{entry.text}</div>
           </div>
         ))}

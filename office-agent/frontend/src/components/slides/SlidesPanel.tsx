@@ -84,7 +84,8 @@ export function SlidesPanel({
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
   const slides = deck?.slides ?? [];
-  const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, editorKey]));
+  // The editor lets no slide change through while it reads the deck again, which each click on a link starts.
+  const ui = useSlidesUi(slides.length, refreshing ? undefined : at, JSON.stringify([threadId, path, editorKey]));
   const { index, view, setCurrent } = ui;
   const savedAt = (at: number, result: SlideSave) => { edits.changed(result); setCurrent(at); };
   // Keep controls locked through the read of the newly written version.

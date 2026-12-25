@@ -4,10 +4,11 @@ A model often ends a turn with tasks of its own plan still open, or with a Word,
 PowerPoint file it wrote that doesn't open, and the user has to say "you didn't finish" or "the
 file is broken"; the turn-end check reads the plan and opens those files (delivery_check.py) when
 the model stops, and sends what it finds back once per turn. After a request of many parts the
-same note holds the request beside what those files contain (request_check.py). A model that lost
-track also makes the same read again, and the repeat note on that call's result says so, rather
-than blocking a call that may be right (the file may have changed, or an earlier result may have
-been cleared from the context)."""
+same note holds the request beside what those files contain (request_check.py), and after a
+request to take something private out it names what the files still hold (removal_check.py). A
+model that lost track also makes the same read again, and the repeat note on that call's result
+says so, rather than blocking a call that may be right (the file may have changed, or an earlier
+result may have been cleared from the context)."""
 
 from __future__ import annotations
 
@@ -322,7 +323,7 @@ def _receipt_line(content: str, *, script: bool) -> str:
         return f"Verified that the saved bytes match the whole file replacement. {_VISUAL}"
     return (
         "The comparison found only requested edits and allowed consequences "
-        f"in the fields it checked. {_VISUAL}"
+        f"in the fields it checked. Don't check this edit again with a script. {_VISUAL}"
     )
 
 

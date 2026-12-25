@@ -70,7 +70,7 @@ describe("remarkFileChips", () => {
       children: { children: { type: string; value?: string; url?: string }[] }[];
     };
     const kinds = tree.children[0].children.map((n) => `${n.type}:${n.value ?? n.url}`);
-    expect(kinds).toEqual(["text:I wrote ", `link:${FILE_LINK}reports/SDD.docx`, "text:, see ", `link:${FILE_LINK}reports/SDD.docx`, "text:."]);
+    expect(kinds).toEqual(["text:I wrote ", `link:${FILE_LINK}reports%2FSDD.docx`, "text:, see ", `link:${FILE_LINK}reports%2FSDD.docx`, "text:."]);
   });
 
   it("leaves a name that is part of a longer word or path, one inside a link and one in a code block", () => {
@@ -93,4 +93,12 @@ describe("fileLinkPath", () => {
     expect(fileLinkPath(`${FILE_LINK}made.docx`)).toBe("made.docx");
     expect(fileLinkPath(`${FILE_LINK}100%.docx`)).toBe("100%.docx");
   });
+});
+
+it("links a name with a percent escape of its own to that file, not to the one with a space", () => {
+  const name = "Rebate%20plan.xlsx";
+  const tree = { type: "root", children: [{ type: "paragraph", children: [{ type: "text", value: `See ${name}` }] }] };
+  remarkFileChips(new Map([[name, name]]))()(tree);
+  const link = tree.children[0].children[1] as unknown as { url: string };
+  expect(fileLinkPath(link.url)).toBe(name);
 });

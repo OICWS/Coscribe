@@ -7,9 +7,23 @@ export type AttachmentView =
   | { kind: "file"; name: string; path: string };
 
 /** The line that tells the model which workspace files a message came with. The server takes it back
- * off a replayed message and gives the page the paths (`split_attached_files`). */
+ * off a replayed message and gives the page the paths (`split_attached_files`). A list with a
+ * comma in one of its names is written as JSON, or that name would come back as two files. */
 export function attachedFilesNote(paths: string[]): string {
-  return `(Attached files, now in the workspace: ${paths.join(", ")})`;
+  const plain = !paths.some((path) => path.includes(", ") || path.startsWith("["));
+  return `(Attached files, now in the workspace: ${plain ? paths.join(", ") : JSON.stringify(paths)})`;
+}
+
+function notedPaths(noted: string): string[] {
+  if (noted.startsWith("[")) {
+    try {
+      const paths: unknown = JSON.parse(noted);
+      if (Array.isArray(paths) && paths.every((path) => typeof path === "string")) return paths;
+    } catch {
+      // A name that starts with a bracket, noted before lists were written as JSON.
+    }
+  }
+  return noted.split(", ").filter(Boolean);
 }
 
 const FILES_NOTE = /\n*\(Attached files, now in the workspace: ([\s\S]+)\)\s*$/;
@@ -18,7 +32,7 @@ const FILES_NOTE = /\n*\(Attached files, now in the workspace: ([\s\S]+)\)\s*$/;
 export function splitAttachedFiles(text: string): { text: string; files: string[] } {
   const found = FILES_NOTE.exec(text);
   if (!found) return { text, files: [] };
-  return { text: text.slice(0, found.index), files: found[1].split(", ").filter(Boolean) };
+  return { text: text.slice(0, found.index), files: notedPaths(found[1]) };
 }
 
 // The folders `/api/upload` keeps pictures in (decision 0044).

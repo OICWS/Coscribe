@@ -138,5 +138,11 @@
   "retryHelp": "对话还没加载好。你可以重试，也可以先查看设置或其他页面。",
   "connecting": "正在加载对话…",
   "retryChat": "重新加载对话",
-  "wait": "等助手回复完就可以使用命令了。"
+  "wait": "等助手回复完就可以使用命令了。",
+  "commandCompact": "总结此对话，腾出上下文空间",
+  "commandClear": "归档此对话，并在同一工作区开始新对话",
+  "commandDoctor": "检查 Coscribe 在这台电脑上所需的组件",
+  "commandFork": "将此对话复制为新对话并打开（用法：/fork [名称]）",
+  "commandInit": "浏览工作区，并编写或更新 OVERVIEW.md",
+  "commandCreateSkill": "将此对话转换为可重复使用的技能（用法：/create-skill <名称>）"
 }

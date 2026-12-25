@@ -20,6 +20,7 @@ from ..drawingml.utils import (
     px_to_emu,
     text_has_rtl_characters,
     text_uses_rtl,
+    text_runs_xml,
 )
 from .chart_style import _fallback_text_attr_values, _font_face_xml, _most_common_value
 from .marker_common import (
@@ -104,16 +105,15 @@ def _table_text_run(
             '</a:solidFill><a:prstDash val="solid"/></a:ln>'
         )
     rtl_xml = '<a:rtl val="1"/>' if text_has_rtl_characters(text) else ''
-    space_attr = ' xml:space="preserve"' if text != text.strip() else ""
-    return (
-        f'<a:r><a:rPr{language_attr}{alt_language_attr}{size_attr}{bold_attr}'
+    return text_runs_xml(
+        f'<a:rPr{language_attr}{alt_language_attr}{size_attr}{bold_attr}'
         f'{italic_attr}{underline_attr}{strike_attr}{baseline_attr}>'
         f'{outline_xml}'
         f'{color_xml}'
         f'{font_xml}'
         f'{rtl_xml}'
-        "</a:rPr>"
-        f"<a:t{space_attr}>{_xml_escape(text)}</a:t></a:r>"
+        "</a:rPr>",
+        text,
     )
 
 
@@ -592,6 +592,17 @@ def _validate_table_lengths(payload: dict[str, Any], table_rows: list[list[Any]]
     return col_count
 
 
+def _reject_structured_text(cell: Any, row: int, column: int) -> None:
+    """An object or list here would be shown as its source code."""
+    text = cell.get("text") if isinstance(cell, dict) else cell
+    if isinstance(text, (dict, list)):
+        raise RuntimeError(
+            f"Native PPTX table cell in row {row} (counted from the header), column {column} has "
+            f"{'an object' if isinstance(text, dict) else 'a list'} where its text belongs; put "
+            'the text and its settings in one flat cell, such as {"text": "154", "bold": true}'
+        )
+
+
 def _validate_table_cell_formatting(payload: dict[str, Any], table_rows: list[list[Any]]) -> None:
     style = payload.get("style") if isinstance(payload.get("style"), dict) else {}
     _table_bool(style.get("band_row"), "style.band_row", default=True)
@@ -599,8 +610,9 @@ def _validate_table_cell_formatting(payload: dict[str, Any], table_rows: list[li
         raise RuntimeError(
             "Native PPTX table per-side borders are supported on cells only"
         )
-    for row in table_rows:
-        for cell in row:
+    for row_number, row in enumerate(table_rows, start=1):
+        for column_number, cell in enumerate(row, start=1):
+            _reject_structured_text(cell, row_number, column_number)
             cell_data = _cell_payload(cell)
             if "merge_continuation" in cell_data and not isinstance(
                 cell_data["merge_continuation"],
@@ -1499,11 +1511,11 @@ _TEXT_LINE_FACTOR = 1.4  # PowerPoint line box per em, covering CJK faces' tall 
 def _table_text_height_emu(paragraphs_xml: str) -> int:
     """Estimate the vertical space the cell's paragraphs need in PowerPoint."""
     sizes = [int(value) for value in re.findall(r' sz="(\d+)"', paragraphs_xml)]
-    paragraph_count = max(1, paragraphs_xml.count("<a:p>"))
+    line_count = max(1, paragraphs_xml.count("<a:p>")) + paragraphs_xml.count("<a:br>")
     if not sizes:
         return 0
     line_px = max(sizes) / 100 / 0.75 * _TEXT_LINE_FACTOR
-    return px_to_emu(line_px * paragraph_count)
+    return px_to_emu(line_px * line_count)
 
 
 def _table_padding_attrs(

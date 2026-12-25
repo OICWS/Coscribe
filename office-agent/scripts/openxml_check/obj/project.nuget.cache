@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "dgSpecHash": "beD/V/AsfGg=",
+  "success": true,
+  "projectFilePath": "/home/user/Coscribe/office-agent/scripts/openxml_check/openxml_check.csproj",
+  "expectedPackageFiles": [
+    "/root/.nuget/packages/documentformat.openxml/3.5.1/documentformat.openxml.3.5.1.nupkg.sha512",
+    "/root/.nuget/packages/documentformat.openxml.framework/3.5.1/documentformat.openxml.framework.3.5.1.nupkg.sha512",
+    "/root/.nuget/packages/system.io.packaging/10.0.2/system.io.packaging.10.0.2.nupkg.sha512"
+  ],
+  "logs": []
+}

@@ -64,9 +64,9 @@ def written_files(
 
 def why_it_does_not_open(path: Path) -> str | None:
     """None when the file opens; else what went wrong, in the library's words."""
+    from coscribe_xlsx import open_workbook
     from docx import Document
     from docx.opc.exceptions import PackageNotFoundError as DocxPackageNotFound
-    from openpyxl import load_workbook
     from pptx import Presentation
     from pptx.exc import PackageNotFoundError as PptxPackageNotFound
 
@@ -88,7 +88,7 @@ def why_it_does_not_open(path: Path) -> str | None:
         if suffix == ".docx":
             Document(str(path))
         elif suffix == ".xlsx":
-            load_workbook(path, read_only=True).close()
+            open_workbook(path, read_only=True).close()
         else:
             Presentation(str(path))
     except failures as exc:

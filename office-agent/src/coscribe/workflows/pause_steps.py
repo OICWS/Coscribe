@@ -154,7 +154,9 @@ def ask_answers(
 
 
 def ask_defaults(step: AskStep, values: dict[str, Any], today: date) -> dict[str, Any]:
-    given = {f.name: [] if f.type == "pick" else default_value(f, today) for f in step.fields}
+    given: dict[str, Any] = {
+        f.name: [] if f.type == "pick" else default_value(f, today) for f in step.fields
+    }
     return ask_answers(step, given, values, today)
 
 

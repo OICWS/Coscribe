@@ -3,29 +3,40 @@
 
 from __future__ import annotations
 
-import json
-import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from coscribe_docx import LIST_MARKERS, Table, Unread, blocks, open_document, texts
+
+from ..._known_fields import refuse_unknown_fields
 from ..markdown_blocks import Block, parse_blocks
-from ._outline import outline_block
+from ._named_styles import ListStyles, heading_style
 from ._section_headings import UnclearOutline, check_content_control_boundaries, paragraph_levels
 from ._tables import join_tables
 from ._xml import (
     _add_inline_runs,
     _add_toc,
     _ChangeIdCounter,
+    _docx_body_font_pt,
     _fill_docx_table,
     _fill_toc,
     _mark_paragraph_deleted,
     _mark_paragraph_inserted,
+    _section_at,
     _toc_result_paragraphs,
+    _toc_starts,
 )
 
-OPERATIONS = ("insert", "move_section", "delete_section", "join_tables")
 _PLACES = ("after", "before", "after_section")
+_FIELDS = {
+    "insert": ("content", *_PLACES),
+    "move_section": ("section", *_PLACES),
+    "delete_section": ("section",),
+    "join_tables": ("table",),
+}
+OPERATIONS = tuple(_FIELDS)
 
 
 @dataclass
@@ -58,66 +69,46 @@ def _fold_page_breaks(blocks: list[Block]) -> list[Block]:
     return folded
 
 
-def _add_export_runs(paragraph: Any, text: str) -> None:
-    # A Doc export carries multiline text as one marker paragraph through the
-    # shared parser. python-docx turns the restored newlines into Word breaks.
-    if match := re.fullmatch(r'§(code|lines):(".*")§', text):
-        try:
-            body = json.loads(match[2])
-        except ValueError:
-            pass  # An ordinary paragraph that resembles a marker.
-        else:
-            if match[1] == "code":
-                paragraph.add_run(body)
-            else:
-                # LF ends a Markdown span. CR keeps the span intact and
-                # python-docx emits the same native Word break for either.
-                _add_inline_runs(paragraph, body.replace("\n", "\r"))
-            return
-    _add_inline_runs(paragraph, text)
-
-
 def add_blocks(
     document: Any,
     content: str,
     change_author: str | None,
     change_ids: _ChangeIdCounter,
     *,
-    export: bool = False,
+    section: Any = None,
+    lists: ListStyles | None = None,
 ) -> Written:
     """Append `content` (the markdown subset) to the end of the body, as `WriteDocument` writes it.
-    With `change_author`, every paragraph is a tracked insertion; tables never are."""
+    With `change_author`, every paragraph is a tracked insertion; tables never are. `section` is
+    the one a table has to fit into, when the blocks are moved into another than the last. `lists`
+    is given when the document's own text is gone by now."""
     from docx.shared import Pt
 
-    add_body_runs = _add_export_runs if export else _add_inline_runs
     body = document.element.body
     existing = set(body)
     written = Written()
+    lists = lists or ListStyles(document)
     previous_kind = ""
-    list_num: int | None = None
-    counters: dict[str, int] = {}
+    list_num = 0
     for block in _fold_page_breaks(parse_blocks(content)):
         paragraph = None
-        if export:
-            converted = outline_block(document, block, counters)
-            if converted is None:
-                previous_kind = "paragraph"
-                continue
-            block = converted
         if block.kind == "heading":
-            paragraph = document.add_heading("", level=block.level)
+            style = heading_style(document, block.level, _docx_body_font_pt(document))
+            paragraph = document.add_paragraph(style=style)
             _add_inline_runs(paragraph, block.text)
             written.headings.append((block.level, paragraph.text))
-        elif block.kind == "bullet":
-            paragraph = document.add_paragraph(style="List Bullet")
+        elif block.kind in ("bullet", "number"):
+            ordered = block.kind == "number"
+            found = lists.get(ordered)
+            paragraph = document.add_paragraph(style=found.style)
             _add_inline_runs(paragraph, block.text)
-        elif block.kind == "number":
-            paragraph = document.add_paragraph(style="List Number")
-            _add_inline_runs(paragraph, block.text)
-            if previous_kind != "number":
-                list_num = _restarted_numbering(document, paragraph)
-            if list_num is not None:
-                paragraph._p.get_or_add_pPr().get_or_add_numPr().get_or_add_numId().val = list_num
+            if ordered and previous_kind != "number":
+                list_num = lists.restarted(found.num_id)
+            if ordered or found.unmarked:
+                num_pr = paragraph._p.get_or_add_pPr().get_or_add_numPr()
+                num_pr.get_or_add_numId().val = list_num if ordered else found.num_id
+                if found.unmarked:
+                    num_pr.get_or_add_ilvl().val = 0
         elif block.kind == "toc":
             written.tocs.append(_add_toc(document))
         elif block.kind == "table" and block.rows:
@@ -126,10 +117,10 @@ def add_blocks(
                 spacer = document.add_paragraph()
                 if change_author is not None:
                     _mark_paragraph_inserted(spacer._p, change_author, change_ids)
-            _fill_docx_table(document, block)
+            _fill_docx_table(document, block, section or _section_at(document))
         else:
             paragraph = document.add_paragraph()
-            add_body_runs(paragraph, block.text)
+            _add_inline_runs(paragraph, block.text)
             if previous_kind == "table":
                 # A table has no space of its own below it.
                 paragraph.paragraph_format.space_before = Pt(6)
@@ -159,23 +150,6 @@ def _finish_paragraph(
         _mark_paragraph_inserted(paragraph._p, change_author, change_ids)
     if block.comment:
         written.comments.append((paragraph._p, block.comment))
-
-
-def _restarted_numbering(document: Any, paragraph: Any) -> int | None:
-    """A new numbering instance for a numbered list, restarting at 1: every List Number
-    paragraph shares the style's one instance, so a second list would go on counting from
-    where the first stopped."""
-    from docx.oxml.ns import qn
-
-    num_pr = paragraph.style.element.find(f"{qn('w:pPr')}/{qn('w:numPr')}")
-    num_id = num_pr.find(qn("w:numId")) if num_pr is not None else None
-    if num_id is None:
-        return None
-    numbering = document.part.numbering_part.element
-    abstract = numbering.num_having_numId(int(num_id.get(qn("w:val")))).abstractNumId.val
-    num = numbering.add_num(abstract)
-    num.add_lvlOverride(ilvl=0).add_startOverride(1)
-    return int(num.numId)
 
 
 def finish_tocs(
@@ -279,7 +253,30 @@ def _check_delete_bookmarks(section: list[Any], what: str) -> None:
         raise ValueError(f"{what}: deleting this section would split a bookmark; no file was saved")
 
 
-def _place(document: Any, operation: dict[str, str], what: str, elements: list[Any]) -> None:
+def _check_moved_ranges(section: list[Any], what: str) -> None:
+    """A bookmark, a comment's words or a field that is partly in the section would end before it
+    begins, or cover other text, once the section stands elsewhere."""
+    from docx.oxml.ns import qn
+
+    for kind, start, end in (
+        ("a bookmark", "bookmarkStart", "bookmarkEnd"),
+        ("the words of a comment", "commentRangeStart", "commentRangeEnd"),
+    ):
+        ids = [
+            Counter(node.get(qn("w:id")) for block in section for node in block.iter(qn(tag)))
+            for tag in (f"w:{start}", f"w:{end}")
+        ]
+        if ids[0] != ids[1]:
+            raise ValueError(f"{what}: {kind} is only partly in this section; no file was saved")
+    marks = Counter(
+        node.get(qn("w:fldCharType")) for block in section for node in block.iter(qn("w:fldChar"))
+    )
+    if marks["begin"] != marks["end"]:
+        raise ValueError(f"{what}: a field is only partly in this section; no file was saved")
+
+
+def _anchor(document: Any, operation: dict[str, str], what: str) -> tuple[Any, bool]:
+    """The body element named as the place, and whether the place is before it."""
     given = [key for key in _PLACES if operation.get(key)]
     if len(given) != 1:
         raise ValueError(f"{what}: give exactly one of {', '.join(_PLACES)}")
@@ -288,15 +285,32 @@ def _place(document: Any, operation: dict[str, str], what: str, elements: list[A
         anchor = _section(document, operation[key], what)[-1]
     else:
         anchor = _find(document, operation[key], what)
+    return anchor, key == "before"
+
+
+def _place(anchor: Any, before: bool, what: str, elements: list[Any]) -> None:
     if anchor in elements:
         raise ValueError(f"{what}: the place named is inside what is being moved")
-    if key == "before":
+    if before:
         for element in elements:
             anchor.addprevious(element)
         return
     for element in elements:
         anchor.addnext(element)
         anchor = element
+
+
+def _part_tables(elements: list[Any]) -> None:
+    """An empty paragraph where a new table meets an existing one: Word joins them otherwise."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    table = qn("w:tbl")
+    above, below = elements[0].getprevious(), elements[-1].getnext()
+    if elements[0].tag == table and above is not None and above.tag == table:
+        elements[0].addprevious(OxmlElement("w:p"))
+    if elements[-1].tag == table and below is not None and below.tag == table:
+        elements[-1].addnext(OxmlElement("w:p"))
 
 
 def _match_table_style(document: Any, new_elements: list[Any]) -> None:
@@ -347,6 +361,12 @@ def _title_tocs(document: Any, written: Written, *, named: bool = False) -> None
                 written.headings.remove(entry)
 
 
+def _said(story: Iterable[Any]) -> str:
+    """All its text on one line, also that in tables, content controls and text boxes."""
+    lines = (line.strip() for text in texts(story) for line in text.text.splitlines())
+    return " / ".join(filter(None, lines))
+
+
 def summary(document: Any) -> dict[str, object]:
     """What the edited document holds, so the caller can check the result without opening it:
     its headings in order, its tables and pictures, its header and footer, its contents list."""
@@ -363,17 +383,18 @@ def summary(document: Any) -> dict[str, object]:
         ],
         "tables": len(list(body.iterchildren(qn("w:tbl")))),
         "pictures": len(list(body.iter(qn("w:drawing")))),
-        "contents_list": any("TOC" in (t.text or "") for t in body.iter(qn("w:instrText"))),
-        "header": " / ".join(p.text for p in section.header.paragraphs if p.text),
-        "footer": " / ".join(p.text for p in section.footer.paragraphs if p.text),
+        "contents_list": bool(_toc_starts(body)),
+        "header": _said(blocks(section.header._element)),
+        "footer": _said(blocks(section.footer._element)),
     }
 
 
-def describe(document: Any) -> str:
+def describe(document: Any, data: bytes) -> str:
     """The document's structure as text: one line per top-level block in order (a paragraph's
     style and the start of its text, a table's size, style and first row, a picture's size, a
-    contents list, a section break), then each section's page, header and footer. What the
-    markdown view leaves out, for checking a document before and after an edit."""
+    contents list, a section break), then each section's page, header and footer, and the notes.
+    What the markdown view leaves out, for checking a document before and after an edit. First
+    what the document (`data`) shows that is not read here."""
     from docx.oxml.ns import qn
 
     from ._tables import is_blank
@@ -384,18 +405,19 @@ def describe(document: Any) -> str:
     body = document.element.body
     names = {style.style_id: style.name or "" for style in document.styles}
     default = document.styles.default(1).name
-    toc_entries = _toc_result_paragraphs(body)
+    toc_starts, toc_entries = _toc_starts(body), _toc_result_paragraphs(body)
     lines: list[str] = []
-    for child in body.iterchildren():
-        if child.tag == qn("w:tbl"):
-            rows = child.findall(qn("w:tr"))
-            columns = max((len(r.findall(qn("w:tc"))) for r in rows), default=0)
+    for block in blocks(body):
+        child = block.element
+        if isinstance(block, Unread):
+            lines.append(f"{block.what} (not read)")
+            continue
+        if isinstance(block, Table):
+            rows = block.rows
+            columns = max((len(row) for row in rows), default=0)
             style = child.find(f"{qn('w:tblPr')}/{qn('w:tblStyle')}")
             name = names.get(style.get(qn("w:val")), "") if style is not None else "no style"
-            first = " | ".join(
-                "".join(t.text or "" for t in cell.iter(qn("w:t"))).strip()
-                for cell in (rows[0].findall(qn("w:tc")) if rows else [])
-            )
+            first = " | ".join(_said(cell.blocks) for cell in (rows[0] if rows else []))
             line = f"table {len(rows)}x{columns} [{name}]: {cut(first)}"
             if child.find(f"{qn('w:tblPr')}/{qn('w:tblpPr')}") is not None:
                 line += " (floats beside the text)"
@@ -409,18 +431,16 @@ def describe(document: Any) -> str:
                 )
             lines.append(line)
             continue
-        if child.tag != qn("w:p"):
-            continue
         # The field's first paragraph is also its first entry, so it is looked at first.
-        if any("TOC" in (t.text or "") for t in child.iter(qn("w:instrText"))):
-            count = sum(1 for e in toc_entries if e.getparent() is body)
+        if child in toc_starts:
+            count = sum(1 for e in toc_entries if e.getparent() is child.getparent())
             lines.append(f"contents list ({count} entries)")
             continue
         if child in toc_entries:
             continue
         style = child.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
         name = names.get(style.get(qn("w:val")), "") if style is not None else default
-        text = "".join(t.text or "" for t in child.iter(qn("w:t"))).strip()
+        text = _said([block])
         line = f"[{name}] {cut(text)}" if text else f"[{name}] (empty)"
         for extent in child.iter(
             "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}extent"
@@ -438,13 +458,41 @@ def describe(document: Any) -> str:
     for number, section in enumerate(document.sections, start=1):
         width = (section.page_width or 0) / 360000
         height = (section.page_height or 0) / 360000
-        header = " / ".join(p.text for p in section.header.paragraphs if p.text) or "(none)"
-        footer = " / ".join(p.text for p in section.footer.paragraphs if p.text) or "(none)"
         lines.append(
-            f"section {number}: page {width:.1f}x{height:.1f} cm; header: {header}; "
-            f"footer: {footer}"
+            f"section {number}: page {width:.1f}x{height:.1f} cm; "
+            f"header: {_said(blocks(section.header._element)) or '(none)'}; "
+            f"footer: {_said(blocks(section.footer._element)) or '(none)'}"
         )
+    opened = open_document(data)
+    notes = [(name, story) for name, story in opened.stories if "note" in name]
+    lines += [f"{name}: {cut(_said(blocks(story)))}" for name, story in notes]
+    if unread := [name for name in opened.unread() if name != LIST_MARKERS]:
+        lines.insert(0, f"not read: {', '.join(unread)}")
     return "\n".join(lines)
+
+
+def _insert(
+    document: Any,
+    operation: dict[str, str],
+    what: str,
+    change_author: str | None,
+    change_ids: _ChangeIdCounter,
+) -> Written:
+    content = operation.get("content", "")
+    if not content.strip():
+        raise ValueError(f"{what}: content is empty")
+    if "{{comment:" in content:
+        raise ValueError(f"{what}: comments are not supported here; use WriteDocument")
+    # Found first: once written, the new blocks are part of the document's last section.
+    anchor, before = _anchor(document, operation, what)
+    section = _section_at(document, anchor, before=before)
+    written = add_blocks(document, content, change_author, change_ids, section=section)
+    _match_table_style(document, written.elements)
+    _title_tocs(document, written)
+    _place(anchor, before, what, written.elements)
+    if written.elements:
+        _part_tables(written.elements)
+    return written
 
 
 def apply_operations(
@@ -461,16 +509,9 @@ def apply_operations(
         what = f"operation {number} ({op or 'no op'})"
         if op not in OPERATIONS:
             raise ValueError(f"{what}: op must be one of {', '.join(OPERATIONS)}")
+        refuse_unknown_fields(operation, {"op", *_FIELDS[op]}, what)
         if op == "insert":
-            content = operation.get("content", "")
-            if not content.strip():
-                raise ValueError(f"{what}: content is empty")
-            if "{{comment:" in content:
-                raise ValueError(f"{what}: comments are not supported here; use WriteDocument")
-            written = add_blocks(document, content, change_author, change_ids)
-            _match_table_style(document, written.elements)
-            _title_tocs(document, written)
-            _place(document, operation, what, written.elements)
+            written = _insert(document, operation, what, change_author, change_ids)
             tocs += written.tocs
             done.append(f"{what}: inserted {len(written.elements)} block(s)")
         elif op == "join_tables":
@@ -486,7 +527,8 @@ def apply_operations(
                     "which this tool doesn't write); move without track_changes"
                 )
             section = _section(document, operation.get("section", ""), what)
-            _place(document, operation, what, section)
+            _check_moved_ranges(section, what)
+            _place(*_anchor(document, operation, what), what, section)
             done.append(f"{what}: moved {len(section)} block(s)")
         else:
             section = _section(document, operation.get("section", ""), what)

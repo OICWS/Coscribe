@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 
 _SEPARATOR_CELL_RE = re.compile(r"^:?-{2,}:?$")
@@ -14,6 +15,17 @@ def _split_table_row(line: str) -> list[str] | None:
     # An escaped pipe is cell text, including inside a Markdown code span.
     cells = re.split(r"(?<!\\)\|", line[1:-1])
     return [cell.replace(r"\|", "|").strip() for cell in cells]
+
+
+def table_row(cells: Iterable[str]) -> str:
+    """One row of a table, each cell told from its neighbours whatever it says: a bar in a cell
+    is written `\\|` and a line break `<br>`."""
+
+    def one(text: str) -> str:
+        text = re.sub(r"(\\*)\|", r"\1\1\|", text).replace("<br>", r"\<br>")
+        return re.sub(r"\r\n?|\n", "<br>", text)
+
+    return "| " + " | ".join(map(one, cells)) + " |"
 
 
 def _is_separator_row(cells: list[str]) -> bool:
@@ -58,7 +70,7 @@ def parse_blocks(content: str) -> list[Block]:
     blocks: list[Block] = []
     paragraph_lines: list[str] = []
     table_rows: list[list[str]] = []
-    table_header = False
+    table_header = separated = False
     number_counter = 0
 
     def flush_paragraph() -> None:
@@ -69,13 +81,13 @@ def parse_blocks(content: str) -> list[Block]:
         paragraph_lines.clear()
 
     def flush_table() -> None:
-        nonlocal table_header
+        nonlocal table_header, separated
         if table_rows:
             blocks.append(
                 Block(kind="table", rows=[list(row) for row in table_rows], header=table_header)
             )
             table_rows.clear()
-        table_header = False
+        table_header = separated = False
 
     for raw_line in content.splitlines():
         line = raw_line.strip()
@@ -83,10 +95,12 @@ def parse_blocks(content: str) -> list[Block]:
         cells = _split_table_row(line)
         if cells is not None:
             flush_paragraph()
-            if not _is_separator_row(cells):
+            # Only the row under the first separates; a later row of hyphens is data.
+            if len(table_rows) <= 1 and not separated and _is_separator_row(cells):
+                separated = True
+                table_header = bool(table_rows)
+            else:
                 table_rows.append(cells)
-            elif len(table_rows) == 1:
-                table_header = True
             continue
         flush_table()
 

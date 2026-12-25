@@ -3,11 +3,15 @@ and the East-Asian font fallback applied to the theme part."""
 
 from __future__ import annotations
 
+import colorsys
 import re
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from coscribe_ooxml import assert_ooxml_valid
+from lxml import etree
+
+from .xmlns import A_NS
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
@@ -38,6 +42,12 @@ _THEME_SCHEME_COLOR_TAGS = {
 # Mac-available CJK typeface, applied unconditionally (not gated on the
 # `theme` parameter) since this is a defect fix, not a style choice.
 _CJK_FALLBACK_TYPEFACE = "Microsoft YaHei"
+_LONG = {"dk": "dark", "lt": "light", "med": "medium"}
+
+
+def _assert_valid(root: Any, part: Any, action: str) -> None:
+    """`root` is the part's theme with the edit in it; the part still holds it without."""
+    assert_ooxml_valid(root, action, before=lambda: etree.fromstring(part.blob))
 
 
 def parse_theme_tokens(theme: str) -> dict[str, str]:
@@ -129,7 +139,7 @@ def apply_cjk_font_fix(prs: PresentationType) -> None:
             ea.set("typeface", _CJK_FALLBACK_TYPEFACE)
             changed = True
         if changed:
-            assert_ooxml_valid(root, "apply_cjk_font_fix")
+            _assert_valid(root, theme_part, "apply_cjk_font_fix")
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )
@@ -156,7 +166,7 @@ def set_deck_fonts(prs: PresentationType, fonts: dict[str, str] | None = None) -
                 face.set("typeface", name)
                 # It describes the face just replaced.
                 face.attrib.pop("panose", None)
-        assert_ooxml_valid(root, "set_deck_fonts")
+        _assert_valid(root, theme_part, "set_deck_fonts")
         theme_part._blob = etree.tostring(  # noqa: SLF001
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
@@ -225,7 +235,7 @@ def apply_theme(prs: PresentationType, tokens: dict[str, str]) -> None:
                 if latin is None:
                     continue
                 latin.set("typeface", font_tokens[token_key])
-        assert_ooxml_valid(root, "apply_theme")
+        _assert_valid(root, theme_part, "apply_theme")
         theme_part._blob = etree.tostring(  # noqa: SLF001
             root, xml_declaration=True, encoding="UTF-8", standalone=True
         )
@@ -297,25 +307,68 @@ def parse_theme_color_slots(colors: str) -> dict[str, str]:
 
 
 def read_scheme_color(clr_scheme: Any, tag: str) -> str | None:
-    """Resolve one <a:clrScheme> slot's current hex value. Stock themes
-    mix `<a:sysClr>` (dk1/lt1) and `<a:srgbClr>` (everything else, see
-    set_scheme_color's own comment) -- `<a:srgbClr val="RRGGBB"/>`
-    resolves directly; `<a:sysClr .../>` resolves via its own `lastClr`
-    attribute, the literal fallback color every real sysClr element
-    carries for exactly this purpose. None if the slot is missing
-    (shouldn't happen in a real, schema-valid theme -- ECMA-376 requires
-    all 12 -- but defensive rather than assumed)."""
-    from pptx.oxml.ns import qn
+    """What one <a:clrScheme> slot shows as, `RRGGBB`: whichever way the file writes the colour,
+    with the changes it makes to it. None if the slot is missing or its colour can't be worked
+    out, rather than a colour that is not the one shown."""
+    colour = clr_scheme.find(f"{{{A_NS}}}{tag}/*")
+    return _shown_colour(colour) if colour is not None else None
 
-    element = clr_scheme.find(qn(f"a:{tag}"))
-    if element is None:
+
+def _shown_colour(node: Any) -> str | None:
+    base = _written_colour(node)
+    if base is None:
         return None
-    srgb = element.find(qn("a:srgbClr"))
-    if srgb is not None:
-        val: str | None = srgb.get("val")
-        return val
-    sys_clr = element.find(qn("a:sysClr"))
-    if sys_clr is not None:
-        last_clr: str | None = sys_clr.get("lastClr")
-        return last_clr
-    return None
+    red, green, blue = base
+    for change in node:
+        kind = etree.QName(change).localname
+        if kind in ("alpha", "alphaMod", "alphaOff"):
+            continue
+        share = _share(change.get("val", "100%"))
+        if kind in ("shade", "tint"):
+            # PowerPoint mixes with black or white in linear light, not in the written values.
+            add = 0.0 if kind == "shade" else 1 - share
+            red, green, blue = (_written(_linear(c) * share + add) for c in (red, green, blue))
+        elif kind in ("lumMod", "lumOff", "satMod", "satOff"):
+            hue, light, saturation = colorsys.rgb_to_hls(red, green, blue)
+            old = light if kind.startswith("lum") else saturation
+            new = min(max(old * share if kind.endswith("Mod") else old + share, 0.0), 1.0)
+            light, saturation = (new, saturation) if kind.startswith("lum") else (light, new)
+            red, green, blue = colorsys.hls_to_rgb(hue, light, saturation)
+        else:
+            return None
+    return "".join(f"{round(min(max(c, 0.0), 1.0) * 255):02X}" for c in (red, green, blue))
+
+
+def _written_colour(node: Any) -> tuple[float, float, float] | None:
+    from PIL import ImageColor
+
+    kind = etree.QName(node).localname
+    written = ""
+    if kind == "srgbClr":
+        written = node.get("val", "")
+    elif kind == "sysClr":
+        # The colour the system had when the file was saved.
+        written = node.get("lastClr", "")
+    elif kind == "prstClr":
+        # dkOrange and darkOrange are the same preset, and Pillow has the long CSS name.
+        name = re.sub(r"^(dk|lt|med)(?=[A-Z])", lambda m: _LONG[m[1]], node.get("val", ""))
+        # getrgb, not the table itself: it keeps some of the table's entries in another form.
+        if name.lower() in ImageColor.colormap:
+            written = "".join(f"{part:02x}" for part in ImageColor.getrgb(name.lower())[:3])
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}", written):
+        return None
+    red, green, blue = (int(written[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return red, green, blue
+
+
+def _share(value: str) -> float:
+    return float(value[:-1]) / 100 if value.endswith("%") else int(value) / 100000
+
+
+def _linear(channel: float) -> float:
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+
+def _written(light: float) -> float:
+    light = min(max(light, 0.0), 1.0)
+    return light * 12.92 if light <= 0.0031308 else 1.055 * float(light ** (1 / 2.4)) - 0.055

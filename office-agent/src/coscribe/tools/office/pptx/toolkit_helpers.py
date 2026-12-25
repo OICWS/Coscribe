@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from coscribe_pptx.slide_text import text_bodies, walk
 from coscribe_pptx.xmlns import A14_NS, A_NS, P14_NS, P15_NS, P159_NS, P_NS, R_NS
 
 from ..._pptx_shapes import find_shape
@@ -270,13 +270,11 @@ def analyze_pptx_delivery(file_path: Path) -> dict[str, Any]:
             if typeface and typeface != "+mn-lt" and typeface != "+mj-lt":
                 fonts_used.add(typeface)
     for slide in prs.slides:
-        for shape in slide.shapes:
-            if not shape.has_text_frame:
-                continue
-            for paragraph in shape.text_frame.paragraphs:
-                for run in paragraph.runs:
-                    if run.font.name:
-                        fonts_used.add(run.font.name)
+        for shape in walk(slide.shapes):
+            for body in text_bodies(shape):
+                names = (run.font.name for p in body.paragraphs for run in p.runs)
+                # A name such as +mn-lt stands for the theme's font, which is read above.
+                fonts_used.update(name for name in names if name and not name.startswith("+"))
     unsafe_fonts = sorted(font for font in fonts_used if font.strip().lower() not in SAFE_FONTS)
 
     return {
@@ -435,16 +433,3 @@ GENERIC_XML_NSMAP = {
     "p15": P15_NS,
     "p159": P159_NS,
 }
-
-
-def leaf_shapes(shapes: Any) -> Iterator[Any]:
-    """Every shape on a slide in document order, with groups opened up --
-    SVG-compiled and designer-made decks keep most of their text inside
-    groups."""
-    from pptx.enum.shapes import MSO_SHAPE_TYPE
-
-    for shape in shapes:
-        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
-            yield from leaf_shapes(shape.shapes)
-        else:
-            yield shape

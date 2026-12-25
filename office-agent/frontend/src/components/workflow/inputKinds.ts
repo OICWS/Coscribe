@@ -58,6 +58,12 @@ export function resolveDate(value: RelativeDate, today: Date = new Date()): stri
   }
 }
 
+/** The option a choice's value stands for: a run takes it whatever its case and outer spaces. */
+export function chosenOption(options: readonly string[], value: unknown): string {
+  const wanted = String(value ?? "").trim().toLowerCase();
+  return options.find((option) => option.trim().toLowerCase() === wanted) ?? "";
+}
+
 /** An input's usual value in words: "First day of last month", "Yes", the text itself. */
 export function plainDefault(input: WorkflowInput): string | null {
   const value = input.default;

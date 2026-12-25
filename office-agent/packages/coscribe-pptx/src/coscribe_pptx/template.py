@@ -22,6 +22,8 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
+from .slide_removal import forget_last_save, remove_slides
+
 EMU_PER_PX = 9525
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -62,10 +64,8 @@ def open_template(path: Path) -> tuple[Any, list[Example]]:
     """The template with its example slides removed, and what each of them drew."""
     prs = _load(path)
     examples = [_example(slide) for slide in prs.slides]
-    slide_ids = prs.element.sldIdLst
-    for slide_id in list(slide_ids):
-        prs.part.drop_rel(slide_id.rId)
-        slide_ids.remove(slide_id)
+    remove_slides(prs, range(len(prs.slides)))
+    forget_last_save(prs)
     return prs, examples
 
 

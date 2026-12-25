@@ -1,10 +1,8 @@
 """The conversation checkpoint database: kept bounded and kept off a full disk (Bug 51).
 
-Every LangGraph checkpoint stores the conversation's whole message list. Keeping each
-step makes the file grow with the square of a conversation's length: one long turn
-reached about 41 GB. Within one compaction epoch messages are only appended, so a
-checkpoint whose message IDs all appear in the next one adds nothing paging back can
-show. Kept always: the latest checkpoint, its parent, and their pending writes (an open
+The SQLite checkpoint holds ranges of JSONL lines. Within one compaction epoch,
+a checkpoint whose messages all occur in its successor adds nothing to paging back.
+Kept always: the latest checkpoint, its parent, and their pending writes (an open
 approval or an interrupted run resumes from them), and the last checkpoint before each
 removal (/compact, /clear, edit, rewind), where `ConversationHistory` finds an earlier
 epoch. Scheduled and workflow runs retry from older checkpoints, so only threads a chat
@@ -16,12 +14,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import shutil
-import sqlite3
 import weakref
-from collections.abc import AsyncIterator, Callable, Sequence
-from contextlib import asynccontextmanager
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
@@ -36,8 +33,6 @@ STOP_RESERVE = 512 * MiB
 FLOOR = 128 * MiB
 # SQLite keeps a WAL at its largest size until told otherwise.
 WAL_LIMIT = 64 * MiB
-# Compact on open only when this much of the file is free pages.
-COMPACT_WASTE = 256 * MiB
 _SQL_VARIABLES = 500
 
 Ids = frozenset[str] | None
@@ -59,6 +54,8 @@ def free_space(path: Path) -> int:
 
 def _ids_of(checkpoint: Any) -> Ids:
     """None when this checkpoint can't be proved redundant, so it is kept."""
+    if "message_ranges" in checkpoint:
+        return frozenset(str(n) for a, b in checkpoint["message_ranges"] for n in range(a, b))
     messages = checkpoint.get("channel_values", {}).get("messages")
     if not isinstance(messages, list):
         return None
@@ -76,7 +73,7 @@ def _contained(old: Ids, new: Ids) -> bool:
     return old is not None and new is not None and old <= new
 
 
-class BoundedSqliteSaver(AsyncSqliteSaver):
+class BoundedSqliteSaver(AsyncSqliteSaver, ABC):
     """Drops a bounded thread's superseded checkpoints as they are written, and stops
     writing before the disk fills."""
 
@@ -89,6 +86,8 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
         self._recent: dict[str, list[tuple[str, Ids]]] = {}
 
     def bound(self, thread_id: str, on_low_space: Callable[[int], None]) -> None:
+        if thread_id.startswith("scheduled-") or "~" in thread_id:
+            return
         if hasattr(on_low_space, "__func__"):
             self._bounded[thread_id] = weakref.WeakMethod(on_low_space)
         else:
@@ -106,19 +105,35 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
             raise LowDiskSpace(free)
         stop(free)
 
+    @abstractmethod
+    async def _save(self, config: Any, checkpoint: Any, metadata: Any, drop: str | None) -> Any:
+        """Publish the new checkpoint and retire a superseded one in the same transaction."""
+
+    def put(self, config: Any, checkpoint: Any, metadata: Any, new_versions: Any) -> Any:
+        # A synchronous graph must use the same append transaction. Blocking its own
+        # saver loop would prevent that transaction from ever starting.
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if loop is self.loop:
+            raise asyncio.InvalidStateError("Use await saver.aput() on the saver event loop")
+        write = self.aput(config, checkpoint, metadata, new_versions)
+        return asyncio.run_coroutine_threadsafe(write, self.loop).result()
+
     async def aput(self, config: Any, checkpoint: Any, metadata: Any, new_versions: Any) -> Any:
-        thread_id = str(config["configurable"]["thread_id"])
-        self._check_space(thread_id)
-        saved = await super().aput(config, checkpoint, metadata, new_versions)
-        if thread_id in self._bounded and config["configurable"].get("checkpoint_ns", "") == "":
-            recent = self._recent.setdefault(thread_id, [])
-            recent.append((checkpoint["id"], _ids_of(checkpoint)))
-            if len(recent) == 3:
-                (old, old_ids), (_, parent_ids), _ = recent
-                del recent[0]
-                if _contained(old_ids, parent_ids):
-                    await _delete_checkpoints(self, thread_id, [old])
-        return saved
+        thread = str(config["configurable"]["thread_id"])
+        async with self.lock:
+            self._check_space(thread)
+            bounded = thread in self._bounded and not config["configurable"]["checkpoint_ns"]
+            recent = self._recent.get(thread, []) if bounded else []
+            drop = None
+            if len(recent) == 2 and _contained(recent[0][1], recent[1][1]):
+                drop = recent[0][0]
+            saved = await self._save(config, checkpoint, metadata, drop)
+            if bounded:
+                self._recent[thread] = [*recent[-1:], (checkpoint["id"], _ids_of(checkpoint))]
+            return saved
 
     async def aput_writes(
         self, config: Any, writes: Sequence[tuple[str, Any]], task_id: str, task_path: str = ""
@@ -128,11 +143,6 @@ class BoundedSqliteSaver(AsyncSqliteSaver):
         if self.path is not None and (free := free_space(self.path)) < FLOOR:
             raise LowDiskSpace(free)
         await super().aput_writes(config, writes, task_id, task_path)
-
-    async def adelete_thread(self, thread_id: str) -> None:
-        self._recent.pop(thread_id, None)
-        self._bounded.pop(thread_id, None)
-        await super().adelete_thread(thread_id)
 
 
 async def _delete_checkpoints(
@@ -168,6 +178,8 @@ def bound_thread(saver: Any, thread_id: str, on_low_space: Callable[[int], None]
 async def prune_superseded_checkpoints(saver: Any, thread_id: str) -> int:
     """Delete what a bounded thread no longer needs (see the module docstring), including
     what was written before this process bounded it. Returns how many checkpoints went."""
+    if thread_id.startswith("scheduled-") or "~" in thread_id:
+        return 0
     if not isinstance(saver, AsyncSqliteSaver):
         return 0
     await saver.setup()
@@ -214,75 +226,3 @@ async def prune_all(saver: Any, thread_ids: list[str]) -> int:
         except Exception:  # noqa: BLE001 -- one unreadable thread doesn't stop the rest
             logger.warning("Could not prune checkpoints of %s", thread_id, exc_info=True)
     return removed
-
-
-def compact_if_wasteful(path: Path) -> bool:
-    """Shrink a database that is mostly free pages, before this process opens it.
-
-    An in-place `VACUUM` is one SQLite transaction: other connections, in this process or
-    another, are locked out until it commits, and an interruption leaves the old file whole.
-    It needs room for about two copies of the live data, so it is skipped without that plus
-    the start reserve, and when any other connection has the file open."""
-    if not path.exists():
-        return False
-    before = _on_disk(path)
-    conn = sqlite3.connect(path, timeout=1)
-    try:
-        page_size, pages, free_pages = (
-            conn.execute(f"PRAGMA {name}").fetchone()[0]
-            for name in ("page_size", "page_count", "freelist_count")
-        )
-        waste = free_pages * page_size
-        live = (pages - free_pages) * page_size
-        if waste < COMPACT_WASTE or waste < live:
-            return False
-        if free_space(path) < 2 * live + START_RESERVE:
-            logger.warning("Not compacting %s: no room for %s twice", path, format_size(live))
-            return False
-        return _vacuum_alone(conn, path)
-    finally:
-        conn.close()
-        after = _on_disk(path)
-        if after < before:
-            logger.info("Compacted %s, %s freed", path, format_size(before - after))
-
-
-def _vacuum_alone(conn: sqlite3.Connection, path: Path) -> bool:
-    # In WAL mode an open reader, even with an empty WAL, would keep the vacuumed pages in
-    # the WAL and the file would grow. Leaving WAL mode succeeds only when no other
-    # connection has the file open, and in rollback mode VACUUM locks every reader out.
-    # Exclusive locking mode keeps the lock the switch takes until this connection closes,
-    # so no connection can turn WAL back on before the vacuum.
-    conn.execute("PRAGMA locking_mode=EXCLUSIVE")
-    wal = conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    try:
-        if wal and conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0] != "delete":
-            raise sqlite3.OperationalError("database is locked")
-        conn.execute("VACUUM")
-    except sqlite3.OperationalError:
-        logger.warning("Not compacting %s: another connection has it open", path, exc_info=True)
-        return False
-    finally:
-        if wal:
-            conn.execute("PRAGMA journal_mode=WAL")
-    return True
-
-
-def _on_disk(path: Path) -> int:
-    return sum(
-        p.stat().st_size for p in (path, Path(f"{path}-wal"), Path(f"{path}-shm")) if p.exists()
-    )
-
-
-@asynccontextmanager
-async def open_checkpointer(path: Path) -> AsyncIterator[BoundedSqliteSaver]:
-    try:
-        await asyncio.to_thread(compact_if_wasteful, path)
-    except (sqlite3.Error, OSError):
-        logger.warning("Could not compact %s", path, exc_info=True)
-    async with BoundedSqliteSaver.from_conn_string(str(path)) as opened:
-        saver = cast(BoundedSqliteSaver, opened)
-        saver.path = path
-        await saver.setup()
-        await saver.conn.execute(f"PRAGMA journal_size_limit = {WAL_LIMIT}")
-        yield saver

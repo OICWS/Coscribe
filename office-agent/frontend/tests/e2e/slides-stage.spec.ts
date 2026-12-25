@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { WORKSPACE, clickSlide, dragOnSlide, partsOf, settled, freshDeckName, openSectionDeck, pageSource, slideAt } from "./slides-helpers";
+import { WORKSPACE, clickSlide, dragOnSlide, partsOf, settled, freshDeckName, openSectionDeck, pageSource, showProperties, slideAt } from "./slides-helpers";
 
 // The Slides stage's scrollbars, and the deck presented full screen. Playwright's Chromium hides
 // scrollbars by default, which would hide what the stage cases are about, so this file runs with them.
@@ -72,7 +72,7 @@ test("presented full screen, the slide takes the whole height and the bar only s
   await expect(bar).toContainText("2 /");
   expect((await presenter.locator("img").boundingBox())?.height).toBe(800);
 
-  // The button just clicked keeps the focus, but only a keyboard focus keeps the bar up.
+  // A click leaves the focus on the slides; a button reached with the keyboard keeps the bar up.
   await page.mouse.move(800, 300);
   await expect(bar).toHaveCSS("opacity", "0");
   await page.keyboard.press("Tab");
@@ -83,6 +83,30 @@ test("presented full screen, the slide takes the whole height and the bar only s
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
   await expect(bar).toHaveCount(0);
   await expect(presenter.getByRole("button", { name: "Next slide" })).toBeVisible();
+});
+
+test("while presenting, Space presses the button in focus and the keys survive full screen", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName());
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Present", exact: true }).click();
+  const presenter = page.getByRole("dialog", { name: "Presenting" });
+  await expect(presenter).toBeFocused();
+  const notes = presenter.getByRole("button", { name: "Speaker notes" });
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(notes).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(notes).toHaveAttribute("aria-pressed", "true");
+  await expect(presenter).toContainText("1 /");
+
+  await presenter.getByRole("button", { name: "Full screen" }).click();
+  await expect(presenter.locator("[data-presenter-bar]")).toBeAttached();
+  await page.keyboard.press("ArrowRight");
+  await expect(presenter).toContainText("2 /");
+  await page.keyboard.press("f");
+  await expect(presenter.locator("[data-presenter-bar]")).toHaveCount(0);
+  await page.keyboard.press("ArrowLeft");
+  await expect(presenter).toContainText("1 /");
 });
 
 test("hover previews the target and drag guides leave the pointer in charge of the saved position", async ({ page }) => {
@@ -234,4 +258,20 @@ test("marquee moves two objects in one save and one undo", async ({ page }) => {
   await page.keyboard.press("Delete");
   await expect.poll(positions).toEqual([before![1]]);
   expect(writes).toHaveLength(3);
+});
+
+test("the properties show the legend a chart has, and number every line of a bold text", async ({ page }) => {
+  const name = freshDeckName();
+  const spec = { type: "column", categories: ["Q1"], series: [{ name: "Revenue", values: [80] }], style: { show_legend: true } };
+  await openSectionDeck(page, name, `<section>
+    <x-chart id="c" style="left:80px;top:150px;width:860px;height:600px">${JSON.stringify(spec)}</x-chart>
+    <p id="s" style="left:1020px;top:180px;width:760px;height:200px;font-size:44px"><b>Open the valve<br/>Check the pressure</b></p>
+  </section>`);
+  await clickSlide(page, 500, 450);
+  const panel = await showProperties(page);
+  await expect(panel.getByRole("group", { name: "Legend" }).getByRole("button", { pressed: true })).toHaveText("On");
+
+  await clickSlide(page, 1300, 230);
+  await panel.getByRole("group", { name: "List", exact: true }).getByRole("button", { name: /Numbered/ }).click();
+  await expect.poll(() => pageSource(name, "01.html")).toMatch(/<ol [^>]*><li><b>Open the valve<\/b><\/li><li><b>Check the pressure<\/b><\/li><\/ol>/);
 });

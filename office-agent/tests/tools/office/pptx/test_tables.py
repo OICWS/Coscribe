@@ -439,13 +439,12 @@ def test_cell_helpers_keep_the_look_and_refuse_hidden_cells() -> None:
 def test_a_table_edit_is_checked_against_the_schema_before_it_is_saved(
     tmp_path: Path, batch: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from coscribe.tools.office.pptx import shape_tools, table_tools
+    from coscribe.tools.office.pptx.edit_commit import DeckEdit
 
-    def refuse(element: object, tool: str) -> None:
+    def refuse(edit: DeckEdit, part: object, tool: str) -> None:
         raise ValueError(f"{tool}: not valid OOXML")
 
-    monkeypatch.setattr(table_tools, "assert_ooxml_valid", refuse)
-    monkeypatch.setattr(shape_tools, "assert_ooxml_valid", refuse)
+    monkeypatch.setattr(DeckEdit, "check_schema", refuse)
     tools = _tools_by_name(tmp_path)
     table_index = _table_deck(tmp_path, tools)
     before = (tmp_path / "deck.pptx").read_bytes()

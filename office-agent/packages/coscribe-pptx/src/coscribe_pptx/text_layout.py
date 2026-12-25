@@ -26,6 +26,8 @@ _WIDTH_MARGIN = 0.97
 # Line-break rules (kinsoku) shared by Chinese and Japanese: these never start or end a line.
 _NO_LINE_START = set("，。、；：？！）」』》〉】〕’”…—%‰,.;:?!)]}")
 _NO_LINE_END = set("（「『《〈【〔‘“([{")
+# Spaces and joiners that tie what stands on both sides of them to one line.
+_NO_BREAK = set("\u00a0\u2007\u202f\u2060\ufeff")
 
 
 # PowerPoint's single line spacing is the face's own height: 1.32 em for Microsoft YaHei, the
@@ -128,7 +130,7 @@ def lines(paragraph: Paragraph, width: float) -> list[Line]:
 
 
 def _merged(line: list[tuple[str, float, Run]]) -> Line:
-    while line and line[-1][0].isspace():
+    while line and _is_space(line[-1][0]):
         line.pop()
     merged: Line = []
     for text, _advance, run in line:
@@ -164,7 +166,7 @@ def _units(runs: Sequence[Run]) -> Iterator[_Unit]:
                 width, space, last = 0.0, 0.0, ""
                 pieces, spaces = [], []
                 continue
-            if cluster.isspace():
+            if _is_space(cluster):
                 space += advance
                 spaces.append((cluster, advance, run))
                 continue
@@ -197,11 +199,18 @@ def _clusters(run: Run) -> Iterator[tuple[str, float]]:
             yield from ((c, w + font.tracking) for c, w in zip(clusters, widths, strict=True))
 
 
+def _is_space(cluster: str) -> bool:
+    """A space a line can end at."""
+    return cluster.isspace() and _NO_BREAK.isdisjoint(cluster)
+
+
 def _breaks_between(before: str, after: str, spaced: bool) -> bool:
     if after[0] in _NO_LINE_START or (before and before[-1] in _NO_LINE_END):
         return False
     if spaced:
         return True
+    if after[0] in _NO_BREAK or (before and before[-1] in _NO_BREAK):
+        return False
     return _is_cjk(before) or _is_cjk(after)
 
 

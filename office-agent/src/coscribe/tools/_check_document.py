@@ -15,16 +15,17 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_pptx import check_file
+from lxml import etree
 
 from ..runtime import tool_metadata
-from ._doc_marker import doc_front_matter
+from ._doc_marker import doc_tokens
 from ._file_locks import locked_by_path
 from ._page_check import counted_page_findings
 from ._revisions import TurnCheck
 from ._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf
 from ._workspace import WorkspaceScope
-from .office.doc import docx_markdown, is_doc, read_doc
-from .office.docx import docx_from_markdown, review_findings
+from .office.doc import doc_body, is_doc, read_doc
+from .office.docx import docx_from_doc, review_findings
 from .office.pptx import deck_findings
 from .office.xlsx import workbook_findings
 
@@ -112,7 +113,7 @@ class _Checker:
                 f"the Doc has {lost}, which its Word export does not lay out as its PDF does, "
                 "so its pages could not be counted"
             )
-        word = docx_from_markdown(docx_markdown(source))
+        word = docx_from_doc(doc_body(source))
         run_together = _run_together(source, word)
         if run_together:
             return (
@@ -130,7 +131,7 @@ class _Checker:
 
 def _lost_in_export(source: str) -> str:
     lost: dict[str, None] = {}
-    for token in _tokens(source):
+    for token in doc_tokens(source):
         # A chart at the top level is drawn by the export as a native chart, not run together.
         info = token.info.strip().split(" ")[0].lower()
         chart = token.type == "fence" and token.level == 0 and info == "chart"
@@ -145,7 +146,7 @@ def _lost_in_export(source: str) -> str:
 def _run_together(source: str, word: bytes) -> str:
     from docx import Document
 
-    printed = Counter(token.type for token in _tokens(source) if token.type in _KEPT_APART)
+    printed = Counter(token.type for token in doc_tokens(source) if token.type in _KEPT_APART)
     document = Document(io.BytesIO(word))
     styles = [paragraph.style.name if paragraph.style else "" for paragraph in document.paragraphs]
     numbered = "./w:pPr/w:numPr/w:numId[@w:val!='0']"
@@ -159,15 +160,6 @@ def _run_together(source: str, word: bytes) -> str:
         "tr_open": sum(len(table.rows) for table in document.tables),
     }
     return _listed([name for kind, name in _KEPT_APART.items() if kept[kind] < printed[kind]])
-
-
-def _tokens(source: str) -> list[Any]:
-    """The Doc's body as the editor parses it; its front matter would read as a heading."""
-    from markdown_it import MarkdownIt
-
-    lines = source.splitlines(keepends=True)
-    body = "".join(lines[doc_front_matter(lines)[1] :])
-    return MarkdownIt("commonmark").enable("table").parse(body)
 
 
 def _listed(names: list[str]) -> str:
@@ -248,6 +240,7 @@ def _package_findings(file_path: Path) -> list[dict[str, Any]]:
         with zipfile.ZipFile(file_path) as archive:
             names = Counter(info.filename for info in archive.infolist() if not info.is_dir())
             corrupt = archive.testzip()
+            declared = _declared_twice(archive)
     except zipfile.BadZipFile:
         return [_broken("the file is not an Office file (not a ZIP package)", "")]
     findings = []
@@ -256,7 +249,19 @@ def _package_findings(file_path: Path) -> list[dict[str, Any]]:
     duplicates = sorted(name for name, count in names.items() if count > 1)
     if duplicates:
         findings.append(_broken("parts of the file appear twice", ", ".join(duplicates)))
+    if declared:
+        findings.append(_broken("parts of the file are declared twice", ", ".join(declared)))
     return findings
+
+
+def _declared_twice(archive: zipfile.ZipFile) -> list[str]:
+    """The parts `[Content_Types].xml` names more than once; names there ignore case."""
+    if "[Content_Types].xml" not in archive.namelist():
+        return []
+    parser = etree.XMLParser(resolve_entities=False, no_network=True)
+    root = etree.fromstring(archive.read("[Content_Types].xml"), parser)
+    names = Counter(node.get("PartName", "").lower() for node in root.iterfind("{*}Override"))
+    return sorted(name.lstrip("/") for name, count in names.items() if count > 1)
 
 
 def _broken(problem: str, evidence: str) -> dict[str, Any]:

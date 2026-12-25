@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from coscribe_ooxml import assert_ooxml_valid
 from coscribe_pptx.animation import (
     ANIMATIONS,
     AUDIO_CONTENT_TYPES,
@@ -15,12 +14,13 @@ from coscribe_pptx.animation import (
     build_audio_pic_element,
     build_audio_timing_node,
     ensure_paragraph_build,
+    let_media_be_compared,
     next_timing_id,
-    register_audio_media_part_class,
     resolve_animation_preset,
     timing_root_child_list,
     verify_animation_readback,
 )
+from coscribe_pptx.text_edit import plain_lines, rewrite_text
 from coscribe_pptx.transitions import (
     TRANSITIONS,
     set_slide_transition,
@@ -160,7 +160,7 @@ class XmlAnimationMixin(ToolkitBase):
         if source == "shape":
             assert original_shape_element is not None  # narrows for mypy
             original_shape_element.getparent().replace(original_shape_element, root)
-            assert_ooxml_valid(target_slide.element, "EditSlideXml")
+            edit.check_schema(target_slide.part, "EditSlideXml")
         else:
             assert data_part is not None  # narrows for mypy -- true whenever source != "shape"
             data_part.blob = etree.tostring(
@@ -181,7 +181,10 @@ class XmlAnimationMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         with edit.related_parts(target_slide.part):
             notes_slide = target_slide.notes_slide
-            notes_slide.notes_text_frame.text = notes
+            frame = notes_slide.notes_text_frame
+            if frame is None:
+                raise ValueError(f"The notes page of slide {slide} has no place for text.")
+            rewrite_text(frame._txBody, plain_lines(notes), f"The notes of slide {slide}")
         # First use creates a notes master linked from the presentation.
         edit.relationships(edit.prs.part)
         edit.target_part(notes_slide.part)
@@ -198,7 +201,7 @@ class XmlAnimationMixin(ToolkitBase):
             )
         edit, file_path, target_slide = self._edit_slide(path, slide)
         set_slide_transition(target_slide.element, transition, duration)
-        assert_ooxml_valid(target_slide.element, "SetTransition")
+        edit.check_schema(target_slide.part, "SetTransition")
         edit.scope.slide_field(slide, "transition")
         return {
             **edit.commit(edit.files),
@@ -267,7 +270,7 @@ class XmlAnimationMixin(ToolkitBase):
                 target_slide.element, shape_id, animation, duration_ms, trigger, delay_ms, None
             )
 
-        assert_ooxml_valid(target_slide.element, "AddAnimation")
+        edit.check_schema(target_slide.part, "AddAnimation")
 
         edit.scope.slide_field(slide, "timing")
         edit.check_stage = lambda stage: verify_animation_readback(
@@ -328,9 +331,9 @@ class XmlAnimationMixin(ToolkitBase):
 
         # Video also carries audio bytes. Bypass add_movie's hardcoded RT.VIDEO
         # relationship so the legacy audioFile and modern media nodes both work.
-        register_audio_media_part_class()
         video = Video.from_path_or_file_like(str(audio_file), AUDIO_CONTENT_TYPES[ext])
         slide_part = target_slide.part
+        let_media_be_compared(slide_part.package)
         with edit.related_parts(target_slide.part):
             media_part = slide_part.package.get_or_add_media_part(video)
             audio_rid = slide_part.relate_to(media_part, RT.AUDIO)
@@ -374,7 +377,7 @@ class XmlAnimationMixin(ToolkitBase):
         start_delay_ms = None if trigger == "on-click" else max(0, round(start_delay * 1000))
         root_child.append(build_audio_timing_node(shape_id, next_id, start_delay_ms))
 
-        assert_ooxml_valid(target_slide.element, "AddAudio")
+        edit.check_schema(target_slide.part, "AddAudio")
         edit.scope.request(slide, shape_id, "shape")
         edit.scope.slide_field(slide, "timing")
 
