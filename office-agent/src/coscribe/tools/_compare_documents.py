@@ -198,6 +198,19 @@ def _check_time() -> None:
         raise TooLong
 
 
+def _too_common(a: list[str], b: list[str]) -> set[str]:
+    """The items to match only beside a rarer one, so that one search for a match, which looks at
+    every pair of equal items and can't be stopped halfway, stays below `_REPEATS` pairs."""
+    here, there = Counter(a), Counter(b)
+    pairs = sorted((n * there[item], item) for item, n in here.items() if item in there)
+    total = 0
+    for number, (count, _) in enumerate(pairs):
+        total += count
+        if total > _REPEATS:
+            return {item for _, item in pairs[number:]}
+    return set()
+
+
 def changed_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int, int]]:
     """Where the two differ, as (from, to) in each. A list that repeats an item thousands of times
     is not searched for the shortest answer, which would take minutes."""
@@ -208,9 +221,8 @@ def changed_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int, in
     while end < min(len(old), len(new)) - start and old[-1 - end] == new[-1 - end]:
         end += 1
     a, b = old[start : len(old) - end], new[start : len(new) - end]
-    counts = Counter(b)
-    many = sum(counts[item] for item in a) > _REPEATS
-    matcher = _Alignment(None, a, b, autojunk=many)
+    crowd = _too_common(a, b)
+    matcher = _Alignment(crowd.__contains__ if crowd else None, a, b, autojunk=False)
     return [
         (start + i1, start + i2, start + j1, start + j2)
         for op, i1, i2, j1, j2 in matcher.get_opcodes()
