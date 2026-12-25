@@ -10,7 +10,7 @@ import type { HistoryEntry, OpenFile, QuestionSpec, StateEvent, TaskDraft, WsSer
 import type { ProgressItem } from "../lib/workflowProgress";
 import { planTasksField } from "../lib/planTasksResult";
 import { closeStreamingBubble } from "./streamingBubble";
-import { replayWithLiveRows } from "./liveRows";
+import { replayWithLiveRows, withoutSavedCopy } from "./liveRows";
 import { isFolderAccessEvent, reduceFolderAccess, type FolderAccessAction, type FolderAccessItem } from "./folderAccess";
 import { isPackageInstallEvent, reducePackageInstall, type PackageInstallAction, type PackageInstallItem } from "./packageInstall";
 
@@ -38,6 +38,7 @@ export type LogItem =
        * until a result actually arrives -- same "no data yet" convention
        * `result` itself uses. */
       isError?: boolean;
+      savedAs?: string; // the row of the history that may be this same call (liveRows.ts)
     }
   | {
       id: string;
@@ -341,7 +342,7 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
   const target = items[same];
   if (target?.kind === "tool") {
     items[same] = { ...target, result: action.result, isError: action.is_error };
-    return { ...state, items, workflowTest };
+    return { ...state, items: withoutSavedCopy(items, items[same]), workflowTest };
   }
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];

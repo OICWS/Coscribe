@@ -18,13 +18,12 @@ export function ConversationConnection({ ready, status, attempt, onRetry }: {
   useEffect(() => {
     if (ready) return;
     const slow = setTimeout(() => setSlowAttempt(attempt), 5000);
-    return () => clearTimeout(slow);
-  }, [ready, attempt]);
-  useEffect(() => {
-    if (ready) return;
     const stuck = setTimeout(() => setStuckWait(wait), STUCK_MS);
-    return () => clearTimeout(stuck);
-  }, [ready, wait]);
+    return () => {
+      clearTimeout(slow);
+      clearTimeout(stuck);
+    };
+  }, [ready, attempt, wait]);
 
   if (ready) return null;
   // An ordinary wait shows in the page itself (the new-conversation page, or ChatLog's skeleton);

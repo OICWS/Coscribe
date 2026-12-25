@@ -9,11 +9,9 @@ import { type PptxShapeCapture } from "./PptxShapeOverlay";
 import { type PlanChoice, type PlanItem } from "./PlanCard";
 import { type FolderActions } from "./folderActions";
 import { type DraftCards } from "./workflow";
-import { type TaskDraftItem } from "./chatlog/index";
-import { MessageActionsContext, NO_CONNECTOR_TOOLS } from "./chatlog/index";
 import { useMessageActions } from "../lib/messageActions";
 import type { ComposerDraft } from "../lib/steerNotes";
-import { ChatContexts, ConversationSkeleton, HistorySkeleton, LogItemView, ToolRunGroupView, TurnView } from "./chatlog/index";
+import { ChatContexts, ConversationSkeleton, HistorySkeleton, LogItemView, MessageActionsContext, NO_CONNECTOR_TOOLS, ToolRunGroupView, TurnView, type TaskDraftItem } from "./chatlog/index";
 import type { ApprovalScope } from "../types/session";
 
 interface ChatLogProps {

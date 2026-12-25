@@ -62,6 +62,11 @@ describe("a history that arrives after the running turn's events", () => {
     expect(rows(both)).toEqual(["Make a deck", "BuildPresentation:built", "BuildPresentation:built again"]);
   });
 
+  it("shows a call once when it was saved before its result event", () => {
+    const loaded = run(opened(), started, history(asked, saved));
+    expect(rows(run(loaded, finished))).toEqual(["Make a deck", "BuildPresentation:built"]);
+  });
+
   it("shows a plan answered in another tab as its card only", () => {
     const plan = { tool_name: "ExitPlanMode", arguments: { plan: "1. Draft" }, result: "Approved", is_error: false };
     const loaded = run(opened(), { type: "tool_result", ...plan }, history(asked, { kind: "tool", ...plan }));

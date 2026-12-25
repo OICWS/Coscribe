@@ -4,13 +4,11 @@ const callOf = (item: Extract<LogItem, { kind: "tool" | "approval" }>) => JSON.s
 // The replay draws these calls as cards of their own, and the saved card says how they ended.
 const SHOWN_AS_CARDS = new Set(["ExitPlanMode", "CreateScheduledTask", "EditScheduledTask"]);
 
-/** What the conversation shows once its history arrives: the replay, with the rows a live turn
- * added on this connection. `earlier` holds the rows of the connection before it.
- *
- * The server reads the history while the turn goes on, and a turn's events can arrive first. The
- * replay never holds a call still running, and may lack the newest results or reply. A reply saved
- * just before the event that ends it is the live one, left open so its event closes it instead
- * of adding another. The server sends open approvals and questions again after the replay. */
+/** The history as it arrives, with the rows a live turn added on this connection (`earlier` holds
+ * those of the one before). The server reads the history while the turn goes on, so it never holds
+ * a call still running and may lack the newest results or reply. A reply saved just before the
+ * event that ends it is the live one, left open so its event closes it instead of adding another.
+ * The server sends open approvals and questions again after the replay. */
 export function replayWithLiveRows(
   replayed: LogItem[], state: { items: LogItem[]; earlier: ReadonlySet<string>; historyReceived: boolean; turnInFlight: boolean },
 ): LogItem[] {
@@ -32,9 +30,9 @@ export function replayWithLiveRows(
       else if (item.streaming && saved.kind === "agent") rows[at] = { ...saved, id: item.id, streaming: true };
     } else if (item.kind === "tool" || (item.kind === "approval" && item.status === "approved")) {
       if (item.result === undefined && item.isError === undefined) {
-        // Nothing tells a call saved just before its result event from an earlier one like it, so
-        // both stay: a row shown twice until the next load is better than a hidden result.
-        if (state.turnInFlight) added.push(item);
+        // An earlier call like it, or this one saved before its result event: the result tells.
+        const like = rows.findLast((row, i) => i >= turn && row.kind === "tool" && callOf({ ...row, result: undefined }) === callOf(item));
+        if (state.turnInFlight) added.push(like && item.kind === "tool" ? { ...item, savedAs: like.id } : item);
         continue;
       }
       const at = rows.findIndex((row, i) => i >= turn && !matched.has(i) && row.kind === "tool" && callOf(row) === callOf(item));
@@ -43,4 +41,9 @@ export function replayWithLiveRows(
     }
   }
   return [...rows, ...added];
+}
+
+/** The rows without the history's copy of a call that has just ended with the same result. */
+export function withoutSavedCopy(items: LogItem[], ended: LogItem): LogItem[] {
+  return items.filter((row) => ended.kind !== "tool" || row.id !== ended.savedAs || row.kind !== "tool" || callOf(row) !== callOf(ended));
 }
