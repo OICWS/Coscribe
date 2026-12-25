@@ -37,8 +37,7 @@ or PowerPoint, or how the viewer draws a workbook.
   where it can change no formula result. `affected.py` may name a formula too many, never one too
   few, except for an add-in or   a macro, whose kept result `recalc.unchanged` lists. A test of the
   rebuild   uses the `workbook_rebuild` fixture.
-- A workbook with a locked structure refuses a new, renamed or deleted sheet
-  (`refuse_locked_structure`), as Excel does.
+- A locked structure refuses a new, renamed or deleted sheet (`refuse_locked_structure`).
 - A structure operation takes every reference along or is refused with the places named (0095):
   sheets in `sheet_names.py`, table headings in `table_headings.py`, texts that INDIRECT and
   HYPERLINK read in `text_addresses.py`, which refuses an address that a formula builds. Add a new
@@ -54,8 +53,7 @@ or PowerPoint, or how the viewer draws a workbook.
 `tests/test_xlsx_column_widths.py`, `tests/test_evals_xlsx.py`.
 
 ## Verify by hand
-A written workbook with formulas, charts and conditional formats opened in the real Excel on
-Windows.
+A written workbook with formulas, charts and conditional formats opened in real Excel on Windows.
 
 ## Reviewed
 2026-10-17 (first card).
