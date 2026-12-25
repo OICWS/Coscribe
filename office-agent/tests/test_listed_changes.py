@@ -12,7 +12,7 @@ from docx.oxml.ns import qn
 from langchain_core.messages import HumanMessage, ToolMessage
 from openpyxl import Workbook
 
-from coscribe.runtime_lg.listed_changes import exact_values, holds_value
+from coscribe.runtime_lg.listed_changes import exact_values, holds_value, replaced
 from coscribe.runtime_lg.request_check import request_note
 from coscribe.tools._what_changed import what_changed
 
@@ -126,6 +126,21 @@ def test_two_values_that_can_stand_in_each_others_place_are_looked_at(
     said = {"files_written": ["r.docx"], "what_changed": [edited]}
     assert _note(tmp_path, said) is None
     assert _note(tmp_path, said, request=_AMOUNT_TOO)
+
+
+@pytest.mark.parametrize(
+    ("words", "pairs"),
+    [
+        ("change the total from 1,140 to 2,000", {"1,140": "2,000"}),
+        ("replace 1,140 with 2,000", {"1,140": "2,000"}),
+        ("合计 1,140 改为 2,000", {"1,140": "2,000"}),
+        ("increase the total from 1,140 by 2,000", {}),
+        ("add 1,140 to 2,000", {}),
+        ("change the title, then add 1,140 to 2,000", {}),
+    ],
+)
+def test_a_replacement_is_not_a_sum(words: str, pairs: dict[str, str]) -> None:
+    assert replaced(words, exact_values(words)) == pairs
 
 
 def test_a_replacement_a_later_write_undid_is_looked_at(tmp_path: Path) -> None:

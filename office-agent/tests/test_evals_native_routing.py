@@ -84,8 +84,9 @@ _PLANS = {
     ],
 }
 # Every other request has enough parts that the turn-end check sends it back beside the saved
-# file once (runtime_lg/request_check.py), so the model answers one more time.
-_NOT_COMPARED = {"route-fill"}
+# file once (runtime_lg/request_check.py), so the model answers one more time. Of these three one
+# has few parts, and the lists of changes of the other two settle what they name.
+_NOT_COMPARED = {"route-fill", "route-print", "route-chart"}
 
 
 def _chart_response(workspace: Path) -> dict:

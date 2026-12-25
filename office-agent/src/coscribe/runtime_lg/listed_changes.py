@@ -29,7 +29,10 @@ _VALUE = re.compile(
 )
 
 _QUOTE = r"[\s`\"'“”‘’「」]*"
-_INTO = rf"{_QUOTE}(?:\b(?:to|with|into|by)\b|→|->|=>|改为|改成|换成|替换为|替换成|变为){_QUOTE}"
+_INTO = rf"{_QUOTE}(?:→|->|=>|改为|改成|换成|替换为|替换成|变为){_QUOTE}"
+# These alone can as well add one amount to another.
+_WITH_VERB = rf"{_QUOTE}\b(?:to|with|into)\b{_QUOTE}"
+_VERB = r"\b(?:chang|replac|renam|updat|correct|turn|switch|set)\w*\b[^,;.\n]{0,60}?"
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 
 
@@ -70,9 +73,9 @@ def replaced(request: str, named: Sequence[str]) -> dict[str, str]:
         if len(re.findall(rf"(?<!\w){re.escape(old)}(?!\w)", request, re.IGNORECASE)) > 1:
             continue
         for new in named:
-            if old != new and re.search(
-                rf"{re.escape(old)}{_INTO}{re.escape(new)}(?!\w)", request, re.IGNORECASE
-            ):
+            one, other = re.escape(old), rf"{re.escape(new)}(?!\w)"
+            stated = rf"{one}{_INTO}{other}|{_VERB}(?<!\w){one}{_WITH_VERB}{other}"
+            if old != new and re.search(stated, request, re.IGNORECASE):
                 pairs[old] = new
     return pairs
 
