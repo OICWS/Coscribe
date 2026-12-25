@@ -255,11 +255,14 @@ class AgentAssembly:
         )
         return context, tuple(memory)
 
-    async def start_memory(self, text: str, turn: chat_turn.ChatInput) -> MemoryTurn | None:
-        return await asyncio.to_thread(MemoryTurn.start, self._host, text, turn)
+    async def start_memory(self, text: str, turn: chat_turn.ChatInput) -> chat_turn.ChatInput:
+        self.memory_turn = await asyncio.to_thread(MemoryTurn.start, self._host, text, turn)
+        if self.memory_turn is None:
+            return turn
+        return replace(turn, memory_scope=(self.memory_turn.workspace, len(text)))
 
     def request_notes(self, request: Any) -> Any:
-        turn = self.memory_turn
+        turn = self.memory_turn or MemoryTurn.resume(self._host, request.messages)
         return turn.apply(request) if turn else request
 
     def side_model(self) -> Any:

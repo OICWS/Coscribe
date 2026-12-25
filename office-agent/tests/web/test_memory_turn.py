@@ -1,11 +1,12 @@
 """Workspace memory belongs to a request, never the cached prompt or saved chat."""
 
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 from coscribe.conversation.memory_turn import MemoryTurn
 from coscribe.conversation.workspace_memory import WorkspaceMemory
@@ -75,6 +76,66 @@ def test_only_relevant_approved_notes_reach_the_current_request(
             assert "Project goal" not in str(history) and "Design the slides" in str(history)
 
 
+@pytest.mark.parametrize("restart", [False, True])
+def test_approval_reconnect_reloads_only_the_current_turns_approved_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory: WorkspaceMemory, restart: bool
+) -> None:
+    memory.configure("Quarterly review", False, memory.view()["revision"])
+    memory.save("MEMORY.md", "Original index", None)
+    memory.save("presentation-design.md", "Approved slide colour", None)
+    memory.save("spreadsheets.md", "Unrelated totals", None)
+    fake = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("one", "Write", {"path": "note.txt", "content": "Excel"})],
+            ),
+            AIMessage(content="Done"),
+            AIMessage(content="Next answer"),
+        ]
+    )
+    with ExitStack() as stack:
+        client = stack.enter_context(_client_lg(tmp_path, monkeypatch, fake))
+        with client.websocket_connect("/ws/chat") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "Save the slides brief"})
+            _receive_until(ws, "approval_required")
+            assert "Original index" in str(fake.received[0])
+            assert "Approved slide colour" in str(fake.received[0])
+
+        if restart:
+            stack.close()
+            client = stack.enter_context(_client_lg(tmp_path, monkeypatch, fake))
+        with client.websocket_connect("/ws/chat") as ws:
+            history = _receive_until(ws, "history")[-1]
+            assert "Original index" not in str(history) and "Quarterly review" not in str(history)
+            _receive_until(ws, "approval_required")
+
+        with client.websocket_connect("/ws/chat") as ws:
+            approval = _receive_until(ws, "approval_required")[-1]
+            path = tmp_path / "workspace" / ".coscribe" / "memory" / "MEMORY.md"
+            path.write_text("Unreviewed change", encoding="utf-8")
+            memory.configure("Revised goal", False, memory.view()["revision"])
+            ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
+            _receive_until(ws, "tasks_changed")
+            assert all(
+                "coscribe_memory_scope" not in m.response_metadata
+                for call in fake.received
+                for m in call
+            )
+            resumed = str(fake.received[1])
+            assert "Revised goal" in resumed and "Approved slide colour" in resumed
+            assert "Original index" not in resumed and "Unreviewed change" not in resumed
+            assert "Unrelated totals" not in resumed and "Quarterly review" not in resumed
+            _ask(ws, "Next question")
+            assert "Approved slide colour" not in str(fake.received[2])
+        with client.websocket_connect("/ws/chat") as ws:
+            history = _receive_until(ws, "history")[-1]
+            assert "Approved slide colour" not in str(history) and "Revised goal" not in str(
+                history
+            )
+
+
 def test_capture_uses_only_the_users_opted_in_successful_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory: WorkspaceMemory
 ) -> None:
@@ -136,6 +197,36 @@ def test_notes_are_optional_if_the_project_directory_is_unavailable(
     assert fake.i == 1 and not memory.view()["files"]
 
 
+def test_resumed_memory_requires_the_latest_user_turn_and_original_workspace(
+    tmp_path: Path, memory: WorkspaceMemory
+) -> None:
+    settings = _settings(tmp_path)
+    folder = settings.workspace_root
+    host = SimpleNamespace(
+        settings=settings, thread_id="chat", workspace_root=folder, history_scope=lambda: None
+    )
+    message = HumanMessage(
+        "Excel context\nSlides",
+        additional_kwargs={"sent_at": "now"},
+        response_metadata={"coscribe_memory_scope": [memory.workspace, len("Slides")]},
+    )
+    steer = HumanMessage("Excel", additional_kwargs={"coscribe_steer": True})
+    turn = MemoryTurn.resume(host, [message, steer])
+    assert turn and turn.query == "Slides" and not turn.auto
+    assert MemoryTurn.resume(host, [message, HumanMessage("/init")]) is None
+    assert MemoryTurn.resume(host, [message, HumanMessage("A different request")]) is None
+
+    memory.configure("Private goal", True, memory.view()["revision"])
+    request = SimpleNamespace(messages=[message, steer])
+    assert turn.apply(request) is request
+    folder.rename(tmp_path / "previous")
+    folder.mkdir()
+    host.history_scope = lambda: WorkspaceScope(folder)
+    other = WorkspaceMemory(settings.state_dir, folder)
+    other.configure("Another project", True, other.view()["revision"])
+    assert turn.apply(request) is request
+
+
 def test_noninteractive_turns_and_revoked_workspaces_are_ignored(
     tmp_path: Path, memory: WorkspaceMemory
 ) -> None:
@@ -150,8 +241,9 @@ def test_noninteractive_turns_and_revoked_workspaces_are_ignored(
     memory.configure("", True, memory.view()["revision"])
     assert not MemoryTurn.start(host, text, chat_turn.ChatInput(text, True, folder))
     assert not MemoryTurn.start(host, text, chat_turn.ChatInput([text], False, folder))
-    assert not MemoryTurn.start(host, "/init", normal)
-    assert not MemoryTurn.start(host, text + "\n(Attached files, now in the workspace: x)", normal)
+    assert not MemoryTurn.start(host, "/init", chat_turn.ChatInput("/init", False, folder))
+    attached = text + "\n(Attached files, now in the workspace: x)"
+    assert not MemoryTurn.start(host, attached, chat_turn.ChatInput(attached, False, folder))
     host.thread_id = "scheduled-work"
     assert not MemoryTurn.start(host, text, normal)
     host.thread_id = "chat"
