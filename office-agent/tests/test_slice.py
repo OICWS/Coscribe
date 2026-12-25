@@ -182,6 +182,7 @@ def test_a_missing_check_directory_or_file_is_an_explicit_gap(
     item["checks"][0]["cwd"] = "missing-directory"
     item["consumers"] = ["does-not-exist.tsx"]
     monkeypatch.setattr(slice_script, "components", lambda: items)
+    monkeypatch.setattr(slice_script, "typescript_users", lambda _path: ([], []))
     slice_script.main(["office-agent/frontend/src/components/slides/SlideEditor.tsx"])
     text = capsys.readouterr().out
     assert "gap: missing reference: does-not-exist.tsx" in text

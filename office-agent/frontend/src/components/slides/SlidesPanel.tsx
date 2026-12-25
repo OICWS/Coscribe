@@ -386,7 +386,7 @@ function BelowStage({
         >
           {ui.view === "slide" && (
             <SlideThumbnails
-              key={arranging.version}
+              version={arranging.version}
               slides={slides}
               current={ui.index}
               srcOf={srcOf}
