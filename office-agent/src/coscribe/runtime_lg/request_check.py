@@ -230,22 +230,21 @@ _READERS: dict[str, Callable[[Path], tuple[list[str], list[str]]]] = {
 }
 
 
-# Names a file is made with, not words in it: a style named Title is in every document.
-_MADE_WITH = re.compile(
-    r"/(styles|theme/|settings|webSettings|fontTable|numbering|slideLayouts/|slideMasters/)"
-    r"|^(docProps|customXml)/|\.rels$"
-    # A workbook keeps texts that no cell has any more; its cells are read by the reader instead.
-    r"|^xl/(sharedStrings|worksheets/|charts/)"
-)
-_ROW = re.compile(r"^\d+: ")
-_SHEET_NAME = re.compile(r'<(?:\w+:)?sheet\s[^>]*?\bname="([^"]*)"')
+# What a reader puts before a line to say where it stands, and after a sheet's name its range.
+_PLACE = re.compile(r"^(?:\s*\[[^\]]*\])+|^\d+: ")
+_RANGE = re.compile(r"^(\[sheet\] .*) \([^()]*\)$")
 
 
-def _all_words(path: Path, text: list[str]) -> tuple[str, str] | None:
+def _final_text(text: list[str]) -> str:
+    """The words the finished file shows, which is less than `_all_words`: not what its package
+    also holds, such as a style's name, a tracked deletion or a text no cell has any more."""
+    return "\n".join(_PLACE.sub("", _RANGE.sub(r"\1", line)) for line in text)
+
+
+def _all_words(path: Path, text: list[str]) -> str | None:
     """Everything a word of the request could stand in, shown to the model or not, so that no word
     is called missing because its place was not read: text boxes, comments, alt text, links,
-    charts. Then only what stands as text in the document itself, for what has to be there. None
-    when that can't be told."""
+    charts. None when that can't be told."""
     if path.suffix.lower() == ".pdf":
         from pypdf import PdfReader
 
@@ -257,10 +256,8 @@ def _all_words(path: Path, text: list[str]) -> tuple[str, str] | None:
             line.startswith("[page ") and (n + 1 == len(text) or text[n + 1].startswith("[page "))
             for n, line in enumerate(text)
         )
-        return None if blank else ("\n".join(text), "\n".join(text))
+        return None if blank else "\n".join(text)
     words: list[str] = []
-    book = path.suffix.lower() == ".xlsx"
-    stands = [_ROW.sub("", line) for line in text if _ROW.match(line)] if book else []
     with zipfile.ZipFile(path) as package:
         parts = [i for i in package.infolist() if i.filename.endswith((".xml", ".rels"))]
         if sum(part.file_size for part in parts) > _PACKAGE_BYTES:
@@ -270,9 +267,7 @@ def _all_words(path: Path, text: list[str]) -> tuple[str, str] | None:
             words += _ATTRIBUTE.findall(xml)
             # A word can be split over runs, so only the end of a paragraph or cell parts two.
             words.append(_TAG.sub("", _TEXT_END.sub(" ", xml)))
-            if not _MADE_WITH.search(part.filename):
-                stands += [words[-1], *_SHEET_NAME.findall(xml)]
-    return html.unescape("\n".join([*text, *words])), html.unescape("\n".join(stands))
+    return html.unescape("\n".join([*text, *words]))
 
 
 def _quoted(request: str) -> list[str]:
@@ -360,8 +355,8 @@ def request_note(
         read.append((name, path, text))
         if len(shown) == _FILES:
             continue
-        everything.append(words[0] if words else "")
-        standing.append(words[1] if words else "")
+        everything.append(words or "")
+        standing.append(_final_text(text))
         all_read = all_read and words is not None
         shown.append(_shown(name, outline, text))
     removal = left_behind(request, read)

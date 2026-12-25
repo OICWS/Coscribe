@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from langchain_core.messages import HumanMessage, ToolMessage
 from openpyxl import Workbook
 
@@ -173,6 +175,24 @@ def test_a_text_only_the_workbooks_store_still_has_is_missing(tmp_path: Path, la
         "what_changed": [{"file": "b.xlsx", "changes": [change]}],
     }
     assert (_note(tmp_path, listed, request=request) is None) is (last == "Approved")
+
+
+def test_a_tracked_deletion_is_not_the_text_it_took_out(tmp_path: Path) -> None:
+    request = (
+        "Finish the record: keep `Signed by the board`, set the date, write the total in the last "
+        "line, keep the title, and keep the closing line."
+    )
+    before = ["Record", "Signed by the board", "?"]
+    said = _script(tmp_path / "r.docx", before, [*before[:2], "May 2"])
+    assert _note(tmp_path, said, request=request) is None
+    document = Document(str(tmp_path / "r.docx"))
+    run = document.paragraphs[1].runs[0]._r
+    run[0].tag = qn("w:delText")
+    deletion = OxmlElement("w:del")
+    run.addprevious(deletion)
+    deletion.append(run)
+    document.save(str(tmp_path / "r.docx"))
+    assert _note(tmp_path, said, request=request)
 
 
 def test_a_request_to_take_names_out_is_always_looked_at(tmp_path: Path) -> None:
