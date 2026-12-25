@@ -6,7 +6,6 @@ difference it has no words for keeps the engine's own name, so none is dropped (
 
 from __future__ import annotations
 
-import difflib
 import posixpath
 import re
 from collections import Counter, defaultdict
@@ -15,7 +14,7 @@ from dataclasses import dataclass, field
 from io import BytesIO
 from typing import Any
 
-from ._compare_documents import best_pairs
+from ._compare_documents import A_WORD, best_pairs, changed_runs
 
 _QUOTE = 60
 _MARKS = 6
@@ -137,7 +136,32 @@ def _word_look(was: _Paragraph, now: _Paragraph) -> str | None:
     if was.words == now.words and was.spans != now.spans:
         same_look = [look for look, _ in was.spans] == [look for look, _ in now.spans]
         return "where it begins and ends" if same_look else "on other words, or an object there"
-    return "paragraph settings" if was.words == now.words and was.raw != now.raw else None
+    if was.words == now.words:
+        return "paragraph settings" if was.raw != now.raw else None
+    held, holds = (Counter(look for look, text in p.spans if not text) for p in (was, now))
+    if held != holds:
+        ways = [word for word, n in (("lost", held - holds), ("new", holds - held)) if n]
+        return f"{' and '.join(ways)} picture, field, break or other object"
+    return "on other words" if _look_moved(was, now) else None
+
+
+def _look_moved(was: _Paragraph, now: _Paragraph) -> bool:
+    """Whether words that stayed look otherwise, in a paragraph where others changed."""
+    old, new = ([look for look, text in p.spans for _ in text] for p in (was, now))
+    if len(set(old)) == len(set(new)) == 1:
+        return old[0] != new[0]
+    # Words, so that a letter that both texts happen to have does not count as kept.
+    a, b = ([(m[0], m.start()) for m in A_WORD.finditer(p.words)] for p in (was, now))
+    i = j = 0
+    for i1, i2, j1, j2 in [
+        *changed_runs([w for w, _ in a], [w for w, _ in b]),
+        (len(a), len(a), len(b), len(b)),
+    ]:
+        for (word, at), (_, to) in zip(a[i:i1], b[j:j1], strict=True):
+            if old[at : at + len(word)] != new[to : to + len(word)]:
+                return True
+        i, j = i2, j2
+    return False
 
 
 def _word_tables(was: Any, now: Any, moved: bool) -> str | None:
@@ -189,13 +213,10 @@ def _word_changed_paragraphs(
 ) -> tuple[list[str], bool]:
     """What differs in paragraphs beside their words, and whether any came or went."""
     keys = [[repr((p.spans, sorted(p.marks), p.raw)) for p in side] for side in (was, now)]
-    matcher = difflib.SequenceMatcher(None, keys[0], keys[1], autojunk=False)
     removed: list[_Paragraph] = []
     added: list[_Paragraph] = []
     looks: dict[str, list[str]] = defaultdict(list)
-    for op, i1, i2, j1, j2 in matcher.get_opcodes():
-        if op == "equal":
-            continue
+    for i1, i2, j1, j2 in changed_runs(keys[0], keys[1]):
         gone, came = was[i1:i2], now[j1:j2]
         if len(gone) == len(came):
             pairs = [(n, n) for n in range(len(gone))]

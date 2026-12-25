@@ -5,7 +5,10 @@ so one inserted paragraph or slide is one change rather than every later one shi
 from __future__ import annotations
 
 import difflib
+import re
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,14 @@ _SAME_ITEM = 0.4
 # A replaced run bigger than this many item pairs is aligned greedily: the full alignment compares
 # every pair.
 _ALIGNED = 4000
+# Past that, how far ahead an alike item is looked for.
+_AHEAD = 100
+# Pairs of equal items, and of letters and words in two texts, that are still compared exactly.
+_REPEATS = 2_000_000
+_BY_LETTERS = 20_000
+_BY_WORDS = 250_000
+# A word, or one character of a script that writes no spaces.
+A_WORD = re.compile(r"[^\W\u2e80-\uffff]+|\S")
 
 # The body of a Word document, then what stands around it.
 _STORIES = ("", "header", "footer", "footnote", "endnote")
@@ -143,15 +154,30 @@ def _deck_items(data: bytes, version: str, unread: list[str]) -> list[Item]:
 
 
 def _diff(old: list[Item], new: list[Item], lines: bool = False) -> list[dict[str, Any]]:
-    matcher = difflib.SequenceMatcher(
-        None, [t for _, t in old], [t for _, t in new], autojunk=False
-    )
     changes: list[dict[str, Any]] = []
-    for op, i1, i2, j1, j2 in matcher.get_opcodes():
-        if op == "equal":
-            continue
+    for i1, i2, j1, j2 in changed_runs([t for _, t in old], [t for _, t in new]):
         changes += _matched(old[i1:i2], new[j1:j2], lines)
     return changes
+
+
+def changed_runs(old: list[str], new: list[str]) -> list[tuple[int, int, int, int]]:
+    """Where the two differ, as (from, to) in each. A list that repeats an item thousands of times
+    is not searched for the shortest answer, which would take minutes."""
+    start = 0
+    while start < min(len(old), len(new)) and old[start] == new[start]:
+        start += 1
+    end = 0
+    while end < min(len(old), len(new)) - start and old[-1 - end] == new[-1 - end]:
+        end += 1
+    a, b = old[start : len(old) - end], new[start : len(new) - end]
+    counts = Counter(b)
+    many = sum(counts[item] for item in a) > _REPEATS
+    matcher = difflib.SequenceMatcher(None, a, b, autojunk=many)
+    return [
+        (start + i1, start + i2, start + j1, start + j2)
+        for op, i1, i2, j1, j2 in matcher.get_opcodes()
+        if op != "equal"
+    ]
 
 
 def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, Any]]:
@@ -197,19 +223,28 @@ def best_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
 def _first_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
     pairs, k = [], 0
     for i, was in enumerate(old):
-        match = next((m for m in range(k, len(new)) if _likeness(was, new[m])), None)
+        ahead = range(k, min(k + _AHEAD, len(new)))
+        match = next((m for m in ahead if _likeness(was, new[m])), None)
         if match is not None:
             pairs.append((i, match))
             k = match + 1
     return pairs
 
 
+@lru_cache(maxsize=8192)
 def _likeness(was: str, now: str) -> float:
-    """How alike two items read, 0 below `_SAME_ITEM`."""
+    """How alike two items read, 0 below `_SAME_ITEM`: by letters, long ones by words, and very
+    long ones by which words they have."""
     matcher = difflib.SequenceMatcher(None, was, now, autojunk=False)
     if matcher.real_quick_ratio() < _SAME_ITEM or matcher.quick_ratio() < _SAME_ITEM:
         return 0.0
-    ratio = matcher.ratio()
+    if len(was) * len(now) > _BY_LETTERS:
+        words = A_WORD.findall(was), A_WORD.findall(now)
+        by_words = difflib.SequenceMatcher(None, *words, autojunk=False)
+        exact = len(words[0]) * len(words[1]) <= _BY_WORDS
+        ratio = by_words.ratio() if exact else by_words.quick_ratio()
+    else:
+        ratio = matcher.ratio()
     return ratio if ratio >= _SAME_ITEM else 0.0
 
 

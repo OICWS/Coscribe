@@ -33,6 +33,7 @@ _SAME_FILE = 0.5
 _HELD = 60_000_000
 _FILES = 30
 _SOURCES = 4
+_UNREAD = "the whole file: it could not be read after it was saved"
 
 
 def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
@@ -102,14 +103,19 @@ def with_what_changed(result: dict[str, Any], entries: list[dict[str, Any]]) -> 
 def after_a_tool(result: Any, name: str, before: bytes | None, path: Path, written: Path) -> Any:
     """`result` with what the tool changed in `path`, or in the copy `written` it made of it."""
     kind = office_kind(path)
-    if before is None or kind is None or not isinstance(result, dict) or not written.is_file():
+    if before is None or kind is None or not isinstance(result, dict):
         return result
-    after = written.read_bytes()
+    try:
+        after = written.read_bytes()
+    except OSError:
+        # The save itself is done: another program can hold the file by now.
+        after = None
     if after == before:
         return result
     entry: dict[str, Any] = {"file": written.name if written != path else name}
     entry["compared_with"] = name if written != path else "the version before"
-    return with_what_changed(result, [entry | what_changed(kind, before, after)])
+    said = {"not_compared": [_UNREAD]} if after is None else what_changed(kind, before, after)
+    return with_what_changed(result, [entry | said])
 
 
 class EarlierFiles:
@@ -124,6 +130,8 @@ class EarlierFiles:
         names = [n for n in self._stamps or () if office_kind(Path(n)) is not None]
         size = 0
         for name in sorted(names, key=lambda n: (not self._named(n), -_modified(root / n))):
+            if not self._is_inside(name):
+                continue
             try:
                 size += (root / name).stat().st_size
                 if size > _HELD or len(self._held) == _FILES:
@@ -132,6 +140,14 @@ class EarlierFiles:
                 self._held[name] = (root / name).read_bytes()
             except OSError:
                 self._left_out.add(name)
+
+    def _is_inside(self, name: str) -> bool:
+        """Not a link: it can lead to a file that the script itself may not read."""
+        path = self._root / name
+        try:
+            return path.resolve(strict=True) == self._root.resolve(strict=True) / name
+        except (OSError, RuntimeError):
+            return False
 
     def _named(self, name: str) -> bool:
         return Path(name).name in self._script
@@ -146,11 +162,14 @@ class EarlierFiles:
             kind = office_kind(Path(name))
             if kind is None:
                 continue
+            if not self._is_inside(name):
+                continue
+            entry: dict[str, Any] = {"file": name}
             try:
                 after = (self._root / name).read_bytes()
             except OSError:
+                entries.append(entry | {"not_compared": [_UNREAD]})
                 continue
-            entry: dict[str, Any] = {"file": name}
             if name in self._left_out:
                 entry["not_compared"] = ["the whole file: no copy of the version before was kept"]
                 entries.append(entry)
