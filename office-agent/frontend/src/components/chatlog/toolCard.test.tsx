@@ -87,6 +87,8 @@ describe("a card for a tool the app doesn't know", () => {
   it("shows words as words", () => {
     expect(block("calendar_create_event", text("Created “Budget review”."))).toEqual({ kind: "text", text: "Created “Budget review”." });
     expect(block("calendar_create_event", { content: "Created.", connector: "c", structured_content: null, references: {} })).toEqual({ kind: "text", text: "Created." });
+    expect(block("calendar_create_event", text(J({ id: "e1", text: "Created the appointment." })))).toEqual({ kind: "text", text: "Created the appointment." });
+    expect(block("calendar_create_event", { error: "Permission denied" })).toEqual({ kind: "text", text: "Permission denied" });
   });
 
   it("is the title alone for ids, codes, pictures and cut-off JSON", () => {

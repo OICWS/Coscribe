@@ -9,13 +9,15 @@ import { checkList, readCheckReport } from "./findingsReport";
 import { grepList, readGrepReport } from "./grepReport";
 import type { ToolOrApprovalItem } from "./types";
 
+/** `printed` is a command's output, whose columns need a fixed width. */
+type TextBlock = { kind: "text"; text: string; printed?: boolean };
+
 /** What an opened tool card holds: pictures, words or a list. It is worked out from the saved result,
  * so an old conversation gets it too. A result with nothing for a person to read (ids, codes, a
  * shape no longer known) is null, and the title is then the whole card. */
 export type CardBlock =
   | { kind: "picture"; pictures: { src: string; name: string }[] }
-  /** `printed` is a command's output, whose columns need a fixed width. */
-  | { kind: "text"; text: string; printed?: boolean }
+  | TextBlock
   | ({ kind: "list" } & CardList);
 
 interface Line {
@@ -74,7 +76,7 @@ function partsOf(result: unknown): unknown[] {
   return blocks.filter((_, index) => types[index] === "text").map((block) => parsed((block as Fields).text));
 }
 
-function textOf(result: unknown): CardBlock | null {
+function textOf(result: unknown): TextBlock | null {
   const fields = asFields(parsed(result));
   if (!fields) return typeof result === "string" && result.trim() ? { kind: "text", text: result.trimEnd() } : null;
   const printed = ["output", "stdout", "stderr", "output_so_far"].map((key) => words(fields, key).trimEnd()).filter(Boolean);
@@ -138,7 +140,7 @@ function guessed(result: unknown): CardBlock | null {
     const fields = asFields(part);
     return fields && words(fields, ...names) ? [fields] : recordsIn(part);
   });
-  return listOf(records, names, false) ?? textOf(parts.filter((part) => typeof part === "string").join("\n"));
+  return listOf(records, names, false) ?? textOf(parts.map((part) => textOf(part)?.text ?? "").filter(Boolean).join("\n"));
 }
 
 // A slide's preview has a name of its own and no folder; ViewImage takes that name too.
