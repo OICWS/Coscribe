@@ -9,7 +9,7 @@ content (`guard.py`, `scope.py`, `chart_values.py`, with field comparison in `co
 or PowerPoint, or how the viewer draws a workbook.
 
 ## Public interface
-`SpreadsheetToolkit` (including `drafts` for chat-scoped WriteCells conflicts), `build_spreadsheet_tools`, `displayed_text`, the one reading of number formats, `sheet_default_width`, and `workbook_findings`, a finished workbook's findings by cell for CheckDocument (computed on a copy). Import them from `coscribe.tools.office.xlsx`.
+`SpreadsheetToolkit` (including `drafts` for chat-scoped WriteCells conflicts), `build_spreadsheet_tools`, `decode_csv`, the text of a CSV file in UTF-8 or GB18030, `displayed_text`, the one reading of number formats, `sheet_default_width`, and `workbook_findings`, a finished workbook's findings by cell for CheckDocument (computed on a copy). Import them from `coscribe.tools.office.xlsx`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.thread_paths`, `coscribe.tools._document_commit`, `coscribe.tools._file_locks`, `coscribe.tools._known_fields`, `coscribe.tools._output_truncation`,
