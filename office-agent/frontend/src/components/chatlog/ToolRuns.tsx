@@ -81,7 +81,7 @@ export function ToolRunGroupView({
           {header.shown.map((parts, index) => (
             <span key={index}>
               {index > 0 && chat("listSeparator")}
-              <SummaryLabel parts={inSentence(parts, index, group.items)} />
+              <SummaryLabel parts={inSentence(parts, index)} />
             </span>
           ))}
           {header.more > 0 &&
@@ -89,7 +89,7 @@ export function ToolRunGroupView({
           {header.active && (
             <>
               {header.shown.length > 0 && chat("listSeparator")}
-              <SummaryLabel parts={inSentence(header.active, header.shown.length, group.items)} />
+              <SummaryLabel parts={inSentence(header.active, header.shown.length)} />
             </>
           )}
         </span>

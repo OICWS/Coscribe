@@ -424,7 +424,7 @@ describe("currentWorkflowDrafts", () => {
 describe("summarizeItem for the file tools", () => {
   it("reports the outcome of a write in both approval and tool rows", () => {
     const file = { arguments: { path: "out/report.docx" } };
-    expect(summarizeItem(approval("Write", "denied", file))).toBe("Write denied for report.docx");
+    expect(summarizeItem(approval("Write", "denied", file))).toBe("Not allowed to write report.docx");
     expect(summarizeItem(approval("Write", "pending", file))).toBe("Write report.docx");
     const failure = { ...file, isError: true, result: "Access refused" };
     expect(summarizeItem(tool("Write", failure))).toBe("Failed to write report.docx");
@@ -450,15 +450,15 @@ describe("summarizeItem for the file tools", () => {
   it("quotes a desktop notification's message", () => {
     expect(summarizeItem(tool("PushNotification", { arguments: { message: "The deck is ready." } }))).toBe("Sent a notification: The deck is ready.");
     expect(summarizeItem(tool("CheckAgent"))).toBe("Checked on a sub-agent");
-    expect(summarizeItem(tool("Monitor", { arguments: { task_id: "ab12" } }))).toBe("Watching the output of task ab12");
+    expect(summarizeItem(tool("Monitor", { arguments: { task_id: "ab12" } }))).toBe("Watched the output of a background task");
   });
 
   it("keeps the PowerPoint tools' own wording under their new ids", () => {
     const deck = { arguments: { path: "deck.pptx" } };
-    expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background image");
-    expect(summarizeItem(tool("AddTextBackdrop", deck))).toBe("Added a text-legibility overlay");
-    expect(summarizeItem(tool("AddSlideChart", deck))).toBe("Added a chart");
-    expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image");
+    expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background in deck.pptx");
+    expect(summarizeItem(tool("AddTextBackdrop", deck))).toBe("Added a text backdrop to deck.pptx");
+    expect(summarizeItem(tool("AddSlideChart", deck))).toBe("Added a chart to deck.pptx");
+    expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image to deck.pptx");
   });
 
   it("says the model turned plan mode on", () => {
