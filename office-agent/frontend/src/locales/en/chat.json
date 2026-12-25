@@ -292,6 +292,8 @@
   "speakerYou": "You",
   "speakerApp": "Coscribe",
   "approved": "Approved",
+  "waitingReply": "Waiting for the model’s reply…",
+  "waitingLong": "Still waiting. You can stop and try again.",
   "deniedReply": "Denied, with your reply:",
   "approve": "Approve",
   "taskAllow": "Allow for this task",

@@ -37,6 +37,7 @@ export type LogItem =
        * until a result actually arrives -- same "no data yet" convention
        * `result` itself uses. */
       isError?: boolean;
+      startedAt?: number; // When this page saw the call start; one read from the history has none.
     }
   | {
       id: string;
@@ -64,6 +65,7 @@ export type LogItem =
       /** Same is_error signal as the "tool" variant's own, set alongside
        * `result` once the approved call actually executes. */
       isError?: boolean;
+      startedAt?: number;
       /** What the user wrote in the chat instead of approving; the call was denied with it. */
       reply?: string;
     }
@@ -476,7 +478,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         items: state.items.map((item) =>
           item.kind === "approval" && item.id === action.id
-            ? { ...item, status: action.approved ? "approved" : "denied", reply: action.reply }
+            ? { ...item, status: action.approved ? "approved" : "denied", reply: action.reply, startedAt: action.approved ? Date.now() : undefined }
             : item,
         ),
       };
@@ -572,7 +574,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         items: [
           ...closeStreamingBubble(state.items),
-          { id: genId(), kind: "tool", toolName: action.tool_name, arguments: action.arguments },
+          { id: genId(), kind: "tool", toolName: action.tool_name, arguments: action.arguments, startedAt: Date.now() },
         ],
       };
 

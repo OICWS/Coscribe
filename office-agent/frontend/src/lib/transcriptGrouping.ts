@@ -372,12 +372,13 @@ export function isFailure(item: ToolOrApprovalItem): boolean {
 
 /** The tools that run a command and wait for it; one started in the background is work of its own. */
 const COMMAND_TOOL_NAMES = new Set(["RunPython", "RunNode", "run_code_command"]);
+export const isCommand = (toolName: string) => COMMAND_TOOL_NAMES.has(toolName);
 
 type Key = Parameters<typeof chat>[0];
 
 /** How a script or command that ran ended badly: its tool answers without an error either way. */
 function commandProblem(item: ToolOrApprovalItem): "commandTimedOut" | "commandError" | null {
-  if (!COMMAND_TOOL_NAMES.has(item.toolName)) return null;
+  if (!isCommand(item.toolName)) return null;
   const ended = recordOf(item.result);
   if (ended?.timed_out === true) return "commandTimedOut";
   return typeof ended?.exit_code === "number" && ended.exit_code !== 0 ? "commandError" : null;
@@ -440,7 +441,7 @@ const VIEW_TOOL_IDS = new Set(["look_at_image", "look_at_page"]);
 
 function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Category {
   if (connectorTools.has(toolName)) return "connector";
-  if (COMMAND_TOOL_NAMES.has(toolName) || toolName === "RunScriptInBackground" || toolName === "RunCommandInBackground")
+  if (isCommand(toolName) || toolName === "RunScriptInBackground" || toolName === "RunCommandInBackground")
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   const id = originalToolId(toolName);

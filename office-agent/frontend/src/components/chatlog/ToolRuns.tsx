@@ -1,6 +1,6 @@
 import { chat } from "../../lib/chatCopy";
 import { useContext, useState, type ReactNode } from "react";
-import { blockedWriteOf, groupHasPendingApproval, isRunning, summarizeGroupParts, summarizeItemParts, type ToolRunGroup } from "../../lib/transcriptGrouping";
+import { blockedWriteOf, groupHasPendingApproval, isCommand, isRunning, summarizeGroupParts, summarizeItemParts, type ToolRunGroup } from "../../lib/transcriptGrouping";
 import { type LogItem } from "../../state/reducer";
 import { type PptxShapeCapture } from "../PptxShapeOverlay";
 import { BlockedFolderCard } from "../BlockedFolderCard";
@@ -11,6 +11,7 @@ import { SummaryLabel, Disclosure } from "./SummaryLabel";
 import { ToolPreview } from "./ToolPreview";
 import { ApprovalPreview } from "./ApprovalPreview";
 import { RunInBackground } from "./RunInBackground";
+import { RunningTime } from "./Elapsed";
 import { ScriptIsolationNote } from "./ScriptIsolationNote";
 import { ThreadIdContext } from "../threadContext";
 import { cardBlock } from "./toolCard";
@@ -79,6 +80,7 @@ export function ToolRunGroupView({
           <SummaryLabel parts={inSentence(header.active, header.shown.length)} />
         </>
       )}
+      {single && header.active && <CommandTime item={single} />}
     </span>
   );
   const labelClass = "max-w-full text-left text-[var(--muted)] [overflow-wrap:anywhere]";
@@ -126,6 +128,11 @@ export function ToolRunGroupView({
   );
 }
 
+/** How long a command has been running, when this page saw it start. */
+function CommandTime({ item }: { item: ToolOrApprovalItem }) {
+  return isCommand(item.toolName) && item.startedAt !== undefined ? <RunningTime since={item.startedAt} /> : null;
+}
+
 /** One call inside an opened run: a button when it holds something to open, else its title. */
 function ToolStepRow({
   item,
@@ -146,6 +153,7 @@ function ToolStepRow({
   const label = (
     <span className="min-w-0 flex-1 truncate">
       <SummaryLabel parts={summarizeItemParts(item, running)} />
+      {running && <CommandTime item={item} />}
     </span>
   );
   return (
@@ -167,7 +175,7 @@ function ToolStepRow({
       )}
       <div className="px-3">
         <ToolPreview item={item} onPptxShapePicked={onPptxShapePicked} />
-        {running && <RunInBackground item={item} live />}
+        {running && <RunInBackground item={item} live inRow />}
       </div>
       {open && detail && <div className="border-t border-[var(--border)]">{detail}</div>}
     </div>

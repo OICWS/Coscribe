@@ -292,6 +292,8 @@
   "speakerYou": "你",
   "speakerApp": "Coscribe",
   "approved": "已允许",
+  "waitingReply": "正在等待模型回复…",
+  "waitingLong": "还在等待。你可以停止后再试一次。",
   "deniedReply": "未允许，你的回复是：",
   "approve": "允许",
   "taskAllow": "本次任务中允许",
