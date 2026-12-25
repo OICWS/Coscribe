@@ -99,3 +99,60 @@ def test_a_search_says_when_the_whole_folder_could_not_be_read(
         assert [e["path"] for e in answer.json()["entries"]] == ["Readme.md"]
     else:
         assert "Permission denied" in answer.json()["error"]
+
+
+# Bug 370: GB18030 text was shown as UTF-8, so distinct names became the same replacement marks.
+_CSV = '仓库,备注\r\n北架B,"复点,封箱\r\n二次"\r\n𠀀区,ḿ\r\n'
+
+
+@pytest.mark.parametrize(
+    ("raw", "shown", "converted"),
+    [
+        ("苏州,27\r\n杭州,18\r\n".encode("gbk"), "苏州,27\r\n杭州,18\r\n", True),
+        # `𠀀` takes four bytes; a browser's own GB18030 reads `ḿ` as another character.
+        (_CSV.encode("gb18030"), _CSV, True),
+        (_CSV.encode("utf-8"), _CSV, False),
+        (_CSV.encode("utf-8-sig"), "\ufeff" + _CSV, False),
+        (b"site,units\r\nNorth,007\r\n", "site,units\r\nNorth,007\r\n", False),
+        # Valid in both encodings, so UTF-8; and a replacement mark the file really holds stays.
+        (b"\xc3\xa9,\xef\xbf\xbd", "é,\ufffd", False),
+        (b"", "", False),
+    ],
+)
+def test_a_table_is_shown_in_its_own_encoding_and_downloaded_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: bytes, shown: str, converted: bool
+) -> None:
+    base = "/api/threads/enc/workspace/0/raw/stock.csv"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        workspace = tmp_path / "workspace"
+        workspace.mkdir(exist_ok=True)
+        (workspace / "stock.csv").write_bytes(raw)
+        preview = client.get(base, params={"decoded": "true"})
+        whole = client.get(base)
+        download = client.get("/api/threads/enc/files/download", params={"path": "stock.csv"})
+
+    assert preview.status_code == 200 and preview.content.decode("utf-8") == shown
+    assert ("x-decoded-from" in preview.headers) is converted
+    assert whole.content == raw and download.content == raw
+
+
+def test_bytes_that_are_no_text_are_refused_not_guessed_and_a_long_file_is_sent_as_it_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    long = "北架".encode("gbk") * 10
+    monkeypatch.setattr(routes, "_MAX_TEXT_BYTES", 30)
+    base = "/api/threads/enc/workspace/0/raw"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        workspace = tmp_path / "workspace"
+        workspace.mkdir(exist_ok=True)
+        (workspace / "broken.csv").write_bytes(b"site\xff\xff,1\r\n")
+        (workspace / "book.csv").write_bytes(b"PK\x03\x04\x00\xb1\xb1")
+        (workspace / "long.csv").write_bytes(long)
+        refused = [
+            client.get(f"{base}/{name}", params={"decoded": "true"}).status_code
+            for name in ("broken.csv", "book.csv")
+        ]
+        sent = client.get(f"{base}/long.csv", params={"decoded": "true"})
+
+    assert refused == [415, 415]
+    assert sent.content == long and "x-decoded-from" not in sent.headers
