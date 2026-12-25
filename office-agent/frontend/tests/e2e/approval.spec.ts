@@ -54,6 +54,11 @@ test("a script's approval card says whether the script will run isolated", async
     await page.getByText("Not isolated", { exact: true }).hover();
     await expect(why).toHaveCSS("opacity", "1");
     await page.getByRole("button", { name: "Deny", exact: true }).click();
+    // One row for the one refused script, and nothing that says it ran or failed.
+    const log = page.getByTestId("chat-log");
+    await expect(log.getByText("Not allowed to run a command: Print one", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 30_000 });
+    await expect(log.getByText(/Failed to run a command|Ran a command/)).toHaveCount(0);
   } finally {
     await page.request.post("/api/config", { data: { updates: { COSCRIBE_DEFAULT_PERMISSION_MODE: "auto" } } });
   }
