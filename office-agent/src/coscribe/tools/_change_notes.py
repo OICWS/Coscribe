@@ -14,6 +14,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from io import BytesIO
 from typing import Any
+from zipfile import ZipFile
 
 from ._compare_documents import A_WORD, best_pairs, changed_runs
 
@@ -41,7 +42,7 @@ def _quote(text: str) -> str:
     return f'"{text if len(text) <= _QUOTE else text[: _QUOTE - 1] + "…"}"'
 
 
-def _difference(lost: Iterable[str], new: Iterable[str]) -> str:
+def difference(lost: Iterable[str], new: Iterable[str]) -> str:
     said = []
     for word, marks in (("lost", sorted(lost)), ("new", sorted(new))):
         if marks:
@@ -132,7 +133,7 @@ def _word_paragraphs(fields: dict[str, Any]) -> list[_Paragraph]:
 def _word_look(was: _Paragraph, now: _Paragraph) -> str | None:
     # The format of words put into an empty paragraph is new, not changed.
     new = now.marks - was.marks if was.words.strip() else set()
-    if said := _difference(was.marks - now.marks, new):
+    if said := difference(was.marks - now.marks, new):
         return said
     if was.words == now.words and was.spans != now.spans:
         same_look = [look for look, _ in was.spans] == [look for look, _ in now.spans]
@@ -175,7 +176,7 @@ def _word_tables(was: Any, now: Any, moved: bool) -> str | None:
         return found
 
     old, new = settings(was, {"counts": Counter()}), settings(now, {"counts": Counter()})
-    if said := _difference(
+    if said := difference(
         old.get("marks", set()) - new.get("marks", set()),
         new.get("marks", set()) - old.get("marks", set()),
     ):
@@ -250,17 +251,16 @@ def _came_or_went(name: str, came: bool, went: bool) -> str:
 
 # PowerPoint
 _SHAPE_FIELD = re.compile(r"(\S+) slide (\d+) shape (\d+)(?: row (\d+) col (\d+))?")
-_SPELLING = {"lang", "altLang", "dirty", "err", "smtClean", "noProof", "bmk"}
-_NOTES_MASTER = re.compile(r"/notesMasters/")
+SPELLING = {"lang", "altLang", "dirty", "err", "smtClean", "noProof", "bmk"}
 _TEXT_ENDS = {"p", "br"}
 # The marks that `_deck_texts.py` puts in words.
-_TOLD = re.compile(
+TOLD = re.compile(
     r"(?:b|i|u|sz|strike|marL|indent|algn|lvl)=|(?:latin|buNone|buChar|buAutoNum|solidFill|lnSpc|spcBef|spcAft)\b"
 )
 _EMU = 12700
 
 
-def _xml_marks(node: Any, above: str = "") -> Iterator[str]:
+def xml_marks(node: Any, above: str = "") -> Iterator[str]:
     for child in node:
         if not isinstance(child.tag, str):
             continue
@@ -268,7 +268,12 @@ def _xml_marks(node: Any, above: str = "") -> Iterator[str]:
         values = _values({_local(k): v for k, v in child.attrib.items()})
         if values or not len(child):
             yield f"{name}={values}" if values else name
-        yield from _xml_marks(child, name + "/")
+        yield from xml_marks(child, name + "/")
+
+
+def deck_marks(node: Any) -> set[str]:
+    """The format marks written in the runs and paragraphs under `node`."""
+    return _deck_text(node)[2]
 
 
 def _deck_text(body: Any) -> tuple[str, list[tuple[str, str]], set[str]]:
@@ -277,8 +282,8 @@ def _deck_text(body: Any) -> tuple[str, list[tuple[str, str]], set[str]]:
     for node in body.iter():
         name = _local(node.tag)
         if name in ("rPr", "pPr", "bodyPr", "lstStyle"):
-            here = {f"{k}={v}" for k, v in node.attrib.items() if _local(k) not in _SPELLING}
-            here |= set(_xml_marks(node))
+            here = {f"{k}={v}" for k, v in node.attrib.items() if _local(k) not in SPELLING}
+            here |= set(xml_marks(node))
             marks |= here if name in ("rPr", "pPr") else {f"{name}/{mark}" for mark in here}
             spans.append((name + repr(sorted(here)), ""))
         elif name == "t":
@@ -294,16 +299,9 @@ def _deck_text(body: Any) -> tuple[str, list[tuple[str, str]], set[str]]:
     return "".join(text for _, text in spans), spans, marks
 
 
-def _deck_look(was: Any, now: Any, told: bool = False) -> str | None:
-    """`told` when the list of texts already has what its reader sees of the format."""
+def _deck_look(was: Any, now: Any) -> str | None:
     old, new = _deck_text(was), _deck_text(now)
-    if told:
-        lost, came = (
-            {mark for mark in marks if not _TOLD.match(mark)}
-            for marks in (old[2] - new[2], new[2] - old[2])
-        )
-        return f"text format: {said}" if (said := _difference(lost, came)) else None
-    if said := _difference(old[2] - new[2], new[2] - old[2]):
+    if said := difference(old[2] - new[2], new[2] - old[2]):
         return f"text format: {said}"
     if old[0] == new[0]:
         return "text settings" if old[1] == new[1] else "text format, on other words than before"
@@ -342,14 +340,12 @@ def _cell(shape: Any, row: str, col: str) -> Any:
     return rows[int(row)].findall("{*}tc")[int(col)].find("{*}txBody")
 
 
-def _deck_field(
-    name: str, was: Any, now: Any, at: tuple[str, str] | None, told: bool
-) -> str | None:
+def _deck_field(name: str, was: Any, now: Any, at: tuple[str, str] | None) -> str | None:
     if name in ("text", "cell"):
         bodies = [_cell(s, *at) if at else s.find("{*}txBody") for s in (was, now)]
         if None in bodies:
             return "text box"
-        look = _deck_look(bodies[0], bodies[1], told)
+        look = _deck_look(*bodies)
         return f"row {int(at[0]) + 1}, column {int(at[1]) + 1}: {look}" if look and at else look
     old, new = _frame(was).get(name), _frame(now).get(name)
     if name in ("left", "top", "width", "height"):
@@ -368,13 +364,14 @@ def _points(value: float | None) -> str:
 
 
 def _own_xml(shape: Any) -> bytes:
-    """The object without its text and frame, which have fields of their own."""
+    """The object without its text, place and size, which have fields of their own."""
     from lxml import etree
 
     shape = deepcopy(shape)
-    for tag in ("txBody", "xfrm"):
+    for tag in ("txBody", "off", "ext"):
         for node in list(shape.iter("{*}" + tag)):
-            node.getparent().remove(node)
+            if tag == "txBody" or _local(node.getparent().tag) == "xfrm":
+                node.getparent().remove(node)
     for inner in [n for n in shape if n.find("./*/{*}cNvPr") is not None]:
         shape.remove(inner)
     return bytes(etree.tostring(shape, method="c14n", with_tail=False))
@@ -398,10 +395,12 @@ def _table_looks(was: Any, now: Any) -> list[str]:
     for r, pair in enumerate(zip(*grids, strict=True), 1):
         for c, (old, new) in enumerate(zip(*pair, strict=True), 1):
             looks = [
-                set(_xml_marks(p)) if (p := cell.find("{*}tcPr")) is not None else set()
+                {f"{k}={v}" for k, v in p.attrib.items()} | set(xml_marks(p))
+                if (p := cell.find("{*}tcPr")) is not None
+                else set()
                 for cell in (old, new)
             ]
-            if said := _difference(looks[0] - looks[1], looks[1] - looks[0]):
+            if said := difference(looks[0] - looks[1], looks[1] - looks[0]):
                 rows[r, said].append(c)
     return [
         f"row {r}, columns {', '.join(map(str, columns))}: {said}"
@@ -409,7 +408,7 @@ def _table_looks(was: Any, now: Any) -> list[str]:
     ]
 
 
-def _slide_objects(was: Any, now: Any, named: set[int]) -> list[str]:
+def _slide_objects(was: Any, now: Any) -> list[str]:
     old, new = _deck_shapes(was), _deck_shapes(now)
     said = [f'added "{_shape_name(new[n])}"' for n in new.keys() - old.keys()]
     said += [f'removed "{_shape_name(old[n])}"' for n in old.keys() - new.keys()]
@@ -418,9 +417,35 @@ def _slide_objects(was: Any, now: Any, named: set[int]) -> list[str]:
             name = _shape_name(new[number])
             cells = _table_looks(old[number], new[number])
             said += [f'"{name}", {line}' for line in cells]
-            if not cells and number not in named:
+            if not cells:
                 said.append(f'settings of "{name}"')
-    return sorted(said) or ["other settings of the slide"]
+    # Those that both have, in drawing order, each with the group it is in.
+    orders = [
+        [(n, _group_of(shapes[n])) for n in shapes if n in old and n in new]
+        for shapes in (old, new)
+    ]
+    if orders[0] != orders[1]:
+        said.append("which object is drawn over which, or in which group")
+    if _around_objects(was) != _around_objects(now):
+        said.append("other settings of the slide")
+    return sorted(said)
+
+
+def _group_of(shape: Any) -> str | None:
+    named = shape.getparent().find("./{*}nvGrpSpPr/{*}cNvPr")
+    return named.get("id") if named is not None else None
+
+
+def _around_objects(slide: Any) -> bytes:
+    """The slide without its objects: background, colours, transition, animation."""
+    from lxml import etree
+
+    root = deepcopy(slide._element)
+    for name in list(root.iterfind("{*}cSld/{*}spTree/*/*/{*}cNvPr")):
+        if (name.get("id") or "").isdigit():
+            shape = name.getparent().getparent()
+            shape.getparent().remove(shape)
+    return bytes(etree.tostring(root, method="c14n"))
 
 
 def _slide_links(was: Any, now: Any, number: int) -> list[str]:
@@ -432,7 +457,7 @@ def _slide_links(was: Any, now: Any, number: int) -> list[str]:
             if link.reltype.rpartition("/")[2] != "notesSlide"
         }
 
-    said = _difference(links(was) - links(now), links(now) - links(was))
+    said = difference(links(was) - links(now), links(now) - links(was))
     if not said:
         old, new = (
             {name: link.target_ref for name, link in slide.part.rels.items()}
@@ -442,31 +467,14 @@ def _slide_links(was: Any, now: Any, number: int) -> list[str]:
     return [f"slide {number}, links and pictures: {said}"] if said else []
 
 
-def _same_xml(was: Any, now: Any) -> bool:
-    from lxml import etree
-
-    old, new = (etree.tostring(node, method="c14n", with_tail=False) for node in (was, now))
-    return bool(old == new)
-
-
 def _slide_notes(was: Any, now: Any, number: int) -> list[str]:
-    """What differs in a slide's notes beside their words, which the text list has."""
+    """What differs in a slide's notes beside their text, which another list has."""
     old, new = _deck_shapes(was.notes_slide), _deck_shapes(now.notes_slide)
-    said = [
-        look
-        for n in sorted(old.keys() & new.keys())
-        if None not in (pair := [s.find("{*}txBody") for s in (old[n], new[n])])
-        and not _same_xml(*pair)
-        and (look := _deck_look(pair[0], pair[1], True))
-    ]
-    same_words = _deck_words(old) == _deck_words(new)
-    if not said and (same_words or old.keys() != new.keys()):
-        said = ["objects or settings"]
-    return [f"notes of slide {number}: {'; '.join(said)}"] if said else []
-
-
-def _deck_words(shapes: dict[int, Any]) -> list[str]:
-    return [node.text or "" for shape in shapes.values() for node in shape.iter("{*}t")]
+    same = old.keys() == new.keys() and all(
+        _frame(old[n]) == _frame(new[n]) and _own_xml(old[n]) == _own_xml(new[n]) for n in old
+    )
+    same = same and _around_objects(was.notes_slide) == _around_objects(now.notes_slide)
+    return [] if same else [f"notes of slide {number}: objects or settings"]
 
 
 def _held_by_slides(slides: dict[int, Any]) -> dict[str, tuple[str, int]]:
@@ -482,8 +490,8 @@ def _held_by_slides(slides: dict[int, Any]) -> dict[str, tuple[str, int]]:
     return found
 
 
-def deck_notes(before: bytes, after: bytes, told: Collection[tuple[int, int]] = ()) -> Notes:
-    """`told` names the (slide, shape) pairs whose text format another list has."""
+def deck_notes(before: bytes, after: bytes, told: Collection[tuple[Any, ...]] = ()) -> Notes:
+    """`told` numbers the texts, by slide, shape and cell, that another list has in full."""
     from coscribe_pptx import verification
     from pptx import Presentation
 
@@ -511,7 +519,10 @@ def deck_notes(before: bytes, after: bytes, told: Collection[tuple[int, int]] = 
             continue
         by_shape.setdefault(at, [])
         cell = (row, col) if row is not None else None
-        said = _deck_field(name, pair[0], pair[1], cell, at in told)
+        # Told elsewhere, beside the words.
+        if name in ("text", "cell") and (*at, *map(int, cell or ())) in told:
+            continue
+        said = _deck_field(name, pair[0], pair[1], cell)
         if said:
             by_shape[at].append(said)
     for (slide_at, shape_at), said_of in sorted(by_shape.items()):
@@ -528,29 +539,84 @@ def deck_notes(before: bytes, after: bytes, told: Collection[tuple[int, int]] = 
             parts = [p for p in parts if part not in p and posixpath.basename(part) not in p]
         else:
             notes.not_compared.append(key)
-    masters = [p for p in parts if _NOTES_MASTER.search(p)]
-    if masters and not any(
-        "notesMaster" in str(p.partname) for p in old_deck.part.package.iter_parts()
-    ):
-        # A deck gets one, with a theme of its own, together with its first notes.
-        first = {*masters, "ppt/_rels/presentation.xml.rels", "ppt/presentation.xml"}
-        themes = _notes_themes(new_deck)
-        parts = [p for p in parts if p not in first | themes]
+    if first := _first_notes_master(before, after):
+        parts = [p for p in parts if p not in first]
         notes.changes.append("added: the notes master that a deck's first notes need")
+    for slide in old.values():
+        if at_now := later.get(slide.slide_id):
+            notes.changes += _slide_rest(slide, new[at_now], at_now)
+    notes.changes += _other_types(before, after)
     for key in parts:
         notes.changes += _deck_part(key, parts, held, before_parts, old, new, later, by_shape)
     notes.changes = list(dict.fromkeys(notes.changes))
     return notes
 
 
-def _notes_themes(deck: Any) -> set[str]:
-    return {
-        str(link.target_part.partname).lstrip("/")
-        for part in deck.part.package.iter_parts()
-        if "notesMaster" in str(part.partname)
-        for link in part.rels.values()
-        if not link.is_external
-    }
+def _slide_rest(was: Any, now: Any, number: int) -> list[str]:
+    """A slide is held against itself whatever the report names: a field of it that is told can
+    stand for more than what was said of it."""
+    said = [f"slide {number}: {line}" for line in _slide_objects(was, now)]
+    if was.has_notes_slide and now.has_notes_slide:
+        said += _slide_notes(was, now, number)
+    return said
+
+
+def _first_notes_master(before: bytes, after: bytes) -> set[str]:
+    """The parts that differ only because the deck got the notes master, with a theme of its own,
+    that its first notes need. A presentation part that says anything else new is not one."""
+    from lxml import etree
+
+    with ZipFile(BytesIO(before)) as old, ZipFile(BytesIO(after)) as new:
+        was, now = set(old.namelist()), set(new.namelist())
+        masters = {name for name in now if name.startswith("ppt/notesMasters/")}
+        if not masters or any(name.startswith("ppt/notesMasters/") for name in was):
+            return set()
+        themes = {
+            posixpath.normpath(posixpath.join("ppt/notesMasters", link.get("Target", "")))
+            for name in masters
+            if name.endswith(".rels")
+            for link in etree.fromstring(new.read(name))
+        }
+        found = masters | (themes - was)
+        for name, tags in (
+            ("ppt/presentation.xml", "{*}notesMasterIdLst"),
+            ("ppt/_rels/presentation.xml.rels", "{*}Relationship"),
+        ):
+            sides = []
+            for package in (old, new):
+                root = etree.fromstring(package.read(name))
+                for node in list(root.iterfind(tags)):
+                    if "Type" not in node.attrib or node.get("Type").endswith("/notesMaster"):
+                        root.remove(node)
+                links = sorted(etree.tostring(n, method="c14n", with_tail=False) for n in root)
+                sides.append((dict(root.attrib), links))
+            if sides[0] == sides[1]:
+                found.add(name)
+    return found
+
+
+def _other_types(before: bytes, after: bytes) -> list[str]:
+    """The parts of both files that one of them calls another kind of part."""
+    from lxml import etree
+
+    sides = []
+    for data in (before, after):
+        with ZipFile(BytesIO(data)) as package:
+            root = etree.fromstring(package.read("[Content_Types].xml"))
+            usual = {
+                n.get("Extension", "").lower(): n.get("ContentType")
+                for n in root.iterfind("{*}Default")
+            }
+            own = {n.get("PartName"): n.get("ContentType") for n in root.iterfind("{*}Override")}
+            sides.append(
+                {
+                    name: own.get(f"/{name}", usual.get(name.rpartition(".")[2].lower()))
+                    for name in package.namelist()
+                    if name != "[Content_Types].xml" and not name.endswith("/")
+                }
+            )
+    old, new = sides
+    return [f"{n}: the kind of part" for n in sorted(old.keys() & new.keys()) if old[n] != new[n]]
 
 
 def _deck_part(
@@ -566,7 +632,7 @@ def _deck_part(
     if key.startswith("added slide "):
         kind_at = held.get(key.removeprefix("added slide "))
         return [f"added: slide {kind_at[1]}"] if kind_at else [key]
-    if key == "[Content_Types].xml" and len(parts) > 1:
+    if key == "[Content_Types].xml":
         # It lists the parts, so one that came or went is in it too.
         return []
     owner = key
@@ -582,8 +648,7 @@ def _deck_part(
             return []
         if owner != key:
             return _slide_links(then, new[number], number)
-        named = {shape for slide, shape in by_shape if slide == number}
-        return [f"slide {number}: {said}" for said in _slide_objects(then, new[number], named)]
+        return [f"slide {number}: {said}" for said in _slide_objects(then, new[number])]
     if owner in held and owner == key:
         kind, number = held[owner]
         if kind == "notes" and owner in before_parts:

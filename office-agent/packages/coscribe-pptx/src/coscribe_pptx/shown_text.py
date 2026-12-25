@@ -167,6 +167,7 @@ def _paragraph(node: Any, styles: list[Any], fonts: Look, scale: float) -> Shown
                 letters |= _letters(given.find(f"{_A}defRPr"))
     if own is not None:
         look |= _paragraph_look(own)
+        letters |= _letters(own.find(f"{_A}defRPr"))
     look["level"] = str(level + 1)
     runs: list[ShownRun] = []
     for child in node:
@@ -258,6 +259,8 @@ def _measured(
         tall += paragraph.lines * _spaced(spacing, single, single)
         if paragraph is not shown[0]:
             tall += _spaced(paragraph.look.get("spcBef", ""), single, 0.0)
+        if paragraph is not shown[-1]:
+            tall += _spaced(paragraph.look.get("spcAft", ""), single, 0.0)
     if not height:
         return ShownBody(shown, box=box)
     # The box's lower inset is empty room, and so is the part of the last line below its letters.

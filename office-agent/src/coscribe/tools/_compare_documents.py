@@ -44,6 +44,7 @@ A_WORD = re.compile(r"[^\W\u2e80-\uffff]+|\S")
 # The body of a Word document, then what stands around it.
 _STORIES = ("", "header", "footer", "footnote", "endnote")
 
+Told = dict[int, tuple[Counter[str], Counter[str]]]
 Item = tuple[dict[str, Any], str]
 
 
@@ -73,10 +74,11 @@ def office_kind(path: Path) -> str | None:
 
 
 def text_changes(
-    kind: str | None, before: bytes, after: bytes, told: dict[int, Counter[str]] | None = None
+    kind: str | None, before: bytes, after: bytes, told: Told | None = None
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Every text and value that differs between two files of one kind, and what in them can't
-    be read as text. `told` is, by slide id, the lines of a deck to leave out."""
+    be read as text. `told` is, by slide id, the lines of the earlier and the later deck that
+    another list has."""
     not_compared: list[str] = []
     if kind == "word":
         (old, left), (new, right) = _word_items(before), _word_items(after)
@@ -84,8 +86,9 @@ def text_changes(
         changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
         not_compared = sorted({*left, *right})
     elif kind == "deck":
-        slides = _deck_items(before, "before", not_compared, told)
-        changes = _diff(slides, _deck_items(after, "after", not_compared, told), lines=True)
+        left_out = [{n: lines[i] for n, lines in (told or {}).items()} for i in (0, 1)]
+        slides = _deck_items(before, "before", not_compared, left_out[0])
+        changes = _diff(slides, _deck_items(after, "after", not_compared, left_out[1]), lines=True)
     else:
         changes, not_compared = _book_changes(before, after)
     return changes, not_compared
@@ -139,8 +142,13 @@ def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -
     return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
+def _taken(left: Counter[str], line: str) -> bool:
+    left[line] -= 1
+    return left[line] >= 0
+
+
 def _deck_items(
-    data: bytes, version: str, unread: list[str], told: dict[int, Counter[str]] | None
+    data: bytes, version: str, unread: list[str], told: dict[int, Counter[str]]
 ) -> list[Item]:
     """Each slide's text, its charts' and notes' included; what can't be read goes to `unread`."""
     from coscribe_pptx.slide_text import read_slide
@@ -149,7 +157,7 @@ def _deck_items(
     items: list[Item] = []
     for number, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
         lines: list[str] = []
-        here = (told or {}).get(slide.slide_id)
+        here = told.get(slide.slide_id)
         for passage in read_slide(slide):
             if passage.kind == "unread":
                 unread.append(f"{version}, slide {number}: {passage.text}")
@@ -158,7 +166,9 @@ def _deck_items(
             else:
                 lines += [line.strip() for line in passage.text.split("\n") if line.strip()]
         if here is not None:
-            lines = [line for line in lines if line not in here]
+            # As often as it was told: a chart can say the same words as a text box.
+            left = here.copy()
+            lines = [line for line in lines if not _taken(left, line)]
         items.append(({"slide": number}, "\n".join(lines)))
     return items
 

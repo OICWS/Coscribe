@@ -87,6 +87,23 @@ def test_what_the_engines_report_is_never_left_out(fmt: str) -> None:
     assert left_out == []
 
 
+def test_no_other_change_hides_behind_new_words() -> None:
+    before = mutations.deck()
+    deck = Presentation(BytesIO(before))
+    deck.slides[0].shapes.title.text_frame.paragraphs[0].runs[0].text = "New title"
+    reworded = _saved(deck)
+    alone = what_changed("deck", before, reworded)
+    assert "everything_else" in alone
+    hidden = [
+        label
+        for number, (label, after) in enumerate(mutations.package_mutations(reworded))
+        if number % SLICES == 1
+        and not mutations._misses(mutations._slides_report, reworded, after)
+        and what_changed("deck", before, after) == alone
+    ]
+    assert hidden == []
+
+
 def test_a_script_that_also_drops_a_rule_is_told_so() -> None:
     before = _book()
     before.active.merge_cells("D1:E1")

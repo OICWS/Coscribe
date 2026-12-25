@@ -122,9 +122,8 @@ def start_this_turn(path: Path, source: Path, content: bytes) -> bool:
     sources = _turn_sources.get()
     if sources is None:
         return False
-    # A copy of a copy began as the first of them.
-    source = sources[source][0] if source in sources else source
-    record = source, hashlib.sha256(content).digest()
+    # A copy of a copy began as the first of them, with what that one held.
+    record = sources.get(source) or (source, hashlib.sha256(content).digest())
     return sources.setdefault(path, record) == record
 
 

@@ -83,7 +83,7 @@ def what_changed(kind: str, before: bytes, after: bytes) -> dict[str, Any]:
         not_compared.append(
             f"format, objects and settings: the file can't be read ({type(exc).__name__})"
         )
-    other = notes.changes if notes else []
+    other = slides.rest + (notes.changes if notes else [])
     if texts:
         result["changes"] = _short(texts)
     if notes and notes.new_sheets:

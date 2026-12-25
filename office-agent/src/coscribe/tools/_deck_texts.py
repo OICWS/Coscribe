@@ -4,11 +4,14 @@ it takes now and took before, and whether its box still holds the text."""
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Iterable
+from copy import deepcopy
 from dataclasses import dataclass, field
 from io import BytesIO
 from typing import Any
 
+from ._change_notes import SPELLING, TOLD, deck_marks, difference, xml_marks
 from ._compare_documents import best_pairs, changed_runs
 
 _SHOWN = 160
@@ -38,12 +41,14 @@ _SAID = {
 @dataclass
 class DeckTexts:
     changed: list[dict[str, Any]] = field(default_factory=list)
-    read: dict[int, Counter[str]] = field(default_factory=dict)
-    """By slide id: every line read here, so that no other list says it again."""
+    read: dict[int, tuple[Counter[str], Counter[str]]] = field(default_factory=dict)
+    """By slide id: every line read here, before and after, so that no other list says it again."""
+    rest: list[str] = field(default_factory=list)
+    """What differs in these texts and `changed` does not say."""
     count: int = 0
     """How many slides the later file has."""
-    bodies: set[tuple[int, int]] = field(default_factory=set)
-    """(slide number now, shape) whose text format is told in full by `changed`."""
+    bodies: set[tuple[Any, ...]] = field(default_factory=set)
+    """(slide number now, shape, and a cell's row and column): the texts told in full by both."""
 
 
 def deck_texts(before: bytes, after: bytes) -> DeckTexts:
@@ -69,18 +74,20 @@ def deck_texts(before: bytes, after: bytes) -> DeckTexts:
                 _shown(reader, held[1]) if held else ShownBody([])
                 for reader, held in zip(readers, (then, now), strict=True)
             ]
-            changed = _changed(*shown)
+            changed, rest = _changed(*shown, *(held and held[1] for held in (then, now)))
             if at[0] == "notes":
                 # Notes are for the speaker's own screen, which scrolls.
                 changed = [{k: v for k, v in e.items() if k not in _ROOM} for e in changed]
             name = (now or old[at])[0]
             found.changed += [{"slide": number, "in": name} | entry for entry in changed]
-            if changed and at[0] == "shape":
-                found.bodies.add((number, at[1]))
-        lines = [
+            where = f"notes of slide {number}" if at[0] == "notes" else f'slide {number}, "{name}"'
+            found.rest += [f"{where}: {line}" for line in rest]
+            if at[0] != "notes":
+                found.bodies.add((number, *at[1:]))
+        before_lines, after_lines = (
             Counter(line for _, s in side.values() for line in _lines(s)) for side in (old, new)
-        ]
-        found.read[slide.slide_id] = lines[0] | lines[1]
+        )
+        found.read[slide.slide_id] = before_lines, after_lines
     return found
 
 
@@ -133,7 +140,10 @@ def _lines(holder: _Holder) -> list[str]:
     return [line.strip() for text in said for line in text.replace("\v", "\n").split("\n")]
 
 
-def _changed(was: Any, now: Any) -> list[dict[str, Any]]:
+def _changed(
+    was: Any, now: Any, old_holder: _Holder | None, new_holder: _Holder | None
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """What a reader sees of the changed paragraphs, and what else differs in this text."""
     old, new = was.paragraphs, now.paragraphs
     pairs, gone, came = _paired([p.text for p in old], [p.text for p in new])
     entries: list[tuple[int, dict[str, Any]]] = []
@@ -160,7 +170,135 @@ def _changed(was: Any, now: Any) -> list[dict[str, Any]]:
     for entry in said:
         if "was" in str(entry.get("lines")) or "fits" in entry:
             entry["advice"] = _ADVICE
+    if old_holder is None or new_holder is None:
+        # The object itself came or went, and is named as that.
+        return said, []
+    told = {j for j, entry in entries if "removed" not in entry and len(_parts(new[j])) <= _PARTS}
+    rest = _rest(_element(old_holder), _element(new_holder), pairs, gone, came, told)
+    return said, rest
+
+
+def _rest(
+    was: Any,
+    now: Any,
+    pairs: list[tuple[int, int]],
+    gone: list[int],
+    came: list[int],
+    told: set[int],
+) -> list[str]:
+    """`told` numbers the paragraphs whose shown format is listed in full."""
+    old_body, new_body = (node.find("{*}txBody") for node in (was, now))
+    said = []
+    for name in ("bodyPr", "lstStyle"):
+        nodes = [body.find("{*}" + name) for body in (old_body, new_body)]
+        marks = [_own_marks(node) for node in nodes]
+        if line := difference(marks[0] - marks[1], marks[1] - marks[0]):
+            said.append(f"text box: {line}")
+        elif (nodes[0] is None) != (nodes[1] is None):
+            said.append(f"text box: {'new' if nodes[0] is None else 'lost'} {name}")
+    old, new = (body.findall("{*}p") for body in (old_body, new_body))
+    lines: dict[str, list[int]] = defaultdict(list)
+    for i, j in pairs:
+        if line := _beside_what_is_shown(old[i], new[j], j in told):
+            lines[line].append(j + 1)
+    for j in came:
+        marks_of = {m for m in deck_marks(new[j]) if j not in told or not TOLD.match(m)}
+        if _text(new[j]).strip() and marks_of:
+            lines[f"text format: {difference((), marks_of)}"].append(j + 1)
+    said += [
+        f"paragraph{'s' if len(at) > 1 else ''} {', '.join(map(str, at))}: {line}"
+        for line, at in lines.items()
+    ]
+    for word, nodes in (("removed", [old[i] for i in gone]), ("added", [new[j] for j in came])):
+        if empty := sum(not _text(node).strip() for node in nodes):
+            said.append(f"{word}: {empty} empty paragraph{'s' if empty > 1 else ''}")
     return said
+
+
+def _own_marks(node: Any) -> set[str]:
+    if node is None:
+        return set()
+    return {f"{k}={v}" for k, v in node.attrib.items()} | set(xml_marks(node))
+
+
+def _text(paragraph: Any) -> str:
+    return "".join(node.text or "" for node in paragraph.iter("{*}t"))
+
+
+def _beside_what_is_shown(was: Any, now: Any, told: bool) -> str:
+    """What differs in a paragraph that was there before, but for what its entry in the list says
+    when it is `told`."""
+    old, new = _tidy(was), _tidy(now)
+    if _xml(old) == _xml(new):
+        return ""
+    old_marks, new_marks = deck_marks(old), deck_marks(new)
+    if told:
+        old_marks, new_marks = (
+            {m for m in marks if not TOLD.match(m)} for marks in (old_marks, new_marks)
+        )
+    said = []
+    if line := difference(old_marks - new_marks, new_marks - old_marks):
+        said.append(f"text format: {line}")
+    others = [[_xml(node) for node in p if _name(node) not in _RUNS] for p in (old, new)]
+    if others[0] != others[1]:
+        said.append("a field, formula or other content in it")
+    ends = [[_xml(node) for node in p.findall("{*}endParaRPr")] for p in (old, new)]
+    if ends[0] != ends[1]:
+        said.append("the format of words typed after it")
+    if not said and (not told or _text(old) == _text(new) and _untold(old) != _untold(new)):
+        said.append("text format, on other words than before")
+    return "; ".join(said)
+
+
+_RUNS = {"pPr", "r", "br", "endParaRPr"}
+
+
+def _untold(paragraph: Any) -> list[tuple[str, list[str]]]:
+    """Each piece of the text with those of its marks that the list never says."""
+    pieces: list[tuple[str, list[str]]] = []
+    for run in paragraph.iter("{*}r", "{*}fld"):
+        marks = sorted(m for m in deck_marks(run) if not TOLD.match(m))
+        text = _text(run)
+        if pieces and pieces[-1][1] == marks:
+            pieces[-1] = pieces[-1][0] + text, marks
+        elif text:
+            pieces.append((text, marks))
+    return pieces
+
+
+def _name(node: Any) -> str:
+    return str(node.tag).rpartition("}")[2]
+
+
+def _xml(node: Any) -> bytes:
+    from lxml import etree
+
+    return bytes(etree.tostring(node, method="c14n", with_tail=False))
+
+
+def _tidy(paragraph: Any) -> Any:
+    """Without marks of the spelling check, and with runs of one format as one run."""
+    paragraph = deepcopy(paragraph)
+    for node in list(paragraph.iter("{*}rPr", "{*}endParaRPr", "{*}defRPr", "{*}pPr")):
+        for name in SPELLING & set(node.attrib):
+            del node.attrib[name]
+        if not len(node) and not node.attrib:
+            node.getparent().remove(node)
+    last = None
+    for run in list(paragraph):
+        if _name(run) != "r":
+            last = None
+            continue
+        if last is not None and _format_xml(last) == _format_xml(run):
+            last.find("{*}t").text = _text(last) + _text(run)
+            paragraph.remove(run)
+        else:
+            last = run
+    return paragraph
+
+
+def _format_xml(run: Any) -> Iterable[bytes]:
+    return [_xml(node) for node in run if _name(node) != "t"]
 
 
 def _paired(old: list[str], new: list[str]) -> tuple[list[tuple[int, int]], list[int], list[int]]:
@@ -258,7 +396,9 @@ def _parts(paragraph: Any) -> list[str]:
 
 
 def _says(name: str, value: str) -> bool:
-    return value not in ("", "0", "l", "none", "noStrike", "spcPts 0", "spcPct 0", "spcPct 100000")
+    if name == "lnSpc" and value == "spcPct 100000":
+        return False
+    return value not in ("", "0", "l", "none", "noStrike", "spcPts 0", "spcPct 0")
 
 
 def _length(name: str, value: str) -> str:
@@ -276,7 +416,9 @@ def _letters(look: dict[str, str]) -> str:
     said = [f"{look.get('size', '18')} pt", look.get("face", "")]
     said.append("bold" if look.get("bold") else "not bold")
     said += [k for k in ("italic", "link") if look.get(k)]
-    said += [k for k in ("underline", "strike") if _says(k, look.get(k, ""))]
+    for kind, usual in (("underline", "sng"), ("strike", "sngStrike")):
+        if _says(kind, value := look.get(kind, "")):
+            said.append(kind if value == usual else f"{kind} {value}")
     if look.get("colour"):
         said.append(f"colour {look['colour']}")
     return " ".join(part for part in said if part)

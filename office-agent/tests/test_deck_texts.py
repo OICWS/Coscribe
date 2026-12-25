@@ -8,8 +8,10 @@ from typing import Any
 import pytest
 from coscribe_pptx.build import check_file
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.text import MSO_AUTO_SIZE
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.text import MSO_AUTO_SIZE, MSO_UNDERLINE
 from pptx.util import Inches, Pt
 
 from coscribe.tools._revisions import checks_for_turn
@@ -218,3 +220,161 @@ def test_the_closing_check_offers_no_smaller_size(tmp_path: Path) -> None:
     said = str(check_file(path).pages[0])
     assert "edge of the page" in said and "lines past the" in said
     assert "smaller" not in said
+
+
+def _others(before: bytes, edit: Callable[[Any], None]) -> str:
+    return " | ".join(_edited(before, edit).get("other_changes", []))
+
+
+def test_a_slide_size_that_changes_with_the_first_notes_is_named() -> None:
+    def edit(deck: Any) -> None:
+        deck.slides[0].notes_slide.notes_text_frame.text = "Pause here."
+        deck.slide_width = Inches(13.333)
+
+    assert "ppt/presentation.xml" in _others(_deck(), edit)
+
+
+def _runs(deck: Any) -> list[Any]:
+    return [p.runs[0] for p in deck.slides[0].placeholders[1].text_frame.paragraphs]
+
+
+def test_another_paragraphs_format_is_named_beside_reworded_ones() -> None:
+    deck = Presentation(BytesIO(_deck()))
+    for run in _runs(deck):
+        run.font.underline = True
+
+    def edit(deck: Any) -> None:
+        runs = _runs(deck)
+        runs[0].text = "Plan the test"
+        runs[1].font.underline = MSO_UNDERLINE.DOUBLE_LINE
+        # Another paragraph still has a mark like it, so the text as a whole lost none.
+        runs[2]._r.get_or_add_rPr().set("spc", "300")
+
+    said = _edited(_saved(deck), edit)
+    assert "underline dbl" in str(said["changes"])
+    assert "paragraph 3: text format: new spc=300" in str(said["other_changes"])
+
+
+def test_format_moved_to_other_words_of_the_same_text_is_named() -> None:
+    deck = Presentation(BytesIO(_deck()))
+    _runs(deck)[0]._r.get_or_add_rPr().set("spc", "300")
+
+    def edit(deck: Any) -> None:
+        runs = _runs(deck)
+        del runs[0]._r.rPr.attrib["spc"]
+        runs[1]._r.get_or_add_rPr().set("spc", "300")
+        runs[2].text = "Report in May"
+
+    others = _others(_saved(deck), edit)
+    assert "paragraph 1: text format: lost spc=300" in others
+    assert "paragraph 2: text format: new spc=300" in others
+
+
+def test_a_cells_margin_is_named_beside_another_cells_fill() -> None:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_table(2, 2, 0, 0, Inches(6), Inches(1))
+
+    def edit(deck: Any) -> None:
+        table = deck.slides[0].shapes[0].table
+        table.cell(0, 0).fill.solid()
+        table.cell(0, 0).fill.fore_color.rgb = RGBColor(0xDC, 0xDE, 0x64)
+        table.cell(1, 1).margin_top = Inches(0.6)
+
+    others = _others(_saved(deck), edit)
+    assert "row 1, columns 1" in others and "row 2, columns 2: new marT=548640" in others
+
+
+def test_a_shapes_own_settings_and_place_are_named_beside_its_new_words() -> None:
+    def edit(deck: Any) -> None:
+        slide = deck.slides[0]
+        title = slide.shapes.title
+        title.text_frame.paragraphs[0].runs[0].text = "New"
+        title.rotation = 5
+        slide.shapes._spTree.append(title._element)
+
+    others = _others(_deck(), edit)
+    assert 'settings of "Title 1"' in others and "drawn over which" in others
+
+
+def test_notes_that_moved_are_named_beside_their_new_words() -> None:
+    deck = Presentation(BytesIO(_deck()))
+    deck.slides[0].notes_slide.notes_text_frame.text = "Pause."
+
+    def edit(deck: Any) -> None:
+        notes = deck.slides[0].notes_slide
+        notes.notes_text_frame.text = "Pause here."
+        notes.notes_placeholder.left = Inches(2)
+
+    assert "notes of slide 1: objects or settings" in _others(_saved(deck), edit)
+
+
+def test_a_chart_title_is_listed_though_a_text_box_says_the_same() -> None:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    for text in ("North", "South"):
+        slide.shapes.add_textbox(0, 0, Inches(2), Inches(1)).text_frame.text = text
+    data = CategoryChartData()
+    data.categories = ["Q1", "Q2"]
+    data.add_series("Sales", (1, 2))
+    size = Inches(4), Inches(3)
+    chart = slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, 0, 0, *size, data).chart
+    chart.has_title = True
+    chart.chart_title.text_frame.text = "North"
+
+    def edit(deck: Any) -> None:
+        deck.slides[0].shapes[2].chart.chart_title.text_frame.paragraphs[0].runs[0].text = "South"
+
+    (entry,) = _edited(_saved(deck), edit)["changes"]
+    assert (entry["before"], entry["after"]) == ("North", "South")
+
+
+def test_space_after_a_paragraph_counts_toward_the_height() -> None:
+    deck = Presentation(BytesIO(_box(4, 2)))
+    frame = deck.slides[0].shapes[0].text_frame
+    frame.add_paragraph().text = "Second"
+
+    def edit(deck: Any) -> None:
+        paragraphs = deck.slides[0].shapes[0].text_frame.paragraphs
+        paragraphs[0].space_after = Pt(300)
+        paragraphs[1].runs[0].text = "Other"
+
+    said = _edited(_saved(deck), edit)["changes"]
+    assert any(str(entry.get("fits")).startswith("no") for entry in said)
+
+
+def test_a_paragraphs_own_default_format_is_what_its_words_show() -> None:
+    deck = Presentation(BytesIO(_deck()))
+    paragraph = deck.slides[0].placeholders[1].text_frame.paragraphs[0]
+    font = paragraph.font
+    font.size, font.name, font.bold = Pt(47), "Georgia", True
+
+    def edit(deck: Any) -> None:
+        _runs(deck)[0].text = "Plan the test"
+
+    (entry,) = _edited(_saved(deck), edit)["changes"]
+    assert "47 pt Georgia bold" in entry["format"]
+
+
+def test_a_copy_of_an_edited_copy_is_held_against_the_first_file(tmp_path: Path) -> None:
+    first, second, third = (tmp_path / f"{n}.pptx" for n in ("a", "b", "c"))
+    first.write_bytes(_deck())
+    second.write_bytes(first.read_bytes())
+    with checks_for_turn():
+        _write(second, _retitle(0))
+        third.write_bytes(second.read_bytes())
+        entry = _write(third, _retitle(1))
+    assert [c["was"] for c in entry["changes"]] == ["Plan", "Risks"]
+    assert entry["compared_with"].startswith("a.pptx")
+
+
+def test_the_last_paragraphs_can_go_while_another_is_reworded() -> None:
+    def edit(deck: Any) -> None:
+        paragraphs = deck.slides[0].placeholders[1].text_frame.paragraphs
+        paragraphs[0].runs[0].text = "Plan the test"
+        for paragraph in paragraphs[1:]:
+            paragraph._p.getparent().remove(paragraph._p)
+
+    said = _edited(_deck(), edit)
+    assert [c.get("removed") for c in said["changes"]] == [None, *POINTS[1:]]
+    assert "everything_else" in said and "other_changes" not in said
