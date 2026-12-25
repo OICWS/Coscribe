@@ -14,7 +14,7 @@ from coscribe_xlsx.columns import explicit_width_starts, sheet_spans
 
 from .calc import recalculate
 from .column_layout import column_width, sheet_default_width
-from .column_widths import PADDING, needed_width
+from .column_widths import PADDING, cell_width
 
 _LIMIT = 25
 _OLDER_NAMED = 5
@@ -93,7 +93,7 @@ def _too_narrow(sheet: Any, shown: Any, path: Path) -> list[Found]:
             width = column_width(spans, cell.column, default)
             if width == 0:  # Hidden spans and deliberately closed columns do not print.
                 continue
-            need = needed_width(value, cell.number_format) - PADDING + _MARGIN
+            need = cell_width(cell, value) - PADDING + _MARGIN
             if need <= width or cell.alignment.wrap_text:
                 continue
             letter = get_column_letter(cell.column)

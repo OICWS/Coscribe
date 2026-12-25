@@ -65,6 +65,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
           </a:p>
         </rich>
       </tx>
+      <overlay val="0"/>
     </title>
     <plotArea>
       <lineChart>
@@ -127,6 +128,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               </numCache>
             </numRef>
           </val>
+          <smooth val="0"/>
         </ser>
         <axId val="10"/>
         <axId val="100"/>
@@ -152,9 +154,11 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               </a:p>
             </rich>
           </tx>
+          <overlay val="0"/>
         </title>
         <majorTickMark val="none"/>
         <minorTickMark val="none"/>
+        <tickLblPos val="low"/>
         <crossAx val="100"/>
         <lblOffset val="100"/>
       </catAx>
@@ -180,6 +184,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               </a:p>
             </rich>
           </tx>
+          <overlay val="0"/>
         </title>
         <majorTickMark val="none"/>
         <minorTickMark val="none"/>
@@ -188,6 +193,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
     </plotArea>
     <legend>
       <legendPos val="r"/>
+      <overlay val="0"/>
     </legend>
     <plotVisOnly val="1"/>
     <dispBlanksAs val="gap"/>

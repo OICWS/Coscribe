@@ -12,16 +12,21 @@ from pathlib import Path
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
+from coscribe.tools.office.xlsx.build import write_cells
 from coscribe.tools.office.xlsx.column_layout import _patch_cols, widen_for_values
 from coscribe.tools.office.xlsx.column_widths import (
     DEFAULT_WIDTH,
     MAX_WIDTH,
+    cell_width,
     displayed_text,
     measured_text,
+    needed_width,
     text_width,
 )
+from coscribe.tools.office.xlsx.findings import sheet_findings
 from coscribe.tools.office.xlsx.helpers import _coerce_cell
 from evals.xlsx_checks import clipped_texts
 
@@ -372,3 +377,54 @@ def test_measuring_a_cell_does_not_create_its_neighbours() -> None:
     widen_for_values(sheet, None, [sheet["A1"]], set())
 
     assert sorted(sheet._cells) == [(1, 1), (1, 3)]
+
+
+def test_a_larger_font_a_bold_one_and_an_indent_take_more_width(tmp_path: Path) -> None:
+    # Bug 395: Excel showed ###### for the 12.
+    path = tmp_path / "t.xlsx"
+    Workbook().save(path)
+    style = {"num": "#,##0.00", "size": 12, "italic": True, "indent": 1}
+    write_cells(path, [{"sheet": "Sheet", "rows": [["Tons"], [12]], "style": style}])
+    sheet = load_workbook(path)["Sheet"]
+    assert sheet.column_dimensions["A"].width > 10
+
+    cell = sheet["C1"]
+    plain = cell_width(cell, "Total tons")
+    cell.font = Font(size=8)
+    assert cell_width(cell, "Total tons") == plain
+    cell.font = Font(size=22)
+    assert cell_width(cell, "Total tons") == pytest.approx((plain - 2) * 2 + 2)
+    cell.font = Font(size=22, bold=True)
+    assert cell_width(cell, "Total tons") > (plain - 2) * 2 + 2
+    cell.font, cell.alignment = Font(size=8), Alignment(indent=1)
+    assert cell_width(cell, "Total tons") == plain + 3
+    cell.alignment = Alignment(indent=1, horizontal="center")
+    assert cell_width(cell, "Total tons") == plain + 6
+
+
+def test_a_number_that_its_indent_leaves_no_room_for_is_named(tmp_path: Path) -> None:
+    path = tmp_path / "t.xlsx"
+    book = Workbook()
+    book.active["A1"] = 12
+    book.active["A1"].number_format = "#,##0.00"
+    book.active["A1"].font = Font(size=12, italic=True)
+    book.active["A1"].alignment = Alignment(indent=1)
+    book.save(path)
+    (found,) = sheet_findings(book, book, path)
+    assert found.text.startswith("prints as ###")
+
+
+def test_a_default_style_with_a_local_name(tmp_path: Path) -> None:
+    # A Chinese Excel calls the default style "常规".
+    path, local = tmp_path / "t.xlsx", tmp_path / "local.xlsx"
+    book = Workbook()
+    book.active["A1"].font = Font(size=22)
+    book.save(path)
+    with zipfile.ZipFile(path) as old, zipfile.ZipFile(local, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, old.read(name).replace(b'name="Normal"', 'name="常规"'.encode()))
+
+    sheet = load_workbook(local)["Sheet"]
+    assert sheet.parent.named_styles == ["常规"]
+    plain = needed_width("Total tons")
+    assert cell_width(sheet["A1"], "Total tons") == pytest.approx((plain - 2) * 2 + 2)
