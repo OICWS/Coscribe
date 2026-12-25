@@ -180,6 +180,22 @@ def test_read_pptx_reads_text_inside_groups(tmp_path: Path) -> None:
     assert "CopyShapeFormat" in note and "fill and border" in note
 
 
+def test_one_call_lists_the_shapes_of_several_slides(tmp_path: Path) -> None:
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# A\n- a\n---\n# B\n- b\n---\n# C\n- c")
+    one, three = (tools["ListShapes"](path="deck.pptx", slide=n) for n in (1, 3))
+
+    both = tools["ListShapes"](path="deck.pptx", slide=[3, 1, 3])
+
+    assert [entry["slide"] for entry in both["slides"]] == [3, 1]
+    size = {key: both[key] for key in ("slide_width_in", "slide_height_in")}
+    assert [{**entry, **size} for entry in both["slides"]] == [three, one]
+    with pytest.raises(ValueError, match="Slide 9 out of range"):
+        tools["ListShapes"](path="deck.pptx", slide=[1, 9])
+    with pytest.raises(ValueError, match="slide is empty"):
+        tools["ListShapes"](path="deck.pptx", slide=[])
+
+
 def test_the_read_tools_scope_notes_are_standing_notes(tmp_path: Path) -> None:
     from coscribe.runtime import get_tool_metadata
     from coscribe.tools.office.docx.toolkit import DocxToolkit
