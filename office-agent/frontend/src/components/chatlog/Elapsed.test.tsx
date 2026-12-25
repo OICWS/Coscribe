@@ -48,6 +48,9 @@ describe("the line while the model hasn't answered", () => {
     expect(waits(call({}))).toBe(false);
     expect(waits({ id: "a", kind: "agent", text: "Hi", streaming: true })).toBe(false);
     expect(waits({ id: "p", kind: "approval", toolName: "Write", arguments: {}, status: "pending" })).toBe(false);
+    const draft = { id: "d", kind: "task_draft", draft: {} } as LogItem & { kind: "task_draft" };
+    expect(waits({ ...draft, status: "pending" })).toBe(false);
+    expect(waits({ ...draft, status: "saved" })).toBe(true);
   });
 });
 

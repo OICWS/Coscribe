@@ -12,7 +12,7 @@ import { activityOf, blockedWriteOf, groupHasPendingApproval, isRunning, type Co
 export function waitsOnThePerson(turn: Turn): boolean {
   return (
     turn.hasPendingApproval ||
-    turn.items.some((item) => asksThePerson(item) || (item.kind === "plan" && item.status === "pending"))
+    turn.items.some((item) => asksThePerson(item) || ((item.kind === "plan" || item.kind === "task_draft") && item.status === "pending"))
   );
 }
 
