@@ -35,13 +35,21 @@ def _echo(text: str) -> str:
     return text if len(text) <= 160 else text[:159] + "…"
 
 
-def _levels(blocks: list[Block], first_level: int) -> list[int | None]:
+def _levels(blocks: list[Block], old: dict[str, set[int]]) -> list[int | None]:
     """The list level of each block by its indent, or None throughout where no indent says one.
 
-    `first_level` is the old text's first level. It counts only where the first item is itself
-    indented, as Read shows a list that starts below the top."""
+    `old` has the levels of the text's old lines. Read indents by two spaces a level, also where
+    a list starts below the top or skips a level. Old lines that stand as Read shows them mean
+    that the rest does too; otherwise each deeper indent is one level down, as in Markdown."""
     items = [block for block in blocks if block.kind != "paragraph"]
-    start = items[0].indent if items else 0
+    if len({block.indent for block in items}) <= 1 and not any(
+        block.indent and block.indent / 2 in old.get(block.text, ()) for block in items
+    ):
+        return [None] * len(blocks)
+    kept = [block for block in items if block.text in old]
+    as_read = any(block.indent for block in kept) and all(
+        block.indent / 2 in old[block.text] for block in kept
+    )
     open_indents: list[int] = []
     found: list[int | None] = []
     for block in blocks:
@@ -50,11 +58,8 @@ def _levels(blocks: list[Block], first_level: int) -> list[int | None]:
             continue
         while open_indents and open_indents[-1] >= block.indent:
             open_indents.pop()
-        base = first_level if start and block.indent >= start else 0
-        found.append(len(open_indents) + base)
+        found.append(block.indent // 2 if as_read else len(open_indents))
         open_indents.append(block.indent)
-    if len({level for level, b in zip(found, blocks, strict=True) if b.kind != "paragraph"}) <= 1:
-        return [None] * len(blocks)
     if max(level or 0 for level in found) > _DEEPEST_LEVEL:
         raise ValueError(f"content nests deeper than PowerPoint's {_DEEPEST_LEVEL + 1} levels.")
     return found
@@ -344,7 +349,10 @@ class TextToolsMixin(ToolkitBase):
                 f"text -- Read the slide first to see what's actually "
                 f"there, or try a different placeholder_index."
             )
-        levels = _levels(blocks, paragraph_level(body.text_frame.paragraphs[0]._p))
+        old: dict[str, set[int]] = {}
+        for line in body.text_frame.paragraphs:
+            old.setdefault(line.text.strip(), set()).add(paragraph_level(line._p))
+        levels = _levels(blocks, old)
         lines = [
             Line(parse_inline_runs(b.text), b.kind != "paragraph", level)
             for b, level in zip(blocks, levels, strict=True)

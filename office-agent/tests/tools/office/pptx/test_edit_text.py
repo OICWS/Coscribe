@@ -618,8 +618,10 @@ def test_paragraphs_animated_one_by_one_are_not_added_or_removed(tmp_path: Path)
         ("- Budget\n- Rooms\n  - Staff first\n  - Dates", [0, 0, 1, 1]),
         ("- Budget\n    - Staff first\n        - Rooms\n- Dates", [0, 1, 2, 0]),
         ("1. One\n\t1. Two\n2. Three", [0, 1, 0]),
-        # Indented as a whole, a list starts at the level the text started at.
-        ("  - Budget\n    - Rooms", [0, 1]),
+        # New lines beside old ones that stand as Read shows them.
+        ("- Budget\n  - Rooms\n    - Halls\n- Days", [0, 1, 2, 0]),
+        # Four spaces a level, with an old line that stayed at the top.
+        ("- Budget\n    - Halls", [0, 1]),
     ],
 )
 def test_a_list_keeps_or_gets_its_levels(tmp_path: Path, content: str, levels: list[int]) -> None:
@@ -633,15 +635,25 @@ def test_a_list_keeps_or_gets_its_levels(tmp_path: Path, content: str, levels: l
             assert size == {0: 24, 1: 18}[level], text
 
 
-def test_read_shows_levels_and_its_text_written_back_changes_nothing(tmp_path: Path) -> None:
+@pytest.mark.parametrize("levels", [(0, 1, 1, 0), (1, 0, 1, 1), (0, 2, 0, 3), (2, 2, 2, 2)])
+def test_read_shows_levels_and_its_text_written_back_changes_nothing(
+    tmp_path: Path, levels: tuple[int, ...]
+) -> None:
     from pptx import Presentation
 
     from coscribe.tools.office.pptx.reading import render_slide
 
     path = _list_deck(tmp_path)
+    prs = Presentation(path)
+    body = prs.slides[0].placeholders[1].text_frame.paragraphs
+    for paragraph, level in zip(body, levels, strict=True):
+        paragraph.level = level
+    prs.save(path)
     before = _lines(path)
     shown = render_slide(Presentation(path).slides[0]).split("\n", 1)[1]
-    assert shown == "- Budget\n  - Staff first\n  - Rooms\n- Dates"
+    assert shown == "\n".join(
+        f"{'  ' * level}- {text}" for level, (text, *_) in zip(levels, _LIST, strict=True)
+    )
     result = _edit(path, {"slide": 1, "content": shown})
     assert result["receipt"]["requested"] == [] and _lines(path) == before
 
