@@ -6,17 +6,21 @@ from __future__ import annotations
 
 import difflib
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from ..runtime import tool_metadata
+from ._table_row import table_row
 from ._workspace import WorkspaceScope
 
 _WORD = {".docx", ".docm"}
 _BOOK = {".xlsx", ".xlsm"}
 _DECK = {".pptx", ".pptm"}
+_KINDS = {"word": _WORD, "book": _BOOK, "deck": _DECK}
 _LISTED = 60
 _SHOWN = 200
+_LEAD = 60
 # Below this likeness a replaced item is one removed and another added, not one edited.
 _SAME_ITEM = 0.4
 # A replaced run bigger than this many item pairs is aligned greedily: the full alignment compares
@@ -30,23 +34,14 @@ Item = tuple[dict[str, Any], str]
 
 
 def compare_files(before: Path, after: Path) -> dict[str, Any]:
-    kinds = {before.suffix.lower(), after.suffix.lower()}
-    not_compared: list[str] = []
-    if kinds <= _WORD:
-        (old, left), (new, right) = _word_items(before), _word_items(after)
-        # Each kind on its own, so that a new footnote is not matched with a paragraph.
-        changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
-        not_compared = sorted({*left, *right})
-    elif kinds <= _DECK:
-        slides = _deck_items(before, "before", not_compared)
-        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
-    elif kinds <= _BOOK:
-        changes, not_compared = _book_changes(before, after)
-    else:
+    if office_kind(before) is None or office_kind(before) != office_kind(after):
         raise ValueError(
             "CompareDocuments compares two Word, two Excel or two PowerPoint files, not "
             f"{before.name} and {after.name}."
         )
+    changes, not_compared = text_changes(
+        office_kind(before), before.read_bytes(), after.read_bytes()
+    )
     counts = {
         kind: sum(c["change"] == kind for c in changes) for kind in ("added", "removed", "changed")
     }
@@ -58,12 +53,36 @@ def compare_files(before: Path, after: Path) -> dict[str, Any]:
     return result
 
 
-def _word_items(path: Path) -> tuple[dict[str, list[Item]], list[str]]:
+def office_kind(path: Path) -> str | None:
+    suffix = path.suffix.lower()
+    return next((kind for kind, held in _KINDS.items() if suffix in held), None)
+
+
+def text_changes(
+    kind: str | None, before: bytes, after: bytes
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Every text and value that differs between two files of one kind, and what in them can't
+    be read as text."""
+    not_compared: list[str] = []
+    if kind == "word":
+        (old, left), (new, right) = _word_items(before), _word_items(after)
+        # Each kind on its own, so that a new footnote is not matched with a paragraph.
+        changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
+        not_compared = sorted({*left, *right})
+    elif kind == "deck":
+        slides = _deck_items(before, "before", not_compared)
+        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
+    else:
+        changes, not_compared = _book_changes(before, after)
+    return changes, not_compared
+
+
+def _word_items(data: bytes) -> tuple[dict[str, list[Item]], list[str]]:
     """The text of each kind of story, a table by its rows, and what of it can't be read."""
     from coscribe_docx import blocks, open_document
 
     items: dict[str, list[Item]] = {}
-    document = open_document(path.read_bytes())
+    document = open_document(data)
     for name, story in document.stories:
         lines = _word_lines(blocks(story))
         found = items.setdefault(name.partition(" ")[0], [])
@@ -73,8 +92,6 @@ def _word_items(path: Path) -> tuple[dict[str, list[Item]], list[str]]:
 
 def _word_lines(story: Iterable[Any]) -> Iterator[Item]:
     from coscribe_docx import Paragraph, Table
-
-    from .office.markdown_blocks import table_row
 
     paragraphs = tables = 0
     for block in story:
@@ -108,13 +125,13 @@ def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -
     return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
-def _deck_items(path: Path, version: str, unread: list[str]) -> list[Item]:
+def _deck_items(data: bytes, version: str, unread: list[str]) -> list[Item]:
     """Each slide's text, its charts' and notes' included; what can't be read goes to `unread`."""
     from coscribe_pptx.slide_text import read_slide
     from pptx import Presentation
 
     items: list[Item] = []
-    for number, slide in enumerate(Presentation(str(path)).slides, 1):
+    for number, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
         lines: list[str] = []
         for passage in read_slide(slide):
             if passage.kind == "unread":
@@ -142,7 +159,7 @@ def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, 
     alike in all: a later item left unpaired was added, an earlier one removed. Taking the first
     item that is alike enough instead would let an inserted item like its neighbours shift every
     pair after it."""
-    pairs = _best_pairs([t for _, t in gone], [t for _, t in came])
+    pairs = best_pairs([t for _, t in gone], [t for _, t in came])
     changes: list[dict[str, Any]] = []
     i = j = 0
     for pi, pj in [*pairs, (len(gone), len(came))]:
@@ -154,7 +171,7 @@ def _matched(gone: list[Item], came: list[Item], lines: bool) -> list[dict[str, 
     return changes
 
 
-def _best_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
+def best_pairs(old: list[str], new: list[str]) -> list[tuple[int, int]]:
     """The ordered pairs of alike items with the highest total likeness (a sequence alignment);
     past `_ALIGNED` cells, the first alike item in order, which is cheap and good enough there."""
     if len(old) * len(new) > _ALIGNED:
@@ -206,6 +223,10 @@ def _change(
         was = "\n".join(line for op, i1, i2, _, _ in ops if op != "equal" for line in old[i1:i2])
         now = "\n".join(line for op, _, _, j1, j2 in ops if op != "equal" for line in new[j1:j2])
     change: dict[str, Any] = {"change": kind, "where": where}
+    if was and was == now:
+        change["moved"] = True
+    elif was and now:
+        was, now = _from_the_difference(was, now)
     if was:
         change["before"] = _cut(was)
     if now:
@@ -213,14 +234,23 @@ def _change(
     return change
 
 
+def _from_the_difference(was: str, now: str) -> tuple[str, str]:
+    """A long text from shortly before the first difference, which would else be cut off."""
+    same = next((n for n, (a, b) in enumerate(zip(was, now, strict=False)) if a != b), None)
+    start = (min(len(was), len(now)) if same is None else same) - _LEAD
+    if start <= 0 or max(len(was), len(now)) <= _SHOWN:
+        return was, now
+    return "…" + was[start:], "…" + now[start:]
+
+
 def _cut(text: str) -> str:
     return text if len(text) <= _SHOWN else text[: _SHOWN - 1] + "…"
 
 
-def _book_changes(before: Path, after: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _book_changes(before: bytes, after: bytes) -> tuple[list[dict[str, Any]], list[str]]:
     from coscribe_xlsx import open_workbook
 
-    old, new = open_workbook(before), open_workbook(after)
+    old, new = open_workbook(BytesIO(before)), open_workbook(BytesIO(after))
     was_sheets, now_sheets = ({s.title: s for s in book._sheets} for book in (old, new))
     changes: list[dict[str, Any]] = []
     not_compared = []
@@ -315,7 +345,8 @@ def build_compare_documents_tools(
         Returns `added`, `removed` and `changed` (counts) and `changes`, each with `change`,
         `where` (`paragraph`, `table` and `row`, `sheet` and `cell`, or `slide`: the place in
         `after`, or in `before` for a removed item) and the `before` and `after` text where
-        there is one; past 60 the rest are counted in `changes_not_listed`.
+        there is one, with `moved` for lines of a slide that only stand elsewhere on it; past
+        60 the rest are counted in `changes_not_listed`.
         `not_compared` names what both files show but this can't read.
 
         Args:

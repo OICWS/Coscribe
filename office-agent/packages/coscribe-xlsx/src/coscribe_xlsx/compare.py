@@ -84,21 +84,32 @@ def table_binding(table: Any) -> tuple[Any, ...]:
 
 
 def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
+    from openpyxl.styles.styleable import StyleableObject
     from openpyxl.utils import get_column_letter
 
     name = sheet.title
     spans = sheet_spans(sheet, explicit_width_starts(path, name)) if sheet.column_dimensions else []
+    looks: dict[tuple[int, ...], Any] = {}
+
+    def look(cell: Any) -> tuple[Any, ...]:
+        # A style can be written on all 16,384 columns or on thousands of rows.
+        style = tuple(cell._style)
+        if style not in looks:
+            looks[style] = _look(cell)
+        return looks[style]  # type: ignore[no-any-return]
+
     for span in spans:
+        styled = look(StyleableObject(sheet, span.style)) if span.style is not None else None
         for index in range(span.min, span.max + 1):
             col = get_column_letter(index)
             if span.width is not None:
                 fields[name, "width", col] = span.width
             if any(span.look.values()) or span.style:
-                fields[name, "column", col] = (span.look, _span_look(sheet, span.style))
+                fields[name, "column", col] = (span.look, styled)
     for row, dimension in sheet.row_dimensions.items():
         setting: dict[str, Any] = dict(dimension)
         if "s" in setting:
-            setting["s"] = _look(dimension)
+            setting["s"] = look(dimension)
         fields[name, "row", str(row)] = setting
     for area in sheet.merged_cells.ranges:
         fields[name, "merge", str(area)] = True

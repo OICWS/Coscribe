@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from coscribe_xlsx import value_text
 
-from ..markdown_blocks import table_row
+from ..._table_row import table_row
 
 if TYPE_CHECKING:
     from openpyxl.chartsheet import Chartsheet

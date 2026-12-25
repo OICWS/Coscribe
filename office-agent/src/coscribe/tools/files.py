@@ -28,6 +28,7 @@ from ._output_truncation import cap_read_output
 from ._read_every_format import PreviewHandles, fold_office_readers
 from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
+from ._what_changed import after_a_tool
 from ._workspace import WorkspaceScope
 from .document_files import OnMove, interrupted_doc_moves, move_document, publish_text
 
@@ -192,14 +193,14 @@ class FileToolkit:
         return done
 
     def changed_by(self, path: str, change: Callable[[], dict[str, object]]) -> dict[str, object]:
-        """Run another format's editor on `path` under the file's lock, once this conversation
-        read the file as it is, and record what it saved."""
+        """Run another format's editor on `path` under the file's lock and record what it saved."""
         file_path = self._resolve(path, write=True)
         with file_lock(file_path):
             if not file_path.is_file():
                 raise ValueError(f"File does not exist: {path}")
-            self._check_revision(file_path, file_path.read_bytes())
+            self._check_revision(file_path, before := file_path.read_bytes())
             result = self.previews.describe(change())
+            after_a_tool(result, path, before, file_path, file_path)
             self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
         return result
 
@@ -564,7 +565,7 @@ def build_file_tools(
 ) -> list[Callable[..., Any]]:
     """File tools and Office readers folded into Read. Protected paths are never written."""
     revisions = revisions if revisions is not None else {}
-    office_tools = bind_revisions(office_tools, revisions)
+    office_tools = bind_revisions(office_tools, revisions, after_a_tool)
     toolkit = FileToolkit(
         root, protected=protected, extra_deletable=extra_deletable, revisions=revisions,
         extra_readable=extra_readable, extra_writable=extra_writable, on_move=on_move,
