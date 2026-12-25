@@ -127,7 +127,7 @@ By hand:
 Scripted already: the nightly job measures the Windows fonts and the committed table must equal
 them.
 By hand:
-1. Settings > General: set the interface font to Figtree, then to OpenDyslexic; at the smallest and the
+1. Settings > General: set the interface font to Default, then to System; at the smallest and the
    largest size open the denser panels (Outputs, Context, Background). Expected: no text cut off.
 2. Make the approval panel 460 px wide and open an approval card; narrow the window and open the
    messaging dialog. Expected: buttons and text wrap, nothing overlaps.

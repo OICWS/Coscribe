@@ -7,8 +7,7 @@
 /* Self-hosted via @fontsource (OFL-licensed, the woff2 files are bundled into
    this build's output): this app is local-first and works offline, and a CDN
    font would fall back to the system's the moment there is no network.
-   Figtree is the interface font, OpenDyslexic an accessibility choice for it
-   (Settings > General > Interface font), IBM Plex Mono the code face. 400-italic,
+   Figtree is the default interface font, IBM Plex Mono the code face. 400-italic,
    500, 600 and 700 cover markdown's italic, bold and headings; the mono face
    only needs 400. */
 @import "@fontsource/figtree/400.css";
@@ -28,7 +27,7 @@
      place these tokens can be overridden. body's own `font:` shorthand
      below is separate, plain CSS (not a Tailwind utility), so it needs
      the same font-family repeated by hand. */
-  --font-sans: "Figtree", system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Figtree", system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -488,13 +487,10 @@ body {
 }
 
 /* Settings > General > Interface font: the whole interface follows --font-sans. */
-:root[data-interface-font="simplified-chinese"] {
-  --font-sans: "Figtree", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", system-ui, "Segoe UI", sans-serif;
-}
-/* Keep mixed Chinese and Latin text in one face by default. The explicit
-   Figtree + Simplified Chinese choice still uses Figtree for Latin. */
-:root[lang="zh-CN"][data-default-font] {
-  --font-sans: "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+/* Figtree is first for both languages. Use one Simplified Chinese fallback stack
+   for mixed Latin and Chinese text, unless the platform prefers other Han forms. */
+:root[data-interface-font="default"][data-simplified-chinese] {
+  --font-sans: "Figtree", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", system-ui, sans-serif;
 }
 :root[lang="zh-CN"] .setting-row [data-setting-name] {
   font-size: 16px;
@@ -516,14 +512,8 @@ body {
     flex-basis: 19rem;
   }
 }
-:root[data-interface-font="segoe-ui"] {
-  --font-sans: "Segoe UI", system-ui, "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", sans-serif;
-}
 :root[data-interface-font="system"] {
-  --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
-}
-:root[data-interface-font="dyslexic"] {
-  --font-sans: "OpenDyslexic", system-ui, "Segoe UI", sans-serif;
+  --font-sans: system-ui, sans-serif;
 }
 
 /* A fenced code block: a language bar above the code, one frame around both. */
