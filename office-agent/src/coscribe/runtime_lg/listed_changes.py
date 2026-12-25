@@ -9,7 +9,7 @@ by what it names beside that."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +28,8 @@ _VALUE = re.compile(
     r"|(?:(?<![\w)])[-\u2212])?(?:\d[\d,]*\.\d+|\d{1,3}(?:,\d{3})+|\d{3,}))(?![A-Za-z0-9_])"
 )
 
+_QUOTE = r"[\s`\"'“”‘’「」]*"
+_INTO = rf"{_QUOTE}(?:\b(?:to|with|into|by)\b|→|->|=>|改为|改成|换成|替换为|替换成|变为){_QUOTE}"
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 
 
@@ -59,6 +61,19 @@ def names_it(text: str, named: str) -> bool:
     )
 
 
+def replaced(request: str, named: Sequence[str]) -> dict[str, str]:
+    """What the request says gives way to what: `Draft` to `Final`. Two names it only gives one
+    after the other, such as a total to keep and a reserve to set, are no such pair."""
+    pairs: dict[str, str] = {}
+    for old in named:
+        for new in named:
+            if old != new and re.search(
+                rf"{re.escape(old)}{_INTO}{re.escape(new)}(?!\w)", request, re.IGNORECASE
+            ):
+                pairs[old] = new
+    return pairs
+
+
 class ChangeLists:
     """The lists the writes of a turn returned, by file."""
 
@@ -87,10 +102,11 @@ class ChangeLists:
                 self._whole[file] = self._whole.get(file, True) and _is_whole(entry)
                 self._entries.append(entry or {})
 
-    def settle(self, files: Sequence[Path], absent: Sequence[str], named: Sequence[str]) -> bool:
+    def settle(
+        self, files: Sequence[Path], absent: Sequence[str], pairs: Mapping[str, str]
+    ) -> bool:
         """Whether every one of `files` came with its whole list, something changed in them, and
-        what the request names and they lack gave way to what it names beside that. `named` is in
-        the request's order."""
+        what the request names and they lack gave way to what `pairs` says it should."""
         return (
             all(self._whole.get(file, False) for file in files)
             and any(
@@ -99,14 +115,14 @@ class ChangeLists:
                 or entry.get("new_sheets")
                 for entry in self._entries
             )
-            and all(self._gave_way(words, named) for words in absent)
+            and all(self._gave_way(words, pairs.get(words)) for words in absent)
         )
 
-    def _gave_way(self, words: str, named: Sequence[str]) -> bool:
-        """`Draft` to `Final`: what stands there now is what the request names next. A text that
-        is only gone can be one the user wanted kept, and `Final` to `Draft` is the wrong way."""
-        at = named.index(words)
-        after = named[at + 1 : at + 2]
+    def _gave_way(self, words: str, new: str | None) -> bool:
+        """Whether `new` stands where `words` did. A text that is only gone can be one the user
+        wanted kept."""
+        if new is None:
+            return False
         for entry in self._entries:
             changes = entry.get("changes")
             places: dict[str, list[str]] = {}
@@ -116,9 +132,7 @@ class ChangeLists:
                 place[0] += str(change.get("before", "")).casefold() + "\n"
                 place[1] += str(change.get("after", "")).casefold() + "\n"
             for was, now in places.values():
-                if names_it(was, words) and any(
-                    names_it(now, new) and not names_it(was, new) for new in after
-                ):
+                if names_it(was, words) and names_it(now, new) and not names_it(was, new):
                     return True
         return False
 

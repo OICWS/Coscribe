@@ -1,12 +1,14 @@
 """When the lists of changes that the writes returned make the closing check needless."""
 
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 from docx import Document
 from langchain_core.messages import HumanMessage, ToolMessage
+from openpyxl import Workbook
 
 from coscribe.runtime_lg.listed_changes import exact_values, holds_value
 from coscribe.runtime_lg.request_check import request_note
@@ -140,6 +142,37 @@ def test_a_longer_amount_that_went_is_not_the_one_asked_for(tmp_path: Path) -> N
     )
     said = _script(tmp_path / "r.docx", ["Total ?", "11,140"], ["Total ?", "2,000"])
     assert _note(tmp_path, said, request=request)
+
+
+def test_two_values_named_one_after_the_other_are_no_replacement(tmp_path: Path) -> None:
+    request = (
+        "Finish the budget: keep the total at 1,140 and set the reserve to 2,000, keep the title, "
+        "keep the notes under the table, and keep the closing line."
+    )
+    said = _script(tmp_path / "r.docx", ["Total 1,140", "?"], ["Total 2,000", "?"])
+    assert _note(tmp_path, said, request=request)
+    asked = request.replace("keep the total at 1,140 and set the reserve to", "change 1,140 to")
+    assert _note(tmp_path, said, request=asked) is None
+
+
+@pytest.mark.parametrize("last", ["Approved", "Rejected"])
+def test_a_text_only_the_workbooks_store_still_has_is_missing(tmp_path: Path, last: str) -> None:
+    book = Workbook()
+    book.active.append(["Status", last])
+    book.active.append(["Total", 5])
+    book.save(tmp_path / "b.xlsx")
+    with zipfile.ZipFile(tmp_path / "b.xlsx", "a") as package:
+        package.writestr("xl/sharedStrings.xml", "<sst><si><t>Approved</t></si></sst>")
+    request = (
+        "Finish the sheet: keep `Approved` as the status, set the total, keep the header, "
+        "keep the formats, and keep the column widths."
+    )
+    change = {"where": {"cell": "B2"}, "before": "", "after": "5"}
+    listed = {
+        "files_written": ["b.xlsx"],
+        "what_changed": [{"file": "b.xlsx", "changes": [change]}],
+    }
+    assert (_note(tmp_path, listed, request=request) is None) is (last == "Approved")
 
 
 def test_a_request_to_take_names_out_is_always_looked_at(tmp_path: Path) -> None:
