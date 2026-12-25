@@ -360,6 +360,7 @@ def test_an_older_field_that_holds_an_answer(tmp_path: Path) -> None:
         ("date", "M/d/yyyy", "tomorrow", None),
         ("date", "h:mm am/pm", "2026-03-04", None),
         ("regular", "Title case", "o'neil and son", "O'neil And Son"),
+        ("regular", "TITLE CASE", "ADA McLeod", "Ada Mcleod"),
     ],
 )
 def test_an_older_field_shows_an_answer_in_its_format(
@@ -375,6 +376,23 @@ def test_an_older_field_shows_an_answer_in_its_format(
         return
     assert f"f1 (text field): {shown} " in _fill(tools, {"place": "f1", "value": value})[0]
     assert f"Q: {shown}" in Document(str(tmp_path / "form.docx")).paragraphs[0].text
+
+
+def test_a_place_that_an_earlier_operation_removed_is_refused(tmp_path: Path) -> None:
+    title = '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Old part</w:t></w:r></w:p>'
+    lines = f"<w:p><w:r><w:t>Why:</w:t></w:r></w:p><w:p/><w:p>{_box()}</w:p>{_TABLE}"
+    tools = _form(tmp_path, blocks=title + lines)
+    before = (tmp_path / "form.docx").read_bytes()
+    for fill in ({"after": "Why:"}, {"place": "f1"}, {"place": "t1.r2.c2"}):
+        with pytest.raises(ValueError, match="removed the place to fill"):
+            tools["EditDocumentStructure"](
+                path="form.docx",
+                operations=[
+                    {"op": "delete_section", "section": "Old part"},
+                    {"op": "fill", "value": "checked", **fill},
+                ],
+            )
+    assert (tmp_path / "form.docx").read_bytes() == before
 
 
 def test_an_answer_of_several_lines_stays_in_its_section(tmp_path: Path) -> None:

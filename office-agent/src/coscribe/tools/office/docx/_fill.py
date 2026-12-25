@@ -190,6 +190,7 @@ class Form:
         copy = twin(found)
 
         def run() -> str:
+            self._refuse_removed(found.element)
             for one in (found, copy):
                 if one is not None:
                     write(one)
@@ -290,6 +291,7 @@ class Form:
             raise ValueError(_holds(what, text))
 
         def run() -> str:
+            self._refuse_removed(own[0])
             first = next(own[0].iter(W + "r"), None)
             look = first.find(W + "rPr") if first is not None else None
             for extra in own[1:] if text else ():
@@ -332,17 +334,20 @@ class Form:
             raise ValueError(f"{what} can't be filled: {locked}. Nothing was changed")
 
         def run() -> str:
+            self._refuse_removed(line.element)
             _set_paragraphs(line.element, value, _typed_look(line.element))
             return f"the empty line after {_cut(after)!r}: {_cut(value)}"
 
         return run
 
+    def _refuse_removed(self, element: Any) -> None:
+        if self.root not in element.iterancestors():
+            raise ValueError("an earlier operation of this call removed the place to fill")
+
     # ---- what the result says
 
     def _around(self, element: Any) -> str:
         """The heading, row and column a place is in, so that a wrong address shows."""
-        if self.root not in element.iterancestors():
-            raise ValueError("an earlier operation of this call removed the place to fill")
         # A control can also stand around its cell.
         near = {element, *element.iter(W + "tc"), *islice(element.iterancestors(W + "tc"), 1)}
         said = []
@@ -478,7 +483,7 @@ _CASES: dict[str, Callable[[str], str]] = {
     "UPPERCASE": str.upper,
     "LOWERCASE": str.lower,
     "FIRST CAPITAL": lambda words: words[:1].upper() + words[1:],
-    "TITLE CASE": lambda words: re.sub(r"(?<!\S)\S", lambda m: m[0].upper(), words),
+    "TITLE CASE": lambda words: re.sub(r"(?<!\S)\S", lambda m: m[0].upper(), words.lower()),
 }
 
 
