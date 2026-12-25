@@ -14,8 +14,10 @@ structure the user had locked, which Excel does not allow.
   Then only what the operation names is written into the file: a new sheet, a chart with its anchor,
   a tab color, columns, rows, frozen panes, merged cells, rules, choices, print setup and names.
 - These are patched only where no formula result can change. Rebuilt as before: hidden rows in a
-  workbook with `SUBTOTAL` or `AGGREGATE`, a name that a formula uses, merged cells that lose what
-  is in them, a chart in a group, a digital signature, check boxes, and a renamed or deleted sheet.
+  workbook with `SUBTOTAL` or `AGGREGATE`, a name that a formula uses, a new sheet, name, size or
+  merge in a workbook that asks for its own state (`INDIRECT`, `CELL`, `INFO`),
+  merged cells that lose what is in them, a chart in a group, a digital signature, check boxes, and
+  a renamed or deleted sheet.
 - The same comparison as for a rebuild runs on the result. A change that nobody asked for sends the
   edit to the rebuild.
 - A workbook with a locked structure refuses a new, renamed or deleted sheet from both write tools

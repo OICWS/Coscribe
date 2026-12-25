@@ -57,7 +57,10 @@ _WORKBOOK = tuple(
     "pivotCaches smartTagPr smartTagTypes webPublishing fileRecoveryPr webPublishObjects "
     "extLst".split()
 )
-_BY_TEXT = re.compile(r"\b(?:INDIRECT|EVALUATE)\s*\(", re.IGNORECASE)
+# What these return depends on the sheets, names and layout of the workbook, which no address in
+# the formula shows.
+_ASKS_THE_WORKBOOK = re.compile(r"\b(?:INDIRECT|EVALUATE|CELL|INFO|GET\.\w+)\s*\(", re.IGNORECASE)
+_ONLY_LOOKS = {"tab_color", "freeze", "chart", "delete_chart", "conditional", "validation", "print"}
 
 
 class ObjectPatch:
@@ -80,6 +83,11 @@ class ObjectPatch:
     def apply(self, ops: list[dict[str, Any]]) -> None:
         if any(name.startswith("_xmlsignatures/") for name in self.entries):
             raise Unsupported("a digital signature")
+        texts = [*self.texts.values(), *names_of(self.entries).values()]
+        if any(op["op"] not in _ONLY_LOOKS for op in ops) and any(
+            map(_ASKS_THE_WORKBOOK.search, texts)
+        ):
+            raise Unsupported("a formula that asks for something of the workbook")
         self._sheets()
         for op in ops:
             if op["op"] in ("chart", "delete_chart", "add_sheet"):
@@ -260,14 +268,15 @@ class ObjectPatch:
 
         root, rule = self._worksheet(op["sheet"]), conditional_rule(op)
         known = [int(node.get("priority", 0)) for node in root.iter("{*}cfRule")]
-        rule.priority = 1 + max(known, default=0)
+        group = ConditionalFormatting(op["range"], cfRule=[rule])
+        element = spreadsheet_element("conditionalFormatting", group)
+        element[0].set("priority", str(1 + max(known, default=0)))
         if rule.dxf is not None:
             looks = _child(self._root(STYLES), "dxfs", _STYLES)
             looks.append(spreadsheet_element("dxf", rule.dxf))
             looks.set("count", str(len(looks)))
-            rule.dxfId = len(looks) - 1
-        group = ConditionalFormatting(op["range"], cfRule=[rule])
-        _insert(root, spreadsheet_element("conditionalFormatting", group), _WORKSHEET)
+            element[0].set("dxfId", str(len(looks) - 1))
+        _insert(root, element, _WORKSHEET)
 
     def _validation(self, op: dict[str, Any]) -> None:
         group = _child(self._worksheet(op["sheet"]), "dataValidations", _WORKSHEET)
@@ -297,7 +306,7 @@ class ObjectPatch:
         names = [node.text or "" for node in self._root(BOOK).iter(NAMESPACE + "definedName")]
         texts = [*self.texts.values(), *names, *drawn_texts(self.entries)]
         used = re.compile(rf"(?<![\w.]){re.escape(name)}(?![\w.])", re.IGNORECASE)
-        if any(used.search(text) or _BY_TEXT.search(text) for text in texts):
+        if any(map(used.search, texts)):
             raise Unsupported("a name that a formula uses")
         self._define(name, str(op["ref"]).lstrip("="))
 

@@ -231,6 +231,10 @@ def _hidden_total(path: Path) -> None:
     _put(path, (SHEET, r"<f>B2\*2</f>", "<f>SUBTOTAL(109,B2:B4)</f>"))
 
 
+def _asks(path: Path) -> None:
+    _put(path, (SHEET, r"<f>B2\*2</f>", '<f>IFERROR(INDIRECT("Ne"&amp;"w!A1"),42)</f>'))
+
+
 def _used_name(path: Path) -> None:
     _put(path, (SHEET, r"<f>B2\*2</f>", "<f>IFERROR(rate,2)</f>"))
 
@@ -239,6 +243,8 @@ def _used_name(path: Path) -> None:
     ("prepare", "op"),
     [
         (_hidden_total, {"op": "rows", "sheet": "Sales", "rows": "2:2", "hidden": True}),
+        (_asks, {"op": "add_sheet", "name": "New"}),
+        (_asks, {"op": "name", "name": "Rate", "ref": "Sales!$B$2"}),
         (_used_name, {"op": "name", "name": "Rate", "ref": "Sales!$B$2"}),
         (lambda path: None, {"op": "merge", "sheet": "Sales", "range": "A2:B2"}),
     ],
