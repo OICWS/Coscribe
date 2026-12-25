@@ -49,6 +49,7 @@
   "notGated": "Configured as {verdict}. Reading and searching skip this approval step.",
   "unavailable": "Couldn’t open rules. Try again.",
   "denied": "Check your access to this folder and review pending workspace settings before trying again.",
+  "reopen": "Reopen Rules",
   "changed": "Workspace settings changed elsewhere. Reopen Rules to review the latest settings before saving.",
   "invalid": "Check the path, description and any duplicate rules. Use lowercase paths on Windows.",
   "failed": "Couldn’t save the rule. Check your access to the workspace and try again.",

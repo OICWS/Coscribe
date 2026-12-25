@@ -83,7 +83,7 @@ it("requires an explicit action and scope, previews a folder and updates the rul
 });
 
 it("never widens a malformed scope and blocks Windows uppercase paths, duplicates and unsupported actions", async () => {
-  await mount({ ...initial, windows: true });
+  await mount({ ...initial, workspace: "windows", windows: true });
   await click("Add a rule");
   await select("Choose an action", "Edit or write files");
   await select("Choose a scope", "A folder and its subfolders");
@@ -180,7 +180,7 @@ it("does not promise to enforce existing Read entries on ungated calls", async (
 });
 
 it("explains invalid rules and access revocation without dropping a draft or changing other rows", async () => {
-  await mount(initial, 422, 403);
+  await mount({ ...initial, workspace: "revoked" }, 422, 403);
   await click("Drafts");
   await click("Edit rule");
   await select("A folder and its subfolders", "One file");
@@ -206,4 +206,54 @@ it("retries loading, preserves unsaved Memory text across tabs and returns focus
   expect(getDialog().querySelector("textarea")?.value).toBe("Not saved yet");
   expect(onClose).not.toHaveBeenCalled();
   expect(api).toHaveBeenCalledTimes(2);
+});
+
+it("reopens a conflicting new rule with the same conditions and saves only after reviewing the latest list", async () => {
+  const folder = { ...initial, workspace: "conflict", rules: [] };
+  const latest = { ...initial, workspace: "conflict", revision: "r2" };
+  await mount(folder, 409, latest, { ...latest, revision: "r3" });
+  await click("Add a rule");
+  await fill("New files", "textarea");
+  await select("Choose an action", "Write a file");
+  await select("Choose a scope", "One file");
+  await fill("new.md");
+  await click("Save");
+  await click("Reopen Rules");
+  expect(button("Drafts")).toBeDefined();
+  await click("Add a rule");
+  expect(getDialog().querySelector("textarea")?.value).toBe("New files");
+  expect(getDialog().querySelector("code")?.textContent).toBe("Write(new.md)");
+  expect(api).toHaveBeenCalledTimes(3);
+  await click("Save");
+  expect(lastBody()).toEqual({ workspace: "conflict", expected_revision: "r2", id: null,
+    description: "New files", verdict: "ask", rule: "Write(new.md)" });
+  await click("Add a rule");
+  expect(getDialog().querySelector("textarea")?.value).toBe("");
+});
+
+it("keeps a conflicting edit when closed, never applying it to a replacement rule or a new one", async () => {
+  const folder = { ...initial, workspace: "replaced" };
+  const other = { ...folder, revision: "r2", rules: [{ ...first, id: "other" }] };
+  await mount(folder, 409, other);
+  await click("Drafts");
+  await click("Edit rule");
+  await fill("Do not lose", "textarea");
+  await click("Save");
+  await click("Close rule editor");
+  await click("Drafts");
+  await click("Edit rule");
+  expect(getDialog().querySelector("textarea")?.value).toBe(first.description);
+  await click("Cancel");
+  await act(async () => { getDialog().querySelector<HTMLButtonElement>('section[aria-label="Rules"] button')!.click(); });
+  await click("Add a rule");
+  expect(getDialog().querySelector("textarea")?.value).toBe("");
+  await act(async () => root.render(null));
+  await mount({ ...folder, revision: "r3" });
+  await click("Drafts");
+  await click("Edit rule");
+  expect(getDialog().querySelector("textarea")?.value).toBe("Do not lose");
+  await click("Cancel");
+  await click("Discard changes");
+  await click("Edit rule");
+  expect(getDialog().querySelector("textarea")?.value).toBe(first.description);
 });
