@@ -1,6 +1,7 @@
 """The list of what a write changed, in the result of the tool or script that wrote the file."""
 
 import json
+import time
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -8,12 +9,14 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.enum.text import WD_BREAK
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 from pptx import Presentation
 from pptx.util import Pt
 
 from coscribe.tools import _what_changed
+from coscribe.tools._compare_documents import changed_runs
 from coscribe.tools._what_changed import EarlierFiles, after_a_tool, what_changed
 from coscribe.tools.exec import scripts
 
@@ -230,3 +233,58 @@ def test_a_deck_from_sharepoint_can_be_compared() -> None:
     assert said["changes"][0]["after"].startswith("New plan") and "not_compared" not in said
     said = what_changed("deck", before, with_properties(_deck("Plan"), "y"))
     assert "customXml" in " ".join(said["other_changes"])
+
+
+def test_what_a_reworded_paragraph_lost_beside_its_words_is_named() -> None:
+    def letter(words: str, bold: str, broken: bool) -> bytes:
+        document = Document()
+        paragraph = document.add_paragraph(words)
+        paragraph.add_run(bold).bold = True
+        paragraph.add_run(" for the whole region")
+        if broken:
+            paragraph.add_run().add_break(WD_BREAK.PAGE)
+        return _saved(document)
+
+    before = letter("The plan is ", "approved", True)
+    said = what_changed("word", before, letter("The new plan is ", "approved", False))
+    assert len(said["changes"]) == 1 and "lost picture, field, break" in said["other_changes"][0]
+    said = what_changed("word", before, letter("The new ", "plan is approved", True))
+    assert "on other words" in said["other_changes"][0]
+    said = what_changed("word", before, letter("The new plan is ", "approved", True))
+    assert "other_changes" not in said
+
+
+@pytest.mark.parametrize("text", ["", "same"])
+def test_thousands_of_equal_paragraphs_do_not_hold_up_the_save(text: str) -> None:
+    items = [text] * 20_000
+    started = time.perf_counter()
+    runs = changed_runs(["first", *items, "last"], ["new", *items, "x", *items[:9000], "end"])
+    assert time.perf_counter() - started < 5
+    assert runs[0][:1] == (0,) and runs[-1][1::2] == (20_002, 29_003)
+
+
+def test_a_link_to_another_folder_is_not_read_for_the_list(tmp_path: Path) -> None:
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (tmp_path / "private.docm").write_bytes(_letter("Terms", "Salary 9", "End"))
+    try:
+        (root / "linked.docm").symlink_to(tmp_path / "private.docm")
+    except OSError:
+        pytest.skip("this account may not make links")
+    new = _letter("Terms", "Salary ?", "End")
+    said = _run(root, "linked.docm", lambda: (root / "mine.docm").write_bytes(new))
+    assert "what_changed" not in said
+
+
+def test_a_file_held_by_another_program_after_the_save_is_still_a_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "a.docx"
+    path.write_bytes(before := _letter("One"))
+
+    def held(self: Path) -> bytes:
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(Path, "read_bytes", held)
+    said = after_a_tool({"ok": True}, "a.docx", before, path, path)
+    assert said["ok"] and "could not be read" in said["what_changed"][0]["not_compared"][0]
