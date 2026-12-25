@@ -211,8 +211,8 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
     <sheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" name="Sales" sheetId="1" state="visible" r:id="rId1"/>
   </sheets>
   <definedNames>
-    <definedName name="Revenue">Sales!$B$2:$B$3</definedName>
     <definedName localSheetId="0" name="_xlnm.Print_Titles">'Sales'!$1:$1</definedName>
+    <definedName name="Revenue">Sales!$B$2:$B$3</definedName>
   </definedNames>
   <calcPr calcId="124519" fullCalcOnLoad="1"/>
 </workbook>
@@ -223,7 +223,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
     <outlinePr summaryBelow="1" summaryRight="1"/>
     <pageSetUpPr fitToPage="1"/>
   </sheetPr>
-  <dimension ref="A1:C6"/>
+  <dimension ref="A1:C4"/>
   <sheetViews>
     <sheetView workbookViewId="0">
       <pane activePane="bottomLeft" state="frozen" topLeftCell="A2" ySplit="1"/>
@@ -295,7 +295,6 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
         <v>1</v>
       </c>
     </row>
-    <row r="6"/>
   </sheetData>
   <mergeCells count="1">
     <mergeCell ref="A6:C6"/>

@@ -7,7 +7,6 @@ the edit from openpyxl: an untouched number, chart or set of check boxes comes f
 from __future__ import annotations
 
 import logging
-import re
 import zipfile
 from copy import deepcopy
 from math import isfinite
@@ -19,21 +18,15 @@ from coscribe_xlsx.parts import NAMESPACE, REL_ID, rels_path, resolve_part, shee
 
 from .affected import Cell, Reached, References, Unsupported
 from .chart_caches import refresh
+from .package_parts import declare, free_part, links_of, part_xml, relate
 
 logger = logging.getLogger(__name__)
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
-_PKG = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _TYPES = "{http://schemas.openxmlformats.org/package/2006/content-types}"
 _SHARED = "xl/sharedStrings.xml"
 # (sheet, address) of a chart, or (sheet, cell address).
 Places = set[tuple[str, str]]
-
-
-def _xml(root: Any) -> bytes:
-    from lxml import etree
-
-    return bytes(etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True))
 
 
 def _rounded(value: Any) -> bool:
@@ -71,7 +64,7 @@ def put_numbers(entries: dict[str, bytes], numbers: dict[str, dict[str, str]]) -
             node = nodes[address]
             node.attrib.pop("t", None)
             node.find(NAMESPACE + "v").text = raw
-        entries[parts[name]] = _xml(root)
+        entries[parts[name]] = part_xml(root)
 
 
 def _nodes(root: Any) -> dict[str, Any]:
@@ -137,8 +130,8 @@ class Original:
             raise ValueError(
                 f"sheet {name!r} has comments; its check boxes cannot stay beside them"
             )
-        links = _links(entries, part)
-        targets = {rel.get("Id"): rel for rel in _links(self.entries, source_part)}
+        links = links_of(entries, part)
+        targets = {rel.get("Id"): rel for rel in links_of(self.entries, source_part)}
         for node in source:
             if node.tag != NAMESPACE + "legacyDrawing" and (
                 node.tag != NAMESPACE + "controls" and node.find(f".//{NAMESPACE}controls") is None
@@ -152,25 +145,25 @@ class Original:
                     rel = targets[rid]
                     target = self._copy(resolve_part(source_part, rel.get("Target", "")), entries)
                     item.set(
-                        REL_ID, _relate(links, rel.get("Type"), "../" + target.removeprefix("xl/"))
+                        REL_ID, relate(links, rel.get("Type"), "../" + target.removeprefix("xl/"))
                     )
             _place(root, moved)
-        entries[part] = _xml(root)
-        entries[rels_path(part)] = _xml(links)
+        entries[part] = part_xml(root)
+        entries[rels_path(part)] = part_xml(links)
 
     def _copy(self, part: str, entries: dict[str, bytes], name: str = "") -> str:
         """Copy a part and what it links to. Returns the name it has now."""
-        name = name or _free(part, self.entries[part], entries)
+        name = name or free_part(part, self.entries[part], entries)
         entries[name] = self.entries[part]
-        _declare(entries, name, self._type(part))
+        declare(entries, name, self._type(part))
         if rels_path(part) in self.entries:
-            links = _links(self.entries, part)
+            links = links_of(self.entries, part)
             for rel in links:
                 target = resolve_part(part, rel.get("Target", ""))
                 if rel.get("TargetMode") != "External" and target in self.entries:
                     if (now := self._copy(target, entries)) != target:
                         rel.set("Target", f"/{now}")
-            entries[rels_path(name)] = _xml(links)
+            entries[rels_path(name)] = part_xml(links)
         return name
 
     def _type(self, part: str) -> tuple[str, str]:
@@ -231,12 +224,12 @@ class Original:
             logger.info("Keeping the rebuilt %s for %s", part, reason)
             rebuilt = etree.fromstring(entries[part])
             _keep_formats(root, rebuilt)
-            entries[part] = _xml(rebuilt)
+            entries[part] = part_xml(rebuilt)
             return
         new |= _take_points(root, etree.fromstring(entries[part]))
         self._copy(source, entries, part)
         if new:
-            entries[part] = _xml(root)
+            entries[part] = part_xml(root)
 
 
 class _Cells:
@@ -307,56 +300,6 @@ def _shown(node: Any, texts: list[str]) -> Any:
     if kind == "s":
         return texts[int(value)]
     return float(value) if kind == "n" else value
-
-
-def _links(entries: dict[str, bytes], part: str) -> Any:
-    from lxml import etree
-
-    data = entries.get(rels_path(part))
-    return (
-        etree.fromstring(data)
-        if data
-        else etree.Element(_PKG + "Relationships", nsmap={None: _PKG[1:-1]})
-    )
-
-
-def _relate(links: Any, kind: str, target: str) -> str:
-    from lxml import etree
-
-    taken = {rel.get("Id") for rel in links}
-    number = next(n for n in range(1, len(taken) + 2) if f"rId{n}" not in taken)
-    etree.SubElement(links, _PKG + "Relationship", Id=f"rId{number}", Type=kind, Target=target)
-    return f"rId{number}"
-
-
-def _free(part: str, data: bytes, entries: dict[str, bytes]) -> str:
-    """The part's own name, or the next number where the rebuilt file uses it for another part."""
-    if part not in entries:
-        return part
-    match = re.fullmatch(r"(.*?)\d*(\.\w+)", part)
-    stem, suffix = match.groups() if match else (part, "")
-    number = 1
-    while f"{stem}{number}{suffix}" in entries:
-        number += 1
-    return f"{stem}{number}{suffix}"
-
-
-def _declare(entries: dict[str, bytes], part: str, kind: tuple[str, str]) -> None:
-    from lxml import etree
-
-    holder, content = kind
-    if not content:
-        return
-    types = etree.fromstring(entries["[Content_Types].xml"])
-    key, value = (
-        ("PartName", f"/{part}") if holder == "Override" else ("Extension", part.rpartition(".")[2])
-    )
-    known = [node for node in types.iter(_TYPES + holder) if node.get(key) == value]
-    if known:
-        return
-    node = etree.Element(_TYPES + holder, {key: value, "ContentType": content})
-    types.insert(0 if holder == "Default" else len(types), node)
-    entries["[Content_Types].xml"] = _xml(types)
 
 
 def _place(root: Any, element: Any) -> None:

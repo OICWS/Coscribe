@@ -285,7 +285,7 @@ def _text_categories(workbook: Workbook, series: Any) -> None:
         series.cat = AxDataSource(strRef=StrRef(f=ref.f))
 
 
-def _cache_series(workbook: Workbook, chart: Any) -> None:
+def cache_series(workbook: Workbook, chart: Any) -> None:
     """Write each series' values and labels into the chart itself, as Excel does. A program that
     shows a chart without recalculating the workbook (a file preview, a web viewer, a checker
     that reads the chart part) otherwise finds a chart with no data. A cache that can't be known
@@ -328,7 +328,7 @@ def refresh_chart_caches(workbook: Workbook) -> None:
     later write changed would otherwise leave its chart showing the old value."""
     for sheet in workbook.worksheets:
         for chart in getattr(sheet, "_charts", []):
-            _cache_series(workbook, chart)
+            cache_series(workbook, chart)
 
 
 def _colours(given: list[str], count: int) -> list[str]:
@@ -671,7 +671,7 @@ def _scale(colors: list[str]) -> Any:
     return ColorScale(cfvo=kinds, color=[Color(rgb=c) for c in colors])
 
 
-def _conditional_rule(op: dict[str, Any]) -> Any:
+def conditional_rule(op: dict[str, Any]) -> Any:
     from openpyxl.formatting.rule import DataBar, FormatObject, Rule
     from openpyxl.styles import Font, PatternFill
     from openpyxl.styles.colors import Color
@@ -698,10 +698,10 @@ def _conditional_rule(op: dict[str, Any]) -> Any:
 
 
 def _conditional(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).conditional_formatting.add(op["range"], _conditional_rule(op))
+    _sheet(workbook, op["sheet"]).conditional_formatting.add(op["range"], conditional_rule(op))
 
 
-def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
+def validation_rule(op: dict[str, Any]) -> Any:
     from openpyxl.worksheet.datavalidation import DataValidation
 
     if "list" in op:
@@ -723,7 +723,11 @@ def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
         showErrorMessage=message is not None,
     )
     validation.add(op["range"])
-    _sheet(workbook, op["sheet"]).add_data_validation(validation)
+    return validation
+
+
+def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
+    _sheet(workbook, op["sheet"]).add_data_validation(validation_rule(op))
 
 
 def _print(workbook: Workbook, op: dict[str, Any]) -> None:
