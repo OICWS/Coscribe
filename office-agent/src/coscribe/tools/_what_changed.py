@@ -13,6 +13,7 @@ from typing import Any
 from zipfile import ZipFile
 
 from ._change_notes import NOTES
+from ._changed_slides import began_as
 from ._compare_documents import TooLong, at_most, office_kind, text_changes
 from ._deck_texts import DeckTexts, deck_texts
 from ._files_written import snapshot_workspace, with_files_written
@@ -27,7 +28,8 @@ DECK_NOTE = (
     " For slides these points are checked already: each changed text with the format it is shown "
     "in, a new paragraph against the ones beside it, the lines a changed text takes and whether "
     "its box holds it, and that everything else and the source file are as they were. No script "
-    "to read them again."
+    "to read them again. Where you want to see the changed slides, one PreviewSlides after the "
+    "last edit brings their picture."
 )
 # The list is for reading, not for storing: a longer one is cut and says so.
 _CHARS = 5000
@@ -157,6 +159,7 @@ def after_a_tool(result: Any, name: str, before: bytes | None, path: Path, writt
         after = None
     if after == before:
         return result
+    began_as(written, before)
     if written != path:
         start_this_turn(written, path, before)
     else:
@@ -268,6 +271,7 @@ class EarlierFiles:
             if source is None or self._held[source] == after == self._held.get(name):
                 continue
             path = self._root / name
+            began_as(path, self._held[source])
             if source == name:
                 _begun_as_copy(path, self._held[name])
             else:

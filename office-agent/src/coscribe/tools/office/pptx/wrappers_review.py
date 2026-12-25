@@ -79,8 +79,9 @@ def build_review_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..., 
         `preview_paths` comes back empty and `preview_skipped_reason` says
         why; this is never an error.
 
-        `contact_sheets` holds the same slides drawn small, nine to a
-        numbered sheet: to look at the deck yourself, ViewImage the sheets
+        After an edit the slides it changed come with the result, in one
+        picture. `contact_sheets` holds every slide drawn small, nine to a
+        numbered sheet: to look at the whole deck, ViewImage the sheets
         (all in one reply), and open a single slide's preview only for a
         detail a sheet doesn't show.
 

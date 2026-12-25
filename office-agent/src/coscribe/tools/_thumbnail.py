@@ -14,9 +14,11 @@ a plain name match in that one directory without path-traversal checks.
 
 from __future__ import annotations
 
+import base64
 import shutil
 import tempfile
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -253,6 +255,17 @@ _SHEET_COLUMNS = 3
 _SHEET_PER_SHEET = 9
 _SHEET_TILE_WIDTH = 500
 _SHEET_GAP = 12
+# Up to so many slides: the columns and the width of each.
+_LOOK_SIZES = (
+    (1, (1, 1100)),
+    (4, (2, 760)),
+    (_SHEET_PER_SHEET, (_SHEET_COLUMNS, _SHEET_TILE_WIDTH)),
+)
+LOOK_AT_MOST = _SHEET_PER_SHEET
+# A result's picture for the model itself, a data URL; it leaves the toolkit as an image block.
+LOOK = "_look"
+# On an image block the model did not ask for: only a model known to take pictures gets it.
+UNASKED_PICTURE = "unasked"
 _SHEET_LABEL = 22
 
 
@@ -270,38 +283,53 @@ def contact_sheets(names: list[str], state_dir: Path | None) -> list[str]:
 
 
 def _contact_sheets(names: list[str], previews_dir: Path) -> list[str]:
-    from PIL import Image, ImageDraw
-
     sheets: list[str] = []
     for start in range(0, len(names), _SHEET_PER_SHEET):
-        tiles = []
-        for name in names[start : start + _SHEET_PER_SHEET]:
-            with Image.open(previews_dir / name) as page:
-                tile = page.convert("RGB")
-            tile.thumbnail((_SHEET_TILE_WIDTH, _SHEET_TILE_WIDTH))
-            tiles.append(tile)
-        cell_height = max(tile.height for tile in tiles) + _SHEET_LABEL
-        rows = -(-len(tiles) // _SHEET_COLUMNS)
-        columns = min(len(tiles), _SHEET_COLUMNS)
-        sheet = Image.new(
-            "RGB",
-            (
-                columns * _SHEET_TILE_WIDTH + (columns + 1) * _SHEET_GAP,
-                rows * cell_height + (rows + 1) * _SHEET_GAP,
-            ),
-            "#9AA0A6",
-        )
-        draw = ImageDraw.Draw(sheet)
-        for index, tile in enumerate(tiles):
-            row, column = divmod(index, _SHEET_COLUMNS)
-            x = _SHEET_GAP + column * (_SHEET_TILE_WIDTH + _SHEET_GAP)
-            y = _SHEET_GAP + row * (cell_height + _SHEET_GAP)
-            draw.text((x, y + 3), f"Slide {start + index + 1}", fill="#000000")
-            sheet.paste(tile, (x, y + _SHEET_LABEL))
+        slides = [
+            (start + index, previews_dir / name)
+            for index, name in enumerate(names[start : start + _SHEET_PER_SHEET], 1)
+        ]
         name = f"{uuid.uuid4().hex}.png"
-        sheet.save(previews_dir / name)
+        _sheet(slides, _SHEET_COLUMNS, _SHEET_TILE_WIDTH).save(previews_dir / name)
         sheets.append(name)
     return sheets
+
+
+def _sheet(slides: list[tuple[int, Path]], most_columns: int, width: int) -> Any:
+    from PIL import Image, ImageDraw
+
+    tiles = []
+    for _, file in slides:
+        with Image.open(file) as page:
+            tile = page.convert("RGB")
+        tile.thumbnail((width, width))
+        tiles.append(tile)
+    cell_height = max(tile.height for tile in tiles) + _SHEET_LABEL
+    rows = -(-len(tiles) // most_columns)
+    columns = min(len(tiles), most_columns)
+    size = columns * (width + _SHEET_GAP), rows * (cell_height + _SHEET_GAP)
+    sheet = Image.new("RGB", (size[0] + _SHEET_GAP, size[1] + _SHEET_GAP), "#9AA0A6")
+    draw = ImageDraw.Draw(sheet)
+    for index, ((number, _), tile) in enumerate(zip(slides, tiles, strict=True)):
+        row, column = divmod(index, most_columns)
+        x = _SHEET_GAP + column * (width + _SHEET_GAP)
+        y = _SHEET_GAP + row * (cell_height + _SHEET_GAP)
+        draw.text((x, y + 3), f"Slide {number}", fill="#000000")
+        sheet.paste(tile, (x, y + _SHEET_LABEL))
+    return sheet
+
+
+def picture_of_slides(slides: list[tuple[int, str]], state_dir: Path) -> str | None:
+    """The numbered previews in one picture as a data URL, each as large as fits for so many:
+    body text is readable up to four, titles and layout up to nine. None when one can't be read."""
+    columns, width = next(size for most, size in _LOOK_SIZES if len(slides) <= most)
+    out = BytesIO()
+    try:
+        files = [(number, state_dir / "previews" / name) for number, name in slides]
+        _sheet(files, columns, width).save(out, format="PNG", optimize=True)
+    except (OSError, ValueError):
+        return None
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
 def render_single_page_preview(

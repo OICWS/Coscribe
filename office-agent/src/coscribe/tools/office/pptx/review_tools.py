@@ -13,9 +13,11 @@ from coscribe_pptx.theme import (
     set_scheme_color,
 )
 
+from ..._changed_slides import changed_slides, were_shown
 from ..._file_locks import locked_by_path
 from ..._presentation_record import MANIFEST, pages_folder
 from ..._revisions import TurnCheck, _revision, mark_this_turn
+from ..._thumbnail import LOOK, LOOK_AT_MOST, picture_of_slides
 from .qa import (
     preview_deck,
 )
@@ -40,6 +42,16 @@ def _preview_basis(deck: Path) -> tuple[Path | None, bytes | None, bool] | None:
     except (OSError, ValueError, KeyError):
         return None
     return None
+
+
+def _said_of(shown: list[int], left: list[int]) -> str:
+    said = (
+        f"Below, as they look now: the slides changed since you last saw them "
+        f"({', '.join(map(str, shown))}). They need no ViewImage, save for a detail too small here."
+    )
+    if left:
+        said += f" Changed too: {', '.join(map(str, left))}; call PreviewSlides again to see them."
+    return said
 
 
 class ReviewToolsMixin(ToolkitBase):
@@ -162,25 +174,36 @@ class ReviewToolsMixin(ToolkitBase):
     @locked_by_path
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
-        result = self._preview(file_path, max_slides)
+        deck = file_path.resolve()
+        changed = changed_slides(deck)
+        shown = changed[:LOOK_AT_MOST]
+        result = self._preview(file_path, max_slides, max(shown, default=0))
+        drawn = cast("list[str]", result.pop("drawn"))
+        slides = [(number, drawn[number - 1]) for number in shown if number <= len(drawn)]
+        if slides and self._state_dir is not None:
+            picture = picture_of_slides(slides, Path(self._state_dir))
+            if picture is not None:
+                were_shown(deck, shown)
+                result[LOOK] = picture
+                result["picture"] = _said_of(shown, changed[LOOK_AT_MOST:])
         # A look counts only when there was something to look at.
         looked = result.get("built_from_pages") and result.get("preview_paths")
-        if looked and mark_this_turn("looked at deck", file_path.resolve()):
+        if looked and mark_this_turn("looked at deck", deck):
             from .engine.tool import AFTER_THE_LOOK
 
             return {**result, "next": AFTER_THE_LOOK}
         return result
 
-    def _preview(self, file_path: Path, max_slides: int) -> dict[str, object]:
+    def _preview(self, file_path: Path, max_slides: int, through: int) -> dict[str, object]:
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         basis = _preview_basis(file_path)
         if basis is None:
-            return preview_deck(file_path, state_dir, max_slides)
-        check = TurnCheck("PreviewSlides", file_path, max_slides, state_dir, basis=basis)
+            return preview_deck(file_path, state_dir, max_slides, through)
+        check = TurnCheck("PreviewSlides", file_path, max_slides, through, state_dir, basis=basis)
         if previous := check.previous():
             return previous
-        result = preview_deck(file_path, state_dir, max_slides)
-        paths = result["preview_paths"]
+        result = preview_deck(file_path, state_dir, max_slides, through)
+        paths = result["drawn"]
         if (
             state_dir
             and isinstance(paths, list)
