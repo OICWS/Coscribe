@@ -196,7 +196,6 @@ def test_scans_cannot_establish_a_revision(
     def save() -> None:
         b["WriteCells"](path.name, _cells(120), overwrite=True)
 
-    module = scripts if runner == "RunPython" else node_scripts
     scan = _what_changed.with_files_written
 
     def during(*args: Any) -> Any:
@@ -392,7 +391,6 @@ def test_word_review_accepts_only_the_script_output(
         peer.add_paragraph("Peer")
         peer.save(path)
 
-    module = scripts if runner == "RunPython" else node_scripts
     scan = _what_changed.with_files_written
 
     def during(*args: Any) -> Any:
