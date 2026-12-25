@@ -53,7 +53,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0040](0040-a-task-starts-on-an-event-another-program-sends.md) | A task starts on an event another program on the machine sends (accepted) |
 | [0042](0042-a-run-may-add-steps-when-a-step-fails.md) | A run may add steps when a step fails, at proactive or above (accepted) |
 | [0043](0043-a-run-asks-before-its-models-use-more.md) | A run asks before its models use more tokens, with no setting (accepted) |
-| [0044](0044-a-workspace-keeps-its-own-coscribe-folder.md) | A workspace keeps its own `.coscribe/` folder: notes, skills and uploads (accepted, extended by 0096) |
+| [0044](0044-a-workspace-keeps-its-own-coscribe-folder.md) | A workspace keeps its own `.coscribe/` folder: notes, skills and uploads (accepted, extended by 0097) |
 | [0045](0045-how-each-turn-went-is-kept-on-the-machine-without-its-words.md) | How each turn went is kept on the machine, without its words (accepted) |
 | [0046](0046-a-conversation-offers-a-connector-the-person-connects.md) | A conversation offers a connector, and the person connects it (accepted) |
 | [0047](0047-browser-operations-follow-their-target-tab.md) | Browser operations follow their target tab |
@@ -102,4 +102,4 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
 | [0094](0094-formulas-looks-and-new-cells-are-patched-too.md) | Formulas, looks and new cells are patched into the workbook too (accepted; extends 0091) |
 | [0095](0095-a-structure-change-takes-its-references-along.md) | A structure change takes its references along, or is refused (accepted; builds on 0084, 0090 and 0094) |
-| [0096](0096-workspace-memory.md) | Keep project references separate from permissions (proposed, extends 0044) |
+| [0097](0097-workspace-memory.md) | Keep project references separate from permissions (proposed, extends 0044) |
