@@ -31,8 +31,8 @@ or PowerPoint, or how the viewer draws a workbook.
   Keep the requested changes and allowed consequences separate in the receipt.
 - What the save drops without a field of its own goes to a copy, or is named in `not_kept` when
   it is only a printer, program or note-display setting (0090).
-- New values, formulas, looks and cells are patched into the file, and every other part keeps its
-  bytes (`patch.py`, 0091, 0094). What it cannot settle raises `Unsupported` and goes to the
+- New values, formulas, looks, cells and sheets are patched into the file, and every other part
+  keeps its bytes (`patch.py`, 0091, 0094, 0097). What it cannot settle raises `Unsupported` and goes to the
   rebuild. `affected.py` may name a formula too many, never one too few, except for an add-in or
   a macro, whose kept result `recalc.unchanged` lists. A test of the rebuild with a cell edit
   uses the `workbook_rebuild` fixture.
