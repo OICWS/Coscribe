@@ -56,6 +56,10 @@ paragraphs with `Edit` (or `MultiEdit` for several changes): it keeps the format
 text and makes no tracked change; `ReplaceDocumentText` and friends make the change a tracked one
 for the person to review.
 
+To fill in a form (check boxes, form fields, empty answer cells), use the same tool's `fill`:
+`Read` shows each place with its address, `☐[f12]` or `[t3.r2.c4]`, and one call fills them all.
+It stores each answer as Word does, which a script gets wrong easily.
+
 A table that should read as one but shows as two (one floats beside a picture, or two tables sit
 back to back) is two tables in the file, not a page-break problem: `Read` says where one
 follows another, and the `join_tables` operation makes them one table with both tables' columns.

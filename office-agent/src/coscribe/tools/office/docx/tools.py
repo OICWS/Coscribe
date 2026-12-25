@@ -564,7 +564,8 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
     ) -> dict[str, object]:
         """Restructure an existing Word (.docx) file in one call: add headed
         sections, lists, tables or a contents list, move a section, delete a
-        section, join a table split in two. Everything not named is left as
+        section, join a table split in two, or fill in a form: check boxes,
+        fields, empty table cells. Everything not named is left as
         it is -- styles, headers, pictures, charts, other tables -- unlike
         `WriteDocument`, which rebuilds the whole file. Use this rather than a
         script for any change to a document's structure; use
@@ -586,6 +587,14 @@ def _edit_docx_structure_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
           (a table the document shows in two pieces, the second often
           floating beside a picture). Empty paragraphs between them go; the
           rows keep their cells' widths on one grid of both tables' columns.
+        - `{"op": "fill", "place": "f3", "value": "..."}`: one place of a form,
+          by the address in brackets that Read shows: a check box (value
+          `checked` or `unchecked`), a list (one of its choices), a date
+          (YYYY-MM-DD), a text field, or a table cell (`t2.r3.c1`: table, row,
+          column). `"after": "<paragraph text>"` instead of `place` fills the
+          empty line below that paragraph. A place that already has an answer
+          needs it repeated as `old`. Give one fill for each place, all in one
+          call; `done` tells the row and column each went to.
 
         `<place>` is exactly one of `"after": "<paragraph text>"`,
         `"before": "<paragraph text>"` or `"after_section": "<heading>"`
@@ -625,7 +634,9 @@ def _read_docx_tool(toolkit: DocxToolkit) -> Callable[..., Any]:
         """Read a Word (.docx) file under the workspace as markdown.
 
         Headings, lists, tables, links, and bold/italic all come through as
-        their markdown equivalents. `view="structure"` lists instead each
+        their markdown equivalents. Check boxes, form fields and the empty cells
+        of a form come with the address EditDocumentStructure's `fill` takes.
+        `view="structure"` lists instead each
         block's style, tables with their style, pictures, contents lists,
         and each section's page, header and footer: use it to check a
         document before and after an edit, rather than a script.

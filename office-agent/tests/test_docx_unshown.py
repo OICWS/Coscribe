@@ -1,15 +1,20 @@
-"""ReadDocument's markdown has no form for an equation, SmartArt, a chart or a drawn shape; the
-note after it names each so the model knows they are there and where editing them is explained."""
+"""What ReadDocument's markdown has no form for. An equation, SmartArt, a chart or a drawn shape is
+named in a note after it. A place to fill in is shown with its address, and `fill` stores each
+answer there the way Word does and changes nothing else."""
 
 from __future__ import annotations
 
 import io
+from pathlib import Path
 from typing import Any
 
+import pytest
 from docx import Document
 from docx.oxml import parse_xml
+from docx.oxml.ns import qn
 from PIL import Image
 
+from coscribe.tools.office.document_tools import build_document_tools
 from coscribe.tools.office.docx._unshown import unshown_objects
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -104,3 +109,364 @@ def test_a_long_document_keeps_its_note_after_the_cut(tmp_path: Any) -> None:
     assert "[Showing the first" in text
     assert text.rstrip().endswith("which a script must match.")
     assert 'Not in the text above: 1 equation ("y=")' in text
+
+
+_NS = (
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+    'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" '
+    'xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml" '
+    'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+    'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"'
+)
+_PROMPT = '<w:r><w:rPr><w:rStyle w:val="Hint"/><w:b/></w:rPr><w:t>Click here</w:t></w:r>'
+_W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+
+
+def _control(properties: str, content: str = _PROMPT) -> str:
+    return f"<w:sdt><w:sdtPr>{properties}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"
+
+
+def _box(font: str = "", code: str = "2612", *, on: bool = False) -> str:
+    states = f'<w14:checkedState w14:val="{code}" w14:font="{font}"/>' if font else ""
+    return _control(
+        f'<w14:checkbox><w14:checked w14:val="{int(on)}"/>{states}</w14:checkbox>',
+        f"<w:r><w:rPr><w:sz w:val='30'/></w:rPr><w:t>{'☒' if on else '☐'}</w:t></w:r>",
+    )
+
+
+def _older(data: str, kind: str, result: str | None = None) -> str:
+    """A form field of Word 97 to 2003, as Word writes it."""
+    shown = (
+        ""
+        if result is None
+        else '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:rPr><w:i/></w:rPr>'
+        f"<w:t>{result}</w:t></w:r>"
+    )
+    return (
+        f'<w:r><w:fldChar w:fldCharType="begin"><w:ffData>{data}</w:ffData></w:fldChar></w:r>'
+        f"<w:r><w:instrText> {kind} </w:instrText></w:r>{shown}"
+        '<w:r><w:fldChar w:fldCharType="end"/></w:r>'
+    )
+
+
+def _form(folder: Path, *paragraphs: str, blocks: str = "") -> dict[str, Any]:
+    document = Document()
+    hint = document.styles.add_style("Hint", 2)
+    hint.name = "Placeholder Text"
+    body = document.element.body
+    for inner in paragraphs:
+        body.insert(len(body) - 1, parse_xml(f"<w:p {_NS}><w:r><w:t>Q: </w:t></w:r>{inner}</w:p>"))
+    if blocks:
+        for block in list(parse_xml(f"<w:body {_NS}>{blocks}</w:body>")):
+            body.insert(len(body) - 1, block)
+    document.save(str(folder / "form.docx"))
+    return {tool.__name__: tool for tool in build_document_tools(folder)}  # type: ignore[attr-defined]
+
+
+def _fill(tools: dict[str, Any], *fills: dict[str, str]) -> list[str]:
+    done = tools["EditDocumentStructure"](
+        path="form.docx", operations=[{"op": "fill", **fill} for fill in fills]
+    )["done"]
+    assert isinstance(done, list)
+    return done
+
+
+def _body(folder: Path) -> Any:
+    return Document(str(folder / "form.docx")).element.body
+
+
+def _ids(text: str) -> str:
+    """What Read says before its notes."""
+    return text.split("\n\nThis document has places to fill in")[0]
+
+
+def test_read_shows_every_place_with_its_address(tmp_path: Path) -> None:
+    choices = '<w:listItem w:displayText="North" w:value="1"/><w:listItem w:value="South"/>'
+    tools = _form(
+        tmp_path,
+        _box(),
+        _box(on=True),
+        _control('<w:alias w:val="Name"/><w:showingPlcHdr/>'),
+        _control("<w:text/>", "<w:r><w:t>Ada</w:t></w:r>"),
+        _control(f"<w:showingPlcHdr/><w:dropDownList>{choices}</w:dropDownList>"),
+        _control('<w:lock w:val="sdtContentLocked"/><w:showingPlcHdr/>'),
+        _older('<w:name w:val="T1"/><w:textInput/>', "FORMTEXT", "\u2002\u2002"),
+        _older('<w:checkBox><w:default w:val="1"/></w:checkBox>', "FORMCHECKBOX"),
+        blocks="<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>"
+        '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Cost</w:t></w:r></w:p></w:tc>'
+        "<w:tc><w:p/></w:tc></w:tr></w:tbl>",
+    )
+
+    read = tools["ReadDocument"](path="form.docx")
+
+    lines = [line for line in _ids(read).splitlines() if line.startswith(("Q:", "| Cost"))]
+    assert lines == [
+        "Q: ☐[f1]",
+        "Q: ☒[f2]",
+        "Q: [f3 prompt: Click here]",
+        "Q: Ada[f4]",
+        "Q: [f5 list prompt: Click here; choices: North / South]",
+        "Q: [f6 locked prompt: Click here]",
+        "Q: [f7 empty]",
+        "Q: ☒[f8]",
+        "| Cost | | [t1.r1.c3] |",
+    ]
+    assert '{"op": "fill", "place": "f1", "value": "checked"}' in read
+
+
+def test_a_document_without_places_reads_as_before(tmp_path: Path) -> None:
+    row = "<w:tc><w:p><w:r><w:t>x</w:t></w:r></w:p></w:tc>"
+    grid = "<w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>"
+    # One hole in a table of data is no question.
+    table = f"<w:tbl>{grid}<w:tr><w:tc><w:p/></w:tc>{row * 2}</w:tr><w:tr>{row * 3}</w:tr></w:tbl>"
+    google = _control('<w:tag w:val="goog_rdk_1"/>', "<w:r><w:t>plain</w:t></w:r>")
+    tools = _form(tmp_path, google, blocks=table)
+
+    read = tools["ReadDocument"](path="form.docx")
+
+    assert "Q: plain" in read and "fill" not in read and "[" not in read
+
+
+@pytest.mark.parametrize(
+    ("font", "code", "stored"),
+    [
+        ("", "", ("t", "☒", "MS Gothic")),
+        ("Segoe UI Symbol", "2611", ("t", "☑", "Segoe UI Symbol")),
+        ("Wingdings", "00FE", ("sym", "F0FE", "Wingdings")),
+    ],
+)
+def test_a_check_box_gets_its_own_sign(
+    tmp_path: Path, font: str, code: str, stored: tuple[str, str, str]
+) -> None:
+    tools = _form(tmp_path, _box(font, code), _box(on=True))
+
+    _fill(tools, {"place": "f1", "value": "checked"}, {"place": "f2", "value": "unchecked"})
+
+    first, second = _body(tmp_path).iter(qn("w:sdt"))
+    kind, sign, look = stored
+    node = next(first.iter(qn(f"w:{kind}")))
+    assert (node.text or node.get(qn("w:char"))) == sign
+    fonts = node.getparent().find(f"{qn('w:rPr')}/{qn('w:rFonts')}").get(qn("w:ascii"))
+    assert look == (fonts if kind == "t" else node.get(qn("w:font")))
+    assert next(node.getparent().iter(qn("w:sz"))).get(qn("w:val")) == "30"
+    assert next(first.iter(_W14 + "checked")).get(_W14 + "val") == "1"
+    assert next(second.iter(_W14 + "checked")).get(_W14 + "val") == "0"
+    assert next(second.iter(qn("w:t"))).text == "☐"
+
+
+def test_controls_store_the_answer_and_lose_the_prompt(tmp_path: Path) -> None:
+    shown = "<w:showingPlcHdr/>"
+    day = '<w:dateFormat w:val="{}"/><w:lid w:val="{}"/>'
+    chinese = day.format("yyyy'年'M'月'd'日'", "zh-CN")
+    choices = '<w:listItem w:displayText="North" w:value="1"/><w:listItem w:displayText="Up"/>'
+    tools = _form(
+        tmp_path,
+        _control(f"<w:rPr><w:i/></w:rPr>{shown}<w:text/>"),
+        _control(shown),
+        _control(f"{shown}<w:dropDownList>{choices}</w:dropDownList>"),
+        _control(f"{shown}<w:comboBox>{choices}</w:comboBox>"),
+        _control(f"{shown}<w:date>{day.format('dddd, MMMM d, yyyy', 'en-US')}</w:date>"),
+        _control(f"{shown}<w:date>{day.format('d MMMM yyyy', 'fr-FR')}</w:date>"),
+        _control(f"{shown}<w:date>{chinese}</w:date>"),
+    )
+
+    done = _fill(
+        tools,
+        *({"place": f"f{n}", "value": v} for n, v in enumerate(("Ada", "two\nlines"), 1)),
+        {"place": "f3", "value": "north"},
+        {"place": "f4", "value": "elsewhere"},
+        *({"place": f"f{n}", "value": "2026-03-04"} for n in (5, 6, 7)),
+    )
+
+    controls = list(_body(tmp_path).iter(qn("w:sdt")))
+    text = ["".join(t.text for t in c.iter(qn("w:t"))) for c in controls]
+    days = ["Wednesday, March 4, 2026", "2026-03-04", "2026年3月4日"]
+    assert text == ["Ada", "twolines", "North", "elsewhere", *days]
+    assert not [c for c in controls if next(c.iter(qn("w:showingPlcHdr"), qn("w:rStyle")), None)]
+    looks = [c.find(f"{qn('w:sdtContent')}/{qn('w:r')}/{qn('w:rPr')}")[0].tag for c in controls[:2]]
+    assert looks == [qn("w:i"), qn("w:b")]
+    assert next(controls[1].iter(qn("w:br"))) is not None
+    assert next(controls[2].iter(qn("w:dropDownList"))).get(qn("w:lastValue")) == "1"
+    assert next(controls[4].iter(qn("w:date"))).get(qn("w:fullDate")) == "2026-03-04T00:00:00Z"
+    assert done[0] == "operation 1 (fill): f1 (text field): Ada (line 'Q: Ada')"
+
+
+def test_older_form_fields_keep_their_marks(tmp_path: Path) -> None:
+    entries = '<w:listEntry w:val="Red"/><w:listEntry w:val="Blue"/>'
+    tools = _form(
+        tmp_path,
+        _older('<w:name w:val="A"/><w:textInput/>', "FORMTEXT", "\u2002\u2002"),
+        _older('<w:textInput><w:format w:val="UPPERCASE"/></w:textInput>', "FORMTEXT"),
+        _older('<w:checkBox><w:default w:val="0"/></w:checkBox>', "FORMCHECKBOX"),
+        _older(f"<w:ddList>{entries}</w:ddList>", "FORMDROPDOWN"),
+    )
+
+    values = ("Ada", "abc", "checked", "Blue")
+    _fill(tools, *({"place": f"f{n}", "value": v} for n, v in enumerate(values, 1)))
+
+    first, second, box, chooser = [
+        p for p in _body(tmp_path).iter(qn("w:p")) if p.find(f".//{qn('w:ffData')}") is not None
+    ]
+    for paragraph, answer in ((first, "Ada"), (second, "ABC")):
+        kinds = [
+            node.get(qn("w:fldCharType")) or node.text
+            for node in paragraph.iter(qn("w:fldChar"), qn("w:t"))
+        ]
+        assert kinds == ["Q: ", "begin", "separate", answer, "end"]
+    assert next(first.iter(qn("w:i"))) is not None
+    assert next(box.iter(qn("w:checked"))).get(qn("w:val")) == "1"
+    assert next(chooser.iter(qn("w:result"))).get(qn("w:val")) == "1"
+    read = tools["ReadDocument"](path="form.docx")
+    assert "*Ada*[f1]" in read and "Blue[f4 list; choices: Red / Blue]" in read
+
+
+def test_a_field_in_a_text_box_is_filled_in_both_copies(tmp_path: Path) -> None:
+    held = f"<w:txbxContent><w:p>{_control('<w:showingPlcHdr/>')}</w:p></w:txbxContent>"
+    box = (
+        '<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing>'
+        f"<wps:txbx>{held}</wps:txbx></w:drawing></mc:Choice>"
+        f"<mc:Fallback><w:pict>{held}</w:pict></mc:Fallback></mc:AlternateContent></w:r>"
+    )
+    from coscribe.tools.office.docx._fill import Form
+    from coscribe.tools.office.docx._form import fields
+
+    _form(tmp_path, box)
+    document = Document(str(tmp_path / "form.docx"))
+    assert [one.id for one in fields(document.element.body)] == ["f1"]
+
+    Form(document).bind({"op": "fill", "place": "f1", "value": "Ada"}, "")()
+
+    words = [t.text for t in document.element.body.iter(qn("w:t"))]
+    assert words == ["Q: ", "Ada", "Ada"]
+
+
+_TABLE = (
+    "<w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid><w:tr>"
+    "<w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc>"
+    "<w:tc><w:p><w:r><w:t>Cost</w:t></w:r></w:p></w:tc></w:tr><w:tr>"
+    "<w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Old </w:t></w:r><w:r><w:t>name</w:t></w:r>"
+    '</w:p></w:tc><w:tc><w:p><w:pPr><w:jc w:val="right"/><w:rPr><w:i/></w:rPr></w:pPr></w:p>'
+    "</w:tc></w:tr></w:tbl>"
+)
+
+
+def test_cells_and_empty_lines(tmp_path: Path) -> None:
+    line = (
+        "<w:p><w:r><w:t>Summary:</w:t></w:r></w:p><w:p><w:pPr><w:rPr><w:i/></w:rPr></w:pPr></w:p>"
+    )
+    tools = _form(tmp_path, blocks=line + _TABLE)
+
+    done = _fill(
+        tools,
+        {"place": "t1.r2.c1", "value": "New name", "old": "Old name"},
+        {"place": "t1.r2.c2", "value": "$5\nper day"},
+        {"after": "Summary:", "value": "Done."},
+    )
+
+    document = Document(str(tmp_path / "form.docx"))
+    cells = document.tables[0].rows[1].cells
+    assert [cell.text for cell in cells] == ["New name", "$5\nper day"]
+    assert cells[0].paragraphs[0].runs[0].bold
+    # As Word does for typed text: the look of the empty paragraph.
+    assert [p.runs[0].italic for p in cells[1].paragraphs] == [True, True]
+    assert len({p.alignment for p in cells[1].paragraphs}) == 1
+    assert [p.text for p in document.paragraphs] == ["Summary:", "Done."]
+    assert document.paragraphs[1].runs[0].italic
+    assert done[1].endswith("t1.r2.c2: $5 per day (row 'New name', column 'Cost')")
+
+
+_LOCKED = '<w:alias w:val="Total"/><w:lock w:val="contentLocked"/>'
+
+
+@pytest.mark.parametrize(
+    ("inner", "fill", "said"),
+    [
+        (_control(_LOCKED), {"place": "f1"}, "'Total'.*its content is locked"),
+        (_control(_LOCKED, _box()), {"place": "f1"}, "locked content control .'Total'"),
+        (
+            _control('<w:dataBinding w:xpath="/a" w:storeItemID="{1}"/>'),
+            {"place": "f1"},
+            "kept in the file's own data",
+        ),
+        (
+            _older('<w:name w:val="N"/><w:enabled w:val="0"/><w:textInput/>', "FORMTEXT", ""),
+            {"place": "f1"},
+            "'N'.*switched it off",
+        ),
+        (
+            _older('<w:textInput><w:maxLength w:val="2"/></w:textInput>', "FORMTEXT", ""),
+            {"place": "f1", "value": "abc"},
+            "2 characters at most",
+        ),
+        (_box(), {"place": "f1", "value": "yes"}, "checked or unchecked"),
+        (_control("<w:showingPlcHdr/><w:text/>"), {"place": "f1", "value": "a\nb"}, "one line"),
+        (_control("<w:showingPlcHdr/><w:date/>"), {"place": "f1", "value": "May"}, "YYYY-MM-DD"),
+        (_control("<w:text/>"), {"place": "f1"}, "already says 'Click here'"),
+        (
+            _control('<w:dropDownList><w:listItem w:value="Red"/></w:dropDownList>'),
+            {"place": "f1", "value": "Green"},
+            "choices: Red",
+        ),
+        ("", {"place": "f9"}, "no place 'f9'"),
+        ("", {"place": "t1.r1.c1"}, "already says 'Item'"),
+        ("", {"after": "Q:"}, "no empty line follows"),
+        ("", {"place": "f1", "after": "Q:"}, "exactly one of place, after"),
+        ("", {"place": "f1", "value": " "}, "value is empty"),
+    ],
+)
+def test_what_word_would_not_take_is_refused(
+    tmp_path: Path, inner: str, fill: dict[str, str], said: str
+) -> None:
+    tools = _form(tmp_path, inner, blocks=_TABLE)
+    before = (tmp_path / "form.docx").read_bytes()
+
+    with pytest.raises(ValueError, match=said):
+        # An answer that would be right is not kept either.
+        _fill(tools, {"place": "t1.r2.c2", "value": "5"}, {"value": "x", **fill})
+
+    assert (tmp_path / "form.docx").read_bytes() == before
+
+
+def test_a_place_is_filled_once_and_never_as_a_tracked_change(tmp_path: Path) -> None:
+    tools = _form(tmp_path, _box())
+    fill = {"op": "fill", "place": "f1", "value": "checked"}
+    with pytest.raises(ValueError, match="filled twice"):
+        _fill(tools, fill, fill)
+    with pytest.raises(ValueError, match="can't be tracked"):
+        tools["EditDocumentStructure"](path="form.docx", operations=[fill], track_changes=True)
+
+
+@pytest.mark.parametrize(("edit", "open_"), [("forms", ["f1"]), ("readOnly", []), ("comments", [])])
+def test_a_protected_document_takes_only_what_word_allows(
+    tmp_path: Path, edit: str, open_: list[str]
+) -> None:
+    tools = _form(tmp_path, _box(), blocks=_TABLE)
+    document = Document(str(tmp_path / "form.docx"))
+    document.settings.element.insert(
+        0, parse_xml(f'<w:documentProtection {_NS} w:edit="{edit}" w:enforcement="1"/>')
+    )
+    document.save(str(tmp_path / "form.docx"))
+    for place, value in (("f1", "checked"), ("t1.r2.c2", "5")):
+        if place in open_:
+            _fill(tools, {"place": place, "value": value})
+        else:
+            with pytest.raises(ValueError, match="protected"):
+                _fill(tools, {"place": place, "value": value})
+
+
+def test_nothing_else_changes_and_addresses_hold_after_an_insert(tmp_path: Path) -> None:
+    tools = _form(tmp_path, _box(), _control("<w:showingPlcHdr/>"), blocks=_TABLE)
+    before = [p.text for p in Document(str(tmp_path / "form.docx")).paragraphs]
+
+    # The addresses are those of the file as it was read, whatever this call puts before them.
+    tools["EditDocumentStructure"](
+        path="form.docx",
+        operations=[
+            {"op": "insert", "after": "Q: ☐", "content": "| a | b |\n| --- | --- |\n| c | d |"},
+            {"op": "fill", "place": "t1.r2.c2", "value": "5"},
+        ],
+    )
+
+    document = Document(str(tmp_path / "form.docx"))
+    assert [t.rows[1].cells[1].text for t in document.tables] == ["d", "5"]
+    assert [p.text for p in document.paragraphs if p.text] == [t for t in before if t]

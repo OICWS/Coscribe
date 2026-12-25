@@ -3,7 +3,7 @@
 ## Purpose
 Owns the Word tools and their toolkit: reading a document as markdown, writing one from the
 shared markdown subset, structure edits (headings, tables, styles, TOC; `_structure.py`,
-`_style.py`; the styles asked for by name in a document that lacks them, `_named_styles.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`), tracked-change edits, the review tools (`_review.py`), every tracked change and settling it (`_tracked.py`), the file's parts found by their links (`coscribe_docx.package`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), the paragraph a tracked-change edit names (`_locate.py`), a file embedded as an
+`_style.py`; the styles asked for by name in a document that lacks them, `_named_styles.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`; the places of a form with the addresses a read shows, `_form.py`, and the answers written into them, `_fill.py`), tracked-change edits, the review tools (`_review.py`), every tracked change and settling it (`_tracked.py`), the file's parts found by their links (`coscribe_docx.package`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), the paragraph a tracked-change edit names (`_locate.py`), a file embedded as an
 icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`), Word's
 own gallery designs inserted by the installed Word (`_designs.py`, decision 0068),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
@@ -39,8 +39,8 @@ reaches them through `coscribe.tools.office.document_tools`.
   raises instead of producing a file Word repairs. A fault the file already had passes: give
   `assert_wml_valid` the part as it was (`before`).
 - Heavy libraries (`mammoth`, `python-docx`, `markdownify`) are imported inside the method that needs them (startup time); tool signatures name no library type.
-- A Word document gains a document style, not a script route
-  (`docs/decisions/0013-word-documents-gain-a-document-style-not-a-script-route.md`).
+- A Word document gains a document style, not a script route (`docs/decisions/0013-word-documents-gain-a-document-style-not-a-script-route.md`).
+- An address of a form's place counts fields and tables in the order of `_form.py`, in the read and in `fill` alike, and is bound to its element before a call's first operation. An answer over an older one needs `old`; what Word itself would refuse (a lock, protection, a bound value) is refused by name.
 - Every list of tracked changes comes from `_tracked.py`. One it can't settle stays as it was and is named in `not_settled`, never counted as done.
 - Read or list text with the walk in `coscribe_docx` (`blocks`, `texts`), which also reaches content controls, inner tables and text boxes. Find a part by its link (`Package`), never by its name. A Strict Open XML file is read, and refused before an edit is saved. A new tracked change takes an unused ID (`_ChangeIdCounter.after`, `_next_markup_id`): two with one ID are settled together.
 
@@ -49,7 +49,7 @@ reaches them through `coscribe.tools.office.document_tools`.
 `tests/test_verified_docx.py`, `tests/test_verified_word_writers.py`, `tests/test_edit_word_text.py` (every text edit on every kind of paragraph content),
 `tests/test_documents_tool.py`, `tests/test_docx_structure_tool.py` (also for a file without the styles asked for), `tests/test_docx_review_tool.py`,
 `tests/test_docx_golden.py` (canonical XML goldens), `tests/test_docx_embed.py`,
-`tests/test_word_designs.py`, `tests/test_docx_unshown.py`.
+`tests/test_word_designs.py`, `tests/test_docx_unshown.py` (also forms).
 
 ## Verify by hand
 A written and an edited document opened in the real Word on Windows, tracked changes shown and
@@ -57,4 +57,4 @@ accepted there; an embedded file's icon double-clicked there opens the file; a g
 inserted by `InsertWordDesign` matches the one Word's Insert menu adds.
 
 ## Reviewed
-2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits, then for tracked changes); 2026-12-24 (read against the code for missing styles).
+2026-10-17 (first card); 2026-12-05 (read against the code for `InsertWordDesign`); 2026-12-08 (read against the code for Edit in a Word file); 2026-12-23 (read against the code for text edits, then for tracked changes); 2026-12-24 (read against the code for missing styles); 2026-12-25 (read against the code for forms).
