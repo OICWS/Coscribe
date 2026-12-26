@@ -55,8 +55,7 @@ Supported model prefixes: `anthropic:`, `openai:`, `gemini:` (Gemini Developer
 API — a plain API key from https://aistudio.google.com/apikey, not Vertex AI).
 Every real conversation turn goes through `langchain-google-genai`/
 `langchain-anthropic`/`langchain-openai` (published packages, not vendored
-code) via runtime_lg's `resolve_chat_model`. The context-usage bar's max-size
-lookup asks the Gemini API directly (`runtime/llm_client.py`) and estimates for the rest.
+code) via runtime_lg's `resolve_chat_model`.
 
 Any other OpenAI-compatible API (DeepSeek, Kimi/Moonshot, Zhipu GLM, or
 anything else) can be added as a custom provider prefix -- see
@@ -119,12 +118,14 @@ command you approve still can); with the second off, it makes no new Doc, design
 dashboard and answers in the conversation or writes an Office file. The tools stay in
 the model's list; a refused call tells the model why.
 
-Session state is persisted to `.coscribe/state/<thread-id>.json` so a
-conversation can be resumed with `coscribe --thread <thread-id>`.
+Resume a conversation with `coscribe --thread <thread-id>`. To back up chat
+history, close Coscribe and copy the entire `chats/` folder in the state
+directory. Keep `runtime_lg_checkpoints.sqlite` and the per-thread `.jsonl`
+message files together ([decision 0096](../docs/decisions/0096-chat-messages.md)).
 
 For multi-step requests, the Coordinator can plan and track progress with
-`TaskCreate`/`TaskUpdate`/`TaskList`, persisted per-thread alongside the
-session state at `.coscribe/state/<thread-id>.tasks.json`.
+`TaskCreate`/`TaskUpdate`/`TaskList`. Each thread's task list is saved separately
+in the state directory as `<thread-id>.tasks.json`.
 
 Several commands are typed as a message mid-session (not startup flags). In
 the web UI the "/" menu lists `/compact`, `/clear`, `/doctor`, `/fork`, `/init`, `/create-skill` and
@@ -666,8 +667,10 @@ where to read more.
   - *Doc*: a markdown document edited in the app, with comments for coscribe, exported to
     Markdown, PDF and Word (decision 0025; the Docs skill).
   - *Slides*: a deck written as one SVG page per slide, compiled by `BuildPresentation` into
-    native, editable PowerPoint; a slide becomes an HTML section the first time it is edited in
-    the panel (decisions 0010, 0016-0018, 0020; the PPTX Pages skill, `PPTX_DESIGN.md`).
+    native, editable PowerPoint. Supported local edits in the panel, such as some title
+    changes, keep the slide's SVG source. Other edits can convert the slide to an HTML
+    section (see decisions 0010, 0016-0018, 0020 and 0082, the PPTX Pages skill
+    and `PPTX_DESIGN.md`).
   - *Design*: a canvas of HTML artboards with shared variables, panned, zoomed and played in the
     panel, its artboards linked into clickable prototypes (the Design skill).
   - *Dashboard*: a page and its datasets; every figure shows where it came from, and Refresh asks
@@ -1439,30 +1442,19 @@ On a scheduled run the panel's header names the task (click for its page)
 and shows that run's status. The Browser and Sub Agents panels use the
 same space, so opening either one hides this panel until it's toggled back.
 
-Below the message box, a small bar shows how much of the model's context
-window the current thread is using (updates after each reply) next to the
-active model's name, shown as a pill (bottom-right of the message box).
-The token count comes from the real model response's own `usage_metadata`
--- specifically, the *last* model response within a turn (a tool-calling
-turn involves two or more separate responses; only the final one's own
-total reflects the whole conversation's current size, since each
-response's `input_tokens` already includes everything sent before it --
-summing multiple responses together would double-count). Omitted entirely
-(no event, bar stays in its default state) if the active model never
-reports usage at all, rather than showing a fabricated number. The
-max-size half of that bar resolves via `LLMClient.get_context_window` --
-a real, live number from the provider when it offers one (currently just
-Gemini, via `GeminiProvider.get_context_window`'s `client.models.get()`
-call -- not a hardcoded guess), falling back to a rough, explicitly
-unverified per-vendor estimate otherwise. Clicking the model pill opens a picker
-listing every provider with a key/default model configured (built-in and
-custom, from **Settings → Providers**) plus a free-text
-field for any other "provider:model" string -- picking one switches
-*this thread's* model immediately, no restart, no reconnect. The switch
-is per-thread and in-memory, same as the mode pill's Plan/Accept-Edits
-toggle: it survives a page reload (restored from the session's live
-state) but not a process restart, which resets every thread back to
-`COSCRIBE_DEFAULT_MODEL`.
+The ring below the message box shows how much of the model's context window
+the thread is using. The web app gets the window size from bundled model
+data or uses an estimate. The ring updates as the model reports usage.
+
+Click the ring for a breakdown. It labels estimates and keeps the same
+snapshot as ordinary usage reports arrive. Close and reopen it for a fresh
+reading. The open breakdown refreshes when compaction replaces a measured
+total with an estimate and again when the next measurement arrives.
+
+Click the model pill to switch this thread to a chat model configured in
+**Settings → Providers**. Coscribe saves the provider, model and effort together.
+After a restart, the thread uses its saved choice if the model is still
+enabled and can load. Otherwise, Coscribe tries the default model.
 
 The **+** button next to the message box opens three things:
 
