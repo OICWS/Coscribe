@@ -11,7 +11,7 @@ from .web import (
 
 # isort: split
 from . import document_files
-from ._thumbnail import check_page_inputs, check_preview, preview_bytes, render_single_page_preview
+from ._thumbnail import render_single_page_preview
 from ._workspace import WorkspaceScope
 from .bookkeeping import (
     FINISHED_STATUSES,
@@ -326,9 +326,6 @@ __all__ = [
     "deck_files",
     "document_files",
     "read_deck",
-    "check_page_inputs",
-    "check_preview",
-    "preview_bytes",
     "render_single_page_preview",
     "save_slide",
     "slide_parts",

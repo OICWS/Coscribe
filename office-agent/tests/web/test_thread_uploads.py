@@ -806,7 +806,7 @@ def test_managed_preview_needs_a_current_producer_before_any_pixel_read(
     from langchain_core.messages import AIMessage
 
     from coscribe.runtime import Environments
-    from coscribe.tools import WorkspaceScope, _thumbnail, check_preview
+    from coscribe.tools import WorkspaceScope, _thumbnail, document_files
     from coscribe.web.thread_files import ThreadFiles
 
     from .helpers import _run_turn, _settings
@@ -841,7 +841,7 @@ def test_managed_preview_needs_a_current_producer_before_any_pixel_read(
         _run_turn(client, "ordinary", "new chat", accept_edits=False)
         with patch.object(_thumbnail._Preview, "read", return_value=b"canary") as read:
             with pytest.raises(PermissionError):
-                check_preview(state, name, files.query_scope)
+                document_files.check_preview(state, name, files.query_scope)
             assert client.get(f"/api/previews/{name}").status_code == 404
             read.assert_not_called()
         with WorkspaceScope.track_extra_folders([], preview_owner=owner):

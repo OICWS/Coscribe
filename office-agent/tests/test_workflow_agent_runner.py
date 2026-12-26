@@ -853,7 +853,7 @@ async def test_workflow_previews_belong_only_to_the_current_recorded_run(
     from pypdf import PdfWriter
 
     from coscribe.runtime_lg.scheduled_tasks import _run_workflow
-    from coscribe.tools import WorkspaceScope, _thumbnail, preview_bytes
+    from coscribe.tools import WorkspaceScope, _thumbnail, document_files
     from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore, create_trigger
     from coscribe.web.thread_files import ThreadFiles
     from tests.web.helpers import _settings
@@ -933,7 +933,7 @@ async def test_workflow_previews_belong_only_to_the_current_recorded_run(
     assert status == "completed", error
     assert env.tool_results() == (["Checked."] if delegated else ["checked"])
     assert len(handles) == 2
-    assert all(preview_bytes(state, handles, ThreadFiles(settings).query_scope))
+    assert all(document_files.preview_bytes(state, handles, ThreadFiles(settings).query_scope))
 
 
 def test_a_workflow_step_requires_a_matching_verifiable_owner_before_rendering(

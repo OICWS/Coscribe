@@ -14,6 +14,7 @@ from typing import Any
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.messages.notification import get_notification_metadata
 
+from .. import tools
 from ..config import Settings
 from ..runtime import Environments
 from ..state_files import UnreadableChat
@@ -23,7 +24,6 @@ from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     ConversationTranscript,
     WorkspaceScope,
-    check_preview,
     disabled_skill_names,
     load_builtin_skills,
     load_skills,
@@ -430,7 +430,7 @@ class CheckpointConversations:
                 if owner == thread_id
                 else None
             )
-            scope.preview_reference = lambda name: check_preview(
+            scope.preview_reference = lambda name: tools.document_files.check_preview(
                 settings.state_dir, name, lambda owner: scope if owner == thread_id else None
             )
             return scope

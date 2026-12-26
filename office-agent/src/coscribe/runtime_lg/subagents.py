@@ -24,6 +24,7 @@ from typing import Annotated, Any, cast
 from langchain.tools import InjectedState
 from langchain_core.tools import BaseTool
 
+from .. import tools
 from ..runtime import current_agent, get_tool_metadata, redactor, tool_metadata
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -33,7 +34,6 @@ from ..tools import (
     SubAgentTask,
     SubAgentTaskStore,
     WorkspaceScope,
-    preview_bytes,
     register_subagent_run,
 )
 from .agent import build_langgraph_agent
@@ -608,7 +608,7 @@ def build_review_work_tool(
         preview_names = [name.strip() for name in preview_name.split(",") if name.strip()]
         if preview_names and scope_for:
             try:
-                pictures = preview_bytes(state_dir, preview_names, scope_for)
+                pictures = tools.document_files.preview_bytes(state_dir, preview_names, scope_for)
             except OSError:
                 pictures = []
             if pictures:

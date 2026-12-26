@@ -19,7 +19,7 @@ from coscribe.tools import (
     build_document_tools,
     build_file_tools,
     build_presentation_tools,
-    preview_bytes,
+    document_files,
 )
 
 
@@ -162,7 +162,7 @@ def test_a_record_with_missing_or_changed_identity_is_not_opened(tmp_path: Path)
         reader.assert_not_called()
     image.write_bytes(b"another synthetic image")
     with pytest.raises(PermissionError):
-        preview_bytes(state, [name], lambda _: scope)
+        document_files.preview_bytes(state, [name], lambda _: scope)
     assert image.is_file() and record.is_file()
 
 
@@ -205,7 +205,7 @@ async def test_approval_and_pdf_layout_keep_the_original_deck_as_source(tmp_path
         assert isinstance(name, str)
         record = state / "previews" / (name + ".json")
         assert json.loads(record.read_text(encoding="utf-8"))["sources"] == [str(path)]
-        (png,) = preview_bytes(state, [name], lambda _: scope)
+        (png,) = document_files.preview_bytes(state, [name], lambda _: scope)
         assert png.startswith(b"\x89PNG")
 
 
