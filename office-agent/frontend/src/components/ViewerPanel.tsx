@@ -1,10 +1,10 @@
 import { lazy, Suspense, useState } from "react";
-import type { LiveDoc } from "../lib/docDrafts";
-import { DraftPages, draftPages, type DraftPage, type GeneratedDeck } from "../lib/draftPages";
+import type { PanelWindowState } from "../lib/panelWindows";
+import { DraftPages, draftPages, type DraftPage } from "../lib/draftPages";
 import type { CommentLink } from "../lib/slideComments";
 import { isPptx } from "../lib/slides";
 import { isDesignCanvas } from "../lib/designCanvas";
-import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/viewers";
+import { isDesign, isDocMarkdown, isDocx, isXlsx } from "../lib/viewers";
 import { SaveNoticeLine } from "./SaveNoticeLine";
 import { formatReceipt, saveReceipt } from "../lib/saveNotice";
 import { filesCopy } from "../lib/filesCopy";
@@ -25,14 +25,8 @@ const NO_DRAFTS: DraftPage[] = [];
 /** Word and Excel share a read-only preview header. The other viewers own their controls. */
 export function ViewerPanel({
   threadId, path, at, refreshKey, draft, generated, items = [], receipt, busy = false, onSendComment, onFileChanged,
-}: {
-  threadId: string;
+}: Pick<Extract<PanelWindowState, { panel: "viewer" }>, "threadId" | "at" | "refreshKey" | "draft" | "generated"> & {
   path: string;
-  /** The page, slide or cell to open the file at. */
-  at?: FilePlace;
-  refreshKey: string;
-  draft?: LiveDoc;
-  generated?: GeneratedDeck;
   onSendComment?: (text: string, link?: CommentLink) => void;
   /** The file was renamed (its new path) or deleted (null) from the menu under its name. */
   onFileChanged?: (path: string | null) => void;

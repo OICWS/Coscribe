@@ -60,6 +60,13 @@ describe("save notices", () => {
     expect(documentNotice([call({ ...published, path: "book.xlsx" })], "book.xlsx")?.summary).toBe("Save unconfirmed");
   });
 
+  it("decodes replayed tool results only at the outer boundary", () => {
+    const nested = call(JSON.stringify({ ...published, receipt: JSON.stringify(receipt) }));
+    expect(documentNotice([call(published), nested], copy)?.summary).toBe("Save unconfirmed");
+    const failed = call("Writer refused this change", true);
+    expect(documentNotice([failed], "book.xlsx")?.summary).toBe("Save refused");
+  });
+
   it("requires a distinct input and respects unconfirmed outcomes even on an apparent copy", () => {
     const missing = { ...call(published), arguments: {} };
     expect(documentNotice([missing], copy)?.summary).toBe("Save unconfirmed");

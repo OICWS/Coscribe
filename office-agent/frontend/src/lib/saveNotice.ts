@@ -1,5 +1,6 @@
 import { looksOnly, scriptFiles } from "./fileMentions";
 import { filesCopy } from "./filesCopy";
+import { recordOf } from "./taskCard";
 import { originalToolId } from "./toolLabels";
 import { isDocx, isXlsx } from "./viewers";
 
@@ -9,12 +10,6 @@ const normalized = (value: unknown) => typeof value === "string" ? value.replace
 
 function notice(summary: string, warnings: string[] = [], related: string[] = []) {
   return { summary, warnings, detail: [summary, ...warnings, ...related].join(" · ") };
-}
-
-// A replayed result can be JSON, or plain text when the write failed.
-function parse(raw: unknown): Record<string, unknown> & { receipt?: Record<string, unknown> } {
-  try { return (typeof raw === "string" ? JSON.parse(raw) : raw) ?? {}; }
-  catch { return {}; }
 }
 
 /** A later refusal supersedes a success. A guarded copy belongs only to its returned path. */
@@ -30,8 +25,9 @@ export function saveReceipt(items: (Write | { kind: string })[], path: string) {
     const destination = item.arguments.output_path || item.arguments.path;
     if (tool === "write_file" && matches(destination)) return null;
     if (!script && !wordEdit && !/(?:^|_)(docx|xlsx)(?:_|$)/.test(tool) && tool !== "InsertWordDesign") continue;
-    const result = parse(item.result);
-    const { receipt, lost_if_saved_over_original: losses } = result;
+    const result = recordOf(item.result) ?? {};
+    const { receipt: raw, lost_if_saved_over_original: losses } = result;
+    const receipt = typeof raw === "object" ? recordOf(raw) : null;
     if (script && !destination) {
       // Untargeted scripts can change several files even on a nonzero exit.
       if (receipt?.outcome === "unverified" && strings(receipt.unverified) && receipt.unverified.some(matches))
