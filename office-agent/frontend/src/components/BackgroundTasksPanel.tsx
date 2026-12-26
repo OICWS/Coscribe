@@ -14,7 +14,6 @@ import {
 import {
   clearFinishedBackgroundScripts,
   clearFinishedSubAgents,
-  getBackgroundScriptLog,
   getSubAgentTranscript,
   stopBackgroundScript,
   stopSubAgentTask,
@@ -23,8 +22,9 @@ import { runDuration } from "../lib/runLabels";
 import { followUpOf, orderFollowUps } from "../lib/subagentOrder";
 import { summarizeItemParts } from "../lib/transcriptGrouping";
 import { historyToItems, type LogItem } from "../state/reducer";
-import type { ApprovalScope, BackgroundScriptLog, BackgroundScriptTask, SubAgentTask } from "../types/session";
+import type { ApprovalScope, BackgroundScriptTask, SubAgentTask } from "../types/session";
 import { TranscriptItems } from "./ChatLog";
+import { useBackgroundLog } from "./chatlog/index";
 import {
   AlertCircleIcon,
   ArrowLeftIcon,
@@ -38,8 +38,6 @@ import {
 // A fallback: a running session nudges the panel with "subagents_changed" or
 // "background_tasks_changed".
 const POLL_INTERVAL_MS = 5000;
-// A running script's output is what its viewer is waiting for.
-const LOG_POLL_INTERVAL_MS = 2000;
 
 const isActive = (task: SubAgentTask) => task.status === "running" || task.status === "needs_approval";
 
@@ -333,7 +331,7 @@ function ScriptDetail({
   busy: boolean;
   onStop: (task: BackgroundScriptTask) => void;
 }) {
-  const [log, setLog] = useState<BackgroundScriptLog | null>(null);
+  const log = useBackgroundLog(taskId, refreshKey);
   const running = log?.task.status === "running";
   const outputRef = useRef<HTMLPreElement>(null);
   const atEnd = useRef(true);
@@ -343,22 +341,6 @@ function ScriptDetail({
     const el = outputRef.current;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   }, [log?.output]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = () =>
-      getBackgroundScriptLog(taskId)
-        .then((res) => {
-          if (!cancelled && res.task) setLog(res);
-        })
-        .catch(() => {});
-    refresh();
-    const timer = setInterval(refresh, running ? LOG_POLL_INTERVAL_MS : POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [taskId, refreshKey, running]);
 
   if (!log) return null;
   const { task, output } = log;

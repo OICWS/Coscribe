@@ -1,4 +1,4 @@
-import { setLocale } from "../lib/i18n";
+import { setLocale } from "../../lib/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BackgroundTaskReportCard } from "./BackgroundTaskReportCard";

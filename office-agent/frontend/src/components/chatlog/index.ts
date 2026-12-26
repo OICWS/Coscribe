@@ -10,3 +10,4 @@ export { LogItemView, TurnView } from "./TurnView";
 export { BackgroundTasks, DetachScript, MessageActionsContext, NO_CONNECTOR_TOOLS, OpenConnector, OpenDesignSystem, QuestionActionsContext, SteerActionsContext, ThreadFiles, ViewFile } from "./contexts";
 export { type TaskDraftItem } from "./types";
 export { questionActions } from "./QuestionCards";
+export { useBackgroundLog } from "./useBackgroundLog";
