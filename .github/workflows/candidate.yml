@@ -21,6 +21,12 @@ name: Candidate
         description: The head commits this candidate's result goes onto, separated by spaces
         type: string
         required: true
+      full_prefix:
+        type: boolean
+        default: false
+      plan:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -55,6 +61,8 @@ jobs:
         with:
           node-version: "20"
       - uses: ./.github/actions/openxml-check
+        with:
+          cache: ${{ !inputs.full_prefix }}
       - name: Test the merged tree
         working-directory: office-agent
         run: |
@@ -65,6 +73,19 @@ jobs:
             (cd frontend && npm ci)
             COSCRIBE_TESTS="$(cat "$RUNNER_TEMP/tests")" bash scripts/check.sh
           fi
+
+  # The called jobs have their own budgets, independent of the selected Linux job.
+  full:
+    if: inputs.full_prefix
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/office-agent-ci.yml
+    with:
+      through: ${{ inputs.through }}
+      heads: ${{ inputs.heads }}
+      plan: ${{ inputs.plan }}
 
   windows:
     permissions:
@@ -90,7 +111,7 @@ jobs:
   # commit status because GitHub can ignore a check run that a workflow creates or that belongs to a
   # manually started run.
   report:
-    needs: [linux, windows, e2e]
+    needs: [linux, windows, e2e, full]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -102,7 +123,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPORT: ${{ inputs.report }}
           E2E_NEEDED: ${{ inputs.e2e }}
-          LINUX: ${{ needs.linux.result }}
+          # A skipped or missing full check is a failure only when explicitly requested.
+          LINUX: >-
+            ${{ (inputs.full_prefix || github.event.inputs.full_prefix == 'true')
+                && (!inputs.full_prefix || !inputs.plan || needs.full.result != 'success')
+                && 'failure' || needs.linux.result }}
           WINDOWS: ${{ needs.windows.result }}
           E2E: ${{ needs.e2e.result }}
         run: |
