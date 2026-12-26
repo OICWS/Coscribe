@@ -1,6 +1,6 @@
 import { copy } from "./copy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { SlideInfo } from "../../lib/slides";
+import { slidePictureKey, type SlideInfo } from "../../lib/slides";
 import { BookOpenIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon } from "../icons";
 import { CanvasViewIcon, ChevronLeftIcon, SlideViewIcon, ThumbnailsIcon } from "./slideIcons";
 
@@ -16,15 +16,25 @@ const segment = (on: boolean) =>
 /** A slide drawn small: its picture, or for an edited slide its background until the editor draws it. */
 export function SlideThumb({ src }: { src: string }) {
   const [failed, setFailed] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const picture = slidePictureKey(src);
+  // Keep an already decoded picture only in this mounted thumbnail. Failed/in-flight
+  // reads use the new attempt URL, and HTTP permission checks/no-store stay unchanged.
+  const shown = picture && loaded && slidePictureKey(loaded) === picture ? loaded : src;
   // A slide the server cannot draw (a foreign deck's) would show the browser's broken-image mark.
-  if (failed === src) {
+  if (failed === shown) {
     return (
       <span className="flex h-full w-full items-center justify-center bg-[var(--card-bg)] px-2 text-center text-xs text-[var(--muted)]">
         {copy("thisSlideCantBeShownHere")}
       </span>
     );
   }
-  return <img src={src} alt="" draggable={false} className="block h-full w-full object-contain" onError={() => setFailed(src)} />;
+  return <img src={shown} alt="" draggable={false} className="block h-full w-full object-contain"
+    onLoad={(event) => {
+      const image = event.currentTarget;
+      if (picture && image.complete && image.naturalWidth && image.currentSrc === image.src) setLoaded(shown);
+    }}
+    onError={() => { setFailed(shown); setLoaded(null); }} />;
 }
 
 /** Notes, the Slide and Canvas views, and hiding the strip, above the thumbnails (`children`). */
