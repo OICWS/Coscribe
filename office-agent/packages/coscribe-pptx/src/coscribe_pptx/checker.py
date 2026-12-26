@@ -433,6 +433,8 @@ def _quote(text: str) -> str:
     return f'"{text[:40]}…"' if len(text) > 40 else f'"{text}"'
 
 
+# None of these names a smaller size as the way out: in the user's deck the size is theirs, and
+# a model that is offered it takes it.
 def _outside(texts: list[_Text], width: float, height: float) -> Iterator[str]:
     for t in texts:
         sides = [
@@ -449,8 +451,8 @@ def _outside(texts: list[_Text], width: float, height: float) -> Iterator[str]:
             yield (
                 f"text {_quote(t.text)} runs past the {' and '.join(sides)} edge of the page "
                 f"(x {t.ink.left:.0f} to {t.ink.right:.0f}, y {t.ink.top:.0f} to "
-                f"{t.ink.bottom:.0f} on a {width:.0f} x {height:.0f} page): shorten it, break it "
-                "into more lines or make it smaller"
+                f"{t.ink.bottom:.0f} on a {width:.0f} x {height:.0f} page): move it, break it into "
+                "more lines or shorten it"
             )
 
 
@@ -513,7 +515,7 @@ def _grown_tables(slide: Any, texts: list[_Text], height: float) -> Iterator[str
         yield (
             f"table {name!r}: cells whose text wraps make its rows taller, so it reaches y "
             f"{bottom:.0f} instead of {stated:.0f}, {over}: widen the narrow columns, shorten "
-            "the long cells, use smaller text or fewer rows"
+            "the long cells or use fewer rows"
         )
 
 
@@ -522,8 +524,8 @@ def _spilled(slide: Any, prs: Any) -> Iterator[str]:
         box = "its own box" if spill.own_shape else "the card or picture it is set on"
         yield (
             f"text {_quote(spill.text)} runs about {spill.lines:.1f} lines past the "
-            f"{' and '.join(spill.sides)} edge of {box}: make it smaller, shorten it, move it up "
-            "or make the box larger"
+            f"{' and '.join(spill.sides)} edge of {box}: make the box larger, move it up or "
+            "shorten it"
         )
 
 
