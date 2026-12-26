@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
 vi.hoisted(() => { window.matchMedia ??= (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList; });
 import "../../lib/modalDialog.test.setup";
-import { previewRule, readRule, type RuleDraft, type WorkspaceRule } from "./workspaceRules";
+import { previewRule, readRule, type RuleDraft, type WorkspaceRule } from "./workspaceRuleModel";
 import { WorkspaceRuleScope, WorkspaceRulesEntry, WorkspaceSettingsDialog } from "./WorkspaceRules";
 
 const path = "/api/threads/a%2Fb/rules";
@@ -61,6 +61,11 @@ const escape = () => act(async () => {
   getDialog().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }));
 });
 const lastBody = () => JSON.parse(String(api.mock.calls.at(-1)![1]?.body));
+
+it("keeps the WorkspaceRules import unambiguous on case-insensitive disks", () => {
+  const files = Object.keys(import.meta.glob("./*.{ts,tsx}"));
+  expect(files.filter(file => /^\.\/WorkspaceRules\.tsx?$/i.test(file))).toEqual(["./WorkspaceRules.tsx"]);
+});
 
 it("requires an explicit action and scope, previews a folder and updates the rule count from the response", async () => {
   await mount({ ...initial, rules: [] }, { ...initial, revision: "r2" });

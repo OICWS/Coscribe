@@ -7,7 +7,7 @@ import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
 import {
   ACTIONS, SCOPES, VERDICTS, previewRule, readRule, ruleText as copy, useWorkspaceRules,
   type RuleDraft, type WorkspaceRule,
-} from "./workspaceRules";
+} from "./workspaceRuleModel";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { ArrowLeftIcon, BanIcon, ChevronRightIcon, CloseIcon, HelpIcon, PlusIcon, SparkIcon } from "../icons";
 import { ModalDialog } from "../ModalDialog";
