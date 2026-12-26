@@ -206,10 +206,11 @@ issues a day in the repository, each with evidence ("Changing the plan"); no thr
 branches to try CI, no closing and reopening; only the comments a person needs.
 
 All agents also share the account's limit on running CI jobs, so CI holds two limits itself (decision 0092,
-`office-agent/scripts/ci_gate.py`). Over either one, the required `test` check fails at its first
-step and nothing is tested. `CI room` starts it again once there is room: it looks each time a
-`Coscribe CI` run finishes. It does so once per run: a PR turned away again needs `main` merged into it. The merge candidate is never held back, and running `test` again by hand passes the brake.
-Only the merger does that, for an accepted PR.
+`office-agent/scripts/ci_gate.py`). Over either one, `checks` stops before setup and the
+required `test` fails. `CI room` checks for room whenever a `Coscribe CI` run finishes and
+retries refused runs once. A PR turned away again needs `main` merged into it.
+The merge candidate is never held back. Only the merger retries the queue brake by hand,
+for an accepted PR.
 
 - **At most 5 open PRs per agent, 8 for Codex and Planner, 16 for dots for now**, drafts and stacked ones included,
   counted by the owner label
@@ -364,8 +365,10 @@ keep the relevant status, label or dependency current. Notifications alone are u
       and the dependent branch was synced and retargeted to `main` under rule 8.
    2. *Checks.* Check the latest runs on the current head. Re-run a cancelled run once.
       Return failures to the executor. All required checks must pass before merge, including
-      `independent-review`. When `test` stopped at "Room for this pull request in the queue"
-      ("Pace") because of the queue, run that job again: a second attempt passes the brake.
+      `independent-review`. If "Room for this pull request in the queue" failed because
+      of the queue ("Pace"), rerun the failed jobs. A second attempt passes the queue brake.
+      After a shard or combined coverage failure, use **Re-run all jobs**. The Linux
+      `test` check requires one attempt’s plan, frontend build and three coverage files together.
    3. *Review.* Codex commented "Didn't find any major issues" with the head commit as the
       reviewed commit, or left 👍 after the head was pushed, and no Codex inline finding was made on
       the head (an inline comment's original_commit_id field says where it was made).
