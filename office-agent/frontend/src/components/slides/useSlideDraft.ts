@@ -1,7 +1,7 @@
 import { useMemo, useRef } from "react";
 import { slideWriter } from "./SlideRecovery";
 
-type Kept = { version: string; text: string; clear: () => void };
+type Kept = { fingerprint?: string; version: string; text: string; clear: () => void };
 
 /** The private draft of the slide being edited: what is typed until the typing ends, and each
  * change until its save is acknowledged. Typing that ends where it began leaves no draft of its
@@ -12,12 +12,12 @@ export function useSlideDraft(threadId: string, path: string, index: number, onP
   const unsaved = useRef<Kept | null>(null);
 
   return useMemo(() => {
-    const store = (version: string, text: string) => writer(version, { index, text });
+    const store = (version: string, text: string, fingerprint?: string) => writer(version, { index, text }, fingerprint);
     return {
-      typed: (version: string, text: string) => void (kept.current = { version, text, clear: store(version, text) }),
+      typed: (version: string, text: string, fingerprint?: string) => void (kept.current = { version, text, fingerprint, clear: store(version, text, fingerprint) }),
       /** Keeps a change on its way to the file; the function it returns is for when it is saved. */
-      changed: (version: string, text: string) => {
-        const own: Kept = { version, text, clear: store(version, text) };
+      changed: (version: string, text: string, fingerprint?: string) => {
+        const own: Kept = { version, text, fingerprint, clear: store(version, text, fingerprint) };
         kept.current = unsaved.current = own;
         return () => {
           own.clear();
@@ -31,7 +31,7 @@ export function useSlideDraft(threadId: string, path: string, index: number, onP
         if (!kept.current || kept.current === left) return;
         // The typing took the place of the change's draft. The change is kept again, with the version
         // it was made on, so it is never offered for a newer slide, and its own save clears it.
-        if (left) left.clear = store(left.version, left.text);
+        if (left) left.clear = store(left.version, left.text, left.fingerprint);
         else kept.current.clear();
         kept.current = left;
       },

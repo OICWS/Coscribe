@@ -11,6 +11,7 @@ export interface SlideInfo {
   version?: string | null;
   /** Exact picture inputs, separate from the editor concurrency guard. Absent when uncertain. */
   pictureRevision?: string | null;
+  draftFingerprint?: string;
   /** "page": an unedited SVG page. "section": a slide that was edited. Both are drawn as images. */
   kind: "page" | "section";
   notes: string;
@@ -34,7 +35,10 @@ export interface SlideDeck {
   history?: SlideHistory;
   /** Lock page-source edits. Imported decks may advertise separate native actions. */
   readOnly?: boolean;
-  native?: NativeDeck | null;
+  draftReadOnly?: boolean;
+  native?: (Omit<NativeDeck, "slides"> & {
+    slides: (NativeDeck["slides"][number] & { draftFingerprint?: string })[];
+  }) | null;
   slides: SlideInfo[];
 }
 

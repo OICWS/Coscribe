@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import io
+import json
 import re
 from dataclasses import asdict
 from pathlib import Path
@@ -21,7 +23,7 @@ from xml.etree import ElementTree as ET
 
 from coscribe_ooxml import upright_picture
 from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
-from coscribe_pptx import convert_page, edit_page_icon, inspect_page
+from coscribe_pptx import PageProjection, convert_page, edit_page_icon, inspect_page
 from coscribe_pptx import validated_picture as validated_picture
 from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.editing import ASSET_FORMATS as _ASSET_FORMATS
@@ -51,9 +53,12 @@ from .section_view import Part, section_drawing
 from .svg_objects import has_mixed_formats
 from .view import (
     NotBuiltFromPages,
+    _draft_fingerprint,
     _draw_natives,
     _inline_images,
     _make_safe,
+    _picture_inputs,
+    _picture_revision,
     page_size,
     page_version,
     pages_folder,
@@ -92,8 +97,11 @@ def slide_parts(
         return _slide_parts(deck, index, resource_root, bind_objects, include_selection)
 
 
-def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
-    source = page.read_text(encoding="utf-8")
+def _editor_source(
+    page: Path, resource_root: Path, template: bool, source: str | None = None
+) -> str:
+    if source is None:
+        source = page.read_text(encoding="utf-8")
     if page.suffix.lower() == ".svg":
         source, _ = convert_page(
             source, svg_dir=page.parent, resource_root=resource_root, template=template
@@ -101,18 +109,27 @@ def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
     return source
 
 
-def _slide_parts(
-    deck: Path, index: int, resource_root: Path, bind_objects: bool, include_selection: bool
-) -> dict[str, Any]:
-    page, base, identity, manifest = _page(deck, index)
+def _editor_read(
+    deck: Path,
+    page: Path,
+    index: int,
+    identity: str,
+    manifest: dict[str, Any],
+    resource_root: Path,
+    include_selection: bool,
+) -> tuple[Any, str, PageProjection | None, dict[str, str] | None, str | None]:
+    from .import_preview import draft_pages
+
     folder = page.parent
-    prs = Presentation(str(deck))
+    package = deck.read_bytes()
+    prs = Presentation(io.BytesIO(package))
+    authored = page.read_text(encoding="utf-8")
     template = bool(manifest.get("template"))
     projection = None
     if include_selection and page.suffix.lower() == ".svg":
         try:
             projection = inspect_page(
-                page.read_bytes().decode("utf-8"),
+                authored,
                 slide_key=identity,
                 svg_dir=folder,
                 resource_root=resource_root,
@@ -121,7 +138,62 @@ def _slide_parts(
         except (ValueError, SyntaxError):
             # An ambiguous source can still support the existing whole-section editor.
             pass
-    source = projection.section if projection else _editor_source(page, resource_root, template)
+    source = (
+        projection.section
+        if projection
+        else _editor_source(page, resource_root, template, authored)
+    )
+    # Use the very same authorized bytes for the drawing and the draft. A linked SVG
+    # may have already consumed an image during conversion, before it reached this step.
+    inputs = _picture_inputs(authored, page, resource_root)
+    if page.suffix.lower() == ".svg" and inputs:
+        inputs = None
+    fingerprint = None
+    if inputs is not None and index < len(prs.slides):
+        entry = manifest["pages"][index]
+        try:
+            picture = _picture_revision(
+                prs, prs.slides[index], manifest, entry, page, authored, inputs, {}
+            )
+            fingerprint = _draft_fingerprint(
+                manifest, index, identity, picture, draft_pages(io.BytesIO(package))
+            )
+        except (AttributeError, KeyError, OSError, ValueError):
+            # Keep the editable parts even if recovery cannot be proved.
+            pass
+    return prs, source, projection, inputs, fingerprint
+
+
+def _draft_fields(inputs: dict[str, str] | None, fingerprint: str | None) -> dict[str, str]:
+    if inputs is None or not fingerprint:
+        return {}
+    pictures = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    return {"draftFingerprint": fingerprint, "draftPictures": pictures}
+
+
+def _saved_draft(
+    deck: Path, index: int, root: Path, page: Path, identity: str, manifest: dict[str, Any]
+) -> dict[str, str]:
+    # Still under the publication lock. A missing optional proof must not turn a
+    # completed save into a reported failure.
+    try:
+        _, _, _, inputs, fingerprint = _editor_read(
+            deck, page, index, identity, manifest, root, False
+        )
+        return _draft_fields(inputs, fingerprint)
+    except (AttributeError, KeyError, OSError, ValueError, SyntaxError, RuntimeError):
+        return {}
+
+
+def _slide_parts(
+    deck: Path, index: int, resource_root: Path, bind_objects: bool, include_selection: bool
+) -> dict[str, Any]:
+    page, base, identity, manifest = _page(deck, index)
+    folder = page.parent
+    template = bool(manifest.get("template"))
+    prs, source, projection, inputs, fingerprint = _editor_read(
+        deck, page, index, identity, manifest, resource_root, include_selection
+    )
     if bind_objects:
         source, ids = object_ids.identify(source, identity)
     if page.suffix.lower() != ".svg" and (size := page_size(prs, template=template)):
@@ -139,6 +211,7 @@ def _slide_parts(
         folder,
         resource_root.resolve(),
         lambda href: retained_png.recover(deck, manifest, index, page, folder, resource_root, href),
+        inputs=inputs,
     )
     slides = prs.slides
     backdrop = None
@@ -180,6 +253,7 @@ def _slide_parts(
         "kind": "section" if page.suffix.lower() == ".html" else "page",
         "slide_id": identity,
         "version": page_version(base, identity),
+        **_draft_fields(inputs, fingerprint),
         "source": source,
         "parts": parts,
         **(
@@ -366,12 +440,14 @@ def save_slide(
                     receipt = picture_edit.verify_picture_page(candidate)
                 else:
                     receipt = check.verify(candidate)
-        _, saved_base, identity, _ = _page(deck, index)
+        saved_page, saved_base, identity, saved_manifest = _page(deck, index)
+        proof = _saved_draft(deck, index, resource_root, saved_page, identity, saved_manifest)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
         "receipt": receipt,
         "name": target.name,
         "version": page_version(saved_base, identity),
+        **proof,
         "problems": built.errors if built else [],
     }
 

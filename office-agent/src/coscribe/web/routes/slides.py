@@ -109,6 +109,8 @@ def router(state: AppState) -> APIRouter:
             ):
                 imported.pop("native", None)
             return imported or deck
+        if isinstance(deck, dict) and not await _deck_file(state, thread_id, path, write=True):
+            deck["draftReadOnly"] = True
         return deck
 
     async def get_slide_svg(thread_id: str, index: int, path: str, request: Request) -> Response:
