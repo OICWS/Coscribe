@@ -57,6 +57,36 @@ def test_reading_by_a_label_gives_a_value_a_workflow_can_compare() -> None:
     assert host.calls[0][1]["near"] == "Price" and host.calls[0][1]["timeout"] == 5
 
 
+def test_page_text_reports_omissions_and_continues_on_the_same_tab() -> None:
+    tab = {"id": 7, "title": "Synthetic", "url": "https://example.invalid/"}
+    host = _Host({"read_text": {"text": "a" * 2000, "start": 0, "end": 2000,
+                                "total_chars": 2003, "tab": tab}})
+    tool = _tools(host)["ReadPageText"]
+    first = tool(near="Synthetic")
+    assert first["text"] == "a" * 2000
+    assert (first["truncated"], first["next_start"], first["total_chars"]) == (True, 2000, 2003)
+    assert "3" in first["message"] and "start=2000" in first["message"]
+    assert "tab_id=7" in first["message"]
+    host.replies["read_text"] = {"text": "终点!", "start": 2000, "end": 2003,
+                                "total_chars": 2003, "tab": tab}
+    last = tool(near="Synthetic", start=first["next_start"], tab_id=7)
+    assert last["text"] == "终点!" and last["truncated"] is False
+    assert last["next_start"] is None and "2000" in last["message"]
+    assert host.calls[-1][1]["start"] == 2000 and host.calls[-1][1]["tab_id"] == 7
+
+
+def test_page_text_rejects_negative_and_unsupported_continuation() -> None:
+    host = _Host({"read_text": {"text": "x" * 2000}})
+    tool = _tools(host)["ReadPageText"]
+    with pytest.raises(ValueError, match="start"):
+        tool(start=-1)
+    assert host.calls == []
+    old = tool(near="Legacy")
+    assert "may be truncated" in old["message"]
+    with pytest.raises(ValueError, match="does not support continuation"):
+        tool(near="Legacy", start=2000)
+
+
 def test_seeing_and_reading_are_read_only_and_clicking_acts() -> None:
     tools = _tools(_Host({}))
     risks = {name: get_tool_metadata(tools[name]).risk_category for name in tools}

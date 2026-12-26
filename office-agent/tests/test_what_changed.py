@@ -87,6 +87,23 @@ def test_what_the_engines_report_is_never_left_out(fmt: str) -> None:
     assert left_out == []
 
 
+def test_no_other_change_hides_behind_new_words() -> None:
+    before = mutations.deck()
+    deck = Presentation(BytesIO(before))
+    deck.slides[0].shapes.title.text_frame.paragraphs[0].runs[0].text = "New title"
+    reworded = _saved(deck)
+    alone = what_changed("deck", before, reworded)
+    assert "everything_else" in alone
+    hidden = [
+        label
+        for number, (label, after) in enumerate(mutations.package_mutations(reworded))
+        if number % SLICES == 1
+        and not mutations._misses(mutations._slides_report, reworded, after)
+        and what_changed("deck", before, after) == alone
+    ]
+    assert hidden == []
+
+
 def test_a_script_that_also_drops_a_rule_is_told_so() -> None:
     before = _book()
     before.active.merge_cells("D1:E1")
@@ -118,9 +135,9 @@ def test_a_moved_and_reformatted_shape_is_named_with_its_place() -> None:
     title.left, title.top, title.width, title.height = Pt(10), Pt(20), Pt(300), Pt(50)
     title.text_frame.paragraphs[0].runs[0].font.bold = True
     said = what_changed("deck", before, _saved(deck))
-    assert "changes" not in said
     line = next(line for line in said["other_changes"] if 'slide 2, "Title 1"' in line)
-    assert "10 pt" in line and "b=1" in line
+    assert "10 pt" in line and "b=1" not in line
+    assert "not bold" in said["changes"][0]["format_was"]
 
 
 def test_a_long_text_is_shown_from_where_it_differs() -> None:
@@ -232,7 +249,7 @@ def test_a_deck_from_sharepoint_can_be_compared() -> None:
 
     before = with_properties(_deck("Plan"), "x")
     said = what_changed("deck", before, with_properties(_deck("New plan"), "x"))
-    assert said["changes"][0]["after"].startswith("New plan") and "not_compared" not in said
+    assert said["changes"][0]["now"] == "New plan" and "not_compared" not in said
     said = what_changed("deck", before, with_properties(_deck("Plan"), "y"))
     assert "customXml" in " ".join(said["other_changes"])
 

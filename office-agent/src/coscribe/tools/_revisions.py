@@ -19,6 +19,7 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata
+from ._changed_slides import stop_watching, watch_slides
 from ._document_commit import CommitFiles, SingleFileCommit
 from ._file_locks import file_lock, write_atomically
 
@@ -79,6 +80,10 @@ _turn_checks: ContextVar[dict[tuple[object, ...], _Checked] | None] = ContextVar
 
 
 _turn_marks: ContextVar[set[tuple[object, ...]] | None] = ContextVar("turn_marks", default=None)
+# For a file that began this request as a copy: the file it was copied from, and its digest.
+_turn_sources: ContextVar[dict[Path, tuple[Path, bytes]] | None] = ContextVar(
+    "turn_sources", default=None
+)
 
 
 @contextmanager
@@ -86,9 +91,13 @@ def checks_for_turn() -> Iterator[None]:
     # Tool workers inherit this context, while the toolkit itself outlives many turns.
     token = _turn_checks.set({})
     marks = _turn_marks.set(set())
+    sources = _turn_sources.set({})
+    looks = watch_slides()
     try:
         yield
     finally:
+        stop_watching(looks)
+        _turn_sources.reset(sources)
         _turn_marks.reset(marks)
         _turn_checks.reset(token)
 
@@ -108,6 +117,22 @@ def mark_this_turn(*key: object) -> bool:
 def marked_this_turn(*key: object) -> bool:
     marks = _turn_marks.get()
     return marks is not None and (current_agent.get(), *key) in marks
+
+
+def start_this_turn(path: Path, source: Path, content: bytes) -> bool:
+    """Record that `path` began this request as a copy of `source`, which held `content`. The
+    first record stays; whether it is this one."""
+    sources = _turn_sources.get()
+    if sources is None:
+        return False
+    # A copy of a copy began as the first of them, with what that one held.
+    record = sources.get(source) or (source, hashlib.sha256(content).digest())
+    return sources.setdefault(path, record) == record
+
+
+def source_this_turn(path: Path) -> Path | None:
+    found = (_turn_sources.get() or {}).get(path)
+    return found[0] if found else None
 
 
 class TurnCheck:
@@ -307,6 +332,7 @@ class WholeFileWrite(SingleFileCommit):
 
 def _save_report(path: Path, write: Callable[[], Any]) -> Any:
     """Stage exact package bytes under the writer lock. A fallback copy left the target alone."""
+
     class SavedElsewhere(Exception):
         pass
 

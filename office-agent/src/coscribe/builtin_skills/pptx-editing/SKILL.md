@@ -8,9 +8,13 @@ as it was.
 Work in one pass: read what you need once (`Read` with `slide` for just those slides, or
 the whole deck once; `ListShapes` with `slides` for several), make all the edits in as few calls as possible (`EditTableCells` for several
 table cells) -- not a read-edit-read loop, which spends context on the same slides over and over.
-Edit results echo what they wrote, so a text or number change needs no re-read and no picture to
-confirm it; look at the changed slides once, after the last edit, only where the look itself changed
-(a new slide, a moved shape, a theme).
+After a write, by a tool or by your own script, the result's `what_changed` is the finished check
+of the file against the original: each changed text with its format, its neighbour and its lines,
+and that all else is the same. Hold it against the request. Don't write a script that reads the
+texts, formats or parts of the two files again. Pass on its `advice` in your reply. Look at the
+changed slides once, after the last edit, only where the look itself changed (a new slide, a moved
+shape, a theme). PreviewSlides can bring them in one verified picture; if the result says visual
+verification did not occur, do not claim that you saw them.
 
 ## Slides: delete, copy, reorder
 

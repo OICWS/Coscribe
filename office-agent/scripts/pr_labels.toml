@@ -7,6 +7,8 @@ kinds = ["bug", "enhancement", "documentation", "task", "dependencies"]
 [max_open]
 default = 5
 codex = 8
+# Temporary, back to 8 when the maintainer ends it (decision 0092).
+dots = 16
 planner = 8
 
 # One matching topic suffices for a mixed change.
