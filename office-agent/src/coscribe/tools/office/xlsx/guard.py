@@ -209,6 +209,7 @@ class WorkbookEdit(SingleFileCommit):
         recalc: dict[str, Any],
         *,
         recalculated: set[Cell] | None = None,
+        expanded: dict[Cell, str] | None = None,
     ) -> None:
         from openpyxl.utils.cell import coordinate_to_tuple
 
@@ -226,17 +227,23 @@ class WorkbookEdit(SingleFileCommit):
                 continue
             cache = (sheet, "recalculated", address)
             text = value[1] if isinstance(value[1], str) else value[1].get("text") or ""
+            text = text.removeprefix("=")
             cell = (sheet, *coordinate_to_tuple(address))
             if cache not in after or recalc["status"] == "skipped":
                 unknown.append(f"{sheet}!{address}")
-            # The calculator cannot verify INDEX as a range endpoint. Even a numeric
-            # result can hide its error inside IFERROR. Only a patch can show that
-            # the original formula and cache were outside the recalculation.
-            elif references.uses_index_end(text.removeprefix("="), cell) and (
-                recalculated is None
-                or cell in recalculated
-                or before.get(key) != value
-                or before.get(cache) != after[cache]
+            elif expanded and cell in expanded and expanded[cell] != text:
+                unknown.append(f"{sheet}!{address}")
+            # A rebuild cannot prove a shortened SUMIF was expanded, or that an
+            # INDEX endpoint was untouched. IFERROR can hide either mistake.
+            elif (
+                not (expanded and cell in expanded)
+                and references.calculation_text(text, cell) != text
+                and (
+                    recalculated is None
+                    or cell in recalculated
+                    or before.get(key) != value
+                    or before.get(cache) != after[cache]
+                )
             ):
                 unknown.append(f"{sheet}!{address}")
             # A formerly usable value cannot prove a name is missing in Excel, and

@@ -481,6 +481,15 @@ def _finish_patch(
     try:
         try:
             patch.bind()
+            # CellPatch evaluates these texts on a copy. The sheet must retain the
+            # original formula, including when a shared formula is split.
+            expanded = {}
+            for cell in patch.affected:
+                text = patch.texts[cell]
+                calculation = patch.references.calculation_text(text, cell)
+                if calculation is not None and calculation != text:
+                    expanded[cell] = text
+                    patch.texts[cell] = calculation
             recalc = patch.save(temporary)
             for name, cells in written.cells.items():
                 sheet = workbook[name]
@@ -491,7 +500,7 @@ def _finish_patch(
             _widen(temporary, _formula_cells(workbook, written))
             saved = open_workbook(str(temporary))
             values = open_workbook(str(temporary), data_only=True)
-            edit.verify(temporary, saved, recalc, recalculated=patch.affected)
+            edit.verify(temporary, saved, recalc, recalculated=patch.affected, expanded=expanded)
             if edit.scope.lost:
                 raise Unsupported("a change nobody asked for")
         except (Unsupported, ValueError) as reason:

@@ -29,6 +29,7 @@ _CELLS = re.compile(r"(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?::(\$?)([A-Z]{1,3})(\$?)([
 _COLUMNS = re.compile(r"(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})", re.I)
 _ROWS = re.compile(r"(\$?)([0-9]+):(\$?)([0-9]+)")
 _INDEX_END = re.compile(r":\s*INDEX\s*\(", re.I)
+_SUMIF = re.compile(r"\bSUMIF\s*\(", re.I)
 _MAX_PASSES = 40
 _MAX_FILLED = 100_000
 
@@ -42,7 +43,8 @@ class Reads:
     areas: set[tuple[str, Area]] = field(default_factory=set)
     # Some input could not be told from the text.
     unknown: bool = False
-    index_end: bool = False
+    needs_cache: bool = False
+    expanded: str | None = None
 
 
 def _index_area(start: str, arguments: list[Any]) -> Area | None:
@@ -67,6 +69,61 @@ def _index_area(start: str, arguments: list[Any]) -> Area | None:
     )
 
 
+def _expand_sumif(tokens: list[Any], start: int, replacements: dict[int, str]) -> None:
+    """Excel extends a short sum range to the size of the criteria range."""
+    from openpyxl.utils import get_column_letter
+
+    # A criterion may itself contain calls, arrays or commas inside text.
+    args: list[list[int]] = [[]]
+    depth = 0
+    for i in range(start + 1, len(tokens)):
+        token = tokens[i]
+        if token.subtype == "CLOSE" and not depth:
+            break
+        if token.subtype == "ARG" and not depth:
+            args.append([])
+        elif token.type != "WHITE-SPACE":
+            args[-1].append(i)
+        depth += (token.subtype == "OPEN") - (token.subtype == "CLOSE")
+    if len(args) != 3:
+        return
+    first, _, target = args
+    while len(target) > 2 and tokens[target[0]].type == tokens[target[-1]].type == "PAREN":
+        target = target[1:-1]
+    if len(target) != 1:
+        if target and tokens[target[0]].value.upper() in {"INDEX(", "OFFSET(", "INDIRECT("}:
+            raise Unsupported("a calculated SUMIF start")
+        return
+    pos = target[0]
+    prefix, sep, ref = tokens[pos].value.rpartition("!")
+    area = _area(ref)
+    if not area:
+        return
+    criteria = tokens[first[0]].value.rpartition("!")[2] if len(first) == 1 else ""
+    source = _area(criteria)
+    if not source:
+        if area[:2] == area[2:]:
+            raise Unsupported("an unknown SUMIF criteria range")
+        return
+    left, top, right, bottom = source
+    col, row, last_col, last_row = area
+    end_col, end_row = col + right - left, row + bottom - top
+    # IronCalc needs explicit ranges even for a single cell on both sides.
+    if ":" not in criteria and (left, top) == (right, bottom):
+        replacements[first[0]] = tokens[first[0]].value + ":" + criteria
+    if last_col >= end_col and last_row >= end_row and ":" in ref:
+        return
+    if (
+        end_col > _LAST_COLUMN
+        or end_row > _LAST_ROW
+        or (right - left + 1) * (bottom - top + 1) > _MAX_FILLED
+    ):
+        raise Unsupported("an unbounded SUMIF expansion")
+    replacements[pos] = (
+        f"{prefix}{sep}{get_column_letter(col)}{row}:{get_column_letter(end_col)}{end_row}"
+    )
+
+
 class References:
     def __init__(self, workbook: Any) -> None:
         self._sheets = {name.casefold(): name for name in workbook.sheetnames}
@@ -86,18 +143,19 @@ class References:
                 if defined.function or defined.vbProcedure:
                     continue
                 self._names[name.casefold()][sheet] = defined.attr_text
-        self._named_index = any(
-            _INDEX_END.search(text)
+        self._named_range_call = any(
+            _INDEX_END.search(text) or _SUMIF.search(text)
             for names in self._names.values()
             for text in names.values()
             if text
         )
 
-    def uses_index_end(self, text: str, owner: Cell) -> bool:
-        # Only a name could hide the range operator from the formula's text.
-        if not self._named_index and not _INDEX_END.search(text):
-            return False
-        return self.read(text, owner).index_end
+    def calculation_text(self, text: str, owner: Cell) -> str | None:
+        """Text for the calculation copy, or None if only an untouched cache is safe."""
+        if not self._named_range_call and not _INDEX_END.search(text) and not _SUMIF.search(text):
+            return text
+        reads = self.read(text, owner)
+        return None if reads.needs_cache else reads.expanded or text
 
     def read(self, formula: str, owner: Cell | None = None) -> Reads:
         """`formula` without its `=`. A chart or a control has no owner."""
@@ -116,12 +174,13 @@ class References:
             tokens = Tokenizer("=" + formula).items
         except (TokenizerError, IndexError):
             found.unknown = True
-            found.index_end |= bool(_INDEX_END.search(formula))
+            found.needs_cache |= bool(_INDEX_END.search(formula) or _SUMIF.search(formula))
             return
         if _INDEX_END.search(formula):
             # A quoted example in a formula is just text.
             code = "".join(t.value if t.subtype != "TEXT" else '""' for t in tokens)
-            found.index_end |= bool(_INDEX_END.search(code))
+            found.needs_cache |= bool(_INDEX_END.search(code))
+        replacements: dict[int, str] = {}
         stretch = False
         for i, token in enumerate(tokens):
             if token.type == "FUNC" and token.subtype == "OPEN":
@@ -138,6 +197,13 @@ class References:
                     continue
                 name = called.removeprefix("_XLFN.").removeprefix("_XLWS.")
                 stretch |= name in _STRETCHING
+                if name == "SUMIF":
+                    try:
+                        _expand_sumif(tokens, i, replacements)
+                        if replacements and (inside or "sumif" in self._names):
+                            found.needs_cache = True
+                    except Unsupported:
+                        found.needs_cache = True
                 # A range with no static bound can reach beyond its written operands.
                 found.unknown |= name in _VOLATILE or name.startswith("GET.") or ":" in name
                 if name.rpartition("!")[2].casefold() in self._names:
@@ -147,6 +213,10 @@ class References:
                     self.foreign.add(owner)
             elif token.type == "OPERAND" and token.subtype == "RANGE":
                 self._operand(token.value, owner, found, inside)
+        if replacements and not inside:
+            found.expanded = "".join(
+                replacements.get(i, t.value or "") for i, t in enumerate(tokens)
+            )
         # Inside a name, the ranges it is called with are not known here.
         found.unknown |= stretch and bool(inside)
         if stretch and found.areas:

@@ -781,3 +781,35 @@ def test_an_index_example_in_text_does_not_block_a_real_edit(path: Path) -> None
     result = _write(path, "D2", '=B2&"A1:INDEX(B1:B2,1)"')
     assert result["recalc"]["status"] == "success"
     assert load_workbook(path, data_only=True)["Sales"]["D2"].value == "5A1:INDEX(B1:B2,1)"
+
+
+@pytest.mark.parametrize(
+    ("formula", "calculation"),
+    [
+        ('SUMIF(A1:A3,"OPEN",B1)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ('SUMIF(A1:A3,"OPEN",B1:B2)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ('SUMIF(A1:A3,"OPEN",B1:B3)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ("SUMIF(A1,1,B1)", "SUMIF(A1:A1,1,B1:B1)"),
+        ("SUMIF(A1:B3,IF(C1,1,2),'New York'!$D$5)", "SUMIF(A1:B3,IF(C1,1,2),'New York'!D5:E7)"),
+        ('SUMIF(A1:A3,"a,b",(B1))', 'SUMIF(A1:A3,"a,b",(B1:B3))'),
+        ('"SUMIF(A1:A3,1,B1)"', '"SUMIF(A1:A3,1,B1)"'),
+        ("SUMIF(A1:A3,1)", "SUMIF(A1:A3,1)"),
+        ("SUMIF(A1:A3,1,B1048576)", None),
+        ("SUMIF(A1:B1,1,XFD1)", None),
+        ("SUMIF(A:A,1,B1)", None),
+        ("SUMIF(Unknown,1,B1)", None),
+        ("SUMIF(A1:A3,1,INDEX(B1:B3,1))", None),
+        ("SUMIF(A1:A3,1,B1)+SUM(A1:INDEX(A1:A3,2))", None),
+    ],
+)
+def test_sumif_expands_only_the_calculation_copy(formula: str, calculation: str | None) -> None:
+    book = Workbook()
+    book.create_sheet("New York")
+    references = affected.References(book)
+    assert references.calculation_text(formula, ("Sheet", 1, 4)) == calculation
+
+
+def test_a_name_cannot_hide_a_short_sumif_from_verification() -> None:
+    book = Workbook()
+    book.defined_names["Total"] = DefinedName("Total", attr_text="SUMIF(Sheet!A1:A3,1,Sheet!B1)")
+    assert affected.References(book).calculation_text("Total+1", ("Sheet", 1, 4)) is None
