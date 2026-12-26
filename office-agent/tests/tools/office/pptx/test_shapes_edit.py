@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -199,7 +200,7 @@ def test_edit_pptx_xml_smartart_node_text_persists_and_round_trips(tmp_path: Pat
         "shape_index": 0,
         "source": "smartart_data",
         "receipt": {
-            "requested": ["ppt/diagrams/data1.xml", "slide 1 shape 99"],
+            "requested": ["ppt/diagrams/data1.xml"],
             "allowed_consequences": [],
             "collateral": [],
         },
@@ -445,8 +446,12 @@ def test_edit_pptx_shape_changes_geometry_rotation_and_fill(tmp_path: Path) -> N
         fill_color="00FF00",
     )
     assert result["written"] == {
-        "left_in": 2.0, "top_in": 3.0, "width_in": 1.5, "height_in": 1.5,
-        "rotation": 45.0, "fill_color": "00FF00",
+        "left_in": 2.0,
+        "top_in": 3.0,
+        "width_in": 1.5,
+        "height_in": 1.5,
+        "rotation": 45.0,
+        "fill_color": "00FF00",
     }
     assert result["shape"]["left_in"] == 2.0
     assert result["shape"]["rotation"] == 45.0
@@ -587,9 +592,7 @@ def test_edit_pptx_shape_sets_text_color_on_title(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# **Bold** Title\n- one\n- two")
 
-    result = tools["EditShape"](
-        path="deck.pptx", slide=1, shape_index=0, text_color="2563EB"
-    )
+    result = tools["EditShape"](path="deck.pptx", slide=1, shape_index=0, text_color="2563EB")
     assert result["written"] == {"text_color": "2563EB"}
 
     prs = Presentation(tmp_path / "deck.pptx")
@@ -645,3 +648,367 @@ def test_list_pptx_shapes_describes_gradient_fill(tmp_path: Path) -> None:
     shapes = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"]
     fill = shapes[1]["fill"]
     assert fill == {"type": "gradient", "colors": ["#0F172A", "#38BDF8"], "angle": 90.0}
+
+
+# --- Changing one property keeps the others ---
+
+_NS = (
+    'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+    'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
+)
+_ALPHA = '<a:alpha val="35000"/>'
+
+
+def _gradient(*stops: tuple[int, str, str], shape: str = '<a:lin ang="0" scaled="1"/>') -> str:
+    inner = "".join(
+        f'<a:gs pos="{at}"><a:srgbClr val="{colour}">{extra}</a:srgbClr></a:gs>'.replace(
+            '"></a:srgbClr>', '"/>'
+        )
+        for at, colour, extra in stops
+    )
+    return f'<a:gradFill rotWithShape="0"><a:gsLst>{inner}</a:gsLst>{shape}</a:gradFill>'
+
+
+def _solid(colour: str, extra: str = "") -> str:
+    colour = f'<a:srgbClr val="{colour}">{extra}</a:srgbClr>'.replace('"></a:srgbClr>', '"/>')
+    return f"<a:solidFill>{colour}</a:solidFill>"
+
+
+_RADIAL = '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>'
+
+
+def _styled_deck(folder: Path, fill: str = "", *, count: int = 2) -> Path:
+    """Shapes with a theme style, a line, an effect and text, each with the fill given."""
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.oxml.ns import qn
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    for number in range(count):
+        shape = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, number * 2_000_000, 0, 1_828_800, 914_400
+        )
+        shape.text = f"Box {number}"
+        if fill:
+            node = etree.fromstring(f"<a:x {_NS}>{fill}</a:x>")[0]
+            shape._element.spPr.find(qn("a:prstGeom")).addnext(node)
+    path = folder / "deck.pptx"
+    prs.save(path)
+    return path
+
+
+def _slide_xml(path: Path) -> str:
+    from lxml import etree
+    from pptx import Presentation
+
+    return etree.tostring(Presentation(path).slides[0].shapes._spTree).decode()
+
+
+def _edit(path: Path, tool: str = "EditShape", **arguments: Any) -> dict[str, Any]:
+    tools: Any = _tools_by_name(path.parent)
+    return tools[tool](path=path.name, slide=1, **arguments)
+
+
+@pytest.mark.parametrize("writer", ["app", "engine"])
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (_solid("112233"), _solid("4472C4")),
+        (_solid("112233", _ALPHA), _solid("4472C4", _ALPHA)),
+        (
+            '<a:solidFill><a:schemeClr val="accent2"><a:lumMod val="50000"/>'
+            f"{_ALPHA}</a:schemeClr></a:solidFill>",
+            _solid("4472C4", _ALPHA),
+        ),
+        (_gradient((0, "111111", _ALPHA), (100000, "222222", _ALPHA)), _solid("4472C4", _ALPHA)),
+        (_gradient((0, "111111", ""), (100000, "222222", "")), _solid("4472C4")),
+        ("<a:noFill/>", _solid("4472C4")),
+        ("", _solid("4472C4")),
+    ],
+)
+def test_a_new_fill_colour_keeps_the_opacity(
+    tmp_path: Path, writer: str, before: str, after: str
+) -> None:
+    path = _styled_deck(tmp_path, before)
+    old = _slide_xml(path)
+
+    if writer == "app":
+        assert _edit(path, shape_index=0, fill_color="4472c4")["receipt"]["collateral"] == []
+    else:
+        from coscribe_pptx import EditOperation, edit_deck, inspect_deck
+
+        data = path.read_bytes()
+        deck = inspect_deck(data)
+        page = deck.slides[0]
+        fill = EditOperation(page.id, "fill", page.objects[0].id, "#4472C4")
+        path.write_bytes(edit_deck(data, deck.revision, [fill]).data)
+
+    geometry = "</a:prstGeom>"
+    assert _slide_xml(path) == old.replace(geometry + before, geometry + after, 1)
+
+
+@pytest.mark.parametrize(
+    "fill",
+    [
+        _solid("4472C4", _ALPHA),
+        f'<a:solidFill><a:schemeClr val="accent1">{_ALPHA}</a:schemeClr></a:solidFill>',
+    ],
+)
+def test_the_colour_it_already_has_changes_nothing(tmp_path: Path, fill: str) -> None:
+    from pptx import Presentation
+
+    path = _styled_deck(tmp_path, fill)
+    old = _slide_xml(path)
+    accent = "4472C4"
+    if "schemeClr" in fill:
+        shape = Presentation(path).slides[0].shapes[0]
+        master = shape.part.slide.slide_layout.slide_master.part
+        theme = next(r.target_part for r in master.rels.values() if r.reltype.endswith("/theme"))
+        accent = theme.blob.decode().split("<a:accent1>")[1].split('val="')[1][:6]
+    receipt = _edit(path, shape_index=0, fill_color=accent)["receipt"]
+    assert _slide_xml(path) == old and receipt["requested"] == []
+
+
+@pytest.mark.parametrize("layer", ["slide", "layout"])
+@pytest.mark.parametrize("override", ["mapping", "theme"])
+def test_a_slide_with_other_theme_colours_gets_the_colour_it_asks_for(
+    tmp_path: Path, layer: str, override: str
+) -> None:
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
+    from pptx.opc.package import Part
+    from pptx.opc.packuri import PackURI
+    from pptx.oxml.ns import qn
+
+    path = _styled_deck(tmp_path, '<a:solidFill><a:schemeClr val="accent1"/></a:solidFill>')
+    prs = Presentation(path)
+    slide = prs.slides[0]
+    owner = slide if layer == "slide" else slide.slide_layout
+    theme = slide.slide_layout.slide_master.part.part_related_by(RELATIONSHIP_TYPE.THEME)
+    accent = theme.blob.decode().split("<a:accent1>")[1].split('val="')[1][:6]
+    if override == "mapping":
+        names = "bg1 tx1 bg2 tx2 accent1 accent2 accent3 accent4 accent5 accent6 hlink folHlink"
+        slots = names.replace("bg", "lt").replace("tx", "dk").replace("accent1", "accent2", 1)
+        pairs = zip(names.split(), slots.split(), strict=True)
+        mapping = " ".join(f'{name}="{slot}"' for name, slot in pairs)
+        holder = owner.element.find(qn("p:clrMapOvr"))
+        for child in list(holder):
+            holder.remove(child)
+        holder.append(etree.fromstring(f"<a:overrideClrMapping {_NS} {mapping}/>"))
+    else:
+        scheme = theme.blob.decode().split("<a:clrScheme")[1].split("</a:clrScheme>")[0]
+        blob = f"<a:themeOverride {_NS}><a:clrScheme{scheme}</a:clrScheme></a:themeOverride>"
+        part = Part(
+            PackURI("/ppt/theme/themeOverride1.xml"),
+            CONTENT_TYPE.OFC_THEME_OVERRIDE,
+            prs.part.package,
+            blob.replace(accent, "00FF00").encode(),
+        )
+        owner.part.relate_to(part, RELATIONSHIP_TYPE.THEME_OVERRIDE)
+    prs.save(path)
+    receipt = _edit(path, shape_index=0, fill_color=accent)["receipt"]
+    assert _solid(accent) in _slide_xml(path) and receipt["requested"]
+
+
+def test_one_colour_for_a_gradient_that_fades_out_is_refused(tmp_path: Path) -> None:
+    fill = _gradient((0, "111111", ""), (100000, "111111", '<a:alpha val="0"/>'))
+    path = _styled_deck(tmp_path, fill)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="Give two colours"):
+        _edit(path, shape_index=0, fill_color="FF0000")
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "",
+        _solid("112233"),
+        _gradient((0, "111111", ""), (100000, "222222", "")),
+        _gradient((0, "111111", ""), (30000, "222222", ""), (100000, "00FF00", "")),
+        _gradient((100000, "00FF00", ""), (0, "111111", "")),
+        _gradient((0, "111111", ""), (100000, "222222", ""), shape=_RADIAL),
+    ],
+)
+def test_a_two_colour_gradient_has_exactly_these_colours(tmp_path: Path, before: str) -> None:
+    from pptx import Presentation
+
+    path = _styled_deck(tmp_path, before)
+    arguments = dict(fill_color="FF0000", fill_color_2="0000FF", gradient_angle=0)
+    result = _edit(path, shape_index=0, **arguments)
+
+    fill = Presentation(path).slides[0].shapes[0].fill
+    stops = [(stop.position, str(stop.color.rgb)) for stop in fill.gradient_stops]
+    assert stops == [(0.0, "FF0000"), (1.0, "0000FF")]
+    assert fill.gradient_angle == 0
+    assert result["receipt"]["requested"] == ["fill slide 1 shape 2"]
+    # The same request again finds nothing to do.
+    again = _slide_xml(path)
+    assert _edit(path, shape_index=0, **arguments)["receipt"]["requested"] == []
+    assert _slide_xml(path) == again
+
+
+def test_a_gradient_keeps_the_opacity_of_each_end(tmp_path: Path) -> None:
+    fill = _gradient((0, "111111", _ALPHA), (50000, "555555", ""), (100000, "222222", ""))
+    path = _styled_deck(tmp_path, fill)
+    _edit(path, shape_index=0, fill_color="FF0000", fill_color_2="0000FF")
+    ends = _gradient((0, "FF0000", _ALPHA), (100000, "0000FF", ""), shape="")
+    assert ends.split("<a:gsLst>")[1].split("</a:gsLst>")[0] in _slide_xml(path)
+
+
+def test_a_text_colour_reaches_page_numbers_and_dates(tmp_path: Path) -> None:
+    from lxml import etree
+
+    path = _styled_deck(tmp_path)
+    prs, paragraph = _first_paragraph(path)
+    for kind in ("slidenum", "datetime1"):
+        field = f'<a:fld {_NS} id="{{B6F15528-21DE-4FAA-801E-634DDDAF4B2B}}" type="{kind}">'
+        look = f'<a:rPr lang="en-US">{_solid("000000", _ALPHA)}</a:rPr>'
+        paragraph.append(etree.fromstring(f"{field}{look}<a:t>1</a:t></a:fld>"))
+    prs.save(path)
+
+    result = _edit(path, shape_index=0, text_color="FFFFFF")
+
+    assert _slide_xml(path).count(_solid("FFFFFF", _ALPHA)) == 2
+    assert _slide_xml(path).count('val="FFFFFF"') == 3
+    assert result["written"]["text_color"] == "FFFFFF"
+    assert result["receipt"]["requested"] == ["text_color slide 1 shape 2"]
+    assert _edit(path, shape_index=0, text_color="FFFFFF")["receipt"]["requested"] == []
+
+
+def _first_paragraph(path: Path) -> tuple[Any, Any]:
+    from pptx import Presentation
+
+    prs = Presentation(path)
+    return prs, prs.slides[0].shapes[0].text_frame.paragraphs[0]._p
+
+
+def test_the_reported_position_written_back_changes_nothing(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    path = _styled_deck(tmp_path)
+    prs = Presentation(path)
+    shape = prs.slides[0].shapes[0]
+    shape.left, shape.top, shape.width, shape.height = 914_411, 123_457, 1_828_811, 700_001
+    prs.save(path)
+    tools: Any = _tools_by_name(tmp_path)
+    info = tools["ListShapes"](path="deck.pptx", slide=1)["shapes"][0]
+    keys = ("left_in", "top_in", "width_in", "height_in")
+    before = _slide_xml(path)
+
+    receipt = _edit(path, shape_index=0, **{k: info[k] for k in keys})["receipt"]
+
+    assert _slide_xml(path) == before and receipt["requested"] == []
+
+
+def test_moving_a_placeholder_keeps_the_size_its_layout_gives_it(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    prs = Presentation()
+    title = prs.slides.add_slide(prs.slide_layouts[0]).shapes.title
+    title.text = "Inherited"
+    size = (title.width, title.height, title.top)
+    prs.save(tmp_path / "deck.pptx")
+
+    receipt = _edit(tmp_path / "deck.pptx", shape_index=0, left_in=2.0)["receipt"]
+
+    title = Presentation(tmp_path / "deck.pptx").slides[0].shapes.title
+    assert title.left == 1_828_800 and (title.width, title.height, title.top) == size
+    assert receipt["collateral"] == []
+
+
+# --- CopyShapeFormat ---
+
+
+def _model_and_target(folder: Path, model_style: bool, target_style: bool) -> Path:
+    """Two shapes that differ in every reference of their style, in fill, line and link."""
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.oxml.ns import qn
+
+    path = _styled_deck(folder)
+    prs = Presentation(path)
+    model, target = prs.slides[0].shapes
+    style = model._element.find(qn("p:style"))
+    for tag, idx in (("lnRef", "1"), ("fillRef", "3"), ("effectRef", "2"), ("fontRef", "major")):
+        style.find(qn(f"a:{tag}")).set("idx", idx)
+        style.find(qn(f"a:{tag}"))[0].set("val", "accent5")
+    run = model.text_frame.paragraphs[0].runs[0]
+    run.font.size, run.font.bold = 381_000, True
+    run.hyperlink.address = "https://example.com/model"
+    target.line.color.rgb = RGBColor(0, 0, 255)
+    target.fill.solid()
+    target.fill.fore_color.rgb = RGBColor(255, 215, 0)
+    for shape, keep in ((model, model_style), (target, target_style)):
+        if not keep:
+            shape._element.remove(shape._element.find(qn("p:style")))
+    prs.save(path)
+    return path
+
+
+def _parts_of(path: Path) -> dict[str, str]:
+    """The target shape by the part of its look that each element belongs to."""
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+
+    element = Presentation(path).slides[0].shapes[1]._element
+    props, style = element.spPr, element.find(qn("p:style"))
+    names = dict(
+        size="a:xfrm", shape="a:prstGeom", line="a:ln", effect="a:effectLst",
+    )  # fmt: skip
+    found = {part: props.find(qn(tag)) for part, tag in names.items()}
+    found["fill"] = props.find(qn("a:solidFill"))
+    found["text"] = element.find(qn("p:txBody"))
+    references = dict(line="lnRef", fill="fillRef", effect="effectRef", text="fontRef")
+    result = {}
+    for part, node in found.items():
+        tag = references.get(part)
+        reference = style.find(qn(f"a:{tag}")) if style is not None and tag else None
+        if reference is not None and reference.get("idx") in ("0", "none"):
+            reference = None
+        result[part] = "".join(
+            etree.tostring(n).decode() if n is not None else "" for n in (node, reference)
+        )
+    return result
+
+
+@pytest.mark.parametrize("target_style", [True, False])
+@pytest.mark.parametrize("model_style", [True, False])
+@pytest.mark.parametrize("part", ["size", "shape", "fill", "line", "text"])
+def test_copying_one_part_of_a_look_leaves_the_others(
+    tmp_path: Path, part: str, model_style: bool, target_style: bool
+) -> None:
+    path = _model_and_target(tmp_path, model_style, target_style)
+    before = _parts_of(path)
+
+    receipt = _edit(path, "CopyShapeFormat", source="0", targets=["1"], parts=[part])["receipt"]
+
+    after = _parts_of(path)
+    assert {k: v for k, v in after.items() if k != part} == {
+        k: v for k, v in before.items() if k != part
+    }
+    assert receipt["collateral"] == []
+    assert "hlinkClick" not in after["text"]
+    if part in ("fill", "text"):
+        assert after[part] != before[part]
+        assert ("accent5" in after[part]) is model_style
+
+
+def test_copying_a_text_format_keeps_the_targets_own_link(tmp_path: Path) -> None:
+    from pptx import Presentation
+
+    path = _model_and_target(tmp_path, True, True)
+    prs = Presentation(path)
+    target = prs.slides[0].shapes[1].text_frame.paragraphs[0].runs[0]
+    target.hyperlink.address = "https://example.com/own"
+    prs.save(path)
+
+    _edit(path, "CopyShapeFormat", source="0", targets=["1"], parts=["text"])
+
+    run = Presentation(path).slides[0].shapes[1].text_frame.paragraphs[0].runs[0]
+    assert run.hyperlink.address == "https://example.com/own"
+    assert run.font.bold is True and run.font.size == 381_000

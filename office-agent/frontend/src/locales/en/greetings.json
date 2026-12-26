@@ -138,5 +138,11 @@
   "retryHelp": "The conversation hasn’t loaded. Settings and other pages are available.",
   "connecting": "Loading conversation…",
   "retryChat": "Retry conversation",
-  "wait": "Commands are available once this reply finishes."
+  "wait": "Commands are available once this reply finishes.",
+  "commandCompact": "Summarize this conversation to free up context",
+  "commandClear": "Archive this conversation and start a new one in the same workspace",
+  "commandDoctor": "Check what coscribe needs on this computer",
+  "commandFork": "Copy this conversation into a new one and open it (usage: /fork [name])",
+  "commandInit": "Explore the workspace and write or refresh OVERVIEW.md",
+  "commandCreateSkill": "Turn this conversation into a reusable skill (usage: /create-skill <name>)"
 }

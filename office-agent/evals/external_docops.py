@@ -112,7 +112,15 @@ def _grader(
                     "grader_error": (done.stderr or done.stdout)[-3000:],
                     "score_fraction": None,
                 }
-            return junit_score(report.read_text(encoding="utf-8"))
+            score = junit_score(report.read_text(encoding="utf-8"))
+            if score.get("grader_error"):
+                return score
+            if done.returncode != int(bool(score["failed"])):
+                return {
+                    "grader_error": f"pytest exited with {done.returncode}",
+                    "score_fraction": None,
+                }
+            return score
 
     return grade
 
@@ -134,7 +142,8 @@ def pointed_copy(tests: Path, copy: Path, workspace: Path) -> None:
 def junit_score(xml: str) -> dict[str, Any]:
     """Pass when every check passed, as the benchmark's reward counts it; the share of checks
     that passed is kept beside it to tell a near miss from nothing done."""
-    cases = list(ET.fromstring(xml).iter("testcase"))
+    root = ET.fromstring(xml)
+    cases = list(root.iter("testcase"))
     unrun = [
         text
         for case in cases
@@ -146,6 +155,15 @@ def junit_score(xml: str) -> dict[str, Any]:
         # The checks could not be imported (a missing grader dependency), so nothing was
         # judged: counting it as a fail would lower the mean for the grader's fault.
         return {"grader_error": "; ".join(unrun)[:3000], "score_fraction": None}
+    if not cases or any(
+        case.find("skipped") is not None or case.find("error") is not None for case in cases
+    ):
+        return {"grader_error": "incomplete DocOps checks", "score_fraction": None}
+    # pytest represents an import inside the test body as a failure, unlike
+    # an import at collection. Only inspect the exception class at the start.
+    for failure in root.iter("failure"):
+        if failure.get("message", "").startswith(("ModuleNotFoundError:", "ImportError:")):
+            return {"grader_error": "missing DocOps check dependency", "score_fraction": None}
     failed: list[str] = []
     total = 0
     for case in cases:

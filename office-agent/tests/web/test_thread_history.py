@@ -24,6 +24,7 @@ from .helpers import (
     _client_lg,
     _receive_until,
     _tool_call,
+    _turn_event,
     _unstamped,
 )
 
@@ -82,6 +83,12 @@ def test_stop_mid_tool_closes_the_orphaned_tool_call_instead_of_breaking_the_thr
                 ws.receive_json()  # state
                 ws.receive_json()  # history
                 ws.send_json({"type": "user_message", "text": "search the manual"})
+                # The tool's start signal only has meaning once the app announces this call.
+                assert _turn_event(ws) == {
+                    "type": "tool_started",
+                    "tool_name": "Grep",
+                    "arguments": {"query": "Error code"},
+                }
                 assert started.wait(timeout=5), "tool never started"
                 ws.send_json({"type": "stop"})
                 stopped = _receive_until(ws, "agent_message")[-1]
@@ -488,6 +495,40 @@ def test_export_returns_the_conversation_as_a_markdown_download(
     assert 'filename="conversation-t_export.md"' in response.headers["content-disposition"]
     assert "## You\n\nhello" in response.text
     assert "## Coscribe\n\nhi there!" in response.text
+
+
+def test_export_holds_what_each_compaction_folded_away(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    replies = ["one", "two", "SUMMARY", "three", "four", "SUMMARY", "five"]
+    fake_model = FakeToolCallingChatModel(responses=[AIMessage(content=text) for text in replies])
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_all") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            for text in ("q1", "q2", "/compact", "q3", "q4", "/compact", "q5"):
+                ws.send_json({"type": "user_message", "text": text})
+                _receive_until(ws, "compacted" if text == "/compact" else "tasks_changed")
+            # A tab pages back while the conversation is exported.
+            ws.send_json({"type": "load_older_messages"})
+            pages = [_receive_until(ws, "older_messages")[-1]]
+            exported = client.get("/api/threads/t_all/export").text
+            ws.send_json({"type": "load_older_messages"})
+            pages.append(_receive_until(ws, "older_messages")[-1])
+        assert client.get("/api/threads/t_all/export").text == exported
+        fake_model.responses, fake_model.i = [AIMessage(content="Five.")], 0
+        client.post(
+            "/api/threads/t_all/side-chat",
+            json={"messages": [{"role": "user", "text": "What was last?"}]},
+        )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        assert client.get("/api/threads/t_all/export").text == exported
+
+    said = [line for line in exported.splitlines() if line and not line.startswith("#")][1:]
+    assert said == ["q1", "one", "q2", "two", "q3", "three", "q4", "four", "q5", "five"]
+    asked = [[e["text"] for e in page["entries"] if e["kind"] == "user"] for page in pages]
+    assert asked == [["q3", "q4"], ["q1", "q2"]]
+    assert "q1" not in str(fake_model.received[-1])
 
 
 def test_side_chat_answers_from_the_conversation_and_adds_nothing_to_it(

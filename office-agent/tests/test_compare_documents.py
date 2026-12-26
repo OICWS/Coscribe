@@ -238,6 +238,7 @@ def test_a_slide_s_moved_or_repeated_line_still_shows(tmp_path: Path) -> None:
         {
             "change": "changed",
             "where": {"slide": 1},
+            "moved": True,
             "before": "Hire staff",
             "after": "Hire staff",
         },
@@ -269,3 +270,127 @@ def test_it_is_a_read_only_document_tool(tmp_path: Path) -> None:
     tools = {t.__name__: t for t in build_convert_tools(tmp_path, state_dir=None)}
 
     assert get_tool_metadata(tools["CompareDocuments"]).risk_category == "READ"
+
+
+def _formulas(path: Path, number: int = 1, end: str = "C5", formula: str = "=A1:A4*2") -> Path:
+    from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
+
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet["A1"], sheet["B1"] = number, "=A1"
+    sheet["C2"] = ArrayFormula(f"C2:{end}", formula)
+    sheet["E2"] = DataTableFormula(f"E2:{end.replace('C', 'E')}", r1="A1")
+    book.save(path)
+    return path
+
+
+def test_a_formula_that_fills_a_range_changes_only_with_its_text_or_range(tmp_path: Path) -> None:
+    first = _formulas(tmp_path / "a.xlsx")
+    assert _compare_documents.compare_files(first, first)["changes"] == []
+
+    second = _formulas(tmp_path / "b.xlsx", number=3)
+    (change,) = _compare_documents.compare_files(first, second)["changes"]
+    assert change["where"]["cell"] == "A1"
+
+    third = _formulas(tmp_path / "c.xlsx", end="C6", formula="=A1:A5*3")
+    changes = _compare_documents.compare_files(first, third)["changes"]
+    assert [c["where"]["cell"] for c in changes] == ["C2", "E2"]
+    assert changes[0]["before"] == "{=A1:A4*2} in C2:C5"
+    assert changes[0]["after"] == "{=A1:A5*3} in C2:C6"
+    assert "object at" not in str(changes)
+
+
+def test_a_formula_is_compared_as_written_not_as_a_stored_text(tmp_path: Path) -> None:
+    _book(tmp_path / "a.xlsx", {"Stock": {"A1": '="_x0041_"'}})
+    _book(tmp_path / "b.xlsx", {"Stock": {"A1": '="A"'}})
+    (change,) = _compare(tmp_path, "a.xlsx", "b.xlsx")["changes"]
+    assert (change["before"], change["after"]) == ('="_x0041_"', '="A"')
+
+
+def test_a_text_that_begins_like_a_formula_is_still_a_stored_text(tmp_path: Path) -> None:
+    for name, text in (("a.xlsx", "=_x0041_"), ("b.xlsx", "=B")):
+        book = Workbook()
+        book.active["A1"] = text
+        book.active["A1"].data_type = "s"
+        book.save(tmp_path / name)
+    (change,) = _compare(tmp_path, "a.xlsx", "b.xlsx")["changes"]
+    assert (change["before"], change["after"]) == ("=A", "=B")
+
+
+@pytest.mark.parametrize("where", [0, 1, 2])
+def test_a_chart_sheet_is_named_and_the_others_are_compared(tmp_path: Path, where: int) -> None:
+    from openpyxl.chart import BarChart, Reference
+
+    from coscribe.tools.office.xlsx.toolkit import SpreadsheetToolkit
+
+    def book(path: Path, number: int) -> Path:
+        made = Workbook()
+        sales = made.active
+        assert sales is not None
+        sales.title, sales["A1"] = "Sales", 42
+        made.create_sheet("Archive")["B2"] = number
+        chart = BarChart()
+        chart.add_data(Reference(sales, min_col=1, min_row=1))
+        made.create_chartsheet("Revenue", where).add_chart(chart)
+        made.save(path)
+        return path
+
+    before, after = book(tmp_path / "a.xlsx", 150), book(tmp_path / "b.xlsx", 175)
+    result = _compare_documents.compare_files(before, after)
+    assert result["not_compared"] == ["chart sheet Revenue"]
+    assert result["changes"] == [
+        {
+            "change": "changed", "where": {"sheet": "Archive", "cell": "B2"},
+            "before": "150", "after": "175",
+        }
+    ]  # fmt: skip
+
+    plain = load_workbook(before)
+    del plain["Revenue"]
+    plain.create_sheet("Revenue")["A1"] = 1
+    plain.save(tmp_path / "c.xlsx")
+    changes = _compare_documents.compare_files(before, tmp_path / "c.xlsx")["changes"]
+    assert [(c["change"], c["where"]) for c in changes] == [
+        ("added", {"sheet": "Revenue"}), ("removed", {"sheet": "Revenue"}),
+    ]  # fmt: skip
+
+    read = SpreadsheetToolkit(tmp_path).read_xlsx
+    whole = read("a.xlsx")
+    assert "| 42 |" in whole and "| 150 |" in whole
+    order = [name for name in load_workbook(before).sheetnames if f"## {name}" in whole]
+    assert len(order) == 3
+    assert "chart sheet" in read("a.xlsx", "Revenue")
+
+
+def test_an_empty_text_is_not_an_absent_cell(tmp_path: Path) -> None:
+    from openpyxl.cell.rich_text import CellRichText
+
+    for name, value in (("a.xlsx", ""), ("b.xlsx", None), ("c.xlsx", "x")):
+        book = Workbook()
+        sheet = book.active
+        assert sheet is not None
+        sheet["A1"] = 1
+        if value is not None:
+            sheet["B2"] = CellRichText([value])
+        book.save(tmp_path / name)
+
+    where = {"sheet": "Sheet", "cell": "B2"}
+    assert _compare(tmp_path, "a.xlsx", "b.xlsx")["changes"] == [
+        {"change": "removed", "where": where, "before": '""'}
+    ]
+    assert _compare(tmp_path, "b.xlsx", "a.xlsx")["changes"] == [
+        {"change": "added", "where": where, "after": '""'}
+    ]
+    assert _compare(tmp_path, "a.xlsx", "c.xlsx")["changed"] == 1
+    assert _compare(tmp_path, "a.xlsx", "a.xlsx")["changes"] == []
+
+
+def test_nothing_opens_a_workbook_past_the_one_reader() -> None:
+    root = Path(__file__).parents[1] / "src"
+    found = [
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*.py")
+        if "import load_workbook" in path.read_text(encoding="utf-8")
+    ]
+    assert found == []

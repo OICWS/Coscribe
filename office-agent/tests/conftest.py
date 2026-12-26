@@ -43,12 +43,23 @@ def _no_carried_over_blanking(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(secret_store, "_FORMS_CACHE", {})
 
 
+@pytest.fixture(autouse=True)
+def _isolate_inbox_listeners() -> Iterator[None]:
+    """Separate state folders can reuse a thread ID, but inbox listeners are keyed by ID alone."""
+    from coscribe.tools.bookkeeping import conversations
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(conversations, "_LISTENERS", {})
+        yield
+
+
 @pytest.fixture
 def workbook_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Send edits of cells through openpyxl too, the way every other workbook edit is saved."""
+    """Send every workbook edit through openpyxl, the way an uncertain one is saved."""
     from coscribe.tools.office.xlsx import build
 
     monkeypatch.setattr(build, "_patch", lambda *_: None)
+    monkeypatch.setattr(build, "_patch_objects", lambda *_: None)
 
 
 @pytest.fixture

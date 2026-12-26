@@ -50,11 +50,11 @@ import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 from weakref import WeakValueDictionary
 
 from dotenv import dotenv_values, load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, WebSocketException
+from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketException
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
@@ -90,7 +90,7 @@ from ..runtime_lg import (
     poll_due_wakes,
     reconcile_interrupted_runs,
 )
-from ..state_files import StateUnreadable
+from ..state_files import StateUnreadable, UnreadableChat
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import (
     SkillInfo,
@@ -271,7 +271,6 @@ async def _start_mcp_connect(
 
 def _make_lifespan(
     settings: Settings,
-    checkpoint_path: Path,
     checkpointer_holder: dict[str, Any],
     connectors: ConnectorManager,
     mcp_oauth: Any,
@@ -281,7 +280,7 @@ def _make_lifespan(
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         remove_stale_code_sidecars(settings.state_dir)
-        async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+        async with CheckpointConversations.open(settings.state_dir) as checkpointer:
             mcp_connect_task: asyncio.Task[Any] | None = None
             sweep: asyncio.Task[Any] | None = None
             trim: asyncio.Task[int] | None = None
@@ -415,7 +414,19 @@ def _startup_configuration(
     return hooks_config, custom_providers
 
 
-async def _state_unreadable(_request: Request, error: Exception) -> JSONResponse:
+@overload
+async def _state_unreadable(connection: Request, error: Exception) -> JSONResponse: ...
+
+
+@overload
+async def _state_unreadable(connection: WebSocket, error: Exception) -> None: ...
+
+
+async def _state_unreadable(connection: HTTPConnection, error: Exception) -> JSONResponse | None:
+    if isinstance(connection, WebSocket):
+        await connection.send_json({"type": "error", "message": str(error)})
+        await connection.close(code=1008)
+        return None
     return JSONResponse({"error": str(error)}, status_code=503)
 
 
@@ -448,21 +459,13 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     # resolved fresh from disk instead -- see _get_session below.
     context_window_client = LLMClient(custom_providers=custom_providers, live_context=False)
 
-    checkpoint_path = settings.state_dir / "runtime_lg_checkpoints.sqlite"
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
 
     sessions: dict[str, ChatSessionLG] = {}
     session_starts = SessionStartHooks(hooks_config["SessionStart"])
     meta_store = ThreadMetaStore(settings.state_dir)
-    # Set once the lifespan context is entered -- plain mutable holders
-    # rather than module/globals, since create_app_lg() may be called more
-    # than once (e.g. once per test). checkpointer_holder is always
-    # populated before the app starts serving requests (see lifespan
-    # below), before a route can open a conversation.
-    # connectors.tools does NOT have that same guarantee, deliberately:
-    # see lifespan's own MCP-connect comment for why a session opened
-    # very early may briefly see fewer tools than a slow-to-connect MCP
-    # server will eventually provide.
+    # Each app instance needs its own holder. Lifespan publishes the verified store before a
+    # route can open a conversation. Slow MCP connections can add tools after that point.
     checkpointer_holder: dict[str, Any] = {}
     background_events = BackgroundEventBus()
     mcp_oauth = McpOAuth(settings.state_dir)
@@ -589,10 +592,9 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         dependencies=[Depends(_valid_thread_path)],
-        exception_handlers={StateUnreadable: _state_unreadable},
+        exception_handlers={StateUnreadable: _state_unreadable, UnreadableChat: _state_unreadable},
         lifespan=_make_lifespan(
             settings,
-            checkpoint_path,
             checkpointer_holder,
             connectors,
             mcp_oauth,

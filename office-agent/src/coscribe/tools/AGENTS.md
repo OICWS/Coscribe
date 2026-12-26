@@ -2,7 +2,7 @@
 
 ## Purpose
 Owns the tool layer's shared entry point and the tools that fit no smaller component: files and
-folders (`files.py`), Grep's search of text, Word, Excel, PowerPoint and PDF files (`_office_search.py`), conversions (`convert.py`, `pdf_pages.py`), finding a LibreOffice (`libreoffice.py`), the page check of a laid-out document (`_page_check.py`), CheckDocument's check of a finished file (`_check_document.py`, built with ConvertFile), CompareDocuments' changes between two versions of a file (`_compare_documents.py`, built with ConvertFile too), SendUserFile's handing over of a task's finished files (`_send_user_file.py`, built with the file tools), the connector config and
+folders (`files.py`), Grep's search of text, Word, Excel, PowerPoint and PDF files (`_office_search.py`), conversions (`convert.py`, `pdf_pages.py`), finding a LibreOffice (`libreoffice.py`), the page check of a laid-out document (`_page_check.py`), CheckDocument's check of a finished file (`_check_document.py`, built with ConvertFile), CompareDocuments' changes between two versions of a file (`_compare_documents.py`, built with ConvertFile too), the list of what a write changed in an Office file, in the result of the tool or script that wrote it (`_what_changed.py`, `_change_notes.py`), SendUserFile's handing over of a task's finished files (`_send_user_file.py`, built with the file tools), the connector config and
 permissions (`mcp.py`, `connector_permissions.py`) and the skills and PowerPoint template
 catalogs (`skills.py`, `skill_catalog.py`, `plugin_sources.py`, `pptx_templates.py`). The rest is split by card:
 Word, Excel, PowerPoint and PDF in `office/<format>/`, scripts in `exec/`, the browser, search,
@@ -27,8 +27,7 @@ format (decision 0058); a plugin's skills carry its name in `SkillInfo.plugin`. 
 systems (decision 0020): `DesignSystemStore`, `DesignSystemError`, `as_deck_design_system`,
 `build_design_system_tools`. Folders, files and conversions: `document_files` (its `write_state_json` stages a private record beside its destination and uses Windows replace retry without reserving a document. `move_document` reserves both names and moves companions before confirming the registry. `_move_doc.py` rebinds picture URLs, comment anchors and history in the staged Doc), `WorkspaceScope`, `build_file_tools` (it takes the office tools and folds their Word, Excel, PowerPoint and PDF
 readers into `Read`, in `_read_every_format.py`, and hands a Word file's Edit and MultiEdit to the Word toolkit, in `_edit_every_format.py`),
-`build_convert_tools`, `pdf_page_count`, `render_pdf_page`, `render_single_page_preview`. The
-Word document toolkit: `DocumentToolkit`, `build_document_tools`, `DocBlocksRefused`. For imported PowerPoint files, `ImportedSlides` reads the deck and applies revision-checked edits. The optional
+`build_convert_tools`, `pdf_page_count`, `render_pdf_page`, `render_single_page_preview`. The Word document toolkit: `DocumentToolkit`, `build_document_tools`, `DocBlocksRefused`. For imported PowerPoint files, `ImportedSlides` reads the deck and applies revision-checked edits. The optional
 LibreOffice (decision 0026): `find_libreoffice`, `libreoffice_status`, `LibreOfficeUnavailable`,
 `install_libreoffice`, `libreoffice_offer`, `remove_libreoffice`. Import these from
 `coscribe.tools`, not a submodule.

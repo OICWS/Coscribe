@@ -17,7 +17,7 @@ from coscribe.tools.office.pptx import (
 from coscribe.tools.office.pptx.engine import build_deck
 
 from .test_deck_edit_safety import _snapshot
-from .test_local_slide_title import _OTHER, _TITLE, _change, _parts
+from .test_local_slide_edit import _OTHER, _TITLE, _change, _parts
 
 
 def _build(root: Path) -> tuple[Path, Path]:

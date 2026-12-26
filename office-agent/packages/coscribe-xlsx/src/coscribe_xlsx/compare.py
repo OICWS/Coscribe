@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .columns import explicit_width_starts, sheet_spans
-from .parts import NAMESPACE, REL_ID, Members, rels_path, resolve_part, sheet_parts
+from .opening import open_workbook
+from .parts import NAMESPACE, REL_ID, Members, located_cells, rels_path, resolve_part, sheet_parts
 from .remainder import remainder
 
 # (sheet, field, address). Never grant a whole worksheet part to a cell operation.
@@ -83,21 +84,32 @@ def table_binding(table: Any) -> tuple[Any, ...]:
 
 
 def _layout(path: Path | BytesIO, sheet: Any, fields: Fields) -> None:
+    from openpyxl.styles.styleable import StyleableObject
     from openpyxl.utils import get_column_letter
 
     name = sheet.title
     spans = sheet_spans(sheet, explicit_width_starts(path, name)) if sheet.column_dimensions else []
+    looks: dict[tuple[int, ...], Any] = {}
+
+    def look(cell: Any) -> tuple[Any, ...]:
+        # A style can be written on all 16,384 columns or on thousands of rows.
+        style = tuple(cell._style)
+        if style not in looks:
+            looks[style] = _look(cell)
+        return looks[style]  # type: ignore[no-any-return]
+
     for span in spans:
+        styled = look(StyleableObject(sheet, span.style)) if span.style is not None else None
         for index in range(span.min, span.max + 1):
             col = get_column_letter(index)
             if span.width is not None:
                 fields[name, "width", col] = span.width
             if any(span.look.values()) or span.style:
-                fields[name, "column", col] = (span.look, _span_look(sheet, span.style))
+                fields[name, "column", col] = (span.look, styled)
     for row, dimension in sheet.row_dimensions.items():
         setting: dict[str, Any] = dict(dimension)
         if "s" in setting:
-            setting["s"] = _look(dimension)
+            setting["s"] = look(dimension)
         fields[name, "row", str(row)] = setting
     for area in sheet.merged_cells.ranges:
         fields[name, "merge", str(area)] = True
@@ -474,12 +486,37 @@ def _exact_moments(sheet: Any, name: str, fields: Fields) -> None:
     }
     if not read:
         return
-    for node in sheet.iterfind(f"{NAMESPACE}sheetData/{NAMESPACE}row/{NAMESPACE}c"):
-        if node.get("r") in read and node.get("t", "n") == "n":
+    for address, node in located_cells(sheet):
+        if address in read and node.get("t", "n") == "n":
             # Programs differ in the last digits of one moment. This keeps a tenth of a
             # millisecond apart.
             serial = round(float(node.findtext(NAMESPACE + "v", "0")), 9)
-            fields[name, "cell", node.get("r")] += (serial,)
+            fields[name, "cell", address] += (serial,)
+
+
+def _result(cell: Any) -> tuple[str, str | None]:
+    return cell.get("t", "n"), cell.findtext(NAMESPACE + "v")
+
+
+def _filled_by_arrays(sheet: Any) -> list[tuple[int, ...]]:
+    """The ranges whose cells hold the results of one array formula in the first of them."""
+    from openpyxl.utils.cell import range_boundaries
+
+    found = []
+    for formula in sheet.iter(NAMESPACE + "f"):
+        area = formula.get("ref", "")
+        if formula.get("t") == "array" and ":" in area:
+            found.append(tuple(int(edge or 0) for edge in range_boundaries(area)))
+    return found
+
+
+def _inside(address: str, areas: list[tuple[int, ...]]) -> bool:
+    from openpyxl.utils.cell import coordinate_to_tuple
+
+    if not areas:
+        return False
+    row, column = coordinate_to_tuple(address)
+    return any(a[0] <= column <= a[2] and a[1] <= row <= a[3] for a in areas)
 
 
 def _package_fields(
@@ -506,11 +543,19 @@ def _package_fields(
                 node = sheet.find(NAMESPACE + tag)
                 if node is not None:
                     fields[name, label, ""] = _xml_fields(node)
-            for formula in sheet.iterfind(".//{*}c/{*}f"):
-                cell = formula.getparent()
-                value = cell.findtext("{*}v")
-                if value or cell.get("t") == "str":
-                    fields[name, "recalculated", cell.get("r")] = (cell.get("t", "n"), value)
+            filled = _filled_by_arrays(sheet)
+            for address, cell in located_cells(sheet):
+                if cell.find(NAMESPACE + "f") is None:
+                    key = (name, "cell", address)
+                    if _inside(address, filled) and (known := fields.pop(key, None)):
+                        text = cell.get("t") in ("s", "inlineStr")
+                        result = ("str", str(known[1])) if text else _result(cell)
+                        fields[name, "recalculated", address] = result
+                    continue
+                value = cell.findtext(NAMESPACE + "v")
+                # An empty value is a result only where it can be an empty text.
+                if value or (value is not None and cell.get("t") == "str"):
+                    fields[name, "recalculated", address] = _result(cell)
         fields.update(remainder(archive, parts))
 
 
@@ -522,9 +567,7 @@ def snapshot(path: Path | bytes, workbook: Any = None) -> Fields:
 def _snapshot(path: Path | bytes, workbook: Any, gaps: _Gaps | None) -> Fields:
     source = BytesIO(path) if isinstance(path, bytes) else path
     if workbook is None:
-        from openpyxl import load_workbook
-
-        workbook = load_workbook(source)
+        workbook = open_workbook(source)
     from openpyxl.styles.styleable import StyleableObject
 
     # Style zero applies even to cells with no explicit style reference.

@@ -1,7 +1,7 @@
 # 0094. Formulas, looks and new cells are patched into the workbook too
 
 Status: accepted (batch 45 R2 in #1341; the maintainer chose formulas and formats without row or
-column inserts). Extends 0091.
+column inserts). Extends 0091. Extended by 0097 to new sheets.
 
 ## Context
 

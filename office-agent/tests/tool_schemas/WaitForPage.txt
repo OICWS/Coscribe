@@ -1,0 +1,6 @@
+WaitForPage
+found through ToolSearch
+READ | browser
+parameters: any_of?:array|null, download?:boolean, element?:string, gone?:string, save_to?:string, seconds?:number, tab_id?:integer|string, text?:string, timeout?:number
+parameter schema: 1397 chars, sha256 e5493f4e03
+description: 237 chars, sha256 e9badf33cd

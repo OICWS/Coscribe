@@ -208,13 +208,14 @@ branches to try CI, no closing and reopening; only the comments a person needs.
 All agents also share the account's limit on running CI jobs, so CI holds two limits itself (decision 0092,
 `office-agent/scripts/ci_gate.py`). Over either one, the required `test` check fails at its first
 step and nothing is tested. `CI room` starts it again once there is room: it looks each time a
-`coscribe CI` run finishes. The merge candidate is never held back, and running `test` again by hand passes the brake.
+`Coscribe CI` run finishes. It does so once per run: a PR turned away again needs `main` merged into it. The merge candidate is never held back, and running `test` again by hand passes the brake.
 Only the merger does that, for an accepted PR.
 
-- **At most 5 open PRs per agent**, drafts and stacked ones included, counted by the owner label
-  (`owners` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
+- **At most 5 open PRs per agent, 8 for Codex and Planner, 16 for dots for now**, drafts and stacked ones included,
+  counted by the owner label
+  (`max_open` in [the registry](../office-agent/scripts/pr_labels.toml)). `planner` is the project
   Collins plans in, all its threads together. PRs without an owner label share one limit. The
-  oldest five keep running. Finish old ones first and put small fixes of one kind into one PR.
+  oldest ones within the limit keep running. Finish old ones first and put small fixes of one kind into one PR.
   PRs opened before 2026-12-23 are not stopped, and count only for dots.
 - **Nobody pushes while more than 100 runs wait.** Run `python scripts/ci_gate.py queue` before a
   push. While it fails, answer reviews and merge what is green.
@@ -253,7 +254,7 @@ and handles them at once.
 Confirmed defects bypass planning triage. In [#1609](https://github.com/OICWS/Coscribe/issues/1609),
 dots keeps one row per defect with its symptom, sample file, status and PR link. A
 `[dots] Bug N` comment gives the reproduction steps and proposed fix. dots may implement the fix
-and open the PR. Fixes in one component share one PR, and at most 5 dots PRs are open at a time.
+and open the PR. Fixes in one component share one PR, and at most 16 dots PRs are open at a time (temporary, normally 8).
 It leaves alone the defects named in the current batch and the
 files a batch item is changing, so two agents never edit the same code. The Bug PR requirements in “Review and merge” apply. Feature requests,
 direction changes and proposals to relax acceptance go to the planner and Collins.

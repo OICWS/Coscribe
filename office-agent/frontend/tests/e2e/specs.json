@@ -65,6 +65,7 @@
     "workflow-run-canvas",
     "workflow-tasks-and-versions",
     "workflow-webhook-trigger",
+    "workspace-memory",
     "xlsx-preview"
   ],
   "left_out": {

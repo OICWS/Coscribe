@@ -11,7 +11,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from ..runtime import COMPACT_INSTRUCTIONS
 from ..runtime_lg import (
@@ -29,7 +29,7 @@ from .export_text import conversation_markdown
 from .preview_cleanup import copies
 from .side_chat import answer_side_question
 from .turn_lock import TurnLock
-from .turn_text import reject_stale_file, usage_after_compaction, usage_event
+from .turn_text import reject_stale_file, usage_event
 
 if TYPE_CHECKING:
     from ..config import Settings
@@ -137,6 +137,8 @@ class HistoryHost(Protocol):
 
     def history_scope(self) -> WorkspaceScope | None: ...
 
+    def reset_context_usage(self, tokens_saved: int | None = None) -> None: ...
+
     def workspace_scope(self) -> WorkspaceScope: ...
 
     @property
@@ -155,6 +157,15 @@ class HistoryHost(Protocol):
         design_system: dict[str, Any] | None = None,
         open_file: dict[str, str] | None = None,
     ) -> None: ...
+
+
+class _Epoch(NamedTuple):
+    """What a compaction folded away: its messages, the checkpoint they were read from, and the ids
+    of every message read so far."""
+
+    messages: list[Any]
+    cursor: dict[str, Any]
+    known: set[str]
 
 
 class ConversationHistory:
@@ -243,43 +254,13 @@ class ConversationHistory:
         what the client displays. Read checkpoints individually because LangGraph eagerly
         consumes each history request while SQLite holds the shared saver lock.
         """
-        current_state = await chat_turn.history_page(
-            self._host.lg_agent, self._history_boundary_config or self._host.config
+        older = await self._older_epoch(
+            self._history_boundary_config, self._history_known_message_ids
         )
-        epoch = current_state.transcript.messages
-        if not epoch or not _is_compaction_summary(epoch[0]):
+        if older is None:
             return []
-        if self._history_boundary_config is None or self._history_known_message_ids is None:
-            self._history_boundary_config = current_state.cursor
-            self._history_known_message_ids = {m.id for m in epoch}
-
-        older: list[Any] = []
-        found_config: dict[str, Any] | None = None
-        boundary = self._history_boundary_config
-        while True:
-            snapshot = await chat_turn.previous_page(
-                self._host.lg_agent, self._host.config, boundary
-            )
-            if snapshot is None:
-                break
-            boundary = snapshot.cursor
-            snapshot_messages = snapshot.transcript.messages
-            snapshot_ids = {m.id for m in snapshot_messages}
-            # Edits and rewinds remove IDs too; only crossing the summary's own
-            # checkpoint boundary may reveal archived conversation messages.
-            if (
-                epoch[0].id not in snapshot_ids
-                and not snapshot_ids <= self._history_known_message_ids
-            ):
-                older = [
-                    m for m in snapshot_messages if m.id not in self._history_known_message_ids
-                ]
-                found_config = snapshot.cursor
-                break
-
-        if found_config is not None:
-            self._history_boundary_config = found_config
-            self._history_known_message_ids |= {m.id for m in older}
+        self._history_boundary_config = older.cursor
+        self._history_known_message_ids = older.known
         # has_more is a hint to keep offering "load older", not a real
         # lookahead -- true whenever this call itself found a batch, even
         # on the very last one (confirming there's truly nothing earlier
@@ -287,7 +268,36 @@ class ConversationHistory:
         # An empty result is the one unambiguous "nothing left" signal;
         # the frontend is expected to stop offering it only then, not on
         # has_more alone.
-        return CheckpointConversations.visible_messages(older, self._host.history_scope())
+        return CheckpointConversations.visible_messages(older.messages, self._host.history_scope())
+
+    async def _older_epoch(
+        self, cursor: dict[str, Any] | None, known: set[str] | None
+    ) -> _Epoch | None:
+        """The epoch before the one at `cursor` (the current one without it), where `known` are the
+        ids of the messages already read."""
+        current_state = await chat_turn.history_page(
+            self._host.lg_agent, cursor or self._host.config
+        )
+        epoch = current_state.transcript.messages
+        if not epoch or not _is_compaction_summary(epoch[0]):
+            return None
+        if cursor is None or known is None:
+            cursor, known = current_state.cursor, {m.id for m in epoch}
+        boundary = cursor
+        while True:
+            snapshot = await chat_turn.previous_page(
+                self._host.lg_agent, self._host.config, boundary
+            )
+            if snapshot is None or snapshot.cursor is None:
+                return None
+            boundary = snapshot.cursor
+            snapshot_messages = snapshot.transcript.messages
+            snapshot_ids = {m.id for m in snapshot_messages}
+            # Edits and rewinds remove IDs too; only crossing the summary's own
+            # checkpoint boundary may reveal archived conversation messages.
+            if epoch[0].id not in snapshot_ids and not snapshot_ids <= known:
+                older = [m for m in snapshot_messages if m.id not in known]
+                return _Epoch(older, snapshot.cursor, known | {m.id for m in older})
 
     async def _handle_compact(self, websocket: EventSink) -> None:
         """Replace model context with a summary, retaining checkpoints for display.
@@ -348,6 +358,8 @@ class ConversationHistory:
                 "tokens_saved": tokens_saved,
             },
         )
+        host = self._host
+        host.reset_context_usage(tokens_saved)
         await websocket.send_json(
             {
                 "type": "compacted",
@@ -357,8 +369,6 @@ class ConversationHistory:
                 "tokens_saved": tokens_saved,
             }
         )
-        host = self._host
-        host._last_usage_metadata = usage_after_compaction(host._last_usage_metadata, tokens_saved)
         if host._last_usage_metadata is not None:
             await websocket.send_json(usage_event(host._last_usage_metadata))
 
@@ -390,18 +400,31 @@ class ConversationHistory:
             )
             return
         await chat_turn.remove_history(self._host.lg_agent, self._host.config)
-        self._host._last_usage_metadata = None
+        self._host.reset_context_usage()
         await websocket.send_json({"type": "cleared"})
 
     async def export_markdown(self) -> str:
+        """The whole conversation, with what /compact folded away. It keeps its own place in the
+        older epochs, so a tab that pages back is not moved."""
+        parts = [await self._current_entries()]
+        older = await self._older_epoch(None, None)
+        while older is not None:
+            messages = CheckpointConversations.visible_messages(
+                older.messages, self._host.history_scope()
+            )
+            parts.append(serialize_history_for_ws_lg(messages))
+            older = await self._older_epoch(older.cursor, older.known)
+        entries = [entry for part in reversed(parts) for entry in part]
+        return conversation_markdown(self._host.thread_id, entries)
+
+    async def _current_entries(self) -> list[dict[str, Any]]:
         view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
-        return conversation_markdown(
-            self._host.thread_id, view.visible(self._host.history_scope()).entries
-        )
+        return view.visible(self._host.history_scope()).entries
 
     async def answer_side_question(self, messages: Sequence[Mapping[str, str]]) -> str:
         """Side chat: answered from the conversation as it is now, adding nothing to it."""
-        return await answer_side_question(self._host.model, await self.export_markdown(), messages)
+        now = conversation_markdown(self._host.thread_id, await self._current_entries())
+        return await answer_side_question(self._host.model, now, messages)
 
     async def _current_messages(self) -> list[Any]:
         view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)

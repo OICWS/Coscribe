@@ -6,6 +6,7 @@ import { ChatLog } from "./components/ChatLog";
 import { Composer, type ComposerSendPayload } from "./components/Composer";
 import { ContextRing } from "./components/ContextRing";
 import { EnvironmentPicker } from "./components/EnvironmentPicker";
+import { useMemoryDock, WorkspaceMemoryPanel, WorkspaceRuleScope } from "./components/environment";
 import { ModePill } from "./components/ModePill";
 import { isElectron, onBrowserAgent, onShowShortcuts } from "./lib/electron";
 import { useAppearance } from "./lib/appearance";
@@ -61,7 +62,7 @@ import { useSteerNotes, type ComposerDraft } from "./lib/steerNotes";
 import { BackgroundTasks, DetachScript, OpenConnector, OpenDesignSystem, QuestionActionsContext, questionActions, SteerActionsContext, ViewFile } from "./components/chatlog/index";
 import { canOpenPanelWindows, focusPanelWindow, usePanelWindows } from "./lib/panelWindows";
 import { WorkflowDraftPage } from "./components/workflow";
-import { WorkflowRunView, type WorkflowAnswer } from "./components/workflow";
+import { useRunWorkflow, WorkflowRunView, type WorkflowAnswer } from "./components/workflow";
 import { PageHeader, TitleBar } from "./components/AppHeader";
 import { ThreadHeader } from "./components/ThreadHeader";
 import {
@@ -379,7 +380,7 @@ function App() {
   const isScheduledTaskThread = threadId.startsWith(SCHEDULED_THREAD_PREFIX);
   const threadTask = isScheduledTaskThread ? taskForThread(scheduledTasks, threadId) : null;
   const threadRun = threadTask?.runs.find((r) => r.thread_id === threadId) ?? null;
-  const threadWorkflow = threadRun ? (threadTask?.workflow ?? null) : null;
+  const threadWorkflow = useRunWorkflow(threadTask, threadRun);
   const plans = usePlanState(state.items, (m) => socketRef.current?.send(m), dispatch, () => setPanelOpen("plan", true));
   const { conversationView } = useAppearance();
   const onHome =
@@ -707,7 +708,10 @@ function App() {
     setPendingComposerDraft({ text: "/skill-creator " });
   };
 
+  const memory = useMemoryDock(threadId, state.environment, state.workspaceRoot, state.historyReceived && navMode === "create" && !artifactsOpen && pageView !== "sessions" && !isScheduledTaskThread, openPanels.includes("memory"), () => setPanelOpen("memory", true));
+  const closeMemory = () => { memory.setDialog(null); setPanelOpen("memory", false); };
   const closePanel = (panel: PanelId) => {
+    if (panel === "memory" && memory.requestClose()) return;
     if (panel === "task") {
       chooseTaskPanel(false);
       return;
@@ -795,14 +799,13 @@ function App() {
           />
         )
       }
-      environmentPicker={
-        <EnvironmentPicker current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />
-      }
+      environmentPicker={<EnvironmentPicker key={threadId}
+          current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />}
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}
       effortPicker={<EffortPicker effort={state.effort} runsAs={state.effortRunsAs} levels={state.effortLevels} onChange={onSetEffort} />}
       usageRing={
-        onHome || conversationView === "simple" ? null : (
-          <ContextRing
+        conversationView === "simple" ? null : (
+          <ContextRing key={JSON.stringify([memory.scope, state.model])} onMemoryFile={memory.canOpen && !state.workspaceUpdate ? memory.openReference : undefined}
             threadId={threadId}
             totalTokens={state.totalTokens}
             contextWindow={state.contextWindow}
@@ -828,7 +831,7 @@ function App() {
   );
 
   const panelOpen = (panel: PanelId) =>
-    panel === "task" ? taskPanelShown : panel === "viewer" ? Boolean(viewerFile) : openPanels.includes(panel);
+    panel === "task" ? taskPanelShown : panel === "viewer" ? Boolean(viewerFile) : (panel !== "memory" || memory.canOpen) && openPanels.includes(panel);
   const visiblePanels = PANEL_IDS.filter((panel) => panelOpen(panel) && !poppedOut.includes(panel));
   const renderPanel = (panel: PanelId) => {
     if (panel === "task") {
@@ -854,6 +857,7 @@ function App() {
     if (panel === "files") return <ViewerAdopted.Provider value={opened.renewPreview}>
       <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} onPreview={opened.preview} />
     </ViewerAdopted.Provider>;
+    if (panel === "memory" && state.workspaceRoot) return <WorkspaceMemoryPanel key={memory.scope} threadId={threadId} workspaceName={memory.name} folder={state.workspaceRoot} scope={memory.scope} closeRef={memory.closeRef} initialFile={memory.dialog?.file} initialRevision={memory.dialog?.revision} referenceKey={memory.key} onReferenceHandled={memory.clearReference} canDraft={!composerHasDraft} onDraft={text => setPendingComposerDraft({ text })} onClose={closeMemory} />;
     if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
     return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} />;
@@ -880,14 +884,15 @@ function App() {
     );
 
   const togglePanelOrWindow = (panel: Exclude<PanelId, "task">) => {
-    if (poppedOut.includes(panel)) focusPanelWindow(panel);
+    if (panel === "memory" && panelOpen(panel)) closePanel(panel);
+    else if (poppedOut.includes(panel)) focusPanelWindow(panel);
     else togglePanel(panel);
   };
   const panelToggles = (
     <PanelToggles
       open={(panel) => panelOpen(panel) || poppedOut.includes(panel)}
       onToggle={(panel) => (panel === "task" ? toggleTaskPanel() : togglePanelOrWindow(panel))}
-      inConversation={inConversation}
+      inConversation={inConversation} inWorkspace={memory.canOpen}
       onStartScreen={navMode === "create" && onHome && !artifactsOpen && pageView !== "sessions"}
       pinned={pinnedItems}
       onPinnedChange={setPinnedItems}
@@ -900,12 +905,12 @@ function App() {
   );
 
   return (
-    <ThreadIdContext.Provider value={threadId}>
+    <ThreadIdContext.Provider value={threadId}><WorkspaceRuleScope value={{ threadId, environment: state.environment, folder: state.workspaceRoot, ready: memory.canOpen && !state.workspaceUpdate }}>
     <div className="relative flex h-full flex-col">
       {DRAWS_TITLE_BAR && <TitleBar navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} />}
       <div className="relative flex min-h-0 flex-1">
         <PanelDock
-          visible={inConversation ? visiblePanels : []}
+          visible={inConversation ? visiblePanels : visiblePanels.filter(panel => panel === "memory")}
           titles={PANEL_TITLES}
           render={renderPanel}
           onClose={closePanel}
@@ -1069,7 +1074,7 @@ function App() {
         onNewScheduledTask={createTaskWithCoscribe}
       />
     </div>
-    </ThreadIdContext.Provider>
+    </WorkspaceRuleScope></ThreadIdContext.Provider>
   );
 }
 

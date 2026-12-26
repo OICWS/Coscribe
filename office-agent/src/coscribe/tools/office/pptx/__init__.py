@@ -11,6 +11,7 @@ from typing import Any
 
 from coscribe_pptx.section_format import SectionError
 
+from ..._changed_slides import settle_slide_picture
 from ..._presentation_record import copy_deck, deck_files, move_deck
 from .check import deck_findings
 from .engine.build import DeckChangedError
@@ -74,6 +75,7 @@ __all__ = [
     "reply_to_comment",
     "resolve_comment",
     "save_slide",
+    "settle_slide_picture",
     "slide_parts",
     "slide_svg",
     "step_history",

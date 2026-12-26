@@ -329,7 +329,7 @@ test("discard waits for the deck to reload before accepting another draft", asyn
   await page.getByRole("button", { name: `${name}.pptx Read` }).click();
   const offer = page.getByRole("region", { name: "Slide recovery" });
   const download = page.waitForEvent("download");
-  await offer.getByRole("button", { name: "Download copy" }).click();
+  await offer.getByRole("button", { name: "Download draft content (.txt)" }).click();
   expect(readFileSync(await (await download).path(), "utf8")).toBe("Second draft");
   expect(bytes()).toEqual(original);
 });
@@ -389,4 +389,21 @@ print(json.dumps([len(s), s[1].text if len(s)>1 and s[1].has_text_frame else "",
   await done();
   expect(state()).toEqual([2, "", "Second"]);
   await expect(notice).toContainText("Redo saved");
+});
+
+test("a chat link to a slide goes there each time it is clicked, also in a deck that is open", async ({ page }) => {
+  const name = await openNativeDeck(page);
+  await page.goto(freshThreadPath("slide-link"));
+  await waitForConnected(page);
+  await page.locator("textarea").fill(`search [[stub-tool Grep {"query":"Second","pattern":"${name}.pptx"}]] [[stub-say Done.]]`);
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /Searched/ }).click();
+  const link = page.getByTestId("chat-log").getByRole("button", { name: "Slide 2", exact: true });
+  const thumbnail = (number: number) => page.locator(`button[aria-label="Slide ${number}"][aria-current]`);
+  for (let i = 0; i < 2; i++) {
+    await link.click({ timeout: 5000 });
+    await expect(thumbnail(2)).toHaveAttribute("aria-current", "true");
+    await thumbnail(1).click();
+    await expect(thumbnail(1)).toHaveAttribute("aria-current", "true");
+  }
 });

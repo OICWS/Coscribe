@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from .. import tools
 from ..runtime import ToolMetadata
-from ..state_files import StateUnreadable, forget_state, read_state, write_state
+from ..state_files import StateUnreadable, UnreadableChat, forget_state, read_state, write_state
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import WorkspaceScope
 from . import artifact_files
@@ -142,27 +142,14 @@ async def latest_activity(
 
 
 async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) -> set[str]:
-    """Which of `names` another conversation's stored messages mention, at any time: a
-    conversation compacted since keeps its old messages in the store, not in its history.
-
-    Both tables are read: trimming a chat deletes the writes of the checkpoints it drops, and
-    every message they held stays in a checkpoint it keeps."""
+    """Only offer a file if every other conversation can be checked, even after compaction."""
     if not names:
         return set()
-    # Windows names ignore case, and matching more only keeps more.
-    wanted = {name: name.lower().encode("utf-8") for name in names}
-    found: set[str] = set()
-    cursor = await checkpointer.conn.execute(
-        "SELECT value FROM writes WHERE thread_id != ? AND channel = 'messages'"
-        " UNION ALL SELECT checkpoint FROM checkpoints WHERE thread_id != ?",
-        (thread_id, thread_id),
-    )
-    async for (value,) in cursor:
-        data = bytes(value).lower() if value is not None else b""
-        found.update(name for name, raw in wanted.items() if name not in found and raw in data)
-        if len(found) == len(wanted):
-            break
-    return found
+    try:
+        return set(await asyncio.to_thread(checkpointer.mentioned_files, thread_id, names))
+    except Exception:  # noqa: BLE001 -- an unreadable chat cannot authorize deletion
+        logger.warning("Could not check other chats for shared files", exc_info=True)
+        return names
 
 
 def _side(path: Path) -> Path | None:
@@ -280,7 +267,10 @@ class ChatFiles:
         session = next(iter(self._sessions.values()), None)
         if session is None:
             return []
-        elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
+        try:
+            elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
+        except UnreadableChat:
+            return []  # An unreadable conversation may share any candidate.
         elsewhere.update(
             file_key(e["location"]) for e in self._registry.entries() if e["thread_id"] != thread_id
         )

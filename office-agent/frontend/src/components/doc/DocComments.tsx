@@ -4,6 +4,7 @@ import { useSentText } from "../../lib/useSentText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDocComments, type DocComment } from "../../lib/docComments";
+import { authorName, isAnswered } from "../../lib/slideComments";
 import { CloseIcon, FilterIcon, MoreIcon } from "../icons";
 import { PanelCommentButton } from "../artifacts";
 import { SlideMenu, type MenuEntry } from "../slides";
@@ -29,7 +30,7 @@ export function useDocComments(threadId: string, path: string, refreshKey: strin
   useEffect(() => {
     void refresh();
   }, [refresh, refreshKey]);
-  const waiting = comments.some((c) => c.sent && !c.resolved && !c.replies.some((r) => r.author === "coscribe"));
+  const waiting = comments.some((c) => c.sent && !c.resolved && !isAnswered(c));
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh(), ANSWER_POLL_MS);
@@ -129,13 +130,13 @@ function Card({
     { label: copy("edit"), onSelect: () => setEditing(comment.text) },
     { label: copy("delete"), danger: true, onSelect: onDelete },
   ];
-  const answered = comment.replies.some((r) => r.author === "coscribe");
+  const answered = isAnswered(comment);
   return (
     <div ref={ref} className={`border-b border-[var(--border)] px-4 py-3 last:border-b-0 ${focused ? "bg-[var(--accent-soft)]" : ""}`} data-comment={comment.id}>
       <div className="mb-2 truncate border-l-2 border-[var(--border-hover)] pl-2 text-xs text-[var(--muted)]">{comment.detached ? copy("theTextThisWasOnIsGone") : hint}</div>
       <div className="flex items-center gap-2">
-        <Avatar name={comment.author} />
-        <span className="text-sm font-medium">{comment.author}</span>
+        <Avatar name={authorName(comment)} />
+        <span className="text-sm font-medium">{authorName(comment)}</span>
         <span className="text-xs text-[var(--muted)]">{time(comment.created)}</span>
         <div className="flex-1" />
         <button
@@ -164,10 +165,10 @@ function Card({
       )}
       {comment.replies.map((r, i) => (
         <div key={i} className="mt-2 flex gap-2">
-          <Avatar name={r.author} />
+          <Avatar name={authorName(r)} />
           <div className="min-w-0 flex-1">
             <div className="text-xs">
-              <span className="font-medium">{r.author}</span> <span className="text-[var(--muted)]">{time(r.created)}</span>
+              <span className="font-medium">{authorName(r)}</span> <span className="text-[var(--muted)]">{time(r.created)}</span>
             </div>
             <p className="whitespace-pre-wrap text-sm">{r.text}</p>
           </div>

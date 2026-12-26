@@ -56,7 +56,7 @@ def _no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 async def saver(tmp_path: Path) -> AsyncIterator[Any]:
-    async with CheckpointConversations.open(tmp_path / "runtime_lg_checkpoints.sqlite") as opened:
+    async with CheckpointConversations.open(tmp_path) as opened:
         yield opened
 
 
@@ -312,17 +312,6 @@ async def test_anything_that_cannot_be_read_keeps_every_picture(
     assert removed.files == 0 and removed.kept_all_because
 
 
-async def test_nothing_goes_while_chats_may_be_only_in_the_earlier_store(
-    tmp_path: Path, saver: Any
-) -> None:
-    unused = picture(tmp_path)
-    async with CheckpointConversations.open(tmp_path / "chats.sqlite") as newer:
-        removed = await cleanup(tmp_path, newer).run()
-
-    assert left(tmp_path) == {unused}
-    assert removed.kept_all_because
-
-
 async def test_a_picture_made_during_the_look_stays(
     tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -447,7 +436,7 @@ async def test_a_picture_named_between_the_look_and_the_removal_stays(
         elif where == "card":
             session._approvals.open_prompts["1"] = {"before_preview": asked}
         else:
-            async with CheckpointConversations.open(saver.path) as other:
+            async with CheckpointConversations.open(tmp_path) as other:
                 await turn(chat(other), "chat", asked)
 
     real = getattr(clean, step)
@@ -482,7 +471,7 @@ async def test_no_chat_is_saved_between_the_last_check_and_the_removal(
     loop, remove = asyncio.get_running_loop(), clean._remove
     saves: list[Any] = []
 
-    async with CheckpointConversations.open(saver.path) as second:
+    async with CheckpointConversations.open(tmp_path) as second:
         agent = chat(second if other else saver)
 
         def removing(names: set[str]) -> preview_cleanup.Removed:
@@ -537,7 +526,10 @@ async def test_a_message_another_app_had_on_its_way_keeps_its_picture(
     monkeypatch.setattr(preview_cleanup, "_SETTLE", 0.5)
     asked, unused = picture(tmp_path), picture(tmp_path)
     clean = cleanup(tmp_path, saver)
-    async with CheckpointConversations.open(saver.path) as second, second.lock:
+    async with (
+        CheckpointConversations.open(tmp_path) as second,
+        second.lock,
+    ):
         # It began while the picture was in its folder, and is stored after the move.
         sent = asyncio.create_task(turn(chat(second), "chat", asked))
         await asyncio.sleep(0)

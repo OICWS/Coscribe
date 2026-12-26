@@ -12,6 +12,7 @@ import math
 import re
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 from xml.sax.saxutils import escape
 
@@ -31,6 +32,12 @@ _CHART_TEXT = "595959"
 _CHART_SIZE_PT = 10.0
 _LINE_HEIGHT = 1.2
 _DRAWN = {"barChart", "lineChart", "areaChart", "pieChart", "doughnutChart"}
+
+
+# The start and the end of each value of a series on the value axis, None where it has none.
+_Row = list[tuple[float, float] | None]
+# A place across the chart, in pixels, and a value on its axis.
+_Point = tuple[float, float]
 
 
 @dataclass
@@ -152,10 +159,29 @@ def _cell_lines(tc: Any, width: float, emu: float, font: str) -> tuple[list[Any]
     for p in tc.iter(f"{_A}p"):
         ppr = p.find(f"{_A}pPr")
         align = ppr.get("algn", "l") if ppr is not None else "l"
-        runs = [(r.findtext(f"{_A}t") or "", _run_style(r, font, emu)) for r in p.iter(f"{_A}r")]
-        size = max((s["size"] for _t, s in runs), default=18 * _EMU_PER_PT / emu)
-        lines.extend((align, line, size) for line in _wrap(runs, inner))
+        for runs, size in _broken(p, font, emu):
+            lines.extend((align, line, size) for line in _wrap(runs, inner))
     return lines, sum(size * _LINE_HEIGHT for _a, _l, size in lines)
+
+
+def _broken(p: Any, font: str, emu: float) -> Iterator[tuple[list[Any], float]]:
+    """The paragraph's own lines, which its line breaks end, each with its text size."""
+    size = 18 * _EMU_PER_PT / emu
+    runs: list[Any] = []
+    for node in p:
+        if node.tag in (f"{_A}r", f"{_A}fld"):
+            style = _run_style(node, font, emu)
+            # Our own decks have had a line feed in the text where a break belongs.
+            first, *rest = (node.findtext(f"{_A}t") or "").split("\n")
+            runs.append((first, style))
+            for line in rest:
+                yield runs, max(s["size"] for _t, s in runs)
+                runs = [(line, style)]
+            size = max(s["size"] for _t, s in runs)
+        elif node.tag == f"{_A}br":
+            yield runs, size if runs else _run_style(node, font, emu)["size"]
+            runs = []
+    yield runs, size
 
 
 def _cell_text(tc: Any, x: float, y: float, w: float, h: float, emu: float, font: str) -> str:
@@ -263,9 +289,12 @@ def _chart(space: Any, box: tuple[float, float, float, float], font: str, emu: f
     colour = _text_colour(space)
     out: list[str] = []
     title = _title(space)
+    for i, line in enumerate(title):
+        at = y + size * (1.6 + i * 1.3 * _LINE_HEIGHT)
+        out.append(_label(x + w / 2, at, line, size * 1.3, colour, font, "middle"))
     if title:
-        out.append(_label(x + w / 2, y + size * 1.6, title, size * 1.3, colour, font, "middle"))
-        y, h = y + size * 2.2, h - size * 2.2
+        room = size * (2.2 + (len(title) - 1) * 1.3 * _LINE_HEIGHT)
+        y, h = y + room, h - room
     if kind not in _DRAWN:
         out.append(_rect(x, y, w, h, "F1F5F9"))
         name = (kind or "chart").removesuffix("Chart")
@@ -348,16 +377,9 @@ def _axes_chart(
     grouping = _val(group, "grouping") or "clustered"
     horizontal = _val(group, "barDir") == "bar"
     count = max([len(categories)] + [len(s.values) for s in series])
-    totals = [
-        sum(max(s.values[i] or 0, 0) for s in series if i < len(s.values)) for i in range(count)
-    ]
-    stacked = grouping in {"stacked", "percentStacked"}
-    if grouping == "percentStacked":
-        low, high = 0.0, 100.0
-    else:
-        values = [v for s in series for v in s.values if v is not None]
-        peak = max(totals) if stacked else max(values, default=0.0)
-        low, high = min(min(values, default=0.0), 0.0), max(peak, 0.0)
+    spans = _spans(series, grouping, count, bars=kind == "barChart")
+    ends = [end for row in spans for span in row if span for end in span]
+    low, high = min(ends, default=0.0), max(ends, default=0.0)
     plot = group.getparent()
     ticks, low, high = _scale(plot, low, high)
     number_format = _number_format(plot)
@@ -385,7 +407,8 @@ def _axes_chart(
     span = high - low or 1.0
 
     def at(value: float) -> float:
-        share = (value - low) / span
+        # A chart with ends of its own cuts a bar off there; _lines cuts its own shapes.
+        share = (min(max(value, low), high) - low) / span
         return left + share * (right - left) if horizontal else bottom - share * (bottom - top)
 
     for tick, label in zip(ticks, labels, strict=True):
@@ -406,11 +429,10 @@ def _axes_chart(
         else:
             out.append(_label(middle, bottom + size * 1.4, name, size, colour, font, "middle"))
     if kind == "barChart":
-        out.extend(
-            _bars(series, totals, grouping, band, horizontal, at, (left, top, right, bottom))
-        )
+        stacked = grouping in {"stacked", "percentStacked"}
+        out.extend(_bars(series, spans, stacked, band, horizontal, at, (left, top)))
     else:
-        out.extend(_lines(series, kind, totals, grouping, band, at, (left, top, bottom)))
+        out.extend(_lines(series, spans, kind, band, at, left, (low, high)))
     zero = at(0.0)
     out.append(
         _line(zero, top, zero, bottom, "BFBFBF")
@@ -427,32 +449,49 @@ def _axes_chart(
     return "".join(out)
 
 
+def _spans(series: list[_Series], grouping: str, count: int, *, bars: bool) -> list[_Row]:
+    """Where each value starts and ends on the value axis. Stacked bars grow away from zero on
+    both sides; stacked lines and areas add up, sign and all. A share of the whole is a fraction,
+    as the chart's own axis counts it."""
+    totals = [sum(abs(s.values[i] or 0) for s in series if i < len(s.values)) for i in range(count)]
+    reached = [[0.0, 0.0] for _ in range(count)]
+    rows: list[_Row] = []
+    for s in series:
+        row: _Row = []
+        for i, value in enumerate(s.values):
+            if value is None:
+                row.append(None)
+                continue
+            start = 0.0
+            if grouping == "percentStacked":
+                value = value / totals[i] if totals[i] else 0.0
+            if grouping in {"stacked", "percentStacked"}:
+                side = int(bars and value < 0)
+                start = reached[i][side]
+                reached[i][side] += value
+            row.append((start, start + value))
+        rows.append(row)
+    return rows
+
+
 def _bars(
     series: list[_Series],
-    totals: list[float],
-    grouping: str,
+    spans: list[_Row],
+    stacked: bool,
     band: float,
     horizontal: bool,
     at: Any,
-    frame: tuple[float, float, float, float],
+    corner: tuple[float, float],
 ) -> Iterator[str]:
-    left, top, _right, _bottom = frame
-    stacked = grouping in {"stacked", "percentStacked"}
+    left, top = corner
     slots = 1 if stacked else len(series)
     thick = band / (slots + 1.5)  # PowerPoint's default gap is 150% of a bar
-    base = [0.0] * len(totals)
-    for k, s in enumerate(series):
-        for i, value in enumerate(s.values):
-            if value is None:
+    for k, (s, row) in enumerate(zip(series, spans, strict=True)):
+        for i, span in enumerate(row):
+            if span is None:
                 continue
-            if grouping == "percentStacked":
-                value = value / totals[i] * 100 if totals[i] else 0.0
-            start = base[i] if stacked else 0.0
-            end = start + value
-            if stacked:
-                base[i] = end
             offset = band * i + band * 0.75 / (slots + 1.5) * 1 + thick * (0 if stacked else k)
-            a, b = sorted((at(start), at(end)))
+            a, b = sorted((at(span[0]), at(span[1])))
             fill = s.points.get(i, s.colour)
             if horizontal:
                 yield _rect(a, top + offset, b - a, thick, fill)
@@ -462,37 +501,69 @@ def _bars(
 
 def _lines(
     series: list[_Series],
+    spans: list[_Row],
     kind: str,
-    totals: list[float],
-    grouping: str,
     band: float,
     at: Any,
-    frame: tuple[float, float, float],
+    left: float,
+    ends: tuple[float, float],
 ) -> Iterator[str]:
-    left, _top, bottom = frame
-    base = [0.0] * len(totals)
-    for s in series:
-        points = []
-        for i, value in enumerate(s.values):
-            if value is None:
-                continue
-            if grouping == "percentStacked":
-                value = value / totals[i] * 100 if totals[i] else 0.0
-            if grouping in {"stacked", "percentStacked"}:
-                base[i] += value
-                value = base[i]
-            points.append((left + band * (i + 0.5), at(value)))
-        if not points:
-            continue
-        path = " ".join(f"{px:.2f},{py:.2f}" for px, py in points)
+    def drawn(points: list[_Point]) -> str:
+        return " ".join(f"{px:.2f},{at(value):.2f}" for px, value in points)
+
+    for s, row in zip(series, spans, strict=True):
+        points = [(left + band * (i + 0.5), span) for i, span in enumerate(row) if span]
+        line = [(px, end) for px, (_start, end) in points]
         if kind == "areaChart":
-            first, last = points[0][0], points[-1][0]
+            # Down to what the series stands on, so that it does not cover the one below.
+            foot = [(px, start) for px, (start, _end) in reversed(points)]
+            if area := _cut_area(line + foot, ends):
+                yield f'<polygon points="{drawn(area)}" fill="#{s.colour}" fill-opacity="0.85"/>'
+            continue
+        for piece in _cut_line(line, ends):
             yield (
-                f'<polygon points="{first:.2f},{bottom:.2f} {path} {last:.2f},{bottom:.2f}" '
-                f'fill="#{s.colour}" fill-opacity="0.85"/>'
+                f'<polyline points="{drawn(piece)}" fill="none" stroke="#{s.colour}" '
+                'stroke-width="2.5"/>'
             )
+
+
+def _crossing(a: _Point, b: _Point, value: float) -> _Point:
+    """Where the line from a to b reaches the value."""
+    return a[0] + (b[0] - a[0]) * (value - a[1]) / (b[1] - a[1]), value
+
+
+def _cut_line(points: list[_Point], ends: tuple[float, float]) -> list[list[_Point]]:
+    """The pieces of a line that lie between the axis's ends, at the slope it has."""
+    low, high = ends
+    pieces: list[list[_Point]] = []
+    for a, b in pairwise(points):
+        if max(a[1], b[1]) < low or min(a[1], b[1]) > high:
+            continue
+        start, end = (
+            p if low <= p[1] <= high else _crossing(a, b, low if p[1] < low else high)
+            for p in (a, b)
+        )
+        if start == end:
+            continue  # it only touches the end of the axis
+        if pieces and pieces[-1][-1] == start:
+            pieces[-1].append(end)
         else:
-            yield f'<polyline points="{path}" fill="none" stroke="#{s.colour}" stroke-width="2.5"/>'
+            pieces.append([start, end])
+    return pieces
+
+
+def _cut_area(points: list[_Point], ends: tuple[float, float]) -> list[_Point]:
+    """The part of a closed outline that lies between the axis's ends."""
+    for limit, side in zip(ends, (1, -1), strict=True):
+        kept: list[_Point] = []
+        for a, b in zip(points[-1:] + points, points, strict=False):
+            inside = [(p[1] - limit) * side >= 0 for p in (a, b)]
+            if inside[0] != inside[1]:
+                kept.append(_crossing(a, b, limit))
+            if inside[1]:
+                kept.append(b)
+        points = kept
+    return points
 
 
 def _pie(series: list[_Series], box: tuple[float, float, float, float], hole: float) -> str:
@@ -622,15 +693,21 @@ def _formatted(value: float, fmt: str) -> str | None:
 def _tick_label(value: float, percent: bool, fmt: str | None = None) -> str:
     if fmt and fmt != "General" and (formatted := _formatted(value, fmt)) is not None:
         return formatted
-    text = f"{value:,.0f}" if abs(value) >= 1 or value == 0 else f"{value:g}"
-    return f"{text}%" if percent else text
+    if percent:
+        return f"{round(value * 100, 6):g}%"
+    return f"{value:,.0f}" if abs(value) >= 1 or value == 0 else f"{value:g}"
 
 
-def _title(space: Any) -> str:
+def _title(space: Any) -> list[str]:
+    """The title's lines."""
     title = space.find(f"{_C}chart/{_C}title")
     if title is None:
-        return ""
-    return "".join(t.text or "" for t in title.iter(f"{_A}t"))
+        return []
+    paragraphs = (
+        "".join("\n" if n.tag == f"{_A}br" else n.text or "" for n in p.iter(f"{_A}t", f"{_A}br"))
+        for p in title.iter(f"{_A}p")
+    )
+    return [line for p in paragraphs for line in p.split("\n") if line.strip()]
 
 
 def _text_size(space: Any, emu: float) -> float:

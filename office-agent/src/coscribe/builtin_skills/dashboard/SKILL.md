@@ -40,7 +40,8 @@ For a dashboard named `test-results`:
 - `source` says where the rows came from: a file path, a connector and its query, or the script
   that made them. `updated` is when you made them.
 - A data file is a list of rows, `[{"scenario": "ACC follow", "result": "pass", "minutes": 4.2}]`,
-  or `{"columns": [...], "rows": [[...]]}`. Keep each value's type: numbers as numbers.
+  or `{"columns": [...], "rows": [[...]]}`. Keep each value's type: numbers as numbers,
+  and an id, such as an order number, as text.
 - A figure is a number the page shows on its own (a total, a rate, a change). You work it out
   from the rows when you write the data, put the result in `value` and say how in `formula`.
 

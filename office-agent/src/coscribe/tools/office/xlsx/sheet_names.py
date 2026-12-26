@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import quote, unquote
 
 from coscribe_xlsx import chart_places
-from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
+from coscribe_xlsx.parts import located_cells, rels_path, resolve_part, sheet_parts
 
 from .helpers import split_sheet_ref
 from .text_addresses import (
@@ -266,8 +266,8 @@ class _Cells:
             self._shared = [_shown(item) for item in items]
         texts: dict[tuple[int, int], str | None] = {}
         areas = []
-        for cell in etree.fromstring(self._entries[part]).iter("{*}c"):
-            at, value = coordinate_to_tuple(cell.get("r")), cell.findtext("{*}v") or ""
+        for address, cell in located_cells(etree.fromstring(self._entries[part])):
+            at, value = coordinate_to_tuple(address), cell.findtext("{*}v") or ""
             if (made := cell.find("{*}f")) is not None:
                 texts[at] = None
                 if made.get("ref") and made.get("t") != "shared":

@@ -1,4 +1,4 @@
-name: coscribe CI
+name: Coscribe CI
 
 "on":
   schedule:
@@ -164,6 +164,12 @@ jobs:
 
       - name: Install coscribe
         run: python scripts/install_locked.py --extra dev --extra web
+
+      - name: Build Microsoft's schema check
+        if: >-
+          steps.scope.outputs.scope != 'docs' && (steps.scope.outputs.tests == '' ||
+          contains(steps.scope.outputs.tests, 'test_openxml_schema.py'))
+        uses: ./.github/actions/openxml-check
 
       # The one command contributors run locally too: builds the frontend
       # (tsc -b, vite), then ruff, mypy and pytest. Keeping them in one script

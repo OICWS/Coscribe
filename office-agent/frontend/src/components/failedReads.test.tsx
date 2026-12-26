@@ -85,15 +85,21 @@ it("a search that failed everywhere never says there are no such files", async (
 
 it("an open connection still reading the history is loading, not failed; a dropped one offers a retry", async () => {
   vi.useFakeTimers();
-  const connection = (status: "open" | "connecting") => <ConversationConnection ready={false} status={status} attempt={1} onRetry={() => {}} />;
+  const connection = (status: "open" | "connecting" | "reconnecting") => <ConversationConnection ready={false} status={status} attempt={1} onRetry={() => {}} />;
+  const says = () => host.querySelector('[role="status"]:not(.sr-only)')?.textContent;
+  for (const waiting of ["connecting", "open"] as const) {
+    await show(connection(waiting));
+    await act(async () => vi.advanceTimersByTime(6_000));
+    expect(says()).toBe("Still loading this conversation. It appears here by itself.");
+    expect(host.querySelector("button")).toBeNull();
+  }
+  await show(connection("reconnecting"));
+  expect(host.querySelector("button")?.textContent).toBe("Retry conversation");
+  // Back up, it reads the history again: that wait starts over, and only a very long one offers a retry.
   await show(connection("open"));
-  await act(async () => vi.advanceTimersByTime(6_000));
-  expect(host.querySelector('[role="status"]')?.className).not.toBe("sr-only");
+  await act(async () => vi.advanceTimersByTime(59_000));
   expect(host.querySelector("button")).toBeNull();
-  await show(connection("connecting"));
-  expect(host.querySelector("button")).not.toBeNull();
-  await show(connection("open"));
-  await act(async () => vi.advanceTimersByTime(60_000));
+  await act(async () => vi.advanceTimersByTime(1_000));
   expect(host.querySelector("button")).not.toBeNull();
 });
 

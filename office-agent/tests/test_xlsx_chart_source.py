@@ -167,3 +167,82 @@ def test_chart_names_counts_written_as_text_and_changes_none(
     with pytest.raises(ValueError, match="Data!C2, Data!C3, Data!C4: numbers written as text"):
         edit(path=path.name, ops=[{**_CHART, "source": "Data!A1:C4", "columns": ["C"]}])
     assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    ("kind", "stacked"),
+    [("column", False), ("column", True), ("bar", False), ("line", False), ("area", False)],
+)
+def test_a_negative_bar_keeps_the_colour_of_its_series(
+    tmp_path: Path, kind: str, stacked: bool
+) -> None:
+    # Bug 389: with the element left out, Excel fills the bar white.
+    path = _input(tmp_path)
+    op = {**_CHART, "kind": kind, "stacked": stacked, "source": "Data!A1:C3"}
+    modify_workbook(path, [op])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    invert = [node.get("val") for node in chart.iterfind(".//{*}ser/{*}invertIfNegative")]
+    assert invert == (["0", "0"] if kind in ("column", "bar") else [])
+
+
+@pytest.mark.parametrize("kind", ["column", "line", "scatter", "pie"])
+def test_a_title_and_a_legend_have_their_own_place(tmp_path: Path, kind: str) -> None:
+    # Bug 392: Excel draws either over the plot when the file doesn't say.
+    path = _input(tmp_path)
+    source = "Data!A1:B3" if kind == "pie" else "Data!A1:C3"
+    titles = {"title": "Sales"} | ({} if kind == "pie" else {"x_title": "When", "y_title": "Tons"})
+    modify_workbook(path, [{**_CHART, "kind": kind, "source": source, **titles}])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    placed = [*chart.iterfind(".//{*}title"), *chart.iterfind(".//{*}legend")]
+    assert len(placed) == len(titles) + 1
+    assert [item.find("{*}overlay").get("val") for item in placed] == ["0"] * len(placed)
+
+
+@pytest.mark.parametrize("kind", ["pie_of_pie", "bar_of_pie"])
+@pytest.mark.parametrize(("rows", "split"), [(2, 1), (3, 2), (4, 3), (6, 3)])
+def test_the_main_pie_keeps_a_slice(tmp_path: Path, kind: str, rows: int, split: int) -> None:
+    # Bug 393: with every slice in the second pie, the main one is a single colour.
+    path = tmp_path / "pies.xlsx"
+    book = Workbook()
+    book.active.title = "Data"
+    book.active.append(["Field", "Tons"])
+    for row in range(rows):
+        book.active.append([f"Field {row}", row + 1])
+    book.save(path)
+    op = {**_CHART, "sheet": "Data", "kind": kind, "source": f"A1:B{rows + 1}"}
+    modify_workbook(path, [op])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    assert chart.find(".//{*}splitPos").get("val") == str(split)
+    with pytest.raises(ValueError, match=f"`split` {rows} moves all {rows} slices"):
+        modify_workbook(path, [{**op, "split": rows}])
+    for split_of_one in ({}, {"split": 1}):
+        with pytest.raises(ValueError, match="at least two slices: use kind `pie`"):
+            modify_workbook(path, [{**op, "source": "A1:B2", **split_of_one}])
+
+
+def test_a_line_goes_straight_from_point_to_point(tmp_path: Path) -> None:
+    # Excel draws a curve when the file doesn't say.
+    path = _input(tmp_path)
+    modify_workbook(path, [{**_CHART, "kind": "line", "source": "Data!A1:C3"}])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    assert [node.get("val") for node in chart.iterfind(".//{*}ser/{*}smooth")] == ["0", "0"]
+
+
+@pytest.mark.parametrize("kind", ["column", "bar", "line", "area", "scatter"])
+def test_category_names_stand_clear_of_negative_bars(tmp_path: Path, kind: str) -> None:
+    # Bug 397: next to the axis, they stand on the bars.
+    path = _input(tmp_path)
+    modify_workbook(path, [{**_CHART, "kind": kind, "source": "Data!A1:C3"}])
+
+    with zipfile.ZipFile(path) as package:
+        chart = ElementTree.fromstring(package.read("xl/charts/chart1.xml"))
+    places = [axis.find("{*}tickLblPos") for axis in chart.iterfind(".//{*}catAx")]
+    assert [place.get("val") for place in places] == ([] if kind == "scatter" else ["low"])

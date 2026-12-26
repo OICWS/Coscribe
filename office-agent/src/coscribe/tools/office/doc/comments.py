@@ -71,6 +71,8 @@ def add_doc_comment(
     block as the person's page showed it: when the file changed since and that text is not at
     `block` any more, the comment goes to the one block that still has it, or is refused."""
     blocks = read_doc(path.read_text(encoding="utf-8")).blocks
+    # The editor was given the file's own line endings; `read_text` reads them as "\n".
+    seen = seen.replace("\r\n", "\n").replace("\r", "\n") if seen is not None else None
     if seen is not None and not (block < len(blocks) and blocks[block].text == seen):
         same = [i for i, other in enumerate(blocks) if other.text == seen]
         if len(same) != 1:
@@ -96,8 +98,12 @@ def add_doc_comment(
     return comment
 
 
-def reply_to_doc_comment(path: Path, comment_id: str, *, text: str, author: str) -> dict[str, Any]:
-    reply = {"author": author[:80], "text": _text(text), "created": _now()}
+def reply_to_doc_comment(
+    path: Path, comment_id: str, *, text: str, author: str, by: str
+) -> dict[str, Any]:
+    """`by` is "coscribe" for the assistant's answer and "person" for anyone else's. A reply stored
+    before that has none."""
+    reply = {"author": author[:80], "by": by, "text": _text(text), "created": _now()}
     _change(path, lambda comments: _find(comments, comment_id)["replies"].append(reply))
     return reply
 

@@ -4,43 +4,80 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
-from ._doc_marker import doc_blocks, doc_front_matter, version_of
+from ._doc_marker import (
+    doc_blocks,
+    doc_front_matter,
+    doc_lines,
+    doc_tokens,
+    own_picture,
+    version_of,
+)
+
+_ASSET = re.compile(r"/assets/[\w%-][\w.%-]*")
+
+
+def _spelled(text: str) -> str:
+    """An address as Markdown reads it: backslash escapes and character references resolved."""
+    from markdown_it.common.utils import unescapeAll
+
+    return unescapeAll(text)
 
 
 def _pictures(text: str, old: str, new: str) -> str:
-    if f"{old}/assets/" not in text:
+    if "/assets/" not in text:
         return text
-    from markdown_it import MarkdownIt
-
     # Mark each occurrence separately so a picture, example in code and plain text can
     # name the same file. Parse the marked copy, then edit only image URLs in the original.
-    paths = re.compile(re.escape(old) + r"/assets/[\w-][\w.-]*")
     prefix = uuid4().hex
 
-    def marker(match: re.Match[str]) -> str:
-        return f"{prefix}-{match.start()}"
+    def marked(match: re.Match[str]) -> str:
+        return f"{match.group()}{prefix}-{match.start()}"
 
-    lines = paths.sub(marker, text).splitlines(keepends=True)
-    body = "".join(lines[doc_front_matter(lines)[1] :])
-    images = {
-        child.attrGet("src")
-        for token in MarkdownIt("commonmark").enable("table").parse(body)
-        for child in token.children or []
-        if child.type == "image"
+    def walk(tokens: list[Any]) -> Iterator[Any]:
+        for token in tokens:
+            yield token
+            yield from walk(token.children or [])
+
+    ends = {
+        int(src.rpartition("-")[2])
+        for token in walk(doc_tokens(_ASSET.sub(marked, text), old))
+        if token.type == "image"
+        and prefix in (src := str(token.attrGet("src")))
+        and own_picture(src, old)
     }
+    out, done = [], 0
+    for end in sorted(ends):
+        start = _folder_start(text, end, old)
+        if start is None:
+            raise ValueError("A picture's address could not be found in the text")
+        asset = _ASSET.match(text, end)
+        assert asset is not None
+        path = new + asset.group()
+        if text[:start].endswith("./"):
+            start, path = start - 2, "./" + path
+        special = r"[<>\\]|&(?=#?\w+;)"
+        if text[start - 1] == "<" or re.search(rf"[\s()]|{special}", new):
+            path = re.sub(special, r"\\\g<0>", path)
+            path = path if text[start - 1] == "<" else f"<{path}>"
+        out += [text[done:start], path]
+        done = asset.end()
+    return "".join([*out, text[done:]])
 
-    def replace(match: re.Match[str]) -> str:
-        if marker(match) not in images:
-            return match.group()
-        path = new + match.group()[len(old) :]
-        if re.search(r"[\s()]", new) and text[match.start() - 1] != "<":
-            return f"<{path}>"
-        return path
 
-    return paths.sub(replace, text)
+def _folder_start(text: str, end: int, old: str) -> int | None:
+    """Where the folder's name begins, in whichever spelling, when it ends at `end`."""
+    # An encoded or escaped character takes more room than the character.
+    for start in range(end - 1, max(-1, end - 12 * len(old) - 1), -1):
+        if own_picture(f"{_spelled(text[start:end])}/assets/x", old):
+            # A name that ends like another is whole only from where the address starts.
+            if start == 0 or text[start - 1] in "(<: \t\n/":
+                return start
+    return None
 
 
 def _history(folder: Path, old: str, new: str) -> None:
@@ -85,8 +122,9 @@ def _history(folder: Path, old: str, new: str) -> None:
 def _rebind_comments(path: Path, original: bytes, updated: bytes) -> None:
     def blocks(data: bytes) -> list[str]:
         # Match the universal newlines of read_doc_comments without changing the saved bytes.
-        lines = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").splitlines(True)
-        return [text for _, _, _, text in doc_blocks(lines, doc_front_matter(lines)[1])]
+        text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        lines = doc_lines(text)
+        return [block for _, _, _, block in doc_blocks(lines, doc_front_matter(lines)[1])]
 
     copies: dict[str, list[tuple[str, int]]] = {}
     counts: dict[str, int] = {}

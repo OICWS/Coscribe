@@ -9,7 +9,7 @@ import pytest
 
 from scripts import ci_gate as gate
 
-OWNERS = ["codex", "dots", "planner"]
+OWNERS = ["codex", "dots", "duet", "planner"]
 OLD, NEW = "2026-12-22T08:00:00Z", "2026-12-24T08:00:00Z"
 
 
@@ -25,10 +25,17 @@ def _pull(number: int, *labels: str, created: str = NEW, **fields: Any) -> dict[
 
 
 def test_the_sixth_open_pull_request_waits_and_the_first_five_do_not() -> None:
-    pulls = [_pull(n, "bug", "codex") for n in range(1, 7)] + [_pull(7, "planner")]
-    assert gate.ahead(6, pulls, OWNERS) == ("codex", [1, 2, 3, 4, 5])
+    pulls = [_pull(n, "bug", "duet") for n in range(1, 7)] + [_pull(7, "codex")]
+    assert gate.ahead(6, pulls, OWNERS) == ("duet", [1, 2, 3, 4, 5])
     assert not any(gate.ahead(n, pulls, OWNERS)[1] for n in (1, 5, 7))
     assert gate.ahead(6, pulls[1:], OWNERS)[1] == []
+
+
+@pytest.mark.parametrize(("name", "limit"), [("codex", 8), ("dots", 16), ("planner", 8)])
+def test_an_agent_with_its_own_limit_may_have_that_many_open(name: str, limit: int) -> None:
+    pulls = [_pull(n, name) for n in range(1, limit + 2)]
+    assert gate.ahead(limit, pulls, OWNERS)[1] == []
+    assert gate.ahead(limit + 1, pulls, OWNERS) == (name, list(range(1, limit + 1)))
 
 
 def test_pull_requests_without_an_agents_label_share_one_limit() -> None:
@@ -38,11 +45,11 @@ def test_pull_requests_without_an_agents_label_share_one_limit() -> None:
 
 def test_older_pull_requests_finish_and_only_dots_waits_for_its_own() -> None:
     old = [_pull(n, "codex", created=OLD) for n in range(1, 9)]
-    old += [_pull(n, "dots", created=OLD) for n in range(11, 19)]
+    old += [_pull(n, "dots", created=OLD) for n in range(101, 117)]
     assert gate.ahead(8, old, OWNERS)[1] == []
     assert gate.ahead(18, old, OWNERS)[1] == []
     assert gate.ahead(20, [*old, _pull(20, "codex")], OWNERS)[1] == []
-    assert len(gate.ahead(20, [*old, _pull(20, "dots")], OWNERS)[1]) == 8
+    assert len(gate.ahead(120, [*old, _pull(120, "dots")], OWNERS)[1]) == 16
 
 
 def test_people_and_bots_have_no_limit() -> None:
@@ -95,9 +102,14 @@ def test_a_second_attempt_passes_the_brake_so_merging_goes_on(
 def test_turned_away_runs_start_again_while_there_is_room(
     waiting: int, started: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pulls = [_pull(n, "planner", head={"sha": f"s{n}"}) for n in range(1, 8)]
-    # 3 failed a real test, 4 passed, 5 has no run. 6 and 7 are still over the limit.
-    runs = {f"s{n}": [{"id": 100 + n, "conclusion": "failure"}] for n in (1, 2, 3, 6, 7)}
+    pulls = [_pull(n, "duet", head={"sha": f"s{n}"}) for n in range(1, 8)]
+    pulls.append(_pull(8, "planner", head={"sha": "s8"}))
+    # 3 failed a real test, 4 passed, 5 has no run. 6 and 7 are still over the limit, and 8 was
+    # already started again once and turned away by the older limits of its own commit.
+    runs = {
+        f"s{n}": [{"id": 100 + n, "conclusion": "failure", "run_attempt": 2 if n == 8 else 1}]
+        for n in (1, 2, 3, 6, 7, 8)
+    }
     runs["s4"] = [{"id": 104, "conclusion": "success"}]
 
     def api(path: str) -> Any:

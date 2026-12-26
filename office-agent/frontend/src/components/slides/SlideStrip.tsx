@@ -110,6 +110,7 @@ export function SlideFooter({
 
 /** The slides in a row; the current one outlined, and kept in sight as it changes. */
 export function SlideThumbnails({
+  version,
   slides,
   current,
   srcOf,
@@ -117,6 +118,8 @@ export function SlideThumbnails({
   onMenu,
   onMove,
 }: {
+  /** The deck the slides were read from: a thumbnail picked up in another one is not dropped here. */
+  version: string | null;
   slides: SlideInfo[];
   current: number;
   srcOf: (index: number) => string;
@@ -127,7 +130,8 @@ export function SlideThumbnails({
   onMove?: (index: number, to: number) => void;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
-  const [dragged, setDragged] = useState<number | null>(null);
+  const [picked, setPicked] = useState<{ index: number; version: string | null } | null>(null);
+  const dragged = picked?.version === version ? picked.index : null;
   useEffect(() => {
     rowRef.current?.children[current]?.scrollIntoView({
       block: "nearest",
@@ -138,7 +142,8 @@ export function SlideThumbnails({
     <div ref={rowRef} className="flex shrink-0 gap-2.5 overflow-x-auto px-3 pb-3 pt-0.5">
       {slides.map((slide, i) => (
         <button
-          key={slide.name}
+          // Its first edit turns 01.svg into 01.html; the thumbnail keeps its picture until the new one loads.
+          key={slide.name.replace(/\.(svg|html)$/, "")}
           type="button"
           aria-label={copy("slideNumber", { number: i + 1 })}
           aria-current={i === current}
@@ -152,16 +157,16 @@ export function SlideThumbnails({
           }}
           draggable={onMove !== undefined}
           onDragStart={(e) => {
-            setDragged(i);
+            setPicked({ index: i, version });
             e.dataTransfer.effectAllowed = "move";
           }}
           onDragOver={(e) => dragged !== null && e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault();
             if (dragged !== null) onMove?.(dragged, i);
-            setDragged(null);
+            setPicked(null);
           }}
-          onDragEnd={() => setDragged(null)}
+          onDragEnd={() => setPicked(null)}
         >
           <SlideThumb src={srcOf(i)} />
           <span className="absolute bottom-1.5 left-1.5 flex h-5 min-w-5 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] px-1 text-[11px] text-[var(--fg)]">

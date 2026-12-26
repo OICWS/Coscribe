@@ -44,6 +44,7 @@ from ...tools import (
 from ...workflows import DraftFailed
 from ..artifact_adoption import ArtifactAdoption
 from ..schemas import (
+    CompactThreshold,
     FailedTurnExport,
     FolderBriefRequest,
     GroupRename,
@@ -515,6 +516,21 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         # usage report, not a generic recomputation from scratch.
         session = await _get_session(thread_id)
         return await session.get_context_breakdown()
+
+    async def set_context_compact(thread_id: str, body: CompactThreshold) -> JSONResponse:
+        session = await _get_session(thread_id)
+        try:
+            if not session.set_compact_percent(body.percent):
+                return JSONResponse({"error": "The conversation is busy."}, status_code=409)
+        except ValueError:
+            return JSONResponse({"error": "Invalid compaction threshold."}, status_code=422)
+        except OSError:
+            return JSONResponse({"error": "Could not save the threshold."}, status_code=503)
+        return JSONResponse(await session.get_context_breakdown())
+
+    router.add_api_route(
+        "/api/threads/{thread_id}/context-compact", set_context_compact, methods=["PUT"]
+    )
 
 
 def _subagent_routes(router: APIRouter, state: AppState) -> None:

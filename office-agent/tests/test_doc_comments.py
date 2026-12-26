@@ -88,7 +88,7 @@ def test_a_reply_a_resolve_and_a_delete(tmp_path: Path) -> None:
     path = _doc(tmp_path)
     comment = add_doc_comment(path, block=0, text="Title?", author="Ana", sent=True)
 
-    reply_to_doc_comment(path, comment["id"], text="Renamed.", author="coscribe")
+    reply_to_doc_comment(path, comment["id"], text="Renamed.", author="coscribe", by="coscribe")
     resolve_doc_comment(path, comment["id"], True)
     read = read_doc_comments(path)[0]
     assert [r["author"] for r in read["replies"]] == ["coscribe"]
@@ -116,7 +116,7 @@ def test_a_comment_that_cannot_be_made_says_why_by_a_code(
 def test_an_unknown_comment_and_a_file_that_is_not_a_doc(tmp_path: Path) -> None:
     path = _doc(tmp_path)
     for act in (
-        lambda: reply_to_doc_comment(path, "nope", text="x", author="a"),
+        lambda: reply_to_doc_comment(path, "nope", text="x", author="a", by="person"),
         lambda: resolve_doc_comment(path, "nope", True),
         lambda: delete_doc_comment(path, "nope"),
     ):
@@ -143,7 +143,7 @@ def test_a_damaged_store_is_readable_as_empty_but_cannot_be_replaced(
 def test_a_comment_is_edited_and_marked_sent_without_losing_its_replies(tmp_path: Path) -> None:
     path = _doc(tmp_path)
     made = add_doc_comment(path, block=1, text="First", author="Ana", sent=False, quote=" words ")
-    reply_to_doc_comment(path, made["id"], text="Noted", author="coscribe")
+    reply_to_doc_comment(path, made["id"], text="Noted", author="coscribe", by="coscribe")
 
     edit_doc_comment(path, made["id"], "  Second  ")
     mark_doc_comment_sent(path, made["id"])

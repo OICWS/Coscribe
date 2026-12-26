@@ -271,6 +271,31 @@ def test_pages_are_built_in_file_name_order_with_numbers_compared_as_numbers(
     assert report.ok and report.changed == titles
 
 
+_EXAMPLE = "src=&quot;2-body.svg&quot; or href='2-body.svg'"
+
+
+@pytest.mark.parametrize(
+    ("extra", "slides"),
+    [
+        (f'<desc id="notes">{_EXAMPLE}</desc>', 3),
+        (f'<text x="9" y="300" font-size="20">{_EXAMPLE}</text>', 3),
+        (f"<!-- {_EXAMPLE} -->", 3),
+        ('<image href="2-body.svg" x="9" y="300" width="90" height="50"/>', 2),
+        ('<image href="./2-BODY.svg" x="9" y="300" width="90" height="50"/>', 2),
+    ],
+)
+def test_only_a_page_that_is_placed_as_a_picture_is_no_slide(  # Bug 204
+    tmp_path: Path, extra: str, slides: int
+) -> None:
+    folder = tmp_path / "pages"
+    _pages(folder, ["1-cover.svg", "2-body.svg", "3-end.svg"])
+    cover = folder / "1-cover.svg"
+    text = cover.read_text(encoding="utf-8").replace("</svg>", f"{extra}</svg>")
+    cover.write_text(text, encoding="utf-8")
+
+    assert len(page_files(folder)) == slides
+
+
 def test_a_rebuild_reports_only_the_pages_that_changed(tmp_path: Path) -> None:
     pages = tmp_path / "pages"
     _pages(pages, ["1.svg", "2.svg"])
@@ -403,6 +428,34 @@ def test_a_count_in_another_unit_is_known_and_a_rounded_one_is_not() -> None:
         assert known_as(written), written
     assert not known_as("140 万亿元")
     assert number_values("100km") == [("100", Decimal(100))]
+
+
+@pytest.mark.parametrize(
+    ("source", "shown", "flagged"),
+    [
+        ("Net change: -126.5 units", "Net change: 126.5 units", "126.5"),
+        ("Net change: 126.5 units", "Net change: -126.5 units", "-126.5"),
+        ("净变化 −64.75 吨", "净变化 +64.75 吨", "64.75"),
+        ("同比 64.75%", "同比-64.75%", "-64.75"),
+        ("-$126.5", "$126.5", "126.5"),
+        ("Net change: -126.5 units", "Net change: –126.5 units", ""),
+        ("-126.5 and 126.5", "126.5", ""),
+        ("(126.5)", "-126.5", ""),
+        ("2019-2023", "2023", ""),
+        ("5万-10.5万", "10.5万", ""),
+        ("COVID-19.5", "19.5", ""),
+        ("range 100 -126.5", "126.5", ""),
+        ("- 126.5 units", "126.5 units", ""),
+    ],
+)
+def test_a_number_with_the_other_sign_is_a_warning(
+    tmp_path: Path, source: str, shown: str, flagged: str
+) -> None:
+    body = f'<text x="64" y="400" font-size="24" fill="#1E2A36">{shown}</text>'
+    _, warnings = _findings(tmp_path, body, sources=[source])
+    signs = [w for w in warnings if "other sign" in w]
+    assert len(signs) == bool(flagged) and warnings == signs
+    assert not flagged or f"sign: {flagged}." in signs[0]
 
 
 def test_a_unit_spelled_out_in_brackets_is_not_a_claim() -> None:

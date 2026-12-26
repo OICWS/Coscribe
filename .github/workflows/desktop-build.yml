@@ -1,4 +1,4 @@
-name: desktop build (Windows)
+name: Desktop Build (Windows)
 
 # Manual-only: a heavy job, not run on every push. This is the Electron
 # shell, the only desktop build since the migration's Phase 4 cutover --

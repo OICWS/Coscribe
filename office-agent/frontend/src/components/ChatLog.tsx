@@ -9,14 +9,9 @@ import { type PptxShapeCapture } from "./PptxShapeOverlay";
 import { type PlanChoice, type PlanItem } from "./PlanCard";
 import { type FolderActions } from "./folderActions";
 import { type DraftCards } from "./workflow";
-import { type TaskDraftItem } from "./chatlog/index";
-import { MessageActionsContext, NO_CONNECTOR_TOOLS } from "./chatlog/index";
 import { useMessageActions } from "../lib/messageActions";
 import type { ComposerDraft } from "../lib/steerNotes";
-import { ConversationSkeleton } from "./Skeleton";
-import { ChatContexts } from "./chatlog/index";
-import { ToolRunGroupView } from "./chatlog/index";
-import { TurnView, LogItemView } from "./chatlog/index";
+import { ChatContexts, ConversationSkeleton, HistorySkeleton, LogItemView, MessageActionsContext, NO_CONNECTOR_TOOLS, ToolRunGroupView, TurnView, type TaskDraftItem } from "./chatlog/index";
 import type { ApprovalScope } from "../types/session";
 
 interface ChatLogProps {
@@ -164,6 +159,7 @@ export function ChatLog({
         {olderStatus === "loading" && (
           <p className="self-center text-xs text-[var(--muted)]">{chat("earlier")}</p>
         )}
+        {loading && !turns.some((turn) => turn.userItem) && <HistorySkeleton />}
         {olderTurns.map((turn, i) => (
           // Read-only: the server's history starts after the compaction, so these can't be cut.
           <TurnView

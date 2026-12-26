@@ -152,7 +152,9 @@ def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any
             splitPos=split,
             dLbls=shown,
         )
-    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart, "scatter": ScatterChart}
+    if kind == "scatter":
+        return ScatterChart(scatterStyle="lineMarker", dLbls=shown)
+    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart}
     return kinds[kind](dLbls=shown)
 
 
@@ -283,7 +285,7 @@ def _text_categories(workbook: Workbook, series: Any) -> None:
         series.cat = AxDataSource(strRef=StrRef(f=ref.f))
 
 
-def _cache_series(workbook: Workbook, chart: Any) -> None:
+def cache_series(workbook: Workbook, chart: Any) -> None:
     """Write each series' values and labels into the chart itself, as Excel does. A program that
     shows a chart without recalculating the workbook (a file preview, a web viewer, a checker
     that reads the chart part) otherwise finds a chart with no data. A cache that can't be known
@@ -326,7 +328,7 @@ def refresh_chart_caches(workbook: Workbook) -> None:
     later write changed would otherwise leave its chart showing the old value."""
     for sheet in workbook.worksheets:
         for chart in getattr(sheet, "_charts", []):
-            _cache_series(workbook, chart)
+            cache_series(workbook, chart)
 
 
 def _colours(given: list[str], count: int) -> list[str]:
@@ -358,8 +360,13 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
             series.graphicalProperties.line = LineProperties(noFill=True)
         elif kind == "line":
             series.graphicalProperties.line.solidFill = color
+            # Excel bends a line through its points when the file doesn't say.
+            _set(series, smooth=False)
         else:
             series.graphicalProperties.solidFill = color
+            if kind in ("column", "bar"):
+                # Excel draws a negative bar white when the file doesn't say.
+                _set(series, invertIfNegative=False)
 
 
 def _rich(text: str | None, font: dict[str, Any] | None, bold: bool = False) -> Any:
@@ -379,6 +386,25 @@ def _title(text: str | None, font: dict[str, Any] | None, bold: bool = False) ->
     if not text:
         return None
     return Title(tx=_rich(text, font, bold), overlay=False) if font else text
+
+
+def _split_some(chart: Any, given: int | None) -> None:
+    """Leave the main pie a slice of its own: with every one in the second, it is one colour."""
+    left, first, right, last = _bounds(chart.series[0].val.numRef.f.rsplit("!", 1)[-1])
+    slices = max(last - first, right - left) + 1
+    if slices < 2:
+        raise ValueError("A second pie needs at least two slices: use kind `pie`")
+    if given is not None and given >= slices:
+        raise ValueError(f"`split` {given} moves all {slices} slices out of the main pie: lower it")
+    _set(chart, splitPos=min(chart.splitPos, slices - 1))
+
+
+def _keep_off_the_plot(chart: Any, kind: str) -> None:
+    """Excel lays a title or a legend over the plot when the file doesn't say."""
+    axes = [] if kind in PIE_KINDS else [chart.x_axis, chart.y_axis]
+    for item in (chart.legend, *(owner.title for owner in (chart, *axes))):
+        if item is not None:
+            _set(item, overlay=False)
 
 
 def _run_font(font: dict[str, Any] | None, bold: bool = False) -> Any:
@@ -571,6 +597,8 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         bool(op.get("by_rows")),
     )
     _refuse_text_numbers(workbook, chart)
+    if op["kind"] in ("pie_of_pie", "bar_of_pie"):
+        _split_some(chart, op.get("split"))
     if op.get("legend") is False:
         chart.legend = None
     font = op.get("font")
@@ -585,10 +613,14 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
             # openpyxl puts both value axes on the left; a reader that finds the axes by their
             # side sees no horizontal one.
             _set(chart.x_axis, axPos="b")
+        else:
+            # Next to the axis, a category's name stands on its negative bar.
+            _set(chart.x_axis, tickLblPos="low")
         if op.get("gridlines") is False:
             _set(chart.x_axis, majorGridlines=None)
             _set(chart.y_axis, majorGridlines=None)
         _axes(chart, op)
+    _keep_off_the_plot(chart, op["kind"])
     _colour_series(chart, op["kind"], op.get("colors", []))
     if op.get("point_labels"):
         _point_labels(workbook, chart, op["point_labels"], source_name, font)
@@ -639,7 +671,7 @@ def _scale(colors: list[str]) -> Any:
     return ColorScale(cfvo=kinds, color=[Color(rgb=c) for c in colors])
 
 
-def _conditional_rule(op: dict[str, Any]) -> Any:
+def conditional_rule(op: dict[str, Any]) -> Any:
     from openpyxl.formatting.rule import DataBar, FormatObject, Rule
     from openpyxl.styles import Font, PatternFill
     from openpyxl.styles.colors import Color
@@ -666,10 +698,10 @@ def _conditional_rule(op: dict[str, Any]) -> Any:
 
 
 def _conditional(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).conditional_formatting.add(op["range"], _conditional_rule(op))
+    _sheet(workbook, op["sheet"]).conditional_formatting.add(op["range"], conditional_rule(op))
 
 
-def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
+def validation_rule(op: dict[str, Any]) -> Any:
     from openpyxl.worksheet.datavalidation import DataValidation
 
     if "list" in op:
@@ -691,7 +723,11 @@ def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
         showErrorMessage=message is not None,
     )
     validation.add(op["range"])
-    _sheet(workbook, op["sheet"]).add_data_validation(validation)
+    return validation
+
+
+def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
+    _sheet(workbook, op["sheet"]).add_data_validation(validation_rule(op))
 
 
 def _print(workbook: Workbook, op: dict[str, Any]) -> None:
@@ -707,8 +743,11 @@ def _print(workbook: Workbook, op: dict[str, Any]) -> None:
         sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = int(op["fit_width"]), 0
     if op.get("repeat_rows"):
         sheet.print_title_rows = str(op["repeat_rows"])
+        sheet.defined_names.pop("_xlnm.Print_Titles", None)
     if op.get("area"):
         sheet.print_area = str(op["area"])
+        # One worked out by a formula would stand beside it.
+        sheet.defined_names.pop("_xlnm.Print_Area", None)
 
 
 def _name(workbook: Workbook, op: dict[str, Any]) -> None:

@@ -5,132 +5,39 @@ directly, because python-docx knows neither comment threads
 
 from __future__ import annotations
 
-import io
-import posixpath
 import re
 import secrets
-import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 from coscribe_docx import SYMBOLS, read_paragraph
-from coscribe_ooxml import assert_wml_valid
+from coscribe_docx.package import (
+    COMMENTS,
+    COMMENTS_EX,
+    MC_NS,
+    W14,
+    W14_NS,
+    W15,
+    W15_NS,
+    W_NS,
+    Package,
+    W,
+)
 from lxml import etree
 
+from ..._known_fields import refuse_unknown_fields
+from ..._native_docx_tracks._constants import unused_ids
 from ..._native_docx_tracks.spans import line_breaks, own_runs, paragraph_items
 from ..._native_docx_tracks.tracks import _norm, _span
+from ._tracked import TEXT, Revision, other_changes, place, revisions, settle
 
-_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-_W14_NS = "http://schemas.microsoft.com/office/word/2010/wordml"
-_W15_NS = "http://schemas.microsoft.com/office/word/2012/wordml"
-_MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
-_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
-_CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
-W = f"{{{_W_NS}}}"
-W14 = f"{{{_W14_NS}}}"
-W15 = f"{{{_W15_NS}}}"
-
-_DOCUMENT = "word/document.xml"
-_COMMENTS = (
-    "word/comments.xml",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml",
-    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments",
-)
-_COMMENTS_EX = (
-    "word/commentsExtended.xml",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml",
-    "http://schemas.microsoft.com/office/2011/relationships/commentsExtended",
-)
-# Every other revision WordprocessingML marks: moves, and changes to formatting, tables and lists.
-_OTHER_CHANGES = (
-    "moveFrom",
-    "moveTo",
-    "rPrChange",
-    "pPrChange",
-    "sectPrChange",
-    "tblPrChange",
-    "tblPrExChange",
-    "tblGridChange",
-    "trPrChange",
-    "tcPrChange",
-    "cellIns",
-    "cellDel",
-    "cellMerge",
-    "numberingChange",
-)
 _COMMENT_MARKS = {f"{W}commentRangeStart", f"{W}commentRangeEnd"}
 _TEXT_CAP = 400
 
 
-class _Package:
-    """The .docx zip as named parts, with the XML ones parsed on demand."""
-
-    def __init__(self, data: bytes) -> None:
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            self._entries = {name: z.read(name) for name in z.namelist()}
-        self._parsed: dict[str, Any] = {}
-        self.document = self.xml(_DOCUMENT)
-        if self.document is None:
-            raise ValueError("not a Word document: word/document.xml is missing")
-
-    def xml(self, name: str) -> Any:
-        if name not in self._parsed:
-            raw = self._entries.get(name)
-            self._parsed[name] = None if raw is None else etree.fromstring(raw)
-        return self._parsed[name]
-
-    def part(self, spec: tuple[str, str, str], root_tag: str, nsmap: dict[str, str]) -> Any:
-        """The document's part of this relationship type, created when missing."""
-        default_name, content_type, rel_type = spec
-        rels = self.xml("word/_rels/document.xml.rels")
-        for rel in rels:
-            if rel.get("Type") == rel_type and rel.get("TargetMode") != "External":
-                name = posixpath.normpath(posixpath.join("word", rel.get("Target", "")))
-                found = self.xml(name.lstrip("/"))
-                if found is not None:
-                    return found
-        root = etree.Element(root_tag, nsmap=nsmap)
-        self._parsed[default_name] = root
-        used = {rel.get("Id") for rel in rels}
-        rel_id = next(f"rId{n}" for n in range(1, len(used) + 2) if f"rId{n}" not in used)
-        etree.SubElement(
-            rels,
-            f"{{{_REL_NS}}}Relationship",
-            Id=rel_id,
-            Type=rel_type,
-            Target=posixpath.basename(default_name),
-        )
-        types = self.xml("[Content_Types].xml")
-        etree.SubElement(
-            types, f"{{{_CT_NS}}}Override", PartName=f"/{default_name}", ContentType=content_type
-        )
-        return root
-
-    def existing(self, spec: tuple[str, str, str]) -> Any:
-        rels = self.xml("word/_rels/document.xml.rels")
-        for rel in rels if rels is not None else []:
-            if rel.get("Type") == spec[2] and rel.get("TargetMode") != "External":
-                return self.xml(posixpath.normpath(posixpath.join("word", rel.get("Target", ""))))
-        return None
-
-    def to_bytes(self) -> bytes:
-        out = io.BytesIO()
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-            names = list(self._entries) + [n for n in self._parsed if n not in self._entries]
-            for name in names:
-                tree = self._parsed.get(name)
-                blob = (
-                    etree.tostring(tree, xml_declaration=True, encoding="UTF-8", standalone=True)
-                    if tree is not None
-                    else self._entries[name]
-                )
-                z.writestr(name, blob)
-        return out.getvalue()
-
-
-def _text(element: Any, tag: str = "t") -> str:
-    return "".join(t.text or "" for t in element.iter(f"{W}{tag}"))
+def _text(element: Any) -> str:
+    return "".join(t.text or "" for t in element.iter(f"{W}t"))
 
 
 def _cap(text: str) -> str:
@@ -144,27 +51,34 @@ def _is_heading(paragraph: Any) -> bool:
     return paragraph.find(f"{W}pPr/{W}outlineLvl") is not None
 
 
-def _changes(document: Any) -> Iterator[Any]:
-    """Insertions and deletions of text. Those inside `w:rPr` only mark a
-    paragraph's end as inserted or deleted, and are counted as other changes."""
-    for el in document.iter(f"{W}ins", f"{W}del"):
-        if el.getparent().tag != f"{W}rPr":
-            yield el
-
-
-def _comment_threads(pkg: _Package) -> tuple[list[Any], dict[str, dict[str, str]]]:
-    """The comments, and for each comment's last paragraph id its
-    `commentsExtended` entry (`parent`, `done`)."""
-    comments = pkg.existing(_COMMENTS)
-    extended = pkg.existing(_COMMENTS_EX)
-    entries: dict[str, dict[str, str]] = {}
-    for ex in extended if extended is not None else []:
-        if ex.tag == f"{W15}commentEx":
-            entries[ex.get(f"{W15}paraId", "")] = {
-                "parent": ex.get(f"{W15}paraIdParent", ""),
-                "done": ex.get(f"{W15}done", "0"),
-            }
-    return (list(comments.iter(f"{W}comment")) if comments is not None else []), entries
+def _threads(pkg: Package) -> tuple[list[Any], dict[str, dict[str, Any]]]:
+    """The comments, and for the id of each comment's last paragraph what
+    `commentsExtended` says of it: the first comment of its thread (`root`, its own id for a
+    first comment) and whether it is `done`."""
+    comments = pkg.existing(COMMENTS)
+    extended = pkg.existing(COMMENTS_EX)
+    found = list(comments.iter(f"{W}comment")) if comments is not None else []
+    known = {_last_para_id(comment) for comment in found} - {""}
+    entries = {
+        ex.get(f"{W15}paraId", ""): ex
+        for ex in (extended if extended is not None else ())
+        if ex.tag == f"{W15}commentEx"
+    }
+    threads = {}
+    for para_id, entry in entries.items():
+        # A reply can be stored before the comment it answers, or answer another reply.
+        root, seen = para_id, {para_id}
+        while (above := entries.get(root)) is not None:
+            parent = above.get(f"{W15}paraIdParent", "")
+            if parent not in known or parent in seen:
+                break
+            seen.add(parent)
+            root = parent
+        threads[para_id] = {
+            "root": root,
+            "done": entry.get(f"{W15}done", "0").strip().lower() in ("1", "true", "on"),
+        }
+    return found, threads
 
 
 def _last_para_id(comment: Any) -> str:
@@ -172,44 +86,49 @@ def _last_para_id(comment: Any) -> str:
     return paragraphs[-1].get(f"{W14}paraId", "") if paragraphs else ""
 
 
+def _listed(revision: Revision, under: str) -> dict[str, object]:
+    return {
+        "id": revision.id,
+        "kind": revision.kind,
+        **({"of": revision.of} if revision.of != TEXT else {}),
+        **({"part": revision.part} if revision.part else {}),
+        "author": revision.author,
+        "date": revision.element.get(f"{W}date", ""),
+        "text": _cap(revision.text),
+        "under": under,
+    }
+
+
 def read_review(data: bytes) -> dict[str, Any]:
-    pkg = _Package(data)
+    pkg = Package(data)
     changes: list[dict[str, object]] = []
     anchors: dict[str, list[str]] = {}
-    open_ranges: set[str] = set()
-    heading = ""
-    text_changes = set(_changes(pkg.document))
-    for el in pkg.document.iter():
-        if el.tag == f"{W}p" and _is_heading(el):
-            heading = _text(el)
-        elif el in text_changes:
-            changes.append(
-                {
-                    "id": el.get(f"{W}id", ""),
-                    "kind": "insert" if el.tag == f"{W}ins" else "delete",
-                    "author": el.get(f"{W}author", ""),
-                    "date": el.get(f"{W}date", ""),
-                    "text": _cap(_text(el, "t" if el.tag == f"{W}ins" else "delText")),
-                    "under": heading,
-                }
-            )
-        elif el.tag == f"{W}commentRangeStart":
-            open_ranges.add(el.get(f"{W}id", ""))
-        elif el.tag == f"{W}commentRangeEnd":
-            open_ranges.discard(el.get(f"{W}id", ""))
-        elif el.tag == f"{W}t" or (el.tag in SYMBOLS and el.getparent().tag == f"{W}r"):
-            for comment_id in open_ranges:
-                anchors.setdefault(comment_id, []).append(SYMBOLS.get(el.tag, el.text or ""))
-    other = sum(1 for name in _OTHER_CHANGES for _ in pkg.document.iter(f"{W}{name}"))
-    other += sum(1 for el in pkg.document.iter(f"{W}ins", f"{W}del") if el not in text_changes)
+    listed = {
+        revision.element: revision for revision in revisions(pkg) if revision.original is None
+    }
+    for _, root in pkg.stories():
+        open_ranges: set[str] = set()
+        heading = ""
+        for el in root.iter():
+            if el.tag == f"{W}p" and _is_heading(el):
+                heading = _text(el)
+            elif el in listed:
+                changes.append(_listed(listed[el], heading))
+            elif el.tag == f"{W}commentRangeStart":
+                open_ranges.add(el.get(f"{W}id", ""))
+            elif el.tag == f"{W}commentRangeEnd":
+                open_ranges.discard(el.get(f"{W}id", ""))
+            elif el.tag == f"{W}t" or (el.tag in SYMBOLS and el.getparent().tag == f"{W}r"):
+                for comment_id in open_ranges:
+                    anchors.setdefault(comment_id, []).append(SYMBOLS.get(el.tag, el.text or ""))
 
-    comment_elements, entries = _comment_threads(pkg)
-    by_para: dict[str, dict[str, Any]] = {}
+    comments, threads = _threads(pkg)
     items: list[dict[str, Any]] = []
-    for comment in comment_elements:
+    by_para: dict[str, dict[str, Any]] = {}
+    for comment in comments:
         comment_id = comment.get(f"{W}id", "")
         para_id = _last_para_id(comment)
-        entry = entries.get(para_id, {})
+        thread = threads.get(para_id, {})
         item: dict[str, Any] = {
             "id": comment_id,
             "author": comment.get(f"{W}author", ""),
@@ -217,71 +136,39 @@ def read_review(data: bytes) -> dict[str, Any]:
             "date": comment.get(f"{W}date", ""),
             "text": "\n".join(_text(p) for p in comment.findall(f"{W}p")),
             "anchor": _cap("".join(anchors.get(comment_id, []))),
-            "done": entry.get("done") == "1",
+            "done": thread.get("done", False),
             "replies": [],
         }
-        parent = by_para.get(entry.get("parent", ""))
-        if parent is not None:
+        items.append(item)
+        if thread.get("root", para_id) == para_id:
+            by_para[para_id] = item
+    first = []
+    for comment, item in zip(comments, items, strict=True):
+        para_id = _last_para_id(comment)
+        parent = by_para.get(threads.get(para_id, {}).get("root", ""), item)
+        if parent is item:
+            first.append(item)
+        else:
             del item["anchor"], item["replies"]
             parent["replies"].append(item)
-        else:
-            items.append(item)
-        if para_id:
-            by_para[para_id] = parent if parent is not None else item
-    return {"changes": changes, "other_changes": other, "comments": items}
+    others = other_changes(pkg)
+    return {
+        "changes": changes,
+        "other_changes": sum(others.values()),
+        **(
+            {"other_kinds": [f"{n} {what}{place(part)}" for (part, what), n in others.items()]}
+            if others
+            else {}
+        ),
+        "comments": first,
+    }
 
 
-def _keep_comment_marks(el: Any) -> None:
-    """Comment anchors inside a change being removed stay in the document,
-    or their comments would point at nothing."""
-    parent = el.getparent()
-    for mark in list(el.iter(*_COMMENT_MARKS, f"{W}commentReference")):
-        if mark.tag == f"{W}commentReference":
-            mark = mark.getparent()
-            if mark.tag != f"{W}r":
-                continue
-        mark.getparent().remove(mark)
-        parent.insert(parent.index(el), mark)
+def _comment_ids(pkg: Package) -> Iterator[int]:
+    return unused_ids(*(r for r in (pkg.document, pkg.existing(COMMENTS)) if r is not None))
 
 
-def _unwrap(el: Any) -> None:
-    parent = el.getparent()
-    at = parent.index(el)
-    for child in list(el):
-        parent.insert(at, child)
-        at += 1
-    parent.remove(el)
-
-
-def _settle(el: Any, accept: bool) -> None:
-    keep = (el.tag == f"{W}ins") == accept
-    if keep:
-        for deleted in el.iter(f"{W}delText", f"{W}delInstrText"):
-            deleted.tag = f"{W}t" if deleted.tag == f"{W}delText" else f"{W}instrText"
-        _unwrap(el)
-    else:
-        _keep_comment_marks(el)
-        el.getparent().remove(el)
-
-
-def _settle_all(document: Any, accept: bool) -> int:
-    found = list(_changes(document))
-    for el in found:
-        _settle(el, accept)
-    return len(found)
-
-
-def _next_id(pkg: _Package, comments: Any) -> int:
-    ids = [
-        int(v)
-        for root in (pkg.document, comments)
-        for e in root.iter()
-        if (v := e.get(f"{W}id", "")).isdigit()
-    ]
-    return max(ids, default=0) + 1
-
-
-def _new_para_id(pkg: _Package, comments: Any) -> str:
+def _new_para_id(pkg: Package, comments: Any) -> str:
     used = {e.get(f"{W14}paraId") for root in (pkg.document, comments) for e in root.iter(f"{W}p")}
     while True:
         # Word requires paragraph ids below 0x80000000.
@@ -342,49 +229,97 @@ def _reference_run(comment_id: int) -> Any:
     return run
 
 
-def _declaring_w14(pkg: _Package, root: Any) -> Any:
+def _declaring_w14(pkg: Package, root: Any) -> Any:
     """The comments part with `w14` declared and marked ignorable, as Word
     writes it, so paragraph ids added to it are valid. lxml cannot add a
     namespace to an existing element, so the root is rebuilt."""
-    if root.nsmap.get("w14") == _W14_NS and "w14" in root.get(f"{{{_MC_NS}}}Ignorable", "").split():
+    if root.nsmap.get("w14") == W14_NS and "w14" in root.get(f"{{{MC_NS}}}Ignorable", "").split():
         return root
-    nsmap = {**root.nsmap, "w14": _W14_NS, "mc": _MC_NS}
+    nsmap = {**root.nsmap, "w14": W14_NS, "mc": MC_NS}
     rebuilt = etree.Element(root.tag, nsmap=nsmap, attrib=dict(root.attrib))
     rebuilt.extend(list(root))
-    ignorable = root.get(f"{{{_MC_NS}}}Ignorable", "").split()
-    rebuilt.set(f"{{{_MC_NS}}}Ignorable", " ".join([*ignorable, "w14"]))
-    for name, tree in pkg._parsed.items():
-        if tree is root:
-            pkg._parsed[name] = rebuilt
-    return rebuilt
+    ignorable = root.get(f"{{{MC_NS}}}Ignorable", "").split()
+    rebuilt.set(f"{{{MC_NS}}}Ignorable", " ".join([*ignorable, "w14"]))
+    return pkg.replace(root, rebuilt)
+
+
+def _writable_comments(pkg: Package) -> Any:
+    return _declaring_w14(pkg, pkg.part(COMMENTS, f"{W}comments", {"w": W_NS}))
+
+
+def unused_comment_ids(package: bytes) -> Iterator[int]:
+    return _comment_ids(Package(package))
+
+
+def add_comments(package: bytes, author: str, texts: dict[int, str]) -> bytes:
+    """The file with the comments whose places the body already marks. Those the body still
+    marks from before stay; one whose place is gone goes with it."""
+    pkg = Package(package)
+    comments = _writable_comments(pkg)
+    placed = {
+        mark.get(f"{W}id")
+        for _, root in pkg.stories()
+        for mark in root.iter(f"{W}commentRangeStart", f"{W}commentReference")
+    }
+    for comment in comments.findall(f"{W}comment"):
+        if comment.get(f"{W}id") not in placed:
+            comments.remove(comment)
+    for comment_id, text in texts.items():
+        para_id = _new_para_id(pkg, comments)
+        comments.append(_comment_element(comment_id, author, text, para_id))
+    return pkg.to_bytes()
+
+
+_FIELDS: dict[str, tuple[str, ...]] = {
+    "accept": ("change",),
+    "reject": ("change",),
+    "accept_all": (),
+    "reject_all": (),
+    "resolve": ("comment",),
+    "reopen": ("comment",),
+    "reply": ("comment", "text"),
+    "comment": ("on", "text"),
+}
 
 
 class _Review:
     """One edit: every operation applied to the parsed parts, then saved once."""
 
     def __init__(self, data: bytes, author: str) -> None:
-        self.pkg = _Package(data)
+        self.pkg = Package(data)
         self.author = author.strip() or "Coscribe"
-        self.comments = _declaring_w14(
-            self.pkg, self.pkg.part(_COMMENTS, f"{W}comments", {"w": _W_NS})
-        )
+        self.left: list[tuple[Revision, str]] = []
+        self._comments: Any = None
         self._extended: Any = None
+
+    @property
+    def comments(self) -> Any:
+        if self._comments is None:
+            self._comments = _writable_comments(self.pkg)
+        return self._comments
 
     @property
     def extended(self) -> Any:
         if self._extended is None:
             self._extended = self.pkg.part(
-                _COMMENTS_EX,
+                COMMENTS_EX,
                 f"{W15}commentsEx",
-                {"w15": _W15_NS, "mc": _MC_NS},
+                {"w15": W15_NS, "mc": MC_NS},
             )
-            self._extended.set(f"{{{_MC_NS}}}Ignorable", "w15")
+            self._extended.set(f"{{{MC_NS}}}Ignorable", "w15")
         return self._extended
 
-    def _change(self, change_id: str) -> list[Any]:
-        found = [el for el in _changes(self.pkg.document) if el.get(f"{W}id") == change_id]
+    def _change(self, change_id: str) -> list[Revision]:
+        found = [revision for revision in revisions(self.pkg) if revision.id == change_id]
         if not found:
             raise ValueError(f"no tracked change with id {change_id}")
+        authors = sorted({revision.author for revision in found})
+        if len(authors) > 1:
+            raise ValueError(
+                f"{len(found)} changes by {', '.join(authors)} share the id {change_id} in this "
+                "file, so it does not say which is meant: accept or reject one author's changes "
+                "with AcceptTrackedChanges or RejectTrackedChanges"
+            )
         return found
 
     def _comment(self, comment_id: str) -> Any:
@@ -414,37 +349,38 @@ class _Review:
     def _thread(self, comment_id: str) -> list[Any]:
         """The thread's first comment and its replies."""
         comment = self._comment(comment_id)
-        parent = self._entry(self._para_id(comment)).get(f"{W15}paraIdParent")
-        if parent:
-            comment = next(
-                (c for c in self.comments.iter(f"{W}comment") if _last_para_id(c) == parent),
-                comment,
-            )
-        root = self._para_id(comment)
-        replies = [
-            c
-            for c in self.comments.iter(f"{W}comment")
-            if c is not comment and self._entry(self._para_id(c)).get(f"{W15}paraIdParent") == root
-        ]
-        return [comment, *replies]
+        comments, threads = _threads(self.pkg)
+        roots = {
+            c: threads.get(para_id, {}).get("root", para_id)
+            for c in comments
+            if (para_id := _last_para_id(c))
+        }
+        root = roots.get(comment)
+        if root is None:
+            return [comment]
+        first = next((c for c in comments if _last_para_id(c) == root), comment)
+        return [first, *(c for c in comments if c is not first and roots.get(c) == root)]
 
     def _add_comment(self, text: str) -> tuple[int, str]:
         if not text.strip():
             raise ValueError("a comment needs text")
-        comment_id = _next_id(self.pkg, self.comments)
+        comment_id = next(_comment_ids(self.pkg))
         para_id = _new_para_id(self.pkg, self.comments)
         self.comments.append(_comment_element(comment_id, self.author, text, para_id))
         return comment_id, para_id
 
     def apply(self, op: dict[str, Any]) -> str:
         kind = op.get("op")
+        if str(kind) in _FIELDS:
+            refuse_unknown_fields(op, {"op", *_FIELDS[str(kind)]}, str(kind))
         if kind in ("accept", "reject"):
             change_id = str(op.get("change", ""))
-            for el in self._change(change_id):
-                _settle(el, kind == "accept")
+            _, left = settle(self.pkg, self._change(change_id), kind == "accept")
+            if left:
+                raise ValueError(f"change {change_id} can't be {kind}ed here: {left[0][1]}")
             return f"{kind}ed change {change_id}"
         if kind in ("accept_all", "reject_all"):
-            count = _settle_all(self.pkg.document, kind == "accept_all")
+            count, self.left = settle(self.pkg, revisions(self.pkg), kind == "accept_all", whose="")
             return f"{kind.replace('_all', 'ed')} {count} changes"
         if kind in ("resolve", "reopen"):
             for comment in self._thread(str(op.get("comment", ""))):
@@ -465,6 +401,7 @@ class _Review:
         root = self._thread(parent_id)[0]
         root_id = root.get(f"{W}id")
         root_para = self._para_id(root)
+        self._entry(root_para)
         comment_id, para_id = self._add_comment(text)
         self._entry(para_id).set(f"{W15}paraIdParent", root_para)
         marks = {
@@ -506,20 +443,12 @@ class _Review:
             raise ValueError("the comment cannot be put on exactly these words")
         return f"added comment {comment_id}"
 
-    def finish(self) -> bytes:
-        assert_wml_valid(self.pkg.document, "EditDocumentReview")
-        assert_wml_valid(self.comments, "EditDocumentReview comments")
-        return self.pkg.to_bytes()
-
 
 def edit_review(
-    data: bytes,
-    operations: list[dict[str, Any]],
-    author: str,
-    plan: Callable[[bytes, dict[str, bytes], Any], None],
-) -> tuple[bytes, list[str]]:
-    """The file with every operation applied, in order; any failure raises
-    before anything is returned, so nothing is half done."""
+    data: bytes, operations: list[dict[str, Any]], author: str
+) -> tuple[Package, list[str], list[tuple[Revision, str]]]:
+    """The file with every operation applied, in order, what each did, and the changes that
+    could not be settled; any failure raises, so nothing is half done."""
     if not operations:
         raise ValueError("operations is empty")
     review = _Review(data, author)
@@ -529,13 +458,4 @@ def edit_review(
             done.append(review.apply(op))
         except ValueError as exc:
             raise ValueError(f"operation {i + 1}: {exc}") from exc
-    plan(
-        etree.tostring(review.pkg.document),
-        {
-            key: etree.tostring(tree, xml_declaration=True, encoding="UTF-8", standalone=True)
-            for key, tree in review.pkg._parsed.items()
-            if tree is not None and tree.tag in {f"{W}comments", f"{W15}commentsEx"}
-        },
-        review.pkg.xml("word/_rels/document.xml.rels"),
-    )
-    return review.finish(), done
+    return review.pkg, done, review.left

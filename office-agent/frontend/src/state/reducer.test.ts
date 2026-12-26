@@ -21,16 +21,10 @@ function run(state: ChatState, ...actions: ChatAction[]): ChatState {
 
 const user = (id: string, text: string, turnIndex: number): Of<"user"> => ({ id, kind: "user", text, turnIndex });
 const agentItem = (id: string, text: string, streaming: boolean): Of<"agent"> => ({
-  id,
-  kind: "agent",
-  text,
-  streaming,
+  id, kind: "agent", text, streaming,
 });
 const toolItem = (id: string, toolName: string, rest: Partial<Of<"tool">> = {}): Of<"tool"> => ({
-  id,
-  kind: "tool",
-  toolName,
-  arguments: {},
+  id, kind: "tool", toolName, arguments: {},
   ...rest,
 });
 const approvalItem = (id: string, status: Of<"approval">["status"], rest: Partial<Of<"approval">> = {}): Of<"approval"> => ({
@@ -69,6 +63,12 @@ describe("state", () => {
     workspace_explicit: true,
     environment: "env_1",
   };
+
+  it("keeps usage on state refresh but forgets the old model’s cache and usage on switch", () => {
+    const state = stateWith({ model: "m1", totalTokens: 1234, usageEstimated: true, cacheStats: { cacheReadTokens: 1100, inputTokens: 1200, hitRate: 0.92 } });
+    expect(run(state, event).totalTokens).toBe(1234);
+    expect(run(state, { ...event, model: "m2" })).toMatchObject({ totalTokens: 0, usageEstimated: false, cacheStats: null });
+  });
 
   it("replaces every thread setting at once", () => {
     const next = run(stateWith(), event);

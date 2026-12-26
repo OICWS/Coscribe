@@ -109,6 +109,8 @@ function MenuPopup<T extends string | number>({
   onMove: () => void;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
+  // In a modal dialog only the dialog's own content is in reach.
+  const [host] = useState(() => trigger.current?.closest("dialog") ?? document.body);
   const enabledItems = () => [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("[role=menuitemradio]:not(:disabled)") ?? [])];
 
   useLayoutEffect(() => {
@@ -147,8 +149,10 @@ function MenuPopup<T extends string | number>({
     if (event.key === "Escape") {
       event.preventDefault();
       onClose(true);
-    } else if (event.key === "Tab") onClose(false);
-    else if (event.key === "ArrowDown") move(at + 1);
+    } else if (event.key === "Tab") {
+      // The menu hangs off the page or its dialog, so the browser has to count the next stop from the trigger.
+      onClose(true);
+    } else if (event.key === "ArrowDown") move(at + 1);
     else if (event.key === "ArrowUp") move(at < 0 ? items.length - 1 : at - 1);
     else if (event.key === "Home") move(0);
     else if (event.key === "End") move(items.length - 1);
@@ -177,7 +181,7 @@ function MenuPopup<T extends string | number>({
         />
       ))}
     </div>,
-    document.body,
+    host,
   );
 }
 

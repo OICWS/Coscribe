@@ -237,7 +237,10 @@ def test_get_commands_leaves_out_what_a_control_does(
         response = client.get("/api/commands")
 
     assert response.status_code == 200
-    names = {command["name"] for command in response.json()}
+    commands = response.json()
+    names = {command["name"] for command in commands}
+    own = {command["name"] for command in commands if command.get("source") == "app"}
+    assert own == {"compact", "clear", "doctor", "fork", "init", "create-skill"}
     assert {"init", "compact", "clear", "fork", "create-skill"} <= names
     assert not {"plan", "accept-edits", "auto", "stop", "saveworkflow"} & names
 
