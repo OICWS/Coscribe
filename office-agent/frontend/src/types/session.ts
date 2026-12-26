@@ -107,6 +107,8 @@ export interface BackgroundScriptTask {
   pid: number | null;
   /** Why it is settled as interrupted. */
   note: string | null;
+  /** The model heard how it ended, or stopped it itself. */
+  reported?: boolean;
 }
 
 export interface BackgroundScriptLog {

@@ -20,7 +20,7 @@ import {
   ScheduledRunCard,
 } from "../ScheduledRunCard";
 import { CONVERSATION_MESSAGE_PREFIX, ConversationMessageCard } from "../ConversationMessageCard";
-import { BACKGROUND_REPORT_PREFIX, BackgroundTaskReportCard, MONITOR_PREFIX } from "../BackgroundTaskReportCard";
+import { BACKGROUND_REPORT_PREFIX, BackgroundTaskReportCard, MONITOR_PREFIX } from "./BackgroundTaskReportCard";
 import { SUBAGENT_REPORT_PREFIX, SubAgentReportCard } from "../SubAgentReportCard";
 import { TaskDraftCard } from "../TaskDraftCard";
 import { TaskCard } from "./TaskCard";
