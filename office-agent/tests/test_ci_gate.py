@@ -31,11 +31,11 @@ def test_the_sixth_open_pull_request_waits_and_the_first_five_do_not() -> None:
     assert gate.ahead(6, pulls[1:], OWNERS)[1] == []
 
 
-@pytest.mark.parametrize("name", ["codex", "planner"])
-def test_an_agent_with_its_own_limit_may_have_eight_open(name: str) -> None:
-    pulls = [_pull(n, name) for n in range(1, 10)]
-    assert gate.ahead(8, pulls, OWNERS)[1] == []
-    assert gate.ahead(9, pulls, OWNERS) == (name, [1, 2, 3, 4, 5, 6, 7, 8])
+@pytest.mark.parametrize(("name", "limit"), [("codex", 8), ("dots", 16), ("planner", 8)])
+def test_an_agent_with_its_own_limit_may_have_that_many_open(name: str, limit: int) -> None:
+    pulls = [_pull(n, name) for n in range(1, limit + 2)]
+    assert gate.ahead(limit, pulls, OWNERS)[1] == []
+    assert gate.ahead(limit + 1, pulls, OWNERS) == (name, list(range(1, limit + 1)))
 
 
 def test_pull_requests_without_an_agents_label_share_one_limit() -> None:
@@ -45,11 +45,11 @@ def test_pull_requests_without_an_agents_label_share_one_limit() -> None:
 
 def test_older_pull_requests_finish_and_only_dots_waits_for_its_own() -> None:
     old = [_pull(n, "codex", created=OLD) for n in range(1, 9)]
-    old += [_pull(n, "dots", created=OLD) for n in range(11, 19)]
+    old += [_pull(n, "dots", created=OLD) for n in range(101, 117)]
     assert gate.ahead(8, old, OWNERS)[1] == []
     assert gate.ahead(18, old, OWNERS)[1] == []
     assert gate.ahead(20, [*old, _pull(20, "codex")], OWNERS)[1] == []
-    assert len(gate.ahead(20, [*old, _pull(20, "dots")], OWNERS)[1]) == 8
+    assert len(gate.ahead(120, [*old, _pull(120, "dots")], OWNERS)[1]) == 16
 
 
 def test_people_and_bots_have_no_limit() -> None:

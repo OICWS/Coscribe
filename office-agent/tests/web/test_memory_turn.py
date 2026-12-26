@@ -11,8 +11,11 @@ from langchain_core.messages import AIMessage, HumanMessage
 from coscribe.conversation.memory_turn import MemoryTurn
 from coscribe.conversation.workspace_memory import WorkspaceMemory
 from coscribe.runtime_lg import chat_turn
+from coscribe.runtime_lg.messages import extract_images
 from coscribe.tools import WorkspaceScope
 
+from ..test_changed_slides import _deck
+from ..test_changed_slides import drawn as drawn
 from .helpers import FakeToolCallingChatModel, _client_lg, _receive_until, _settings, _tool_call
 
 
@@ -136,6 +139,50 @@ def test_approval_reconnect_reloads_only_the_current_turns_approved_memory(
             )
 
 
+@pytest.mark.usefixtures("drawn")
+def test_resumed_slide_preview_keeps_the_picture_and_current_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory: WorkspaceMemory
+) -> None:
+    _deck(tmp_path / "workspace" / "d.pptx", 3)
+    memory.configure("Original goal", False, memory.view()["revision"])
+    memory.save("presentation-design.md", "Approved palette", None)
+    edit = {"path": "d.pptx", "slide": 2, "find": "Title 2", "replace": "Revised section"}
+    fake = FakeToolCallingChatModel(
+        profile={"image_inputs": True},
+        responses=[
+            AIMessage(content="", tool_calls=[_tool_call("r", "Read", {"path": "d.pptx"})]),
+            AIMessage(content="", tool_calls=[_tool_call("e", "EditSlideText", edit)]),
+            AIMessage(
+                content="", tool_calls=[_tool_call("p", "PreviewSlides", {"path": "d.pptx"})]
+            ),
+            AIMessage(content="Done"),
+        ],
+    )
+    with _client_lg(tmp_path, monkeypatch, fake) as client:
+        with client.websocket_connect("/ws/chat") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "Update the slides and preview them"})
+            _receive_until(ws, "approval_required")
+            assert fake.i == 2
+        with client.websocket_connect("/ws/chat") as ws:
+            _receive_until(ws, "history")
+            approval = _receive_until(ws, "approval_required")[-1]
+            memory.configure("Revised goal", False, memory.view()["revision"])
+            ws.send_json({"type": "approval_response", "id": approval["id"], "approved": True})
+            _receive_until(ws, "tasks_changed")
+        assert len(fake.received) == 4
+        picture = fake.received[-1][-1]
+        assert isinstance(picture, HumanMessage) and extract_images(picture.content)
+        for call in fake.received[2:]:
+            query = next(m for m in call if isinstance(m, HumanMessage))
+            assert "Revised goal" in query.content and "Approved palette" in query.content
+            assert "Original goal" not in query.content
+            assert "coscribe_memory_scope" not in query.response_metadata
+        with client.websocket_connect("/ws/chat") as ws:
+            history = _receive_until(ws, "history")[-1]
+            assert "Revised goal" not in str(history) and "Approved palette" not in str(history)
+
+
 def test_capture_uses_only_the_users_opted_in_successful_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, memory: WorkspaceMemory
 ) -> None:
@@ -215,6 +262,10 @@ def test_resumed_memory_requires_the_latest_user_turn_and_original_workspace(
     assert turn and turn.query == "Slides" and not turn.auto
     assert MemoryTurn.resume(host, [message, HumanMessage("/init")]) is None
     assert MemoryTurn.resume(host, [message, HumanMessage("A different request")]) is None
+    image = HumanMessage(
+        [{"type": "image_url", "image_url": {"url": "data:image/png;base64,AA=="}}]
+    )
+    assert MemoryTurn.resume(host, [message, image]) is None
 
     memory.configure("Private goal", True, memory.view()["revision"])
     request = SimpleNamespace(messages=[message, steer])

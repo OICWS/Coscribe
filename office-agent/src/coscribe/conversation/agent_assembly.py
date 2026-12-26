@@ -262,7 +262,8 @@ class AgentAssembly:
         return replace(turn, memory_scope=(self.memory_turn.workspace, len(text)))
 
     def request_notes(self, request: Any) -> Any:
-        turn = self.memory_turn or MemoryTurn.resume(self._host, request.messages)
+        # A tool picture can look like a newer user message in the provider's copy.
+        turn = self.memory_turn or MemoryTurn.resume(self._host, request.state["messages"])
         return turn.apply(request) if turn else request
 
     def side_model(self) -> Any:

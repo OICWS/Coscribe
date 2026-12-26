@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ._office_bins import kill_tree, run_killable, run_until_marker
+from ._office_layout import write_layout
 
 # The program that opens each type, Microsoft's name first, then WPS's.
 _PROGRAMS: dict[str, tuple[str, ...]] = {
@@ -189,6 +191,22 @@ def _let_exit(
         _end_started_since(prog_id, started)
 
 
+def _server(prog_id: str) -> Path | None:
+    # A COM name alone survives an Office upgrade. Unknown registrations still convert.
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    try:
+        classes = winreg.HKEY_CLASSES_ROOT
+        clsid = winreg.QueryValue(classes, f"{prog_id}\\CLSID")
+        command = winreg.QueryValue(classes, f"CLSID\\{clsid}\\LocalServer32")
+    except OSError:
+        return None
+    match = re.match(r'^"?([^"]+?\.exe)"?(?:\s|$)', command, re.I)
+    return Path(match[1]) if match and Path(match[1]).is_absolute() else None
+
+
 def convert(source: Path, target: Path, to_format: str, timeout: float) -> str | None:
     """Writes `source` as `to_format` ("pdf", "docx", "xlsx" or "pptx") to `target` with the
     installed office program. Returns the program's COM name, or None when no program can do it.
@@ -205,9 +223,16 @@ def convert(source: Path, target: Path, to_format: str, timeout: float) -> str |
         "COSCRIBE_TARGET": str(target.resolve()),
         "COSCRIBE_FORMAT": str(code),
     }
-    run_job(prog_id, _OPEN_AND_SAVE[kind], env, timeout, "convert this file")
-    if not target.is_file():
-        raise ValueError(f"{prog_id} produced no file.")
+
+    def render() -> None:
+        run_job(prog_id, _OPEN_AND_SAVE[kind], env, timeout, "convert this file")
+        if not target.is_file():
+            raise ValueError(f"{prog_id} produced no file.")
+
+    if to_format == "pdf":
+        write_layout(source, target, render, prog_id, _server(prog_id))
+    else:
+        render()
     return prog_id
 
 

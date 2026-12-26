@@ -41,9 +41,11 @@ _BY_WORDS = 250_000
 # A word, or one character of a script that writes no spaces.
 A_WORD = re.compile(r"[^\W\u2e80-\uffff]+|\S")
 
+FURTHER_ON = "the two differ further on too"
 # The body of a Word document, then what stands around it.
 _STORIES = ("", "header", "footer", "footnote", "endnote")
 
+Told = dict[int, tuple[Counter[str], Counter[str]]]
 Item = tuple[dict[str, Any], str]
 
 
@@ -73,10 +75,11 @@ def office_kind(path: Path) -> str | None:
 
 
 def text_changes(
-    kind: str | None, before: bytes, after: bytes
+    kind: str | None, before: bytes, after: bytes, told: Told | None = None
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Every text and value that differs between two files of one kind, and what in them can't
-    be read as text."""
+    be read as text. `told` is, by slide id, the lines of the earlier and the later deck that
+    another list has."""
     not_compared: list[str] = []
     if kind == "word":
         (old, left), (new, right) = _word_items(before), _word_items(after)
@@ -84,8 +87,9 @@ def text_changes(
         changes = [c for kind in _STORIES for c in _diff(old.get(kind, []), new.get(kind, []))]
         not_compared = sorted({*left, *right})
     elif kind == "deck":
-        slides = _deck_items(before, "before", not_compared)
-        changes = _diff(slides, _deck_items(after, "after", not_compared), lines=True)
+        left_out = [{n: lines[i] for n, lines in (told or {}).items()} for i in (0, 1)]
+        slides = _deck_items(before, "before", not_compared, left_out[0])
+        changes = _diff(slides, _deck_items(after, "after", not_compared, left_out[1]), lines=True)
     else:
         changes, not_compared = _book_changes(before, after)
     return changes, not_compared
@@ -139,7 +143,14 @@ def _held_in(here: dict[str, Any], way: str, place: dict[str, Any], text: str) -
     return {**here, "inside": ", ".join(filter(None, steps))}, text
 
 
-def _deck_items(data: bytes, version: str, unread: list[str]) -> list[Item]:
+def _taken(left: Counter[str], line: str) -> bool:
+    left[line] -= 1
+    return left[line] >= 0
+
+
+def _deck_items(
+    data: bytes, version: str, unread: list[str], told: dict[int, Counter[str]]
+) -> list[Item]:
     """Each slide's text, its charts' and notes' included; what can't be read goes to `unread`."""
     from coscribe_pptx.slide_text import read_slide
     from pptx import Presentation
@@ -147,11 +158,18 @@ def _deck_items(data: bytes, version: str, unread: list[str]) -> list[Item]:
     items: list[Item] = []
     for number, slide in enumerate(Presentation(BytesIO(data)).slides, 1):
         lines: list[str] = []
+        here = told.get(slide.slide_id)
         for passage in read_slide(slide):
             if passage.kind == "unread":
                 unread.append(f"{version}, slide {number}: {passage.text}")
-            elif passage.kind != "picture":
+            elif passage.kind == "picture" or (here is not None and passage.kind == "row"):
+                continue
+            else:
                 lines += [line.strip() for line in passage.text.split("\n") if line.strip()]
+        if here is not None:
+            # As often as it was told: a chart can say the same words as a text box.
+            left = here.copy()
+            lines = [line for line in lines if not _taken(left, line)]
         items.append(({"slide": number}, "\n".join(lines)))
     return items
 
@@ -311,7 +329,9 @@ def _change(
     if was and was == now:
         change["moved"] = True
     elif was and now:
-        was, now = _from_the_difference(was, now)
+        was, now = from_the_difference(was, now)
+        if differ_further_on(was, now, _SHOWN - 1):
+            change["not_shown"] = FURTHER_ON
     if was:
         change["before"] = _cut(was)
     if now:
@@ -319,13 +339,20 @@ def _change(
     return change
 
 
-def _from_the_difference(was: str, now: str) -> tuple[str, str]:
+def from_the_difference(was: str, now: str, most: int = _SHOWN) -> tuple[str, str]:
     """A long text from shortly before the first difference, which would else be cut off."""
     same = next((n for n, (a, b) in enumerate(zip(was, now, strict=False)) if a != b), None)
     start = (min(len(was), len(now)) if same is None else same) - _LEAD
-    if start <= 0 or max(len(was), len(now)) <= _SHOWN:
+    if start <= 0 or max(len(was), len(now)) <= most:
         return was, now
     return "…" + was[start:], "…" + now[start:]
+
+
+def differ_further_on(was: str, now: str, shown: int) -> bool:
+    """Whether the first `shown` letters of the two leave out a part that differs."""
+    rest = min(len(was), len(now))
+    same = next((n for n in range(rest) if was[-1 - n] != now[-1 - n]), rest)
+    return max(len(was), len(now)) - same > shown
 
 
 def _cut(text: str) -> str:
