@@ -390,6 +390,7 @@
   "unchecked": "Not checked: {name}, because {why}",
   "fix": "Fix: {fix}",
   "notListed": "{count} more not listed.",
+  "compareFurtherDifferences": "The text not shown also contains differences.",
   "mark_added": "Added",
   "count_added": "{count} added",
   "mark_changed": "Changed",
