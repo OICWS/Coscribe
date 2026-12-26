@@ -339,3 +339,126 @@ test("#1382 deleting objects of a slide's first page leaves the others where the
   await expect(page.locator("[data-slide-edit-drawing]")).toHaveCSS("opacity", "0");
   for (const [i, shot] of (await shots()).entries()) expect(await moved(before[i], shot), `area ${i}`).toBeLessThan(0.01);
 });
+
+const buildings = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+    <g id="card">
+      <rect id="panel" x="30" y="30" width="500" height="250" fill="#121832"/>
+      <use id="left" data-icon="building" x="64" y="120" width="40" height="40" stroke="#C2410C"/>
+      <use id="right" data-icon="building" x="164" y="120" width="40" height="40" stroke="#C2410C"/>
+      <text id="heading" x="50" y="85" font-size="24" fill="#ffffff">城市级案例</text>
+      <text id="title" x="50" y="220" font-size="26" fill="#ffffff">深圳西涌</text>
+    </g>
+  </svg>`;
+
+test("a grouped building can be selected, deleted and restored without losing its neighbour", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, buildings);
+  const group = page.getByRole("group", { name: "Group · card" });
+  const right = page.getByRole("group", { name: "Icon · right" });
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(right).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("group", { name: "Icon · left" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(group).toBeFocused();
+  await clickSlide(page, 276, 210);
+  await expect(right).toBeFocused();
+  await page.keyboard.press("Delete");
+  const deleted = page.waitForResponse(r => r.url().endsWith("/slides/0/icon") && r.request().method() === "PUT");
+  await page.getByRole("button", { name: "Confirm delete" }).click();
+  const deleteResponse = await deleted;
+  expect(deleteResponse.ok()).toBe(true);
+  expect(deleteResponse.request().postDataJSON()).toMatchObject({ action: "delete", key: "svg:right", revision: expect.any(String) });
+  expect((await deleteResponse.json()).receipt).toMatchObject({ requested: ["delete slide 1 icon svg:right"], collateral: [] });
+  await expect(page.getByRole("status", { name: "Slide save" })).toContainText("edited icon on slide 1");
+  await settled(page);
+  const source = () => pageSource(name, "01.svg");
+  expect(source()).not.toContain('id="right"');
+  expect(source()).toContain('id="left"');
+  expect(source()).toContain("深圳西涌");
+  expect(source()).toContain("城市级案例");
+  expect(source()).toContain('id="panel"');
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(source).toBe(buildings);
+  await settled(page);
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+  await expect(page.getByLabel("Edit the slide")).toBeVisible();
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(right).toBeFocused();
+});
+
+test("tint and drag a grouped icon using successive inspected revisions", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, buildings);
+  const notice = page.getByRole("status", { name: "Slide save" });
+  const selectRight = async () => {
+    await clickSlide(page, 276, 210);
+    await expect(page.getByRole("group", { name: "Group · card" })).toBeFocused();
+    await clickSlide(page, 276, 210);
+    await expect(page.getByRole("group", { name: "Icon · right" })).toBeFocused();
+  };
+  await selectRight();
+  await page.getByRole("button", { name: "Icon colour" }).click();
+  const tinted = page.waitForResponse(r => r.url().endsWith("/slides/0/icon") && r.request().method() === "PUT");
+  await page.getByRole("button", { name: "#FFFFFF" }).click();
+  const tintResponse = await tinted;
+  expect(tintResponse.ok()).toBe(true);
+  const firstBinding = tintResponse.request().postDataJSON();
+  expect(firstBinding).toMatchObject({ action: "tint", key: "svg:right", color: "#FFFFFF", revision: expect.any(String) });
+  expect((await tintResponse.json()).receipt).toMatchObject({ requested: ["tint slide 1 icon svg:right"], collateral: [] });
+  await expect(notice).toContainText("edited icon on slide 1");
+  await settled(page);
+  await selectRight();
+  const start = await slideAt(page, 276, 210);
+  const end = await slideAt(page, 336, 210);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 5 });
+  const moved = page.waitForResponse(r => r.url().endsWith("/slides/0/icon") && r.request().method() === "PUT");
+  await page.mouse.up();
+  const moveResponse = await moved;
+  expect(moveResponse.ok()).toBe(true);
+  const secondBinding = moveResponse.request().postDataJSON();
+  expect(secondBinding).toMatchObject({ action: "move", key: "svg:right", revision: expect.any(String) });
+  expect(secondBinding.revision).not.toBe(firstBinding.revision);
+  expect(secondBinding.version).not.toBe(firstBinding.version);
+  expect((await moveResponse.json()).receipt).toMatchObject({ requested: ["move slide 1 icon svg:right"], collateral: [] });
+  await expect(notice).toContainText("edited icon on slide 1");
+  const icons = await page.evaluate(source => {
+    const doc = new DOMParser().parseFromString(source, "image/svg+xml");
+    return Array.from(doc.querySelectorAll("use"), el => ({
+      id: el.id, x: Number(el.getAttribute("x")), stroke: el.getAttribute("stroke"),
+    }));
+  }, pageSource(name, "01.svg"));
+  expect(icons[0]).toEqual({ id: "left", x: 64, stroke: "#C2410C" });
+  expect(icons[1]).toMatchObject({ id: "right", stroke: "#FFFFFF" });
+  expect(Math.abs(icons[1].x - 204)).toBeLessThan(2);
+});
+
+test("Escape from the outermost group returns zoom and exit keys to the slide editor", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName(), buildings);
+  const group = page.getByRole("group", { name: "Group · card" });
+  const editor = page.getByLabel("Slide editor", { exact: true });
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Icon · right" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(group).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  const width = (await editor.boundingBox())!.width;
+  await page.keyboard.press("Control+-");
+  await expect.poll(async () => (await editor.boundingBox())!.width).toBeLessThan(width);
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Edit the slide")).toBeVisible();
+});

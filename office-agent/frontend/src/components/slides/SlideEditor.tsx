@@ -1,4 +1,5 @@
 import { copy as slideCopy } from "./copy";
+import { SlideGroupTarget } from "./SlideGroupTarget";
 import { dragStarter, useSlideSelection, SelectionFrames } from "./useSlideSelection";
 import { tableEntry } from "./tableEntry";
 import { MoveGuides, SlideHover, type Drag } from "./SlideGuides";
@@ -6,11 +7,12 @@ import { slideCanvas } from "../../lib/slides";
 import { pictureInput, usePictureInsert } from "./slidePictures";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { siblingOf, type Drop } from "../../lib/slideStacks";
-import { SlideChangedError, getSlideParts, saveSlideSource, type SavedSlide, type SlidePart, type SlideParts } from "../../lib/slideEditing";
+import type { SavedSlide, SlidePart, SlideParts } from "../../lib/slideEditing";
+import { useEditedSlide, type Groups } from "./useEditedSlide";
 import type { CommentStart } from "./SlideComments";
-import { STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, parseSection, saveObjects, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
+import { STACK, accentOf, boxOf, boxOnSlide, dragBox, elementIndexAt, elementsOf, inStack, labelOf, nameNewObjects, newElement, setBox, type Insert, sourceColours, writeSection, type Box } from "../../lib/slideSource";
 import { lineBetween, type Point } from "../../lib/slideLine";
-import { textNode, writeTextBack, drawSection, isLine, placeNode, withReadLayouts } from "./sectionDom";
+import { textNode, writeTextBack, drawSection, isLine, placeNode } from "./sectionDom";
 import { SlideFormatBar } from "./SlideFormatBar";
 import { ObjectTools } from "./ObjectTools";
 import { ResizeSize, Selection } from "./SlideSelection";
@@ -18,20 +20,19 @@ import type { MenuEntry } from "./SlideMenu";
 import type { EditorSelection } from "./SlideTextProperties";
 import { useFormatting } from "./useFormatting";
 import { useStackDrop } from "./useStackDrop";
-import { useSlideDraft } from "./useSlideDraft";
 import { useHeldKeys } from "./useHeldKeys";
 import { writeCells, useTableEditing } from "./useTableEditing";
 import { useTextEditing } from "./useTextEditing";
 import { useTextFrame, type TextFrame } from "./useTextFrame";
-import { useBoundUpload } from "./useBoundUpload";
 import { useObjectRemoval } from "./useObjectRemoval";
-import { useSaves, useTypingWindow, type Saves } from "./useTypingWindow";
+import { useSaves, useTypingWindow } from "./useTypingWindow";
 
 // The native editor uses the same outline without resize handles.
 export { Selection };
 
 // Screen pixels keep the click tolerance the same at every slide zoom.
 const DRAG_FROM = 4;
+type GroupTarget = Parameters<Groups["box"]>[0];
 
 interface SlideEditorProps {
   threadId: string;
@@ -41,6 +42,7 @@ interface SlideEditorProps {
   /** Changes when coscribe rebuilt the deck: the slide is read again. */
   refreshKey: string;
   pageVersion: string;
+  svgSize?: string | null;
   /** Where the click that started editing was (canvas px), to select what is there. */
   firstPoint: { x: number; y: number } | null;
   /** That click has done its work, so it is not repeated on a slide read or built again. */
@@ -70,6 +72,7 @@ export function SlideEditor({
   zoom,
   refreshKey,
   pageVersion,
+  svgSize = null,
   firstPoint,
   onStarted,
   onSaved,
@@ -82,7 +85,7 @@ export function SlideEditor({
   onExit,
 }: SlideEditorProps) {
   const saves = useSaves();
-  const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, onSaved, onProblem, saves);
+  const slide = useEditedSlide(threadId, path, index, refreshKey, pageVersion, svgSize, onSaved, onProblem, saves);
   const layerRef = useRef<HTMLDivElement>(null);
   const tableAt = useState<number | null>(null);
   const { hostRef, nodes } = useSectionDom(slide.doc, slide.parts, slide.drawn, tableAt[0], slide.underlay);
@@ -107,15 +110,11 @@ export function SlideEditor({
   useInsert(command, slide, input.select, text.start, finish, focusLayer);
 
   const shown = drag && !drag.members && !drag.marquee ? drag.box : selected !== null ? boxes[selected] : null;
-  const element = selected !== null && slide.doc ? elementsOf(slide.doc)[selected] : null;
-  const placedByLayout = element && inStack(element);
-  const isText = element && KINDS[element.localName] === "text";
+  const { placedByLayout, isText, selectedLine, object } = selectionKind(slide.doc, selected);
   const frame = useTextFrame(
     nodes, isText ? selected : null, hostRef, zoom, text.typing !== null,
     slide.drawn, slide.parts, drag?.active ? drag.box : undefined,
   );
-  const selectedLine = lineAt(slide.doc, selected);
-  const object = element && !selectedLine && (element.localName === "img" || element.localName === "x-shape") ? element : null;
   // Retain the preview until an edit needs the live canvas; typing shows it in the typed box only.
   const holding = useTypingWindow(hostRef, nodes, slide, text.typing, table.editing !== null || !!drag?.active, windows, saves);
   const drawing = slide.drawn > 0 || text.typing !== null || table.editing !== null || drag?.active || holding;
@@ -137,7 +136,7 @@ export function SlideEditor({
         className={`absolute inset-0 select-none outline-none ${drag?.active ? "cursor-grabbing" : "cursor-default"} ${text.typing !== null || table.editing !== null ? "pointer-events-none" : ""}`}
         {...first}
       >
-        {!drag && !input.selection.frame && text.typing === null && table.editing === null && <SlideHover boxes={boxes} zoom={zoom} selected={selected} />}
+        {!drag && !input.target && !input.selection.frame && text.typing === null && table.editing === null && <SlideHover boxes={boxes} zoom={zoom} selected={selected} />}
         {drag?.active && !drag.marquee && !drop && !drag.handle[0] && !drag.handle[1] && slide.doc && <MoveGuides doc={slide.doc} boxes={boxes} moving={drag} zoom={zoom} />}
         {drop && <DropMark drop={drop} zoom={zoom} />}
         <SelectionFrames {...input.selection} boxes={boxes} drag={drag} zoom={zoom} />
@@ -156,12 +155,36 @@ export function SlideEditor({
           <ResizeSize box={drag.box} zoom={zoom} fromTop={drag.handle[1] < 0} />
         )}
       </div>
+      {text.typing === null && table.editing === null && <GroupSelection slide={slide} input={input} zoom={zoom} />}
       {shown && !drag?.active && selected !== null && (
         <EditorBar key={selected} slide={slide} remove={remove} at={selected} box={shown} zoom={zoom} text={text} onComment={onComment} onMore={onMore}
           object={object} select={input.select} frame={object ? objectFrame(shown, boxes, slide.parts, zoom) : frame} />
       )}
     </div>
   );
+}
+
+/** Keep ordinary shape/text classification independent of an inspected group target. */
+function selectionKind(doc: Document | null, selected: number | null) {
+  const element = selected !== null && doc ? elementsOf(doc)[selected] : null;
+  const selectedLine = lineAt(doc, selected);
+  return {
+    placedByLayout: element && inStack(element),
+    isText: element && KINDS[element.localName] === "text",
+    selectedLine,
+    object: element && !selectedLine && (element.localName === "img" || element.localName === "x-shape") ? element : null,
+  };
+}
+
+/** The inspected group frame belongs to the editor, not to its ordinary element index. */
+function GroupSelection({ slide, input, zoom }: {
+  slide: ReturnType<typeof useEditedSlide>; input: ReturnType<typeof useEditorInput>; zoom: number;
+}) {
+  if (!slide.groups || !input.target || !slide.doc) return null;
+  return <SlideGroupTarget groups={slide.groups} node={input.target} zoom={zoom}
+    width={slideCanvas(slide.doc.documentElement.getAttribute("data-page-size")).width * zoom}
+    colours={sourceColours(writeSection(slide.doc))} select={input.selectGroup}
+    starting={slide.startIcon} saved={slide.iconSaved} failed={slide.iconFailed} />;
 }
 
 function recordTyping(
@@ -192,6 +215,27 @@ function marqueeBox(x: number, y: number, end: { x: number; y: number }): Box {
 
 type MovePoint = Pick<PointerEvent, "pointerId" | "clientX" | "clientY" | "shiftKey">;
 
+function groupAt(groups: Groups | null | undefined, at: number | null, hit: { x: number; y: number }) {
+  return at === null ? null : groups?.hit(at, hit.x, hit.y) ?? null;
+}
+
+function selectInitialGroup(groups: Groups | null | undefined, at: number | null, point: { x: number; y: number },
+  select: (node: GroupTarget | null) => void, drop?: () => void) {
+  const inspected = groupAt(groups, at, point);
+  if (!inspected) return false;
+  drop?.();
+  select(inspected);
+  return true;
+}
+
+function pointerGroup(groups: Groups | null | undefined, selected: GroupTarget | null, at: number | null,
+  e: PointerEvent, origin: HTMLDivElement, zoom: number) {
+  if (!groups || at === null || e.button !== 0 || !e.isPrimary || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return null;
+  const within = selected?.kind === "group" ? selected : null;
+  const rect = origin.getBoundingClientRect();
+  return groups.pointerDown(e, rect, zoom, at, within) ?? (within && groups.pointerDown(e, rect, zoom, at));
+}
+
 function useFirstGesture(
   slide: ReturnType<typeof useEditedSlide>,
   firstPoint: { x: number; y: number } | null,
@@ -219,7 +263,10 @@ function useFirstGesture(
     const rect = currentTarget.getBoundingClientRect();
     const start = { currentTarget, pointerId: move.pointerId,
       clientX: rect.left + hit.x * zoom, clientY: rect.top + hit.y * zoom };
-    const drag = startDrag(start, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
+    const at = elementIndexAt(boxes, hit.x, hit.y);
+    const target = !move.shiftKey && groupAt(slide.groups, at, hit);
+    if (target) return input.selectGroup(target);
+    const drag = startDrag(start, at, [0, 0]);
     if (drag) input.onMove(move, drag);
   };
   // A move or double-click can beat the parts response. Restore the held
@@ -236,6 +283,7 @@ function useFirstGesture(
     if (pressed.current?.move) return beginMove(pressed.current, pressed.current.move);
     const target = elementIndexAt(boxes, point.x, point.y);
     if (hit?.area && target === null) return input.selection.marquee(hit.area);
+    if (selectInitialGroup(slide.groups, target, point, input.selectGroup, hit?.typing ? keys.drop : undefined)) return;
     input.select(target);
     if (hit?.typing) typeAt(hit);
   });
@@ -253,7 +301,10 @@ function useFirstGesture(
         pending.current = { ...hit, typing: false };
         return;
       }
-      startDrag(e, elementIndexAt(boxes, hit.x, hit.y), [0, 0]);
+      const at = elementIndexAt(boxes, hit.x, hit.y);
+      const target = pointerGroup(slide.groups, input.target, at, e, layerRef.current!, zoom);
+      if (target) return input.selectGroup(target);
+      startDrag(e, at, [0, 0]);
     },
     onPointerMove(e: PointerEvent) {
       const hit = pressed.current;
@@ -511,8 +562,6 @@ function arrangeEntries(
   ];
 }
 
-const hasStack = (doc: Document) => elementsOf(doc).some((el) => el.localName === STACK);
-
 /** Every element's box on the slide, in the section's order. */
 function nodeBoxes(doc: Document, parts: SlidePart[]): (Box | null)[] {
   return elementsOf(doc).map((el, i) => boxOnSlide(el, parts[i]?.box));
@@ -538,6 +587,27 @@ function restoreFocus(layerRef: { current: HTMLDivElement | null }) {
   });
 }
 
+function useInspectedSelection(
+  selection: ReturnType<typeof useSlideSelection>, groups: Groups | null | undefined,
+  layerRef: { current: HTMLDivElement | null },
+) {
+  const [groupTarget, setGroupTarget] = useState<GroupTarget | null>(null);
+  const target = groupTarget && groups?.box(groupTarget) ? groupTarget : null;
+  const clearGroup = () => setGroupTarget(null);
+  const ordinarySelect = selection.select;
+  const selectGroup = (node: GroupTarget | null) => {
+    ordinarySelect(null);
+    // The outer frame is about to unmount with focus, which would send the next key to the body.
+    if (node === null) layerRef.current?.focus({ preventScroll: true });
+    setGroupTarget(node);
+  };
+  const setSelected = useCallback((at: number | null) => {
+    setGroupTarget(null);
+    ordinarySelect(at);
+  }, [ordinarySelect]);
+  return { target, selectGroup, setSelected, clearGroup };
+}
+
 /** Selecting, dragging and the keys, over the slide's elements in canvas px. */
 function useEditorInput(
   slide: ReturnType<typeof useEditedSlide>,
@@ -551,7 +621,8 @@ function useEditorInput(
   const [drag, setDrag] = useState<Drag | null>(null);
   const boxes = slide.doc ? nodeBoxes(slide.doc, slide.parts) : [];
   const selection = useSlideSelection(slide.doc, boxes, slide.change);
-  const { selected, select: setSelected } = selection;
+  const { selected } = selection;
+  const { target, selectGroup, setSelected, clearGroup } = useInspectedSelection(selection, slide.groups, layerRef);
   const stackDrop = useStackDrop(slide.doc, boxes, slide.change, setSelected);
   useDeselectOnStageClick(layerRef, () => setSelected(null));
   const place = (at: number, box: Box, rises?: boolean) => {
@@ -562,7 +633,11 @@ function useEditorInput(
     const rect = layerRef.current!.getBoundingClientRect();
     return { x: (e.clientX - rect.left) / zoom, y: (e.clientY - rect.top) / zoom };
   };
-  const startDrag = dragStarter(selection, boxes, slide.doc, layerRef, point, setDrag);
+  const ordinaryDrag = dragStarter(selection, boxes, slide.doc, layerRef, point, setDrag);
+  const startDrag: typeof ordinaryDrag = (...args) => {
+    clearGroup();
+    return ordinaryDrag(...args);
+  };
   const onMove = (e: MovePoint, drag: Drag | null) => {
     if (!drag) return;
     const now = point(e);
@@ -631,7 +706,7 @@ function useEditorInput(
     place(selected, box);
     slide.change((els) => setBox(els[selected], box), false);
   };
-  return { selection, boxes, selected, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey, cancel };
+  return { selection, boxes, selected, target, selectGroup, select: setSelected, drag, drop: stackDrop.drop, point, startDrag, onMove, onUp, onKey, cancel };
 }
 
 /** The container an element would drop into, and the line where it would go. */
@@ -673,94 +748,4 @@ function useSectionDom(doc: Document | null, parts: SlideParts["parts"], drawn: 
     if (editing !== null && !drawn) tableEntry(nodes.current[editing], parts[editing]?.picture);
   }, [doc, parts, drawn, editing, underlay]);
   return { hostRef, nodes };
-}
-
-/** The slide's source as the editor holds it, read from the server and saved back one change
- * at a time, each save naming the version the last one left. */
-function useEditedSlide(
-  threadId: string,
-  path: string,
-  index: number,
-  refreshKey: string,
-  pageVersion: string,
-  onSaved: (saved: SavedSlide) => void,
-  onProblem: (message: string | null) => void,
-  saves: Saves,
-) {
-  const [loaded, setLoaded] = useState<{ doc: Document; parts: SlideParts["parts"]; drawn: number; underlay?: string } | null>(null);
-  const [reads, setReads] = useState(0);
-  // A later preview can include a different author’s save. Advance only on our own reply.
-  const version = useRef(pageVersion);
-  const acknowledged = useRef<string[]>([]);
-  const draft = useSlideDraft(threadId, path, index, onProblem);
-  const record = (text: string) => draft.typed(version.current, text);
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const generation = useRef(0);
-  const dirty = useRef(false);
-  const invalid = useRef(false);
-  useEffect(() => {
-    let live = true;
-    const requested = generation.current;
-    getSlideParts(threadId, path, index, version.current).then(
-      (read) => {
-        if (!live || requested !== generation.current) return;
-        invalid.current = false;
-        dirty.current = false;
-        version.current = read.version;
-        const doc = parseSection(read.source);
-        acknowledged.current = elementsOf(doc).map((el) => el.id);
-        setLoaded({ doc, underlay: read.underlay, parts: withReadLayouts(read.parts, doc), drawn: 0 });
-      },
-      (e: unknown) => live && requested === generation.current && onProblem(e instanceof Error ? e.message : String(e)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [threadId, path, index, refreshKey, reads, onProblem]);
-
-  /** Applies `edit` to the section's elements, draws the slide again and saves. `redraw` reads
-   * the slide from the server after, for pictures that must be drawn at a new size; `reorder`
-   * keeps the parts in step with elements the edit added, took out or moved in the stack;
-   * `everyPart` says it does so for what containers hold too. */
-  const change = (edit: (elements: Element[]) => void, redraw: boolean, reorder?: (parts: SlidePart[]) => SlidePart[], everyPart = false) => {
-    if (!loaded || invalid.current) return;
-    const revision = ++generation.current;
-    const made = ++saves.current.made;
-    const hadStack = hasStack(loaded.doc);
-    const elements = elementsOf(loaded.doc);
-    edit(elements);
-    const ids = elementsOf(loaded.doc).map((el) => el.id);
-    const source = writeSection(loaded.doc);
-    const acknowledge = draft.changed(version.current, source);
-    // Where a container puts what it holds is the server's layout: the slide is read again.
-    const laidOut = hadStack || hasStack(loaded.doc);
-    dirty.current ||= redraw || laidOut;
-    setLoaded({ ...loaded, parts: reorder && (everyPart || !laidOut) ? reorder(loaded.parts) : loaded.parts, drawn: loaded.drawn + 1 });
-    queue.current = queue.current.then(async () => {
-      if (invalid.current) return;
-      await saveObjects(acknowledged, ids, (removed) =>
-        saveSlideSource(threadId, path, index, source, version.current, removed),
-      ).then(
-        (saved) => {
-          acknowledge();
-          version.current = saved.version;
-          saves.current.saved = made;
-          onProblem(saved.problems[0] ?? null);
-          onSaved(saved);
-          // Keep the layout request outstanding until a read actually installs it.
-          if (dirty.current && revision === generation.current) setReads((n) => n + 1);
-        },
-        (e: unknown) => {
-          onProblem(e instanceof Error ? e.message : String(e));
-          if (e instanceof SlideChangedError) {
-            invalid.current = true;
-            ++generation.current;
-            setReads((n) => n + 1);
-          }
-        },
-      );
-    });
-  };
-  const upload = useBoundUpload(threadId, path, index, onProblem, generation, invalid, queue, version);
-  return { record, unchanged: draft.unchanged, upload, underlay: loaded?.underlay, doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
 }
