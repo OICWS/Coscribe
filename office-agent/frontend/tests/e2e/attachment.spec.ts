@@ -242,9 +242,17 @@ pdf.save()
     await expect(dialog.getByText("3 pages")).toBeVisible();
     // The pages load again, and the menu closes when anything scrolls, as it can while they grow.
     await expect.poll(() => dialog.getByAltText("Page 3").evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
-    await dialog.getByAltText("Page 1").click({ button: "right" });
+    const first = dialog.getByAltText("Page 1");
+    // A click centred on a tall page can scroll the preview and dismiss its own menu.
+    await first.evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      image.scrollIntoView({ block: "start", behavior: "instant" });
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    });
+    const position = { x: 25, y: 25 };
+    await first.click({ button: "right", position });
     await expect(dialog.getByRole("menuitem", { name: "Copy Image", exact: true })).toBeVisible();
-    await dialog.getByAltText("Page 1").click({ position: { x: 25, y: 25 } });
+    await first.click({ position });
     await page.mouse.wheel(0, 2000);
     await expect(dialog.getByAltText("Page 3")).toBeInViewport({ ratio: 0.6 });
     await expect(dialog.getByAltText("Page 1")).not.toBeInViewport();
