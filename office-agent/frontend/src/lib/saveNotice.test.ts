@@ -83,3 +83,17 @@ describe("save notices", () => {
     expect(documentNotice([refused], "book.xlsx")?.summary).toBe("保存被拒绝");
   });
 });
+
+it("projects only the selected file's display data, including when the caller has loaded older history", async () => {
+  const { saveReceipt } = await import("./saveNotice");
+  const request = { ...call(null), arguments: { path: "book.xlsx", blocks: ["private input"] } };
+  const receipt = { requested: ["cell B1"], unverified: ["Layout"], allowed_consequences: ["Note"], new_errors: ["B1 #NAME?"], output_sha256: "a".repeat(64), debug: "private" };
+  const copy = { ...request, result: { path: "copy.xlsx", saved_as_copy: true, lost_in_copy: ["Sparkline"], receipt, saved_layout: "private" } };
+  const entries = [copy, { kind: "user", text: "private" }, call({ path: "other.xlsx", receipt })];
+  expect(saveReceipt(entries, "copy.xlsx")).toEqual({
+    copy: true, requested: ["cell B1"], unverified: ["Layout"], related: ["Note"], errors: ["B1 #NAME?"], lost: ["Sparkline"],
+  });
+  expect(saveReceipt(entries, "book.xlsx")).toBeNull();
+  expect(saveReceipt([...entries, { ...copy, isError: true }], "copy.xlsx")).toBe("saveRefused");
+  expect(saveReceipt([...entries, { ...copy, result: { path: "copy.xlsx", receipt: { outcome: "pending" } } }], "copy.xlsx")).toBe("saveUnconfirmed");
+});

@@ -6,7 +6,7 @@ import { isPptx } from "../lib/slides";
 import { isDesignCanvas } from "../lib/designCanvas";
 import { isDesign, isDocMarkdown, isDocx, isXlsx, type FilePlace } from "../lib/viewers";
 import { SaveNoticeLine } from "./SaveNoticeLine";
-import { documentNotice } from "../lib/saveNotice";
+import { formatReceipt, saveReceipt } from "../lib/saveNotice";
 import { filesCopy } from "../lib/filesCopy";
 import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu, PanelTitleButton } from "./artifacts";
@@ -24,7 +24,7 @@ const NO_DRAFTS: DraftPage[] = [];
 
 /** Word and Excel share a read-only preview header. The other viewers own their controls. */
 export function ViewerPanel({
-  threadId, path, at, refreshKey, draft, generated, items = [], busy = false, onSendComment, onFileChanged,
+  threadId, path, at, refreshKey, draft, generated, items = [], receipt, busy = false, onSendComment, onFileChanged,
 }: {
   threadId: string;
   path: string;
@@ -38,13 +38,13 @@ export function ViewerPanel({
   onFileChanged?: (path: string | null) => void;
   /** coscribe is in the middle of a turn, so the file may be half written. */
   busy?: boolean;
-  /** The thread log supplies the last save receipt and in-progress slide pages. */
+  receipt?: ReturnType<typeof saveReceipt>;
   items?: Parameters<typeof draftPages>[0];
 }) {
   const { controls, headerProps } = useDockPanel();
   const [menu, setMenu] = useState<DOMRect | null>(null);
   if (isDocx(path) || isXlsx(path)) {
-    const notice = documentNotice(items, path);
+    const notice = formatReceipt(receipt === undefined ? saveReceipt(items, path) : receipt);
     return <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3" {...headerProps}>
         <PanelTitleButton title={fileTitle(path)} path={path} onMenu={setMenu} />
@@ -72,22 +72,10 @@ export function ViewerPanel({
       </DraftPages.Provider>
     );
   }
-  if (isDocMarkdown(path)) {
-    return (
-      <Suspense fallback={null}>
-        <DocPanel key={JSON.stringify([threadId, path])} threadId={threadId} path={path} refreshKey={refreshKey} draft={draft} onFileChanged={onFileChanged} onAsk={onSendComment} />
-      </Suspense>
-    );
-  }
-  if (isDesignCanvas(path)) {
-    return (
-      <Suspense fallback={null}>
-        <DesignCanvasPanel threadId={threadId} path={path} refreshKey={refreshKey} onFileChanged={onFileChanged} />
-      </Suspense>
-    );
-  }
-  if (isDesign(path)) {
-    return <DesignPanel threadId={threadId} path={path} refreshKey={refreshKey} onFileChanged={onFileChanged} onSend={onSendComment} busy={busy} />;
-  }
-  return null;
+  const file = { threadId, path, refreshKey, onFileChanged };
+  if (isDesign(path)) return <DesignPanel {...file} onSend={onSendComment} busy={busy} />;
+  const editor = isDocMarkdown(path)
+    ? <DocPanel key={JSON.stringify([threadId, path])} {...file} draft={draft} onAsk={onSendComment} />
+    : isDesignCanvas(path) ? <DesignCanvasPanel {...file} /> : null;
+  return editor && <Suspense fallback={null}>{editor}</Suspense>;
 }
