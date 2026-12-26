@@ -106,6 +106,26 @@ def test_the_sizes_are_what_the_disk_holds(client: Any, app_folder: Path) -> Non
     assert everything == on_disk
 
 
+def test_workspace_memory_is_counted_once_and_cannot_be_cleared(
+    client: Any, app_folder: Path
+) -> None:
+    memory = app_folder / "state" / "workspace-memory"
+    record = _write(memory / "workspace.json", 17)
+    _write(app_folder / "workspace" / ".coscribe" / "memory" / "MEMORY.md", 29)
+    _write(app_folder / "state" / "unrecognized", 3)
+
+    listed = {p["id"]: p for p in client.get("/api/storage").json()["places"]}
+
+    assert listed["workspace_memory"]["group"] == "shown"
+    assert listed["workspace_memory"]["folder"] is None
+    measured = _size(client, "workspace_memory")
+    assert (measured["size"], measured["files"]) == (17, 1)
+    assert _size(client, "other")["size"] == 3
+    refused = _clear(client, "workspace_memory")
+    assert (refused.status_code, refused.json()) == (400, {"error": "not_clearable"})
+    assert record.stat().st_size == 17
+
+
 def test_a_missing_folder_is_empty_not_an_error(client: Any) -> None:
     listed = {p["id"]: p for p in client.get("/api/storage").json()["places"]}
 
@@ -142,6 +162,15 @@ def _link(path: Path, target: Path) -> None:
         path.symlink_to(target, target_is_directory=True)
     except OSError:
         pytest.skip("this account may not make links")
+
+
+def test_workspace_memory_never_follows_a_link(client: Any, app_folder: Path) -> None:
+    outside = _write(app_folder / "workspace" / "mine" / "note.json", 11)
+    _link(app_folder / "state" / "workspace-memory", outside.parent)
+
+    measured = _size(client, "workspace_memory")
+    assert (measured["size"], measured["files"], measured["linked"]) == (0, 0, True)
+    assert client.post("/api/storage/workspace_memory/open").status_code == 404
 
 
 def test_a_link_is_never_counted_or_followed_by_a_clear(client: Any, app_folder: Path) -> None:
