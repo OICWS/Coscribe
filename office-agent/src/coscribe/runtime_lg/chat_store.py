@@ -12,12 +12,12 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, BinaryIO, cast
+from typing import Any, BinaryIO, NamedTuple, cast
 from uuid import uuid4
 
 from langchain_core.messages import BaseMessage, message_to_dict, messages_from_dict
@@ -26,6 +26,9 @@ from langgraph.checkpoint.serde.base import SerializerProtocol
 
 from ..state_files import UnreadableChat
 from .checkpoint_store import WAL_LIMIT, BoundedSqliteSaver
+from .messages import starts_a_turn
+
+__all__ = ["ChatSaver", "MessagePage", "message_pages", "open_chat_store"]
 
 logger = logging.getLogger(__name__)
 SCHEMA = """
@@ -58,13 +61,13 @@ def _file(folder: Path, name: str) -> Path:
     return path
 
 
-def _open(path: Path, mode: str) -> BinaryIO:
+def _open(path: Path, mode: str, *, buffering: int = -1) -> BinaryIO:
     for delay in (0.02, 0.04, 0.06, 0.08):
         try:
-            return cast(BinaryIO, path.open(mode))
+            return cast(BinaryIO, path.open(mode, buffering=buffering))
         except PermissionError:
             time.sleep(delay)
-    return cast(BinaryIO, path.open(mode))
+    return cast(BinaryIO, path.open(mode, buffering=buffering))
 
 
 def _header(thread: str) -> bytes:
@@ -143,6 +146,79 @@ def _read(stream: BinaryIO, serde: Any, index: tuple[Any, ...]) -> Any:
     ):
         raise ValueError(f"Damaged chat line {n}")
     return _decode(serde, json.loads(body))
+
+
+@contextmanager
+def _reading_chat() -> Iterator[None]:
+    try:
+        yield
+    except FileNotFoundError as exc:
+        raise UnreadableChat("This chat’s message file is missing.") from exc
+    except (OSError, ValueError, TypeError, LookupError, OverflowError) as exc:
+        raise UnreadableChat("This chat’s message file is damaged or unreadable.") from exc
+
+
+class MessagePage(NamedTuple):
+    """Complete turns in display order. Pending writes still belong to the graph."""
+
+    messages: list[Any]
+    checkpoint_id: str
+    has_more: bool
+    pending_writes: bool
+
+
+def _page_index(cp: Any) -> tuple[str, Ranges]:
+    if "messages" in cp["channel_values"]:
+        raise ValueError("Unindexed messages")
+    if "message_ranges" not in cp and "message_file" not in cp:
+        return "", []
+    name, spans = cp["message_file"], cp["message_ranges"]
+    if name is None and spans == []:
+        return "", []
+    if not isinstance(name, str) or not name or not isinstance(spans, list) or not spans:
+        raise ValueError("Invalid chat index")
+    for a, b in spans:
+        if type(a) is not int or type(b) is not int or not 1 <= a < b:
+            raise ValueError("Invalid chat range")
+    return name, spans
+
+
+def _take_page(
+    db: sqlite3.Connection,
+    stream: BinaryIO,
+    serde: Any,
+    thread: str,
+    end: int,
+    spans: Ranges,
+    limit: int,
+) -> list[Any]:
+    # A replacement can have a higher line number than the messages that follow it.
+    # Only the checkpoint's ordered ranges describe the conversation.
+    page: list[Any] = []
+    while spans:
+        a, b = spans.pop()
+        rows = db.execute(
+            "SELECT n,pos,size,digest FROM lines WHERE thread=? AND n>=? AND n<? ORDER BY n DESC",
+            (thread, a, b),
+        )
+        with closing(rows):
+            for row in rows:
+                b -= 1
+                n, pos, size, _ = row
+                if n != b or pos < 0 or not 0 < size <= end - pos:
+                    raise ValueError("Invalid chat line index")
+                message = _read(stream, serde, row)
+                page.append(message)
+                # Grant checks need the entire turn, including its opening request.
+                if len(page) >= limit and starts_a_turn(message):
+                    if a < b:
+                        spans.append([a, b])
+                    page.reverse()
+                    return page
+        if b != a:
+            raise ValueError("Missing chat line")
+    page.reverse()
+    return page
 
 
 def restore(db: sqlite3.Connection, folder: Path, serde: Any, thread: str, cp: Any) -> Any:
@@ -314,13 +390,56 @@ class ChatSaver(BoundedSqliteSaver):
     def _load(self, result: Any) -> Any:
         if result:
             thread = result.config["configurable"]["thread_id"]
-            try:
+            with _reading_chat():
                 restore(self.reader, self.log.folder, self.serde, thread, result.checkpoint)
-            except FileNotFoundError as exc:
-                raise UnreadableChat("This chat’s message file is missing.") from exc
-            except (OSError, ValueError, TypeError, LookupError) as exc:
-                raise UnreadableChat("This chat’s message file is damaged or unreadable.") from exc
         return result
+
+    def _read_page(self, thread: str, name: str, spans: Ranges, limit: int) -> list[Any]:
+        with _reading_chat(), self.reader as db:
+            db.execute("BEGIN")
+            row = db.execute("SELECT name,end FROM files WHERE thread=?", (thread,)).fetchone()
+            if not row or row[0] != name:
+                raise ValueError("Missing chat file index")
+            # A buffered header read would also fetch the first messages on every page.
+            with _open(_file(self.log.folder, name), "rb", buffering=0) as stream:
+                header = _header(thread)
+                if stream.read(len(header)) != header:
+                    raise ValueError("Wrong chat file")
+                return _take_page(db, stream, self.serde, thread, row[1], spans, limit)
+
+    def _page_checkpoint(self, config: Any) -> tuple[str, str, bool, str, Ranges] | None:
+        c = config.get("configurable") if isinstance(config, dict) else None
+        if not isinstance(c, dict) or not isinstance(c.get("thread_id"), str) or not c["thread_id"]:
+            raise ValueError("Invalid chat thread")
+        if not isinstance(c.get("checkpoint_ns", ""), str):
+            raise ValueError("Invalid checkpoint namespace")
+        cursor = c.get("checkpoint_id")
+        if "checkpoint_id" in c and (not isinstance(cursor, str) or not cursor):
+            raise ValueError("Invalid checkpoint id")
+        # One snapshot. The graph owns pending results, which can themselves be large.
+        query = (
+            "SELECT checkpoint_id,type,checkpoint,EXISTS (SELECT 1 FROM writes w "
+            "WHERE w.thread_id=c.thread_id AND w.checkpoint_ns=c.checkpoint_ns "
+            "AND w.checkpoint_id=c.checkpoint_id) "
+            "FROM checkpoints c WHERE thread_id=? AND checkpoint_ns=?"
+        )
+        thread = c["thread_id"]
+        args = [thread, c.get("checkpoint_ns", "")]
+        if cursor is not None:
+            query += " AND checkpoint_id=?"
+            args.append(cursor)
+        row = self.reader.execute(query + " ORDER BY checkpoint_id DESC LIMIT 1", args).fetchone()
+        if row is None:
+            if cursor is not None:
+                raise ValueError("Unknown checkpoint id")
+            return None
+        checkpoint_id, kind, blob, pending = row
+        with _reading_chat():
+            cp = self.serde.loads_typed((kind, blob))
+            if cp["id"] != checkpoint_id:
+                raise ValueError("Wrong checkpoint")
+            name, spans = _page_index(cp)
+        return thread, checkpoint_id, bool(pending), name, spans
 
     async def aget_tuple(self, config: Any) -> Any:
         row = await super().aget_tuple(config)
@@ -380,6 +499,34 @@ class ChatSaver(BoundedSqliteSaver):
             await asyncio.to_thread(self._delete, thread_id)
             self._recent.pop(thread_id, None)
             self._bounded.pop(thread_id, None)
+
+
+async def message_pages(
+    saver: ChatSaver, config: Any, *, limit: int
+) -> AsyncGenerator[MessagePage]:
+    """Newest page first from one committed checkpoint. The message limit extends
+    to the start of the oldest turn on the page. Each iterator owns its position
+    so callers cannot supply an arbitrary offset into a turn. If pending_writes
+    is true, consult the graph to recover in-progress work before resuming.
+    No file, SQLite transaction or saver lock is held between requests.
+    """
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("Expected a positive message limit")
+    loop = asyncio.get_running_loop()
+    row = await loop.run_in_executor(saver.reads, saver._page_checkpoint, config)
+    if row is None:
+        return
+    thread, checkpoint_id, pending, name, spans = row
+    while True:
+        messages = (
+            await loop.run_in_executor(saver.reads, saver._read_page, thread, name, spans, limit)
+            if spans
+            else []
+        )
+        page = MessagePage(messages, checkpoint_id, bool(spans), pending)
+        yield page
+        if not page.has_more:
+            return
 
 
 def _prepare(saver: ChatSaver) -> None:
