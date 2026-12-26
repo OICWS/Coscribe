@@ -84,3 +84,22 @@ it.each(["tint", "delete"])("targets the covered sibling for %s", async action =
   });
   expect(saved).toHaveBeenCalledOnce();
 });
+
+it("leaves history and zoom shortcuts to the panel while handling child navigation", async () => {
+  await renderTarget();
+  const panel = vi.fn();
+  document.addEventListener("keydown", panel);
+  try {
+    key("Enter");
+    expect(panel).not.toHaveBeenCalled();
+    for (const shortcut of [
+      { key: "z", ctrlKey: true }, { key: "y", ctrlKey: true },
+      { key: "z", metaKey: true, shiftKey: true }, { key: "+", ctrlKey: true },
+    ]) {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { ...shortcut, bubbles: true }));
+    }
+    expect(panel).toHaveBeenCalledTimes(4);
+  } finally {
+    document.removeEventListener("keydown", panel);
+  }
+});
