@@ -67,8 +67,7 @@ export class SlideChangedError extends Error {
   }
 }
 
-const url = (threadId: string, index: number, end: string) =>
-  `/api/threads/${encodeURIComponent(threadId)}/slides/${index}/${end}`;
+const base = (threadId: string) => `/api/threads/${encodeURIComponent(threadId)}/slides`;
 
 const copy = area(en, zh);
 
@@ -95,6 +94,16 @@ async function json<T>(response: Response): Promise<T> {
   throw body.changed ? new SlideChangedError(message, body.changed) : new Error(message);
 }
 
+async function writeSlide<T extends SlideSave>(
+  method: "PUT" | "POST", endpoint: string, body: { path: string; version: string; [key: string]: unknown },
+) {
+  return json<T>(await fetch(endpoint, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+}
+
 /** A read that never reached the server (a dropped connection, Windows out of socket buffers) is
  * tried once more; an answer from the server, an error too, is not. */
 async function fetchAgain(input: string): Promise<Response> {
@@ -113,31 +122,23 @@ export async function getSlideParts(
 ) {
   const query = canvas ? "&include_selection=true" : "";
   const read = await json<SlideParts & { selection?: Parameters<typeof slideGroups>[0] }>(
-    await fetchAgain(`${url(threadId, index, "parts")}?path=${encodeURIComponent(path)}${query}`),
+    await fetchAgain(`${base(threadId)}/${index}/parts?path=${encodeURIComponent(path)}${query}`),
   );
   if (expected !== undefined && expected !== read.version) {
     throw new SlideChangedError("This slide changed. Reopen the presentation to review it before editing.", "slide");
   }
   const groups = canvas && read.kind === "page" && read.selection
     ? slideGroups(read.selection, canvas, async (revision, key, change) =>
-        json<SavedSlide & { key: string | null }>(await fetch(url(threadId, index, "icon"), {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...change, path, version: read.version, revision, key }),
-        })),
+        writeSlide<SavedSlide & { key: string | null }>("PUT", `${base(threadId)}/${index}/icon`, {
+          ...change, path, version: read.version, revision, key,
+        }),
       )
     : null;
   return { ...read, groups };
 }
 
 export const saveSlideSource = async (threadId: string, path: string, index: number, source: string, version: string, removed: string[] = []) =>
-  json<SavedSlide>(
-    await fetch(url(threadId, index, "source"), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, source, version, removed_ids: removed }),
-    }),
-  );
+  writeSlide<SavedSlide>("PUT", `${base(threadId)}/${index}/source`, { path, source, version, removed_ids: removed });
 
 /** Stores a picture in the deck's assets; returns its `src` and size in px. */
 export async function uploadSlidePicture(threadId: string, path: string, index: number, version: string, file: File, signal?: AbortSignal) {
@@ -146,7 +147,7 @@ export async function uploadSlidePicture(threadId: string, path: string, index: 
   form.append("file", file);
   form.append("index", String(index));
   form.append("version", version);
-  const response = await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/assets`, { method: "POST", body: form, signal });
+  const response = await fetch(`${base(threadId)}/assets`, { method: "POST", body: form, signal });
   return json<{ src: string; width: number; height: number; sha256: string; format: string }>(response);
 }
 
@@ -172,13 +173,7 @@ export type Arrange =
 
 /** A new, copied, moved or deleted slide; returns the index of the slide to show. */
 export const arrangeSlides = async (threadId: string, path: string, version: string, change: Arrange) =>
-  json<SlideSave & { index: number }>(
-    await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/arrange`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, version, ...change }),
-    }),
-  );
+  writeSlide<SlideSave & { index: number }>("POST", `${base(threadId)}/arrange`, { path, version, ...change });
 
 /** Who made the change an undo or a redo would take back or bring back; null where none. */
 export interface SlideHistory {
@@ -186,16 +181,8 @@ export interface SlideHistory {
   redo: "coscribe" | "you" | null;
 }
 
-const historyUrl = (threadId: string) => `/api/threads/${encodeURIComponent(threadId)}/slides/history`;
-
 export const stepSlideHistory = async (threadId: string, path: string, version: string, action: "undo" | "redo" | "discard") =>
-  json<SlideSave & SlideHistory>(
-    await fetch(historyUrl(threadId), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, version, action }),
-    }),
-  );
+  writeSlide<SlideSave & SlideHistory>("POST", `${base(threadId)}/history`, { path, version, action });
 
 export const getDesignSystem = async (threadId: string, path: string) =>
-  json<DesignSystem>(await fetch(`/api/threads/${encodeURIComponent(threadId)}/slides/design-system?path=${encodeURIComponent(path)}`));
+  json<DesignSystem>(await fetch(`${base(threadId)}/design-system?path=${encodeURIComponent(path)}`));
