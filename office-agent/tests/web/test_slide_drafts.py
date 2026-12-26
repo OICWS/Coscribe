@@ -256,6 +256,9 @@ def test_draft_proof_tracks_only_its_page_and_dependencies(
         changed = client.get(url, params=path).json()["slides"][1]
         assert changed["version"] == after[1]["version"]
         assert changed["draftFingerprint"] != after[1]["draftFingerprint"]
+        parts = client.get(url + "/1/parts", params=path).json()
+        assert parts["version"] == after[1]["version"]
+        assert parts["draftFingerprint"] == changed["draftFingerprint"]
         assert client.get(url + "/drafts", params=path).json() == [draft]
         assert deck.read_bytes() == original
 

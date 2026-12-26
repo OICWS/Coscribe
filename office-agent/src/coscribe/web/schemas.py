@@ -92,7 +92,7 @@ class SlideDraftEdit(BaseModel):
 
 class SlideDraftSave(DraftIdentity):
     fingerprint: str | None = Field(
-        default=None, pattern=r"^[0-9a-f]{64}$", exclude_if=lambda value: value is None
+        default=None, pattern=r"^(?:[0-9a-f]{64}|unknown)$", exclude_if=lambda value: value is None
     )
     edits: list[SlideDraftEdit] = Field(max_length=1)
 

@@ -117,17 +117,7 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
                 except (AttributeError, KeyError, OSError, ValueError):
                     # A picture identity is only an optimization. Keep the readable preview.
                     pass
-        fingerprint = None
-        if picture and identity and len(slides) < len(fingerprints):
-            # Bind the authored page and actual render inputs to its package dependencies.
-            basis = [
-                identity,
-                entry["page"],
-                picture,
-                fingerprints[len(slides)],
-                manifest.get("template"),
-            ]
-            fingerprint = hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
+        fingerprint = _draft_fingerprint(manifest, len(slides), identity, picture, fingerprints)
         slides.append(
             {
                 "name": entry["page"],
@@ -152,6 +142,16 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
         "history": actions(log),
         "version": None if changed else version,
     }
+
+
+def _draft_fingerprint(
+    manifest: dict[str, Any], index: int, identity: str, picture: str | None, pages: tuple[str, ...]
+) -> str | None:
+    if not picture or not identity or index >= len(pages):
+        return None
+    page = manifest["pages"][index]["page"]
+    basis = [identity, page, picture, pages[index], manifest.get("template")]
+    return hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
 
 
 def _picture_inputs(text: str, page: Path, resource_root: Path) -> dict[str, str] | None:

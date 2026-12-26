@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { editNative } from "../../lib/nativeSlides";
 import { elementsOf, parseSection, removedObjects } from "../../lib/slideSource";
 import { getSlideParts, saveSlideSource, type SlideSave } from "../../lib/slideEditing";
-import { observedDeck, saveBlob, type SlideDeck } from "../../lib/slides";
+import { saveBlob, type SlideDeck } from "../../lib/slides";
 import { copy } from "./copy";
 
 type Edit = { index: number; text: string; target?: number };
@@ -32,22 +32,14 @@ async function store(thread: string, path: string, draft: Draft) {
 
 /** One draft per slide or native object in this editor. A late save can only clear its own edit. */
 export function slideWriter(thread: string, path: string, report: (message: string) => void) {
-  // Pin the read the editor opened with. Later saves can advance its full version.
-  const original = observedDeck(thread, path);
-  const observed = (version: string, { index, target }: Edit) => {
-    const pageOf = (deck?: SlideDeck) => target === undefined ? deck?.slides[index] : deck?.native;
-    const deck = pageOf(original)?.version === version ? original : observedDeck(thread, path);
-    if (pageOf(deck)?.version !== version) return undefined;
-    return target === undefined ? deck?.slides[index]?.draftFingerprint : deck?.native?.slides[index]?.draftFingerprint;
-  };
   const ids = new Map<string, string>();
   let sequence = 0;
   const latest = new Map<string, number>();
-  return (version: string, edit: Edit) => {
+  return (version: string, edit: Edit, fingerprint = "unknown") => {
     const key = `${edit.index}:${edit.target ?? "section"}`;
     const id = ids.get(key) ?? crypto.randomUUID();
     ids.set(key, id);
-    const draft = { id, version, fingerprint: observed(version, edit), sequence: ++sequence, edits: [edit] };
+    const draft = { id, version, fingerprint, sequence: ++sequence, edits: [edit] };
     pending.set(id, { thread, path, draft });
     latest.set(id, draft.sequence);
     let committed = false;
@@ -77,6 +69,7 @@ function applyVersion(deck: SlideDeck, draft: Draft) {
   const version = target === undefined ? page.version : deck.native?.version;
   // An external picture can change even when the page version stays the same.
   const fingerprint = target === undefined ? page.draftFingerprint : native?.draftFingerprint;
+  if (draft.fingerprint === "unknown") return null;
   if (draft.fingerprint) return draft.fingerprint === fingerprint ? version : null;
   return draft.version === version ? version : null;
 }
@@ -121,6 +114,7 @@ export function SlideRecovery({ thread, path, deck, clearNotice, refresh }: {
         let result: SlideSave;
         if (target === undefined) {
           const base = await getSlideParts(thread, path, index, current);
+          if (draft.fingerprint && base.draftFingerprint !== draft.fingerprint) throw new Error(copy("draftOutdated"));
           const ids = elementsOf(parseSection(base.source)).map((el) => el.id);
           result = await saveSlideSource(thread, path, index, text, current, removedObjects(ids, parseSection(text)));
         } else result = await editNative(thread, path, current, deck.native!.slides[index].id, { action: "text", target, value: text });

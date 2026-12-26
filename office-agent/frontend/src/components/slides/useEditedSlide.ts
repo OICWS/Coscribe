@@ -11,6 +11,13 @@ export type Groups = NonNullable<Awaited<ReturnType<typeof getSlideParts>>["grou
 const hasStack = (doc: Document) => elementsOf(doc).some((el) => el.localName === STACK);
 
 
+function iconFailure(onProblem: (message: string) => void, retry: () => void) {
+  return (error: unknown) => {
+    onProblem(error instanceof Error ? error.message : String(error));
+    retry();
+  };
+}
+
 type Loaded = { groups: Groups | null; doc: Document; parts: SlideParts["parts"]; drawn: number; underlay?: string };
 /** The slide's source as the editor holds it, read from the server and saved back one change
  * at a time, each save naming the version the last one left. */
@@ -23,10 +30,11 @@ export function useEditedSlide(
   const [reads, setReads] = useState(0);
   // Preview catch-up does not advance the editor's version or re-read a converted page.
   const version = useRef(pageVersion);
+  const fingerprint = useRef<string | undefined>(undefined);
   const canvas = useRef(svgSize === null ? undefined : slideCanvas(svgSize));
   const acknowledged = useRef<string[]>([]);
   const draft = useSlideDraft(threadId, path, index, onProblem);
-  const record = (text: string) => draft.typed(version.current, text);
+  const record = (text: string) => draft.typed(version.current, text, fingerprint.current);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const generation = useRef(0);
   const dirty = useRef(false);
@@ -40,6 +48,7 @@ export function useEditedSlide(
         invalid.current = false;
         dirty.current = false;
         version.current = read.version;
+        fingerprint.current = read.draftFingerprint;
         if (read.kind === "section") canvas.current = undefined;
         const doc = parseSection(read.source);
         acknowledged.current = elementsOf(doc).map((el) => el.id);
@@ -53,6 +62,8 @@ export function useEditedSlide(
   }, [threadId, path, index, refreshKey, reads, onProblem]);
 
   const accept = (saved: SavedSlide, readBack: boolean) => {
+    // A save receipt advances the revision without observing the next editor inputs.
+    fingerprint.current = undefined;
     version.current = saved.version;
     onProblem(saved.problems[0] ?? null);
     onSaved(saved);
@@ -68,11 +79,10 @@ export function useEditedSlide(
     const revision = ++generation.current;
     const made = ++saves.current.made;
     const hadStack = hasStack(loaded.doc);
-    const elements = elementsOf(loaded.doc);
-    edit(elements);
+    edit(elementsOf(loaded.doc));
     const ids = elementsOf(loaded.doc).map((el) => el.id);
     const source = writeSection(loaded.doc);
-    const acknowledge = draft.changed(version.current, source);
+    const acknowledge = draft.changed(version.current, source, fingerprint.current);
     // Where a container puts what it holds is the server's layout: the slide is read again.
     const laidOut = hadStack || hasStack(loaded.doc);
     dirty.current ||= redraw || laidOut || !!loaded.groups;
@@ -107,10 +117,7 @@ export function useEditedSlide(
     setLoaded(null);
     return true;
   };
-  const iconFailed = (error: unknown) => {
-    onProblem(error instanceof Error ? error.message : String(error));
-    setReads(n => n + 1);
-  };
+  const iconFailed = iconFailure(onProblem, () => setReads(n => n + 1));
   return { startIcon, iconSaved: (saved: SavedSlide) => accept(saved, true), iconFailed, groups: loaded?.groups, record, unchanged: draft.unchanged, upload, underlay: loaded?.underlay,
     doc: loaded?.doc ?? null, parts: loaded?.parts ?? [], drawn: loaded?.drawn ?? 0, change };
 }

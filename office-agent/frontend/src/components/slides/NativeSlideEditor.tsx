@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { editNative, type NativeAction, type NativeDeck } from "../../lib/nativeSlides";
-import { slideCanvas, type SlideInfo } from "../../lib/slides";
+import { editNative, type NativeAction } from "../../lib/nativeSlides";
+import { slideCanvas, type SlideDeck, type SlideInfo } from "../../lib/slides";
 import type { SlideSave } from "../../lib/slideEditing";
 import type { Box } from "../../lib/slideSource";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -17,6 +17,8 @@ export interface NativeControls {
   blocked: () => boolean;
   step: (action: "undo" | "redo") => void;
 }
+
+type NativeDeck = NonNullable<SlideDeck["native"]>;
 
 interface Props {
   toolbar: HTMLDivElement | null;
@@ -78,7 +80,7 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom
     setFailure("");
     try {
       const acknowledge = change.action === "text"
-        ? writer(deck.version, { index, target: change.target, text: change.value }) : null;
+        ? writer(deck.version, { index, target: change.target, text: change.value }, page.draftFingerprint) : null;
       const result = await editNative(threadId, path, deck.version, page.id, change);
       acknowledge?.();
       refresh(result, change.action === "undo" || change.action === "redo" ? change.action : undefined);
@@ -136,7 +138,7 @@ function useNativeEditing({ threadId, path, deck, refreshing, slide, index, zoom
   const record = (text: string) => {
     if (!object) return;
     setFailure("");
-    const clear = writer(deck.version, { index, target: object.id, text });
+    const clear = writer(deck.version, { index, target: object.id, text }, page?.draftFingerprint);
     if (text === object.text) clear();
   };
   const discard = () => { setTyping(null); setSelected(null); setFailure(""); refresh(); };

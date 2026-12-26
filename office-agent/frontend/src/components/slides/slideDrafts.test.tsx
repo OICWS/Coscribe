@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
 import { SlideEditor } from "./SlideEditor";
 import { getSlideDeck } from "../../lib/slides";
-import { SlideRecovery, slideWriter } from "./SlideRecovery";
+import { SlideRecovery } from "./SlideRecovery";
 import { useSlideDraft } from "./useSlideDraft";
 
 // What the reported deck held: the section spells the text in a way typing does not write back.
@@ -187,11 +187,11 @@ it.each([
   }
 });
 
-it.each(["other", "same", "picture", "unknown", "grant", "race", "legacy"])(
+it.each(["other", "same", "picture", "unknown", "grant", "race", "legacy", "unproved", "late-picture"])(
   "rechecks the draft's page and applies only the observed revision (%s)", async (change) => {
     const fingerprint = "a".repeat(64);
-    const version = change === "picture" || change === "legacy" ? "v1" : "v2";
-    const draft = { id: "d", sequence: 2, version: "v1", fingerprint: change === "legacy" ? undefined : fingerprint,
+    const version = ["picture", "legacy", "unproved"].includes(change) ? "v1" : "v2";
+    const draft = { id: "d", sequence: 2, version: "v1", fingerprint: change === "legacy" ? undefined : change === "unproved" ? "unknown" : fingerprint,
       edits: [{ index: 0, text: SOURCE }] };
     const page = { name: "01.html", version, kind: "section" as const, notes: "", transition: null, background: null, elements: [],
       draftFingerprint: change === "unknown" ? undefined : ["same", "picture"].includes(change) ? "b".repeat(64) : fingerprint };
@@ -199,7 +199,7 @@ it.each(["other", "same", "picture", "unknown", "grant", "race", "legacy"])(
     const writes: string[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url.includes("/drafts?")) return Response.json([draft]);
-      if (url.includes("/parts?")) return Response.json({ version, source: SOURCE });
+      if (url.includes("/parts?")) return Response.json({ version, source: SOURCE, draftFingerprint: change === "late-picture" ? "b".repeat(64) : fingerprint });
       const body = JSON.parse(String(init?.body));
       if (url.endsWith("/source")) {
         writes.push(body.version);
@@ -213,29 +213,31 @@ it.each(["other", "same", "picture", "unknown", "grant", "race", "legacy"])(
     const refresh = vi.fn();
     await act(async () => root.render(<SlideRecovery thread="t" path="deck.pptx" deck={deck} clearNotice={() => {}} refresh={refresh} />));
     const apply = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Apply draft");
-    expect(!!apply).toBe(["other", "race", "legacy"].includes(change));
+    expect(!!apply).toBe(["other", "race", "legacy", "late-picture"].includes(change));
     if (apply) await act(async () => apply.click());
-    expect(writes).toEqual(!apply ? [] : change === "race" ? [version] : [version, "clear 2"]);
-    expect(!!host.querySelector("section")).toBe(!apply || change === "race");
+    expect(writes).toEqual(!apply || change === "late-picture" ? [] : change === "race" ? [version] : [version, "clear 2"]);
+    expect(!!host.querySelector("section")).toBe(!apply || change === "race" || change === "late-picture");
   },
 );
 
-it("pins the editor's picture inputs across another read of the same source version", async () => {
-  const writes: { fingerprint?: string }[] = [];
-  let fingerprint = "a".repeat(64);
-  vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+it.each(["b".repeat(64), undefined])("keeps the parts proof even if preview A returns at the same version (%s)", async (proof) => {
+  const writes: { fingerprint: string }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (init?.body) {
       writes.push(JSON.parse(String(init.body)));
       return Response.json({ accepted: true });
     }
-    return Response.json({ slides: [{ version: "v1", draftFingerprint: fingerprint }] });
+    if (url.includes("/parts?")) return Response.json({
+      version: "v1", kind: "section", source: SOURCE, draftFingerprint: proof,
+      parts: [{ kind: "text", box: null, picture: null }, { kind: "drawing", box: null, picture: null }],
+    });
+    return Response.json({ slides: [{ version: "v1", draftFingerprint: "a".repeat(64) }] });
   });
-  const first = await getSlideDeck("t", "picture.pptx");
-  const writer = slideWriter("t", "picture.pptx", vi.fn());
-  fingerprint = "b".repeat(64);
-  await getSlideDeck("t", "picture.pptx");
-  writer("v1", { index: 0, text: SOURCE });
-  writer("unknown", { index: 0, text: SOURCE });
-  expect(writes[0].fingerprint).toBe(first.slides[0].draftFingerprint);
-  expect(writes[1].fingerprint).toBeUndefined();
+  const first = await getSlideDeck("t", "deck.pptx");
+  await open();
+  await getSlideDeck("t", "deck.pptx");
+  await doubleClick(300, 200);
+  await type("p", "Draft text");
+  expect(writes[0].fingerprint).toBe(proof ?? "unknown");
+  expect(writes[0].fingerprint).not.toBe(first.slides[0].draftFingerprint);
 });
