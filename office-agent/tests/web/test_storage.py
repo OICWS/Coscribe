@@ -137,6 +137,27 @@ def test_a_missing_folder_is_empty_not_an_error(client: Any) -> None:
     assert client.post("/api/storage/libreoffice/open").status_code == 404
 
 
+def test_a_shared_parent_is_not_offered_for_memory_uploads_or_docs(
+    client: Any, app_folder: Path
+) -> None:
+    state, workspace = app_folder / "state", app_folder / "workspace"
+    _write(state / "unrecognized", 1)
+    # A file in place of a directory must not offer a way to open its parent.
+    _write(state / "workspace-memory", 1)
+    _write(workspace / ".coscribe" / "uploads", 1)
+    entries = []
+    for name in ("plan", "notes"):
+        _write(workspace / f"{name}.doc" / "versions" / "1.md", 1)
+        entries.append({"location": str(workspace / f"{name}.md")})
+    (state / "artifacts.json").write_text(json.dumps(entries), encoding="utf-8")
+
+    listed = {p["id"]: p for p in client.get("/api/storage").json()["places"]}
+
+    assert listed["other"]["folder"] == str(state)
+    for place in ("workspace_memory", "uploads", "docs"):
+        assert listed[place]["exists"] and listed[place]["folder"] is None
+
+
 def test_a_folder_that_cannot_be_read_says_so(
     client: Any, app_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
