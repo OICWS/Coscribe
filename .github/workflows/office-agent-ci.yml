@@ -51,11 +51,12 @@ jobs:
 
   checks:
     outputs:
-      # Temporary. Only the first synchronization from the approved pilot can opt in.
+      # Pin both sides so no later update can start another comparison.
       pair: >-
         ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' &&
             github.event.pull_request.number == 2023 && github.run_attempt == '1' &&
-            github.event.before == '5fa239f274e78d8834ff69bf6d13ba576639e1cb' &&
+            github.event.before == '284730d9917c4bed6347656b5dee31f8f2b49756' &&
+            steps.route.outputs.base == '8d0cb29d95ab7f1d461093c5f8bd209e961dd4c7' &&
             steps.scope.outputs.scope == 'full' && steps.scope.outputs.tests == '' }}
       mode: ${{ steps.route.outputs.mode }}
       base: ${{ steps.route.outputs.base }}
@@ -280,6 +281,9 @@ jobs:
       - *install
       - uses: ./.github/actions/openxml-check
         if: needs.checks.outputs.openxml == format('{0}', matrix.number)
+        # Keep MSBuild from rewriting the validator's tracked bin/ and obj/ files.
+        env: &trial-build
+          ArtifactsPath: ${{ needs.checks.outputs.pair == 'true' && format('{0}/trial-msbuild', runner.temp) || '' }}
       - run: python -m scripts.linux_shards run ${{ matrix.number }}
         env:
           PYTEST_PLUGINS: ${{ needs.checks.outputs.pair == 'true' && 'scripts.linux_trial' || '' }}
@@ -311,6 +315,7 @@ jobs:
         working-directory: office-agent/frontend
       - *install
       - uses: ./.github/actions/openxml-check
+        env: *trial-build
       - run: bash scripts/check.sh
         env:
           COSCRIBE_COVERAGE: "1"

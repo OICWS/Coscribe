@@ -23,6 +23,10 @@ def version(*args: str) -> str:
     return subprocess.check_output([*args, "--version"], text=True).strip()
 
 
+def git(*args: str) -> list[str]:
+    return subprocess.check_output(["git", *args], text=True).split()
+
+
 def pytest_configure(config: Any) -> None:
     if hasattr(config, "workerinput") or not config.option.numprocesses:
         return
@@ -39,12 +43,28 @@ class Recorder:
         self.events: list[tuple[object, ...]] = []
 
     def pytest_sessionstart(self, session: Any) -> None:
-        subprocess.run(["git", "diff", "--quiet", "HEAD", "--", ".."], check=True)
+        subprocess.run(
+            ["git", "diff", "--exit-code", "--name-only", "HEAD", "--", ".."], check=True
+        )
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())["pull_request"]
         self.checkout = identity()
-        if event["base"]["sha"] != self.checkout[2] or self.checkout[5:] != ["full", ""]:
-            raise ValueError("Changed comparison base or scope")
         self.head = event["head"]["sha"]
+        self.event_base = event["base"]["sha"]
+        base = self.checkout[2]
+        parents = git("show", "-s", "--format=%P", "HEAD")
+        print(
+            f"Trial parents {parents}, event base {self.event_base}, plan base {base}", flush=True
+        )
+        if self.checkout[4:] != ["1", "full", ""] or event["base"]["ref"] != "main":
+            raise ValueError("Wrong trial attempt, scope or target")
+        if parents != [base, self.head]:
+            raise ValueError("Checkout parents differ from the plan base and PR head")
+        if git("rev-parse", "refs/remotes/origin/main") != [base]:
+            raise ValueError("Main moved since planning")
+        # The event can report the branch point. Only parent one is the coverage base.
+        if self.event_base != base:
+            if git("merge-base", "--all", base, self.head) != [self.event_base]:
+                raise ValueError("Unexpected PR base metadata")
         packages = sorted((d.name, d.version) for d in importlib.metadata.distributions())
         self.environment = {
             "image": [os.environ[k] for k in ("ImageOS", "ImageVersion", "RUNNER_ARCH")],
@@ -104,6 +124,7 @@ class Recorder:
         record = {
             "identity": self.checkout,
             "head": self.head,
+            "event_base": self.event_base,
             "plan": os.environ["PLAN"],
             "arm": os.environ["TRIAL_ARM"],
             "environment": self.environment,
