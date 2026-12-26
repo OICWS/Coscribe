@@ -431,18 +431,24 @@ def check_low_contrast(prs: Any) -> list[dict[str, object]]:
     return warnings
 
 
-def preview_deck(path: Path, state_dir: Path | None, max_slides: int) -> dict[str, object]:
-    """Every slide rendered to an image, with the checks of the deck's text and layout."""
+def preview_deck(
+    path: Path, state_dir: Path | None, max_slides: int, through: int = 0
+) -> dict[str, object]:
+    """Every slide rendered to an image, with the checks of the deck's text and layout. `drawn`
+    has the images on to slide `through`, past the `max_slides` the rest is about."""
     from pptx import Presentation
 
     from ..._thumbnail import contact_sheets, render_all_page_previews
     from .engine import built_from_pages
 
     layout: list[dict[str, Any]] = []
-    names, skipped_reason = render_all_page_previews(
-        path, state_dir, max_pages=max_slides, layout=layout
+    drawn, skipped_reason = render_all_page_previews(
+        path, state_dir, max_pages=max(max_slides, through), layout=layout
     )
+    names = drawn[:max_slides]
+    del layout[max_slides:]
     result: dict[str, object] = {
+        "drawn": drawn,
         "preview_paths": names,
         "preview_paths_csv": ",".join(names),
         "contact_sheets": contact_sheets(names, state_dir),

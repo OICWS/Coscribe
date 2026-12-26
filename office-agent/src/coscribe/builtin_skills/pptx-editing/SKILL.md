@@ -13,7 +13,8 @@ of the file against the original: each changed text with its format, its neighbo
 and that all else is the same. Hold it against the request. Don't write a script that reads the
 texts, formats or parts of the two files again. Pass on its `advice` in your reply. Look at the
 changed slides once, after the last edit, only where the look itself changed (a new slide, a moved
-shape, a theme).
+shape, a theme). PreviewSlides can bring them in one verified picture; if the result says visual
+verification did not occur, do not claim that you saw them.
 
 ## Slides: delete, copy, reorder
 
