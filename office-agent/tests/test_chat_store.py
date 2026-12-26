@@ -22,6 +22,7 @@ from langgraph.types import Command, interrupt
 
 from coscribe.runtime_lg import chat_store, checkpoint_store
 from coscribe.runtime_lg.chat_store import open_chat_store
+from coscribe.state_files import UnreadableChat
 
 
 def config(thread="t", ns=""):
@@ -42,6 +43,213 @@ def lines(folder):
     return [
         json.loads(x) for x in next((folder / "chats").glob("*.jsonl")).read_bytes().splitlines()
     ]
+
+
+async def test_page_reads_only_its_own_indexed_lines_on_reopen(tmp_path, monkeypatch):
+    history = [
+        m
+        for i in range(1000)
+        for m in (HumanMessage("same", id=f"q{i}"), AIMessage("same", id=f"a{i}"))
+    ]
+    async with open_chat_store(tmp_path) as saver:
+        saved = await put(saver, history)
+
+    reads = []
+    open_file = chat_store._open
+
+    def tracked(path, mode, **options):
+        assert options.get("buffering") == 0
+        stream = open_file(path, mode, **options)
+        read = stream.read
+
+        def record(size=-1):
+            reads.append((stream.tell(), size))
+            return read(size)
+
+        stream.read = record
+        return stream
+
+    async with open_chat_store(tmp_path) as saver:
+        index = await saver.conn.execute_fetchall("SELECT pos,size FROM lines ORDER BY n")
+        header = (0, index[0][0])
+        monkeypatch.setattr(chat_store, "_open", tracked)
+        for _ in range(2):
+            pages = chat_store.message_pages(saver, config(), limit=40)
+            for end in (2000, 1960):
+                reads.clear()
+                page = await anext(pages)
+                assert reads == [header, *reversed(index[end - 40 : end])]
+                assert page.messages == history[end - 40 : end]
+                assert page.checkpoint_id == saved["configurable"]["checkpoint_id"]
+                assert page.has_more and not page.pending_writes
+            await pages.aclose()
+        monkeypatch.setattr(chat_store, "_open", open_file)
+        assert await messages(saver) == history
+
+
+async def test_page_keeps_oversized_turn_and_steer_across_ranges(tmp_path):
+    first = HumanMessage("first", id="a")
+    call = AIMessage("", id="b", tool_calls=[{"name": "Read", "args": {}, "id": "c"}])
+    result = ToolMessage("ok", tool_call_id="c", id="d")
+    steer = HumanMessage("note", id="e", additional_kwargs={"coscribe_steer": True})
+    reply = AIMessage("done", id="f")
+    turn = [HumanMessage("edit", id="q"), call, result, steer, reply]
+    async with open_chat_store(tmp_path) as saver:
+        await put(saver, [first, HumanMessage("old", id="q"), call, result, steer, reply])
+        saved = await put(saver, [first, *turn])
+        await put(saver, [HumanMessage("next", id="g")])
+    async with open_chat_store(tmp_path) as saver:
+        pages = chat_store.message_pages(saver, saved, limit=2)
+        newest = await anext(pages)
+        assert newest.messages == turn and newest.has_more
+        previous = await anext(pages)
+        assert previous.messages == [first] and not previous.has_more
+        assert await anext(pages, None) is None
+
+
+async def test_page_pins_compacted_checkpoint_without_consuming_writes(tmp_path):
+    note = HumanMessage(
+        "summary",
+        id="note",
+        additional_kwargs={"lc_source": "summarization"},
+        response_metadata={"coscribe_summary_inputs": [("workspace", "input", None)]},
+    )
+    kept = [HumanMessage("retained", id="1"), AIMessage("answer", id="2")]
+    latest = [HumanMessage("new", id="3"), AIMessage("answer", id="4")]
+    async with open_chat_store(tmp_path) as saver:
+        original = await put(saver, [HumanMessage("before", id="0"), *kept])
+        saved = await put(saver, [note, *kept, *latest], original)
+        await saver.aput_writes(saved, [("messages", [HumanMessage("pending")])], "task")
+    async with open_chat_store(tmp_path) as saver:
+        pages = chat_store.message_pages(saver, config(), limit=2)
+        with patch.object(saver.serde, "loads_typed", wraps=saver.serde.loads_typed) as decode:
+            page = await anext(pages)
+            # Only the packed checkpoint. Pending messages stay in SQLite until recovery.
+            assert decode.call_count == 1
+        assert page.pending_writes and page.messages == latest
+        await put(saver, [], saved)
+        assert (await anext(pages)).messages == kept
+        assert (await anext(pages)).messages == [note]
+        assert await anext(pages, None) is None
+        assert (await saver.aget_tuple(saved)).pending_writes == [
+            ("task", "messages", [HumanMessage("pending")])
+        ]
+        assert await messages(saver, saved) == [note, *kept, *latest]
+        assert (await anext(chat_store.message_pages(saver, original, limit=10))).messages == [
+            HumanMessage("before", id="0"),
+            *kept,
+        ]
+        assert (await anext(chat_store.message_pages(saver, config(), limit=2))).messages == []
+
+
+async def test_invalid_page_request_never_falls_back_to_latest(tmp_path):
+    async with open_chat_store(tmp_path) as saver:
+        assert await anext(chat_store.message_pages(saver, config(), limit=2), None) is None
+        await put(saver, [HumanMessage("latest")])
+        nested = await put(saver, [HumanMessage("nested")], config("t", "child"))
+        page = await anext(chat_store.message_pages(saver, config("t", "child"), limit=1))
+        assert page.messages == [HumanMessage("nested")]
+        other = await put(saver, [HumanMessage("other")], config("other"))
+        with patch.object(chat_store, "_read", wraps=chat_store._read) as read:
+            for bad in (None, {}, {"configurable": []}, config(""), config(1), config("t", [])):
+                with pytest.raises(ValueError):
+                    await anext(chat_store.message_pages(saver, bad, limit=2))
+            for bad in (0, -1, True, 1.5, "1", None):
+                with pytest.raises(ValueError):
+                    await anext(chat_store.message_pages(saver, config(), limit=bad))
+            for bad in (
+                "",
+                None,
+                False,
+                1,
+                [],
+                "unknown",
+                other["configurable"]["checkpoint_id"],
+                nested["configurable"]["checkpoint_id"],
+            ):
+                cfg = config()
+                cfg["configurable"]["checkpoint_id"] = bad
+                with pytest.raises(ValueError):
+                    await anext(chat_store.message_pages(saver, cfg, limit=2))
+            read.assert_not_called()
+        assert await messages(saver) == [HumanMessage("latest")]
+
+
+async def test_page_distinguishes_empty_checkpoint_from_damaged_ranges(tmp_path):
+    async with open_chat_store(tmp_path) as saver:
+        cp = empty_checkpoint()
+        await saver.aput(config(), cp, {"step": 0}, {})
+        pages = chat_store.message_pages(saver, config(), limit=2)
+        assert (await anext(pages)).messages == []
+        assert await anext(pages, None) is None
+        await put(saver, [HumanMessage("first"), HumanMessage("last")])
+        kind, blob = (
+            await saver.conn.execute_fetchall(
+                "SELECT type,checkpoint FROM checkpoints ORDER BY checkpoint_id DESC LIMIT 1"
+            )
+        )[0]
+        stored = saver.serde.loads_typed((kind, blob))
+        for ranges in (None, [], [[0, 1]], [[2, 2]], [[True, 3]], [[1, 4]]):
+            changed = saver.serde.dumps_typed(dict(stored, message_ranges=ranges))
+            await saver.conn.execute(
+                "UPDATE checkpoints SET type=?,checkpoint=? WHERE checkpoint_id=?",
+                (*changed, stored["id"]),
+            )
+            await saver.conn.commit()
+            with pytest.raises(UnreadableChat):
+                await anext(chat_store.message_pages(saver, config(), limit=1))
+        await saver.conn.execute(
+            "UPDATE checkpoints SET type=?,checkpoint=? WHERE checkpoint_id=?",
+            (*saver.serde.dumps_typed(dict(stored, id="wrong")), stored["id"]),
+        )
+        await saver.conn.commit()
+        with pytest.raises(UnreadableChat):
+            await anext(chat_store.message_pages(saver, config(), limit=1))
+        stored.pop("message_ranges")
+        stored.pop("message_file")
+        stored["channel_values"]["messages"] = [HumanMessage("unindexed")]
+        await saver.conn.execute(
+            "UPDATE checkpoints SET type=?,checkpoint=? WHERE checkpoint_id=?",
+            (*saver.serde.dumps_typed(stored), stored["id"]),
+        )
+        await saver.conn.commit()
+        with pytest.raises(UnreadableChat):
+            await anext(chat_store.message_pages(saver, config(), limit=1))
+
+
+async def test_old_page_cannot_cross_a_deleted_threads_reused_id(tmp_path):
+    async with open_chat_store(tmp_path) as saver:
+        await put(saver, [HumanMessage("old"), HumanMessage("last")])
+        pages = chat_store.message_pages(saver, config(), limit=1)
+        assert (await anext(pages)).messages == [HumanMessage("last")]
+        await saver.adelete_thread("t")
+        await put(saver, [HumanMessage("replacement")])
+        with pytest.raises(UnreadableChat):
+            await anext(pages)
+        assert await messages(saver) == [HumanMessage("replacement")]
+
+
+@pytest.mark.parametrize("damage", ["body", "index", "size"])
+async def test_damaged_older_line_fails_its_whole_page(tmp_path, damage):
+    async with open_chat_store(tmp_path) as saver:
+        last = HumanMessage("last")
+        await put(saver, [HumanMessage("first"), AIMessage("reply"), last])
+        if damage == "body":
+            path = next((tmp_path / "chats").glob("*.jsonl"))
+            path.write_bytes(path.read_bytes().replace(b"first", b"fault"))
+        else:
+            await saver.conn.execute(
+                "DELETE FROM lines WHERE n=1"
+                if damage == "index"
+                else "UPDATE lines SET size=-1 WHERE n=1"
+            )
+            await saver.conn.commit()
+        pages = chat_store.message_pages(saver, config(), limit=1)
+        assert (await anext(pages)).messages == [last]
+        with pytest.raises(UnreadableChat):
+            await anext(pages)
+        with pytest.raises(UnreadableChat):
+            await messages(saver)
 
 
 async def test_round_trip_edits_and_rewinds(tmp_path):
@@ -114,6 +322,8 @@ async def test_never_reads_a_prefix(tmp_path, damage):
             await s.conn.commit()
         with pytest.raises((ValueError, FileNotFoundError)):
             await messages(s)
+        with pytest.raises(UnreadableChat):
+            await anext(chat_store.message_pages(s, config(), limit=2))
 
 
 async def test_unindexed_file_and_pending_delete(tmp_path, caplog):
@@ -415,6 +625,8 @@ async def test_parallel_result_survives_restart_and_approval(tmp_path):
         assert calls == ["sent"]
     async with open_chat_store(tmp_path) as saver:
         graph = agent(saver)
+        page = await anext(chat_store.message_pages(saver, cfg, limit=1))
+        assert page.pending_writes and page.messages == await messages(saver, cfg)
         restored = await graph.aget_state(cfg)
         assert restored.interrupts == waiting.interrupts
         assert restored.values == waiting.values

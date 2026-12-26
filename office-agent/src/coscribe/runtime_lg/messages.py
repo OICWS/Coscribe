@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from ..tool_titles import current_tool_call
 from .connector_results import identity, visible_result
+from .picture_sight import for_this_model
 
 # The exact mode_note prefixes session.py's _handle_user_message_locked
 # prepends to every turn's user text before it becomes a checkpointed
@@ -471,10 +472,13 @@ def tool_result_value(content: Any) -> Any:
     return content
 
 
-def pictures_as_user_message(messages: list[Any]) -> tuple[list[Any], bool]:
+def pictures_as_user_message(
+    messages: list[Any], model: Any = None
+) -> tuple[list[Any], bool]:
     """Pictures a tool returned, moved out of its result into a user message right after the
     results of that step. OpenAI-compatible APIs do not all take an image in a tool message, while
-    a user's image works wherever images do. Deterministic, so the prompt cache holds."""
+    a user's image works wherever images do. A picture that came unasked goes only to a `model`
+    known to read them. Deterministic, so the prompt cache holds."""
     out: list[Any] = []
     pending: list[Any] = []
     changed = False
@@ -496,6 +500,7 @@ def pictures_as_user_message(messages: list[Any]) -> tuple[list[Any], bool]:
         content = message.content
         if isinstance(content, list) and any(_is_image_block(b) for b in content):
             changed = True
+            content = for_this_model(content, model)
             pending.extend(b for b in content if _is_image_block(b))
             text = [b for b in content if not _is_image_block(b)]
             message = message.model_copy(update={"content": text or "(pictures below)"})
@@ -576,9 +581,10 @@ def without_reply_times(request: Any) -> Any:
     changed = False
     for index, message in enumerate(messages):
         key = _REPLY_TIME if isinstance(message, AIMessage) else "coscribe_memory"
-        if key in message.response_metadata:
+        if key in message.response_metadata or "coscribe_memory_scope" in message.response_metadata:
             metadata = message.response_metadata.copy()
-            del metadata[key]
+            metadata.pop(key, None)
+            metadata.pop("coscribe_memory_scope", None)
             messages[index] = message.model_copy(update={"response_metadata": metadata})
             changed = True
     return request.override(messages=messages) if changed else request

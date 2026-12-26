@@ -177,6 +177,38 @@ test("a workspace's Sites limit its conversations to the sites listed", async ({
   }
 });
 
+test("a workspace being made stays with its conversation when a new one is started", async ({ page, request }) => {
+  const name = `E2E late ${Math.random().toString(36).slice(2, 7)}`;
+  await page.goto(freshThreadPath("env-moved"));
+  await waitForConnected(page);
+  const defaultName = await defaultWorkspaceName(request);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/environments", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.getByTitle("Choose this conversation's workspace").click();
+  await page.getByRole("button", { name: "New workspace" }).click();
+  const dialog = page.getByRole("dialog", { name: "New workspace" });
+  await dialog.getByLabel("Workspace name").fill(name);
+  try {
+    const saved = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/environments"));
+    await dialog.getByRole("button", { name: "Create" }).click();
+    // What the desktop app's File menu sends.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("coscribe:menu-command", { detail: "new-session" })));
+    await expect(dialog).toHaveCount(0);
+    release();
+    await saved;
+    await waitForConnected(page);
+    await expect(page.getByTitle("Choose this conversation's workspace")).toHaveText(defaultName);
+  } finally {
+    release();
+    const env = await environmentNamed(request, name);
+    if (env) await request.delete(`/api/environments/${env.id}`);
+  }
+});
+
 test("updating the workspace and applying to this chat are separate, retryable actions", async ({ page, request }) => {
   const root = process.env.COSCRIBE_E2E_WORKSPACE;
   test.skip(!root, "needs a local test workspace");

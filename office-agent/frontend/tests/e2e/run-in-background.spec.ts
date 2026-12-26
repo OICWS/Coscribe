@@ -53,6 +53,9 @@ finally:
     const [task] = (await tasks.json()) as { status: string; description: string }[];
     expect(task.description).toBe("A slow script");
     expect(task.status).toBe("running");
+    // The call's own line follows the task, though the turn that made the call is over.
+    await expect(page.getByText("Running in background: A slow script")).toBeVisible();
+    await expect(page.getByText("Finished in background: A slow script")).toBeVisible({ timeout: 90_000 });
   } finally {
     await page.request.post("/api/config", { data: { updates: { COSCRIBE_DEFAULT_PERMISSION_MODE: "auto" } } });
   }

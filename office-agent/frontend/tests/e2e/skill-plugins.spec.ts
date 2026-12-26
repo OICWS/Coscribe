@@ -41,7 +41,13 @@ test("Discover lists plugins; a plugin can be previewed file by file before Add 
   await expect(page.getByText("/skills/review-contract/SKILL.md", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: /Contract Review Against Playbook/i })).toBeVisible();
 
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const [installed] = await Promise.all([
+    page.waitForResponse(response =>
+      response.url().endsWith("/api/skills/plugins/legal") && response.request().method() === "POST"
+    ),
+    page.getByRole("button", { name: "Add", exact: true }).click(),
+  ]);
+  expect(installed.status()).toBe(200);
   await expect(page.getByText("Added", { exact: true })).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole("button", { name: "Discover" }).first().click();

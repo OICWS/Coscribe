@@ -145,6 +145,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
         refreshKey={state.refreshKey}
         focusTaskId={state.focusTaskId}
         onApprove={(id, approved, scope) => sendPanelWindowAction({ type: "approve", id, approved, scope })}
+        onCleared={() => sendPanelWindowAction({ type: "tasksCleared" })}
       />
     );
   }

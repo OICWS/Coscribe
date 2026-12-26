@@ -1,0 +1,6 @@
+SaveTable
+found through ToolSearch
+WRITE_LOCAL | browser
+parameters: max_pages?:integer, next_page?:string, path?:string, scroll?:boolean, tab_id?:integer|string, table?:string, timeout?:number
+parameter schema: 999 chars, sha256 8c66d9fdd9
+description: 257 chars, sha256 3372d38078

@@ -58,7 +58,8 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   box or opener to the list in the matching class test (`components/keptDrafts.test.tsx`,
   `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
 - A key or a drop acts on the dialog in front only. A full-window layer that is not a form of its own
-  sits on `components/ModalDialog.tsx`. `lib/useWindowFileDrop.ts` finds an open dialog by its role or
+  sits on `components/ModalDialog.tsx`; one opened over it has to be modal too, as `ConfirmDialog`
+  is there. `lib/useWindowFileDrop.ts` finds an open dialog by its role or
   its dimmed layer. A box where Enter sends ignores it while `isComposing`; add a new one to
   `components/composingKeys.test.tsx`.
 - Unused files and exports fail `knip` (`knip.json`).
@@ -100,8 +101,8 @@ Use the shared control; a screen that draws its own looks like another product.
   it draws, so a fast load shows nothing. A spinner is for work under way, not for content on its way.
 
 ## Tests
-Unit tests (vitest, `npm test`) sit next to the file they test as `x.test.ts`, so list a
-directory to find them. A test that needs a DOM asks for jsdom in that file only.
+Vitest (`npm test`) finds `*.test.ts` and `*.test.tsx` under `src/`. Look for unit tests beside
+the files they cover. A test that needs a DOM asks for jsdom in that file only.
 
 `tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`) runs against a live `coscribe-web` and `npm run dev` (nightly, by hand, and before a matching UI or backend PR merges, in `.github/workflows/e2e.yml` with
 a stub model; `slides.spec.ts` builds a deck into the server's workspace
@@ -177,3 +178,7 @@ names exists, and the shared draft rule, wire contract, launch-token rule and bo
 shared control it names exists, and the wire contract, launch-token rule, skeleton rule and both catalogs hold.
 2026-12-25: checked again for the running time and the waiting line (#1999) after #1998 merged; the files and
 tests it names exist, both catalogs have the new entries, and the wire contract and size of `App.tsx` hold.
+2026-12-26 — Checked workspace Rules (#1927) against the settings dialog, thread-scoped API,
+draft tests and both language catalogs. The editor opens only for the active workspace with saved
+settings. After a conflict, the draft stays with its workspace and rule. Reopening loads the current
+revision and the user must save again to apply the draft.

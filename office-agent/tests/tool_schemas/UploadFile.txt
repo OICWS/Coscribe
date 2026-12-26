@@ -1,0 +1,6 @@
+UploadFile
+found through ToolSearch
+EXTERNAL | browser
+parameters: drop?:boolean, paths:array, ref?:string, tab_id?:integer|string
+parameter schema: 635 chars, sha256 2183d6a519
+description: 214 chars, sha256 e0a03d5218

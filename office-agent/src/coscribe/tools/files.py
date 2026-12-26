@@ -472,8 +472,9 @@ class FileToolkit:
             raise ValueError(f"File does not exist: {path}")
         if file_path.is_dir():
             raise ValueError(
-                f"Path is a directory: {path} -- DeleteFile only removes a single "
-                "file. Directory deletion is not supported."
+                f"{path} is a folder. DeleteFile only removes a single file by sending it "
+                "to the Recycle Bin. It cannot delete folders. Do not retry with a script or "
+                "command. Leave it intact and tell the user they can remove it in File Explorer."
             )
         # Loaded on first use: only a delete needs it.
         from send2trash import send2trash

@@ -10,11 +10,10 @@ interface CheckFinding {
   fix?: string;
 }
 
-/** CheckDocument's result, or ReviewWork's in the same shape: the file it checked, what ran, what
- * could not and why, its findings, and a reviewer's summary. */
+/** CheckDocument's result, or ReviewWork's in the same shape: the file it checked, what could not
+ * be checked and why, its findings, and a reviewer's summary. */
 export interface CheckReport {
   path: string;
-  checked: string[];
   notChecked: [string, string][];
   findings: CheckFinding[];
   notListed: number;
@@ -53,7 +52,6 @@ export function readCheckReport(result: unknown): CheckReport | null {
   const notChecked = asRecord(body.not_checked) ?? {};
   return {
     path: body.path,
-    checked: Array.isArray(body.checked) ? body.checked.filter((name): name is string => typeof name === "string") : [],
     notChecked: Object.entries(notChecked).map(([name, why]) => [name, String(why)]),
     findings: body.findings.map(finding).filter((item): item is CheckFinding => item !== null),
     notListed: typeof body.findings_not_listed === "number" ? body.findings_not_listed : 0,
@@ -100,8 +98,7 @@ export function checkList(report: CheckReport): CardList {
     before: [
       ...(report.summary ? [{ text: report.summary }] : []),
       {
-        text: (total === 0 ? chat("allClear") : chat(errors ? "toFix" : "findings", { count: total, errors }))
-          + (report.checked.length > 0 ? chat("checked", { names: report.checked.join(chat("listSeparator")) }) : ""),
+        text: total === 0 ? chat("allClear") : chat(errors ? "toFix" : "findings", { count: total, errors }),
         tone: "muted",
       },
       ...report.notChecked.map(([name, why]) => ({ text: chat("unchecked", { name, why }), tone: "muted" as const })),
