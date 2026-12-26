@@ -29,8 +29,10 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   file on any run; `--check` only verifies. A new field of the state event also goes through
   `state/reducer.ts` (initial state and its case), a prop in `App.tsx` and the component, and into
   the full payload `tests/web/test_chat_modes.py` expects.
-- A new `.env` setting the UI edits: the allowlist in `web/routes/settings/config.py`, its type in
-  `types/settings.ts` and the `CONFIG_KEYS` list in `components/settings/SettingsModal.tsx`.
+- For a new `.env` setting the UI edits, add the key to the allowlist in `web/routes/settings/config.py`
+  and declare its type in `types/settings.ts`. The standard form in `components/settings/SettingsModal.tsx`
+  tracks changes through `CONFIG_KEYS`. Appearance settings, including `COSCRIBE_UI_LANGUAGE`,
+  use `setAppearance` and the key map in `lib/appearance.ts`.
 - A WebSocket and every non-read request must carry the launch token: `ws.ts` builds its URL with
   `socketUrl`, `main.tsx` calls `sendTokenWithWrites` to wrap `fetch`. Do not call `fetch`
   against a write route another way. Dev against a token-guarded backend needs the same
@@ -52,6 +54,9 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - Add matching English and Simplified Chinese entries for every new UI string in the area's
   JSON files (decision 0086). Store keys in constants and translate at render time so switching
   languages updates the UI. Never call a translation function at module scope.
+- `frontend_untranslated_jsx` counts literal JSX text, titles, placeholders and selected ARIA
+  attributes per production TSX file. The ratchet fails if a file gains its first literal or
+  exceeds its baseline. The parser skips tests and does not follow variables or function calls.
 - What a person typed is never replaced or dropped by an answer that comes late or fails. A text the
   server keeps goes through `lib/serverDraft.ts`; a text sent once through `lib/useSentText.ts`; a
   request that ends by opening a page asks `markPage()` in `lib/nav.ts` before it sends. Add a new
@@ -108,8 +113,10 @@ the files they cover. A test that needs a DOM asks for jsdom in that file only.
 a stub model; `slides.spec.ts` builds a deck into the server's workspace
 (`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `tests/e2e/specs.json` lists the
 specs that run and those left out with the reason. A spec file in neither fails the run, so add a new
-one there. Taking one off `run` needs the maintainer's label (`scripts/loosened.py`). The
-Slides specs also run on Windows in `windows-more-checks.yml`. `office-agent/tests/test_wire_ts.py` covers the generator.
+one there. Taking one off `run` needs the maintainer's label (`scripts/loosened.py`).
+`ui-language.spec.ts` checks main-window navigation in Simplified Chinese and restores English
+after each test. The Windows job in `windows-more-checks.yml` runs `slides.spec.ts`,
+`slides-panels.spec.ts` and `slides-foreign.spec.ts`. `office-agent/tests/test_wire_ts.py` covers the generator.
 
 `tests/e2e/files-panel.spec.ts` checks original PowerPoint and Excel downloads after
 replacement and deletion. Keep Chromium caching enabled for these tests. The shared
@@ -182,3 +189,5 @@ tests it names exist, both catalogs have the new entries, and the wire contract 
 draft tests and both language catalogs. The editor opens only for the active workspace with saved
 settings. After a conflict, the draft stays with its workspace and rule. Reopening loads the current
 revision and the user must save again to apply the draft.
+2026-12-26 — Checked the language picker, its save path, both Settings catalogs and the per-file
+JSX guard against #1745. The browser registry schedules both `ui-language` and `workspace-memory`.
