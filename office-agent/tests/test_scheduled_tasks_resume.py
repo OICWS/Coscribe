@@ -571,6 +571,13 @@ async def test_approval_mode_auto_is_restored_after_the_run(
             extra_tools=[],
             checkpointer=checkpointer,
         )
+        # A reused chat also asks for a title and a suggestion. Neither should consume
+        # the scripted Write call that exercises the run's approval mode.
+        monkeypatch.setattr(
+            session._assembly,
+            "side_model",
+            lambda: FakeToolCallingChatModel(responses=[AIMessage(content="Write a note")]),
+        )
         trigger = _trigger("trig-11", prompt="Write hi to note.txt", approval_mode="auto")
         run = ScheduledRun(
             run_id="r1",
@@ -579,9 +586,18 @@ async def test_approval_mode_auto_is_restored_after_the_run(
             source="manual",
         )
 
-        await asyncio.wait_for(_run_in_session(trigger, run, "", session), timeout=30)
+        result = await asyncio.wait_for(_run_in_session(trigger, run, "", session), timeout=30)
         assert session.accept_edits is False
         assert session.run_approval_mode is None
+        assert result == ("completed", None)
+        assert (tmp_path / "workspace" / "note.txt").read_text(encoding="utf-8") == "hi"
+
+        assert session._title_task is not None
+        async with asyncio.timeout(10):
+            await session._title_task
+            if session._suggestion_task is not None:
+                await session._suggestion_task
+        assert session._title_path().read_text(encoding="utf-8") == "Write a note"
 
 
 def _stub_script_env(monkeypatch: pytest.MonkeyPatch) -> None:
