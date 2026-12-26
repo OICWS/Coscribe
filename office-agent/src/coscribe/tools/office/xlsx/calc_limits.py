@@ -121,6 +121,23 @@ class Limits:
                 rewritten[cell] = replaced
         return rewritten
 
+    def rewrite_conditions(self, texts: dict[Cell, str], formulas_in_file: Iterable[str]) -> None:
+        """IronCalc compares <>text only to strings. Excel includes other types too."""
+        if not any(_CONDITIONAL.search(f) for f in formulas_in_file):
+            return
+        for cell, original, area in formulas(self.book):
+            text = texts.get(cell, original)
+            if not _CONDITIONAL.search(text):
+                continue
+            try:
+                changed = _conditions(self.book, cell[0], text)
+                if changed != text:
+                    if area:
+                        raise Unsupported("an array of conditional totals")
+                    texts[cell] = changed
+            except Unsupported:
+                self.unsure.add(cell)
+
     def reads_any(self, cell: Cell, text: str, cells: Reached) -> bool:
         reads = self._references.read(text, cell)
         return bool(cells.cells) and (
@@ -203,6 +220,197 @@ class Limits:
                 for at, cell in sheet._cells.items()
                 if cell.data_type == "f"
             }
+
+
+_CONDITIONAL = re.compile(r"\b(?:SUM|COUNT)IFS?\s*\(", re.I)
+_RECTANGLE = re.compile(r"\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?")
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
+
+
+def _criterion(book: Any, sheet: str, tokens: list[Any]) -> str | None:
+    """A literal, a plain text cell, or their concatenation such as "<>"&C2."""
+    from .helpers import split_sheet_ref
+
+    pieces = []
+    for i, token in enumerate(tokens):
+        if i % 2:
+            if token.value != "&":
+                return None
+        elif token.subtype == "TEXT":
+            pieces.append(token.value[1:-1].replace('""', '"'))
+        elif token.subtype == "RANGE":
+            name, address = split_sheet_ref(token.value, sheet)
+            if name not in book.sheetnames or ":" in address or not _RECTANGLE.fullmatch(address):
+                return None
+            cell = book[name][address]
+            if cell.data_type != "s" or not isinstance(cell.value, str):
+                return None
+            pieces.append(cell.value)
+        else:
+            return None
+    return "".join(pieces)
+
+
+def _text_comparison(criterion: str | None) -> bool:
+    if not criterion or not criterion.startswith("<>"):
+        return False
+    value = criterion[2:]
+    # Numbers, dates, booleans, Excel errors, wildcards and bare <> have
+    # separate predicates. Only ordinary literal text needs an equality test.
+    return bool(
+        value
+        and not _NUMBER.fullmatch(value)
+        and not re.search(r"[*?~]|^[#]|[0-9][./-][0-9]", value)
+        and value.casefold() not in ("true", "false")
+    )
+
+
+def _shape(ref: str) -> tuple[int, int]:
+    from openpyxl.utils import range_boundaries
+
+    address = ref.rpartition("!")[2]
+    if not _RECTANGLE.fullmatch(address):
+        raise Unsupported("a non-static criteria range")
+    left, top, right, bottom = range_boundaries(address)
+    if left is None or top is None or right is None or bottom is None:
+        raise Unsupported("an unbounded criteria range")
+    width, height = right - left + 1, bottom - top + 1
+    if min(width, height, top, left) < 1 or width * height > 100_000:
+        raise Unsupported("an unbounded criteria range")
+    return width, height
+
+
+def _text_only(book: Any, sheet: str, ref: str) -> bool:
+    from openpyxl.utils import coordinate_to_tuple
+
+    from .helpers import split_sheet_ref
+
+    name, address = split_sheet_ref(ref, sheet)
+    if name not in book.sheetnames:
+        return False
+    width, height = _shape(ref)
+    top, left = coordinate_to_tuple(address.partition(":")[0].replace("$", "").upper())
+    cells = book[name]._cells
+    return all(
+        (c := cells.get((r, col))) is not None and c.data_type == "s" and c.value is not None
+        for r in range(top, top + height)
+        for col in range(left, left + width)
+    )
+
+
+def _filter_term(ref: str, criterion: str | None, term: str) -> str:
+    if _text_comparison(criterion):
+        assert criterion is not None
+        literal = criterion[2:].replace('"', '""')
+        # Errors in the criteria column also differ from ordinary text.
+        # An error in a qualifying amount must still reach the sum.
+        return f'IF(IFERROR({ref}="{literal}",FALSE),0,{term})'
+    if (
+        criterion
+        and (match := re.fullmatch(r"(>=|<=|>|<)(.+)", criterion))
+        and _NUMBER.fullmatch(match[2])
+    ):
+        # A second numeric filter only compares numbers. In array comparisons
+        # numbers sort before "", while blanks, text and booleans do not.
+        return f'IF(IFERROR(({ref}{criterion})*({ref}<""),0),{term},0)'
+    raise Unsupported("an additional criteria predicate")
+
+
+def _conditional(book: Any, sheet: str, name: str, args: list[list[Any]]) -> str | None:
+    if not name.endswith("S") and len(args) not in ((2, 3) if name == "SUMIF" else (2,)):
+        return None
+    if name == "SUMIF":
+        amount = args[-1] if len(args) == 3 else args[0]
+        args = args[:2]
+    elif name == "SUMIFS":
+        amount = args[0]
+        args = args[1:]
+    else:
+        amount = []
+    if len(args) < 2 or len(args) % 2 or any(not part for part in args):
+        return None
+    criteria = [_criterion(book, sheet, part) for part in args[1::2]]
+    if not any(map(_text_comparison, criteria)):
+        return None
+    ranges = args[::2]
+    if any(len(a) != 1 or a[0].subtype != "RANGE" for a in ranges + ([amount] if amount else [])):
+        raise Unsupported("a calculated conditional range")
+    refs = [a[0].value for a in ranges]
+    if all(
+        _text_only(book, sheet, r)
+        for r, c in zip(refs, criteria, strict=True)
+        if _text_comparison(c)
+    ):
+        return None
+    term = amount[0].value if amount else "1"
+    shapes = {_shape(r) for r in refs + ([term] if amount else [])}
+    if len(shapes) != 1:
+        if name == "SUMIF" and all(
+            a >= b for a, b in zip(_shape(term), _shape(refs[0]), strict=True)
+        ):
+            raise Unsupported("an oversized sum range")
+        # Only the cell patch can expand a short SUMIF. The save guard
+        # checks its proof. Unequal IFS ranges are a different calculation.
+        return None
+    if amount:
+        # An unadorned range inside IF becomes an implicit intersection
+        # on import. Keep the amount an array without coercing text or
+        # booleans to numbers. An error still reaches a matching row.
+        term = f'IF({term}<"",{term}*1,0)'
+    for ref, criterion in zip(refs, criteria, strict=True):
+        term = _filter_term(ref, criterion, term)
+    return f"SUM({term})"
+
+
+def _arguments(tokens: list[Any], start: int) -> tuple[list[list[Any]], int]:
+    args: list[list[Any]] = [[]]
+    depth = 0
+    for i in range(start + 1, len(tokens)):
+        token = tokens[i]
+        if token.subtype == "OPEN":
+            depth += 1
+        elif token.subtype == "CLOSE":
+            if not depth:
+                for part in args:
+                    while len(part) > 2 and part[0].type == part[-1].type == "PAREN":
+                        part[:] = part[1:-1]
+                return args, i
+            depth -= 1
+        elif token.type == "SEP" and not depth:
+            args.append([])
+            continue
+        if token.type != "WHITE-SPACE":
+            args[-1].append(token)
+    raise Unsupported("an incomplete conditional formula")
+
+
+def _conditions(book: Any, sheet: str, text: str) -> str:
+    from openpyxl.formula import Tokenizer
+    from openpyxl.formula.tokenizer import TokenizerError
+
+    try:
+        tokens = Tokenizer("=" + text).items
+    except (TokenizerError, IndexError) as exc:
+        raise Unsupported("an unreadable conditional formula") from exc
+    pieces = []
+    previous = 0
+    for i, t in enumerate(tokens):
+        if (
+            i < previous
+            or t.type != "FUNC"
+            or t.subtype != "OPEN"
+            or not _CONDITIONAL.fullmatch(t.value)
+        ):
+            continue
+        args, end = _arguments(tokens, i)
+        changed = _conditional(book, sheet, t.value[:-1].upper(), args)
+        if changed:
+            pieces.append("".join(t.value for t in tokens[previous:i]))
+            pieces.append(changed)
+            previous = end + 1
+    if not previous:
+        return text
+    return "".join(pieces) + "".join(t.value for t in tokens[previous:])
 
 
 def _leaving_out_hidden(text: str) -> str | None:
