@@ -14,7 +14,6 @@ import {
 import {
   clearFinishedBackgroundScripts,
   clearFinishedSubAgents,
-  getBackgroundScriptLog,
   getSubAgentTranscript,
   stopBackgroundScript,
   stopSubAgentTask,
@@ -23,8 +22,9 @@ import { runDuration } from "../lib/runLabels";
 import { followUpOf, orderFollowUps } from "../lib/subagentOrder";
 import { summarizeItemParts } from "../lib/transcriptGrouping";
 import { historyToItems, type LogItem } from "../state/reducer";
-import type { ApprovalScope, BackgroundScriptLog, BackgroundScriptTask, SubAgentTask } from "../types/session";
+import type { ApprovalScope, BackgroundScriptTask, SubAgentTask } from "../types/session";
 import { TranscriptItems } from "./ChatLog";
+import { useBackgroundLog } from "./chatlog/index";
 import {
   AlertCircleIcon,
   ArrowLeftIcon,
@@ -38,8 +38,6 @@ import {
 // A fallback: a running session nudges the panel with "subagents_changed" or
 // "background_tasks_changed".
 const POLL_INTERVAL_MS = 5000;
-// A running script's output is what its viewer is waiting for.
-const LOG_POLL_INTERVAL_MS = 2000;
 
 const isActive = (task: SubAgentTask) => task.status === "running" || task.status === "needs_approval";
 
@@ -333,7 +331,7 @@ function ScriptDetail({
   busy: boolean;
   onStop: (task: BackgroundScriptTask) => void;
 }) {
-  const [log, setLog] = useState<BackgroundScriptLog | null>(null);
+  const log = useBackgroundLog(taskId, refreshKey);
   const running = log?.task.status === "running";
   const outputRef = useRef<HTMLPreElement>(null);
   const atEnd = useRef(true);
@@ -343,22 +341,6 @@ function ScriptDetail({
     const el = outputRef.current;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
   }, [log?.output]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = () =>
-      getBackgroundScriptLog(taskId)
-        .then((res) => {
-          if (!cancelled && res.task) setLog(res);
-        })
-        .catch(() => {});
-    refresh();
-    const timer = setInterval(refresh, running ? LOG_POLL_INTERVAL_MS : POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [taskId, refreshKey, running]);
 
   if (!log) return null;
   const { task, output } = log;
@@ -400,6 +382,8 @@ interface BackgroundTasksPanelProps {
   /** A run to open, e.g. one that just asked for approval. */
   focusTaskId: string | null;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
+  /** The finished tasks were removed: the server sends no event for it, and the chat shows them too. */
+  onCleared?: () => void;
 }
 
 /** What this conversation runs in the background: the running ones as cards
@@ -412,6 +396,7 @@ export function BackgroundTasksPanel({
   refreshKey,
   focusTaskId,
   onApprove,
+  onCleared,
 }: BackgroundTasksPanelProps) {
   const [entries, setEntries] = useState<BackgroundEntry[]>([]);
   const entriesRef = useRef<BackgroundEntry[]>([]);
@@ -461,6 +446,7 @@ export function BackgroundTasksPanel({
 
   const clearFinished = async () => {
     await Promise.all([clearFinishedSubAgents(threadId), clearFinishedBackgroundScripts(threadId).catch(() => null)]);
+    onCleared?.();
     setEntries(await loadBackgroundEntries(threadId, entriesRef.current));
   };
 
@@ -507,11 +493,7 @@ export function BackgroundTasksPanel({
           )
         ) : (
           <div className="flex flex-col gap-2 px-3 pb-4">
-            {entries.length === 0 && (
-              <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">
-                {chat("emptyTasks")}
-              </p>
-            )}
+            {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">{chat("emptyTasks")}</p>}
             {running.length > 0 && (
               <>
                 <h3 className="px-1 pt-1 text-sm text-[var(--muted)]">{chat("running")}</h3>
