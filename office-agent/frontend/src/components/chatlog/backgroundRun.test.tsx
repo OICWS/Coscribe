@@ -112,6 +112,14 @@ describe("the opened line", () => {
     expect(log.mock.calls.length).toBeLessThanOrEqual(1);
   });
 
+  it("keeps its place without words while the output is on its way", async () => {
+    vi.spyOn(rest, "getBackgroundScriptLog").mockReturnValue(new Promise(() => {}));
+    draw([moved("a", "Add up March")], [task("a", "running")]);
+    await act(async () => box.querySelector("button")!.click());
+    expect(box.querySelector('[role="status"]')?.getAttribute("aria-busy")).toBe("true");
+    expect(box.textContent).toBe("Running in background: Add up March");
+  });
+
   it("says so when nothing was printed", async () => {
     vi.spyOn(rest, "getBackgroundScriptLog").mockResolvedValue({ task: task("a", "succeeded"), output: "" });
     draw([moved("a", "Add up March")], [task("a", "succeeded")]);
