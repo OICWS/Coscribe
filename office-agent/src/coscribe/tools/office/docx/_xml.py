@@ -487,6 +487,18 @@ def _wrap_runs(runs: list[Any], tag: str, author: str, change_ids: _ChangeIdCoun
         wrapper.append(run)
 
 
+def _paragraph_mark_properties(paragraph_element: Any) -> Any:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    p_pr = paragraph_element.get_or_add_pPr()
+    r_pr = p_pr.find(qn("w:rPr"))
+    if r_pr is None:
+        r_pr = OxmlElement("w:rPr")
+        p_pr.insert_element_before(r_pr, "w:sectPr", "w:pPrChange")
+    return r_pr
+
+
 def _mark_paragraph_deleted(
     paragraph_element: Any, author: str, change_ids: _ChangeIdCounter
 ) -> None:
@@ -499,17 +511,7 @@ def _mark_paragraph_deleted(
             "a paragraph to delete holds an equation, which can't be deleted as a tracked "
             "change; do it without track_changes"
         )
-    r_pr = paragraph_element.get_or_add_pPr().find(qn("w:rPr"))
-    if r_pr is None:
-        from docx.oxml import OxmlElement
-
-        r_pr = OxmlElement("w:rPr")
-        p_pr = paragraph_element.pPr
-        after = [n for n in p_pr if n.tag in (qn("w:sectPr"), qn("w:pPrChange"))]
-        if after:
-            after[0].addprevious(r_pr)
-        else:
-            p_pr.append(r_pr)
+    r_pr = _paragraph_mark_properties(paragraph_element)
     if r_pr.find(qn("w:del")) is None:
         # The schema has an insertion's mark before a deletion's.
         r_pr.insert(
@@ -527,9 +529,16 @@ def _mark_paragraph_deleted(
 def _mark_paragraph_inserted(
     paragraph_element: Any, author: str, change_ids: _ChangeIdCounter
 ) -> None:
-    """Mark a newly written paragraph's text as inserted. Tables are not marked this way
-    (documented v1 scope limit -- see ``WriteDocument``'s docstring)."""
-    _wrap_runs(_own_runs(paragraph_element), "w:ins", author, change_ids)
+    """Track the paragraph end too, so rejecting the text doesn't leave a blank line."""
+    from docx.oxml.ns import qn
+
+    runs = _own_runs(paragraph_element)
+    if not runs:  # An empty spacer keeps adjacent tables separate.
+        return
+    _wrap_runs(runs, "w:ins", author, change_ids)
+    r_pr = _paragraph_mark_properties(paragraph_element)
+    if r_pr.find(qn("w:ins")) is None:
+        r_pr.insert(0, _tracked("w:ins", author, change_ids))
 
 
 def _new_comment_anchor(paragraph_element: Any, comment_id: str) -> None:
