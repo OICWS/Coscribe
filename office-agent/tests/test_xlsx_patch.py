@@ -576,6 +576,49 @@ def test_splitting_a_shared_sumif_keeps_its_single_start(
     ]
 
 
+@pytest.fixture
+def totals(tmp_path: Path) -> Path:
+    path = tmp_path / "totals.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Sales"
+    sheet.append(["Key", "Amount", None, "Total"])
+    for key, amount in [(1, 10), (2, 20), (1, 30), (1, 40)]:
+        sheet.append([key, amount, None, 0])
+    book.save(path)
+    return path
+
+
+def test_replacing_only_the_first_running_total_reaches_the_shared_followers(totals: Path) -> None:
+    _put(
+        totals,
+        _cell("D2", '<f t="shared" ref="D2:D4" si="3">N(D1)+SUMIF(A2,1,B2)</f><v>10</v>'),
+        _cell("D3", '<f t="shared" si="3"/><v>10</v>'),
+        _cell("D4", '<f t="shared" si="3"/><v>40</v>'),
+    )
+    result = _write(totals, "D2", 100)
+    assert result["receipt"]["requested"] == ["cell Sales!D2"]
+    assert not result["receipt"]["collateral"]
+    formulas = load_workbook(totals)["Sales"]
+    assert formulas["D3"].value == "=N(D2)+SUMIF(A3,1,B3)"
+    assert formulas["D4"].value == "=N(D3)+SUMIF(A4,1,B4)"
+    values = load_workbook(totals, data_only=True)["Sales"]
+    assert [values[c].value for c in ("D2", "D3", "D4")] == [100, 100, 130]
+
+
+def test_splitting_a_shared_sumif_fills_a_missing_cache_and_keeps_the_formula(totals: Path) -> None:
+    _put(
+        totals,
+        _cell("D2", '<f t="shared" ref="D2:D3" si="3">sumif($A2:$A4, 1, $B2)</f><v>40</v>'),
+        _cell("D3", '<f t="shared" si="3"/>'),
+    )
+    result = _write(totals, "D2", 5)
+    assert result["receipt"]["requested"] == ["cell Sales!D2"]
+    assert not result["receipt"]["collateral"]
+    assert load_workbook(totals)["Sales"]["D3"].value == "=sumif($A3:$A5, 1, $B3)"
+    assert load_workbook(totals, data_only=True)["Sales"]["D3"].value == 70
+
+
 @pytest.mark.usefixtures("no_rebuild")
 def test_the_order_of_calculation_forgets_a_formula_that_is_gone(path: Path) -> None:
     chain = "xl/calcChain.xml"
