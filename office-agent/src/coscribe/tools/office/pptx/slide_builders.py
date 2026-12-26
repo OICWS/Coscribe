@@ -5,16 +5,22 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from coscribe_pptx.slide_removal import forget_last_save, remove_slides
+
 from ..markdown_blocks import Block, parse_inline_runs
+from .slide_layouts import (
+    TITLE_AND_CONTENT_LAYOUT,
+    TITLE_IDX,
+    TITLE_ONLY_LAYOUT,
+    TWO_CONTENT_LAYOUT,
+    body_placeholders,
+    content_area,
+    layout_for,
+    text_areas,
+)
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
-
-TITLE_AND_CONTENT_LAYOUT = 1
-
-TITLE_ONLY_LAYOUT = 5
-
-TWO_CONTENT_LAYOUT = 3
 
 # WritePresentation's prefab layout library (see builtin_skills/pptx/SKILL.md) --
 # a slide chunk's first non-blank line, if it matches this, selects a
@@ -55,39 +61,37 @@ ICON_LIST_MAX_ITEMS = 6
 
 STAT_CALLOUT_MAX_ITEMS = 4
 
-# Fractions of slide_width/slide_height for the body content area, measured
-# against python-pptx's own default Title-and-Content layout's real
-# placeholder geometry (0.5in/1.75in margins on a 10in x 7.5in slide) --
-# see content_area's own docstring.
-MARGIN_FRACTION = 0.05
-
-CONTENT_TOP_FRACTION = 0.2333
-
-CONTENT_BOTTOM_FRACTION = 0.9
-
 
 def slide_chunks(content: str) -> list[str]:
-    return [chunk for chunk in content.split("\n---\n") if chunk.strip()]
+    """The slides, each up to a line of exactly `---`, whichever line endings the text came with."""
+    chunks: list[list[str]] = [[]]
+    for line in content.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if line == "---":
+            chunks.append([])
+        else:
+            chunks[-1].append(line)
+    return [chunk for lines in chunks if (chunk := "\n".join(lines)).strip()]
+
+
+def title_and_body(blocks: list[Block]) -> tuple[str, list[Block]]:
+    """The first heading is the slide's title. A slide has no second level of heading, so a later
+    one is written into the body as a line of its own in bold: its words are content."""
+    title = next((block for block in blocks if block.kind == "heading"), None)
+    body = []
+    for block in blocks:
+        if block is title:
+            continue
+        if block.kind == "heading":
+            plain = not re.search(r"[*_`\\\[]", block.text)
+            block = Block(kind="paragraph", text=f"**{block.text}**" if plain else block.text)
+        body.append(block)
+    return (title.text if title else ""), body
 
 
 def clear_slides(prs: PresentationType) -> None:
-    """Remove every existing slide from a loaded template, in place.
-
-    Removing only the <p:sldId> list entry leaves the slide's XML part
-    orphaned in the zip package, where it collides with a newly-added
-    slide's auto-generated part name (e.g. both claiming
-    'ppt/slides/slide1.xml') -- verified empirically to produce a
-    'Duplicate name' warning and a genuinely corrupt-risk file on save.
-    Dropping the relationship first (`drop_rel`) makes python-pptx's
-    package writer omit the now-unreachable part entirely, which is the
-    correct fix, also verified empirically."""
-    from pptx.oxml.ns import qn
-
-    sld_id_lst = prs.slides._sldIdLst  # noqa: SLF001
-    for sld_id in list(sld_id_lst):
-        r_id = sld_id.get(qn("r:id"))
-        prs.part.drop_rel(r_id)
-        sld_id_lst.remove(sld_id)
+    """Remove every existing slide from a loaded template, in place."""
+    remove_slides(prs, range(len(prs.slides)))
+    forget_last_save(prs)
 
 
 def widen_stock_layouts(prs: PresentationType, original_width: int) -> None:
@@ -169,17 +173,31 @@ def set_title(slide: Any, title: str) -> None:
     add_inline_runs(text_frame.paragraphs[0], title)
 
 
+def add_titled_slide(
+    prs: PresentationType, kind: str, title: str, contents: int = 0, *, drawn: bool = False
+) -> tuple[Any, list[Any]]:
+    """A new slide with its title written, and its `contents` placeholders to fill. The layout's
+    other placeholders are taken off, or they would show as empty prompts under the content."""
+    slide = prs.slides.add_slide(layout_for(prs, kind, title, contents, drawn=drawn))
+    if slide.shapes.title is not None:
+        set_title(slide, title)
+    bodies = text_areas(prs, slide, contents)
+    filled = [body.shape_id for body in bodies]
+    for prompt in list(slide.placeholders):
+        if prompt.placeholder_format.idx != TITLE_IDX and prompt.shape_id not in filled:
+            prompt.element.getparent().remove(prompt.element)
+    return slide, bodies
+
+
 def add_bullet_slide(prs: PresentationType, title: str, blocks: list[Block]) -> None:
     body_blocks = [block for block in blocks if block.kind != "heading"]
     if not body_blocks:
         # No body content -- Title Only avoids leaving an empty "click to
         # add text" placeholder in the deck.
-        slide = prs.slides.add_slide(prs.slide_layouts[TITLE_ONLY_LAYOUT])
-        set_title(slide, title)
+        add_titled_slide(prs, TITLE_ONLY_LAYOUT, title)
         return
-    slide = prs.slides.add_slide(prs.slide_layouts[TITLE_AND_CONTENT_LAYOUT])
-    set_title(slide, title)
-    fill_content_placeholder(slide.placeholders[1], body_blocks)
+    _, [body] = add_titled_slide(prs, TITLE_AND_CONTENT_LAYOUT, title, contents=1)
+    fill_content_placeholder(body, body_blocks)
 
 
 NUMERIC_CELL_RE = re.compile(r"^[¥$€]?-?[\d,]+(\.\d+)?\s*[%MKmk]?$")
@@ -275,10 +293,9 @@ def add_table_slide(prs: PresentationType, title: str, rows: list[list[str]]) ->
     from pptx.enum.text import PP_ALIGN
     from pptx.util import Pt
 
-    slide = prs.slides.add_slide(prs.slide_layouts[TITLE_ONLY_LAYOUT])
-    set_title(slide, title)
+    slide, _ = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title, drawn=True)
     n_cols = max(len(row) for row in rows)
-    left, top, width, height = content_area(prs)
+    left, top, width, height = content_area(prs, slide)
     table_shape = slide.shapes.add_table(len(rows), n_cols, left, top, width, height)
     table = table_shape.table
     table.first_row = False
@@ -363,28 +380,6 @@ def parse_layout_directive(chunk: str) -> tuple[str, str, str]:
     return "", "", chunk
 
 
-def content_area(prs: PresentationType) -> tuple[int, int, int, int]:
-    """(left, top, width, height) in EMU for the body area below the title
-    placeholder -- expressed as fractions of the deck's own
-    slide_width/slide_height (measured against python-pptx's own default
-    Title-and-Content layout's real placeholder geometry: 0.5in/1.75in
-    margins on a 10in x 7.5in slide), not hardcoded inches, so it still
-    holds under a differently-sized `template_path` deck, not just the
-    default 4:3 canvas."""
-    # `or` fallback, not an assert: python-pptx types slide_width/slide_height
-    # as `Length | None` (only None for a malformed/sizeless deck, which
-    # never happens for a real .pptx), and 9144000/6858000 EMU is exactly
-    # python-pptx's own default 10in x 7.5in -- the same size this
-    # function's constants were measured against.
-    slide_width = prs.slide_width or 9144000
-    slide_height = prs.slide_height or 6858000
-    left = int(slide_width * MARGIN_FRACTION)
-    top = int(slide_height * CONTENT_TOP_FRACTION)
-    width = int(slide_width * (1 - 2 * MARGIN_FRACTION))
-    height = int(slide_height * (CONTENT_BOTTOM_FRACTION - CONTENT_TOP_FRACTION))
-    return left, top, width, height
-
-
 def icon_list_items(blocks: list[Block]) -> list[tuple[str, str]]:
     """(glyph, label) pairs from a `layout: icon-list` slide's bullet
     blocks -- `- [X] label` uses X as the glyph, a bare bullet is
@@ -437,10 +432,9 @@ def add_icon_list_slide(
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.util import Pt
 
-    slide = prs.slides.add_slide(prs.slide_layouts[TITLE_ONLY_LAYOUT])
-    set_title(slide, title)
+    slide, _ = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title, drawn=True)
 
-    left, top, width, height = content_area(prs)
+    left, top, width, height = content_area(prs, slide)
     row_height = height // len(items)
     icon_diameter = min(int(row_height * 0.7), int(width * 0.08))
     label_gap = int(icon_diameter * 0.35)
@@ -549,10 +543,9 @@ def add_stat_callout_slide(
     from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
     from pptx.util import Pt
 
-    slide = prs.slides.add_slide(prs.slide_layouts[TITLE_ONLY_LAYOUT])
-    set_title(slide, title)
+    slide, _ = add_titled_slide(prs, TITLE_ONLY_LAYOUT, title, drawn=True)
 
-    left, top, width, height = content_area(prs)
+    left, top, width, height = content_area(prs, slide)
     gap = int(width * 0.03)
     card_width = (width - gap * (len(stats) - 1)) // len(stats)
     # 0.4, not the previous 0.7 -- a label line + one emphasized number
@@ -720,16 +713,7 @@ def find_body_placeholder(slide: Any, index: int = 0) -> Any | None:
     placeholder" ValueError a slide with no eligible placeholder at all
     already produces -- treating a table-holding slot as ineligible here
     gets both cases the same clear error."""
-    from pptx.enum.shapes import PP_PLACEHOLDER
-
-    eligible = {PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT, PP_PLACEHOLDER.SUBTITLE}
-    title_shape = slide.shapes.title
-    matches = []
-    for placeholder in slide.placeholders:
-        if title_shape is not None and placeholder.shape_id == title_shape.shape_id:
-            continue
-        if placeholder.placeholder_format.type in eligible and placeholder.has_text_frame:
-            matches.append(placeholder)
+    matches = body_placeholders(slide)
     if index < 0 or index >= len(matches):
         return None
     return matches[index]
@@ -738,7 +722,6 @@ def find_body_placeholder(slide: Any, index: int = 0) -> Any | None:
 def add_two_column_slide(
     prs: PresentationType, title: str, left_blocks: list[Block], right_blocks: list[Block]
 ) -> None:
-    slide = prs.slides.add_slide(prs.slide_layouts[TWO_CONTENT_LAYOUT])
-    set_title(slide, title)
-    fill_content_placeholder(slide.placeholders[1], left_blocks)
-    fill_content_placeholder(slide.placeholders[2], right_blocks)
+    _, [left, right] = add_titled_slide(prs, TWO_CONTENT_LAYOUT, title, contents=2)
+    fill_content_placeholder(left, left_blocks)
+    fill_content_placeholder(right, right_blocks)

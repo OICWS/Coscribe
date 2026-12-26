@@ -1,3 +1,4 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { useEffect, useState } from "react";
 import { askedBecauseLabel } from "../../lib/askedBecause";
 import { getThreadActivity } from "../../lib/rest";
@@ -35,7 +36,7 @@ export function AgentToolsUsed({ activity }: { activity: WorkflowAgentActivity |
   if (used.length === 0) return null;
   return (
     <p className="text-xs text-[var(--muted)]">
-      Called {used.map(toolLabel).join(", ")}
+      {controlsText("called")} {used.map(toolLabel).join(", ")}
       {activity?.tokens ? ` · ${tokenLine(activity.tokens, activity.cached_tokens)}` : ""}
     </p>
   );
@@ -49,15 +50,15 @@ export function AgentCallRequest({ call, step }: { call: WorkflowAgentCall; step
     step.kind !== "agent" || step.autonomy !== "bounded"
       ? null
       : step.tools.includes(call.tool)
-        ? "It’s on this step’s list of tools, but this call reaches outside the folders or sites the step names."
-        : "It isn’t on this step’s list of tools, so it needs your yes.";
+        ? controlsText("itSOnThisStepS")
+        : controlsText("itIsnTOnThisStep");
   const args =
     call.args !== null && typeof call.args === "object" && !Array.isArray(call.args)
       ? Object.entries(call.args as Record<string, unknown>)
       : [];
   return (
     <div className="flex flex-col gap-1.5" data-testid="agent-call-request">
-      <p className="text-sm font-medium">The agent wants to use {toolLabel(call.tool)}</p>
+      <p className="text-sm font-medium">{controlsText("theAgentWantsToUse")} {toolLabel(call.tool)}</p>
       {call.asked_because ? (
         <p className="text-[13px] text-[var(--muted)]">{askedBecauseLabel(call.asked_because)}</p>
       ) : beyond && <p className="text-[13px] text-[var(--muted)]">{beyond}</p>}
@@ -72,7 +73,7 @@ export function AgentCallRequest({ call, step }: { call: WorkflowAgentCall; step
         </dl>
       )}
       <p className="text-[13px] text-[var(--muted)]">
-        Your answer covers this call only. If you don’t allow it, the agent is told so and carries on without it.
+        {controlsText("yourAnswerCoversThisCallOnly")}
       </p>
     </div>
   );

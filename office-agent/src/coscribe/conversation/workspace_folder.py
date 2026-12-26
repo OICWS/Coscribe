@@ -15,6 +15,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
+from ..state_files import read_state, write_state
 from ..tools import SkillInfo, load_skills
 from .workspace_permissions import WorkspacePermissions
 
@@ -161,23 +162,16 @@ class WorkspaceTrust:
     def __init__(self, state_dir: Path) -> None:
         self._path = Path(state_dir) / "workspace-trust.json"
 
-    def _all(self) -> dict[str, str]:
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def _all(self, *, changing: bool = False) -> dict[str, str]:
+        return read_state(self._path, dict, changing=changing)
 
     def trusted(self, folder: Path, current: str) -> bool:
         return bool(current) and self._all().get(str(folder)) == current
 
     def accept(self, folder: Path) -> None:
-        data = self._all()
+        data = self._all(changing=True)
         data[str(folder)] = fingerprint(folder)
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        partial = self._path.with_suffix(".json.part")
-        partial.write_text(json.dumps(data, indent=1), encoding="utf-8")
-        partial.replace(self._path)
+        write_state(self._path, data, indent=1)
 
 
 class WorkspaceFolders:
@@ -236,7 +230,13 @@ class WorkspaceFolders:
         if was_trusted or was_empty:
             self.trust.accept(folder)
 
-    def context(self, described: str, folders: Sequence[Path]) -> str:
+    def context(
+        self,
+        described: str,
+        folders: Sequence[Path],
+        *,
+        on_notes: Callable[[Path, str], None] | None = None,
+    ) -> str:
         """`described` with each folder's accepted notes and skills, and a line for any it has
         that the person hasn't accepted, so the model doesn't act on them when it comes across
         them."""
@@ -254,6 +254,8 @@ class WorkspaceFolders:
                 continue
             notes = read_notes(folder)
             if notes:
+                if on_notes is not None:
+                    on_notes(folder, notes)
                 parts.append(
                     f"Notes for work in {folder} (from {notes_path(folder)}; for that folder "
                     f"they come before the global instructions):\n{notes}"

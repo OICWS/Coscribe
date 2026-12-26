@@ -49,7 +49,8 @@ class _RecordingModel(BaseChatModel):
         self.received.append(list(messages))
         message = self.responses[self.i]
         self.i += 1
-        yield ChatGenerationChunk(message=AIMessageChunk(content=message.content or ""))
+        chunk = AIMessageChunk(content=message.content or "", usage_metadata=message.usage_metadata)
+        yield ChatGenerationChunk(message=chunk)
 
     @property
     def _llm_type(self) -> str:
@@ -170,6 +171,57 @@ async def test_a_folders_own_notes_join_the_context_once_accepted_never_the_syst
     assert "final/" not in first and "hasn't accepted" in first
     assert "- Sent versions live in final/." in second
     assert "final/" not in str(model.received[-1][0].content)
+    details = await session.get_context_breakdown()
+    assert ".coscribe/memory.md" in str(details) and "final/" not in str(details)
+    (tmp_path / "other").mkdir()
+    await session.set_folders([str(tmp_path / "other")], _Socket())
+    assert ".coscribe/memory.md" not in str(await session.get_context_breakdown())
+
+
+async def test_context_reports_only_this_requests_tools_usage_and_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    message = AIMessage(
+        content="done",
+        usage_metadata={
+            "input_tokens": 96_000,
+            "input_token_details": {"cache_read": 48_000},
+            "output_tokens": 400,
+            "total_tokens": 96_400,
+        },
+    )
+    monkeypatch.setattr(conversation_session, "enabled_skill_names", lambda *_: set())
+    model = _RecordingModel(responses=[message])
+    session = _session(tmp_path, monkeypatch, model, "t1", tmp_path / "private")
+    initial = await session.get_context_breakdown()
+    assert not initial["has_usage"]
+    assert "MEMORY.md" not in str(initial["groups"])
+
+    # Compiling a replacement is not a successful switch. The running graph must
+    # still record the next request if persistence of the new choice failed.
+    session._build_lg_agent(session.model, "fake:other", session._build_lg_tools(session.model))
+    await session.handle_user_message("private words", _Socket())
+    (tmp_path / "MEMORY.md").write_text("Changed after the request")
+    await session.refresh_extra_tools([])
+    details = await session.get_context_breakdown()
+    assert details["model"] == "fake:model" and details["has_usage"]
+    assert details["total_tokens"] == 96_400
+    assert details["cache_read_tokens"] == 48_000
+    assert details["cache_hit_rate"] == 0.5
+    groups = {g["key"]: {i["name"] for i in g["items"]} for g in details["groups"]}
+    assert groups["memory_files"] == {"MEMORY.md"}
+    assert {"ToolSearch", "UseTool"} <= groups["system_tools"]
+    assert groups["system_tools_deferred"].isdisjoint(groups["system_tools"])
+    assert "BuildPresentation" not in groups["system_tools_deferred"]
+    assert all("coscribe_memory" not in m.response_metadata for m in model.received[0])
+    assert "metric units" not in str(details) and "private words" not in str(details)
+    assert await session.get_context_breakdown() == details
+    assert session._pending_tools == [] and model.i == 1
+
+    await session.switch_model("fake:other", _Socket())
+    changed = await session.get_context_breakdown()
+    assert changed["model"] == "fake:other"
+    assert not changed["has_usage"] and "cache_hit_rate" not in changed
 
 
 def test_last_conversation_context_reads_the_most_recent_note() -> None:

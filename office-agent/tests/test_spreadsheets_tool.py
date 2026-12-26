@@ -4,11 +4,15 @@ What the blocks and operations do is in test_xlsx_blocks.py.
 """
 
 import concurrent.futures
+import re
 import threading
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
+from coscribe_xlsx import read_sheet
 from openpyxl import Workbook, load_workbook
+from openpyxl.workbook.defined_name import DefinedName
 
 from coscribe.runtime import get_tool_metadata
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
@@ -78,7 +82,9 @@ def test_recalc_xlsx_computes_a_workbook_written_some_other_way(tmp_path: Path) 
 
     assert result["status"] == "success" and result["total_formulas"] == 1
     assert result["receipt"] == {
-        "requested": [], "allowed_consequences": ["recalculated Sheet!C2"], "collateral": [],
+        "requested": [],
+        "allowed_consequences": ["recalculated Sheet!C2"],
+        "collateral": [],
     }
     assert load_workbook(tmp_path / "report.xlsx", data_only=True)["Sheet"]["C2"].value == 7
 
@@ -196,8 +202,12 @@ def test_chat_chart_reads_horizontal_percent_ranges_without_writing(tmp_path: Pa
     before = path.read_bytes()
 
     chart = _tools(tmp_path)["ShowSpreadsheetChart"](  # type: ignore[operator]
-        path="report.xlsx", sheet="September", kind="line", title="Actual rate",
-        label_range="B1:D1", series_ranges=["A2:D2"],
+        path="report.xlsx",
+        sheet="September",
+        kind="line",
+        title="Actual rate",
+        label_range="B1:D1",
+        series_ranges=["A2:D2"],
     )
 
     assert chart == {
@@ -210,23 +220,32 @@ def test_chat_chart_reads_horizontal_percent_ranges_without_writing(tmp_path: Pa
         "sheet": "September",
         "label_range": "B1:D1",
         "labels": ["Week 1", "Week 2", "Week 3"],
-        "series": [{
-            "name": "Actual", "range": "A2:D2", "values": [-0.034, 0, 0.087],
-            "display": ["-3.4%", "0.0%", "8.7%"],
-        }],
+        "series": [
+            {
+                "name": "Actual",
+                "range": "A2:D2",
+                "values": [-0.034, 0, 0.087],
+                "display": ["-3.4%", "0.0%", "8.7%"],
+            }
+        ],
     }
     assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("bad_range", ["A1:A1000000", "B1:C2", "B1:B4", "C1:C3"])
 def test_chat_chart_refuses_unbounded_or_incomplete_series(
-    tmp_path: Path, bad_range: str,
+    tmp_path: Path,
+    bad_range: str,
 ) -> None:
     _scores(_tools(tmp_path), "report.xlsx")
     with pytest.raises(ValueError):
         _tools(tmp_path)["ShowSpreadsheetChart"](  # type: ignore[operator]
-            path="report.xlsx", sheet="Scores", kind="bar", title="Scores",
-            label_range="A2:A3", series_ranges=[bad_range],
+            path="report.xlsx",
+            sheet="Scores",
+            kind="bar",
+            title="Scores",
+            label_range="A2:A3",
+            series_ranges=[bad_range],
         )
 
 
@@ -243,8 +262,79 @@ def test_chat_chart_of_a_workbook_in_another_folder_keeps_its_absolute_path(tmp_
     }
 
     chart = tools["ShowSpreadsheetChart"](  # type: ignore[operator]
-        path=str(outside / "sales.xlsx"), sheet="Sheet", kind="bar", title="Sales",
-        label_range="A2", series_ranges=["B1:B2"],
+        path=str(outside / "sales.xlsx"),
+        sheet="Sheet",
+        kind="bar",
+        title="Sales",
+        label_range="A2",
+        series_ranges=["B1:B2"],
     )
 
     assert chart["path"] == str((outside / "sales.xlsx").resolve())
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        (["A | B", "C"], ["A", "B | C"]),
+        (["A|B", "C"], ["A\\|B", "C"]),
+        (["A\\", "B"], ["A", "\\B"]),
+        (["A\nB", "C"], ["A<br>B", "C"]),
+        (["A\nB", "C"], ["A B", "C"]),
+    ],
+)
+def test_two_rows_that_differ_read_differently(
+    tmp_path: Path, first: list[str], second: list[str]
+) -> None:
+    tools = _tools(tmp_path)
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.append(first)
+    sheet.append(second)
+    book.save(tmp_path / "t.xlsx")
+    text = tools["ReadSpreadsheet"](path="t.xlsx", sheet="Sheet")  # type: ignore[operator]
+    one, other = text.split("\n\n")[0].splitlines()
+    assert one != other
+    for row in (one, other):
+        assert row.startswith("| ") and len(re.findall(r"(?<!\\)(?:\\\\)*\|", row)) == 3
+
+
+def test_a_text_that_looks_like_an_escape_is_written_and_read_as_it_is(tmp_path: Path) -> None:
+    tools = _tools(tmp_path)
+    texts = ["Lot_x0041_7", "_x005F_", "Box005F_R12", "=1+1"]
+    for path in ("new.xlsx", "old.xlsx"):
+        if path == "old.xlsx":
+            _scores(tools, path, "S")
+        tools["WriteCells"](  # type: ignore[operator]
+            path=path, blocks=[{"sheet": "S", "at": "E1", "rows": [[text] for text in texts]}]
+        )
+        cells = read_sheet((tmp_path / path).read_bytes(), "S", "E1:E4").cells
+        assert [cell.value or cell.formula for cell in cells] == texts
+        assert "Lot_x0041_7" in tools["ReadSpreadsheet"](path=path)  # type: ignore[operator]
+
+
+def test_a_dynamic_print_area_stays_until_another_one_is_set(tmp_path: Path) -> None:
+    tools = _tools(tmp_path)
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet["A1"] = 1
+    area = DefinedName("_xlnm.Print_Area", attr_text="OFFSET(Sheet!$A$1,0,0,5,4)")
+    sheet.defined_names["_xlnm.Print_Area"] = area
+    book.save(tmp_path / "p.xlsx")
+
+    def saved() -> list[str]:
+        with ZipFile(tmp_path / "p.xlsx") as archive:
+            text = archive.read("xl/workbook.xml").decode()
+        return re.findall(r"<definedName [^>]*Print_Area[^>]*>(.*?)<", text)
+
+    row = {"op": "cols", "sheet": "Sheet", "cols": "A:A", "width": 20}
+    tools["EditSpreadsheet"](path="p.xlsx", ops=[row])  # type: ignore[operator]
+    assert saved() == ["OFFSET(Sheet!$A$1,0,0,5,4)"]
+    rename = {"op": "rename_sheet", "sheet": "Sheet", "name": "Bay 9"}
+    tools["EditSpreadsheet"](path="p.xlsx", ops=[rename])  # type: ignore[operator]
+    assert saved() == ["OFFSET('Bay 9'!$A$1,0,0,5,4)"]
+    page = {"op": "print", "sheet": "Bay 9", "area": "A1:B2"}
+    tools["EditSpreadsheet"](path="p.xlsx", ops=[page])  # type: ignore[operator]
+    assert saved() == ["'Bay 9'!$A$1:$B$2"]

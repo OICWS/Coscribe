@@ -21,6 +21,7 @@ from ...conversation import (
     trash_file,
 )
 from ...runtime import Environments
+from ...state_files import StateUnreadable
 from ...tools import WorkspaceScope, foreign_slide_svg, slide_svg
 from ..artifact_adoption import ArtifactAdoption
 from ..schemas import ArtifactRename, ArtifactShow
@@ -148,12 +149,17 @@ def _file_routes(router: APIRouter, state: AppState, adoption: ArtifactAdoption)
         found = _described(state, adoption, artifact)
         if found is None:
             return _missing()
+        entry = found[0]
+
+        def register(copy: Path) -> None:
+            registry.adopt([str(copy)], entry["folders"], entry["thread_id"])
+
         try:
-            target = await asyncio.to_thread(copy_file, Path(found[0]["location"]))
+            target = await asyncio.to_thread(copy_file, Path(entry["location"]), register)
+        except StateUnreadable:
+            raise
         except (ArtifactFileError, OSError) as error:
             return _refused(error)
-        entry = found[0]
-        registry.adopt([str(target)], entry["folders"], entry["thread_id"])
         return JSONResponse(
             _summary(
                 state,

@@ -61,7 +61,9 @@ from langchain_core.messages import (
 from langchain_core.tools import BaseTool
 
 from ..tool_titles import TOOL_TITLES, current_tool_call, current_tool_name, former_tool_names
+from .certain_arguments import certain_arguments
 from .connector_results import selected_arguments, with_references
+from .first_read import with_edit_tools
 from .messages import starts_a_turn
 from .search_words import query_words, tokenize
 
@@ -240,8 +242,15 @@ def _ranked(
     connector tool named "search" must not drop everything else for the word "search"). Equal
     scores go to the name that is little else, since a rank can decide who gets a schema. A
     tool's old id (decision 0063) is searched as its current one: a skill may still name it."""
+    # A model that knows what it needs asks for several names at once ("CopyFile, ViewImage").
+    # As words they match nothing in a name, so each is looked up by itself.
+    by_name = {entry.name.lower(): entry for entry in entries}
+    asked = dict.fromkeys(current_tool_name(w).lower() for w in re.split(r"[\s,;]+", query) if w)
+    if len(asked) > 1 and all(name in by_name for name in asked):
+        return [(by_name[name], True) for name in asked]
     query = current_tool_name(query.strip())
-    query_tokens = sorted(query_words(query))
+    # A tool's name among other words counts as the words it is made of, as names do.
+    query_tokens = sorted(query_words(_PASCAL_BREAK.sub(" ", query)))
     query_lower = query.strip().lower()
     scored = [(_score(entry, query_tokens, query_lower), entry) for entry in entries]
     best = max((score for score, _ in scored), default=0.0)
@@ -268,6 +277,14 @@ def _parameters_schema(tool: Callable[..., Any] | BaseTool) -> dict[str, Any]:
 
     wrapped = tool if isinstance(tool, BaseTool) else create_tool(tool)
     return dict(convert_to_openai_tool(wrapped)["function"].get("parameters", {}))
+
+
+def _in_full(tool: Callable[..., Any] | BaseTool) -> dict[str, Any]:
+    return {
+        "name": _tool_name(tool),
+        "description": _tool_description(tool),
+        "parameters": _parameters_schema(tool),
+    }
 
 
 def build_search_tools_tool(
@@ -301,15 +318,11 @@ def build_search_tools_tool(
                 about what they do.
         """
         matches = _ranked(entries, query, _turn_source(state))[:_MAX_RESULTS]
-        # A search by name fetches that tool's schema; its neighbours are only a reminder.
-        full = 1 if matches and matches[0][1] else _FULL_RESULTS
+        # A search by name fetches the schemas it names; the neighbours are only a reminder.
+        full = sum(named for _, named in matches) or _FULL_RESULTS
         return json.dumps(
             [
-                {
-                    "name": entry.name,
-                    "description": entry.description,
-                    "parameters": _parameters_schema(tools_by_name[entry.name]),
-                }
+                _in_full(tools_by_name[entry.name])
                 if rank < full
                 else {"name": entry.name, "summary": _summary(entry.description)}
                 for rank, (entry, _) in enumerate(matches)
@@ -464,6 +477,7 @@ def _with_current_call_names(
     for call in message.tool_calls:
         name, args = current_tool_call(call["name"], call["args"])
         if history is not None:
+            args = certain_arguments(name, args)
             selected = selected_arguments(history, name, args)
             if selected is None:
                 return AIMessage(
@@ -504,8 +518,9 @@ def renamed_tools_in_reply(
     request: ModelRequest[Any],
     response: ModelResponse[Any] | AIMessage,
 ) -> ModelResponse[Any] | AIMessage:
-    """The model's reply with a call by a tool's old id made under its current one, so the
-    approvals and the tool node see a tool they know."""
+    """The model's reply with a call by a tool's old id made under its current one, and arguments
+    it got nearly right under their own names, so the approvals and the tool node see a call
+    they know."""
     # Context editing clears older artifacts from request.messages. Only the conversation's
     # retained results can establish what a connector reference means.
     history = request.state["messages"]
@@ -556,8 +571,9 @@ def _request_tool_allowed(tool: Any, allowed_names: set[str]) -> bool:
 
 class DeferredToolMiddleware(AgentMiddleware):
     """Narrows `request.tools` to `core_tool_names` plus `ToolSearch` and
-    `UseTool`, and translates between the model's `UseTool` calls and the
-    real tool calls everything else sees -- see this module's own docstring.
+    `UseTool`, translates between the model's `UseTool` calls and the
+    real tool calls everything else sees, and shows an Office format's usual
+    edit tools with its first read (`first_read.py`) -- see this module's own docstring.
     Filters whatever `request.tools` already contains rather than holding its
     own copy of the full tool list, so it can never drift from what
     `create_agent` was actually given."""
@@ -567,9 +583,15 @@ class DeferredToolMiddleware(AgentMiddleware):
         self._bound = bound_tool_names(core_tool_names)
 
     def _narrowed(self, request: ModelRequest[Any]) -> ModelRequest[Any]:
+        hidden = {
+            _tool_name(tool): tool
+            for tool in request.tools
+            if not isinstance(tool, dict) and not _request_tool_allowed(tool, self._bound)
+        }
+        messages = with_edit_tools(request.messages, hidden, _in_full)
         return request.override(
             tools=[tool for tool in request.tools if _request_tool_allowed(tool, self._bound)],
-            messages=show_unbound_calls_as_use_tool(request.messages, self._bound),
+            messages=show_unbound_calls_as_use_tool(messages, self._bound),
         )
 
     def _translated(

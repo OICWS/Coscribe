@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
-from coscribe_pptx._page_scale import scale_charts, scale_drawing
 from coscribe_pptx.compiler import EMU_PER_PX, add_page
+from coscribe_pptx.rendering import scale_charts, scale_drawing
 from coscribe_pptx.section_format import CANVAS, Section, UnsafeRebuild, local
 from coscribe_pptx.sections import PAGE_CANVAS, project_section
 from coscribe_pptx.verification import EditScope, VerificationError
@@ -26,7 +26,7 @@ from .history import slide_id
 Receipt = dict[str, list[str]]
 
 
-def _images(part: Any) -> dict[str, bytes]:
+def pictures_of(part: Any) -> dict[str, bytes]:
     # The media filenames are numbered by first use, so compare resolved content.
     return {
         rel.rId: rel.target_part.blob
@@ -43,11 +43,11 @@ def _inherited_pictures(parts: list[Any]) -> dict[tuple[str, str], bytes]:
         (str(part.partname), rid): data
         for part in parts
         if part.content_type in layers
-        for rid, data in _images(part).items()
+        for rid, data in pictures_of(part).items()
     }
 
 
-def _links(part: Any) -> dict[str, tuple[str, bool, str]]:
+def links_of(part: Any) -> dict[str, tuple[str, bool, str]]:
     """Bind the destinations behind the drawing's relationship IDs.
 
     Images, charts and notes have content checks that survive renumbering.
@@ -80,7 +80,7 @@ def _picture_bindings(slide: Any, template_shapes: int) -> tuple[list[bytes], li
     The compiler may share one image part across several objects or allocate
     fresh relationship IDs. Compare bytes in drawing order, not part names.
     """
-    images = _images(slide.part)
+    images = pictures_of(slide.part)
     embed = qn("r:embed")
     used = set()
 
@@ -158,7 +158,7 @@ def _bindings(part: Any) -> dict[str, Any]:
     return bound
 
 
-def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
+def dependencies_of(part: Any, scale: float) -> dict[tuple[str, str], Any]:
     found = {}
     for slot, rel in _bindings(part).items():
         if rel.is_external:
@@ -190,7 +190,7 @@ def _dependencies(part: Any, scale: float) -> dict[tuple[str, str], Any]:
 
 def _presentation_settings(
     prs: Any, *, resize: bool, notes_changed: bool
-) -> tuple[bytes, dict[str, tuple[str, bool, str]]]:
+) -> tuple[bytes, list[tuple[str, bool, str]]]:
     """Remove only the structural fields already checked against the operation."""
     root = deepcopy(prs.element)
     order = root.sldIdLst
@@ -211,20 +211,24 @@ def _presentation_settings(
         for size in root.xpath("./p:sldSz"):
             for field in ("cx", "cy"):
                 size.attrib.pop(field, None)
-    links = {}
+    links = []
     for rel in prs.part.rels.values():
         if rel.reltype == RT.SLIDE:
             continue
         if rel.reltype == RT.NOTES_MASTER and not rel.is_external:
-            # The first note allocates this rId among the slide relationships.
-            # A later insertion may move the same master to another rId.
+            # The first note adds this master and the last one retires it.
             if notes_changed and rel.target_ref == "notesMasters/notesMaster1.xml":
                 continue
-            key = rel.target_ref
-        else:
-            key = rel.rId
-        links[key] = (rel.reltype, rel.is_external, rel.target_ref)
-    return etree.tostring(root, method="c14n"), links
+        links.append((rel.reltype, rel.is_external, rel.target_ref))
+    # The build numbers relationships in the order it needs them, so compare what they lead to.
+    link = qn("r:id")
+    for node in root.iter():
+        rid = node.get(link)
+        if rid is not None:
+            if rid not in prs.part.rels:
+                raise VerificationError("Missing presentation relationship")
+            node.set(link, prs.part.rels[rid].target_ref)
+    return etree.tostring(root, method="c14n"), sorted(links)
 
 
 def _same_slide(old: bytes, new: bytes, scale: float) -> bool:
@@ -280,13 +284,13 @@ class PanelCheck:
         self.submitted_pictures: list[bytes] | None = None
         self.template_shapes = 0
         self.inserted = False
-        self.icon_slide: bytes | None = None
+        self.svg_slide: bytes | None = None
 
     @classmethod
     def page(cls, deck: Path, count: int, index: int, fields: list[str]) -> PanelCheck:
         return cls(deck, [i if i != index else None for i in range(count)], fields)
 
-    def bind_icon(self, source: str, resource_root: Path, folder: Path) -> None:
+    def bind_svg(self, source: str, resource_root: Path, folder: Path) -> None:
         """Project the edited SVG independently, before writing the staged page.
 
         Deleting an icon can renumber its neighbours. The source projection
@@ -301,7 +305,7 @@ class PanelCheck:
         size = width // EMU_PER_PX, height // EMU_PER_PX
         report, _ = add_page(
             detached,
-            "icon.svg",
+            "edited.svg",
             source,
             size,
             resource_root,
@@ -309,8 +313,13 @@ class PanelCheck:
             section_canvas=CANVAS if size == PAGE_CANVAS else None,
         )
         if report.errors:
-            raise UnsafeRebuild("unsafe rebuild")
-        self.icon_slide = detached.slides[0].part.blob
+            raise UnsafeRebuild(
+                "unsafe rebuild",
+                slide=self.retained.index(None) + 1,
+                canvas=report.canvas_mismatch,
+                picture=report.picture_error,
+            )
+        self.svg_slide = detached.slides[0].part.blob
 
     def bind_section(
         self,
@@ -323,7 +332,9 @@ class PanelCheck:
     ) -> None:
         self.template_shapes = template_shapes
         self.inserted = original is None
-        projected, self.source_keys = project_section(section, resource_root, folder, template)
+        projected, self.source_keys = project_section(
+            section, resource_root, folder, template, slide_number=self.retained.index(None) + 1
+        )
         self.projection = projected
         # The drawing may be rebuilt, but only changed inputs can authorize
         # replacing the actual chart, notes or picture data.
@@ -332,7 +343,7 @@ class PanelCheck:
             or original.notes != section.notes
             or _chart_specs(original) != _chart_specs(section)
         ):
-            self.submitted_dependencies = _dependencies(projected.part, 1)
+            self.submitted_dependencies = dependencies_of(projected.part, 1)
         if original is None or _picture_sources(original) != _picture_sources(section):
             _, self.submitted_pictures = _picture_bindings(projected, template_shapes)
 
@@ -415,7 +426,7 @@ class PanelCheck:
         for number, (prior, slide) in enumerate(zip(self.retained, slides, strict=True), 1):
             if prior != number - 1:
                 self.scope.requested.add(str(slide.part.partname).lstrip("/"))
-            if prior is None and self.projection is None and self.icon_slide is None:
+            if prior is None and self.projection is None and self.svg_slide is None:
                 continue  # History snapshot.
             # Inserts have no original, even if they occupy a previous slide's
             # position. Compare them solely with the independent projection.
@@ -426,21 +437,21 @@ class PanelCheck:
             reference = (
                 self.projection if prior is None and self.projection is not None else original
             )
-            if _links(reference.part) != _links(slide.part):
+            if links_of(reference.part) != links_of(slide.part):
                 self.collateral.append(f"link target slide {number}")
             if prior is None and self.submitted_dependencies is not None:
                 expected = self.submitted_dependencies
-                actual = _dependencies(slide.part, 1)
+                actual = dependencies_of(slide.part, 1)
             else:
-                expected = _dependencies(original.part, min(1, scale))
-                actual = _dependencies(slide.part, min(1, 1 / scale))
+                expected = dependencies_of(original.part, min(1, scale))
+                actual = dependencies_of(slide.part, min(1, 1 / scale))
             if expected != actual:
                 self.collateral.append(f"chart or notes slide {number}")
             if prior is None and self.projection is not None:
                 self._check_objects(original, slide, number)
                 continue
             old = original.part
-            drawing = self.icon_slide if prior is None else old.blob
+            drawing = self.svg_slide if prior is None else old.blob
             if drawing is None or not _same_slide(drawing, slide.part.blob, scale):
                 self.collateral.append(f"slide {number}")
             self._check_retained_pictures(old, slide.part, number)
@@ -448,7 +459,15 @@ class PanelCheck:
         notes_changed = any(s.has_notes_slide for s in originals) != any(
             s.has_notes_slide for s in slides
         )
-        structure_changed = len(slides) != len(originals) or scale != 1 or notes_changed
+        structure_changed = (
+            len(slides) != len(originals)
+            or scale != 1
+            or notes_changed
+            # Notes on an earlier slide than before move the notes master among the
+            # relationships, and with it the numbers that the presentation names.
+            or prs.part.blob != self.prs.part.blob
+            or prs.part.rels.xml != self.prs.part.rels.xml
+        )
         if structure_changed and _presentation_settings(
             self.prs, resize=scale != 1, notes_changed=notes_changed
         ) != _presentation_settings(prs, resize=scale != 1, notes_changed=notes_changed):
@@ -458,7 +477,7 @@ class PanelCheck:
 
     def _check_retained_pictures(self, old: Any, new: Any, number: int) -> None:
         """Only an undo or redo may restore a recorded image on a retained slide."""
-        images, saved = _images(old), _images(new)
+        images, saved = pictures_of(old), pictures_of(new)
         if images != saved:
             if images.keys() == saved.keys() and all(
                 images[key] == data or sha256(data).hexdigest() in self.restored_pictures

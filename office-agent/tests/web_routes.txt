@@ -78,6 +78,9 @@ GET /api/skills/sources
 GET /api/skills/{name}/export
 GET /api/skills/{name}/files
 GET /api/skills/{name}/files/{path:path}
+GET /api/storage
+GET /api/storage-uploads
+GET /api/storage/{place_id}/size
 GET /api/subagents/{task_id}/transcript
 GET /api/thread-groups
 GET /api/threads
@@ -175,6 +178,9 @@ POST /api/skills/plugins/{plugin_id}
 POST /api/skills/sources
 POST /api/skills/upload
 POST /api/skills/{name}/enabled
+POST /api/storage-uploads/recycle
+POST /api/storage/{place_id}/clear
+POST /api/storage/{place_id}/open
 POST /api/subagents/{task_id}/stop
 POST /api/thread-groups/{name}/rename
 POST /api/threads/{thread_id}/browser-site
@@ -228,6 +234,7 @@ PUT /api/secrets/{name}
 PUT /api/settings/proxy
 PUT /api/threads/{thread_id}/canvas
 PUT /api/threads/{thread_id}/canvas/element
+PUT /api/threads/{thread_id}/context-compact
 PUT /api/threads/{thread_id}/doc/blocks
 PUT /api/threads/{thread_id}/doc/comments/{comment_id}
 PUT /api/threads/{thread_id}/doc/drafts

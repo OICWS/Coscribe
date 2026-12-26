@@ -22,7 +22,7 @@ from typing import Any
 
 from . import _office_com
 from ._page_check import page_problems
-from ._pdfium import PDFIUM_LOCK
+from ._pdfium import PDFIUM_LOCK, init_static_forms, page_characters
 from .libreoffice import convert_with_libreoffice
 
 # The first start of Word or PowerPoint after a login can take half a minute.
@@ -179,10 +179,9 @@ def _measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]] 
             page = document[index]
             width, height = page.get_size()
             textpage = page.get_textpage()
-            text = textpage.get_text_range()
             words: list[tuple[float, float, float, float]] = []
             current: list[float] | None = None
-            for position, char in enumerate(text):
+            for position, char in page_characters(textpage):
                 if char.isspace() or char in "\x02\ufffe":
                     if current is not None:
                         words.append((current[0], current[1], current[2], current[3]))
@@ -223,6 +222,7 @@ def _render_locked(pdf_path: Path, out_dir: Path, first: int, last: int) -> list
     document = pdfium.PdfDocument(str(pdf_path))
     files: list[Path] = []
     try:
+        init_static_forms(document)
         for number in range(max(first, 1), min(last, len(document)) + 1):
             image = document[number - 1].render(scale=_PREVIEW_DPI / 72).to_pil()
             target = out_dir / f"page-{number:04d}.png"
@@ -245,6 +245,63 @@ def render_all_page_previews(
     each page when the file was drawn through its PDF. `([], reason)` when skipped; never
     raises."""
     return _previews(file_path, state_dir, 1, max_pages, layout)
+
+
+# Three across keeps a sheet under the 1568-pixel long edge ViewImage and the reviewer shrink
+# to, with a 16:9 slide still about 500 pixels wide: titles, layout and contrast stay readable.
+_SHEET_COLUMNS = 3
+_SHEET_PER_SHEET = 9
+_SHEET_TILE_WIDTH = 500
+_SHEET_GAP = 12
+_SHEET_LABEL = 22
+
+
+def contact_sheets(names: list[str], state_dir: Path | None) -> list[str]:
+    """`names` (previews under `state_dir/previews/`) drawn small in numbered grids, nine to a
+    sheet, saved beside them: one look at a sheet replaces nine. The model opened a deck's
+    previews one per reply, and every reply re-sends the whole conversation. `[]` when there is
+    nothing to draw or a preview cannot be read; never raises."""
+    if state_dir is None or not names:
+        return []
+    try:
+        return _contact_sheets(names, state_dir / "previews")
+    except (OSError, ValueError):
+        return []
+
+
+def _contact_sheets(names: list[str], previews_dir: Path) -> list[str]:
+    from PIL import Image, ImageDraw
+
+    sheets: list[str] = []
+    for start in range(0, len(names), _SHEET_PER_SHEET):
+        tiles = []
+        for name in names[start : start + _SHEET_PER_SHEET]:
+            with Image.open(previews_dir / name) as page:
+                tile = page.convert("RGB")
+            tile.thumbnail((_SHEET_TILE_WIDTH, _SHEET_TILE_WIDTH))
+            tiles.append(tile)
+        cell_height = max(tile.height for tile in tiles) + _SHEET_LABEL
+        rows = -(-len(tiles) // _SHEET_COLUMNS)
+        columns = min(len(tiles), _SHEET_COLUMNS)
+        sheet = Image.new(
+            "RGB",
+            (
+                columns * _SHEET_TILE_WIDTH + (columns + 1) * _SHEET_GAP,
+                rows * cell_height + (rows + 1) * _SHEET_GAP,
+            ),
+            "#9AA0A6",
+        )
+        draw = ImageDraw.Draw(sheet)
+        for index, tile in enumerate(tiles):
+            row, column = divmod(index, _SHEET_COLUMNS)
+            x = _SHEET_GAP + column * (_SHEET_TILE_WIDTH + _SHEET_GAP)
+            y = _SHEET_GAP + row * (cell_height + _SHEET_GAP)
+            draw.text((x, y + 3), f"Slide {start + index + 1}", fill="#000000")
+            sheet.paste(tile, (x, y + _SHEET_LABEL))
+        name = f"{uuid.uuid4().hex}.png"
+        sheet.save(previews_dir / name)
+        sheets.append(name)
+    return sheets
 
 
 def render_single_page_preview(

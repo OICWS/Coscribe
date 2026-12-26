@@ -13,6 +13,7 @@ from ..markdown_blocks import parse_blocks, parse_inline_runs
 from ..table_layout import _CJK_RE, _table_layout
 from ..toolkit import WorkspaceToolkit
 from .approved import _active
+from .cyrillic import cyrillic_runs
 from .fonts import _pdf_cjk_font
 from .verified import PdfEdit, PdfWrite
 
@@ -90,11 +91,17 @@ class PdfToolkit(WorkspaceToolkit):
         bullet_style = ParagraphStyle("CoscribeBullet", parent=normal, leftIndent=18)
         cell_style = ParagraphStyle("CoscribeCell", parent=normal, fontSize=9, leading=11)
 
-        def rich(text: str) -> str:
+        def rich(text: str, *, base_face: str = "") -> str:
             """`text` with its **bold**/*italic* markers as reportlab tags."""
             out = []
             for run_text, bold, italic in parse_inline_runs(text):
                 piece = _xml_escape(run_text)
+                if not cjk_font:
+                    piece = cyrillic_runs(
+                        piece,
+                        bold=bold or "Bold" in base_face,
+                        italic=italic or "Oblique" in base_face,
+                    )
                 if bold:
                     piece = f"<b>{piece}</b>"
                 if italic:
@@ -111,7 +118,9 @@ class PdfToolkit(WorkspaceToolkit):
                     parent=parent,
                     fontName=cjk_font or parent.fontName,
                 )
-                flowables.append(Paragraph(rich(block.text), heading_style))
+                flowables.append(
+                    Paragraph(rich(block.text, base_face=parent.fontName), heading_style)
+                )
             elif block.kind == "bullet":
                 # Plain ASCII, not "•" -- reportlab's default font maps
                 # the unicode bullet glyph in a way pdfplumber/pypdf both
@@ -129,6 +138,8 @@ class PdfToolkit(WorkspaceToolkit):
                 table = Table(
                     [[Paragraph(rich(str(c)), cell_style) for c in row] for row in block.rows],
                     colWidths=_table_layout(block.rows, 451, [9], padding=12)[1],
+                    # A row taller than a page goes on over the next one.
+                    splitInRow=1,
                 )
                 table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.grey)]))
                 flowables.append(table)

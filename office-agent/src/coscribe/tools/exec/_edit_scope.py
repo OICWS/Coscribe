@@ -69,12 +69,18 @@ def _excel(original: bytes, edits: list[Target]) -> Compare:
             for key, value in expected.items()
             if saved.get(key) != value or scope.before.get(key) == saved.get(key)
         )
-        return {
+        incidental = [key for key in changes.outside if scope.incidental(key, saved)]
+        report = {
             "requested": changes.requested,
             "allowed_consequences": changes.allowed_consequences,
-            "collateral": changes.collateral,
+            "collateral": [
+                coscribe_xlsx.describe(key) for key in changes.outside if key not in incidental
+            ],
             "unverified": sorted(gaps),
         }
+        if incidental:
+            report["not_kept"] = [coscribe_xlsx.describe(key) for key in incidental]
+        return report
 
     return compare
 
@@ -85,12 +91,16 @@ def _text_report(
     gaps = changes.unverified + [f"Unchanged {name}" for name in changes.unchanged]
     if not matches:
         gaps.append("Expected text missing.")
-    return {
+    leftover = [key for key in changes.collateral if coscribe_docx.unlinked(key)]
+    report = {
         "requested": changes.requested,
         "allowed_consequences": changes.allowed,
-        "collateral": changes.collateral,
+        "collateral": [key for key in changes.collateral if key not in leftover],
         "unverified": gaps,
     }
+    if leftover:
+        report["not_kept"] = leftover
+    return report
 
 
 def _slides(original: bytes, edits: list[Target]) -> Compare:

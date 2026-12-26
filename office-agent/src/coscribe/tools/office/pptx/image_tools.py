@@ -4,19 +4,94 @@ from __future__ import annotations
 
 from io import BytesIO
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_ooxml import upright_picture
+from coscribe_pptx.svg_colour import drop_picture_svg, recolour_picture_svg
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
 )
+from PIL import Image
 
 from ..._file_locks import locked_by_path
+from ..._pptx_shapes import slide_box
 from ..._thumbnail import render_thumbnail
 from . import toolkit_helpers as th
 from .edit_commit import DeckEdit
 from .effects import SHAPE_EFFECT_TYPES, apply_shape_effect
 from .toolkit_base import ToolkitBase
+
+# How a later call finds the picture that this tool made the slide's background.
+BACKGROUND_NAME = "Slide background"
+
+
+def _show(picture: Any, image: str) -> None:
+    picture._element.blipFill.blip.rEmbed = image  # noqa: SLF001
+
+
+def _crop(picture: Any, left: float, right: float, top: float, bottom: float) -> None:
+    wanted = dict(crop_left=left, crop_right=right, crop_top=top, crop_bottom=bottom)
+    for edge, value in wanted.items():
+        # The file holds thousandths of a percent.
+        if round(getattr(picture, edge), 5) != round(value, 5):
+            setattr(picture, edge, value)
+
+
+def _is_opaque(picture: Any) -> bool:
+    """Whether no pixel lets a background through. An image Pillow can't read counts as one
+    that does: a refusal needs a reason."""
+    if picture._element.find("{*}blipFill/{*}blip/{*}alphaModFix") is not None:
+        return False
+    try:
+        with Image.open(BytesIO(picture.image.blob)) as image:
+            lowest, _ = image.convert("RGBA").getchannel("A").getextrema()
+            return bool(lowest == 255)
+    except (OSError, ValueError, KeyError, AttributeError, Image.DecompressionBombError):
+        return False
+
+
+def _hides_what_is_behind(shape: Any) -> bool:
+    element = shape._element
+    props = element.find("{*}spPr")
+    if props is None:
+        return False
+    outline = props.find("{*}prstGeom")
+    if outline is None or outline.get("prst") != "rect":
+        return False
+    if element.tag.endswith("}pic"):
+        return _is_opaque(shape)
+    fills = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
+    fill = next((child for child in props if child.tag.rpartition("}")[2] in fills), None)
+    if fill is None:
+        style = element.find("{*}style/{*}fillRef")
+        return style is not None and style.get("idx") != "0"
+    return not fill.tag.endswith("}noFill") and fill.find(".//{*}alpha") is None
+
+
+def _own_background(slide: Any, number: int, width: Any, height: Any) -> Any | None:
+    """The background picture this tool set before. Anything else that covers the whole slide
+    would hide a new one, and may be the person's own picture."""
+    near = width // 100
+    covering = [
+        shape
+        for shape in slide.shapes
+        if (box := slide_box(shape))
+        and None not in box
+        and not getattr(shape, "rotation", 0)
+        and box[0] <= near
+        and box[1] <= near
+        and box[0] + box[2] >= width - near
+        and box[1] + box[3] >= height - near
+        and _hides_what_is_behind(shape)
+    ]
+    own = next((s for s in covering if s.name == BACKGROUND_NAME and hasattr(s, "crop_left")), None)
+    other = next((shape for shape in covering if shape is not own), None)
+    if other is not None:
+        raise ValueError(
+            f"{other.name!r} already covers slide {number}, so a background behind it would not "
+            "show. Use ReplaceImage to change that picture, or DeleteShape to remove it first."
+        )
+    return own
 
 
 class ImageToolsMixin(ToolkitBase):
@@ -37,9 +112,11 @@ class ImageToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
         with edit.related_parts(target_slide.part):
-            _image_part, r_id = shape.part.get_or_add_image_part(str(image_file))
-            shape._element.blipFill.blip.rEmbed = r_id  # noqa: SLF001
-        edit.scope.request(slide, shape.shape_id, "shape")
+            image = BytesIO(upright_picture(image_file.read_bytes()))
+            _image_part, r_id = shape.part.get_or_add_image_part(image)
+            _show(shape, r_id)
+        drop_picture_svg(shape)
+        edit.scope.request(slide, shape.shape_id, "image")
         result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
@@ -91,11 +168,8 @@ class ImageToolsMixin(ToolkitBase):
             )
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_picture_shape(target_slide, slide, shape_index)
-        shape.crop_left = crop_left
-        shape.crop_right = crop_right
-        shape.crop_top = crop_top
-        shape.crop_bottom = crop_bottom
-        edit.scope.request(slide, shape.shape_id, "shape")
+        _crop(shape, crop_left, crop_right, crop_top, crop_bottom)
+        edit.scope.request(slide, shape.shape_id, "crop")
         result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
@@ -156,8 +230,11 @@ class ImageToolsMixin(ToolkitBase):
         buffer.seek(0)
         with edit.related_parts(target_slide.part):
             shape = target_slide.shapes.add_picture(
-                buffer, Inches(left_in), Inches(top_in),
-                width=Inches(size_in), height=Inches(size_in)
+                buffer,
+                Inches(left_in),
+                Inches(top_in),
+                width=Inches(size_in),
+                height=Inches(size_in),
             )
         edit.scope.request(slide, shape.shape_id, "shape")
         result = edit.commit(edit.files)
@@ -191,8 +268,9 @@ class ImageToolsMixin(ToolkitBase):
         buffer.seek(0)
         with edit.related_parts(target_slide.part):
             _image_part, r_id = shape.part.get_or_add_image_part(buffer)
-            shape._element.blipFill.blip.rEmbed = r_id  # noqa: SLF001
-        edit.scope.request(slide, shape.shape_id, "shape")
+            _show(shape, r_id)
+            recolour_picture_svg(shape, color)
+        edit.scope.request(slide, shape.shape_id, "image")
         result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
@@ -226,7 +304,7 @@ class ImageToolsMixin(ToolkitBase):
         file_path = self._scope.resolve(path, write=True)
         image_file = self._check_readable(image_path)
         with image_file.open("rb") as stream:
-            data = stream.read(MAX_ASSET_BYTES + 1)
+            data = upright_picture(stream.read(MAX_ASSET_BYTES + 1))
         if pages_folder(file_path) is not None:
             asset, result = _insert_page_picture(
                 DeckEdit(self._scope, path), slide, image_file.name, data, left, top, width, height
@@ -281,7 +359,8 @@ class ImageToolsMixin(ToolkitBase):
         image_file = self._check_readable(image_path)
         edit, file_path, target_slide = self._edit_slide(path, slide)
 
-        with Image.open(image_file) as image:
+        data = upright_picture(image_file.read_bytes())
+        with Image.open(BytesIO(data)) as image:
             image_width, image_height = image.size
 
         slide_width = edit.prs.slide_width
@@ -299,21 +378,23 @@ class ImageToolsMixin(ToolkitBase):
             visible_fraction = image_ratio / slide_ratio
             crop_top = crop_bottom = (1 - visible_fraction) / 2
 
+        picture = _own_background(target_slide, slide, slide_width, slide_height)
         with edit.related_parts(target_slide.part):
-            picture = target_slide.shapes.add_picture(
-                str(image_file), 0, 0, width=slide_width, height=slide_height
-            )
-        picture.crop_left = crop_left
-        picture.crop_right = crop_right
-        picture.crop_top = crop_top
-        picture.crop_bottom = crop_bottom
-
-        sp_tree = target_slide.shapes._spTree
-        pic_element = picture._element
-        sp_tree.remove(pic_element)
-        group_props = sp_tree.find(qn("p:grpSpPr"))
-        insert_at = list(sp_tree).index(group_props) + 1 if group_props is not None else 0
-        sp_tree.insert(insert_at, pic_element)
+            if picture is None:
+                picture = target_slide.shapes.add_picture(
+                    BytesIO(data), 0, 0, width=slide_width, height=slide_height
+                )
+                # A stream has no filename for python-pptx to use as alt text.
+                picture.element.nvPicPr.cNvPr.set("descr", image_file.name)
+                picture.name = BACKGROUND_NAME
+                sp_tree = target_slide.shapes._spTree
+                sp_tree.remove(picture._element)
+                sp_tree.find(qn("p:grpSpPr")).addnext(picture._element)
+            else:
+                _, r_id = target_slide.part.get_or_add_image_part(BytesIO(data))
+                _show(picture, r_id)
+                drop_picture_svg(picture)
+        _crop(picture, crop_left, crop_right, crop_top, crop_bottom)
 
         edit.scope.request(slide, picture.shape_id, "picture")
         result = edit.commit(edit.files)
@@ -434,8 +515,8 @@ class ImageToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         apply_shape_effect(shape, effect, color.upper(), opacity, size_pt, distance_pt, direction)
-        assert_ooxml_valid(target_slide.element, "AddShapeEffect")
-        edit.scope.request(slide, shape.shape_id, "shape")
+        edit.check_schema(target_slide.part, "AddShapeEffect")
+        edit.scope.request(slide, shape.shape_id, "effect")
         result = edit.commit(edit.files)
 
         state_dir = Path(self._state_dir) if self._state_dir is not None else None

@@ -1,14 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { freshThreadPath, waitForConnected } from "./helpers";
 
 const workbook = fileURLToPath(new URL("./fixtures/supplier-quotes.xlsx", import.meta.url));
 
 test.use({ viewport: { width: 1360, height: 880 } });
+
+test.afterEach(async ({ page }) => {
+  // A final activity refresh can still be reading its response when the page fixture closes.
+  await page.unrouteAll({ behavior: "wait" });
+});
 
 test("reads a workbook attachment and a generated workbook in the side panel", async ({ page }) => {
   const workspace = process.env.COSCRIBE_E2E_WORKSPACE;
@@ -289,5 +295,64 @@ book.save(sys.argv[1])
         .toEqual(["mardi 7 juillet 2026", "星期二 2026年7月7日"]);
       expect(readFileSync(path).equals(original)).toBe(true);
     });
+  });
+}
+
+const exportChart = {
+  version: 1, kind: "bar", title: "Quarterly totals", unit: "CAD", percent: false,
+  path: "quarters.xlsx", sheet: "Quarter", label_range: "A2:A3", labels: ["April", "May"],
+  series: [{ name: "Actual", range: "B2:B3", values: [5, 9], display: ["5", "9"] },
+    { name: "Plan", range: "C2:C3", values: [7, 8], display: ["7", "8"] }],
+};
+
+async function downloadChartFile(page: Page, label: string) {
+  const started = page.waitForEvent("download");
+  await page.getByRole("button", { name: label, exact: true }).click();
+  return readFile((await (await started).path())!);
+}
+
+async function chartCorner(page: Page, file: Buffer, format: string) {
+  return page.evaluate(async (url) => {
+    const image = new Image(); image.src = url; await image.decode();
+    const context = document.createElement("canvas").getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(0, 0, 1, 1).data];
+  }, `data:image/${format};base64,${file.toString("base64")}`);
+}
+
+for (const theme of ["dark", "light"] as const) {
+  test(`downloaded chart keeps its ${theme} surface and legend`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(() => localStorage.setItem("coscribe-tour-done", "1"));
+    await page.route("**/api/config", route => route.fulfill({ json: { COSCRIBE_THEME: theme, COSCRIBE_UI_LANGUAGE: "en" } }));
+    await page.routeWebSocket(/\/ws\//, socket => socket.send(JSON.stringify({
+      type: "history", has_older: false, entries: [{ kind: "user", text: "Show our quarterly figures." },
+        { kind: "tool", tool_name: "ShowSpreadsheetChart", arguments: {}, result: exportChart, is_error: false },
+        { kind: "agent", text: "Here are the quarterly figures." }],
+    })));
+    await page.goto(freshThreadPath("chart-export-surface"));
+    const card = page.locator("figure.chat-chart");
+    await expect(card).toContainText("Quarterly totals");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const surface = await card.evaluate(el => {
+      const ctx = document.createElement("canvas").getContext("2d")!;
+      ctx.fillStyle = getComputedStyle(el).backgroundColor; ctx.fillRect(0, 0, 1, 1);
+      return [...ctx.getImageData(0, 0, 1, 1).data];
+    });
+    expect(surface[3]).toBe(255);
+    await card.locator(".visual-export summary").click();
+    const svg = await downloadChartFile(page, "Download SVG");
+    expect(await chartCorner(page, svg, "svg+xml")).toEqual(surface);
+    expect(await chartCorner(page, await downloadChartFile(page, "Download PNG"), "png")).toEqual(surface);
+    const html = await downloadChartFile(page, "Download HTML snapshot");
+    const standalone = await page.context().newPage();
+    await standalone.setContent(html.toString("utf8"));
+    await expect(standalone.locator("svg text").filter({ hasText: /^Actual$/ })).toHaveCount(1);
+    await expect(standalone.locator("svg text").filter({ hasText: /^Plan$/ })).toHaveCount(1);
+    const embedded = await standalone.locator("figure > svg").evaluate(el => new XMLSerializer().serializeToString(el));
+    expect(await chartCorner(standalone, Buffer.from(embedded), "svg+xml")).toEqual(surface);
+    // If the source surface really is transparent, don't invent an opaque one.
+    await card.evaluate(el => { (el as HTMLElement).style.backgroundColor = "transparent"; });
+    expect((await chartCorner(page, await downloadChartFile(page, "Download PNG"), "png"))[3]).toBe(0);
   });
 }

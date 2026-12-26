@@ -41,6 +41,7 @@ from .pptx_checks import check_deck
 from .preservation import preservation
 from .prices import cost
 from .tasks import Task, discover
+from .verdict import split_checks, verdict
 from .xlsx_checks import check_workbook
 
 DEFAULT_MODEL = "deepseek:deepseek-flash"
@@ -152,15 +153,21 @@ def _inner_name(event: dict[str, Any]) -> str | None:
     return (event.get("arguments") or {}).get("name")
 
 
-def _build_findings(result: Any) -> dict[str, Any]:
-    """A build's errors and warnings by page, without the rest of its report."""
+def _decoded(result: Any) -> dict[str, Any] | None:
     if isinstance(result, str):
         try:
             result = json.loads(result)
         except ValueError:
-            return {"raw": result[:2000]}
-    if not isinstance(result, dict):
+            return None
+    return result if isinstance(result, dict) else None
+
+
+def _build_findings(result: Any) -> dict[str, Any]:
+    """A build's errors and warnings by page, without the rest of its report."""
+    report = _decoded(result)
+    if report is None:
         return {"raw": str(result)[:2000]}
+    result = report
     pages = [
         {"page": page.get("page"), **{k: page[k] for k in ("errors", "warnings") if k in page}}
         for page in result.get("pages", [])
@@ -189,6 +196,44 @@ class Recorder:
     _started: dict[str, list[float]] = field(default_factory=dict)
     workspace: Path | None = None
     delivery: Delivery = field(default_factory=Delivery)
+    # Where a deck's time goes: the work up to its first successful build, and the checking and
+    # fixing after it, with a copy of that first deck so a judge can say whether the rest paid.
+    usage: Usage | None = None
+    started: float = field(default_factory=time.monotonic)
+    snapshot: Path | None = None
+    first_build: dict[str, Any] | None = None
+
+    def _first_build(self, result: Any) -> None:
+        if self.first_build is not None:
+            return
+        report = _decoded(result)
+        if not report or not report.get("ok"):
+            return
+        self.first_build = {"seconds": round(time.monotonic() - self.started, 1)}
+        if self.usage is not None:
+            self.first_build |= {
+                "model_calls": self.usage.model_calls,
+                "input_tokens": self.usage.input_tokens,
+                "output_tokens": self.usage.output_tokens,
+            }
+        deck = self.workspace / str(report.get("path") or "") if self.workspace else None
+        if self.snapshot is not None and deck is not None and deck.is_file():
+            shutil.copyfile(deck, self.snapshot)
+            self.first_build["deck"] = self.snapshot.name
+
+    def phases(self, wall: float) -> dict[str, Any] | None:
+        """The run split at its first successful deck build; None when there was none."""
+        if self.first_build is None:
+            return None
+        before = self.first_build
+        after: dict[str, Any] = {"seconds": round(wall - before["seconds"], 1)}
+        if self.usage is not None and "model_calls" in before:
+            after |= {
+                "model_calls": self.usage.model_calls - before["model_calls"],
+                "input_tokens": self.usage.input_tokens - before["input_tokens"],
+                "output_tokens": self.usage.output_tokens - before["output_tokens"],
+            }
+        return {"to_first_build": before, "after_first_build": after}
 
     def _observe_error(self, source: str, value: Any) -> str:
         # A session may ask the model to recover before handle_user_message returns.
@@ -223,6 +268,7 @@ class Recorder:
                 self.tool_errors.append(f"{data['tool_name']}: {error[:300]}")
             elif name == "BuildPresentation":
                 self.builds.append(_build_findings(data.get("result")))
+                self._first_build(data.get("result"))
         elif kind == "question_required":
             self.questions += 1
             self.session.resolve_question(data["id"], [_ANSWER for _ in data["questions"]])
@@ -450,9 +496,9 @@ async def run_task(
 
     usage = Usage()
     _CURRENT_USAGE.set(usage)
-    recorder = Recorder(workspace=workspace)
+    recorder = Recorder(workspace=workspace, usage=usage, snapshot=task_out / "first-build.pptx")
     status, error = "ok", None
-    started = time.monotonic()
+    started = recorder.started = time.monotonic()
     try:
         if baseline:
             await asyncio.to_thread(baseline.run, workspace, task.brief, recorder, usage, timeout)
@@ -509,6 +555,7 @@ async def run_task(
         "delivery": delivery,
         "builds": recorder.builds,
         "tool_seconds": dict(recorder.tool_seconds),
+        "phases": recorder.phases(wall),
     }
     (task_out / "result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -556,9 +603,14 @@ def check_task(task: Task, task_out: Path) -> dict[str, Any]:
         }
     report.update(selection=selection, delivery_status=status, completion_claim=claim)
     if task.edit_checks:
-        failed = [key for key in ("opens", *task.edit_checks) if not _ok(report, key)]
+        failed, lost = split_checks(task, report)
         report["edit_correct"] = {"ok": not failed, "failed": failed}
+        report["kept_checks"] = {"ok": not lost, "failed": lost}
         collateral = report.get("preservation", {}).get("collateral_changes")
+        produced = workspace / output if output is not None else None
+        report["verdict"] = verdict(task, produced, failed, lost, collateral)
+        # A loss the field comparison cannot see still counts as damage.
+        collateral = collateral or (len(lost) if collateral is not None else None)
         report["outcome"] = outcome(status, claim, not failed, collateral)
         report["failed_selected_artifact_on_ok_run"] = (
             result["status"] == "ok"
@@ -616,6 +668,7 @@ def _kind_columns(kind: str, report: dict[str, Any]) -> dict[str, Any]:
             "captions": _ok(report, "captions"),
             "tracked": _ok(report, "tracked"),
             "template": _ok(report, "template"),
+            "style_uses": _ok(report, "style_uses"),
             "markdown": _ok(report, "markdown"),
         }
     layout = report.get("layout") or {}
@@ -635,6 +688,7 @@ SUMMARY_COLUMNS = {
     "fidelity": [
         "kind",
         "edit_correct",
+        "verdict",
         "facts",
         "collateral_changes",
         "selection",
@@ -675,6 +729,7 @@ SUMMARY_COLUMNS = {
         "captions",
         "tracked",
         "template",
+        "style_uses",
         "markdown",
         "inventions",
     ],
@@ -701,6 +756,7 @@ def summary_row(result: dict[str, Any], report: dict[str, Any]) -> dict[str, Any
             {
                 "kind": result["kind"],
                 "edit_correct": _ok(report, "edit_correct"),
+                "verdict": report.get("verdict"),
                 "collateral_changes": report.get("preservation", {}).get("collateral_changes"),
                 "failed_selected_artifact_on_ok_run": report.get(
                     "failed_selected_artifact_on_ok_run",
@@ -747,6 +803,7 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
         "status",
         "opens",
         *SUMMARY_COLUMNS[kind],
+        *(() if kind == "fidelity" else ("verdict", "edit_correct", "collateral_changes")),
         "preservation",
         "model_calls",
         "seconds",
@@ -760,7 +817,7 @@ def write_summary(out: Path, tasks: list[Task], kind: str = "pptx") -> None:
             f"{row[h]:.4f}"
             if h == "cost" and row[h] is not None
             else "-"
-            if row[h] is None
+            if row.get(h) is None
             else str(row[h])
             for h in head
         ]

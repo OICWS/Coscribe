@@ -9,8 +9,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..._known_fields import refuse_unknown_fields
 from .helpers import _validate_and_normalize_formula
 
+_CELL_TEXT_LIMIT = 32_767
 _HEX = re.compile(r"#?[0-9A-Fa-f]{6}")
 _CELL = re.compile(r"\$?([A-Za-z]{1,3})\$?([1-9][0-9]{0,6})")
 _BORDER_STYLES = frozenset({"thin", "medium", "thick", "double", "dashed", "dotted", "none"})
@@ -45,6 +47,11 @@ class Block:
     like: tuple[int, int] | None = None
 
 
+def _check_position(row: int, col: int, where: str) -> None:
+    if not (1 <= row <= 1_048_576 and 1 <= col <= 16_384):
+        raise ValueError(f"{where}: cell lies outside Excel's A1:XFD1048576 worksheet")
+
+
 def split_cell(ref: str) -> tuple[int, int]:
     """`B3` -> (row 3, column 2)."""
     from openpyxl.utils import column_index_from_string
@@ -52,7 +59,9 @@ def split_cell(ref: str) -> tuple[int, int]:
     match = _CELL.fullmatch(ref.strip())
     if not match:
         raise ValueError(f"{ref!r} is not a cell address like 'B3'")
-    return int(match.group(2)), column_index_from_string(match.group(1).upper())
+    row, col = int(match.group(2)), column_index_from_string(match.group(1).upper())
+    _check_position(row, col, ref)
+    return row, col
 
 
 def _hex(value: Any, where: str) -> str:
@@ -63,7 +72,9 @@ def _hex(value: Any, where: str) -> str:
 
 def _border(value: Any, where: str) -> dict[str, str]:
     sides = {side: value for side in _SIDES} if isinstance(value, str) else value
-    if not isinstance(sides, dict) or not set(sides) <= set(_SIDES):
+    if isinstance(sides, dict):
+        refuse_unknown_fields(sides, _SIDES, where)
+    if not isinstance(sides, dict):
         raise ValueError(f"{where}: border is a style or {{side: style}} for {_SIDES}")
     for side, kind in sides.items():
         if kind not in _BORDER_STYLES:
@@ -107,25 +118,43 @@ def _resolve(style: Any, named: dict[str, dict[str, Any]], where: str) -> dict[s
 
 def _cell(raw: Any, style: dict[str, Any], named: dict[str, dict[str, Any]], where: str) -> Cell:
     note = None
+    literal = False
     if isinstance(raw, dict):
-        unknown = set(raw) - {"v", "f", "s", "note", "text"}
-        if unknown or ("v" in raw and "f" in raw):
+        refuse_unknown_fields(raw, {"v", "f", "s", "note", "text"}, where)
+        if "v" in raw and "f" in raw:
             raise ValueError(f"{where}: a cell object has `v` or `f`, and `s`, `note`, `text`")
         style = {**style, **_resolve(raw.get("s"), named, where)}
         note = raw.get("note")
         if raw.get("text"):
-            return Cell(str(raw.get("v", "")), style, None if note is None else str(note), True)
-        if "f" in raw:
+            literal = True
+            raw = str(raw.get("v", ""))
+        elif "f" in raw:
             raw = str(raw["f"]) if str(raw["f"]).startswith("=") else "=" + str(raw["f"])
         else:
             raw = raw.get("v")
-    if isinstance(raw, str) and raw.startswith("="):
-        raw = _validate_and_normalize_formula(raw)
-    elif isinstance(raw, str) and _ISO_DATE.fullmatch(raw):
-        raw = _date(raw, where)
+    if isinstance(raw, str):
+        if not literal and raw.startswith("="):
+            raw = _validate_and_normalize_formula(raw)
+        # openpyxl otherwise truncates a string on assignment with no error.
+        if len(raw) > _CELL_TEXT_LIMIT:
+            raise ValueError(f"{where}: Excel limits a cell to 32,767 characters; split the value")
+        if not literal and _ISO_DATE.fullmatch(raw):
+            raw = _date(raw, where)
+    elif isinstance(raw, int) and _inexact(raw):
+        raise ValueError(
+            f"{where}: Excel cannot hold {raw} exactly. It keeps 15 digits of a number; write an "
+            'identifier as text: {"v": "' + str(raw) + '", "text": true}'
+        )
     elif raw is not None and not isinstance(raw, str | int | float | bool):
         raise ValueError(f"{where}: a cell is a number, text, true/false, null or an object")
-    return Cell(raw, style, None if note is None else str(note))
+    return Cell(raw, style, None if note is None else str(note), literal)
+
+
+def _inexact(number: int) -> bool:
+    try:
+        return int(float(number)) != number
+    except OverflowError:
+        return True
 
 
 def _date(text: str, where: str) -> dt.date | dt.datetime:
@@ -159,15 +188,37 @@ def _per_index(raw: Any, size: int, named: dict[str, Any], where: str) -> list[d
     return styles
 
 
+_BLOCK_FIELDS = frozenset(
+    {
+        "sheet",
+        "at",
+        "rows",
+        "s",
+        "style",
+        "row_styles",
+        "col_styles",
+        "fill_down_to",
+        "like_row",
+        "like",
+        "from_csv",
+    }
+)
+
+
 def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block:
+    if isinstance(raw, dict):
+        refuse_unknown_fields(raw, _BLOCK_FIELDS, where)
     if not isinstance(raw, dict) or not isinstance(raw.get("rows"), list):
         raise ValueError(f"{where}: a block has `sheet`, `at` and `rows` (a list of rows)")
-    sheet = str(raw.get("sheet") or "").strip()
-    if not sheet or len(sheet) > 31 or any(c in sheet for c in "[]:*?/\\"):
+    sheet = str(raw.get("sheet") or "")
+    if not sheet.strip() or len(sheet) > 31 or any(c in sheet for c in "[]:*?/\\"):
         raise ValueError(f"{where}: a sheet name is 1-31 characters without []:*?/\\")
     row, col = split_cell(str(raw.get("at", "A1")))
     rows = [r if isinstance(r, list) else [r] for r in raw["rows"]]
     width = max((len(r) for r in rows), default=0)
+    # A trailing empty row contains no cell to write.
+    last_row = next((row + i for i in reversed(range(len(rows))) if rows[i]), row)
+    _check_position(last_row, col + max(0, width - 1), where)
     # A cell's "s" is sometimes put one level up. Never silently discard it or
     # spread a single cell's formatting across an entire table.
     if "s" in raw and (len(rows) != 1 or width != 1 or "style" in raw):
@@ -183,9 +234,15 @@ def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block
         for i, values in enumerate(rows)
     ]
     fill_down_to = raw.get("fill_down_to")
-    if fill_down_to is not None and int(fill_down_to) < row + len(rows) - 1:
-        raise ValueError(f"{where}: fill_down_to must be below the block's last row")
+    if fill_down_to is not None:
+        fill_down_to = int(fill_down_to)
+        _check_position(fill_down_to, col, f"{where}.fill_down_to")
+        if fill_down_to < row + len(rows) - 1:
+            raise ValueError(f"{where}: fill_down_to must be below the block's last row")
     like_row = raw.get("like_row")
+    if like_row is not None:
+        like_row = int(like_row)
+        _check_position(like_row, col, f"{where}.like_row")
     like = raw.get("like")
     if like_row is not None and like is not None:
         raise ValueError(f"{where}: give `like_row` (each column's look) or `like` (one cell's)")
@@ -194,8 +251,8 @@ def parse_block(raw: Any, named: dict[str, dict[str, Any]], where: str) -> Block
         row,
         col,
         cells,
-        None if like_row is None else int(like_row),
-        None if fill_down_to is None else int(fill_down_to),
+        like_row,
+        fill_down_to,
         None if like is None else split_cell(str(like)),
     )
 
@@ -276,6 +333,10 @@ def _check_op_values(op: dict[str, Any], where: str) -> None:
     kind = op["op"]
     if kind == "chart" and op["kind"] not in CHART_KINDS:
         raise ValueError(f"{where}: chart kind is one of {sorted(CHART_KINDS)}")
+    if kind == "chart" and op.get("font"):
+        if not isinstance(op["font"], dict):
+            raise ValueError(f'{where}: font is an object, e.g. {{"size": 12, "latin": "Arial"}}')
+        refuse_unknown_fields(op["font"], {"size", "latin", "east_asian"}, f"{where}.font")
     if kind == "chart" and "combined_label" in op:
         label = op["combined_label"]
         if op["kind"] != "pie_of_pie" or not isinstance(label, str) or not label.strip():

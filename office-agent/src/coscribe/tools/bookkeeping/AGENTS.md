@@ -33,13 +33,13 @@ Also exported: `FINISHED_STATUSES`, `ConversationSource`, `ConversationTranscrip
 `tools` reach all of these through `coscribe.tools`.
 
 ## Depends on
-`coscribe.runtime`, `coscribe.tools._file_locks`, `coscribe.tools._workspace`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
+`coscribe.runtime`, `coscribe.state_files`, `coscribe.thread_paths`, `coscribe.tools._file_locks`, `coscribe.tools._revisions`, `coscribe.tools._workspace`, `coscribe.tools.exec`, `coscribe.workflow_spec`.
 
 ## Invariants
-- A store is a file under the state directory written through `_file_locks`; an id that comes
-  from a URL must never name a path outside its store. A scheduled task's stores name their files
-  through `_trigger_files.trigger_file`, which takes letters, digits, `_` and `-` only, and
-  `file_in` then refuses a resolved path outside the folder (the check code scanning follows).
+- A store reads and writes its files through `coscribe.state_files`; what changes a record reads it
+  with `changing=True` (`tests/test_state_stores.py`). An id from a URL must never name a path
+  outside its store: scheduled tasks name files through `_trigger_files.trigger_file` (letters,
+  digits, `_`, `-`), and `file_in` refuses a resolved path outside the folder.
 - `scheduled_tasks` validates a workflow against `coscribe.workflow_spec`, a package below `tools`,
   so nothing in `tools` imports `workflows`; a fixed workflow run never reaches an agent.
 - The PDF insertion receipt stays in private run storage (0074). A task settings save must
@@ -57,4 +57,4 @@ A scheduled task firing while the app is closed and reopened; a background comma
 the panel on Windows.
 
 ## Reviewed
-2026-10-17 (first card). 2026-12-12 (private run evidence).
+2026-10-17 (first card). 2026-12-12 (private run evidence). 2026-12-20 (Depends on read against the imports when the card test began to cover this card).

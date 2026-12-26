@@ -24,6 +24,7 @@ export interface ConfigResponse {
   COSCRIBE_ANTHROPIC_DEFAULT_MODEL: string | null;
   COSCRIBE_OPENAI_DEFAULT_MODEL: string | null;
   COSCRIBE_GEMINI_DEFAULT_MODEL: string | null;
+  COSCRIBE_UI_LANGUAGE: "en" | "zh-CN" | null;
   COSCRIBE_DEFAULT_MODEL: string | null;
   COSCRIBE_WORKSPACE_ROOT: string | null;
   COSCRIBE_SKILLS_DIR: string | null;
@@ -562,8 +563,8 @@ export interface CreateScheduledTaskPayload {
   prompt: string;
   weekday?: number;
   day_of_month?: number;
-  start_date?: string;
-  model?: string;
+  start_date?: string | null;
+  model?: string | null;
   approval_mode?: ApprovalMode;
   max_steps?: number;
   notes_enabled?: boolean;

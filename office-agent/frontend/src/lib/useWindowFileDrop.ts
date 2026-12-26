@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { openBackdrops } from "./titleBar";
 
 const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+
+/** A dialog is open over the page: what is dropped on it is not meant for the message box. An open
+ * <dialog> has the role without the attribute, and some layers are known only by their dimming. */
+const dialogOpen = () => document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]') !== null || openBackdrops().length > 0;
 
 /** Files dragged over the whole window, not only the message box: `dragging` is true while they are
  * over it, and a drop that nothing else took goes to `onFiles`. Dragging a thread or a slide
@@ -23,7 +28,7 @@ export function useWindowFileDrop(onFiles: (files: File[]) => void, enabled: boo
       if (!hasFiles(event)) return;
       event.preventDefault();
       depth += 1;
-      setDragging(true);
+      setDragging(!dialogOpen());
     };
     const onOver = (event: DragEvent) => {
       // A drop only fires on a target that allowed it.
@@ -41,8 +46,7 @@ export function useWindowFileDrop(onFiles: (files: File[]) => void, enabled: boo
       const taken = event.defaultPrevented;
       event.preventDefault();
       end();
-      // A dialog is open over the page: what is dropped on it is not meant for the message box.
-      if (taken || document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      if (taken || dialogOpen()) return;
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (files.length) onFilesRef.current(files);
     };

@@ -36,7 +36,7 @@ it scored 1.0, 0.98 and 0.68 with the prompt cache hitting as directly (about 95
 The allowance resets in 5-hour and weekly windows, so a full pass may need splitting.
 
 Long runs go off-peak on DeepSeek (weekdays 9:00-12:00 and 14:00-18:00 Beijing time cost double;
-see `CLAUDE.md`). The default reasoning effort is `low` (`--effort none` leaves the model's own).
+see `CLAUDE.md`). The default reasoning effort is `low`; `--effort` takes `low`, `medium`, `high`, `extra`, `max` or `ultra`.
 `evals/runs/` is gitignored.
 
 ### Preservation on edits
@@ -54,20 +54,59 @@ original have no score. Re-check saved outputs with `--check-only`.
   properties, existing IDs and body structure. The original suite allows paragraph moves
   and insertions, counting each original paragraph with its formatting once. `body:*`
   permits replacing a letterhead body. Sections, header and footer references and content,
-  styles and numbering remain protected.
+  styles and numbering remain protected. What a requested table of contents needs (bookmarks in
+  the headings, `toc` styles, the setting that refreshes fields on opening) and the mark a tracked insertion leaves on the paragraph before it
+  are part of the edit.
 - Excel scope uses sheet-qualified cell ranges. Fitting targeted columns, recalculated
   results and refreshed chart caches are allowed. Losing a cache on a retained series
-  counts as damage. The scorer also checks worksheet extensions and names scoped to a sheet.
+  counts as damage. So does saving the workbook again through LibreOffice, which detaches the
+  cells from the theme font and sets the paper size. The scorer also checks worksheet extensions and names scoped to a sheet.
 - PowerPoint scope tokens identify whole shapes by original text or name and slide-local
   ID. The scorer checks the remaining package fields, including slide masters and notes.
-  `theme:*` permits theme changes and `appearance:*` allows redesign with the original text runs.
+  `colours:*` permits a recolour in the theme, the master, the layouts and the slides, but no
+  new, moved or resized shape. `slides:added` permits an inserted slide while every original
+  slide keeps its order and links.
+  `appearance:*` allows a redesign, even one that rebuilds the slides: each clause of the
+  original must still be there, whole or cut into cards but not reworded, each table value under
+  its row and column labels, each native chart must keep its numbers and the workbook behind
+  them, and no new figure may appear.
+  Differences that an ordinary save makes and no reader can see (folder entries in the package,
+  unused type declarations, absolute link targets, line breaks between XML elements, an empty
+  text body on a plain shape, the frame of
+  a group that only holds its shapes, the save date and thumbnail) are not counted. A deleted or replaced slide counts once.
+- In Word and Excel files the creation date, who saved the file last and an author added where
+  there was none are not counted. Replacing or losing an existing author is.
 - Media and custom XML remain protected. Scores from the older unit counter have a
   different denominator. Recheck both sides of a comparison with the same scorer.
+
+### Was the edit right, and was the rest kept
+
+Each task that edits a file gets one `verdict` in `checks.json` and `summary.md`, in both suites
+and for every arm. It describes the file, not what the agent said or how it handed the file over
+(`outcome` and `delivery_status` do).
+
+| Verdict | The request | Everything else |
+|---|---|---|
+| `correct` | Carried out | Kept |
+| `collateral` | Carried out | Something changed or was lost |
+| `wrong_target` | Not carried out | Something changed or was lost |
+| `edit_failed` | Attempted inside its scope, not carried out | Kept |
+| `unchanged` | Nothing changed | Kept |
+
+`unverified` means the comparison could not run and `no_usable_file` that there is no file to
+open. An own task names the checks of its request in `edit_checks` of `expect.json`. A fact the
+original already held, its tables, pictures and template count as kept content: losing one is
+listed under `kept_checks`, never as a failed edit. A real-file task counts every declared check
+as part of the edit. Two PowerPoint checks exist for this: `fills` (a named shape's colour) and
+`restyled` (the `colours` or the `design` differ from the original's; the judge says whether they
+are better).
 
 ### Edit fidelity on real files
 
 Use `evals/fidelity/tasks.toml` for edits to public Word, Excel and PowerPoint files.
-The manifest starts empty. A split with no matching tasks stops before a model call.
+The manifest holds 60 tasks, 30 `dev` and 30 `held`, ten of each per format (#1692). A split with
+no matching tasks stops before a model call. Held-out tasks get no development, tests, debugging,
+tuning or dev scores (#1510).
 Follow [the eval cost rules](AGENTS.md) and the container precautions above. Work on
 `dev` only during development. Reserve `held` for an approved run on a frozen version.
 
@@ -130,8 +169,8 @@ python -m evals.fidelity.controls
 Pass the same optional `--cache DIRECTORY` to both commands for a different cache.
 Each pass builds four independent answers per original in temporary directories.
 The command sends their digests through the normal delivery check and scores them
-with `evals.run.check_task`. It prints expected and observed verdicts, failed edit
-checks, changed fields and SHA-256. A mismatch, a different repeat or a changed
+with `evals.run.check_task`. It prints expected and observed verdicts, the four-way
+`verdict`, failed edit checks, changed fields and SHA-256. A mismatch, a different repeat or a changed
 input or earlier output fails the command. No document or answer is committed.
 
 For Excel edits, recalculation still has to succeed. An unchanged numeric arithmetic
@@ -186,8 +225,8 @@ the new version and its licence before revising the manifest.
 ### OpenCode baselines
 
 For an approved comparison, keep the same task selection, `--model` and `--effort`
-across arms. Use a separate output directory for each arm. For example, once the
-manifest has dev tasks, set `OPENCODE_GO_API_KEY` as above and run from `office-agent`:
+across arms. Use a separate output directory for each arm. For example, set
+`OPENCODE_GO_API_KEY` as above and run from `office-agent`:
 
 ```bash
 args=(--suite fidelity --split dev --model opencode:deepseek-v4.1-flash --effort low)
@@ -229,7 +268,9 @@ and billing warnings stop `evals.run`. Coscribe disables SDK retries and checks
 model, tool and session errors as they arrive. A warning blocks the next model
 request even if the session tries to recover. The adapter watches both stdout
 and stderr and kills OpenCode as soon as it sees the warning, even before a
-newline. The task's `result.json` records the warning in `error`.
+newline. It skips what the model or a tool wrote, except a failed tool's error: a
+document can be about billing and a picture's base64 text can contain `429`. The task's
+`result.json` records the warning in `error`.
 The runner skips retries and queued tasks, writes the partial summary and exits
 with status 1. Stop the sequence of arms on that exit. Separate invocations share
 no state, and parallel jobs may already have started when a warning arrives.
@@ -255,8 +296,10 @@ still enforce shared limits across processes and catch hidden retries.
 ## What a run writes
 
 Under `--out`, one folder per task: `result.json` (status, wall time, model calls, input / cached /
-output / reasoning tokens, cost, every tool call by name, tool errors, the agent's last message),
-`checks.json`, `workspace/` (inputs and what the agent made) and `render/` (one PNG per page); and
+output / reasoning tokens, cost, every tool call by name, tool errors, the agent's last message,
+and `phases`: seconds, model calls and tokens up to a deck's first successful build and after it),
+`checks.json`, `workspace/` (inputs and what the agent made), `first-build.pptx` (the deck as that
+first build left it, to judge against the final one) and `render/` (one PNG per page); and
 `summary.md` / `summary.json` for the whole run.
 
 How a session is built: `ChatSessionLG` with the configured model and the built-in skills, in a
@@ -531,6 +574,48 @@ asked for done?") and the checks run again.
 - every turn's calls and replies
 
 `summary.md` / `summary.json` hold the totals for the run.
+
+### Native tool routing (one turn)
+
+The six routing tasks rebuild the timed #1539 sessions with synthetic documents. They are
+opt-in, so `--tasks all` still means the original multi-turn suite. Each asks for a named copy,
+leaves the choice of tools open and gets no nudge. The input must remain byte-identical.
+
+From `office-agent`, exercise all six with scripted responses and no provider key or paid calls.
+
+```bash
+python -m pytest -q tests/test_evals_native_routing.py
+```
+
+The test runs the real agent loop, search and Office tools. It replays the script result
+for the chart control. To measure a model, dots can run the following separately with
+`DEEPSEEK_API_KEY` set, under the spending rules in [AGENTS.md](AGENTS.md). Keep one job
+for comparable elapsed times. A single name such as `route-fill` selects just that task.
+
+```bash
+python -m evals.agentic.run --tasks routing --effort medium --jobs 1 --out evals/runs/routing
+```
+
+| Task | Expected tool | Independent check of the saved copy |
+|---|---|---|
+| [route-footer](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847823993) | EditPdf | Printed page numbers, cover and body pixels, old body references |
+| [route-fill](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847047776) | EditShape | Slide 2 badge colour with the rest of the slide and deck preserved |
+| [route-print](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7846430405) | EditSpreadsheet | Local print area, prior sheet, formulas, repeat rows and page settings |
+| [route-paragraph](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847544067) | EditDocumentStructure | One new paragraph in the requested position, with table and archive intact |
+| [route-scan](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7842354784) | EditPdf | Single extracted page, matching scan pixels and rotation |
+| [route-chart](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7813063330) | No dedicated setter | Native chart values and bindings, embedded sheet, speaker note and intact appendix |
+
+In each `summary.json` task row, `native_tool_used` records whether the expected tool was
+called. The chart control has `native_tool: null` and always reports false. Check `completed`
+separately for the last saved file's correctness. `script_calls` counts RunPython and RunNode.
+`tool_search_calls` and `tool_call_count` count searches and all tools, respectively, with
+each deferred call counted once. A provider with a full tool list may need zero searches.
+
+`first_valid_file_seconds` measures the earliest sample passing the file check at a tool result,
+relative to the start of the conversation turn in the #1633 record. This sampling can miss
+intermediate versions within a call. An unchanged copy or a write timestamp alone cannot pass.
+`final_reply_seconds` comes from the same turn record. Missing times are null. The runner
+checks the output again at the end, so a later bad write still fails the task.
 
 ### The same answers again, with no model (`agentic/replay.py`, #867)
 

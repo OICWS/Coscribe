@@ -11,6 +11,60 @@ from pathlib import Path
 import pytest
 
 
+def _cli_env(root: Path, home: Path) -> dict[str, str]:
+    # Windows needs SystemRoot even to start some DLL-backed libraries. Do not
+    # solve that by inheriting the caller's keys, proxies or Python configuration.
+    env = {name: os.environ[name] for name in ("SYSTEMROOT", "WINDIR") if name in os.environ}
+    for folder in ("app-data", "roaming", "local", "temp"):
+        (home / folder).mkdir()
+    env.update(
+        PATH=os.defpath,
+        HOME=str(home),
+        USERPROFILE=str(home),
+        APPDATA=str(home / "roaming"),
+        LOCALAPPDATA=str(home / "local"),
+        COSCRIBE_APP_DATA_DIR=str(home / "app-data"),
+        TEMP=str(home / "temp"),
+        TMP=str(home / "temp"),
+        TMPDIR=str(home / "temp"),
+        PYTHON_KEYRING_BACKEND="keyring.backends.fail.Keyring",
+        PYTHONPATH=os.pathsep.join(
+            map(str, [home, root, root / "src", *root.glob("packages/*/src")])
+        ),
+    )
+    return env
+
+
+def test_cli_environment_keeps_system_paths_but_not_user_configuration(tmp_path, monkeypatch):
+    for name in (
+        "SYSTEMROOT",
+        "WINDIR",
+        "OPENCODE_GO_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "HTTPS_PROXY",
+        "PYTHONHOME",
+        "COSCRIBE_APP_DATA_DIR",
+    ):
+        monkeypatch.setenv(name, f"synthetic-{name}")
+    env = _cli_env(Path(__file__).resolve().parents[1], tmp_path)
+    assert env["SYSTEMROOT"] == "synthetic-SYSTEMROOT"
+    assert env["WINDIR"] == "synthetic-WINDIR"
+    assert not {"OPENCODE_GO_API_KEY", "DEEPSEEK_API_KEY", "HTTPS_PROXY", "PYTHONHOME"} & env.keys()
+    for name in (
+        "HOME",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "COSCRIBE_APP_DATA_DIR",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+    ):
+        assert Path(env[name]).is_relative_to(tmp_path)
+        assert Path(env[name]).is_dir()
+    assert env["PYTHON_KEYRING_BACKEND"] == "keyring.backends.fail.Keyring"
+
+
 @pytest.fixture
 def cli(tmp_path):
     tasks = tmp_path / "tasks"
@@ -80,7 +134,7 @@ def cli(tmp_path):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     # Change only the provider address. Fail closed even if another client tries to connect.
     bootstrap = f"""
-import os,sys
+import os,sys,traceback
 from pathlib import Path
 def audit(event,args):
     if event=='socket.connect' and isinstance(args[1],tuple):
@@ -90,10 +144,12 @@ def audit(event,args):
 sys.addaudithook(audit)
 if 'evals.external' in sys.orig_argv:
     if '--child' in sys.orig_argv:
-        Path({str(tmp_path/'worker.pid')!r}).write_text(str(os.getpid()))
+        Path({str(tmp_path / "worker.pid")!r}).write_text(str(os.getpid()))
     try:
         from evals import run
     except BaseException:
+        traceback.print_exc()
+        sys.stderr.flush()
         os._exit(90)
     run.OPENCODE_GO_URL='http://127.0.0.1:{server.server_port}/v1'
     os.environ["OPENCODE_GO_API"]="fake"
@@ -101,13 +157,7 @@ if 'evals.external' in sys.orig_argv:
     compile(bootstrap, "sitecustomize.py", "exec")
     (tmp_path / "sitecustomize.py").write_text(bootstrap, encoding="utf-8")
     root = Path(__file__).resolve().parents[1]
-    env = dict(
-        PATH=os.defpath,
-        HOME=str(tmp_path),
-        PYTHONPATH=os.pathsep.join(
-            map(str, [tmp_path, root, root / "src", *root.glob("packages/*/src")])
-        ),
-    )
+    env = _cli_env(root, tmp_path)
     children = []
 
     def launch(bench, status, out, ids="a,b"):
@@ -137,7 +187,7 @@ if 'evals.external' in sys.orig_argv:
                 str(tmp_path / "stop"),
             ],
             env=env,
-            cwd=root,
+            cwd=tmp_path,
         )
         children.append(proc)
         return proc
@@ -178,8 +228,22 @@ def test_miss_and_preserve(cli, tmp_path, bench):
     path = tmp_path / "first" / "summary.json"
     first = path.read_bytes()
     assert json.loads(first)["mean_score"] == 0
+    task = next(path.parent.glob("*/result.json")).parent
+    artifacts = {
+        file: file.read_bytes()
+        for file in (path, task / "result.json", task / "grade.json", task / "inputs.json")
+    }
     assert launch(bench, 200, "first", "a").wait(120) != 0
-    assert path.read_bytes() == first and len(calls) == 1
+    assert all(file.read_bytes() == content for file, content in artifacts.items())
+    # A crashed first attempt may have made a task directory without a summary.
+    unfinished = tmp_path / "unfinished" / task.name
+    unfinished.mkdir(parents=True)
+    partial = unfinished / "partial"
+    partial.write_bytes(b"interrupted first attempt")
+    assert launch(bench, 200, "unfinished", "a").wait(120) != 0
+    assert partial.read_bytes() == b"interrupted first attempt"
+    assert not (unfinished.parent / "summary.json").exists()
+    assert len(calls) == 1
     assert launch(bench, 503, "broken").wait(120) != 0
     summary = json.loads((tmp_path / "broken" / "summary.json").read_text())
     assert summary["graded"] == 0 and summary["not_run"] == 1 and len(calls) == 2

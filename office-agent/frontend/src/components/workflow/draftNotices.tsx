@@ -1,3 +1,4 @@
+import { canvasText } from "../../lib/canvasCopy";
 import { useState } from "react";
 import { currentWorkflowDrafts, draftsInTheWorks, workflowTests, type WorkflowDraftEntry } from "../../lib/transcriptGrouping";
 import type { LogItem } from "../../state/reducer";
@@ -45,16 +46,16 @@ export function draftsToOffer(
 function stateWords(status: Status): string {
   switch (status.kind) {
     case "testing":
-      return `Testing ${status.done}/${status.total}`;
+      return canvasText("testing650", { v1: status.done, v2: status.total });
     case "passed":
-      return "Tested";
+      return canvasText("tested");
     case "approval":
     case "irreversible":
-      return "Partly tested";
+      return canvasText("partlyTested");
     case "failed":
-      return "Test failed";
+      return canvasText("testFailed");
     default:
-      return "Not tested";
+      return canvasText("notTested");
   }
 }
 
@@ -98,18 +99,18 @@ export function useDraftNotices(
     return {
       id: `draft:${draft.id}`,
       icon: <WorkflowIcon className="h-4 w-4" />,
-      title: draft.triggerId ? `Changes to “${draft.name}”` : draft.name,
-      detail: (failed[draft.id] || draft.triggerId ? "changes to a saved task" : "workflow draft"),
-      state: failed[draft.id] ? "Not saved" : stateWords(state),
+      title: draft.triggerId ? canvasText("changesTo", { v1: draft.name }) : draft.name,
+      detail: (failed[draft.id] || draft.triggerId ? canvasText("changesToASavedTask") : canvasText("workflowDraft")),
+      state: failed[draft.id] ? canvasText("notSaved") : stateWords(state),
       ready: state.kind === "passed",
       onOpen: () =>
         document
           .querySelector(`[data-draft-card="${draft.id}"]`)
           ?.scrollIntoView({ behavior: "smooth", block: "center" }),
       actions: [
-        { label: "Review", onClick: () => on.review(draft), title: "Look over each step before saving" },
+        { label: canvasText("review"), onClick: () => on.review(draft), title: canvasText("lookOverEachStepBeforeSaving") },
         {
-          label: draft.triggerId ? "Save changes" : "Save…",
+          label: draft.triggerId ? canvasText("saveChanges") : canvasText("save"),
           disabled: state.kind === "testing",
           onClick: () =>
             void on.save(draft).then((error) => setFailed((was) => ({ ...was, [draft.id]: error ?? "" }))),
@@ -120,7 +121,7 @@ export function useDraftNotices(
         setClosed(next);
         writeClosed(next);
       },
-      dismissTitle: "Hide this; the draft stays in the conversation",
+      dismissTitle: canvasText("hideThisTheDraftStaysIn"),
     };
   });
 }

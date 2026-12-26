@@ -110,3 +110,50 @@ test("a panel dropped on the conversation's left half sits left of it, and the c
     expect(b.x + b.width).toBeLessThan(chat!.x + 1);
   }).toPass();
 });
+
+for (const lateFailure of [false, true]) {
+test(`the pending Excel preview respects the latest worksheet tab click (late failure: ${lateFailure})`, async ({ page }) => {
+  const { fileURLToPath } = await import("node:url");
+  const { readFileSync } = await import("node:fs");
+  const name = `quotes-${crypto.randomUUID().slice(0, 8)}.xlsx`;
+  const bytes = readFileSync(fileURLToPath(new URL("./fixtures/supplier-quotes.xlsx", import.meta.url)));
+  await page.goto(freshThreadPath("latest-sheet"));
+  await waitForConnected(page);
+  await page.locator('input[type="file"]').first().setInputFiles({ name, mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: bytes });
+  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name });
+  const preview = dialog.getByRole("region", { name: "Excel preview" });
+  const detail = preview.getByRole("button", { name: "报价明细", exact: true });
+  const summary = preview.getByRole("button", { name: "供应商汇总", exact: true });
+  await expect(preview.getByRole("grid", { name: "报价明细" })).toBeVisible();
+  let signal!: () => void, release!: () => void, delivered!: () => void;
+  const gotSheet = new Promise<void>(resolve => { signal = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const settled = new Promise<void>(resolve => { delivered = resolve; });
+  await page.route(url => url.pathname === "/api/attachment/xlsx" && url.searchParams.get("sheet") === "供应商汇总", async route => {
+    const response = await route.fetch();
+    signal();
+    await gate;
+    try {
+      await route.fulfill(lateFailure ? { status: 503, json: { error: "Sheet temporarily unavailable" } } : { response });
+    } finally { delivered(); }
+  }, { times: 1 });
+  try {
+    await summary.click();
+    await gotSheet;
+    await expect(summary).toHaveAttribute("aria-busy", "true");
+    await detail.click();
+    release();
+    await settled;
+    await expect(preview).toHaveAttribute("aria-busy", "false");
+    await expect(preview.getByRole("grid", { name: "报价明细" })).toBeVisible();
+    await expect(detail).toHaveAttribute("aria-pressed", "true");
+    await summary.click();
+    await expect(preview.getByRole("grid", { name: "供应商汇总" })).toBeVisible();
+    await expect(preview.getByRole("figure", { name: "供应商含税报价" })).toBeVisible();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
+}

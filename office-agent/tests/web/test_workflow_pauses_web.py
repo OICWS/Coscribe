@@ -10,9 +10,7 @@ import pytest
 
 pytest.importorskip("langgraph", reason="needs the langgraph_spike extra installed")
 
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-
-from coscribe.runtime_lg import fire_trigger_now, poll_due_scheduled_tasks
+from coscribe.runtime_lg import CheckpointConversations, fire_trigger_now, poll_due_scheduled_tasks
 from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore
 from coscribe.web import scheduler as scheduler_module
 from coscribe.web.background_events import BackgroundEventBus
@@ -95,7 +93,7 @@ async def test_the_poll_wakes_a_run_whose_wait_is_over(
     async def on_woken(trigger_id: str, run: Any) -> None:
         woken.append((trigger_id, run.status))
 
-    async with AsyncSqliteSaver.from_conn_string(str(tmp_path / "cp.sqlite")) as checkpointer:
+    async with CheckpointConversations.open(tmp_path) as checkpointer:
         get_session = await _make_get_session(
             settings, checkpointer, ResumeModel(responses=[]), monkeypatch
         )

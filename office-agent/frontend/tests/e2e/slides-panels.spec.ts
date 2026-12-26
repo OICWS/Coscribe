@@ -70,6 +70,8 @@ test("table: a cell is typed into, and rows, columns and the header are set from
 
   await test.step("a double-click types into a cell and a click away saves it", async () => {
     await clickSlide(page, 385, 500, { dbl: true });
+    // A visible table may still be its preview; type only once the intended cell is editing.
+    await expect(page.locator('td[contenteditable="true"]').filter({ hasText: /^Alpha$/ })).toBeFocused();
     await page.keyboard.type("Gamma");
     await clickSlide(page, 1700, 1000);
     await expect.poll(cells).toEqual([["Name", "Value"], ["Gamma", "1"], ["Beta", "2"]]);
@@ -483,6 +485,43 @@ test("the source title and mixed text keep their in-place controls at 25% zoom",
   await expect(editor).toHaveText("Annual results");
 });
 
+test("#1382 a double-click and Escape write nothing, however the section spells its text", async ({ page }) => {
+  const name = freshDeckName();
+  const text = `Source <strong>rich</strong> original<br/>`;
+  await openSectionDeck(page, name, `<section>
+  <p id="word" style="left:160px;top:140px;width:900px;height:120px;font-size:32px">${text}</p>
+  <table id="grid" style="left:160px;top:380px;width:900px;height:240px;font-size:28px"><tr><th><strong>Name</strong></th></tr><tr><td>Alpha</td></tr></table>
+</section>`);
+  const files = () => [readFileSync(join(WORKSPACE!, name + ".pptx")), pageSource(name, "01.html")];
+  const before = files();
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PUT" && request.url().includes("/slides/")) writes.push(request.url());
+  });
+  const editor = page.locator('[contenteditable="true"]');
+  for (const [x, y] of [[300, 165], [300, 560]]) {
+    await clickSlide(page, x, y);
+    await settled(page);
+    await clickSlide(page, x, y, { dbl: true });
+    await expect(editor.first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+  }
+  // Typing that is taken back leaves the files and no draft either.
+  await clickSlide(page, 300, 165, { dbl: true });
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("x");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  await settled(page);
+  expect(writes.every((url) => url.endsWith("/slides/drafts"))).toBe(true);
+  expect(files()).toEqual(before);
+  await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
+  const read = page.waitForResponse((response) => response.url().includes("/slides/drafts?"));
+  await page.getByRole("button", { name: `${name}.pptx Read` }).click();
+  expect(await (await read).json()).toEqual([]);
+});
+
 for (const scenario of ["panel closes", "save fails", "save reply is lost"]) {
   test(`private slide draft survives when the ${scenario}`, async ({ page }) => {
     const name = freshDeckName();
@@ -510,10 +549,10 @@ for (const scenario of ["panel closes", "save fails", "save reply is lost"]) {
     await page.getByRole("button", { name: "Close Viewer", exact: true }).click();
     await page.getByRole("button", { name: `${name}.pptx Read` }).click();
     const offer = page.getByRole("region", { name: "Slide recovery" });
-    await expect(offer).toContainText("Unsaved draft · Slide 1");
+    await expect(offer).toContainText("Slide 1 has an unsaved draft");
     if (lost) {
       await expect(offer.getByText("Apply draft")).toHaveCount(0);
-      await expect(offer.getByText("Download copy")).toBeVisible();
+      await expect(offer.getByText("Download draft content (.txt)")).toBeVisible();
       await offer.getByText("Discard draft").click();
     } else {
       expect(file()).toEqual(original);
@@ -738,4 +777,111 @@ test("the floating bar clears both toolbar rows in a short narrow stage", async 
   await expect(bar.getByLabel("Text style")).toBeVisible();
   const controls = (await zoom.boundingBox())!;
   expect((await bar.boundingBox())!.y).toBeGreaterThan(controls.y + controls.height);
+});
+
+test("shape corners and invisible edges resize by canvas pixels and keep the bar centred", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name);
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "50%", exact: true }).click();
+  await clickSlide(page, 1450, 260);
+  const frame = page.locator("[data-selection]");
+  const bar = page.locator("[data-format-bar]");
+  const size = page.locator("[data-resize-size]");
+  const source = () => pageSource(name, PANELS);
+  await expect(frame.locator("[data-corner]")).toHaveCount(4);
+  await expect(bar.getByRole("button", { name: "Shape fill" })).toBeVisible();
+  const before = source();
+  const box = (await frame.boundingBox())!;
+  const mid = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width - 1, mid);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 39, mid + 7);
+  await expect(size).toHaveText("480 × 240 px");
+  await expect(bar).toHaveCount(0);
+  // Sample the newly exposed area. A stretched outline over a centred,
+  // aspect-preserving SVG leaves white here until the save finishes.
+  const pixel = await page.screenshot({ clip: { x: Math.round(box.x + box.width + 28), y: Math.round(mid), width: 1, height: 1 } });
+  const rgb = await page.evaluate(async data => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.drawImage(image, 0, 0);
+    return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }, pixel.toString("base64"));
+  expect(rgb).toEqual([26, 115, 232]);
+  expect(source()).toBe(before);
+  await page.mouse.up();
+  await expect(size).toHaveCount(0);
+  await expect(bar).toBeVisible();
+  const tools = (await bar.boundingBox())!;
+  expect(tools.x + tools.width / 2).toBeCloseTo(box.x + box.width / 2 + 20, 0);
+  await expect.poll(source).toMatch(/id="card"[^>]*width:480px;height:240px/);
+  await settled(page);
+  await pickColour(page, bar, "Shape fill", "#D7A657");
+  await expect.poll(source).toMatch(/id="card"[^>]*background:#D7A657/i);
+  await bar.getByRole("button", { name: "Border style" }).click();
+  await page.getByRole("menuitemradio", { name: "Dashed" }).click();
+  await expect.poll(source).toMatch(/id="card"[^>]*border:2px dashed/);
+  await settled(page);
+  await bar.getByRole("button", { name: "Arrange" }).click();
+  await page.getByRole("menuitem", { name: "Send backward" }).click();
+  await expect.poll(source).toMatch(/id="card"[\s\S]*id="grid"/);
+  await expect(bar.getByRole("button", { name: "Shape fill" })).toBeVisible();
+});
+
+test("small shapes keep four usable edges and a movable centre at 25%", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName(), '<section><x-shape id="dot" data-shape="ellipse" style="left:640px;top:240px;width:32px;height:32px;background:#D7A657"/></section>');
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "25%", exact: true }).click();
+  await clickSlide(page, 656, 256);
+  const frame = page.locator("[data-selection]");
+  await expect(frame.locator("[data-corner]")).toHaveCount(4);
+  const bar = (await page.locator("[data-format-bar]").boundingBox())!;
+  const grips = await frame.locator("[data-corner]").evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect()));
+  for (const grip of grips) {
+    expect(Math.max(grip.top - bar.y - bar.height, bar.y - grip.bottom)).toBeGreaterThanOrEqual(0);
+  }
+  const cursors = await frame.evaluate(node => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    const at = (dx: number, dy: number) => getComputedStyle(document.elementFromPoint(x + dx, y + dy)!).cursor;
+    return [at(1, height / 2), at(width - 1, height / 2), at(width / 2, 1), at(width / 2, height - 1), at(width / 2, height / 2)];
+  });
+  expect(cursors.slice(0, 4)).toEqual(["ew-resize", "ew-resize", "ns-resize", "ns-resize"]);
+  expect(cursors[4]).not.toContain("resize");
+});
+
+test("picture corner drag respects Shift and image fit uses the same picture", async ({ page }) => {
+  const name = freshDeckName();
+  await openSectionDeck(page, name, "<section/>");
+  await page.getByRole("button", { name: /^Zoom / }).click();
+  await page.getByRole("menuitemradio", { name: "100%", exact: true }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Insert a picture" }).click();
+  const png = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+  await (await chooser).setFiles({ buffer: Buffer.from(png, "base64"), name: "tile.png", mimeType: "image/png" });
+  const source = () => pageSource(name, "01.html");
+  await expect.poll(source).toContain("assets/tile.png");
+  await settled(page);
+  const frame = page.locator("[data-selection]");
+  const bar = page.locator("[data-format-bar]");
+  await expect(frame.locator("[data-corner]")).toHaveCount(4);
+  await expect(bar.getByRole("button", { name: "Shape fill" })).toHaveCount(0);
+  const corner = (await frame.locator("[data-corner]").last().boundingBox())!;
+  const x = corner.x + corner.width / 2, y = corner.y + corner.height / 2;
+  await page.mouse.move(x, y);
+  await page.keyboard.down("Shift");
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 4);
+  await expect(page.locator("[data-resize-size]")).toHaveText("360 × 180 px");
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+  await expect.poll(source).toMatch(/width:360px;height:180px/);
+  await settled(page);
+  await bar.getByRole("button", { name: "Picture fit" }).click();
+  await page.getByRole("menuitemradio", { name: "Cover" }).click();
+  await expect.poll(source).toContain("object-fit:cover");
+  expect(source()).toContain("assets/tile.png");
+  expect(readFileSync(join(WORKSPACE!, name + "-pages", "assets", "tile.png"))).toEqual(Buffer.from(png, "base64"));
 });

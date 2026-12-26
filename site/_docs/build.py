@@ -39,8 +39,9 @@ GUIDE_STEPS = {
 }
 OVERVIEW_GUIDES = {
     "get-started": ("install", "providers", "first-conversation"),
-    "office": ("word", "excel", "powerpoint", "pdf"),
-    "workflows": ("scheduled-tasks", "workflows"),
+    "office": ("excel", "powerpoint", "word", "pdf"),
+    "workflows": ("workflows", "scheduled-tasks"),
+    "help": ("troubleshooting", "privacy-and-safety"),
 }
 
 # Drawn for these docs, in the spirit of the GitHub alert icons: info, bulb, flag, triangle.
@@ -67,12 +68,6 @@ CHECK = (
     '<svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
 )
-
-
-# Only the face a language needs: each CJK family is several hundred kilobytes of subsets.
-CJK_FONTS = {
-    "zh": "&family=Noto+Sans+SC:wght@400;500;600;700",
-}
 
 
 @dataclass
@@ -213,6 +208,13 @@ def render(page: Page, pages: dict[str, Page], md: MarkdownIt, words: dict) -> N
     page.text = re.sub(
         r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page.body))
     ).strip()
+    # Wrap inline paths at folder boundaries on narrow screens. Index the
+    # original text above so searches for complete paths still work.
+    page.body = re.sub(
+        r"(?<=<code>)[^<\n]+(?=</code>)",
+        lambda m: re.sub(r"(?<=\w[/\\])(?=\S)", "<wbr>", m[0]),
+        page.body,
+    )
 
 
 def link_target(value: str, page: Page, pages: dict[str, Page]) -> str:
@@ -343,25 +345,70 @@ def drawer_options(options: list[tuple[str, str, bool]]) -> str:
     )
 
 
+def illustration(slug: str, current: str) -> str:
+    group, _, name = slug.partition("/")
+    if group in ("get-started", "office") and name in OVERVIEW_GUIDES[group]:
+        symbol = name
+    else:
+        symbol = {
+            "get-started": "first-conversation",
+            "use": "first-conversation",
+            "workspaces": "install",
+            "office": "word",
+            "workflows": "workflows",
+            "help": "help",
+        }.get(group, "settings")
+    return (
+        '<svg class="guide-icon" viewBox="0 0 120 90" aria-hidden="true">'
+        f'<use href="{assets(current)}images/guides.svg#icon-{symbol}"/></svg>'
+    )
+
+
 def add_overview_guides(pages: dict[str, Page], words: dict) -> None:
     home = pages[""]
     sections = []
     markdown = []
+    titles = {
+        "get-started": "first_steps",
+        "office": "file_tasks",
+        "workflows": "repeat_tasks",
+        "help": "help_heading",
+    }
+    extras = {
+        "get-started": ("get-started/what-is-coscribe", "meet"),
+        "office": ("office/artifacts", "find_work"),
+    }
     for gid, slugs in OVERVIEW_GUIDES.items():
-        label = words["groups"][gid]["title"]
+        label = words[titles[gid]]
         home.toc.append((2, label, gid))
         markdown.append(f"## {label}\n")
         links = []
-        for slug in slugs:
+        for number, slug in enumerate(slugs, 1):
             page = pages[f"{gid}/{slug}"]
             href = url("", page.slug)
+            symbol = ""
+            if gid == "get-started":
+                symbol = (
+                    f'<span class="step-number" aria-hidden="true">0{number}</span>'
+                )
+            if gid in ("get-started", "office"):
+                symbol += illustration(page.slug, home.slug)
             links.append(
-                f'<li><a href="{href}"><strong>{esc(page.title)}</strong>'
+                f'<li><a href="{href}">{symbol}<strong>{esc(page.title)}</strong>'
                 f"<span>{esc(page.description)}</span></a></li>"
             )
             markdown.append(f"- [{page.title}]({page.slug}.md): {page.description}")
+        more = ""
+        if gid in extras:
+            extra, key = extras[gid]
+            more = (
+                f'<a class="all-link" href="{url("", extra)}">{esc(words[key])} ↗</a>'
+            )
+            markdown.append(f"- [{words[key]}]({extra}.md)")
         sections.append(
-            f'<h2 id="{gid}">{esc(label)}</h2><ul class="overview-links">{"".join(links)}</ul>'
+            f'<section class="shelf {gid}"><div class="shelf-inner">'
+            f'<header><h2 id="{gid}">{esc(label)}</h2>{more}</header>'
+            f'<ul class="overview-links">{"".join(links)}</ul></div></section>'
         )
         markdown.append("")
     home.body = "".join(sections) + home.body
@@ -407,6 +454,7 @@ def build_language(
     for page in pages.values():
         render(page, pages, md, words)
     add_overview_guides(pages, words)
+    cover = (HERE / "cover.html").read_text(encoding="utf-8")
     order = list(pages.values())
 
     for page in order:
@@ -439,8 +487,8 @@ def build_language(
             notice = f'<p class="untranslated">{esc(words["untranslated"].format(lang=words["name"]))}</p>'
         outline, mobile_outline = outlines(page, words)
         values = {
+            "illustration": illustration(page.slug, page.slug) if page.slug else "",
             "topics": topic_menu(topics, pages, page, words),
-            "group_title": esc(words["groups"][group_id]["title"]),
             "drawer_topics": drawer_options(topic_choices),
             "drawer_languages": drawer_options(language_choices),
             "drawer_navigation": json.dumps(
@@ -455,9 +503,7 @@ def build_language(
                 }
             ).replace("</", "<\\/"),
             "install_url": url(page.slug, "get-started/install"),
-            "install_title": esc(pages["get-started/install"].title),
             "lang": langs[lang]["html_lang"],
-            "fonts": CJK_FONTS.get(lang, ""),
             "lang_code": lang,
             "title": esc(
                 page.title if is_home else f"{page.title} · {words['docs_title']}"
@@ -467,9 +513,12 @@ def build_language(
             "assets": assets(page.slug),
             "site": assets(page.slug) + "../",
             "sidebar": sidebar,
-            "h1": esc(page.title),
+            "h1": esc(words["welcome"] if is_home else page.title),
+            "section_label": esc(
+                words["docs_title"] if is_home else words["groups"][group_id]["title"]
+            ),
             "lead": f'<p class="lead">{esc(page.description)}</p>'
-            if page.description
+            if page.description and not is_home
             else "",
             "notice": notice,
             "markdown_url": root(page.slug) + md_name,
@@ -483,14 +532,25 @@ def build_language(
             "language_menu": language_menu(langs, lang, page.slug),
             # Inside <script> nothing is entity-decoded, so the JSON is only kept from closing it.
             "strings": json.dumps(
-                {k: words[k] for k in ("search_empty", "copy_failed", "anchor")},
+                {
+                    k: words[k]
+                    for k in (
+                        "search_empty",
+                        "copy_failed",
+                        "anchor",
+                        "copy_example",
+                        "copied",
+                        "select_text",
+                    )
+                },
                 ensure_ascii=False,
             ).replace("</", "<\\/"),
         }
         values.update(
             {f"t_{k}": esc(v) for k, v in words.items() if isinstance(v, str)}
         )
-        rendered = re.sub(r"\{\{(\w+)\}\}", lambda m, v=values: v[m.group(1)], template)
+        layout = template.replace("{{cover}}", cover if is_home else "")
+        rendered = re.sub(r"\{\{(\w+)\}\}", lambda m, v=values: v[m.group(1)], layout)
         target = (
             out / lang / page.slug / "index.html"
             if page.slug
@@ -512,7 +572,7 @@ def build_language(
             "g": words["groups"][p.group]["title"] if p.slug else "",
             "u": f"{lang}/{p.slug}/" if p.slug else f"{lang}/",
             "h": [t for _, t, _ in p.toc],
-            "x": p.text[:4000],
+            "x": (p.description + " " + p.text)[:4000],
         }
         for p in order
     ]

@@ -7,32 +7,32 @@ model = "DeepSeek V4.1 Flash, reasoning effort low"
 [[score]]
 name = "OfficeVal"
 by = "OmegaUse"
-value = "0.66"
+value = "0.69"
 unit = "mean completion"
-fraction = 0.659
-sample = "24 of 34 dev tasks"
-note = "9 picture-to-slide tasks and 032 left out"
-date = "2026-12-02"
+fraction = 0.690
+sample = "all 34 dev tasks"
+note = "picture-to-slide tasks included"
+date = "2026-12-20"
 record = "docs/scores/README.md"
 
 [[score]]
 name = "SpreadsheetBench"
 by = "Verified"
-value = "85"
+value = "88"
 unit = "of 100 correct"
-fraction = 0.85
+fraction = 0.88
 sample = "100 dev tasks, first attempt"
-note = "reruns after two fixes: about 90"
-date = "2026-11-28"
-record = "docs/log/2026-11-28-spreadsheetbench-all-dev.md"
+note = "all 100 graded"
+date = "2026-12-20"
+record = "docs/scores/README.md"
 
 [[score]]
 name = "DocOps"
 by = "Word · Excel · PPT · PDF"
-value = "21"
-unit = "of 40 pass"
-fraction = 0.525
-sample = "40 of 106 dev tasks"
+value = "66"
+unit = "of 106 pass"
+fraction = 0.623
+sample = "all 106 dev tasks"
 note = "a pass needs every check to pass"
-date = "2026-12-03"
-record = "docs/log/2026-12-03-docops-sample.md"
+date = "2026-12-20"
+record = "docs/scores/README.md"

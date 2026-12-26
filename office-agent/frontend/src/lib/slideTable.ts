@@ -33,6 +33,10 @@ export function setRowCount(table: Element, count: number) {
 /** A header cell as a body cell: `td`, without the header's own colours. */
 function bodyCell(cell: Element): Element {
   const next = cell.ownerDocument.createElement("td");
+  for (const name of ["colspan", "rowspan"]) {
+    const span = cell.getAttribute(name);
+    if (span !== null) next.setAttribute(name, span);
+  }
   const style = parseStyle(cell.getAttribute("style") ?? "");
   style.delete("background");
   style.delete("color");

@@ -1,3 +1,4 @@
+import { chat } from "../lib/chatCopy";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { rememberModel, splitChoices, type ModelChoice } from "../lib/pickerModels";
 import { getProviders } from "../lib/rest";
@@ -82,7 +83,7 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
     return () => document.removeEventListener("keydown", onKeyDown);
   });
 
-  const shortLabel = currentModel.includes(":") ? currentModel.split(":", 2)[1] : currentModel || "Select model";
+  const shortLabel = currentModel.includes(":") ? currentModel.split(":", 2)[1] : currentModel || chat("selectModel");
   const row = (choice: ModelChoice, shortcut: number | null, side: "left" | "right" = "right") => (
     <ModelOption
       key={choice.value}
@@ -90,7 +91,7 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
       active={choice.value === currentModel}
       shortcut={shortcut}
       onPick={() => pick(choice.value)}
-      onHover={(e) => setTip({ rect: e.currentTarget.getBoundingClientRect(), row: choice.row, provider: choice.title, side })}
+      onHover={(e) => setTip({ anchor: e.currentTarget, row: choice.row, provider: choice.title, side })}
       onLeave={() => setTip(null)}
     />
   );
@@ -112,7 +113,7 @@ export function ModelPicker({ currentModel, onSwitch }: ModelPickerProps) {
           className="absolute bottom-full left-0 z-20 mb-1 w-64 rounded-[12px] border border-[var(--border)] bg-[var(--panel-bg)] p-1 shadow-[var(--shadow)]"
         >
           {top.map((choice, index) => row(choice, index + 1))}
-          {choices.length === 0 && <div className="px-3 py-2 text-sm text-[var(--muted)]">No models turned on. Add a provider in Settings.</div>}
+          {choices.length === 0 && <div className="px-3 py-2 text-sm text-[var(--muted)]">{chat("noModels")}</div>}
           {more.length > 0 && (
             <MoreModels open={moreOpen} onOpen={setMoreOpen}>
               {more.map((choice) => row(choice, null, "left"))}
@@ -134,7 +135,7 @@ function MoreModels({ open, onOpen, children }: { open: boolean; onOpen: (open: 
         className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm hover:bg-[var(--card-bg)] ${open ? "bg-[var(--card-bg)]" : ""}`}
         onClick={() => onOpen(!open)}
       >
-        More models
+        {chat("moreModels")}
         <ChevronRightIcon className="h-3.5 w-3.5 text-[var(--muted)]" />
       </button>
       {open && (

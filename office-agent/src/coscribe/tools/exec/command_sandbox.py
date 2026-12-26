@@ -31,6 +31,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from ...state_files import read_state, read_text_with_retry, write_state, write_state_text
 from ._private_folders import hidden_around, inside_any, prepare_folders
 
 _RECORD = "command-sandbox.json"
@@ -61,21 +62,15 @@ def _record_path(state_dir: Path) -> Path:
 
 
 def _read_record(state_dir: Path) -> dict[str, Any]:
-    try:
-        raw = json.loads(_record_path(state_dir).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    return read_state(_record_path(state_dir), dict)
 
 
 def record_sandbox_setup(
     state_dir: Path, codex: Path | None, error: str = "", mode: str = ELEVATED
 ) -> None:
     """What Settings › Capabilities found when it set the sandbox up (or removed it: None)."""
-    path = _record_path(state_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
     record = {"codex": str(codex) if codex else "", "error": error, "mode": mode}
-    path.write_text(json.dumps(record), encoding="utf-8")
+    write_state(_record_path(state_dir), record)
 
 
 def bundled_sandbox() -> Path | None:
@@ -135,19 +130,16 @@ def _section(name: str, profile: dict[str, Any]) -> str:
 
 
 def _read_profiles(home: Path) -> dict[str, dict[str, Any]]:
-    try:
-        raw = json.loads((home / "profiles.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return raw if isinstance(raw, dict) else {}
+    # config.toml is composed from them, and one more is added to them.
+    return read_state(home / "profiles.json", dict, changing=True)
 
 
 def _compose(home: Path) -> None:
     """config.toml from what the code module set for Codex (`codex-base.toml`, when it shares
     this home) and the profiles. Call with `_lock` held."""
     try:
-        base = (home / _BASE).read_text(encoding="utf-8")
-    except OSError:
+        base = read_text_with_retry(home / _BASE)
+    except FileNotFoundError:
         base = ""
     profiles = _read_profiles(home)
     config = base
@@ -163,18 +155,14 @@ def _compose(home: Path) -> None:
         config += "\n".join(
             _section(key, value) for key, value in {_DEFAULT: none, **profiles}.items()
         )
-    home.mkdir(parents=True, exist_ok=True)
-    tmp = home / "config.toml.tmp"
-    tmp.write_text(config, encoding="utf-8")
-    os.replace(tmp, home / "config.toml")
+    write_state_text(home / "config.toml", config)
 
 
 def write_codex_config(home: Path, base: str) -> None:
     """Codex's config.toml in `home` from `base`, keeping the sandbox's profiles when the code
     module and the sandbox share it."""
     with _lock:
-        home.mkdir(parents=True, exist_ok=True)
-        (home / _BASE).write_text(base, encoding="utf-8")
+        write_state_text(home / _BASE, base)
         _compose(home)
 
 
@@ -187,8 +175,7 @@ def _ensure_profile(home: Path, profile: dict[str, Any]) -> str:
         if name in profiles:
             return name
         profiles = {**dict(list(profiles.items())[-(_PROFILES_KEPT - 1) :]), name: profile}
-        home.mkdir(parents=True, exist_ok=True)
-        (home / "profiles.json").write_text(json.dumps(profiles), encoding="utf-8")
+        write_state(home / "profiles.json", profiles)
         _compose(home)
     return name
 
@@ -210,10 +197,7 @@ def _policy_file(home: Path, profile: dict[str, Any]) -> Path:
     entries = [root, *(entry(p, "deny") for p in profile.get("denied", []))]
     entries += [entry(p, "read") for p in profile["readable"]]
     entries += [entry(p, "write") for p in profile["writable"]]
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    tmp.write_text(json.dumps({"kind": "restricted", "entries": entries}), encoding="utf-8")
-    os.replace(tmp, path)
+    write_state(path, {"kind": "restricted", "entries": entries})
     return path
 
 

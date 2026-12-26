@@ -1,3 +1,5 @@
+import { filesCopy } from "../lib/filesCopy";
+import { formatNumber } from "../lib/i18n";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { copyImage } from "../lib/copyImage";
@@ -46,7 +48,7 @@ export function ImageGallery({ images, start, onClose }: { images: GalleryImage[
           </h2>
           {count > 1 && (
             <span className="shrink-0 text-sm tabular-nums text-[var(--muted)]">
-              {index + 1} of {count}
+              {filesCopy("pictureCount", { current: formatNumber(index + 1), total: formatNumber(count) })}
             </span>
           )}
           <button
@@ -54,21 +56,21 @@ export function ImageGallery({ images, start, onClose }: { images: GalleryImage[
             className="h-10 shrink-0 rounded-xl border border-[var(--border)] px-3 text-sm hover:bg-[var(--card-bg)]"
             onClick={() => copyImage(image.src).then(() => setCopiedAt(index), () => undefined)}
           >
-            {copiedAt === index ? "Copied" : "Copy"}
+            {copiedAt === index ? filesCopy("copied") : filesCopy("copy")}
           </button>
-          <button type="button" aria-label="Close" autoFocus className={iconButton} onClick={onClose}>
+          <button type="button" aria-label={filesCopy("close")} autoFocus className={iconButton} onClick={onClose}>
             <CloseIcon className="h-5 w-5" />
           </button>
         </div>
         <div className="flex min-h-0 flex-1 items-center gap-3 px-4">
           {count > 1 && (
-            <button type="button" aria-label="Previous picture" className={iconButton} disabled={index === 0} onClick={() => step(-1)}>
+            <button type="button" aria-label={filesCopy("prevPicture")} className={iconButton} disabled={index === 0} onClick={() => step(-1)}>
               <ChevronRightIcon className="h-5 w-5 rotate-180" />
             </button>
           )}
           <img src={image.src} alt={image.name} draggable={false} className="mx-auto max-h-[64vh] min-w-0 max-w-full flex-1 rounded-lg object-contain" />
           {count > 1 && (
-            <button type="button" aria-label="Next picture" className={iconButton} disabled={index === count - 1} onClick={() => step(1)}>
+            <button type="button" aria-label={filesCopy("nextPicture")} className={iconButton} disabled={index === count - 1} onClick={() => step(1)}>
               <ChevronRightIcon className="h-5 w-5" />
             </button>
           )}

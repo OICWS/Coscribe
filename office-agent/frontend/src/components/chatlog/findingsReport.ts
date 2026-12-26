@@ -1,4 +1,6 @@
+import { chat } from "../../lib/chatCopy";
 import type { FilePlace } from "../../lib/viewers";
+import type { CardList } from "./toolCard";
 
 interface CheckFinding {
   severity: "error" | "warning";
@@ -83,9 +85,38 @@ export function placeOf(where: Record<string, unknown>): FilePlace | null {
 /** A finding's place in words: "Slide 3", "Page 2", "Summary!B4", or the part it names. */
 export function whereLabel(where: Record<string, unknown>): string {
   const place = placeOf(where);
-  if (place?.slide) return `Slide ${place.slide}`;
-  if (place?.page) return `Page ${place.page}`;
+  if (place?.slide) return chat("locationSlide", { n: place.slide });
+  if (place?.page) return chat("locationPage", { n: place.page });
   if (place?.sheet) return typeof where.cell === "string" && where.cell ? `${place.sheet}!${where.cell}` : place.sheet;
-  const part = typeof where.part === "string" && where.part ? where.part : "file";
+  const part = typeof where.part === "string" && where.part ? where.part : chat("locationFile");
   return part.charAt(0).toUpperCase() + part.slice(1);
+}
+
+/** The report as a card's list. What could not be checked comes first, so it never reads as a pass. */
+export function checkList(report: CheckReport): CardList {
+  const errors = report.findings.filter((item) => item.severity === "error").length;
+  const total = report.findings.length + report.notListed;
+  return {
+    before: [
+      ...(report.summary ? [{ text: report.summary }] : []),
+      {
+        text: (total === 0 ? chat("allClear") : chat(errors ? "toFix" : "findings", { count: total, errors }))
+          + (report.checked.length > 0 ? chat("checked", { names: report.checked.join(chat("listSeparator")) }) : ""),
+        tone: "muted",
+      },
+      ...report.notChecked.map(([name, why]) => ({ text: chat("unchecked", { name, why }), tone: "muted" as const })),
+    ],
+    rows: report.findings.map((item) => {
+      const place = placeOf(item.where);
+      return {
+        name: whereLabel(item.where),
+        open: place && report.path ? { path: report.path, place } : undefined,
+        dot: item.severity,
+        text: item.problem,
+        note: item.evidence && `(${item.evidence})`,
+        lines: item.fix ? [{ text: chat("fix", { fix: item.fix }), tone: "muted" }] : [],
+      };
+    }),
+    after: report.notListed > 0 ? [chat("notListed", { count: report.notListed })] : [],
+  };
 }

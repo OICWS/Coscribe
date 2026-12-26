@@ -1,14 +1,16 @@
+import { formatDate } from "./i18n";
+import { triggersText } from "./triggersCopy";
 import type { RunStatus, ScheduledRun, ScheduledTask } from "../types/settings";
 import { formatElapsed } from "./format";
 import { SCHEDULED_THREAD_PREFIX } from "./nav";
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
-  running: "Running",
-  completed: "Completed",
-  failed: "Failed",
-  needs_approval: "Needs approval",
-  waiting: "Waiting",
-  stopped: "Stopped",
+  get running() { return triggersText("running"); },
+  get completed() { return triggersText("completed"); },
+  get failed() { return triggersText("failed"); },
+  get needs_approval() { return triggersText("needsApproval"); },
+  get waiting() { return triggersText("waiting"); },
+  get stopped() { return triggersText("stopped"); },
 };
 
 export function latestRun(task: ScheduledTask): ScheduledRun | null {
@@ -30,18 +32,18 @@ function isSameDay(a: Date, b: Date): boolean {
 /** "today at 1:59 PM", "yesterday at 9:00 AM", "Sep 21 at 9:00 AM". */
 export function formatRunTime(iso: string): string {
   const date = new Date(iso);
-  const time = date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = formatDate(date, { hour: "numeric", minute: "2-digit" });
   const now = new Date();
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (isSameDay(date, now)) return `today at ${time}`;
-  if (isSameDay(date, yesterday)) return `yesterday at ${time}`;
-  const day = date.toLocaleDateString(undefined, {
+  if (isSameDay(date, now)) return triggersText("today", { time });
+  if (isSameDay(date, yesterday)) return triggersText("yesterdayAt", { v1: time });
+  const day = formatDate(date, {
     month: "short",
     day: "numeric",
     ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
   });
-  return `${day} at ${time}`;
+  return triggersText("timeOnDay", { day, time });
 }
 
 export function capitalize(text: string): string {
@@ -60,9 +62,9 @@ export function connectorLabel(server: string): string {
 }
 
 export function runSourceLabel(run: ScheduledRun): string {
-  if (run.source === "file") return "New file";
+  if (run.source === "file") return triggersText("newFile");
   if (run.source === "connector")
-    return run.event?.connector ? `New in ${connectorLabel(run.event.connector)}` : "New item";
-  if (run.source === "webhook") return "Webhook";
-  return run.source === "manual" ? "Manual" : "Scheduled";
+    return run.event?.connector ? triggersText("newIn", { v1: connectorLabel(run.event.connector) }) : triggersText("newItem");
+  if (run.source === "webhook") return triggersText("webhook");
+  return run.source === "manual" ? triggersText("manual") : triggersText("scheduled");
 }

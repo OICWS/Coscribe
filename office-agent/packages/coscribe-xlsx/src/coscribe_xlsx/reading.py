@@ -7,7 +7,9 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from io import BytesIO
-from typing import Literal
+from typing import BinaryIO, Literal
+
+from .opening import open_workbook, shown_text
 
 Value = str | float | int | bool | None
 _MAX_CELLS = 1_000
@@ -61,21 +63,52 @@ def _value(value: object) -> Value:
         return value.isoformat()
     if isinstance(value, timedelta):
         return str(value)
-    if value is None or isinstance(value, (str, int, float)):
+    if isinstance(value, str):
+        return shown_text(value)
+    if value is None or isinstance(value, (int, float)):
         return value
     raise SheetReadError("This range contains an unsupported cell type.")
 
 
+def _restore_empty_text(stream: BinaryIO, pending: dict[int, dict[int, CellReading]]) -> None:
+    """openpyxl maps both <v/> and an absent <v> to None. Check only ambiguous text caches."""
+    from lxml import etree
+    from openpyxl.utils.cell import coordinate_to_tuple
+
+    from .parts import NAMESPACE
+
+    last = max(pending)
+    row_number = 0
+    for _, row in etree.iterparse(
+        stream, events=("end",), tag=NAMESPACE + "row", resolve_entities=False
+    ):
+        row_number = int(float(row.get("r"))) if row.get("r") else row_number + 1
+        if targets := pending.pop(row_number, None):
+            column = 0
+            for cell in row.iterchildren(NAMESPACE + "c"):
+                address = cell.get("r")
+                column = coordinate_to_tuple(address)[1] if address else column + 1
+                if column in targets and cell.get("t") == "str":
+                    value = cell.find(NAMESPACE + "v")
+                    if value is not None and not value.text:
+                        targets[column].cached_value = ""
+                        targets[column].cache_status = "unverified"
+        if not pending or row_number >= last:
+            break
+        row.clear()
+        while row.getprevious() is not None:
+            del row.getparent()[0]
+
+
 def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -> SheetReading:
     """List worksheets or return the given rectangle in row-major order, including blanks."""
-    from openpyxl import load_workbook
-    from openpyxl.utils.cell import get_column_letter
+    from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
 
     if (area is None) != (sheet is None):
         raise SheetReadError("Supply both sheet and range, or omit both to list worksheets.")
     if area is not None:
         left, top, right, bottom = _bounds(area)
-    with closing(load_workbook(BytesIO(data), read_only=True, keep_links=False)) as book:
+    with closing(open_workbook(BytesIO(data), read_only=True, keep_links=False)) as book:
         names = [ws.title for ws in book.worksheets]
         if sheet is None:
             return SheetReading(names, None, [])
@@ -103,16 +136,26 @@ def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -
                 else:
                     item.value = _value(cell.value)
     if formulas:
+        empty_text: dict[int, dict[int, CellReading]] = {}
         # Use the same bytes for both passes, even if a file changes during the read.
         with closing(
-            load_workbook(BytesIO(data), read_only=True, data_only=True, keep_links=False)
+            open_workbook(BytesIO(data), read_only=True, data_only=True, keep_links=False)
         ) as cached:
-            for row_cells in cached[sheet].iter_rows(top, bottom, left, right):
+            selected = cached[sheet]
+            for row_cells in selected.iter_rows(top, bottom, left, right):
                 for cell in row_cells:
                     if cell.value is not None and cell.coordinate in formulas:
                         item = formulas[cell.coordinate]
                         item.cached_value = _value(cell.value)
                         item.cache_status = "unverified"
+                    elif cell.data_type == "str" and cell.coordinate in formulas:
+                        item = formulas[cell.coordinate]
+                        r, c = coordinate_to_tuple(item.address)
+                        empty_text.setdefault(r, {})[c] = item
+            if empty_text:
+                # ReadOnlyWorksheet opens the same resolved member that supplied the cells.
+                with selected._get_source() as stream:
+                    _restore_empty_text(stream, empty_text)
     if (
         sum(
             len(str(v))

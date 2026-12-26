@@ -111,11 +111,28 @@ class PageReport:
     warnings: list[str] = field(default_factory=list)
     image_inputs: list[tuple[str, str]] = field(default_factory=list, repr=False)
 
+    # Public classification is independent of diagnostic strings containing author data.
+    canvas_mismatch: bool = False
+    picture_error: bool = False
+
+    def check_pictures(self, drawing: ET.Element, folder: Path, resource_root: Path | None) -> None:
+        errors = elements.project_image_errors(drawing, folder, resource_root=resource_root)
+        if errors:
+            self.picture_error = True
+            self.errors.extend(errors)
+
+
+def image_bytes(node: ET.Element, folder: Path, resource_root: Path | None) -> bytes:
+    """The bytes a page's `<image>` draws, or ValueError where the compiler would refuse it."""
+    return elements.load_project_image_source(node, folder, resource_root).img_data
+
 
 @dataclass
 class CompileReport:
     path: Path
     pages: list[PageReport]
+    # The theme fonts the deck was given, recorded for later edits of one slide.
+    fonts: dict[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -191,6 +208,7 @@ def add_page(
         # Apply its scale at conversion, leaving the unedited SVG intact.
         scale = size[0] / width
     elif (width, height) != size:
+        report.canvas_mismatch = True
         report.errors.append(f"canvas {width}x{height} differs from the deck's {size[0]}x{size[1]}")
     _compile_page(prs, root, report, resource_root, svg_dir, list(examples), scale)
     return report, size
@@ -250,10 +268,8 @@ def _compile_page(
     for check in PAGE_CHECKS:
         report.errors.extend(check(root))
     if svg_dir is not None:
-        report.errors.extend(
-            elements.project_image_errors(root, svg_dir, resource_root=resource_root)
-        )
-    _join_stacked_lines(root)
+        report.check_pictures(root, svg_dir, resource_root)
+    join_stacked_lines(root)
     tree = ET.ElementTree(root)
     tspan_flattener.flatten_positional_tspans(
         tree, merge_paragraphs=True, preserve_line_breaks=True
@@ -308,7 +324,7 @@ _SVG_TEXT = "{http://www.w3.org/2000/svg}text"
 _SVG_TSPAN = "{http://www.w3.org/2000/svg}tspan"
 
 
-def _join_stacked_lines(parent: ET.Element) -> None:
+def join_stacked_lines(parent: ET.Element) -> None:
     """A label written as one `<text>` per line becomes one text with a line per `<tspan>`.
 
     A two-line label in a box ("是否重大" over "问题？") came out as two text boxes: in
@@ -319,7 +335,7 @@ def _join_stacked_lines(parent: ET.Element) -> None:
     previous: ET.Element | None = None
     for child in children:
         if child.tag != _SVG_TEXT:
-            _join_stacked_lines(child)
+            join_stacked_lines(child)
             previous = None
             continue
         if previous is not None and _next_line(previous, child):

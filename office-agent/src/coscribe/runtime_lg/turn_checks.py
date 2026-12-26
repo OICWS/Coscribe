@@ -3,10 +3,12 @@
 A model often ends a turn with tasks of its own plan still open, or with a Word, Excel or
 PowerPoint file it wrote that doesn't open, and the user has to say "you didn't finish" or "the
 file is broken"; the turn-end check reads the plan and opens those files (delivery_check.py) when
-the model stops, and sends what it finds back once per turn. A model that lost track also makes
-the same read again, and the repeat note on that call's result says so, rather than blocking a
-call that may be right (the file may have changed, or an earlier result may have been cleared
-from the context)."""
+the model stops, and sends what it finds back once per turn. After a request of many parts the
+same note holds the request beside what those files contain (request_check.py), and after a
+request to take something private out it names what the files still hold (removal_check.py). A
+model that lost track also makes the same read again, and the repeat note on that call's result
+says so, rather than blocking a call that may be right (the file may have changed, or an earlier
+result may have been cleared from the context)."""
 
 from __future__ import annotations
 
@@ -21,14 +23,16 @@ from langchain_core.tools import BaseTool
 
 from ..runtime import get_tool_metadata
 from ..tool_titles import current_tool_name
-from .delivery_check import broken_office_files
+from .delivery_check import broken_office_files, confirmed_writes
 from .messages import (
     extract_text,
     is_plan_check,
+    language_note,
     plan_check_message,
     starts_a_turn,
     tool_result_value,
 )
+from .request_check import request_note, request_of
 from .tool_deferral import unwrap_use_tool_call
 
 PLAN_CHECK = (
@@ -44,6 +48,22 @@ EMPTY_END = (
     "You ended your turn without a word to the user. If the work isn't finished, continue it "
     "now; if it is, tell the user what you did."
 )
+EMPTY_AGAIN = (
+    "You ended your turn again without a word to the user. Finish what you can now, then tell the "
+    "user what is done, what is not, and why. If you can't go on, say only that."
+)
+# For the person, from the app, when the model stays silent: in Chinese or in English.
+_STOPPED = {
+    "zh": "模型没有给出答复，再次提醒后仍然没有，所以这一轮在这里停下，工作可能还没做完。{files}"
+    "需要的话，发一条消息让我接着做。",
+    "en": "The model gave no answer, even after being asked again, so this turn stops here and the "
+    "work may not be finished. {files}Send a message to have me go on.",
+}
+_SAVED = {
+    "zh": "这一轮写入的文件有：{names}。使用前请先检查。",
+    "en": "Files written in this turn include {names}. Check them before you use them. ",
+}
+_SAVED_NAMES = 5
 _PLAN_TOOLS = frozenset({"TaskCreate", "TaskUpdate"})
 _ASK_TOOL = "AskUserQuestion"
 _ANSWER_TOOL = "AnswerQuestion"
@@ -77,24 +97,54 @@ def _asked(turn: Sequence[Any]) -> bool:
     )
 
 
+def _silent(turn: Sequence[Any]) -> bool:
+    """Whether the turn worked and then stopped without having told the user anything since."""
+    for message in reversed(turn):
+        if isinstance(message, ToolMessage):
+            return message is not turn[-1]
+        if isinstance(message, AIMessage) and extract_text(message.content).strip():
+            return False
+    return False
+
+
+def _stopped_note(
+    messages: Sequence[Any],
+    turn: Sequence[Any],
+    resolve_file: Callable[[str], Path] | None,
+) -> str:
+    """How far a turn got whose model stays silent. Only files that a result shows as written and
+    that are still there are named, and nothing is said of others: a new document or a command's
+    output can be missing here."""
+    language = "zh" if "Chinese" in language_note(request_of(messages, turn)) else "en"
+    names: list[str] = []
+    for name in confirmed_writes(turn) if resolve_file else ():
+        try:
+            path = resolve_file(name)  # type: ignore[misc]
+            names += [path.name] if path.is_file() else []
+        except Exception:
+            continue
+    shown = ("、" if language == "zh" else ", ").join(names[-_SAVED_NAMES:])
+    return _STOPPED[language].format(files=_SAVED[language].format(names=shown) if names else "")
+
+
 def _end_notes(
+    messages: Sequence[Any],
     turn: Sequence[Any],
     open_tasks: Callable[[], str] | None,
     writers: set[str],
     resolve_file: Callable[[str], Path] | None,
+    redact: Callable[[str], str] | None,
     *,
     asked: bool = False,
 ) -> list[str]:
-    if any(is_plan_check(m) for m in turn):
-        return []
+    checks = sum(is_plan_check(m) for m in turn)
+    if checks:
+        # The person would still see no reply, so this one thing is asked for twice.
+        return [EMPTY_AGAIN] if checks == 1 and not asked and _silent(turn) else []
     notes = []
     # A model that stops in silence after working (often right after a tool error) has
     # usually lost its place, not finished; the user would see no reply at all.
-    if (
-        turn
-        and not extract_text(turn[-1].content).strip()
-        and any(isinstance(m, ToolMessage) for m in turn)
-    ):
+    if _silent(turn):
         notes.append(EMPTY_END)
     # After a question the model may stop on purpose: what's left waits on the answer
     # (decision 0060).
@@ -106,6 +156,10 @@ def _end_notes(
         broken = broken_office_files(turn, writers, resolve_file)
         if broken:
             notes.append(DELIVERY_CHECK.format(files="\n".join(broken)))
+        if not asked:
+            request = request_note(messages, turn, writers, resolve_file, redact)
+            if request:
+                notes.append(request)
     return notes
 
 
@@ -113,10 +167,12 @@ def _turn_end(
     open_tasks: Callable[[], str] | None,
     writers: set[str],
     resolve_file: Callable[[str], Path] | None,
+    redact: Callable[[str], str] | None,
 ) -> AgentMiddleware:
     """When the model ends a turn that worked on its plan with tasks still open, that wrote an
-    Office file which doesn't open, or that worked and then stopped without a word, send that
-    back to it once in that turn."""
+    Office file which doesn't open or answers a request of many parts, or that worked and then
+    stopped without a word, send that back to it once in that turn. A model that then still says
+    nothing is asked once more, and after that the app says how far the turn got."""
 
     @after_model(can_jump_to=["model"])
     def turn_end_check(state: Any, runtime: Any) -> dict[str, Any] | None:
@@ -125,9 +181,12 @@ def _turn_end(
         if not isinstance(last, AIMessage) or last.tool_calls:
             return None
         turn = _this_turn(messages)
-        notes = _end_notes(turn, open_tasks, writers, resolve_file, asked=_asked(turn))
+        asked = _asked(turn)
+        notes = _end_notes(messages, turn, open_tasks, writers, resolve_file, redact, asked=asked)
         if not notes:
-            return None
+            if asked or not _silent(turn):
+                return None
+            return {"messages": [AIMessage(content=_stopped_note(messages, turn, resolve_file))]}
         return {"messages": [plan_check_message("\n\n".join(notes))], "jump_to": "model"}
 
     return turn_end_check
@@ -149,9 +208,10 @@ class _EndsTurnMiddleware(AgentMiddleware):
         open_tasks: Callable[[], str] | None,
         writers: set[str],
         resolve_file: Callable[[str], Path] | None,
+        redact: Callable[[str], str] | None,
     ) -> None:
         super().__init__()
-        self._checks = (open_tasks, writers, resolve_file)
+        self._checks = (open_tasks, writers, resolve_file, redact)
 
     @hook_config(can_jump_to=["end"])
     def before_model(self, state: Any, runtime: Any) -> dict[str, Any] | None:
@@ -163,7 +223,7 @@ class _EndsTurnMiddleware(AgentMiddleware):
             results.append(message)
         if not results or not all(m.response_metadata.get(_ENDED_TURN) for m in results):
             return None
-        notes = _end_notes(_this_turn(messages), *self._checks)
+        notes = _end_notes(messages, _this_turn(messages), *self._checks)
         if notes:
             return {"messages": [plan_check_message("\n\n".join(notes))]}
         return {"jump_to": "end"}
@@ -304,11 +364,13 @@ def _receipt_line(content: str, *, script: bool) -> str:
         or not isinstance(receipt.get("allowed_consequences"), list)
     ):
         return ""
+    if lost := receipt.get("not_kept"):
+        return f"Saved without these settings, which the user should know: {json.dumps(lost)}."
     if receipt["requested"] == ["whole file replacement"]:
         return f"Verified that the saved bytes match the whole file replacement. {_VISUAL}"
     return (
         "The comparison found only requested edits and allowed consequences "
-        f"in the fields it checked. {_VISUAL}"
+        f"in the fields it checked. Don't check this edit again with a script. {_VISUAL}"
     )
 
 
@@ -343,6 +405,7 @@ def turn_end(
     open_tasks: Callable[[], str] | None,
     tools: Sequence[Callable[..., Any] | BaseTool],
     resolve_file: Callable[[str], Path] | None,
+    redact: Callable[[str], str] | None = None,
 ) -> list[AgentMiddleware]:
     metadata = {
         str(getattr(t, "name", None) or getattr(t, "__name__", "")): get_tool_metadata(
@@ -360,7 +423,7 @@ def turn_end(
     if office or scripts:
         middleware.append(_receipt_notes(office, scripts))
     if open_tasks is not None or resolve_file is not None:
-        middleware.append(_turn_end(open_tasks, writers, resolve_file))
+        middleware.append(_turn_end(open_tasks, writers, resolve_file, redact))
     if ending:
-        middleware.append(_EndsTurnMiddleware(open_tasks, writers, resolve_file))
+        middleware.append(_EndsTurnMiddleware(open_tasks, writers, resolve_file, redact))
     return middleware

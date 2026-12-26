@@ -279,3 +279,94 @@ def test_icon_edit_rejects_an_unrelated_change_before_capture(
     assert saved["receipt"]["collateral"] == []
     assert _export_neighbours(deck.read_bytes()) == _export_neighbours(original)
     assert _relations(deck.read_bytes()) == _relations(original)
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_title_then_grouped_icon_keeps_source_and_history(tmp_path: Path, named: bool) -> None:
+    from coscribe.tools.office.pptx import save_slide
+
+    source = _CARD.format(
+        _ICON.replace("<use", '<use id="left"')
+        + _ICON.replace("<use", '<use id="right"').replace('x="64"', 'x="164"')
+    )
+    if not named:
+        source = source.replace(' id="title"', "")
+    deck = _deck(tmp_path, ("01.svg", source))
+    before = deck.read_bytes()
+    parts, left = _read(deck)
+    result = save_slide(
+        deck,
+        0,
+        source=parts["source"].replace("深圳西涌", "深圳 &amp; 西冲"),
+        version=parts["version"],
+        resource_root=tmp_path,
+        removed_ids=[],
+    )
+    assert result["name"] == "01.svg"
+    assert not result["receipt"]["collateral"]
+    edited = deck.read_bytes()
+    assert edited != before
+    current, _ = _read(deck)
+    assert "深圳 &amp; 西冲" in current["source"]
+    assert [p["object_id"] for p in current["parts"]] == [p["object_id"] for p in parts["parts"]]
+    saved = _snapshot(tmp_path)
+    with pytest.raises(SlideChanged):
+        _apply(deck, parts, left, "delete")
+    assert _snapshot(tmp_path) == saved
+    right = next(n for n in current["selection"]["tree"] if n["key"] == "svg:right")
+    _apply(deck, current, right, "delete")
+    final, remaining = _read(deck)
+    assert remaining["key"] == "svg:left"
+    assert "深圳 &amp; 西冲" in final["source"]
+    assert not any(n["key"] == "svg:right" for n in final["selection"]["tree"])
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == edited
+    step_history(deck, -1, resource_root=tmp_path)
+    assert deck.read_bytes() == before
+
+
+def test_text_save_refuses_unrelated_rebuild_change(tmp_path: Path, monkeypatch) -> None:
+    from coscribe.tools.office.pptx import save_slide
+    from coscribe.tools.office.pptx.engine import local_edit
+    from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
+    from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
+
+    deck = _deck(tmp_path, ("01.svg", _ROW))
+    parts, _ = _read(deck)
+    before = _snapshot(tmp_path)
+    capture = PanelCheck.capture
+    monkeypatch.setattr(local_edit, "plan", lambda *_: None)
+
+    def corrupt(check, prs):
+        [label] = prs.slides[0].element.xpath(".//a:t")
+        assert label.text == "03 低照度"
+        prs.slides[0].shapes[0].shapes[0].left += 100000
+        capture(check, prs)
+
+    monkeypatch.setattr(PanelCheck, "capture", corrupt)
+    with pytest.raises(UnexpectedChange):
+        save_slide(
+            deck,
+            0,
+            source=parts["source"].replace("03 低亮度", "03 低照度"),
+            version=parts["version"],
+            resource_root=tmp_path,
+            removed_ids=[],
+        )
+    assert _snapshot(tmp_path) == before
+
+
+def test_mixed_edit_does_not_discard_a_style_change(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx import save_slide
+
+    deck = _deck(tmp_path, ("01.svg", _CARD.format(_ICON)))
+    parts, _ = _read(deck)
+    source = parts["source"].replace("深圳西涌", "深圳西冲")
+    source = source.replace("color:#FFFFFF", "color:#112233")
+    assert "color:#112233" in source
+    save_slide(
+        deck, 0, source=source, version=parts["version"], resource_root=tmp_path, removed_ids=[]
+    )
+    saved = slide_parts(deck, 0, tmp_path)
+    assert "深圳西冲" in saved["source"]
+    assert "color:#112233" in saved["source"]

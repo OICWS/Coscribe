@@ -1,3 +1,4 @@
+import type { UiLanguage } from "./i18n";
 /** True when running inside the Electron desktop shell's window, checked
  * via the `coscribeDesktop` object exposed by that shell's own preload
  * script (`office-agent-desktop/src/preload/index.ts`) through
@@ -239,6 +240,10 @@ export function showAppMenu(x: number, y: number): void {
   window.coscribeDesktop?.showAppMenu?.(x, y);
 }
 
+export function setUiLanguage(lang: UiLanguage): void {
+  window.coscribeDesktop?.setUiLanguage?.(lang);
+}
+
 export function setThemeSource(theme: "system" | "light" | "dark"): void {
   window.coscribeDesktop?.setThemeSource?.(theme);
 }
@@ -265,6 +270,7 @@ declare global {
       platform?: string;
       showAppMenu?(x: number, y: number): void;
       setTitleBarColors?(color: string, symbolColor: string): void;
+      setUiLanguage?(lang: UiLanguage): void;
       setThemeSource?(theme: string): void;
       setSessionBusy?(busy: boolean): void;
       requestAttention?(): void;

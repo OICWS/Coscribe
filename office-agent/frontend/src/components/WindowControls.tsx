@@ -1,3 +1,4 @@
+import { navCopy } from "../lib/navigationCopy";
 import { useEffect, useState, type MouseEvent } from "react";
 import { showAppMenu } from "../lib/electron";
 import { TITLE_BAR_ICON } from "../lib/titleBar";
@@ -41,7 +42,7 @@ export function AppMenuButton() {
     showAppMenu(rect.left, rect.bottom + 4);
   };
   return (
-    <button type="button" title="Menu" aria-label="Menu" className={iconButton} onClick={open}>
+    <button type="button" title={navCopy("menu")} aria-label={navCopy("menu")} className={iconButton} onClick={open}>
       <MenuIcon {...TITLE_BAR_ICON} />
     </button>
   );
@@ -54,8 +55,8 @@ export function HistoryButtons() {
     <>
       <button
         type="button"
-        title="Back"
-        aria-label="Back"
+        title={navCopy("back")}
+        aria-label={navCopy("back")}
         disabled={!back}
         className={iconButton}
         onClick={() => window.history.back()}
@@ -64,8 +65,8 @@ export function HistoryButtons() {
       </button>
       <button
         type="button"
-        title="Forward"
-        aria-label="Forward"
+        title={navCopy("forward")}
+        aria-label={navCopy("forward")}
         disabled={!forward}
         className={iconButton}
         onClick={() => window.history.forward()}

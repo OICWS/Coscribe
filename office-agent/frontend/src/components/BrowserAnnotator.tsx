@@ -1,3 +1,4 @@
+import { panelsCopy } from "../lib/panelsCopy";
 import { ImageAnnotator } from "./ImageAnnotator";
 import type { BrowserCapture } from "./PickedPreview";
 
@@ -22,7 +23,7 @@ export function BrowserAnnotator({
     <ImageAnnotator
       fill
       src={capture.dataUrl}
-      saveLabel="Add to chat"
+      saveLabel={panelsCopy("add")}
       onClose={onClose}
       onSave={(dataUrl, notes) => {
         let text = `Annotated screenshot of the browser page "${capture.title}" (${capture.url}) -- the drawn marks point at what the user means`;

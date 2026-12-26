@@ -172,14 +172,20 @@ Verify that a live model declares the required write tool when it delegates a fi
    Shape (decision 0069): an engine is a package in `office-agent/packages/` that the app itself
    uses, and `coscribe-mcp` exposes it to other agents as a thin adapter. PDF reading went first
    as the smallest engine (#1261, #1273). The PPTX Pages plugin and local build and check tools followed (#1280).
-   Open for the server: a real client run, PyPI and Registry publication (#1275, release checks
-   [prepared](log/2026-12-15-mcp-release-preparation.md) by #1456), and per-user
-   authorization before any writable HTTP tool.
+   `coscribe-mcp` 0.2.0 and its five engines are on PyPI and the MCP Registry since 2026-12-21
+   ([log](log/2026-12-21-mcp-020-published.md), #1275). Open for the server: checking GitHub's
+   MCP directory listing (#1275), and per-user authorization before any writable HTTP tool.
    Published from a GitHub repository with a `marketplace.json`, which Claude and Codex add
    directly and Coscribe's Discover reads as a source (step 4 of #1036).
 
 ## Open, smaller
 
+- **Enter while an input method is composing** (`docs/log/2026-12-24-dialogs-focus-forms.md`): a
+  slide's comments, a group's name and the group box of the sidebar, and the property fields of
+  Slides and Design still act on it. `components/composingKeys.test.tsx` is the list to add them to.
+- **Inline "Loading…" left after the loading skeletons** (`docs/log/2026-12-21-loading-skeletons.md`):
+  earlier messages at the top of a chat, a folder opening in the file tree, Settings Activity, a
+  skill's or plugin's detail and the workbook preview could use `components/Skeleton.tsx` too.
 - **Deletes, after #1318's fix A** (`docs/log/2026-12-12-auto-mode-asks-before-deleting.md`).
   For the maintainer: Accept Edits still runs `DeleteFile`
   unasked (risk `WRITE_LOCAL`), and a script or command can still delete in Auto mode, judged by
@@ -541,8 +547,9 @@ manifest groups, and future MCP writes (#1261). Keep pending
 
 ## For the maintainer (settings and decisions)
 
-- The [merge candidate check](log/2026-12-15-merge-candidate.md) is advisory (#1395).
-  Collins decides whether to require a fresh base or introduce a queue.
+- The merge candidate runs the full checks before each merge
+  ([decision 0092](decisions/0092-full-checks-once-before-the-merge.md)). GitHub still accepts its
+  result after `main` moves. Collins decides whether to require a fresh base or introduce a queue.
 - Review the advisory PR checks after at least two weeks of live evidence (#1378,
   [decision 0075](decisions/0075-advisory-checks-for-shared-work.md)). Promote rules individually.
 
@@ -670,8 +677,8 @@ manifest groups, and future MCP writes (#1261). Keep pending
 - A callback helper so a script can use a secret (needs its own local
   authentication).
 - A terminal UI.
-- Appearance uses installed Simplified Chinese fonts with Figtree when selected
-  or when the browser's primary language uses Simplified Chinese.
+- Appearance offers Default (Figtree with local script fallbacks) and System (the operating
+  system's own UI fonts), independently of the app language.
 - Settings in Claude's grouping (2026-10-22): the code module under Capabilities (#537), and a
   Sessions category. Sessions has Prompt suggestions, background agents and archiving inactive conversations. The
   bypass-permissions gate is built: Settings › General's "Allow bypass permissions mode" unlocks

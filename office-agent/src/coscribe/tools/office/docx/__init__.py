@@ -73,13 +73,13 @@ sets this, ``python-docx`` never does -- and marks the namespace
 ``mc:Ignorable`` on the document root the same way real Word-authored
 files do, so the new attribute validates against ``wml.xsd`` the same
 way any other Word 2010+ extension already does (see
-``_ooxml_validate.py``'s ``_strip_mce_ignorable``).
+``coscribe_ooxml``'s ``_strip_mce_ignorable``).
 """
 
 from __future__ import annotations
 
 from .check import REVISION_KINDS, changes_outside_the_body, review_findings
-from .toolkit import DocxToolkit, docx_from_markdown
+from .toolkit import DocxToolkit, docx_from_doc
 from .tools import build_docx_tools
 
 __all__ = [
@@ -87,6 +87,6 @@ __all__ = [
     "DocxToolkit",
     "build_docx_tools",
     "changes_outside_the_body",
-    "docx_from_markdown",
+    "docx_from_doc",
     "review_findings",
 ]

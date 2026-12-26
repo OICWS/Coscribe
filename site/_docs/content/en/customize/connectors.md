@@ -1,32 +1,23 @@
 ---
-title: Connectors
-description: Connect Coscribe to the services you use, such as your mail, calendar or project tracker, and choose what it may do there.
+title: Connect email and calendars
+description: Look up an email, schedule a meeting or check a ticket. Choose when Coscribe needs your approval.
 ---
 
-A connector lets Coscribe use another service: read your mail, add an event to a calendar, look up a ticket. Connectors use the Model Context Protocol (MCP), so any MCP server works, not only the ones Coscribe lists.
+To find a free slot tomorrow, connect your calendar. You can let Coscribe check your schedule and have it ask before adding or deleting an event.
 
-## Add a connector
+## Connect a service {#add-a-connector}
 
-Open **Settings** › **Connectors** › **Discover**, pick the service and click **Connect**.
+1. Open **Settings › Connectors › Discover**, choose your service and select **Connect**.
+2. If your browser opens a sign-in page, sign in on the service’s own site. Coscribe never sees your password.
+3. Back in **Settings › Connectors**, open the service under **Yours** to check the connection. Select **Retry** if it failed or **Sign in** if your sign-in expired.
 
-- Most hosted services ask you to sign in. The sign-in opens on the service's own page, in your browser, and you sign in only once. Coscribe never sees your password.
-- A service marked **Needs setup** wants an app registered with it first. Coscribe walks you through it, one time only. If someone already set it up for your team, **Copy a message for your admin** asks them for the setup file.
+If Coscribe offers a connection in a conversation, select **Connect** on the card. Coscribe continues your task once connected. Choose **Not now** to set it up later in Settings.
 
-Coscribe can also offer a connector in a conversation, when your request needs a service you haven't connected. Click **Connect** on the card, and Coscribe carries on once it's connected. **Not now** leaves it; you can connect it any time in **Settings** › **Connectors**.
+If you see **Needs setup**, follow the prompts to register an app with the service once. If your team has already done this, choose **Copy a message for your admin** and send the message to your administrator to request the setup file.
 
-## Add a custom connector
+## Choose which actions need approval {#choose-what-it-may-do}
 
-For an MCP server that isn't listed, choose **Add** › **Add custom connector**, give it a name, and either:
-
-- Enter the **MCP server URL** of a hosted server, with any headers it needs. To put a key in a header without writing it out, use **Insert a secret**; the header then reads `{{secret:NAME}}` and the value comes from [Secrets](../reference/settings.md#secrets).
-- Or choose **Run a local command instead** and enter the command, such as `npx`, its arguments and any environment variables. It runs as a program on this computer, with your permissions.
-
-> [!WARNING]
-> A local command runs with everything your Windows account can do. Add only servers you trust.
-
-## Choose what it may do
-
-Open a connector in **Yours** to see its tools, split into **Read-only tools** and **Write/delete tools**. For each tool, pick:
+Under **Yours**, open the connector. **Read-only tools** lists actions that look up information. **Write/delete tools** lists actions that make changes. Choose a permission for each action.
 
 | Choice | What happens |
 |---|---|
@@ -34,14 +25,32 @@ Open a connector in **Yours** to see its tools, split into **Read-only tools** a
 | **Needs approval** | Coscribe asks you each time. See [Approvals](../use/approvals.md). |
 | **Blocked** | Coscribe can't use it. |
 
-The connector's page also says whether it's connected. If it isn't, **Retry** connects again, and **Sign in** opens the service's sign-in page.
+When a connector returns a direct file link in chat, ask Coscribe to save the original. The file appears above the message box and in the workspace’s `downloads` folder. Downloads follow the workspace’s network settings. If a link expires, ask Coscribe to export the file again.
 
-When a connector returns a direct file link in chat, ask Coscribe to save the original file. The file goes into your workspace’s `downloads` folder and appears above the message box. The download uses your workspace’s network settings. If a temporary link expires, ask Coscribe to export the file again.
+## Use a connector in a workflow
+
+A connector's tools can be steps of a [workflow](../workflows/workflows.md), and a workflow can start when something new shows up in a connector. See [Start a workflow on an event](../workflows/workflows.md#start-on-an-event).
+
+## If your service is missing from the list {#add-a-custom-connector}
+
+Coscribe uses the Model Context Protocol (MCP) to connect to services. If the service gives you an MCP server address or a command to start it, open **Settings › Connectors**. Choose **Add › Add custom connector** and give it a name.
+
+- **For a web address**, enter the **MCP server URL** and any required headers. Choose **Insert a secret** to put a key in a header. The header shows `{{secret:NAME}}` and gets the value from [Secrets](../reference/settings.md#secrets).
+- **For a command**, select **Run a local command instead**. Enter the command, such as `npx`, its arguments and any environment variables.
+
+> [!WARNING]
+> A local command runs with your Windows account’s permissions. Only add servers you trust.
 
 ## Connectors for one folder
 
 A folder can bring its own connectors in `.coscribe/mcp.json`. They apply only in conversations that use that folder, once you've accepted its settings. See [A folder's own notes and rules](../workspaces/folder-settings.md).
 
-## Use a connector in a workflow
+## Use Coscribe tools in another app {#coscribe-mcp-server}
 
-A connector's tools can be steps of a [workflow](../workflows/workflows.md), and a workflow can start when something new shows up in a connector. See [Start a workflow on an event](../workflows/workflows.md#start-on-an-event).
+The Windows beta includes a connector client so Coscribe can use other services. To let another app use Coscribe’s tools, install the standalone [Coscribe MCP 0.2.0 server from PyPI](https://pypi.org/project/coscribe-mcp/0.2.0/). It is not part of the Windows portable ZIP. With [uv](https://docs.astral.sh/uv/), run:
+
+```bash
+uv tool install coscribe-mcp==0.2.0
+```
+
+Choose your assistant in the [setup guide](coscribe-mcp.md) to see how to connect it or share the finished file.

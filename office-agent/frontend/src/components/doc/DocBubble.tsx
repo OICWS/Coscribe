@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { BubbleMenu } from "@tiptap/react/menus";
@@ -8,7 +9,7 @@ import { AskBox, Composer } from "./DocBubbleBoxes";
 import { DocFormatRow } from "./DocFormatRow";
 
 /** The bar over selected words. It turns into the box for a comment, or the box that asks coscribe about the words. */
-export function DocBubble({ editor, onAsk, onComment }: { editor: Editor; onAsk?: (instruction: string, words: string) => void; onComment: (text: string, send: boolean) => void }) {
+export function DocBubble({ editor, onAsk, onComment }: { editor: Editor; onAsk?: (instruction: string, words: string) => void; onComment: (text: string, send: boolean) => Promise<boolean> }) {
   const [linking, setLinking] = useState(false);
   const [mode, setMode] = useState<"tools" | "ask" | "comment">("tools");
   const [menu, setMenu] = useState<{ anchor: DOMRect; entries: MenuEntry[] } | null>(null);
@@ -37,7 +38,7 @@ export function DocBubble({ editor, onAsk, onComment }: { editor: Editor; onAsk?
           />
         )}
       </BubbleMenu>
-      {menu && <SlideMenu anchor={menu.anchor} label="Text" width={170} align="left" entries={menu.entries} onClose={() => setMenu(null)} />}
+      {menu && <SlideMenu anchor={menu.anchor} label={copy("text")} width={170} align="left" entries={menu.entries} onClose={() => setMenu(null)} />}
       {linking && <LinkDialog editor={editor} onClose={() => setLinking(false)} />}
     </>
   );

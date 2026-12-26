@@ -4,6 +4,7 @@
 import hashlib
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -131,6 +132,99 @@ def test_the_menu_renames_copies_and_deletes_an_artifact_lg(
     assert deleted.status_code == 200 and sent == [str(tmp_path / "workspace" / "plan.pptx")]
     assert names == {"Q3 report", "Q3 report copy"}
     assert missing.status_code == 404
+
+
+def _outputs(client: Any, thread: str) -> list[str]:
+    return [o["path"] for o in client.get(f"/api/threads/{thread}/activity").json()["outputs"]]
+
+
+def test_a_conversation_follows_its_renamed_file_never_the_one_at_the_old_path_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            _made("report.pptx"),
+            *_DONE_TWICE,
+            AIMessage(content="", tool_calls=[_tool_call("r1", "Read", {"path": "report.pptx"})]),
+            AIMessage(content="read"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+
+        def download(path: str, thread: str = "t_one", **more: Any) -> Any:
+            url = f"/api/threads/{thread}/files/download"
+            return client.get(url, params={"path": path, **more})
+
+        _run_turn(client, "t_one", "make the report")
+        (made,) = client.get("/api/artifacts").json()
+        rename = f"/api/artifacts/{made['id']}/rename"
+        assert client.post(rename, json={"name": "approved"}).status_code == 200
+        after_rename = _outputs(client, "t_one")
+        (workspace / "report.pptx").write_bytes(b"UNRELATED DRAFT")
+
+        assert after_rename == _outputs(client, "t_one") == ["approved.pptx"]
+        assert download("approved.pptx").content == b"x"
+        assert download("report.pptx").status_code == 404
+        opened = client.post("/api/threads/t_one/files/open", json={"path": "report.pptx"})
+        assert opened.status_code == 404
+        # A file browser shows what is there now, and the unrelated deck is nobody's artifact.
+        assert download("report.pptx", current=True).content == b"UNRELATED DRAFT"
+        assert [a["name"] for a in client.get("/api/artifacts").json()] == ["approved"]
+
+        # Another conversation that opens the new file means that one.
+        _run_turn(client, "t_two", "read the draft")
+        assert download("report.pptx", "t_two").content == b"UNRELATED DRAFT"
+
+
+def test_a_renamed_path_written_again_is_the_conversations_new_file_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "workspace").mkdir()
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            _made("page.html"),
+            AIMessage(content="done"),
+            AIMessage(content="", tool_calls=[_tool_call("r1", "Read", {"path": "page.html"})]),
+            AIMessage(
+                content="",
+                tool_calls=[_tool_call("again", "Write", {"path": "page.html", "content": "new"})],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        _run_turn(client, "t_one", "make a page")
+        (made,) = client.get("/api/artifacts").json()
+        client.post(f"/api/artifacts/{made['id']}/rename", json={"name": "approved"})
+        (tmp_path / "workspace" / "page.html").write_text("theirs", encoding="utf-8")
+        _run_turn(client, "t_one", "replace what is there now")
+        old_path = client.get("/api/threads/t_one/files/download", params={"path": "page.html"})
+
+        assert _outputs(client, "t_one") == ["page.html", "approved.html"]
+        assert old_path.status_code == 200
+        assert {a["name"] for a in client.get("/api/artifacts").json()} == {"page", "approved"}
+
+
+def test_a_file_renamed_to_anothers_old_path_can_be_downloaded_lg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "workspace").mkdir()
+    first, second = (_tool_call(n, "Write", {"path": f"{n}.html", "content": n}) for n in "ab")
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="", tool_calls=[first, second]), AIMessage(content="done")]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        _run_turn(client, "t_one", "make two pages")
+        ids = {a["name"]: a["id"] for a in client.get("/api/artifacts").json()}
+        for name, new in (("b", "c"), ("a", "b")):
+            renamed = client.post(f"/api/artifacts/{ids[name]}/rename", json={"name": new})
+            assert renamed.status_code == 200
+        url = "/api/threads/t_one/files/download"
+        assert set(_outputs(client, "t_one")) == {"b.html", "c.html"}
+        assert client.get(url, params={"path": "b.html"}).content == b"a"
+        assert client.get(url, params={"path": "c.html"}).content == b"b"
 
 
 def test_a_system_error_is_not_shown_to_the_page_lg(
@@ -432,3 +526,39 @@ def test_design_revision_tracks_the_served_inputs(
         assert revision("board.design/home.html") != home
         outside = client.get(route, params={"path": "../x.html", "revision_only": True})
         assert outside.status_code == 404
+
+
+@pytest.mark.parametrize("damage", ["missing", "truncated"])
+def test_one_damaged_chat_does_not_hide_the_others(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    (tmp_path / "workspace").mkdir()
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="ok"), _made("deck.pptx"), *_DONE_TWICE]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "bad", "hello", accept_edits=False)
+        _run_turn(client, "good", "make slides")
+    path = next((tmp_path / "state" / "chats").glob("bad-*.jsonl"))
+    if damage == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(path.read_bytes()[:-5])
+
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        listed = {t["thread_id"]: t for t in client.get("/api/threads").json()}
+        assert listed.keys() == {"bad", "good"}
+        assert listed["good"]["message_count"] > 0
+        assert listed["bad"]["message_count"] == 0
+        assert "make slides" in client.get("/api/threads/good/export").text
+        assert {a["name"] for a in client.get("/api/artifacts").json()} == {"deck"}
+        failed = client.get("/api/threads/bad/export")
+        assert failed.status_code == 503
+        with client.websocket_connect("/ws/bad") as ws:
+            event = ws.receive_json()
+            if event["type"] == "state":
+                event = ws.receive_json()
+            assert event == {"type": "error", "message": failed.json()["error"]}
+            assert "message file" in event["message"] and str(tmp_path) not in event["message"]
+        assert client.delete("/api/threads/bad").status_code == 200
+        assert [t["thread_id"] for t in client.get("/api/threads").json()] == ["good"]

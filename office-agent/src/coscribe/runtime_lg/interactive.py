@@ -31,6 +31,7 @@ from ..workflows import AgentCall
 from .agent_stream import RunRecord
 from .connector_results import identity, visible_result
 from .conversation_source import CheckpointConversations, Transcript
+from .messages import extract_images as extract_images
 from .messages import extract_text, tool_result_value
 from .messages import viewer_note as viewer_note
 from .tool_calls import answer_every_tool_call, stopped_turn_messages
@@ -62,6 +63,7 @@ class ChatInput:
     root: Path
     sent_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds"))
     open_file: Mapping[str, Any] | None = None
+    memory: tuple[tuple[str, int, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -313,6 +315,7 @@ class ChatPass:
                 additional_kwargs={"notice": request.notice, "sent_at": request.sent_at},
                 response_metadata={
                     "coscribe_root": str(request.root.resolve()),
+                    **({"coscribe_memory": request.memory} if request.memory else {}),
                     **({"coscribe_open_file": request.open_file} if request.open_file else {}),
                 },
             )
@@ -323,6 +326,9 @@ class ChatPass:
             data,
             config={"run_id": self.attempt, **self.config},
             stream_mode=["messages", "updates"],
+            # A checkpoint refused on low disk space must stop the run before the next step's
+            # tools act; written in the background, the step runs and its results are lost.
+            durability="sync",
         )
         pending: AIMessageChunk | None = None
         try:

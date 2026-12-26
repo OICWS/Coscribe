@@ -4,8 +4,9 @@
     python scripts/mutation.py list                       the module keys, one per line
     python scripts/mutation.py run KEY --out DIR          mutate one module, write DIR/KEY.json
                                                           and DIR/KEY-survivors.txt
-    python scripts/mutation.py summary DIR                a markdown table of every DIR/*.json
-    python scripts/mutation.py changed-list --base SHA    the modules to run, as JSON
+    python scripts/mutation.py summary DIR [--expected JOBS_JSON | --job JOB]
+                                                          a markdown table of the results
+    python scripts/mutation.py changed-list --base SHA    the matrix jobs, as JSON
     python scripts/mutation.py changed --base SHA --out DIR [--module PATH]
                                                           mutate only the functions a pull request
                                                           changed, with the tests that reach them
@@ -194,8 +195,8 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
         shutil.copytree(
             source, work / source.relative_to(ROOT), ignore=shutil.ignore_patterns("__pycache__")
         )
-    # Some tests import the evaluations or a script, directly or through a helper.
-    for folder in ("evals", "scripts"):
+    # Some tests import the evaluations or a script, directly or through a helper, or read a budget.
+    for folder in ("evals", "scripts", "quality"):
         if (ROOT / folder).is_dir():
             shutil.copytree(
                 ROOT / folder, work / folder, ignore=shutil.ignore_patterns("__pycache__")
@@ -217,7 +218,7 @@ def _prepare_module(work: Path, module: str, pytest_args: list[str]) -> None:
             "<!doctype html><html><head></head><body></body></html>\n",
             encoding="utf-8",
         )
-    extras = ("evals", "scripts", "frontend", "packages")
+    extras = ("evals", "scripts", "quality", "frontend", "packages")
     copied = [
         "src",
         *(folder for folder in extras if (work / folder).is_dir()),
@@ -392,29 +393,73 @@ def _changed_modules(base: str) -> list[tuple[str, list[str], list[str]]]:
             picked.append((rel.removeprefix(PACKAGE + "/"), prefixes, tests))
     if not picked and _git("diff", "--name-only", base, "--", "scripts/mutation.py").strip():
         # Exercise the runner itself on a real subprocess baseline when only the harness changes.
-        picked.append((
-            "tools/office/pptx/engine/panel_revision.py",
-            ["x_deck_version__mutmut_"],
-            ["tests/test_local_deck_publish.py"],
-        ))
+        picked.append(
+            (
+                "tools/office/pptx/engine/panel_revision.py",
+                ["x_deck_version__mutmut_"],
+                ["tests/test_local_deck_publish.py"],
+            )
+        )
         # web/app.py's own tests include this script's tests, which then run inside the
         # scratch copy this script made.
         app = f"office-agent/{PACKAGE}/web/app.py"
-        picked.append((
-            "web/app.py",
-            ["x__configured_models__mutmut_"],
-            _own_tests(graph, ci_scope, app),
-        ))
+        picked.append(
+            (
+                "web/app.py",
+                ["x__configured_models__mutmut_"],
+                _own_tests(graph, ci_scope, app),
+            )
+        )
     return picked
 
 
+SCRIPT_MODULE = "tools/exec/scripts.py"
+SCRIPT_SHARDS = 4
+
+
+def jobs_for(module: str) -> list[str]:
+    if module == SCRIPT_MODULE:
+        return [f"{module}:{i + 1}" for i in range(SCRIPT_SHARDS)]
+    return [module]
+
+
+def shard_ids(ids: list[str], job: str) -> list[str]:
+    module, _, index = job.partition(":")
+    if not index:
+        return sorted(ids)
+    return sorted(ids)[jobs_for(module).index(job) :: SCRIPT_SHARDS]
+
+
+# Run in the prepared project so mutmut reads the very same config as its CLI.
+# 3.8.1 has no list-before-run command. Use its own generator and name formatter.
+_LIST_IDS = """
+import json, sys
+from pathlib import Path
+from mutmut.mutation.file_mutation import mutate_file_contents
+from mutmut.utils.format_utils import get_mutant_name
+
+path = Path(sys.argv[1])
+names = mutate_file_contents(str(path), path.read_text(encoding="utf-8")).mutant_names
+print(json.dumps([get_mutant_name(path, name) for name in names]))
+"""
+
+
+def _script_ids(work: Path, prefixes: tuple[str, ...]) -> list[str]:
+    raw = subprocess.check_output(
+        [sys.executable, "-c", _LIST_IDS, f"{PACKAGE}/{SCRIPT_MODULE}"], cwd=work, text=True
+    )
+    ids = sorted(name for name in json.loads(raw) if name.startswith(prefixes))
+    if not ids or len(set(ids)) != len(ids):
+        raise ValueError("Empty or duplicate scripts.py mutant IDs")
+    return ids
+
+
 def changed(base: str, out: Path, only_module: str | None = None) -> int:
-    """Mutate the functions this checkout changed since `base`; a report, like `run`."""
     out.mkdir(parents=True, exist_ok=True)
     picked = _changed_modules(base)
     selected = picked[:CHANGED_MODULES]
     if only_module is not None:
-        selected = [item for item in selected if item[0] == only_module]
+        selected = [item for item in selected if item[0] == only_module.partition(":")[0]]
         if not selected:
             print(f"Module is outside the selected changes: {only_module}", file=sys.stderr)
             return 1
@@ -423,45 +468,87 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
         notes.append(f"Only the first {CHANGED_MODULES} were mutated.")
     status = 0
     for module, prefixes, tests in selected:
-        key = module.removesuffix(".py").replace("/", ".")
-        dotted = "coscribe." + key
+        job = only_module or module
+        key = module.removesuffix(".py").replace("/", ".") + job[len(module) :].replace(":", ".")
+        dotted = "coscribe." + module.removesuffix(".py").replace("/", ".")
+        stems = tuple(f"{dotted}.{prefix}" for prefix in prefixes)
         with tempfile.TemporaryDirectory(prefix="mutation-changed-") as tmp:
             work = Path(tmp)
             _prepare_module(work, module, tests)
-            result = _mutmut(
-                work,
-                "run",
-                *(f"{dotted}.{prefix}*" for prefix in prefixes),
-                timeout=CHANGED_BUDGET_S,
+            split = job != module
+            ids = _script_ids(work, stems) if split else []
+            assigned = shard_ids(ids, job)
+            # The work tree has a single mutation target. A wildcard on the module only
+            # keeps mutmut's clean run on the full test selection, as with prefix filters.
+            selectors = (
+                ["*." + name.rsplit(".", 1)[1] for name in assigned]
+                if split
+                else [stem + "*" for stem in stems]
             )
-            sys.stdout.write(result.stdout[-2000:])
-            if result.returncode is None:
-                # Too slow to finish here is a property of the tests, not a broken change.
-                minutes = CHANGED_BUDGET_S // 60
-                notes.append(f"`{PACKAGE}/{module}`: stopped after {minutes} minutes, no result")
-                print(f"::warning::{PACKAGE}/{module}: mutmut stopped after {minutes} minutes")
-                continue
-            if result.returncode or "failed to" in (result.stdout + result.stderr).lower():
-                status = 1
-                notes.append(f"`{PACKAGE}/{module}`: mutmut exited before producing results")
-                sys.stderr.write(result.stderr[-2000:])
-                continue
-            listing = _mutmut(work, "results", "--all", "true").stdout
-            states = [
-                line.strip().rsplit(": ", 1)
-                for line in listing.splitlines()
-                if any(f"{dotted}.{prefix}" in line for prefix in prefixes)
-                and ": " in line
-                and not line.strip().endswith(": not checked")
-            ]
-            if not states:
-                status = 1
-                notes.append(f"`{PACKAGE}/{module}`: mutmut produced no result")
-                continue
+            states: list[list[str]] = []
+            collected: list[str] = []
+            timed_out = False
+            # An empty selector would tell mutmut to run the entire module.
+            if selectors:
+                result = _mutmut(work, "run", *selectors, timeout=CHANGED_BUDGET_S)
+                sys.stdout.write(result.stdout[-2000:])
+                timed_out = result.returncode is None
+                if timed_out:
+                    minutes = CHANGED_BUDGET_S // 60
+                    notes.append(f"`{job}`: stopped after {minutes} minutes")
+                    print(f"::warning::{job}: mutmut stopped after {minutes} minutes")
+                elif result.returncode or "failed to" in (result.stdout + result.stderr).lower():
+                    status = 1
+                    notes.append(f"`{job}`: mutmut exited before producing results")
+                    sys.stderr.write(result.stderr[-2000:])
+                    continue
+                stats = work / "mutants" / "mutmut-stats.json"
+                # Killing a worker can interrupt a metadata write. Keep the timeout
+                # diagnostic even when there is no readable partial result.
+                if stats.is_file():
+                    try:
+                        collected = sorted(
+                            json.loads(stats.read_text(encoding="utf-8"))["duration_by_test"]
+                        )
+                    except (KeyError, ValueError):
+                        if not timed_out:
+                            raise
+                listing = _mutmut(work, "results", "--all", "true")
+                if listing.returncode:
+                    if timed_out:
+                        continue
+                    status = 1
+                    notes.append(f"`{job}`: could not read mutmut results")
+                    continue
+                all_states = [
+                    line.strip().rsplit(": ", 1)
+                    for line in listing.stdout.splitlines()
+                    if line.strip().startswith(stems) and ": " in line
+                ]
+                generated = sorted(name for name, _ in all_states)
+                if not split:
+                    ids = generated
+                if not ids or ids != generated:
+                    if timed_out:
+                        continue
+                    status = 1
+                    notes.append(f"`{job}`: generated IDs disagree with the selection")
+                    continue
+                states = [pair for pair in all_states if pair[1] != "not checked"]
+                if not timed_out and not states:
+                    status = 1
+                    notes.append(f"`{job}`: mutmut produced no result")
+                    continue
             survivors = [name for name, state in states if state in ("survived", "no tests")]
             count = {state: sum(1 for _, s in states if s == state) for _, state in states}
             counts = {
                 "module": f"{PACKAGE}/{module}",
+                "job": job,
+                "ids": ids,
+                "tests": tests,
+                "collected": collected,
+                "timed_out": timed_out,
+                "results": states,
                 "mutants": len(states),
                 "killed": count.get("killed", 0),
                 "survived": count.get("survived", 0),
@@ -479,8 +566,105 @@ def changed(base: str, out: Path, only_module: str | None = None) -> int:
     return status
 
 
-def summary(directory: Path) -> str:
+def _changed_summary(
+    rows: list[Path], expected: list[str], notes: list[str], *, individual: bool, matrix_result: str
+) -> str:
+    """Use the original matrix, since a cancelled runner may upload nothing at all."""
+    problems: list[str] = []
+    if matrix_result != "success":
+        problems.append(f"Mutation jobs did not finish successfully ({matrix_result})")
+    if not expected or len(expected) != len(set(expected)):
+        problems.append("Missing or duplicate jobs in the plan")
+    if not individual:
+        planned = {job for item in expected for job in jobs_for(item.partition(":")[0])}
+        if set(expected) != planned:
+            problems.append("The plan does not contain every shard")
+    manifests: dict[str, tuple[list[str], list[str]]] = {}
+    collected: dict[str, list[str]] = {}
+    reported: set[str] = set()
+    seen: set[str] = set()
+    outcomes: list[str] = []
+    planned_count = 0
+    table = [
+        "| Job | Results / planned | Killed | Survived | Timed out | No tests |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for path in rows:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            job = data["job"]
+            if job not in expected or job in seen:
+                problems.append(f"Unexpected or duplicate job: `{job}`")
+                continue
+            seen.add(job)
+            module = job.partition(":")[0]
+            ids = data["ids"]
+            prefix = "coscribe." + module.removesuffix(".py").replace("/", ".") + "."
+            if data["module"] != f"{PACKAGE}/{module}" or any(
+                not isinstance(name, str) or not name.startswith(prefix) for name in ids
+            ):
+                problems.append(f"`{job}` has results for another module")
+            assigned = shard_ids(ids, job)
+            results = data["results"]
+            names = [name for name, _ in results]
+            states = [state for _, state in results]
+            outcomes.extend(states)
+            planned_count += len(assigned)
+            if data["timed_out"] or data.get("timeout") or "timeout" in states:
+                problems.append(f"`{job}` timed out")
+            if not ids or len(ids) != len(set(ids)) or sorted(names) != assigned:
+                problems.append(f"`{job}` has missing, duplicate or unexpected IDs")
+            if set(states) - {"killed", "survived", "no tests", "timeout"}:
+                problems.append(f"`{job}` has unresolved results")
+            if reported.intersection(names):
+                problems.append(f"`{job}` repeated IDs from another job")
+            reported.update(names)
+            manifest = (ids, data["tests"])
+            if not all(manifest) or manifests.setdefault(module, manifest) != manifest:
+                problems.append(f"`{job}` has missing or inconsistent manifests")
+            tests = data["collected"]
+            if assigned and (not tests or collected.setdefault(module, tests) != tests):
+                problems.append(f"`{job}` has a missing or different test collection")
+            table.append(
+                f"| `{job}` | {len(names)} / {len(assigned)} | {states.count('killed')} "
+                f"| {states.count('survived')} | {states.count('timeout')} "
+                f"| {states.count('no tests')} |"
+            )
+        except (KeyError, TypeError, ValueError):
+            problems.append(f"Unreadable result: `{path.name}`")
+    problems.extend(f"Missing job: `{job}`" for job in expected if job not in seen)
+    status = "Job complete" if individual else "Complete"
+    if problems:
+        status = "Incomplete"
+    elif not individual:
+        table.append(
+            f"| **Total** | {len(outcomes)} / {planned_count} | {outcomes.count('killed')} "
+            f"| {outcomes.count('survived')} | {outcomes.count('timeout')} "
+            f"| {outcomes.count('no tests')} |"
+        )
+    return "\n".join([f"## Mutation testing — **{status}**", "", *table, "", *problems, *notes, ""])
+
+
+def summary(
+    directory: Path,
+    expected: list[str] | None = None,
+    *,
+    job: str | None = None,
+    matrix_result: str = "success",
+) -> str:
     rows = sorted(directory.glob("**/*.json"))
+    note_files = sorted(directory.glob("**/notes.txt"))
+    if expected is not None or job or note_files:
+        notes = dict.fromkeys(
+            line for p in note_files for line in p.read_text(encoding="utf-8").splitlines()
+        )
+        return _changed_summary(
+            rows,
+            [job] if job else expected or [],
+            list(notes),
+            individual=bool(job),
+            matrix_result=matrix_result,
+        )
     lines = [
         "## Mutation testing",
         "",
@@ -500,13 +684,6 @@ def summary(directory: Path) -> str:
         f"| **Total** | {totals['mutants']} | {totals['killed']} | {totals['survived']} "
         f"| {totals['timeout']} | {totals['no_tests']} |"
     )
-    note_files = sorted(directory.glob("**/notes.txt"))
-    if note_files:  # a pull request's `changed` run, which has no fixed module list
-        notes = dict.fromkeys(
-            note for path in note_files for note in path.read_text(encoding="utf-8").splitlines()
-        )
-        lines += ["", *notes]
-        return "\n".join(lines) + "\n"
     missing = sorted(set(MODULES) - {p.stem for p in rows})
     if missing:
         lines += ["", "No result for: " + ", ".join(f"`{key}`" for key in missing)]
@@ -528,6 +705,9 @@ def main() -> int:
     run_parser.add_argument("--out", type=Path, required=True)
     summary_parser = sub.add_parser("summary")
     summary_parser.add_argument("directory", type=Path)
+    summary_parser.add_argument("--expected", type=json.loads)
+    summary_parser.add_argument("--job")
+    summary_parser.add_argument("--matrix-result", default="success")
     changed_list_parser = sub.add_parser("changed-list")
     changed_list_parser.add_argument("--base", required=True)
     changed_parser = sub.add_parser("changed")
@@ -542,11 +722,13 @@ def main() -> int:
         return run(args.key, args.out)
     if args.command == "changed-list":
         selected = _changed_modules(args.base)[:CHANGED_MODULES]
-        print(json.dumps([module for module, _, _ in selected]))
+        print(json.dumps([job for module, _, _ in selected for job in jobs_for(module)]))
         return 0
     if args.command == "changed":
         return changed(args.base, args.out, args.module)
-    sys.stdout.write(summary(args.directory))
+    sys.stdout.write(
+        summary(args.directory, args.expected, job=args.job, matrix_result=args.matrix_result)
+    )
     return 0
 
 

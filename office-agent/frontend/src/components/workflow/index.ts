@@ -20,3 +20,4 @@ export { type WorkflowAnswer, WorkflowRunView } from "./WorkflowRunView";
 export { type DraftCards, DraftCardsContext } from "./draftCards";
 export { draftCardsFrom, useDraftNotices } from "./draftNotices";
 export { AutoTextarea } from "./fields";
+export { useRunWorkflow } from "./useRunWorkflow";

@@ -26,6 +26,7 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { splashPagePath } from "./paths";
 import { openLinkFromApp } from "./browserPanel";
+import { t } from "./uiLanguage";
 import { titleBarWindowOptions } from "./windowChrome";
 import { sidecarProcess, shouldKeepRunningInBackground } from "./sidecar";
 
@@ -155,7 +156,7 @@ export function createMainWindow(port: number, preloadPath: string): BrowserWind
   void win.loadFile(splashPagePath())
     .then(() => waitForSidecarThenNavigate(win, port))
     .catch(() => {
-      if (!win.isDestroyed()) dialog.showErrorBox("Coscribe couldn't start", "Quit Coscribe and reopen it.");
+      if (!win.isDestroyed()) dialog.showErrorBox(t("startFailure"), t("restart"));
     });
 
   // Links in the app's pages open in a browser tab, never in (or over) the

@@ -40,6 +40,17 @@ describe("file kinds", () => {
 });
 
 describe("splitCsv", () => {
+  it.each([",", "\t"])("keeps an explicitly empty last record at EOF with %j", (separator) => {
+    expect(splitCsv('Status\r\nPaid\r\n""', separator)).toEqual([["Status"], ["Paid"], [""]]);
+    expect(splitCsv('Status\r\nPaid\r\n""\r\n', separator)).toEqual([["Status"], ["Paid"], [""]]);
+    expect(splitCsv('""', separator)).toEqual([[""]]);
+    expect(splitCsv("", separator)).toEqual([]);
+    expect(splitCsv("\r\n", separator)).toEqual([[""]]);
+    expect(splitCsv("A\n\nB", separator)).toEqual([["A"], [""], ["B"]]);
+    expect(splitCsv("Status\r\n", separator)).toEqual([["Status"]]);
+    expect(splitCsv('Status\r\n""', separator, 1)).toEqual([["Status"]]);
+  });
+
   it("keeps quoted separators, doubled quotes and line breaks inside a field", () => {
     expect(splitCsv('name,note\r\n"Smith, J","said ""hi""\nthen"\nlast,', ",")).toEqual([
       ["name", "note"],

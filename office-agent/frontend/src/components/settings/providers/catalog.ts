@@ -1,3 +1,4 @@
+import { pc } from "../../../lib/providersCopy";
 import type { ProviderCatalogEntry, ProviderInfo } from "../../../types/settings";
 import type { ProviderForm } from "./ProviderPage";
 
@@ -11,13 +12,13 @@ export function findEntry(catalog: ProviderCatalogEntry[], name: string) {
  * the saved one, so it is missing only for a provider without one. */
 export function formProblem(form: ProviderForm, catalog: ProviderCatalogEntry[], hasSavedKey: boolean): string | null {
   const name = form.name.trim();
-  if (!name) return "Name cannot be blank.";
-  if (!form.apiKey.trim() && !hasSavedKey) return "API key cannot be blank.";
-  if (!findEntry(catalog, name)?.builtin && !form.baseUrl.trim()) return "Base URL cannot be blank.";
-  if (form.apiFormat === "azure" && !form.apiVersion?.trim()) return "Enter the Azure API version.";
-  if (filledHeaders(form)?.some((h) => !h.name)) return "Enter a name for each extra request header.";
+  if (!name) return pc("missingName");
+  if (!form.apiKey.trim() && !hasSavedKey) return pc("missingKey");
+  if (!findEntry(catalog, name)?.builtin && !form.baseUrl.trim()) return pc("missingUrl");
+  if (form.apiFormat === "azure" && !form.apiVersion?.trim()) return pc("missingVersion");
+  if (filledHeaders(form)?.some((h) => !h.name)) return pc("missingHeader");
   // The model picker offers only the models turned on.
-  if (form.models.length === 0) return "Turn on at least one model.";
+  if (form.models.length === 0) return pc("missingModel");
   return null;
 }
 

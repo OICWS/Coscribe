@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..._pptx_shapes import describe_members
 from .smartart import is_smartart, smartart_text
 
 
@@ -140,3 +141,14 @@ def describe_shape(index: int | str, shape: Any) -> dict[str, object]:
 
 def emu_to_inches(value: int | None) -> float | None:
     return round(value / 914400, 2) if value is not None else None
+
+
+def describe_slide(slide: Any, number: int) -> dict[str, object]:
+    """One slide of `ListShapes`: every shape, and the members of its groups."""
+    from pptx.enum.shapes import MSO_SHAPE_TYPE
+
+    shapes = [describe_shape(index, shape) for index, shape in enumerate(slide.shapes)]
+    for info, shape in zip(shapes, slide.shapes, strict=True):
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            info["members"] = describe_members(shape, str(info["index"]), describe_shape)
+    return {"slide": number, "shape_count": len(shapes), "shapes": shapes}

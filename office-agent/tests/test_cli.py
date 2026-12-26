@@ -279,6 +279,9 @@ def test_reconnecting_with_the_same_thread_replays_history(
     assert second.exit_code == 0, second.output
     assert "you: hello" in second.output
     assert "agent: hi there!" in second.output
+    assert (tmp_path / "state" / "chats" / "runtime_lg_checkpoints.sqlite").is_file()
+    assert not (tmp_path / "state" / "runtime_lg_checkpoints.sqlite").exists()
+    assert len(list((tmp_path / "state" / "chats").glob("t11-*.jsonl"))) == 1
 
 
 def test_mcp_tools_are_wired_into_the_session(

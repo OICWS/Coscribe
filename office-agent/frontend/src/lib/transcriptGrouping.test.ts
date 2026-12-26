@@ -1,3 +1,4 @@
+import { setLocale } from "./i18n";
 import { describe, expect, it } from "vitest";
 import type { LogItem } from "../state/reducer";
 import type { Workflow } from "../types/workflow";
@@ -423,7 +424,7 @@ describe("currentWorkflowDrafts", () => {
 describe("summarizeItem for the file tools", () => {
   it("reports the outcome of a write in both approval and tool rows", () => {
     const file = { arguments: { path: "out/report.docx" } };
-    expect(summarizeItem(approval("Write", "denied", file))).toBe("Write denied for report.docx");
+    expect(summarizeItem(approval("Write", "denied", file))).toBe("Not allowed to write report.docx");
     expect(summarizeItem(approval("Write", "pending", file))).toBe("Write report.docx");
     const failure = { ...file, isError: true, result: "Access refused" };
     expect(summarizeItem(tool("Write", failure))).toBe("Failed to write report.docx");
@@ -434,7 +435,12 @@ describe("summarizeItem for the file tools", () => {
   it("does not count refused writes as files written in a collapsed group", () => {
     const refused = approval("Write", "denied", { arguments: { path: "a.txt" } });
     const other = tool("Write", { arguments: { path: "b.txt" }, isError: false });
-    expect(summarizeGroupParts([refused, other]).shown[0].verb).toBe("Tried to write 2 files");
+    expect(summarizeGroupParts([refused, other]).shown).toMatchObject([
+      { verb: "Not allowed to write", object: "a.txt" }, { verb: "Wrote", object: "b.txt" },
+    ]);
+    const edit = approval("EditSlideText", "denied", { arguments: { path: "a.pptx" }, result: "Not run", isError: true });
+    expect(summarizeGroupParts([edit]).shown).toEqual([{ verb: "Not allowed to change text in", object: "a.pptx" }]);
+    expect(summarizeGroupParts([edit, { ...edit, id: "e2" }]).shown).toEqual([{ verb: "Not allowed: 2 actions", object: null }]);
     expect(summarizeGroupParts([{ ...other, isError: true }, other]).shown[0]).toMatchObject({
       verb: "Tried to write", object: "b.txt", failedCount: 1,
     });
@@ -449,15 +455,15 @@ describe("summarizeItem for the file tools", () => {
   it("quotes a desktop notification's message", () => {
     expect(summarizeItem(tool("PushNotification", { arguments: { message: "The deck is ready." } }))).toBe("Sent a notification: The deck is ready.");
     expect(summarizeItem(tool("CheckAgent"))).toBe("Checked on a sub-agent");
-    expect(summarizeItem(tool("Monitor", { arguments: { task_id: "ab12" } }))).toBe("Watching the output of task ab12");
+    expect(summarizeItem(tool("Monitor", { arguments: { task_id: "ab12" } }))).toBe("Watched the output of a background task");
   });
 
   it("keeps the PowerPoint tools' own wording under their new ids", () => {
     const deck = { arguments: { path: "deck.pptx" } };
-    expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background image");
-    expect(summarizeItem(tool("AddTextBackdrop", deck))).toBe("Added a text-legibility overlay");
-    expect(summarizeItem(tool("AddSlideChart", deck))).toBe("Added a chart");
-    expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image");
+    expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background in deck.pptx");
+    expect(summarizeItem(tool("AddTextBackdrop", deck))).toBe("Added a text backdrop to deck.pptx");
+    expect(summarizeItem(tool("AddSlideChart", deck))).toBe("Added a chart to deck.pptx");
+    expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image to deck.pptx");
   });
 
   it("says the model turned plan mode on", () => {
@@ -529,6 +535,21 @@ describe("looking at pictures", () => {
     });
   });
 
+  it("counts opaque preview-like images without listing their names in a grouped headline", () => {
+    const paths = Array.from({ length: 5 }, (_, i) => `preview/bf38e1c93a554e28aa8b1fd779c9231${i}.png`);
+    const previews = paths.map(view);
+    expect(summarizeGroupParts(previews).shown).toEqual([{ verb: "Viewed 5 images", object: null }]);
+    expect(summarizeGroupParts([view("reference.png"), ...previews]).shown).toEqual([
+      { verb: "Viewed 6 images", object: "reference.png", glue: ": " },
+    ]);
+    const failed = previews.slice(0, 2).map(item => ({ ...item, isError: true }));
+    expect(summarizeGroupParts([...previews.slice(2), ...failed]).shown).toEqual([
+      { verb: "Viewed 3 images", object: null },
+      { verb: "Couldn’t view 2 images", object: null, failed: true },
+    ]);
+    expect(summarizeItem(previews[0])).toBe(`Viewed ${paths[0].split("/").at(-1)}`);
+  });
+
   it("counts one picture viewed twice once, and pages apart from images", () => {
     expect(summarizeGroupParts([view("a.png"), view("shots/a.png")]).shown[0].verb).toBe("Viewed 2 images");
     expect(summarizeGroupParts([view("a.png"), view("a.png")]).shown).toEqual([{ verb: "Viewed", object: "a.png" }]);
@@ -551,4 +572,17 @@ describe("an approval's summary", () => {
     expect(summarizeItem(waiting as Extract<LogItem, { kind: "approval" }>)).toBe("Run a command: Print one");
     expect(summarizeItem(approved as Extract<LogItem, { kind: "approval" }>)).toBe("Ran a command: Print one");
   });
+});
+
+it("distinguishes pending, denied, failed and completed writes without translating file names", () => {
+  const file = { arguments: { path: "out/report.docx" } };
+  try {
+    setLocale("zh-CN");
+    expect(summarizeItem(approval("Write", "pending", file))).toBe("写入 report.docx");
+    expect(summarizeItem(approval("Write", "denied", file))).toBe("未允许写入 report.docx");
+    expect(summarizeItem(tool("Write", { ...file, isError: true }))).toBe("写入失败 report.docx");
+    expect(summarizeItem(tool("Write", file))).toBe("已写入 report.docx");
+  } finally {
+    setLocale("en");
+  }
 });

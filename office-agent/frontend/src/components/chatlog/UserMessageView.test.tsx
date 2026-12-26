@@ -4,6 +4,10 @@ import { SteerView, UserMessageView } from "./UserMessageView";
 import { MessageActionsContext, SteerActionsContext } from "./contexts";
 import type { MessageActions } from "../../lib/messageActions";
 
+const sampleSentAt = "2026-11-18T04:33:00Z";
+// Timestamp labels use the runtime's local calendar date, which can differ from UTC.
+const sampleLocalDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" }).format(new Date(sampleSentAt));
+
 const note = { kind: "steer", id: "s1", text: "How far along is it?", status: "pending" } as const;
 
 function render(composerHasDraft: boolean) {
@@ -37,19 +41,19 @@ describe("a note waiting while the reply is worked on", () => {
 });
 
 describe("a delivered note", () => {
-  it.each(["2026-11-18T04:33:00Z", undefined])("offers Copy and explains disabled actions with send time %s", (sentAt) => {
+  it.each([sampleSentAt, undefined])("offers Copy and explains disabled actions with send time %s", (sentAt) => {
     const html = renderToStaticMarkup(<SteerView item={{ ...note, status: "delivered", sentAt }} />);
     expect(html).toMatch(/<button[^>]*aria-label="Rewind to here"[^>]* disabled=""/);
     expect(html).toMatch(/<button[^>]*aria-label="Edit"[^>]* disabled=""/);
     expect(html).toContain("can’t be edited or rewound separately");
     expect(html).toContain("Copy");
     expect(html).not.toContain("Send now");
-    expect(html.includes("Nov 18, 2026")).toBe(Boolean(sentAt));
+    expect(html.includes(sampleLocalDate)).toBe(Boolean(sentAt));
     expect(html.includes("Added while working")).toBe(Boolean(sentAt));
   });
 });
 
-const sent = { kind: "user", id: "u1", text: "fix and watch it", turnIndex: 0, sentAt: "2026-11-18T04:33:00Z" } as const;
+const sent = { kind: "user", id: "u1", text: "fix and watch it", turnIndex: 0, sentAt: sampleSentAt } as const;
 
 function renderSent(actions: Partial<MessageActions> | null) {
   const value = actions && { edit: () => {}, rewind: () => {}, blocked: null, leavesChanges: new Set<number>(), ...actions };
@@ -63,7 +67,7 @@ function renderSent(actions: Partial<MessageActions> | null) {
 describe("a sent message", () => {
   it("offers its time, Rewind, Edit and Copy", () => {
     const html = renderSent({});
-    expect(html).toContain("Nov 18, 2026");
+    expect(html).toContain(sampleLocalDate);
     expect(html).toContain("Rewind to here");
     expect(html).toMatch(/aria-label="Edit"/);
     expect(html).toContain("Copy");
@@ -80,5 +84,25 @@ describe("a sent message", () => {
     const html = renderSent(null);
     expect(html).not.toContain("Rewind to here");
     expect(html).toContain("Copy");
+  });
+});
+
+describe("rewinding a sent message", () => {
+  const actions = { rewind: () => {}, edit: () => {}, blocked: null, leavesChanges: new Set() } as unknown as MessageActions;
+  const sent = { id: "1", kind: "user", text: "Compare", turnIndex: 0, images: ["data:a"], files: ["plan.csv"] } as const;
+  const page = (composerHasDraft: boolean) =>
+    renderToStaticMarkup(
+      <MessageActionsContext.Provider value={actions}>
+        <SteerActionsContext.Provider value={{ withdraw: () => {}, sendNow: () => {}, composerHasDraft }}>
+          <UserMessageView item={{ ...sent, images: [...sent.images], files: [...sent.files] }} />
+        </SteerActionsContext.Provider>
+      </MessageActionsContext.Provider>,
+    );
+  const rewind = (html: string) => html.match(/<button[^>]*aria-label="Rewind to here"[^>]*>/)?.[0] ?? "";
+
+  it("waits while the message box holds a draft it would mix with", () => {
+    expect(rewind(page(false))).toContain("Rewind");
+    expect(rewind(page(false))).not.toContain(` disabled=""`);
+    expect(rewind(page(true))).toContain(` disabled=""`);
   });
 });

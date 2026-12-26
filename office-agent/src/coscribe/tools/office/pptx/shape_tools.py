@@ -5,7 +5,15 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
+from coscribe_pptx.appearance import (
+    set_fill,
+    set_gradient,
+    set_link,
+    set_text_colour,
+    uncoloured_objects,
+)
+from coscribe_pptx.references import remove_shape
+from coscribe_pptx.slide_removal import remove_slides
 from coscribe_pptx.theme import (
     THEME_HEX_RE,
     read_scheme_color,
@@ -19,7 +27,7 @@ from coscribe_pptx.xmlns import (
 
 from ..._chart_data import CHART_TYPES, parse_chart_table
 from ..._file_locks import locked_by_path
-from ..._pptx_shapes import describe_members, set_slide_box, slide_box
+from ..._pptx_shapes import inherits_frame, set_slide_box, slide_box, walk
 from ..._thumbnail import render_thumbnail
 from . import slide_builders as sb
 from . import toolkit_helpers as th
@@ -27,7 +35,8 @@ from .qa import (
     shape_bbox,
 )
 from .shape_description import describe_shape as _describe_shape
-from .shape_description import emu_to_inches
+from .shape_description import describe_slide, emu_to_inches
+from .slide_layouts import MARGIN_FRACTION, content_area
 from .template_slides import duplicate_slide_part
 from .toolkit_base import ToolkitBase
 
@@ -38,27 +47,57 @@ if TYPE_CHECKING:
 def _bind_shape_fields(
     edit: DeckEdit,
     slide: int,
-    shape_id: int,
+    shape: Any,
     geometry: tuple[float | None, ...],
     rotation: float | None,
     fill_color: str,
     text_color: str,
 ) -> None:
+    shape_id = shape.shape_id
     fields = ("left", "top", "width", "height", "rotation")
     for field, value in zip(fields, (*geometry, rotation), strict=True):
         if value is not None:
             edit.scope.request(slide, shape_id, field)
+    if inherits_frame(shape) and any(v is not None for v in geometry):
+        edit.scope.frames(slide, shape_id)
     if fill_color:
         edit.scope.request(slide, shape_id, "fill")
     if text_color:
-        edit.scope.request(slide, shape_id, "text")
+        edit.scope.request(slide, shape_id, "text_color")
+
+
+def _link_holder(shape: Any) -> Any:
+    return shape._element.xpath("./*/p:cNvPr")[0]
+
+
+def _complete_chart(chart: Any, legend: bool) -> None:
+    """What python-pptx leaves out or gets wrong in a chart that it adds."""
+    from pptx.chart.plot import BarPlot
+    from pptx.enum.chart import XL_LEGEND_POSITION
+
+    for number in chart._chartSpace.xpath(".//c:axId | .//c:crossAx"):
+        # A bar chart gets negative axis numbers, against the schema.
+        number.set("val", number.get("val").lstrip("-"))
+    for plot in chart.plots:
+        if isinstance(plot, BarPlot):
+            for bars in plot.series:
+                # PowerPoint draws a negative bar white when the file doesn't say.
+                bars._element.get_or_add_invertIfNegative().val = False
+    for labels in chart._chartSpace.xpath(".//c:catAx/c:tickLblPos"):
+        # Next to the axis, a category's name stands on its negative bar.
+        labels.set("val", "low")
+    if legend:
+        # Nothing else says which colour is which series, or which slice of a pie.
+        key = chart._chartSpace.chart.get_or_add_legend()
+        key.get_or_add_legendPos().val = XL_LEGEND_POSITION.BOTTOM
+        key.get_or_add_overlay().val = False
 
 
 class ShapeToolsMixin(ToolkitBase):
     @locked_by_path
-    def list_pptx_shapes(self, path: str, slide: int) -> dict[str, object]:
+    def list_pptx_shapes(self, path: str, slide: int | list[int]) -> dict[str, object]:
         """Structured inventory of every shape on one slide of an
-        existing .pptx -- index, type, position/size, rotation, a short
+        existing .pptx, or on each slide of a list -- index, type, position/size, rotation, a short
         text preview, and fill color if it's a plain solid fill. Call
         this before `EditShape` (or any table-editing tool) on a
         slide you haven't inspected yet: `shape_index` there is this
@@ -78,22 +117,20 @@ class ShapeToolsMixin(ToolkitBase):
         file_path = self._check_readable(path)
         prs = Presentation(str(file_path))
         slide_count = len(prs.slides)
-        if not 1 <= slide <= slide_count:
-            raise ValueError(f"Slide {slide} out of range: deck has {slide_count} slides")
-        target_slide = prs.slides[slide - 1]
-        from pptx.enum.shapes import MSO_SHAPE_TYPE
-
-        shapes = [_describe_shape(index, shape) for index, shape in enumerate(target_slide.shapes)]
-        for info, shape in zip(shapes, target_slide.shapes, strict=True):
-            if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
-                info["members"] = describe_members(shape, str(info["index"]), _describe_shape)
-        return {
-            "slide": slide,
-            "shape_count": len(shapes),
-            "shapes": shapes,
+        numbers = list(dict.fromkeys(slide)) if isinstance(slide, list) else [slide]
+        if not numbers:
+            raise ValueError("slides is empty: name at least one slide.")
+        for number in numbers:
+            if not 1 <= number <= slide_count:
+                raise ValueError(f"Slide {number} out of range: deck has {slide_count} slides")
+        size = {
             "slide_width_in": emu_to_inches(prs.slide_width),
             "slide_height_in": emu_to_inches(prs.slide_height),
         }
+        listed = [describe_slide(prs.slides[number - 1], number) for number in numbers]
+        if isinstance(slide, list):
+            return {"slides": listed, **size}
+        return {**listed[0], **size}
 
     @locked_by_path
     def edit_pptx_shape(
@@ -160,7 +197,6 @@ class ShapeToolsMixin(ToolkitBase):
         gradient_angle: float | None = None,
         text_color: str = "",
     ) -> dict[str, object]:
-        from pptx.dml.color import RGBColor
         from pptx.util import Emu, Inches
 
         if fill_color_2 and not fill_color:
@@ -190,8 +226,14 @@ class ShapeToolsMixin(ToolkitBase):
                 )
         target_slide = self._slide_in(edit.prs, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
-        _bind_shape_fields(edit, slide, shape.shape_id, geometry, rotation, fill_color, text_color)
-        set_slide_box(shape, *(None if v is None else Inches(v) for v in geometry))
+        _bind_shape_fields(edit, slide, shape, geometry, rotation, fill_color, text_color)
+        set_slide_box(
+            shape,
+            *(
+                None if v is None or round(v, 2) == emu_to_inches(now) == v else Inches(v)
+                for v, now in zip(geometry, slide_box(shape), strict=True)
+            ),
+        )
         keys = ("left_in", "top_in", "width_in", "height_in")
         written: dict[str, object] = {
             key: Emu(value).inches
@@ -202,26 +244,20 @@ class ShapeToolsMixin(ToolkitBase):
             shape.rotation = rotation
             written["rotation"] = shape.rotation
         if fill_color:
-            fill = getattr(shape, "fill", None)
-            if fill is None:
+            if not hasattr(type(shape), "fill"):
                 raise ValueError(
                     f"Shape {shape_index} on slide {slide} ({shape.shape_type}) has no "
                     f"fill to set -- fill_color only applies to a shape with a fill "
                     f"(not a table/chart)."
                 )
             if fill_color_2:
-                fill.gradient()
-                stops = fill.gradient_stops
-                stops[0].color.rgb = RGBColor.from_string(fill_color)  # type: ignore[no-untyped-call]
-                stops[1].color.rgb = RGBColor.from_string(fill_color_2)  # type: ignore[no-untyped-call]
-                # A new gradient lacks an angle. Set the documented default so the
-                # python-pptx getter can read it back without subtracting None.
-                fill.gradient_angle = gradient_angle if gradient_angle is not None else 90.0
-                written["fill_color_2"] = str(stops[1].color.rgb)
-                written["gradient_angle"] = fill.gradient_angle
+                turned = gradient_angle if gradient_angle is not None else 90.0
+                # DrawingML counts clockwise, python-pptx and ListShapes the other way round.
+                set_gradient(shape, fill_color, fill_color_2, round((360.0 - turned) * 60000))
+                written["fill_color_2"] = fill_color_2.upper()
+                written["gradient_angle"] = shape.fill.gradient_angle
             else:
-                fill.solid()
-                fill.fore_color.rgb = RGBColor.from_string(fill_color)  # type: ignore[no-untyped-call]
+                set_fill(shape, fill_color)
             written["fill_color"] = fill_color.upper()
         if text_color:
             if not shape.has_text_frame:
@@ -230,11 +266,11 @@ class ShapeToolsMixin(ToolkitBase):
                     f"text to color -- text_color only applies to a shape with a text "
                     f"frame (not a table/chart/picture)."
                 )
-            rgb = RGBColor.from_string(text_color)  # type: ignore[no-untyped-call]
-            for paragraph in shape.text_frame.paragraphs:
-                for run in paragraph.runs:
-                    run.font.color.rgb = rgb
-                    written["text_color"] = str(rgb)
+            set_text_colour(shape, text_color)
+            if shape._element.xpath("./p:txBody/a:p/a:r | ./p:txBody/a:p/a:fld"):
+                written["text_color"] = text_color.upper()
+            if left_out := uncoloured_objects(shape):
+                written["text_color_left_out"] = f"{left_out} equation(s) or other object(s)"
         return {
             "slide": slide,
             "shape_index": shape_index,
@@ -247,15 +283,21 @@ class ShapeToolsMixin(ToolkitBase):
         edit, file_path, target_slide = self._edit_slide(path, slide)
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         edit.scope.request(slide, shape.shape_id, "delete")
-        element = shape._element  # noqa: SLF001
-        element.getparent().remove(element)
-        result = edit.commit(edit.files)
-        return {
-            **result,
+        names = {s.shape_id: s.name for _, s in walk(target_slide.shapes)}
+        removed = remove_shape(target_slide._element, shape._element)  # noqa: SLF001
+        edit.check_schema(target_slide.part, "DeleteShape")
+        edit.scope.removes(slide, removed)
+        result: dict[str, object] = {
+            **edit.commit(edit.files),
             "path": self._scope.relative(file_path),
             "slide": slide,
             "shape_index": shape_index,
         }
+        if removed.connectors:
+            result["released_connectors"] = [names[number] for number in removed.connectors]
+        if removed.animations:
+            result["removed_animations"] = removed.animations
+        return result
 
     def list_pptx_shape_types(self) -> list[str]:
         """Every `shape_type` name `AddShape` accepts, sorted -- a
@@ -387,7 +429,7 @@ class ShapeToolsMixin(ToolkitBase):
             display: True (default) for a centered, standalone block
                 equation; False for a smaller inline-sized expression.
         """
-        from coscribe_pptx._native_formula import (
+        from coscribe_pptx.formula import (
             FormulaCompileError,
             compile_latex_to_inline_omml,
             compile_latex_to_omml,
@@ -418,7 +460,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         edit.scope.formula(slide, shape.shape_id)
         mark_mce_ignorable(target_slide.element, "a14")
-        assert_ooxml_valid(target_slide.element, "AddFormula")
+        edit.check_schema(target_slide.part, "AddFormula")
         result = edit.commit(edit.files)
 
         shape_index = len(target_slide.shapes) - 1
@@ -491,20 +533,15 @@ class ShapeToolsMixin(ToolkitBase):
     @locked_by_path
     def delete_pptx_slide(self, path: str, slide: int) -> dict[str, object]:
         """Remove one slide from an existing .pptx, in place -- every
-        other slide, and their own order, is untouched. Same drop-the-
-        relationship-then-remove-the-list-entry mechanism `sb.clear_slides`
-        already uses when WritePresentation builds on a `template_path`."""
-        from pptx.oxml.ns import qn
-
+        other slide, and their own order, is untouched, but for the links
+        that opened it, which `remove_slides` takes off."""
         edit, file_path, _target_slide = self._edit_slide(path, slide)
         prs = edit.prs
         edit.scope.slide_list()
-        sld_id_lst = prs.slides._sldIdLst  # noqa: SLF001
-        sld_id_element = list(sld_id_lst)[slide - 1]
-        r_id = sld_id_element.get(qn("r:id"))
+        edit.scope.slide_names()
         with edit.related_parts(prs.part):
-            prs.part.drop_rel(r_id)
-        sld_id_lst.remove(sld_id_element)
+            retired = remove_slides(prs, [slide - 1])
+        edit.retired_slides(retired)
         result = edit.commit(edit.files)
 
         return {
@@ -614,7 +651,7 @@ class ShapeToolsMixin(ToolkitBase):
 
         # A fixed box overlaps existing captions and ignores custom slide sizes.
         prs = edit.prs
-        left, top, width, height = sb.content_area(prs)
+        left, top, width, height = content_area(prs, target_slide)
         slide_height = prs.slide_height or 6858000
         body_placeholder = sb.find_body_placeholder(target_slide)
         if (
@@ -650,7 +687,7 @@ class ShapeToolsMixin(ToolkitBase):
                     )
                 gap = int(slide_height * 0.03)
                 new_top = b_top + intro_height + gap
-                usable_bottom = slide_height - int(slide_height * sb.MARGIN_FRACTION)
+                usable_bottom = slide_height - int(slide_height * MARGIN_FRACTION)
                 remaining = usable_bottom - new_top
                 min_chart_height = int(slide_height * 0.35)
                 if remaining < min_chart_height:
@@ -668,6 +705,7 @@ class ShapeToolsMixin(ToolkitBase):
                 chart_xl_type, left, top, width, height, chart_data
             )
             chart = graphic_frame.chart
+            _complete_chart(chart, chart_type == "pie" or len(series) > 1)
             if title:
                 chart.has_title = True
                 chart.chart_title.text_frame.text = title
@@ -711,12 +749,10 @@ class ShapeToolsMixin(ToolkitBase):
         shape = th.get_shape_at_index(target_slide, slide, shape_index)
         edit.scope.link(slide, shape.shape_id, str(target_slide.part.partname.rels_uri).lstrip("/"))
         jump_target = th.resolve_slide_jump_target(edit.prs, slide, url)
+        destination = url if jump_target is None else jump_target.part
 
         if text is None:
-            if jump_target is not None:
-                shape.click_action.target_slide = jump_target
-            else:
-                shape.click_action.hyperlink.address = url
+            set_link(_link_holder(shape), target_slide.part, destination)
             edit.relationships(target_slide.part)
             return {
                 **edit.commit(edit.files),
@@ -749,21 +785,7 @@ class ShapeToolsMixin(ToolkitBase):
                 f"{available_texts!r}. The text must match one whole run exactly; "
                 "hyperlinking part of a run isn't supported."
             )
-        if jump_target is not None:
-            from pptx.action import ActionSetting
-
-            # Run has no public `.click_action` the way Shape does (only
-            # the external-URL-only `.hyperlink`) -- ActionSetting itself
-            # is fully run-compatible (its own constructor's type union
-            # already includes CT_TextCharacterProperties, a run's own
-            # `rPr` element type), confirmed empirically before relying
-            # on it, matching Shape.click_action's own construction
-            # pattern (`ActionSetting(cNvPr, self)` there).
-            ActionSetting(matching_run._r.get_or_add_rPr(), matching_run).target_slide = (  # noqa: SLF001
-                jump_target
-            )
-        else:
-            matching_run.hyperlink.address = url
+        set_link(matching_run._r.get_or_add_rPr(), target_slide.part, destination)  # noqa: SLF001
         edit.relationships(target_slide.part)
         result = edit.commit(edit.files)
         return {

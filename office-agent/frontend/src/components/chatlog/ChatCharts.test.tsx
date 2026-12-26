@@ -1,3 +1,4 @@
+import { setLocale } from "../../lib/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ChatCharts } from "./ChatCharts";
@@ -45,4 +46,31 @@ it("draws a pie and names the categories added up into the last one", () => {
   expect(html).toContain("50%");
   expect(html).toContain("5 smaller categories added up as “Other”");
   expect(render({ ...chart, kind: "pie", series: [{ ...chart.series[0], values: [-1] }] })).toBe("");
+});
+
+it("translates the chart controls and accessible graphic name without changing the workbook", () => {
+  try {
+    setLocale("zh-CN");
+    const html = render(chart);
+    expect(html).toContain("电子表格图表视图");
+    expect(html).toContain("柱状图");
+    expect(html).toContain("导出图示");
+    expect(html).toContain("July sales");
+    expect(html).toContain("sales.xlsx");
+  } finally {
+    setLocale("en");
+  }
+});
+
+it("draws distinct y-axis labels for a narrow revenue range without changing the displayed source values", () => {
+  const values = [12000000, 12000500, 12001000];
+  const html = render({ ...chart, kind: "line", labels: ["Mar", "Apr", "May"], label_range: "A2:A4",
+    series: [{ name: "Revenue", range: "B1:B4", values, display: values.map(String) }] });
+  const labels = Array.from(html.matchAll(/<text\b[^>]*text-anchor="end"[^>]*>([^<]+)<\/text>/g), (match) => match[1]);
+  expect(labels.length).toBeGreaterThan(2);
+  expect(new Set(labels).size).toBe(labels.length);
+  for (const [i, label] of ["Mar", "Apr", "May"].entries()) {
+    expect(html).toContain(`${label} · Revenue · ${values[i]}`);
+  }
+  expect(html).toContain("CAD");
 });

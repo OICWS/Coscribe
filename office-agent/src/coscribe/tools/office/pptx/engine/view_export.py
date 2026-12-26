@@ -12,6 +12,9 @@ import tempfile
 import zipfile
 from html import escape
 from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from pptx.oxml.ns import qn
 
 from ...._office_com import convert
 from .view import read_deck, slide_svg
@@ -20,8 +23,8 @@ from .view import read_deck, slide_svg
 _OFFICE_TIMEOUT = 90.0
 # Twice the 1280-wide page: sharp when the PDF is zoomed to fill a screen.
 _RASTER_WIDTH = 2560
-# A 16:9 page in points (13.33 × 7.5 in), PowerPoint's own widescreen size.
-_PDF_PAGE = (960.0, 540.0)
+# Keep the download's 7.5-inch height; the built presentation sets its aspect ratio.
+_PDF_HEIGHT = 540.0
 
 # Fonts every Windows with Office has. Any other face is swapped for one of these, by its kind.
 _BASIC = {
@@ -35,7 +38,9 @@ _BASIC = {
 _SERIF = re.compile(r"serif|song|ming|times|georgia|garamond|cambria|宋|明", re.I)
 _SANS_SERIF = re.compile(r"sans", re.I)
 _FACE = re.compile(r'(<a:(latin|ea|cs)\b[^>]*?\btypeface=")([^"]*)(")')
-_FONT_PARTS = re.compile(r"ppt/(slides|slideLayouts|slideMasters|theme|notesSlides)/[^/]+\.xml$")
+_FONT_PARTS = re.compile(
+    r"ppt/(slides|slideLayouts|slideMasters|theme|notesSlides|charts)/[^/]+\.xml$"
+)
 
 
 def deck_pdf(deck: Path, workspace: Path) -> bytes:
@@ -96,11 +101,21 @@ def _drawn_pdf(deck: Path, workspace: Path) -> bytes:
     from reportlab.pdfgen import canvas
 
     out = io.BytesIO()
-    pdf = canvas.Canvas(out, pagesize=_PDF_PAGE)
+    slides = read_deck(deck)["slides"]
+    with zipfile.ZipFile(deck) as package:
+        size = ET.fromstring(package.read("ppt/presentation.xml")).find(qn("p:sldSz"))
+    if size is None:
+        raise ValueError("The presentation has no slide size.")
+    page_size = (_PDF_HEIGHT * int(size.attrib["cx"]) / int(size.attrib["cy"]), _PDF_HEIGHT)
+    pdf = canvas.Canvas(out, pagesize=page_size)
     pdf.setTitle(deck.stem)
-    for i in range(len(read_deck(deck)["slides"])):
-        png = resvg_py.svg_to_bytes(svg_string=slide_svg(deck, i, workspace), width=_RASTER_WIDTH)
-        pdf.drawImage(ImageReader(io.BytesIO(bytes(png))), 0, 0, *_PDF_PAGE)
+    for i in range(len(slides)):
+        drawing = ET.fromstring(slide_svg(deck, i, workspace))
+        # The compiler positions shapes in the viewBox, not an optional SVG display viewport.
+        drawing.attrib.pop("width", None)
+        drawing.attrib.pop("height", None)
+        png = resvg_py.svg_to_bytes(svg_string=ET.tostring(drawing, "unicode"), width=_RASTER_WIDTH)
+        pdf.drawImage(ImageReader(io.BytesIO(bytes(png))), 0, 0, *page_size)
         pdf.showPage()
     pdf.save()
     return out.getvalue()

@@ -13,9 +13,9 @@ from itertools import chain
 from typing import Any
 from zipfile import ZipFile
 
+from coscribe_ooxml import CHART_SCHEMA, ooxml_errors
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 
-from ._ooxml_validate import _SCHEMA_DIR, ooxml_errors
 from .compiler import PageReport
 
 _C = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
@@ -65,6 +65,10 @@ def _cells(workbook: Callable[[bool], Any], formula: str) -> list[Any]:
     if not (left <= right <= 16384 and top <= bottom <= 1048576):
         raise ValueError("range outside the worksheet")
     book = workbook(True)
+    if sheet not in book.sheetnames:
+        # Excel finds a sheet whatever the case of its name, and allows no two that differ in it.
+        alike = [name for name in book.sheetnames if name.casefold() == sheet.casefold()]
+        sheet = alike[0] if len(alike) == 1 else sheet
     bounds = dict(min_row=top, max_row=bottom, min_col=left, max_col=right)
     values = []
     for row in book[sheet].iter_rows(**bounds):
@@ -209,7 +213,7 @@ def check_charts(slides: Any, pages: list[PageReport], expected: str) -> list[di
                     result["chart"] = chart.partname.lstrip("/")
                     if extended:
                         raise ValueError(f"unsupported ChartEx part {result['chart']}")
-                    errors = ooxml_errors(chart._element, _SCHEMA_DIR / "dml-chart.xsd")
+                    errors = ooxml_errors(chart._element, CHART_SCHEMA)
                     result["schema"] = "invalid" if errors else "valid"
                     if errors:
                         page.errors.append(f"{result['chart']} breaks dml-chart.xsd: {errors[0]}")

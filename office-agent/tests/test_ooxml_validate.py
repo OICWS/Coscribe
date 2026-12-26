@@ -1,7 +1,19 @@
+from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid, assert_wml_valid, ooxml_errors
+import pytest
+from coscribe_ooxml import (
+    assert_ooxml_valid,
+    assert_wml_valid,
+    new_ooxml_errors,
+    ooxml_errors,
+)
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from lxml import etree
+
+from .openxml import tools_of
 
 _P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -81,9 +93,7 @@ def test_extension_attribute_without_mc_ignorable_is_rejected() -> None:
     # declaration anywhere is a genuine defect, not something to wave
     # through just because it's in a foreign namespace.
     sld = _bare_slide()
-    transition = etree.SubElement(
-        sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS}
-    )
+    transition = etree.SubElement(sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS})
     transition.set(f"{{{_P14_NS}}}dur", "800")
     etree.SubElement(transition, f"{{{_P_NS}}}fade")
 
@@ -96,9 +106,7 @@ def test_extension_attribute_with_mc_ignorable_is_accepted() -> None:
     # PowerPoint-authored files carry alongside p14: content -- this is
     # exactly what _set_slide_transition/_mark_mce_ignorable produce.
     sld = _bare_slide()
-    transition = etree.SubElement(
-        sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS}
-    )
+    transition = etree.SubElement(sld, f"{{{_P_NS}}}transition", nsmap={"p14": _P14_NS})
     transition.set(f"{{{_P14_NS}}}dur", "800")
     etree.SubElement(transition, f"{{{_P_NS}}}fade")
     sld.set(f"{{{_MC_NS}}}Ignorable", "p14")
@@ -225,6 +233,146 @@ def test_assert_wml_valid_raises_with_context_and_leaves_no_side_effect() -> Non
 
 
 def _wml_xsd() -> Path:
-    from coscribe_pptx._ooxml_validate import _WML_XSD
+    from coscribe_ooxml import WORD_SCHEMA
 
-    return _WML_XSD
+    return WORD_SCHEMA
+
+
+def _faulty_document() -> Any:
+    """A border colour of eight digits, as some programs write it and Word opens it."""
+    from docx import Document
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    document = Document()
+    for text in ("The budget is due in May.", "Travel is booked in June."):
+        properties = document.add_paragraph(text)._p.get_or_add_pPr()
+        border = '<w:top w:val="single" w:sz="4" w:color="FF000000"/>'
+        properties.append(parse_xml(f"<w:pBdr {nsdecls('w')}>{border}</w:pBdr>"))
+    return document
+
+
+def test_a_fault_the_part_had_before_is_not_new_and_a_copy_of_it_is_not_either() -> None:
+    before = _faulty_document().element
+    after = deepcopy(before)
+    body = after.body
+    body.insert(0, deepcopy(body[0]))
+
+    assert ooxml_errors(after, schema_path=_wml_xsd())
+    assert new_ooxml_errors(after, before, _wml_xsd()) == []
+    assert_wml_valid(after, "test", before=lambda: before)
+
+
+def test_only_the_fault_an_edit_brings_in_is_named() -> None:
+    before = _faulty_document().element
+    after = deepcopy(before)
+    after.body[1].pPr.append(OxmlElement("w:sectPrChange"))
+
+    with pytest.raises(RuntimeError, match="sectPrChange") as refused:
+        assert_wml_valid(after, "test", before=lambda: before)
+    assert "FF000000" not in str(refused.value)
+
+
+def test_a_known_kind_of_fault_in_a_new_place_is_new() -> None:
+    before = _faulty_document().element
+    before.body[0].find(qn("w:r")).append(OxmlElement("w:sectPr"))
+    after = deepcopy(before)
+    after.body[1].append(OxmlElement("w:sectPr"))
+    after.body[1].append(OxmlElement("w:sectPr"))
+
+    assert len(new_ooxml_errors(after, before, _wml_xsd())) == 1
+
+
+def _colour(value: str) -> Any:
+    colour = OxmlElement("w:color")
+    colour.set(qn("w:val"), value)
+    return colour
+
+
+def test_an_old_fault_that_goes_does_not_excuse_a_new_one_elsewhere() -> None:
+    from docx import Document
+
+    document = Document()
+    old, new = document.add_paragraph().add_run("Old"), document.add_paragraph().add_run("New")
+    new.bold = True
+    old._r.get_or_add_rPr().append(_colour("FF121212"))
+    before = deepcopy(document.element)
+    old._r.rPr[0].set(qn("w:val"), "336699")
+    new._r.rPr.append(_colour("FF121212"))
+
+    assert len(new_ooxml_errors(document.element, before, _wml_xsd())) == 1
+
+
+def test_an_old_fault_stays_old_when_something_goes_in_before_it() -> None:
+    from docx import Document
+
+    document = Document()
+    run = document.add_paragraph().add_run("Old")
+    run._r.get_or_add_rPr().append(_colour("FF121212"))
+    before = deepcopy(document.element)
+    run.bold = True
+
+    assert new_ooxml_errors(document.element, before, _wml_xsd()) == []
+
+
+def test_an_old_fault_of_a_shape_does_not_excuse_one_of_another_kind() -> None:
+    from pptx.oxml import parse_xml
+    from pptx.oxml.ns import nsdecls
+
+    stop = "<a:gs pos='{}'><a:srgbClr val='{}'/></a:gs>"
+    shape = (
+        f"<p:sld {nsdecls('p', 'a')}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id='1' name=''/>"
+        "<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/><p:sp><p:nvSpPr><p:cNvPr id='2' "
+        "name='Box'/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{}</p:spPr></p:sp></p:spTree>"
+        "</p:cSld></p:sld>"
+    )
+    solid = "<a:solidFill><a:srgbClr val='FF000000'/></a:solidFill>"
+    stops = stop.format(0, "FF000000") + stop.format(100000, "000000")
+    before = parse_xml(shape.format(solid))
+    after = parse_xml(shape.format(f"<a:gradFill><a:gsLst>{stops}</a:gsLst></a:gradFill>"))
+
+    assert new_ooxml_errors(before, before) == []
+    assert len(new_ooxml_errors(after, before)) == 1
+
+
+def test_a_word_file_with_a_fault_of_its_own_takes_edits(tmp_path: Path) -> None:
+    replace, review = (
+        tools_of(tmp_path)[name] for name in ("ReplaceDocumentText", "EditDocumentReview")
+    )
+    path = tmp_path / "budget.docx"
+    for tracked in (False, True):
+        _faulty_document().save(str(path))
+        replace("budget.docx", "May", "April", track_changes=tracked)
+    review("budget.docx", [{"op": "accept_all"}])
+
+    from docx import Document
+
+    document = Document(str(path))
+    assert [p.text for p in document.paragraphs][0] == "The budget is due in April."
+    assert document.element.xml.count('w:color="FF000000"') == 2
+
+
+def test_a_deck_with_faults_of_its_own_takes_edits_and_no_new_fault(tmp_path: Path) -> None:
+    from pptx import Presentation
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.oxml import parse_xml
+    from pptx.oxml.ns import nsdecls
+
+    fill = f"<a:solidFill {nsdecls('a')}><a:srgbClr val='FF000000'/></a:solidFill>"
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[5])
+    slide.shapes.title.text = "Budget"
+    slide.shapes.title._element.spPr.append(parse_xml(fill))
+    theme = deck.slide_master.part.part_related_by(RT.THEME)
+    theme._blob = theme.blob.replace(b'<a:srgbClr val="8064A2"/>', b'<a:srgbClr val="FF8064A2"/>')
+    assert b"FF8064A2" in theme.blob
+    deck.save(str(tmp_path / "budget.pptx"))
+    tools = tools_of(tmp_path)
+
+    tools["SetTransition"]("budget.pptx", 1, "fade")
+    tools["EditThemeColors"]("budget.pptx", "accent1=112233")
+    written = (tmp_path / "budget.pptx").read_bytes()
+    with pytest.raises(RuntimeError, match="nonsense") as refused:
+        tools["EditSlideXml"]("budget.pptx", 1, "0", "//a:srgbClr", set_attributes="val=nonsense")
+    assert "FF000000" not in str(refused.value)
+    assert (tmp_path / "budget.pptx").read_bytes() == written

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import io
 import json
 import shutil
 import subprocess
@@ -47,6 +49,30 @@ def test_check_and_build_leave_the_source_intact(page: Path, tmp_path: Path) -> 
     assert page.read_bytes() == original
 
 
+def test_an_export_cut_short_leaves_no_file(page: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from coscribe_dashboard import _export
+
+    class Full(io.FileIO):
+        def write(self, data: Any) -> int:
+            super().write(data[:128])
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    plain = Path.open
+
+    def opened(self: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        return Full(self, mode) if mode == "xb" else plain(self, mode, *args, **kwargs)
+
+    output = page.with_suffix(".offline.html")
+    with monkeypatch.context() as full:
+        full.setattr(Path, "open", opened)
+        assert "write the output" in str(_export.build_dashboard(page)["errors"])
+    assert not output.exists()
+    assert _run("build", page)["path"] == str(output)
+    kept = output.read_bytes()
+    assert "already exists" in str(_run("build", page, status=1)["errors"])
+    assert output.read_bytes() == kept
+
+
 def _rejected(page: Path, message: str) -> None:
     errors = _run("check", page, status=1)["errors"]
     assert message in str(errors)
@@ -81,7 +107,7 @@ def test_bad_manifest(page: Path, field: str, value: object, message: str) -> No
         ('<link rel="stylesheet" href="data:text/css,body%7Bcolor:red%7D">', "offline"),
         ('<script src="data:text/javascript,void(0)"></script>', "offline"),
         ('<object data="data:text/plain,chart"></object>', "offline"),
-        ('<style>@import url(data:text/css,body%7Bcolor:red%7D);</style>', "offline"),
+        ("<style>@import url(data:text/css,body%7Bcolor:red%7D);</style>", "offline"),
         ('<script src="https://example.org/d3.js"></script>', "offline"),
         ('<style>body { background: url("https://example.org/chart.png") }</style>', "offline"),
         ('<style>@import "theme.css";</style>', "offline"),

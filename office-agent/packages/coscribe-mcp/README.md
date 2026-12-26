@@ -33,10 +33,10 @@ beside the conversation.
 
 Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installation
 includes Excel and PDF reading, PowerPoint creation, checking and editing, and Dashboard
-validation and offline export, plus local comparison of Excel, PowerPoint and Word edits.
+validation and offline export, plus local comparison of Excel, PowerPoint, Word and PDF edits.
 
-The first public release is planned for 0.2.0. The adapter pins all five engines
-to that version. Once it is available on PyPI, install it and check the command.
+The adapter pins all five engines to its own version. Install 0.2.0 from PyPI and
+check the command.
 
 ```sh
 uv tool install coscribe-mcp==0.2.0
@@ -45,18 +45,22 @@ coscribe-mcp --help
 
 For a single run, use `uvx coscribe-mcp@0.2.0 --root /path/to/shared-documents`.
 
-To try the release before publication, build and install the six matching
-packages from the repository root.
+The server is also listed in the official
+[MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=coscribe) as
+`io.github.OICWS/coscribe-mcp`.
+
+To run unreleased changes, build the six packages from a checkout's repository root and
+install the adapter from those files.
 
 ```sh
-uv build office-agent/packages/coscribe-pdf --out-dir dist
-uv build office-agent/packages/coscribe-pptx --out-dir dist
-uv build office-agent/packages/coscribe-dashboard --out-dir dist
-uv build office-agent/packages/coscribe-docx --out-dir dist
-uv build office-agent/packages/coscribe-xlsx --out-dir dist
-uv build office-agent/packages/coscribe-mcp --out-dir dist
-uv tool install dist/coscribe_mcp-0.2.0-py3-none-any.whl --find-links dist
+for p in coscribe-pdf coscribe-pptx coscribe-dashboard coscribe-docx coscribe-xlsx coscribe-mcp; do
+  uv build office-agent/packages/$p --out-dir dist
+done
+uv tool install dist/coscribe_mcp-*-py3-none-any.whl --find-links dist
 ```
+
+Maintainers publish new versions with the `MCP release` workflow; the steps are in
+[RELEASING.md](RELEASING.md).
 
 ### Configure the shared folder
 
@@ -182,8 +186,11 @@ over local stdio only.
 | What remains uncertain? | `unverified` lists gaps and reasons to investigate. | The receipt has no `unverified` or `unchanged` field. |
 
 For `check_edit`, choose targets from the original file. An empty `scope` asks
-whether all fields the engine compares were preserved. Fields the engine does
-not model are not compared, so a clean receipt does not prove the files are identical.
+whether everything was preserved. Everything in the files is compared except save dates
+and a program's own bookkeeping, so a clean receipt does not prove the files are identical.
+Bookkeeping means values every save writes again, such as revision IDs, page and word
+counts and calculation chains. This holds from 0.2.1: 0.2.0 compares a list of known fields,
+so its clean receipt can miss a change.
 
 For a PDF, use `{"page": 2, "field": "content"}` for marks such as a footer,
 `{"page": 2, "field": "annotations"}` for annotations and links, `{"field_name": "customer"}`
@@ -259,4 +266,4 @@ to summarize the opening pages with page references. The `read_pdf` result conta
 keyed by physical page number, counting from 1. Scans without a text layer yield empty
 text. The tool schema describes page selection and the truncation indicator.
 
-<!-- mcp-name: io.github.oicws/coscribe-mcp -->
+<!-- mcp-name: io.github.OICWS/coscribe-mcp -->

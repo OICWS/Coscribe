@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from .column_layout import split_groups
 from .helpers import split_sheet_ref
 
 if TYPE_CHECKING:
@@ -36,15 +37,9 @@ def _bounds(ref: str) -> tuple[int, int, int, int]:
 
 
 def _add_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
-    if op["name"] in workbook.sheetnames:
-        raise ValueError(f"A sheet {op['name']!r} already exists")
     sheet = workbook.create_sheet(op["name"], op.get("index"))
     if op.get("tab_color"):
         sheet.sheet_properties.tabColor = op["tab_color"]
-
-
-def _rename_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).title = op["name"]
 
 
 def _delete_sheet(workbook: Workbook, op: dict[str, Any]) -> None:
@@ -61,6 +56,7 @@ def _cols(workbook: Workbook, op: dict[str, Any]) -> None:
     sheet = _sheet(workbook, op["sheet"])
     first, _, last = str(op["cols"]).partition(":")
     start, end = column_index_from_string(first), column_index_from_string(last or first)
+    split_groups(sheet, start, end)
     for index in range(start, end + 1):
         letter = get_column_letter(index)
         inherited = letter not in sheet.column_dimensions
@@ -86,15 +82,33 @@ def _rows(workbook: Workbook, op: dict[str, Any]) -> None:
 
 
 def _freeze(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).freeze_panes = op.get("at") or None
+    from openpyxl.worksheet.views import Selection
+
+    sheet = _sheet(workbook, op["sheet"])
+    view = sheet.sheet_view
+    # openpyxl adds a selection for each pane to those of the panes before, and Excel cannot
+    # open a sheet with more than four.
+    active = next(
+        (s for s in view.selection if s.pane == (view.pane and view.pane.activePane)), None
+    )
+    kept = active or (view.selection[0] if view.selection else Selection())
+    view.selection = [Selection(activeCell=kept.activeCell, sqref=kept.sqref)]
+    view.pane = None
+    sheet.freeze_panes = op.get("at") or None
 
 
 def _merge(workbook: Workbook, op: dict[str, Any]) -> None:
+    from openpyxl.worksheet.cell_range import CellRange
+
     sheet = _sheet(workbook, op["sheet"])
     if op.get("undo"):
         sheet.unmerge_cells(op["range"])
-    else:
-        sheet.merge_cells(op["range"])
+        return
+    wanted = CellRange(op["range"])
+    for merged in sheet.merged_cells.ranges:
+        if merged.coord != wanted.coord and not merged.isdisjoint(wanted):
+            raise ValueError(f"{wanted.coord} overlaps the merged cells {merged.coord}; undo those")
+    sheet.merge_cells(op["range"])
 
 
 def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any:
@@ -138,22 +152,24 @@ def _chart_object(kind: str, stacked: bool, labels: bool, split: int = 3) -> Any
             splitPos=split,
             dLbls=shown,
         )
-    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart, "scatter": ScatterChart}
+    if kind == "scatter":
+        return ScatterChart(scatterStyle="lineMarker", dLbls=shown)
+    kinds = {"line": LineChart, "pie": PieChart, "area": AreaChart}
     return kinds[kind](dLbls=shown)
 
 
-def _series_columns(ref: str, columns: list[str]) -> list[int]:
-    """The source columns named in `columns` (letters such as "D"), each inside the source and
-    after its category column, so a chart can take some of a table's columns as they are."""
+def _series_columns(ref: str, columns: list[str], *, separate_x: bool = False) -> list[int]:
+    """Select y columns in caller order. A separate x range frees the first source column."""
     from openpyxl.utils import column_index_from_string
 
     min_col, _, max_col, _ = _bounds(ref)
     picked = [column_index_from_string(str(c).strip().upper()) for c in columns]
-    outside = [c for c, i in zip(columns, picked, strict=True) if not min_col < i <= max_col]
+    first = min_col if separate_x else min_col + 1
+    outside = [c for c, i in zip(columns, picked, strict=True) if not first <= i <= max_col]
     if outside:
+        hint = "inside the source" if separate_x else "after its first (category) column"
         raise ValueError(
-            f"`columns` {outside} are not series columns of {ref!r}: name letters after its "
-            "first (category) column"
+            f"`columns` {outside} are not series columns of {ref!r}: name letters {hint}"
         )
     return picked
 
@@ -172,9 +188,11 @@ def _chart_series(
 
     min_col, min_row, max_col, max_row = _bounds(ref)
     if by_rows:
+        if x is not None or columns:
+            raise ValueError("`by_rows` uses row series; omit column selectors `x` and `columns`")
         _row_series(chart, source, (min_col, min_row, max_col, max_row), kind)
         return
-    if columns:
+    if columns and x is None:
         categories = Reference(source, min_col=min_col, min_row=min_row + 1, max_row=max_row)
         for col in _series_columns(ref, columns):
             values = Reference(source, min_col=col, min_row=min_row, max_row=max_row)
@@ -186,15 +204,19 @@ def _chart_series(
             chart.set_categories(categories)
         return
     if x is not None:
-        # A scatter whose x values are another column than the first: every source column is a
-        # series of y values over them.
+        # With an independent x range, even the first source column can be a y series.
         if kind != "scatter":
             raise ValueError("`x` names a scatter chart's x values; other charts use `source`")
         x_col, x_top, x_last_col, x_bottom = _bounds(x_ref)
         if x_col != x_last_col or x_bottom - x_top != max_row - min_row - 1:
             raise ValueError(f"`x` {x_ref!r} is one column as long as the source's values")
         xs = Reference(x, min_col=x_col, min_row=x_top, max_row=x_bottom)
-        for col in range(min_col, max_col + 1):
+        selected = (
+            _series_columns(ref, columns, separate_x=True)
+            if columns
+            else range(min_col, max_col + 1)
+        )
+        for col in selected:
             values = Reference(source, min_col=col, min_row=min_row, max_row=max_row)
             chart.series.append(Series(values, xs, title_from_data=True))
         return
@@ -263,7 +285,7 @@ def _text_categories(workbook: Workbook, series: Any) -> None:
         series.cat = AxDataSource(strRef=StrRef(f=ref.f))
 
 
-def _cache_series(workbook: Workbook, chart: Any) -> None:
+def cache_series(workbook: Workbook, chart: Any) -> None:
     """Write each series' values and labels into the chart itself, as Excel does. A program that
     shows a chart without recalculating the workbook (a file preview, a web viewer, a checker
     that reads the chart part) otherwise finds a chart with no data. A cache that can't be known
@@ -306,7 +328,7 @@ def refresh_chart_caches(workbook: Workbook) -> None:
     later write changed would otherwise leave its chart showing the old value."""
     for sheet in workbook.worksheets:
         for chart in getattr(sheet, "_charts", []):
-            _cache_series(workbook, chart)
+            cache_series(workbook, chart)
 
 
 def _colours(given: list[str], count: int) -> list[str]:
@@ -338,8 +360,13 @@ def _colour_series(chart: Any, kind: str, given: list[str]) -> None:
             series.graphicalProperties.line = LineProperties(noFill=True)
         elif kind == "line":
             series.graphicalProperties.line.solidFill = color
+            # Excel bends a line through its points when the file doesn't say.
+            _set(series, smooth=False)
         else:
             series.graphicalProperties.solidFill = color
+            if kind in ("column", "bar"):
+                # Excel draws a negative bar white when the file doesn't say.
+                _set(series, invertIfNegative=False)
 
 
 def _rich(text: str | None, font: dict[str, Any] | None, bold: bool = False) -> Any:
@@ -359,6 +386,25 @@ def _title(text: str | None, font: dict[str, Any] | None, bold: bool = False) ->
     if not text:
         return None
     return Title(tx=_rich(text, font, bold), overlay=False) if font else text
+
+
+def _split_some(chart: Any, given: int | None) -> None:
+    """Leave the main pie a slice of its own: with every one in the second, it is one colour."""
+    left, first, right, last = _bounds(chart.series[0].val.numRef.f.rsplit("!", 1)[-1])
+    slices = max(last - first, right - left) + 1
+    if slices < 2:
+        raise ValueError("A second pie needs at least two slices: use kind `pie`")
+    if given is not None and given >= slices:
+        raise ValueError(f"`split` {given} moves all {slices} slices out of the main pie: lower it")
+    _set(chart, splitPos=min(chart.splitPos, slices - 1))
+
+
+def _keep_off_the_plot(chart: Any, kind: str) -> None:
+    """Excel lays a title or a legend over the plot when the file doesn't say."""
+    axes = [] if kind in PIE_KINDS else [chart.x_axis, chart.y_axis]
+    for item in (chart.legend, *(owner.title for owner in (chart, *axes))):
+        if item is not None:
+            _set(item, overlay=False)
 
 
 def _run_font(font: dict[str, Any] | None, bold: bool = False) -> Any:
@@ -476,23 +522,17 @@ def _axes(chart: Any, op: dict[str, Any]) -> None:
 _TEXT_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?")
 
 
-def _text_number(value: Any) -> tuple[float, str | None] | None:
-    """A number written as text ("82", "1,240", "28.67%") and the format that keeps its look."""
-    if not isinstance(value, str) or not _TEXT_NUMBER.fullmatch(text := value.strip()):
-        return None
-    digits = text.rstrip("%").replace(",", "")
-    number = float(digits) if "." in digits else int(digits)
-    if not text.endswith("%"):
-        return number, None
-    decimals = len(digits.partition(".")[2])
-    return number / 100, "0." + "0" * decimals + "%" if decimals else "0%"
+def _is_text_number(value: Any) -> bool:
+    """A number written as text: "82", "1,240", "28.67%"."""
+    return isinstance(value, str) and bool(_TEXT_NUMBER.fullmatch(value.strip()))
 
 
-def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
-    """Excel plots a value cell holding a number as text as 0, so a chart over a pasted table
-    (a survey export writes its counts as text) shows nothing; a person converts them first."""
+def _refuse_text_numbers(workbook: Workbook, chart: Any) -> None:
+    """Excel plots a number written as text as 0. A chart must not retype the cells it shows:
+    a code can lose its zeros, and another formula may compare the text."""
     from openpyxl.utils.cell import range_to_tuple
 
+    found: list[str] = []
     for series in chart.series:
         for source in (series.val, series.yVal, series.xVal):
             ref = getattr(source, "numRef", None)
@@ -503,12 +543,13 @@ def _numbers_from_text(workbook: Workbook, chart: Any) -> None:
             if name not in workbook.sheetnames:
                 continue
             for row in workbook[name].iter_rows(min_row, max_row, min_col, max_col):
-                for cell in row:
-                    if (found := _text_number(cell.value)) is None:
-                        continue
-                    cell.value, number_format = found
-                    if number_format:
-                        cell.number_format = number_format
+                found += [f"{name}!{c.coordinate}" for c in row if _is_text_number(c.value)]
+    if found:
+        shown = ", ".join(found[:8]) + (f" and {len(found) - 8} more" if len(found) > 8 else "")
+        raise ValueError(
+            f"{shown}: numbers written as text, which Excel plots as 0. Write them as numbers "
+            'first (28.67% is 0.2867 with "num": "0.00%"), or name only number columns in `columns`'
+        )
 
 
 def _chart_source(source: str, default_sheet: str) -> tuple[str, str]:
@@ -555,7 +596,9 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
         op.get("columns"),
         bool(op.get("by_rows")),
     )
-    _numbers_from_text(workbook, chart)
+    _refuse_text_numbers(workbook, chart)
+    if op["kind"] in ("pie_of_pie", "bar_of_pie"):
+        _split_some(chart, op.get("split"))
     if op.get("legend") is False:
         chart.legend = None
     font = op.get("font")
@@ -570,10 +613,14 @@ def _chart(workbook: Workbook, op: dict[str, Any]) -> None:
             # openpyxl puts both value axes on the left; a reader that finds the axes by their
             # side sees no horizontal one.
             _set(chart.x_axis, axPos="b")
+        else:
+            # Next to the axis, a category's name stands on its negative bar.
+            _set(chart.x_axis, tickLblPos="low")
         if op.get("gridlines") is False:
             _set(chart.x_axis, majorGridlines=None)
             _set(chart.y_axis, majorGridlines=None)
         _axes(chart, op)
+    _keep_off_the_plot(chart, op["kind"])
     _colour_series(chart, op["kind"], op.get("colors", []))
     if op.get("point_labels"):
         _point_labels(workbook, chart, op["point_labels"], source_name, font)
@@ -624,7 +671,7 @@ def _scale(colors: list[str]) -> Any:
     return ColorScale(cfvo=kinds, color=[Color(rgb=c) for c in colors])
 
 
-def _conditional_rule(op: dict[str, Any]) -> Any:
+def conditional_rule(op: dict[str, Any]) -> Any:
     from openpyxl.formatting.rule import DataBar, FormatObject, Rule
     from openpyxl.styles import Font, PatternFill
     from openpyxl.styles.colors import Color
@@ -651,14 +698,20 @@ def _conditional_rule(op: dict[str, Any]) -> Any:
 
 
 def _conditional(workbook: Workbook, op: dict[str, Any]) -> None:
-    _sheet(workbook, op["sheet"]).conditional_formatting.add(op["range"], _conditional_rule(op))
+    _sheet(workbook, op["sheet"]).conditional_formatting.add(op["range"], conditional_rule(op))
 
 
-def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
+def validation_rule(op: dict[str, Any]) -> Any:
     from openpyxl.worksheet.datavalidation import DataValidation
 
     if "list" in op:
-        formula = '"' + ",".join(str(v) for v in op["list"]) + '"'
+        items = [str(v) for v in op["list"]]
+        if divided := [item for item in items if "," in item]:
+            raise ValueError(
+                f"Excel would split {divided[0]!r} at its comma into several choices; write the "
+                "choices to cells and give their range as `source`"
+            )
+        formula = '"' + ",".join(items).replace('"', '""') + '"'
     else:
         formula = str(op["source"]) if str(op["source"]).startswith("=") else "=" + op["source"]
     message = str(op["message"]) if op.get("message") else None
@@ -670,7 +723,11 @@ def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
         showErrorMessage=message is not None,
     )
     validation.add(op["range"])
-    _sheet(workbook, op["sheet"]).add_data_validation(validation)
+    return validation
+
+
+def _validation(workbook: Workbook, op: dict[str, Any]) -> None:
+    _sheet(workbook, op["sheet"]).add_data_validation(validation_rule(op))
 
 
 def _print(workbook: Workbook, op: dict[str, Any]) -> None:
@@ -680,24 +737,32 @@ def _print(workbook: Workbook, op: dict[str, Any]) -> None:
     if op.get("fit_width"):
         from openpyxl.worksheet.properties import PageSetupProperties
 
-        sheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        if sheet.sheet_properties.pageSetUpPr is None:
+            sheet.sheet_properties.pageSetUpPr = PageSetupProperties()
+        _set(sheet.sheet_properties.pageSetUpPr, fitToPage=True)
         sheet.page_setup.fitToWidth, sheet.page_setup.fitToHeight = int(op["fit_width"]), 0
     if op.get("repeat_rows"):
         sheet.print_title_rows = str(op["repeat_rows"])
+        sheet.defined_names.pop("_xlnm.Print_Titles", None)
     if op.get("area"):
         sheet.print_area = str(op["area"])
+        # One worked out by a formula would stand beside it.
+        sheet.defined_names.pop("_xlnm.Print_Area", None)
 
 
 def _name(workbook: Workbook, op: dict[str, Any]) -> None:
     from openpyxl.workbook.defined_name import DefinedName
 
     ref = str(op["ref"]).lstrip("=")
+    # Excel takes Budget and BUDGET for one name.
+    for known in list(workbook.defined_names):
+        if known.casefold() == str(op["name"]).casefold():
+            del workbook.defined_names[known]
     workbook.defined_names[str(op["name"])] = DefinedName(str(op["name"]), attr_text=ref)
 
 
 APPLY: dict[str, Callable[[Workbook, dict[str, Any]], None]] = {
     "add_sheet": _add_sheet,
-    "rename_sheet": _rename_sheet,
     "delete_sheet": _delete_sheet,
     "tab_color": _tab_color,
     "cols": _cols,
@@ -713,11 +778,18 @@ APPLY: dict[str, Callable[[Workbook, dict[str, Any]], None]] = {
 }
 
 
-def apply_ops(workbook: Workbook, ops: list[dict[str, Any]]) -> None:
+def apply_ops(
+    workbook: Workbook,
+    ops: list[dict[str, Any]],
+    checkboxes: Callable[[Workbook, dict[str, Any]], None] = lambda *_: None,
+) -> None:
+    """In the order given, because an operation may need what an earlier one made. The sheets
+    are renamed already (`sheet_names.py`)."""
     from openpyxl.utils.exceptions import CellCoordinatesException
 
+    known = {**APPLY, "checkboxes": checkboxes, "rename_sheet": lambda *_: None}
     for index, op in enumerate(ops):
         try:
-            APPLY[op["op"]](workbook, op)
+            known[op["op"]](workbook, op)
         except (ValueError, KeyError, TypeError, CellCoordinatesException) as exc:
             raise ValueError(f"ops[{index}] ({op['op']}): {exc}") from None
