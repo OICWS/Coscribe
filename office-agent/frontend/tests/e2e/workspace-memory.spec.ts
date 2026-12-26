@@ -37,6 +37,41 @@ test("the Memory dock confirms discarding and keeps the confirmation modal", asy
   await expect(picker).toBeVisible();
 });
 
+test("a rule's choices and its question open over the rule editor", async ({ page }) => {
+  await page.route("**/api/threads/*/rules", (route) =>
+    route.fulfill({ json: { workspace: "e2e", revision: "r1", editable: true, windows: false, rules: [] } }),
+  );
+  await page.goto(freshThreadPath("workspace-rules"));
+  await waitForConnected(page);
+  const picker = page.getByTitle("Choose this conversation's workspace");
+  const name = (await picker.innerText()).trim();
+  await picker.click();
+  await expect(page.getByRole("button", { name: /^Rules$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit " + name, exact: true }).click();
+  await page.getByRole("button", { name: /^Rules / }).click();
+  await page.getByRole("button", { name: "Add a rule" }).click();
+
+  const editor = page.getByRole("dialog", { name: "Add a rule" });
+  await expect(editor.getByRole("textbox", { name: "Description" })).toBeFocused();
+  await editor.getByRole("button", { name: "Action", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Write a file" }).click();
+  await expect(editor.getByRole("button", { name: "Action", exact: true })).toHaveText("Write a file");
+  await editor.getByRole("textbox", { name: "Description" }).fill("Reports");
+
+  const question = page.getByRole("dialog", { name: "Discard unsaved changes?" });
+  for (let time = 0; time < 3; time += 1) {
+    await page.keyboard.press("Escape");
+    await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(question).toHaveCount(0);
+    await expect(editor.getByRole("textbox", { name: "Description" })).toHaveValue("Reports");
+  }
+  await page.keyboard.press("Escape");
+  await question.getByRole("button", { name: "Discard changes" }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add a rule" })).toBeVisible();
+});
+
 
 // Use deterministic route responses for the successful-write UI ordering. The real service
 // and persistence path are also covered separately below, never by this fixture.
@@ -234,6 +269,35 @@ test("Memory saves and reopens only the active workspace's reviewed note", async
     await expect(pending).toHaveCount(0);
     await expect(draft).toHaveCount(0);
     expect(targetReads).toHaveLength(2);
+    const ruleRequests: string[] = [];
+    page.on("request", r => { if (r.url().endsWith("/rules")) ruleRequests.push(r.method()); });
+    await picker.click();
+    await page.getByRole("button", { name: "Edit " + names[1], exact: true }).click();
+    await expect(page.getByText("Switch a conversation to this workspace to review its rules.", { exact: true })).toBeVisible();
+    expect(ruleRequests).toEqual([]);
+    await page.keyboard.press("Escape");
+    await picker.click();
+    await page.getByRole("button", { name: "Edit " + names[0], exact: true }).click();
+    await page.getByRole("button", { name: /^Rules Review/ }).click();
+    const rules = page.getByRole("dialog", { name: /^Rules/ });
+    await rules.getByRole("button", { name: "Add a rule" }).click();
+    const editor = page.getByRole("dialog", { name: "Add a rule" });
+    await editor.getByRole("textbox", { name: "Description" }).fill("CI draft rule");
+    await editor.getByRole("button", { name: "Action", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "Write a file" }).click();
+    await editor.getByRole("button", { name: "Applies to", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "A folder and its subfolders" }).click();
+    await editor.getByRole("textbox", { name: "Folder path" }).fill("drafts");
+    await expect(editor.getByText("Write(drafts/**)", { exact: true })).toBeVisible();
+    const savedRule = page.waitForResponse(r => r.url().endsWith("/rules") && r.request().method() === "PUT");
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    expect((await savedRule).status()).toBe(200);
+    await expect(rules.getByRole("button", { name: /CI draft rule/ })).toBeVisible();
+    await rules.getByRole("button", { name: "Close rules" }).click();
+    await page.getByRole("button", { name: /^Rules Review/ }).click();
+    await expect(rules.getByRole("button", { name: /CI draft rule/ })).toBeVisible();
+    await rules.getByRole("button", { name: "Close rules" }).click();
+    await page.keyboard.press("Escape");
   } finally {
     for (const id of created) await send("/api/environments/" + id, {}, "DELETE");
     rmSync(root, { recursive: true, force: true });
