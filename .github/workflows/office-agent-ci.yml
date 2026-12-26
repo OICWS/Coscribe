@@ -51,6 +51,12 @@ jobs:
 
   checks:
     outputs:
+      # Temporary. Only the first synchronization from the approved pilot can opt in.
+      pair: >-
+        ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' &&
+            github.event.pull_request.number == 2023 && github.run_attempt == '1' &&
+            github.event.before == '5fa239f274e78d8834ff69bf6d13ba576639e1cb' &&
+            steps.scope.outputs.scope == 'full' && steps.scope.outputs.tests == '' }}
       mode: ${{ steps.route.outputs.mode }}
       base: ${{ steps.route.outputs.base }}
       plan: ${{ steps.plan.outputs.plan }}
@@ -275,10 +281,52 @@ jobs:
       - uses: ./.github/actions/openxml-check
         if: needs.checks.outputs.openxml == format('{0}', matrix.number)
       - run: python -m scripts.linux_shards run ${{ matrix.number }}
+        env:
+          PYTEST_PLUGINS: ${{ needs.checks.outputs.pair == 'true' && 'scripts.linux_trial' || '' }}
+          TRIAL_ARM: ${{ matrix.number }}
+      - if: needs.checks.outputs.pair == 'true'
+        run: mv "$RUNNER_TEMP/trial.json" "$RUNNER_TEMP/result/trial.json"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ github.run_attempt }}-${{ matrix.number }}
           path: ${{ runner.temp }}/result
+          if-no-files-found: error
+
+  # One independent control, outside the required job graph and shard artifact namespace.
+  serial-control:
+    needs: checks
+    if: needs.checks.outputs.pair == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env: *selection
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - *python
+      - *uv
+      - uses: actions/setup-node@v4
+        with: *node
+      - run: npm ci
+        working-directory: office-agent/frontend
+      - *install
+      - uses: ./.github/actions/openxml-check
+      - run: bash scripts/check.sh
+        env:
+          COSCRIBE_COVERAGE: "1"
+          PYTEST_PLUGINS: scripts.linux_trial
+          TRIAL_ARM: serial
+      - name: Coverage of the changed lines
+        env: *pr
+        run: *changed
+      - run: |
+          mkdir "$RUNNER_TEMP/serial"
+          mv "$RUNNER_TEMP/trial.json" coverage.xml diff-coverage.json "$RUNNER_TEMP/serial/"
+          mv .coverage "$RUNNER_TEMP/serial/coverage.data"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: serial-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/serial
           if-no-files-found: error
 
   # GitHub accepts a skipped required job. Even a cancelled prerequisite must reach this check.
