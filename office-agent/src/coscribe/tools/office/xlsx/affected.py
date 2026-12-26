@@ -28,6 +28,7 @@ _STRETCHING = {"SUMIF", "AVERAGEIF"}
 _CELLS = re.compile(r"(\$?)([A-Z]{1,3})(\$?)([0-9]+)(?::(\$?)([A-Z]{1,3})(\$?)([0-9]+))?", re.I)
 _COLUMNS = re.compile(r"(\$?)([A-Z]{1,3}):(\$?)([A-Z]{1,3})", re.I)
 _ROWS = re.compile(r"(\$?)([0-9]+):(\$?)([0-9]+)")
+_INDEX_END = re.compile(r":\s*INDEX\s*\(", re.I)
 _MAX_PASSES = 40
 _MAX_FILLED = 100_000
 
@@ -41,6 +42,29 @@ class Reads:
     areas: set[tuple[str, Area]] = field(default_factory=set)
     # Some input could not be told from the text.
     unknown: bool = False
+    index_end: bool = False
+
+
+def _index_area(start: str, arguments: list[Any]) -> Area | None:
+    """The rectangle from a fixed cell to every possible result of INDEX.
+
+    A single local range must be the entire first argument. Its nearest corner
+    can be several rows or columns away from the start of the outer range.
+    """
+    if ":" in start or len(arguments) != 2 or arguments[1].value != ",":
+        return None
+    if not start.isascii() or not arguments[0].value.isascii():
+        return None
+    first = _area(start)
+    last = _area(arguments[0].value)
+    if first is None or last is None:
+        return None
+    return (
+        min(first[0], last[0]),
+        min(first[1], last[1]),
+        max(first[2], last[2]),
+        max(first[3], last[3]),
+    )
 
 
 class References:
@@ -62,6 +86,18 @@ class References:
                 if defined.function or defined.vbProcedure:
                     continue
                 self._names[name.casefold()][sheet] = defined.attr_text
+        self._named_index = any(
+            _INDEX_END.search(text)
+            for names in self._names.values()
+            for text in names.values()
+            if text
+        )
+
+    def uses_index_end(self, text: str, owner: Cell) -> bool:
+        # Only a name could hide the range operator from the formula's text.
+        if not self._named_index and not _INDEX_END.search(text):
+            return False
+        return self.read(text, owner).index_end
 
     def read(self, formula: str, owner: Cell | None = None) -> Reads:
         """`formula` without its `=`. A chart or a control has no owner."""
@@ -80,14 +116,29 @@ class References:
             tokens = Tokenizer("=" + formula).items
         except (TokenizerError, IndexError):
             found.unknown = True
+            found.index_end |= bool(_INDEX_END.search(formula))
             return
+        if _INDEX_END.search(formula):
+            # A quoted example in a formula is just text.
+            code = "".join(t.value if t.subtype != "TEXT" else '""' for t in tokens)
+            found.index_end |= bool(_INDEX_END.search(code))
         stretch = False
-        for token in tokens:
+        for i, token in enumerate(tokens):
             if token.type == "FUNC" and token.subtype == "OPEN":
                 called = token.value[:-1].upper()
+                if (
+                    owner
+                    and not inside
+                    and called.endswith(":INDEX")
+                    and "index" not in self._names
+                    and (area := _index_area(token.value.rpartition(":")[0], tokens[i + 1 : i + 3]))
+                ):
+                    # The remaining tokens still contribute all selector dependencies.
+                    found.areas.add((owner[0], area))
+                    continue
                 name = called.removeprefix("_XLFN.").removeprefix("_XLWS.")
                 stretch |= name in _STRETCHING
-                # `A1:INDEX(` is a range whose end only the calculation knows.
+                # A range with no static bound can reach beyond its written operands.
                 found.unknown |= name in _VOLATILE or name.startswith("GET.") or ":" in name
                 if name.rpartition("!")[2].casefold() in self._names:
                     # A name can stand for a LAMBDA with inputs of its own.

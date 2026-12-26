@@ -21,6 +21,7 @@ from coscribe_xlsx import snapshot
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
+from .affected import Cell, References
 from .calc import NO_PREDICTIONS
 from .original import Original
 from .scope import Scope
@@ -201,12 +202,22 @@ class WorkbookEdit(SingleFileCommit):
                 "Formula value unverified at " + ", ".join(missing["cells"]) + ". " + missing["why"]
             )
 
-    def verify(self, candidate: Path, workbook: Any, recalc: dict[str, Any]) -> None:
+    def verify(
+        self,
+        candidate: Path,
+        workbook: Any,
+        recalc: dict[str, Any],
+        *,
+        recalculated: set[Cell] | None = None,
+    ) -> None:
+        from openpyxl.utils.cell import coordinate_to_tuple
+
         self.require_checked(recalc)
         self.candidate = candidate
         self.checked = hashlib.sha256(candidate.read_bytes()).digest()
         after = snapshot(candidate, workbook)
         before = self.scope.before
+        references = References(workbook)
         unknown = []
         unresolved_names = []
         for key, value in after.items():
@@ -214,7 +225,19 @@ class WorkbookEdit(SingleFileCommit):
             if kind != "cell" or value[0] != "f":
                 continue
             cache = (sheet, "recalculated", address)
+            text = value[1] if isinstance(value[1], str) else value[1].get("text") or ""
+            cell = (sheet, *coordinate_to_tuple(address))
             if cache not in after or recalc["status"] == "skipped":
+                unknown.append(f"{sheet}!{address}")
+            # The calculator cannot verify INDEX as a range endpoint. Even a numeric
+            # result can hide its error inside IFERROR. Only a patch can show that
+            # the original formula and cache were outside the recalculation.
+            elif references.uses_index_end(text.removeprefix("="), cell) and (
+                recalculated is None
+                or cell in recalculated
+                or before.get(key) != value
+                or before.get(cache) != after[cache]
+            ):
                 unknown.append(f"{sheet}!{address}")
             # A formerly usable value cannot prove a name is missing in Excel, and
             # the calculator cannot vouch for a saved value it failed to compute.
