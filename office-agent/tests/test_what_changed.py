@@ -3,7 +3,9 @@
 import json
 import time
 from io import BytesIO
+from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from zipfile import ZipFile
 
@@ -17,7 +19,7 @@ from openpyxl.styles import Font
 from pptx import Presentation
 from pptx.util import Pt
 
-from coscribe.tools import _what_changed
+from coscribe.tools import _compare_documents, _what_changed
 from coscribe.tools._compare_documents import TooLong, at_most, changed_runs
 from coscribe.tools._what_changed import EarlierFiles, after_a_tool, what_changed
 from coscribe.tools.exec import scripts
@@ -324,7 +326,9 @@ def test_a_file_held_by_another_program_after_the_save_is_still_a_save(
 def test_a_comparison_that_takes_too_long_says_so(
     many: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(_what_changed, "_SECONDS", 0.05)
+    # The deadline is tested independently of how busy the Windows runner is.
+    clock = count(0.0, _what_changed._SECONDS + 1 if many else 0.0)
+    monkeypatch.setattr(_compare_documents, "time", SimpleNamespace(monotonic=clock.__next__))
     order = range(4000) if many else range(1)
     before = _letter(*(f"Item {n}" for n in order))
     after = _letter(*(f"Item {n if n % 2 else 3998 - n}" for n in order), "End")
@@ -332,6 +336,10 @@ def test_a_comparison_that_takes_too_long_says_so(
     said = what_changed("word", before, after)
     assert time.perf_counter() - started < 5
     assert ("takes too long" in " ".join(said.get("not_compared", []))) is many
+    if many:
+        assert "words and values: comparing these two takes too long" in said["not_compared"]
+    else:
+        assert "not_compared" not in said and isinstance(said["changes"], list)
 
 
 def test_nested_content_controls_are_compared_without_growing(tmp_path: Path) -> None:
