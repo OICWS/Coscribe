@@ -1,3 +1,5 @@
+import { formatDate } from "../../lib/i18n";
+import { brand } from "../../lib/brandCopy";
 import { useEffect, useState } from "react";
 import { createDesignSystem, deleteDesignSystem, getDesignSystem, getDesignSystems } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
@@ -12,7 +14,7 @@ const NONE: DesignSystemSummary[] = [];
 
 function shortDate(iso: string): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return formatDate(date, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function NewSystemForm({ name, onName, onCreate }: { name: string; onName: (name: string | null) => void; onCreate: () => void }) {
@@ -26,17 +28,17 @@ function NewSystemForm({ name, onName, onCreate }: { name: string; onName: (name
     >
       <input
         autoFocus
-        aria-label="New design system name"
+        aria-label={brand("newName")}
         className={`${fieldClass} w-72`}
-        placeholder="Name, for example your company"
+        placeholder={brand("example")}
         value={name}
         onChange={(e) => onName(e.target.value)}
       />
       <button type="submit" className={primaryButtonClass} disabled={name.trim() === ""}>
-        Create
+        {brand("create")}
       </button>
       <button type="button" className={secondaryButtonClass} onClick={() => onName(null)}>
-        Cancel
+        {brand("cancel")}
       </button>
     </form>
   );
@@ -55,7 +57,7 @@ export function DesignSystemsTab({ active, start = null, onDescribe }: { active:
     try {
       setOpen(await getDesignSystem(id));
     } catch {
-      setActionError("Couldn't open that design system.");
+      setActionError(brand("failed"));
     }
   };
 
@@ -101,18 +103,18 @@ export function DesignSystemsTab({ active, start = null, onDescribe }: { active:
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-3">
-        <h2 className="mr-1 flex-1 text-[22px] font-semibold">Design systems</h2>
-        <button type="button" className={`${secondaryButtonClass} flex items-center gap-1.5`} onClick={onDescribe}>Describe it</button>
+        <h2 className="mr-1 flex-1 text-[22px] font-semibold">{brand("title")}</h2>
+        <button type="button" className={`${secondaryButtonClass} flex items-center gap-1.5`} onClick={onDescribe}>{brand("describe")}</button>
         <button type="button" className={`${primaryButtonClass} flex items-center gap-1.5`} disabled={naming !== null} onClick={() => setNaming("")}>
-          <PlusIcon className="h-4 w-4" /> New design system
+          <PlusIcon className="h-4 w-4" /> {brand("newSystem")}
         </button>
       </div>
-      <p className="text-sm leading-relaxed text-[var(--muted)]">A design system is your colors, fonts and spacing, kept once. A deck made with one gets a copy, so changing it later does not move a finished deck.</p>
+      <p className="text-sm leading-relaxed text-[var(--muted)]">{brand("description")}</p>
       {actionError && <p role="alert" className="text-sm text-[var(--danger)]">{actionError}</p>}
       {naming !== null && <NewSystemForm name={naming} onName={setNaming} onCreate={() => void create()} />}
       <FetchRetry status={status} error={error} onRetry={retry} />
       {status === "success" && data.length === 0 && naming === null && (
-        <p className="py-6 text-center text-sm text-[var(--muted)]">No design systems yet.</p>
+        <p className="py-6 text-center text-sm text-[var(--muted)]">{brand("empty")}</p>
       )}
       {data.length > 0 && (
         <ul className="divide-y divide-[var(--border)]">
@@ -120,13 +122,13 @@ export function DesignSystemsTab({ active, start = null, onDescribe }: { active:
             <li key={system.id} className="flex items-center gap-4 py-3.5">
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => void openSystem(system.id)}>
                 <div className="truncate text-[15px] font-medium">{system.name}</div>
-                <div className="mt-0.5 text-xs text-[var(--muted)]">Updated {shortDate(system.updated_at)}</div>
+                <div className="mt-0.5 text-xs text-[var(--muted)]">{brand("updated")} {shortDate(system.updated_at)}</div>
               </button>
               <button type="button" className={secondaryButtonClass} onClick={() => void openSystem(system.id)}>
-                Edit
+                {brand("edit")}
               </button>
               <button type="button" className={secondaryButtonClass} onClick={() => setRemoving(system)}>
-                Delete
+                {brand("delete")}
               </button>
             </li>
           ))}
@@ -134,8 +136,8 @@ export function DesignSystemsTab({ active, start = null, onDescribe }: { active:
       )}
       {removing && (
         <ConfirmDialog
-          title={`Delete ${removing.name}?`}
-          description="Decks already made with it keep their own copy. This can't be undone."
+          title={brand("deleteNamed", { name: removing.name })}
+          description={brand("deleteHint")}
           onCancel={() => setRemoving(null)}
           onConfirm={() => void confirmRemove()}
         />

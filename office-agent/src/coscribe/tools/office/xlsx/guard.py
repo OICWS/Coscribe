@@ -22,6 +22,7 @@ from coscribe_xlsx import snapshot
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from .calc import NO_PREDICTIONS
+from .original import Original
 from .scope import Scope
 
 # A file's parts by what they hold; a kind that has fewer parts after the save was lost.
@@ -97,14 +98,14 @@ def inventory(path: Path) -> Counter[str]:
 
 def load_watching(path: Path) -> tuple[Any, list[str]]:
     """The workbook, and the features openpyxl says it will drop when it saves."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     from .chart_labels import install_chart_readers
 
     install_chart_readers()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        workbook = load_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
+        workbook = open_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
     dropped = sorted(
         {
             str(w.message).split(" is not supported")[0]
@@ -112,7 +113,28 @@ def load_watching(path: Path) -> tuple[Any, list[str]]:
             if "will be removed" in str(w.message)
         }
     )
+    _keep_properties(path, workbook)
     return workbook, dropped
+
+
+def _keep_properties(path: Path, workbook: Any) -> None:
+    """The document's own title, author and dates. openpyxl looks for them in one fixed place,
+    and signs the file as its author when they are elsewhere or missing."""
+    from coscribe_xlsx.parts import resolve_part
+    from lxml import etree
+    from openpyxl.packaging.core import DocumentProperties
+
+    creator = None
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        links = archive.read("_rels/.rels") if "_rels/.rels" in names else b"<none/>"
+        for link in etree.fromstring(links):
+            part = resolve_part("", link.get("Target", "")).lstrip("/")
+            if link.get("Type", "").endswith("/core-properties") and part in names:
+                root = etree.fromstring(archive.read(part))
+                workbook.properties = DocumentProperties.from_tree(root)
+                creator = root.findtext("{http://purl.org/dc/elements/1.1/}creator")
+    workbook.properties.creator = creator
 
 
 def losses(
@@ -151,6 +173,7 @@ class WorkbookEdit(SingleFileCommit):
     def __init__(self, path: Path, action: str) -> None:
         self.files = CommitFiles({}, path)
         self.scope = Scope({})
+        self.original: Original
         self.candidate: Path
         self.checked: bytes
         self.changes: dict[str, list[str]]

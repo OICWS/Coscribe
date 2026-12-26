@@ -94,12 +94,15 @@ def _check_document(path: Path) -> bool:
             # The body is streamed; headers, footers and notes are small and counted by the
             # same function CheckDocument uses.
             return _body_has_revisions(archive) or bool(changes_outside_the_body(path))
+    except _WordPreviewError:
+        raise
     except (
         BadZipFile,
         EOFError,
         LookupError,
         ParseError,
         RuntimeError,
+        ValueError,
         XMLSyntaxError,
         zlib.error,
     ):

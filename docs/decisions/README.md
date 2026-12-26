@@ -21,7 +21,7 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0008](0008-conversations-can-message-each-other.md) | Conversations can message each other (opt-in replaced by 0023) |
 | [0009](0009-a-structure-period-then-growth-for-ai-sessions.md) | A structure period, so AI sessions can keep up with growth to 1M lines (narrowed by 0059) |
 | [0010](0010-office-files-are-compiled-from-whole-page-sources.md) | Office files are compiled from whole-page sources; open-source code is reused as owned copies |
-| [0011](0011-workbooks-are-written-as-engine-neutral-blocks.md) | Workbooks are written as engine-neutral blocks; Excel engines come in stages (stage-1 engine superseded by 0012) |
+| [0011](0011-workbooks-are-written-as-engine-neutral-blocks.md) | Workbooks are written as engine-neutral blocks; Excel engines come in stages (stage-1 engine superseded by 0012; narrowed by 0091) |
 | [0012](0012-the-product-does-not-depend-on-libreoffice.md) | The product does not depend on LibreOffice (what it forbids superseded by 0026) |
 | [0013](0013-word-documents-gain-a-document-style-not-a-script-route.md) | Word documents gain a document style, not a script route |
 | [0014](0014-office-files-are-shown-in-the-app-as-panels.md) | Office files are shown in the app as panels; changes to them go through the backend (narrowed by 0025 and 0027) |
@@ -92,7 +92,15 @@ documents may not say it again (`tests/test_doc_freshness.py`).
 | [0080](0080-duet-merges-accepted-pull-requests-that-need-no-planner-check.md) | Duet merges accepted pull requests that need no planner check (accepted; changes 0078; changed by 0081; who merges changed by 0089) |
 | [0081](0081-duet-plans-routine-batches-the-coordinator-oversees.md) | Duet plans routine batches; the coordinator session oversees (accepted; changes 0080; who merges changed by 0089) |
 | [0082](0082-generated-icons-keep-their-svg-owner.md) | Isolated grouped icon edits preserve the authored SVG (proposed, narrows 0016) |
-| [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (proposed, Excel first) |
-| [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078) |
+| [0084](0084-verified-office-edits.md) | Verify changes to existing Office files before publication (accepted; Excel, Word, PowerPoint, PDF and scoped scripts) |
+| [0085](0085-the-merger-turns-on-auto-merge-after-reading-the-diff.md) | The merger turns on auto-merge after reading the diff (accepted; changes 0006, 0007, 0078; when E2E runs changed by 0092) |
 | [0086](0086-app-language.md) | The UI is offered in English and Simplified Chinese (accepted) |
 | [0089](0089-one-agent-merges-and-any-agent-can-hold.md) | One agent merges, and any agent can hold a pull request (accepted; changes who merges in 0070, 0078, 0080 and 0081) |
+| [0090](0090-an-unmodelled-change-is-never-clean.md) | A change the comparison does not model is never clean (accepted; extends 0084) |
+| [0091](0091-plain-cell-values-are-patched-into-the-workbook.md) | Plain cell values are patched into the workbook (accepted for this kind of edit; narrows 0011, builds on 0090; extended by 0094) |
+| [0092](0092-full-checks-once-before-the-merge.md) | The full checks run once, before the merge, and CI limits what agents start (accepted; changes 0085) |
+| [0093](0093-slide-edit-ownership.md) | Route slide edits by owner and share native operations (proposed) |
+| [0094](0094-formulas-looks-and-new-cells-are-patched-too.md) | Formulas, looks and new cells are patched into the workbook too (accepted; extends 0091; extended by 0097) |
+| [0095](0095-a-structure-change-takes-its-references-along.md) | A structure change takes its references along, or is refused (accepted; builds on 0084, 0090 and 0094) |
+| [0097](0097-a-new-sheet-is-added-to-the-workbooks-own-parts.md) | A new sheet is added to the workbook's own parts (accepted; extends 0091 and 0094; extended by 0098) |
+| [0098](0098-charts-and-settings-are-written-into-the-workbooks-own-parts.md) | Charts and settings are written into the workbook's own parts (accepted; extends 0091, 0094 and 0097) |

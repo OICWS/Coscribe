@@ -1,8 +1,10 @@
 import { formatDate } from "../../lib/i18n";
 import { copy } from "./copy";
+import { useSentText } from "../../lib/useSentText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getDocComments, type DocComment } from "../../lib/docComments";
+import { authorName, isAnswered } from "../../lib/slideComments";
 import { CloseIcon, FilterIcon, MoreIcon } from "../icons";
 import { PanelCommentButton } from "../artifacts";
 import { SlideMenu, type MenuEntry } from "../slides";
@@ -28,13 +30,24 @@ export function useDocComments(threadId: string, path: string, refreshKey: strin
   useEffect(() => {
     void refresh();
   }, [refresh, refreshKey]);
-  const waiting = comments.some((c) => c.sent && !c.resolved && !c.replies.some((r) => r.author === "coscribe"));
+  const waiting = comments.some((c) => c.sent && !c.resolved && !isAnswered(c));
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh(), ANSWER_POLL_MS);
     return () => clearInterval(timer);
   }, [waiting, refresh]);
-  const act = useCallback((job: Promise<unknown>) => job.then(refresh, (e: unknown) => setFailed(copy("writeFailed", { reason: e instanceof Error ? e.message : String(e) }))), [refresh]);
+  // Whether it was stored: what was typed for it stays in its box when it was not.
+  const act = useCallback(
+    (job: Promise<unknown>): Promise<boolean> =>
+      job.then(
+        () => refresh().then(() => true),
+        (e: unknown) => {
+          setFailed(copy("writeFailed", { reason: e instanceof Error ? e.message : String(e) }));
+          return false;
+        },
+      ),
+    [refresh],
+  );
   return { comments, failed, refresh, act };
 }
 
@@ -102,13 +115,13 @@ function Card({
   focused: boolean;
   hint: string;
   onResolve: (resolved: boolean) => void;
-  onReply: (text: string) => void;
-  onEdit: (text: string) => void;
+  onReply: (text: string) => Promise<boolean>;
+  onEdit: (text: string) => Promise<boolean>;
   onDelete: () => void;
 }) {
   const [menu, setMenu] = useState<DOMRect | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [reply, setReply] = useState("");
+  const reply = useSentText();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView({ block: "nearest" });
@@ -117,13 +130,13 @@ function Card({
     { label: copy("edit"), onSelect: () => setEditing(comment.text) },
     { label: copy("delete"), danger: true, onSelect: onDelete },
   ];
-  const answered = comment.replies.some((r) => r.author === "coscribe");
+  const answered = isAnswered(comment);
   return (
     <div ref={ref} className={`border-b border-[var(--border)] px-4 py-3 last:border-b-0 ${focused ? "bg-[var(--accent-soft)]" : ""}`} data-comment={comment.id}>
       <div className="mb-2 truncate border-l-2 border-[var(--border-hover)] pl-2 text-xs text-[var(--muted)]">{comment.detached ? copy("theTextThisWasOnIsGone") : hint}</div>
       <div className="flex items-center gap-2">
-        <Avatar name={comment.author} />
-        <span className="text-sm font-medium">{comment.author}</span>
+        <Avatar name={authorName(comment)} />
+        <span className="text-sm font-medium">{authorName(comment)}</span>
         <span className="text-xs text-[var(--muted)]">{time(comment.created)}</span>
         <div className="flex-1" />
         <button
@@ -144,17 +157,18 @@ function Card({
           onChange={setEditing}
           onCancel={() => setEditing(null)}
           onSave={() => {
-            if (editing.trim()) onEdit(editing.trim());
-            setEditing(null);
+            const sent = editing;
+            if (!sent.trim()) return setEditing(null);
+            void onEdit(sent.trim()).then((stored) => stored && setEditing((now) => (now === sent ? null : now)));
           }}
         />
       )}
       {comment.replies.map((r, i) => (
         <div key={i} className="mt-2 flex gap-2">
-          <Avatar name={r.author} />
+          <Avatar name={authorName(r)} />
           <div className="min-w-0 flex-1">
             <div className="text-xs">
-              <span className="font-medium">{r.author}</span> <span className="text-[var(--muted)]">{time(r.created)}</span>
+              <span className="font-medium">{authorName(r)}</span> <span className="text-[var(--muted)]">{time(r.created)}</span>
             </div>
             <p className="whitespace-pre-wrap text-sm">{r.text}</p>
           </div>
@@ -166,17 +180,15 @@ function Card({
         className="mt-2 flex items-center gap-1"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!reply.trim()) return;
-          onReply(reply.trim());
-          setReply("");
+          void reply.send(onReply);
         }}
       >
         <input
           aria-label={copy("reply")}
           placeholder={copy("reply")}
-          value={reply}
+          value={reply.text}
           className="h-7 min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--field-bg)] px-2 text-xs outline-none focus:border-[var(--focus)]"
-          onChange={(e) => setReply(e.target.value)}
+          onChange={(e) => reply.setText(e.target.value)}
         />
         <button type="button" className={ghost} onClick={() => onResolve(!comment.resolved)}>
           {comment.resolved ? copy("reopen") : copy("resolve")}
@@ -207,8 +219,8 @@ export function CommentsPopover({
   /** Absent where there is no conversation to send to. */
   onSendUnsent?: (unsent: DocComment[]) => void;
   onResolve: (id: string, resolved: boolean) => void;
-  onReply: (id: string, text: string) => void;
-  onEdit: (id: string, text: string) => void;
+  onReply: (id: string, text: string) => Promise<boolean>;
+  onEdit: (id: string, text: string) => Promise<boolean>;
   onDelete: (id: string) => void;
   onClose: () => void;
 }) {

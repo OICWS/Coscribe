@@ -1,5 +1,5 @@
 import { copy } from "../../lib/artifactCopy";
-import { useEffect, useState } from "react";
+import { useArtifactMenuAction } from "./useArtifactMenuAction";
 import { deleteArtifact, duplicateArtifact, editedWhen, renameArtifact, type ArtifactSummary } from "../../lib/artifacts";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { CopyIcon, ExternalLinkIcon, FolderIcon, LinkIcon, PencilIcon, TrashIcon } from "../icons";
@@ -32,32 +32,14 @@ const PROGRAM = { slides: "PowerPoint", docs: "Word", design: "browser", dashboa
  * open and show it, rename, copy, pin, delete (to the recycle bin). Kinds add their own entries. */
 export function ArtifactMenu(props: ArtifactMenuProps) {
   const { item, onClose } = props;
-  const [menuOpen, setMenuOpen] = useState(true);
-  const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  useEffect(() => {
-    if (!menuOpen && !dialog) onClose();
-  }, [menuOpen, dialog, onClose]);
+  const { menuOpen, closeMenu, dialog, setDialog, failure, dismiss, run } = useArtifactMenuAction(onClose);
 
   const settle = (kind: "renamed" | "duplicated" | "deleted", next: ArtifactSummary) => {
     setDialog(null);
     props.onChanged({ kind, item: next });
   };
-  const duplicate = () => {
-    duplicateArtifact(item.id).then(
-      (copy) => settle("duplicated", copy),
-      (e: unknown) => setFailure(e instanceof Error ? e.message : String(e)),
-    );
-  };
-  const remove = () => {
-    deleteArtifact(item.id).then(
-      () => settle("deleted", item),
-      (e: unknown) => {
-        setDialog(null);
-        setFailure(e instanceof Error ? e.message : String(e));
-      },
-    );
-  };
+  const duplicate = () => void run(() => duplicateArtifact(item.id), (next) => settle("duplicated", next));
+  const remove = () => void run(() => deleteArtifact(item.id), () => settle("deleted", item));
   const later = props.fixedFile ? { disabled: true, hint: copy("mainWindow") } : {};
   const entries: MenuEntry[] = [
     { note: `${copy(NOUN[item.kind])} · ${copy("updated", { when: editedWhen(item.modified_at, new Date()) })}` },
@@ -75,7 +57,7 @@ export function ArtifactMenu(props: ArtifactMenuProps) {
 
   return (
     <>
-      {menuOpen && <SlideMenu anchor={props.anchor} label={copy("options", { name: item.name })} width={props.width ?? 240} align={props.align} entries={entries} onClose={() => setMenuOpen(false)} />}
+      {menuOpen && <SlideMenu anchor={props.anchor} label={copy("options", { name: item.name })} width={props.width ?? 240} align={props.align} entries={entries} onClose={closeMenu} />}
       {dialog === "rename" && <RenameDialog current={item.name} rename={(name) => renameArtifact(item.id, name)} onCancel={() => setDialog(null)} onDone={(next) => settle("renamed", next)} />}
       {dialog === "delete" && (
         <ConfirmDialog
@@ -85,8 +67,8 @@ export function ArtifactMenu(props: ArtifactMenuProps) {
           onConfirm={remove}
         />
       )}
-      {failure && (
-        <ConfirmDialog title={copy("thatDidNotWork")} description={failure} confirmLabel={copy("ok")} tone="neutral" onCancel={() => setFailure(null)} onConfirm={() => setFailure(null)} />
+      {failure !== null && (
+        <ConfirmDialog title={copy("thatDidNotWork")} description={failure} confirmLabel={copy("ok")} tone="neutral" onCancel={dismiss} onConfirm={dismiss} />
       )}
     </>
   );

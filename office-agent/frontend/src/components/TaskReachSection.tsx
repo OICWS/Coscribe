@@ -1,3 +1,4 @@
+import { triggersText } from "../lib/triggersCopy";
 import { useMemo, useState, type ReactNode } from "react";
 import { folderName } from "../lib/folderName";
 import { removeFromTask, TaskReachContext, useTaskReach } from "../lib/taskReach";
@@ -14,7 +15,7 @@ function Line({ name, title, note, onRemove }: { name: string; title?: string; n
       {onRemove && (
         <button
           type="button"
-          aria-label={`Remove ${title ?? name}`}
+          aria-label={triggersText("remove", { v1: title ?? name })}
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
           onClick={onRemove}
         >
@@ -39,23 +40,23 @@ export function TaskReachSection({ taskId, changed, onChanged }: { taskId: strin
   };
   const [main, ...more] = reach.workspace.folders;
   return (
-    <section aria-label="What this task can reach" className="rounded-xl border border-[var(--border)] px-4 py-3">
-      <h3 className="text-sm font-medium">What this task can reach</h3>
+    <section aria-label={triggersText("whatThisTaskCanReach")} className="rounded-xl border border-[var(--border)] px-4 py-3">
+      <h3 className="text-sm font-medium">{triggersText("whatThisTaskCanReach")}</h3>
       <ul className="mt-2 flex flex-col gap-1.5">
         <Line
           name={reach.workspace.name}
           title={reach.workspace.folders.join("\n")}
-          note={more.length > 0 ? `workspace · ${folderName(main)} +${more.length}` : "workspace"}
+          note={more.length > 0 ? triggersText("workspace", { v1: folderName(main), v2: more.length }) : "workspace"}
         />
         {reach.allowed.length > 0 && (
           <Line
             name={reach.allowed.map((folder) => folderName(folder.path)).join(", ")}
             title={reach.allowed.map((folder) => folder.path).join("\n")}
-            note="allowed folders"
+            note={triggersText("allowedFolders")}
           />
         )}
         {reach.task.map((path) => (
-          <Line key={path} name={path} title={path} note="this task only · read and write" onRemove={() => void remove(path)} />
+          <Line key={path} name={path} title={path} note={triggersText("thisTaskOnlyReadAndWrite")} onRemove={() => void remove(path)} />
         ))}
       </ul>
       {error && (
@@ -64,7 +65,7 @@ export function TaskReachSection({ taskId, changed, onChanged }: { taskId: strin
         </p>
       )}
       <p className="mt-2 text-[13px] text-[var(--muted)]">
-        A folder allowed while a run waited, or for a folder input, is added here as this task only and can be removed.
+        {triggersText("aFolderAllowedWhileARun")}
       </p>
     </section>
   );

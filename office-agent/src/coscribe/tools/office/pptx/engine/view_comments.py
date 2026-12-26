@@ -24,7 +24,12 @@ class CommentNotFound(KeyError):
 
 def read_comments(deck: Path) -> list[dict[str, Any]]:
     """The deck's comments, oldest first."""
-    return _load(_store(deck))
+    path = _store(deck)
+    try:
+        return _load(path, for_write=False)
+    except (OSError, ValueError):
+        # A damaged store must not prevent the deck from opening.
+        return []
 
 
 def add_comment(
@@ -57,8 +62,12 @@ def add_comment(
     return comment
 
 
-def reply_to_comment(deck: Path, comment_id: str, *, text: str, author: str) -> dict[str, Any]:
-    reply = {"author": author[:80], "text": _text(text), "created": _now()}
+def reply_to_comment(
+    deck: Path, comment_id: str, *, text: str, author: str, by: str
+) -> dict[str, Any]:
+    """`by` is "coscribe" for the assistant's answer and "person" for anyone else's. A reply stored
+    before that has none."""
+    reply = {"author": author[:80], "by": by, "text": _text(text), "created": _now()}
     _change(deck, lambda comments: _find(comments, comment_id)["replies"].append(reply))
     return reply
 
@@ -81,23 +90,25 @@ def _store(deck: Path) -> Path:
     return folder / COMMENTS
 
 
-def _load(path: Path) -> list[dict[str, Any]]:
-    """A store that is missing or not in the shape this module writes counts as no comments,
-    so a damaged file never stops the deck from opening."""
+def _load(path: Path, *, for_write: bool) -> list[dict[str, Any]]:
+    """Only a missing store can be treated as empty by a writer."""
     try:
         data: Any = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
     comments = data.get("comments") if isinstance(data, dict) else None
     if not isinstance(comments, list):
-        return []
-    return [c for c in comments if isinstance(c, dict) and isinstance(c.get("id"), str)]
+        raise ValueError("Invalid slide comments")
+    valid = [c for c in comments if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    if for_write and len(valid) != len(comments):
+        raise ValueError("Invalid slide comment entry")
+    return valid
 
 
 def _change(deck: Path, change: Any) -> None:
     path = _store(deck)
     with file_lock(path):
-        comments = _load(path)
+        comments = _load(path, for_write=True)
         change(comments)
         text = json.dumps({"comments": comments}, ensure_ascii=False, indent=2)
         write_atomically(path, lambda tmp: tmp.write_text(text, encoding="utf-8"))

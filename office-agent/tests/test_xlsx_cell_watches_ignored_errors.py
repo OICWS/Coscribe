@@ -46,6 +46,7 @@ def _example(path: Path, features: str) -> bytes:
         (_WATCH + _IGNORE, ["ignored errors Archive", "watched cells Archive"]),
     ],
 )
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_write_cells_refuses_before_losing_worksheet_features(
     tmp_path: Path, features: str, labels: list[str]
 ) -> None:

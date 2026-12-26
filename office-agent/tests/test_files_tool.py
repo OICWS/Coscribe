@@ -600,10 +600,15 @@ def test_delete_file_on_missing_file_raises(tmp_path: Path) -> None:
 
 def test_delete_file_rejects_a_directory(tmp_path: Path) -> None:
     tools = _tools_by_name(tmp_path)
-    (tmp_path / "adir").mkdir()
+    directory = tmp_path / "adir"
+    directory.mkdir()
+    note = directory / "keep.txt"
+    note.write_bytes(b"keep")
 
-    with pytest.raises(ValueError, match="RunPython"):
+    with pytest.raises(ValueError, match="only removes a single file") as error:
         tools["DeleteFile"](path="adir")
+    assert "RunPython" not in str(error.value)
+    assert note.read_bytes() == b"keep"
 
 
 def test_move_file_renames_within_the_same_directory(tmp_path: Path) -> None:
@@ -682,11 +687,14 @@ def test_move_file_rejects_an_existing_directory_destination_even_with_overwrite
     tmp_path: Path,
 ) -> None:
     tools = _tools_by_name(tmp_path)
-    tools["Write"](path="a.txt", content="hi")
+    (tmp_path / "a.txt").write_bytes(b"hi")
     (tmp_path / "adir").mkdir()
 
-    with pytest.raises(ValueError, match="RunPython"):
+    with pytest.raises(ValueError, match="won't merge into or replace") as error:
         tools["MoveFile"](source="a.txt", destination="adir", overwrite=True)
+    assert "RunPython" not in str(error.value)
+    assert (tmp_path / "a.txt").read_text() == "hi"
+    assert not list((tmp_path / "adir").iterdir())
 
 
 def test_move_file_on_missing_source_raises(tmp_path: Path) -> None:
@@ -703,7 +711,7 @@ def test_copy_file_leaves_source_in_place(tmp_path: Path) -> None:
     tools["Write"](path="b.txt", content="old")
     result = tools["CopyFile"](source="a.txt", destination="b.txt", overwrite=True)
 
-    assert result == {"source": "a.txt", "destination": "b.txt"}
+    assert (result["source"], result["destination"]) == ("a.txt", "b.txt")
     assert (tmp_path / "a.txt").read_text() == "hi"
     assert (tmp_path / "b.txt").read_text() == "hi"
     tools["Edit"](path="b.txt", old_text="hi", new_text="updated")

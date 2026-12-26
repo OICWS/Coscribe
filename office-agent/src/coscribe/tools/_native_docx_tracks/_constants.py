@@ -1,22 +1,21 @@
-"""Namespace constants + four small pure-function helpers `tracks.py` needs,
-extracted verbatim from `docx_mcp/document/base.py` (see NOTICE.md) rather
-than vendoring the whole 519-line `BaseMixin` -- coscribe already has an
-open `python-docx` document tree by the time these are needed, so it
-doesn't need docx-mcp's own unzip/parse/repack lifecycle. `_find_para`,
-`_next_markup_id`, and `_make_run` are methods in the original (`self.`
-bound) but never actually read `self` -- copied here as plain functions,
-identical logic, and `office/docx/`'s host adapter binds them via
-`staticmethod()`."""
+"""Namespace constants and four small functions `tracks.py` and `spans.py` need,
+extracted from `docx_mcp/document/base.py` (see NOTICE.md) rather than
+vendoring the whole 519-line `BaseMixin`. `_find_para` and `_next_markup_id`
+are methods in the original but never read `self`, so they are plain
+functions here."""
 
 from __future__ import annotations
 
-import contextlib
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import count
 
 from lxml import etree
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+# Word reads an ID as a signed 32-bit number.
+_LAST_ID = 2**31
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 
 
@@ -37,30 +36,16 @@ def _find_para(root: etree._Element, para_id: str) -> etree._Element | None:
     return None
 
 
+def unused_ids(*roots: etree._Element) -> Iterator[int]:
+    """IDs no markup in these parts has. Every kind of change counts: two with one ID are
+    accepted or rejected together."""
+    values = (el.get(f"{W}id", "") for root in roots for el in root.iter())
+    used = {int(value) for value in values if value.isdigit()}
+    following = max(used, default=0) + 1
+    # Above all others while there is room for a whole document's changes.
+    start = following if following < _LAST_ID // 2 else 1
+    return (n for n in count(start) if n not in used)
+
+
 def _next_markup_id(doc: etree._Element) -> int:
-    """Next available ID for ins/del/comment/bookmark markup."""
-    max_id = 0
-    for tag in (
-        f"{W}ins",
-        f"{W}del",
-        f"{W}commentRangeStart",
-        f"{W}commentRangeEnd",
-        f"{W}bookmarkStart",
-        f"{W}bookmarkEnd",
-    ):
-        for el in doc.iter(tag):
-            eid = el.get(f"{W}id")
-            if eid:
-                with contextlib.suppress(ValueError):
-                    max_id = max(max_id, int(eid))
-    return max_id + 1
-
-
-def _make_run(text: str, rpr_bytes: bytes | None) -> etree._Element:
-    """Build a <w:r> element with optional copied rPr."""
-    r = etree.Element(f"{W}r")
-    if rpr_bytes:
-        r.append(etree.fromstring(rpr_bytes))
-    t = etree.SubElement(r, f"{W}t")
-    _preserve(t, text)
-    return r
+    return next(unused_ids(doc))

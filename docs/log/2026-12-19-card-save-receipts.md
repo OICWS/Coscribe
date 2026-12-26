@@ -1,11 +1,12 @@
 # Excel and Word card save receipts (shipped)
 
-The assistant can save a workbook or a Word document while the user views it. The card and the open viewer now show which change the most recent write reported.
+A preview can show the result of an earlier edit. The card and the open viewer explain what the last write reported.
 
 ## Shipped
-- Excel, Word and Slides use the same one-line notice with space for unverified details.
+- Excel and Word show the requested changes in English and Simplified Chinese UI. Field names come from the tool.
+- A saved workbook can have new formula errors. The error and any unverified fields have separate warnings so one cannot hide the other.
 - A refused or pending save supersedes a previous success. A copy uses its own receipt, matched by the returned path.
-- The notice describes a tool result. Opening a document makes no edit and performs no new validation.
+- Opening the preview makes no edit. The receipt does not check for later file changes.
 
 ## Not verified
-- Screenshots and visual acceptance are with dots and Collins.
+- Native Windows Office and detached previews without a thread history.

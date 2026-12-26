@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ..._thumbnail import NO_OFFICE_PROGRAM, lay_out_as_pdf, render_thumbnail
 from ..._workspace import WorkspaceScope
 from ..markdown_blocks import Block
 from .edit_commit import DeckEdit
+from .qa import check_overflow
 
 if TYPE_CHECKING:
     from pptx.presentation import Presentation as PresentationType
@@ -97,8 +100,6 @@ class ToolkitBase:
         if single is not None:
             result = change(edit, path, **single)
         else:
-            from coscribe_ooxml import assert_ooxml_valid
-
             entries = json.loads(edits)
             if not isinstance(entries, list) or not entries:
                 raise ValueError("edits must be a non-empty JSON array of objects.")
@@ -122,7 +123,47 @@ class ToolkitBase:
                     if isinstance(matches, list):
                         changed.update(match["slide"] for match in matches)
             for number in sorted(changed):
-                assert_ooxml_valid(prs.slides[number - 1].element, f"edits on slide {number}")
+                edit.check_schema(prs.slides[number - 1].part, f"edits on slide {number}")
             result = {"edited": len(results), "edits": results}
         result.update(edit.commit(edit.files))
         return prs, file_path, {"path": self._scope.relative(file_path), **result}
+
+    def _check_and_preview(self, file_path: Path) -> dict[str, object]:
+        # Office lays out the entire deck even for a single thumbnail.
+        state = Path(self._state_dir) if self._state_dir is not None else None
+        try:
+            directory = tempfile.TemporaryDirectory(
+                prefix="coscribe_pptx_qa_", ignore_cleanup_errors=True
+            )
+        except OSError:
+            return {
+                "overflow_warnings": [],
+                "qa_skipped_reason": "could not create temporary folder",
+                "preview_path": None,
+                "preview_skipped_reason": "could not create temporary folder",
+            }
+        with directory as folder:
+            pdf = Path(folder) / f"{file_path.stem}.pdf"
+            try:
+                program = lay_out_as_pdf(file_path, pdf, state)
+                reason = None if program else NO_OFFICE_PROGRAM
+            except (ValueError, SyntaxError, RuntimeError, OSError):
+                reason = "page rendering failed"
+            warnings = []
+            if reason is None:
+                try:
+                    preview, skipped = render_thumbnail(pdf, state)
+                except OSError:
+                    preview, skipped = None, "could not store preview"
+                try:
+                    warnings = check_overflow(pdf)
+                except Exception:  # A broken PDF must not turn a successful write into a retry.
+                    reason = "could not check the rendered PDF"
+            else:
+                preview, skipped = None, reason if state is not None else "no state_dir configured"
+            return {
+                "overflow_warnings": warnings,
+                "qa_skipped_reason": reason,
+                "preview_path": preview,
+                "preview_skipped_reason": skipped,
+            }

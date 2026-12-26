@@ -1,3 +1,4 @@
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
 import { inputClass } from "../../lib/formStyles";
 import { givenInputs, useCallableTasks } from "../../lib/taskCalls";
 import { IDENTIFIER } from "../../lib/workflowEdit";
@@ -16,20 +17,20 @@ export function RunTaskEditor({ step, onChange, context }: EditorProps<RunTaskSt
   return (
     <>
       <div className="max-w-md">
-        <FieldLabel htmlFor={`${step.id}-task`} hint="It runs as a whole, with its own approvals and memory">
-          Task to run
+        <FieldLabel htmlFor={`${step.id}-task`} hint={taskFieldsText("itRunsAsAWholeWith")}>
+          {taskFieldsText("taskToRun")}
         </FieldLabel>
         <SelectMenu
           id={`${step.id}-task`}
           variant="field"
           invalid={!task}
           value={step.task}
-          placeholder={step.task ? "A task that's gone" : "Choose a task"}
-          options={tasks.map((t) => ({ value: t.trigger_id, label: `${t.name} · version ${t.version ?? 1}` }))}
+          placeholder={step.task ? taskFieldsText("aTaskThatSGone") : taskFieldsText("chooseATask")}
+          options={tasks.map((t) => ({ value: t.trigger_id, label: taskFieldsText("version", { v1: t.name, v2: t.version ?? 1 }) }))}
           onChange={(trigger) => onChange({ ...step, task: trigger, inputs: {} })}
         />
         {tasks.length === 0 && (
-          <p className="mt-1 text-xs text-[var(--muted)]">Save another task with steps first; it shows up here.</p>
+          <p className="mt-1 text-xs text-[var(--muted)]">{taskFieldsText("saveAnotherTaskWithStepsFirst")}</p>
         )}
       </div>
       {task && givenInputs(step, task).length > 0 && (
@@ -39,7 +40,7 @@ export function RunTaskEditor({ step, onChange, context }: EditorProps<RunTaskSt
             const optional = !asked || asked.required === false || (asked.default ?? "") !== "";
             return (
               <div key={name}>
-                <FieldLabel htmlFor={`${step.id}-in-${name}`} hint={optional ? "Blank: its default" : undefined}>
+                <FieldLabel htmlFor={`${step.id}-in-${name}`} hint={optional ? taskFieldsText("blankItsDefault") : undefined}>
                   {label}
                 </FieldLabel>
                 <AutoTextarea
@@ -58,22 +59,22 @@ export function RunTaskEditor({ step, onChange, context }: EditorProps<RunTaskSt
         </div>
       )}
       <div className="max-w-xs">
-        <FieldLabel htmlFor={`${step.id}-save-as`}>Save its results as</FieldLabel>
+        <FieldLabel htmlFor={`${step.id}-save-as`}>{taskFieldsText("saveItsResultsAs")}</FieldLabel>
         <input
           id={`${step.id}-save-as`}
           spellCheck={false}
           className={`${inputClass} font-mono text-[12.5px]`}
           value={saveAs}
           aria-invalid={nameInvalid}
-          placeholder="not saved"
+          placeholder={taskFieldsText("notSaved")}
           onChange={(e) => onChange({ ...step, save_as: e.target.value.trim() || null })}
         />
         <p className={`mt-1 text-xs ${nameInvalid ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
           {nameInvalid
-            ? "Lowercase letters, digits and _, starting with a letter."
+            ? taskFieldsText("lowercaseLettersDigitsAndStartingWith")
             : task?.results?.length && saveAs
-              ? `Later steps read ${task.results.map((r) => `{{${saveAs}.${r}}}`).join(", ")}`
-              : "Renaming it updates the later steps that read it."}
+              ? taskFieldsText("laterStepsRead", { v1: task.results.map((r) => `{{${saveAs}.${r}}}`).join(", ") })
+              : taskFieldsText("renamingItUpdatesTheLaterSteps")}
         </p>
       </div>
     </>

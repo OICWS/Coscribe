@@ -240,6 +240,8 @@ pdf.save()
     await expect(trigger(page)).toBeFocused({ timeout: 2000 });
     await page.keyboard.press("Enter");
     await expect(dialog.getByText("3 pages")).toBeVisible();
+    // The pages load again, and the menu closes when anything scrolls, as it can while they grow.
+    await expect.poll(() => dialog.getByAltText("Page 3").evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
     await dialog.getByAltText("Page 1").click({ button: "right" });
     await expect(dialog.getByRole("menuitem", { name: "Copy Image", exact: true })).toBeVisible();
     await dialog.getByAltText("Page 1").click({ position: { x: 25, y: 25 } });

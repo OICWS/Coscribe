@@ -14,12 +14,16 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import logging
 import os
 import re
 from pathlib import Path
 
 from .. import tools
+from ..state_files import StateUnreadable, read_state
 from .design_canvas import PART_SUFFIX, canvas_of_page, with_parts
+
+logger = logging.getLogger(__name__)
 
 # A property name as CSS writes one, custom properties (`--brand`) included: nothing that could
 # end the declaration or the attribute.
@@ -184,8 +188,10 @@ def _with_style(start_tag: str, style: dict[str, str]) -> str:
     if found:
         for part in (found.group(1) or found.group(2) or "").split(";"):
             name, sep, value = part.partition(":")
-            if sep and name.strip():
-                declarations[name.strip().lower()] = value.strip()
+            name = name.strip()
+            if sep and name:
+                # CSS reads the case of a custom property only: --Brand and --brand are two.
+                declarations[name if name.startswith("--") else name.lower()] = value.strip()
     for name, value in style.items():
         if value:
             declarations[name] = value
@@ -268,16 +274,25 @@ def _record(canvas: Path, state_dir: Path) -> Path:
     return state_dir / _EDITS_FOLDER / f"{key}.json"
 
 
+def _noted(record: Path) -> list[dict[str, str]] | None:
+    """The edits waiting for the next turn's note, None when they can't be read now: the page is
+    already saved, and leaving one edit out is better than losing the others."""
+    try:
+        return read_state(record, list, changing=True)
+    except StateUnreadable as error:
+        logger.warning("A design edit is left out of the next turn's note: %s", error)
+        return None
+
+
 def remember_board_edit(page: Path, said: str, state_dir: Path) -> None:
     """Keep the edit for the next turn's note, under the page's canvas."""
     canvas = canvas_of_page(page)
     if canvas is None:
         return
     record = _record(canvas, state_dir)
-    try:
-        edits = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        edits = []
+    edits = _noted(record)
+    if edits is None:
+        return
     edits.append({"page": page.name, "edit": said})
     tools.document_files.write_state_json(record, edits, root=state_dir)
 
@@ -289,10 +304,9 @@ def note_board_undo(page: Path, said: str, state_dir: Path, *, redone: bool = Fa
     if canvas is None:
         return
     record = _record(canvas, state_dir)
-    try:
-        edits = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        edits = []
+    edits = _noted(record)
+    if edits is None:
+        return
     undone, done = {"page": page.name, "edit": f"undid {said}"}, {"page": page.name, "edit": said}
     cancels, adds = (undone, done) if redone else (done, undone)
     if edits and edits[-1] == cancels:

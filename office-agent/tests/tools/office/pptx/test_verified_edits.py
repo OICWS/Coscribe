@@ -1,5 +1,7 @@
 """Requested fields, save consequences and collateral changes in a native PPTX (#1549)."""
 
+import re
+from collections.abc import Callable
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
@@ -7,7 +9,7 @@ from typing import Any
 from zipfile import ZipFile, ZipInfo
 
 import pytest
-from coscribe_pptx import EditOperation, edit_deck, inspect_deck
+from coscribe_pptx import EditOperation, edit_deck, inspect_deck, verification
 from pptx import Presentation
 from pptx.util import Inches
 
@@ -311,7 +313,11 @@ _DIRECT = [
     ("MoveSlide", dict(new_position=2), "slide list"),
     ("AddShape", dict(shape_type="RIGHT_ARROW", **_BOX), "slide 1 shape 5"),
     ("DeleteShape", dict(shape_index=0), "slide 1 shape 2"),
-    ("CopyShapeFormat", dict(source="0", targets=["2"], parts=["size"]), "slide 1 shape 4"),
+    (
+        "CopyShapeFormat",
+        dict(source="0", targets=["2"], parts=["size"]),
+        "width slide 1 shape 4",
+    ),
     ("AddFormula", dict(latex="x^2", **_BOX), "slide 1 shape 5"),
     (
         "MergeTableCells",
@@ -323,7 +329,7 @@ _DIRECT = [
         dict(chart_type="bar", data="| Year | Sales |\n| --- | --- |\n| Q1 | 10 |\n"),
         "slide 1 shape 5",
     ),
-    ("AddLink", dict(shape_index=0, url="https://example.com"), "slide 1 shape 2"),
+    ("AddLink", dict(shape_index=0, url="https://example.com"), "link slide 1 shape 2"),
 ]
 
 
@@ -388,7 +394,7 @@ def test_slide_edit_refuses_if_someone_else_saves_during_staging(
 def test_retargeting_a_link_can_reuse_its_relationship_id(deck: Path) -> None:
     link = _tools_by_name(deck.parent)["AddLink"]
     link(path=deck.name, slide=1, shape_index=0, url="https://example.com/old")
-    for requested in (["slide 1 shape 2"], []):
+    for requested in (["link slide 1 shape 2"], []):
         result = link(path=deck.name, slide=1, shape_index=0, url="https://example.com/new")
         assert result["receipt"]["requested"] == requested
     shape = Presentation(deck).slides[0].shapes[0]
@@ -437,13 +443,13 @@ def test_save_plan_cannot_authorize_a_sibling_change(
 
 _MEDIA_AND_XML = [
     ("AddSlideImage", dict(image_path="new.png"), ["slide 1 shape 5"]),
-    ("ReplaceImage", dict(shape_index=2, image_path="new.png"), ["slide 1 shape 4"]),
-    ("CropImage", dict(shape_index=2, crop_left=0.1), ["slide 1 shape 4"]),
+    ("ReplaceImage", dict(shape_index=2, image_path="new.png"), ["image slide 1 shape 4"]),
+    ("CropImage", dict(shape_index=2, crop_left=0.1), ["crop slide 1 shape 4"]),
     ("AddIcon", dict(icon_name="check"), ["slide 1 shape 5"]),
-    ("RecolorIcon", dict(shape_index=2, color="112233"), ["slide 1 shape 4"]),
+    ("RecolorIcon", dict(shape_index=2, color="112233"), ["image slide 1 shape 4"]),
     ("SetSlideBackground", dict(image_path="new.png"), ["slide 1 shape 5"]),
     ("AddTextBackdrop", {}, ["slide 1 shape 5"]),
-    ("AddShapeEffect", dict(shape_index=0, effect="shadow"), ["slide 1 shape 2"]),
+    ("AddShapeEffect", dict(shape_index=0, effect="shadow"), ["effect slide 1 shape 2"]),
     ("AddAnimation", dict(shape_index=0, animation="fade"), ["timing slide 1"]),
     ("EditSlideXml", dict(shape_index=0, xpath="//a:t", new_text="After"), ["slide 1 shape 2"]),
     ("SetSpeakerNotes", dict(notes="New notes"), ["ppt/notesSlides/notesSlide1.xml"]),
@@ -490,3 +496,121 @@ def test_media_and_xml_writes_check_staged_bytes(
         assert deck.read_bytes() != before
         shapes = Presentation(deck).slides[0].shapes
         assert next(s for s in shapes if s.has_table).table.cell(0, 0).text == "Sales"
+
+
+def _rewrite(path: Path, change: Callable[[str, bytes], bytes], *, folders: bool = False) -> None:
+    source = BytesIO(path.read_bytes())
+    with ZipFile(source) as before, ZipFile(path, "w") as after:
+        for folder in ("ppt/", "ppt/slides/") if folders else ():
+            after.writestr(folder, b"")
+        for name in before.namelist():
+            after.writestr(name, change(name, before.read(name)))
+
+
+def _indented(name: str, data: bytes) -> bytes:
+    return data.replace(b"><", b">\n\t<") if name.endswith((".xml", ".rels")) else data
+
+
+def _unused_types(name: str, data: bytes) -> bytes:
+    extra = (
+        b'<Default Extension="m4v" ContentType="video/mp4"/>'
+        b'<Override PartName="/ppt/slides/slide99.xml" ContentType="application/xml"/></Types>'
+    )
+    return data.replace(b"</Types>", extra) if name == "[Content_Types].xml" else data
+
+
+def _from_the_root(name: str, data: bytes) -> bytes:
+    if not name.endswith(".rels"):
+        return data
+    data = data.replace(b'Target="ppt/', b'Target="/ppt/').replace(b'Target="../', b'Target="/ppt/')
+    return data.replace(b'Target="slides/', b'TargetMode="Internal" Target="/ppt/slides/')
+
+
+_WRITER_HABITS: dict[str, Callable[[Path], None]] = {
+    "folder entries": lambda p: _rewrite(p, lambda _, data: data, folders=True),
+    "line breaks between elements": lambda p: _rewrite(p, _indented),
+    "declarations no part uses": lambda p: _rewrite(p, _unused_types),
+    "link targets from the root": lambda p: _rewrite(p, _from_the_root),
+}
+
+
+@pytest.mark.parametrize("habit", _WRITER_HABITS)
+@pytest.mark.parametrize(
+    "tool, arguments, location",
+    [
+        (
+            "EditSlideText",
+            {"slide": 1, "find": "Before", "replace": "After"},
+            "text slide 1 shape 2",
+        ),
+        ("EditShape", {"slide": 1, "shape_index": 0, "rotation": 45}, "rotation slide 1 shape 2"),
+        (
+            "EditTableCell",
+            {"slide": 1, "shape_index": 1, "row": 0, "col": 1, "text": "125"},
+            "cell slide 1 shape 3 row 0 col 1",
+        ),
+        ("SetSpeakerNotes", {"slide": 1, "notes": "New"}, "ppt/notesSlides/notesSlide1.xml"),
+        ("DuplicateSlide", {"slide": 2}, "slide list"),
+    ],
+)
+def test_how_another_program_wrote_the_file_does_not_refuse_an_edit(
+    deck: Path, habit: str, tool: str, arguments: dict[str, Any], location: str
+) -> None:
+    _WRITER_HABITS[habit](deck)
+    result = _tools_by_name(deck.parent)[tool](path=deck.name, **arguments)
+    assert result["receipt"]["requested"] == [location]
+    assert result["receipt"]["collateral"] == []
+
+
+@pytest.mark.parametrize(
+    "fault, detail",
+    [
+        (("ppt/slides/slide2.xml", b">Appendix<", b">Appendix <"), "text slide 2 shape 2"),
+        (("ppt/slides/slide2.xml", b">Appendix<", b">Appendix\n<"), "text slide 2 shape 2"),
+        (("ppt/slides/slide2.xml", b"<a:t>Appendix<", b"<a:t> <"), "text slide 2 shape 2"),
+        (
+            ("ppt/slides/_rels/slide2.xml.rels", b"slideLayout7.xml", b"slideLayout6.xml"),
+            "slide2.xml.rels",
+        ),
+        (
+            ("[Content_Types].xml", b'Extension="xml" ContentType="application/xml"', b""),
+            "[Content_Types].xml",
+        ),
+        (
+            (
+                "[Content_Types].xml",
+                b"</Types>",
+                b'<Default Extension="exe" ContentType="a/b"/></Types>',
+            ),
+            "[Content_Types].xml",
+        ),
+    ],
+)
+def test_a_real_side_change_is_still_refused_in_another_programs_file(
+    deck: Path, monkeypatch: pytest.MonkeyPatch, fault: tuple[str, bytes, bytes], detail: str
+) -> None:
+    for habit in _WRITER_HABITS.values():
+        habit(deck)
+    original = deck.read_bytes()
+    with monkeypatch.context() as patch:
+        _change_member(patch, *fault)
+        with pytest.raises(ValueError, match=re.escape(detail)):
+            _rename(deck)
+    assert deck.read_bytes() == original
+
+
+def test_a_folder_entry_that_holds_bytes_is_not_ignored(deck: Path) -> None:
+    before = deck.read_bytes()
+    with ZipFile(deck, "a") as package:
+        package.writestr("ppt/hidden/", b"payload")
+    assert verification.compare(before, deck.read_bytes()).collateral == ["ppt/hidden/"]
+
+
+def test_a_space_in_custom_xml_counts(deck: Path) -> None:
+    def note(space: str) -> bytes:
+        copy = BytesIO(deck.read_bytes())
+        with ZipFile(copy, "a") as package:
+            package.writestr("customXml/item1.xml", f"<p><b>net</b>{space}<i>sales</i></p>")
+        return copy.getvalue()
+
+    assert verification.compare(note(" "), note("")).collateral == ["customXml/item1.xml"]

@@ -10,7 +10,7 @@ import { setThemeSource, setUiLanguage } from "./electron";
 import { getConfig, updateConfig } from "./rest";
 
 export type ThemeChoice = "system" | "light" | "dark";
-export type InterfaceFontChoice = "default" | "system" | "dyslexic" | "simplified-chinese";
+export type InterfaceFontChoice = "default" | "system";
 export type MotionChoice = "system" | "reduced";
 /** Simple draws a turn as its reply and, while it runs, one status line (simpleView.ts). */
 type ConversationViewChoice = "detailed" | "simple";
@@ -26,7 +26,7 @@ export interface Appearance {
 const OPTIONS: { [K in keyof Appearance]: readonly Appearance[K][] } = {
   uiLanguage: ["en", "zh-CN"],
   theme: ["system", "light", "dark"],
-  interfaceFont: ["default", "system", "dyslexic", "simplified-chinese"],
+  interfaceFont: ["default", "system"],
   motion: ["system", "reduced"],
   conversationView: ["detailed", "simple"],
 };
@@ -45,7 +45,7 @@ const HINT_KEY = "coscribe-appearance";
 function valid(raw: Partial<Record<keyof Appearance, unknown>>): Partial<Appearance> {
   const out: Partial<Appearance> = {};
   for (const key of Object.keys(OPTIONS) as (keyof Appearance)[]) {
-    const value = raw[key];
+    const value = key === "interfaceFont" && raw[key] === "segoe-ui" ? "system" : raw[key];
     if ((OPTIONS[key] as readonly unknown[]).includes(value)) (out as Record<string, unknown>)[key] = value;
   }
   return out;
@@ -83,10 +83,12 @@ function apply(): void {
   root.dataset.theme = current.theme === "system" ? (darkQuery.matches ? "dark" : "light") : current.theme;
   root.dataset.motion = current.motion === "reduced" || reduceQuery.matches ? "reduced" : "full";
   const preferredLocale = new Intl.Locale(navigator.language).maximize();
-  const prefersSimplifiedChinese = preferredLocale.language === "zh" && preferredLocale.script === "Hans";
-  root.toggleAttribute("data-default-font", current.interfaceFont === "default");
-  root.dataset.interfaceFont = current.interfaceFont === "default" && (current.uiLanguage === "zh-CN" || prefersSimplifiedChinese)
-    ? "simplified-chinese" : current.interfaceFont;
+  // Han glyphs are shared by several scripts. Prefer the Simplified Chinese forms for
+  // either app language, unless the system specifies a different East Asian locale.
+  const otherCjk = ["ja", "ko"].includes(preferredLocale.language) ||
+    (preferredLocale.language === "zh" && preferredLocale.script === "Hant");
+  root.toggleAttribute("data-simplified-chinese", current.uiLanguage === "zh-CN" || !otherCjk);
+  root.dataset.interfaceFont = current.interfaceFont;
   // Native menus and dialogs follow along.
   setThemeSource(current.theme);
   for (const listener of listeners) listener();

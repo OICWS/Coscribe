@@ -21,7 +21,7 @@ from collections.abc import Iterator, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 
 from coscribe_ooxml import ooxml_errors
 from pptx import Presentation
@@ -34,6 +34,8 @@ from ._native_svg.svg_to_pptx.drawingml.utils import (
 )
 from ._placement import place_shapes
 from .compiler import EMU_PER_PX, CompileReport, PageReport
+from .slide_text import read_chart, walk
+from .text_fit import spills
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
@@ -88,6 +90,11 @@ _VALUE = re.compile(
     r"|([kmb])(?![a-z]))?",
     re.IGNORECASE,
 )
+# What stands right before a number: the character before, the space between, and a sign.
+_BEFORE_NUMBER = re.compile(r"(\S?)(\s*)([-−–+±~(]?)[$€£¥]?$")
+_SIGN_FOLLOWS = ":=|,;(、。$€£¥"
+# After a figure or its unit a hyphen can stand for "to": 5万-10万, 2019年-2023年, 10 -20.
+_RANGE_FOLLOWS = "%)年月日号万亿千元"
 # The schema forbids `xml:space` on a text run, which the emitter writes to keep a run's edge
 # spaces; PowerPoint accepts it (the part 1 deck that opened without a repair prompt on Windows
 # has it), so it is removed from the copy that is validated.
@@ -124,6 +131,13 @@ class _Text:
     line: _Box | None = None
 
 
+class _Known(NamedTuple):
+    """The numbers of the source files, and the signs each value has there."""
+
+    numbers: set[str | Decimal]
+    signs: dict[Decimal, set[int]]
+
+
 def check_deck(
     report: CompileReport,
     sources: Sequence[str] | None = None,
@@ -138,8 +152,9 @@ def check_deck(
     `sources` are the texts the deck was made from; without them the number check is skipped,
     since every number would look invented."""
     prs = Presentation(str(report.path))
+    source = "\n".join(sources) if sources is not None else None
+    known = _Known(known_numbers(source), _signs(source)) if source is not None else None
     units = [emu_per_px] * len(report.pages) if isinstance(emu_per_px, int | float) else emu_per_px
-    known = known_numbers("\n".join(sources)) if sources is not None else None
     for page, slide, unit in zip(report.pages, prs.slides, units, strict=True):
         token = _UNIT.set(unit)
         try:
@@ -149,7 +164,7 @@ def check_deck(
 
 
 def _check(
-    prs: Any, page: PageReport, slide: Any, known: set[str | Decimal] | None, measured_lines: bool
+    prs: Any, page: PageReport, slide: Any, known: _Known | None, measured_lines: bool
 ) -> None:
     # The compiler always sets the slide size, so neither is None here.
     width, height = _px(prs.slide_width or 0), _px(prs.slide_height or 0)
@@ -162,6 +177,7 @@ def _check(
     page.errors.extend(_outside(texts, width, height))
     (page.errors if measured_lines else page.warnings).extend(_overlaps(texts, measured_lines))
     page.errors.extend(_grown_tables(slide._element, texts, height))
+    page.warnings.extend(_spilled(slide._element, prs))
     unreadable, faint = _contrast(texts)
     page.errors.extend(unreadable)
     page.warnings.extend(faint)
@@ -172,7 +188,9 @@ def _check(
         # A dangling chart link must not abort checks of the rest of the deck.
         page.errors.append("Cannot read a chart linked from this slide.")
     if known is not None:
-        page.warnings.extend(_unknown_numbers(texts + _data(slide), known))
+        shown = texts + _data(slide)
+        page.warnings.extend(_unknown_numbers(shown, known.numbers))
+        page.warnings.extend(_other_signs(shown, known.signs))
 
 
 def _old_style_figures(slide: Any) -> Iterator[str]:
@@ -195,19 +213,20 @@ def _old_style_figures(slide: Any) -> Iterator[str]:
 def _old_style_chart_figures(slide: Any) -> Iterator[str]:
     """A chart's text is its axis numbers and data labels, so a chart set in such a face always
     shows figures in it. Its fonts are in the chart's own part, not the slide."""
-    for shape in slide.shapes:
-        for chart in _charts(shape):
-            faces = {
-                latin.get("typeface", "")
-                for latin in chart._chartSpace.iter(f"{_A}latin")
-                if latin.get("typeface", "").lower() in _OLD_STYLE_FIGURES
-            }
-            for face in sorted(faces):
-                yield (
-                    f"a chart sets its numbers in {face}, whose digits rise and drop (old-style "
-                    "figures), so they look misaligned: give the chart Cambria, Times New Roman "
-                    "or a sans face"
-                )
+    for shape in walk(slide.shapes):
+        if not getattr(shape, "has_chart", False):
+            continue
+        faces = {
+            latin.get("typeface", "")
+            for latin in shape.chart._chartSpace.iter(f"{_A}latin")
+            if latin.get("typeface", "").lower() in _OLD_STYLE_FIGURES
+        }
+        for face in sorted(faces):
+            yield (
+                f"a chart sets its numbers in {face}, whose digits rise and drop (old-style "
+                "figures), so they look misaligned: give the chart Cambria, Times New Roman "
+                "or a sans face"
+            )
 
 
 def _schema(slide: Any) -> Iterator[str]:
@@ -414,6 +433,8 @@ def _quote(text: str) -> str:
     return f'"{text[:40]}…"' if len(text) > 40 else f'"{text}"'
 
 
+# None of these names a smaller size as the way out: in the user's deck the size is theirs, and
+# a model that is offered it takes it.
 def _outside(texts: list[_Text], width: float, height: float) -> Iterator[str]:
     for t in texts:
         sides = [
@@ -430,8 +451,8 @@ def _outside(texts: list[_Text], width: float, height: float) -> Iterator[str]:
             yield (
                 f"text {_quote(t.text)} runs past the {' and '.join(sides)} edge of the page "
                 f"(x {t.ink.left:.0f} to {t.ink.right:.0f}, y {t.ink.top:.0f} to "
-                f"{t.ink.bottom:.0f} on a {width:.0f} x {height:.0f} page): shorten it, break it "
-                "into more lines or make it smaller"
+                f"{t.ink.bottom:.0f} on a {width:.0f} x {height:.0f} page): move it, break it into "
+                "more lines or shorten it"
             )
 
 
@@ -494,7 +515,17 @@ def _grown_tables(slide: Any, texts: list[_Text], height: float) -> Iterator[str
         yield (
             f"table {name!r}: cells whose text wraps make its rows taller, so it reaches y "
             f"{bottom:.0f} instead of {stated:.0f}, {over}: widen the narrow columns, shorten "
-            "the long cells, use smaller text or fewer rows"
+            "the long cells or use fewer rows"
+        )
+
+
+def _spilled(slide: Any, prs: Any) -> Iterator[str]:
+    for spill in spills(slide, prs.slide_width or 0, prs.slide_height or 0):
+        box = "its own box" if spill.own_shape else "the card or picture it is set on"
+        yield (
+            f"text {_quote(spill.text)} runs about {spill.lines:.1f} lines past the "
+            f"{' and '.join(spill.sides)} edge of {box}: make the box larger, move it up or "
+            "shorten it"
         )
 
 
@@ -696,34 +727,72 @@ def _data(slide: Any) -> list[_Text]:
     found: list[str] = []
     for frame in slide._element.iter(f"{_P}graphicFrame"):
         found.extend(t.text or "" for t in frame.iter(f"{_A}t"))
-    for shape in slide.shapes:
-        for chart in _charts(shape):
-            for plot in chart.plots:
-                found.extend(str(category) for category in plot.categories)
-                for series in plot.series:
-                    found.extend(_plain(value) for value in series.values if value is not None)
+    for shape in walk(slide.shapes):
+        if not getattr(shape, "has_chart", False):
+            continue
+        try:
+            chart = read_chart(shape)
+        except (AttributeError, KeyError, ValueError):
+            # The figures' own check has named this chart as one that can't be read.
+            continue
+        found += [chart.title, *chart.axes]
+        # Each value on a line of its own: a label beside it would hide its sign.
+        found += [part for one in chart.series for point in one.points or () for part in point]
     return [_Text(text, _Box(0, 0, 0, 0), None, "", None) for text in found if text.strip()]
-
-
-def _charts(shape: Any) -> Iterator[Any]:
-    if getattr(shape, "has_chart", False) and shape.has_chart:
-        yield shape.chart
-    for member in getattr(shape, "shapes", ()):
-        yield from _charts(member)
-
-
-def _plain(value: float) -> str:
-    return str(int(value)) if float(value).is_integer() else repr(value)
 
 
 def number_values(text: str) -> list[tuple[str, Decimal]]:
     """Every number in `text` as written, with its value in ones: 261.5 万 is 2615000."""
+    return [(number, value) for number, value, _sign in _signed_values(text)]
+
+
+def _signed_values(text: str) -> list[tuple[str, Decimal, int]]:
+    """`number_values`, each with its sign: -1, 1, or 0 where the text leaves it open, as a
+    hyphen does in a range, a date or a name and brackets do in accounts."""
     folded = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", unicodedata.normalize("NFKC", text))
     found = []
-    for number, word, letter in _VALUE.findall(folded):
+    for match in _VALUE.finditer(folded):
+        number, word, letter = match.groups(default="")
         scale = _MAGNITUDES.get(word.lower()) or _LETTERS.get(letter.lower(), 1)
-        found.append((number, Decimal(number) * scale))
+        before = folded[max(0, match.start() - 12) : match.start()]
+        found.append((number, Decimal(number) * scale, _sign(before)))
     return found
+
+
+def _sign(before: str) -> int:
+    # Without the line's start, a sign that comes first would pass for the character before it.
+    match = _BEFORE_NUMBER.search("\n" + before)
+    previous, gap, mark = match.groups() if match else ("", "", "")
+    if mark in ("", "+"):
+        return 1
+    if mark in "(±~":
+        return 0
+    if (previous.isdigit() or (previous and previous in _RANGE_FOLLOWS)) and "\n" not in gap:
+        return 0
+    # Joined to a Latin word it is a hyphen (COVID-19); Chinese text sets no space there.
+    joined = previous and not gap and previous not in _SIGN_FOLLOWS and previous < "\u3400"
+    return 0 if joined else -1
+
+
+def _signs(text: str) -> dict[Decimal, set[int]]:
+    signs: dict[Decimal, set[int]] = {}
+    for _number, value, sign in _signed_values(text):
+        signs.setdefault(value, set()).add(sign)
+    return signs
+
+
+def _other_signs(texts: list[_Text], signs: dict[Decimal, set[int]]) -> Iterator[str]:
+    shown = _signed_values(_UNIT_LABEL.sub(" ", "\n".join(t.text for t in texts)))
+    found = {
+        ("-" if sign < 0 else "") + number
+        for number, value, sign in shown
+        if sign and value and is_claim(number) and signs.get(value) == {-sign}
+    }
+    if found:
+        yield (
+            f"numbers the source files have only with the other sign: {', '.join(sorted(found))}. "
+            "Fine where the words say the direction (fell by 5 for -5); otherwise correct the sign"
+        )
 
 
 def known_numbers(text: str) -> set[str | Decimal]:

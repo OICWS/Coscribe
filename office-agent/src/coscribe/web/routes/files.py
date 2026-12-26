@@ -17,6 +17,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ... import tools
 from ...conversation import ChatFiles, viewer_file
 from ...runtime import Environments
 from ...tools import (
@@ -56,16 +57,6 @@ def _upload_folder(filename: str, *, pasted: bool) -> str:
     return next((kind for kind, suffixes in _KINDS.items() if suffix in suffixes), "other")
 
 
-def _unique_upload_path(folder: Path, filename: str) -> Path:
-    # A name never changes once the model has the path, so a second file with it gets a new one.
-    candidate = folder / filename
-    stem, suffix, counter = candidate.stem, candidate.suffix, 1
-    while candidate.exists():
-        candidate = folder / f"{stem} ({counter}){suffix}"
-        counter += 1
-    return candidate
-
-
 def _upload_name(filename: str, *, pasted: bool) -> str:
     if pasted:
         suffix = Path(filename).suffix.lower() or ".png"
@@ -77,9 +68,10 @@ def _upload_name(filename: str, *, pasted: bool) -> str:
 def _save_upload(root: Path, filename: str, content: bytes, *, pasted: bool) -> Path:
     folder = root / ".coscribe" / "uploads" / _upload_folder(filename, pasted=pasted)
     folder.mkdir(parents=True, exist_ok=True)
-    path = _unique_upload_path(folder, _upload_name(filename, pasted=pasted))
-    path.write_bytes(content)
-    return path
+    # A name never changes once the model has the path, so a second file with it gets a new one.
+    return tools.document_files.publish_new(
+        folder / _upload_name(filename, pasted=pasted), lambda draft: draft.write_bytes(content)
+    )
 
 
 def _png_in(folder: Path, name: str) -> Response:
@@ -266,7 +258,8 @@ def router(state: AppState) -> APIRouter:
             return JSONResponse({"error": str(exc)}, status_code=404)
         except Exception:  # noqa: BLE001 -- see above
             return JSONResponse({"error": "This PDF can't be opened."}, status_code=422)
-        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+        # The same address shows whatever the file holds now: it may be edited between two looks.
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/previews/{name}")
     async def get_preview(name: str) -> Response:

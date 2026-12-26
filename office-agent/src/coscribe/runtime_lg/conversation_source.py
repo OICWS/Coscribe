@@ -12,6 +12,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 
 from ..config import Settings
 from ..runtime import Environments
+from ..state_files import UnreadableChat
 from ..thread_paths import script_output_dir
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -22,13 +23,22 @@ from ..tools import (
     load_builtin_skills,
     load_skills,
 )
-from .checkpoints import open_checkpointer, prune_superseded_checkpoints
+from .checkpoints import (
+    bound_thread,
+    open_checkpointer,
+    prune_all,
+    prune_superseded_checkpoints,
+    short_of_start,
+)
 from .messages import (
+    attached_files_note,
     extract_text,
+    is_plan_check,
     serialize_history_for_ws_lg,
     split_attached_files,
     starts_a_turn,
     strip_mode_note,
+    tool_called_at,
 )
 
 
@@ -176,7 +186,7 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     # one user position so that an edit in a later visible turn still targets its own turn.
     notice = "[Folder access changed]"
     if kept:
-        notice += f"\n(Attached files, now in the workspace: {', '.join(kept)})"
+        notice += f"\n{attached_files_note(kept)}"
     metadata = dict(first.response_metadata)
     metadata.pop("coscribe_open_file", None)
     return [HumanMessage(notice, id=first.id, response_metadata=metadata)]
@@ -219,6 +229,10 @@ class Transcript:
 class CheckpointConversations:
     open = staticmethod(open_checkpointer)
     prune = staticmethod(prune_superseded_checkpoints)
+    bound = staticmethod(bound_thread)
+    short_of_start = staticmethod(short_of_start)
+    # When a tool result's call began, None for one saved before calls were timed.
+    called_at = staticmethod(tool_called_at)
 
     def __init__(
         self, checkpointer: Any, scope_for: Callable[[str], WorkspaceScope | None] | None = None
@@ -234,6 +248,11 @@ class CheckpointConversations:
         )
         ids = [row[0] for row in await cursor.fetchall()]
         return [i for i in ids if isinstance(i, str) and not i.startswith(SCHEDULED_THREAD_PREFIX)]
+
+    async def prune_stored(self) -> int:
+        # Workflow children ("~" in the ID) replay older checkpoints like their parent runs.
+        chats = [i for i in await self.thread_ids() if "~" not in i]
+        return await prune_all(self._checkpointer, chats)
 
     @staticmethod
     def transcript_scope(
@@ -311,7 +330,12 @@ class CheckpointConversations:
 
     async def read(self, thread_id: str) -> Transcript | None:
         """Read a stored thread without opening a session or constructing a graph."""
-        checkpoint = await self._checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
+        try:
+            config = {"configurable": {"thread_id": thread_id}}
+            checkpoint = await self._checkpointer.aget_tuple(config)
+        except UnreadableChat:
+            # The sidebar still has the id for deletion. Opening a chat reads the graph directly.
+            return None
         if checkpoint is None:
             return None
         data = checkpoint.checkpoint
@@ -341,7 +365,7 @@ class CheckpointConversations:
             return None
         messages = []
         for message in view.messages:
-            if message.type not in ("human", "ai"):
+            if message.type not in ("human", "ai") or is_plan_check(message):
                 continue
             text = extract_text(message.content)
             if message.type == "human":

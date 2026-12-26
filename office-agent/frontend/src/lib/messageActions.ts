@@ -2,12 +2,13 @@ import { chat } from "./chatCopy";
 import { formatDate } from "./i18n";
 import { useMemo } from "react";
 import type { LogItem } from "../state/reducer";
+import type { ComposerDraft } from "./steerNotes";
 import { WAITING_ON_PERSON } from "./sessionSignals";
 import { originalToolId } from "./toolLabels";
 
 /** What a sent message's own Rewind and Edit do, and whether they can run now. */
 export interface MessageActions {
-  rewind: (turnIndex: number, text: string) => void;
+  rewind: (turnIndex: number, draft: ComposerDraft) => void;
   edit: (turnIndex: number, text: string) => void;
   /** Why neither can run now, or null when both can. The server refuses both mid-turn and while
    * an approval or a question waits, since either would race the history it truncates. */
@@ -18,7 +19,7 @@ export interface MessageActions {
 
 // A rewind only cuts the conversation: what these calls did to files, the computer or a connected
 // service stays. Matched by verb because connector tools are named per service.
-const CHANGES = /_(write|edit|modify|add|set|format|recalc|delete|remove|move|rename|copy|apply|run|download|install|uninstall|duplicate|reorder|insert|replace|send|create|update|post|upload|spawn)_/;
+const CHANGES = /_(write|edit|modify|add|set|format|recalc|delete|remove|move|rename|copy|apply|run|download|install|uninstall|duplicate|reorder|insert|replace|send|create|update|post|upload|spawn|build|fill|crop|embed|recolor|merge|convert|accept|reject|extract|save)_/;
 // Changes to the conversation's own task list, which the rewind takes back with it.
 const CONVERSATION_ONLY = /^task_/;
 

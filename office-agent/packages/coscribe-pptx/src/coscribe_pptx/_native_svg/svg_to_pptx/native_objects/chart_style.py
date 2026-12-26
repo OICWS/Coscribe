@@ -20,6 +20,7 @@ from ..drawingml.utils import (
     quantize_ooxml_alpha,
     text_has_rtl_characters,
     text_uses_rtl,
+    text_runs_xml,
 )
 from .chart_data import _DEFAULT_CHART_COLORS, _category_axis_reversed, _chart_data
 from .marker_common import (
@@ -468,13 +469,16 @@ def _axis_title_xml(
         else ''
     )
     run_rtl = '<a:rtl val="1"/>' if text_has_rtl_characters(text) else ''
-    return (
-        "<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>"
-        f'<a:p><a:pPr{rtl_attr}/><a:r><a:rPr lang="{lang}" '
+    runs = text_runs_xml(
+        f'<a:rPr lang="{lang}" '
         f'sz="{_chart_text_entry_font_size(item, font_size)}">'
         f"{fill_xml}{_font_face_xml(_chart_text_entry_font_face(item, font_face), primary_language)}"
-        f"{run_rtl}</a:rPr>"
-        f"<a:t>{_xml_escape(text)}</a:t></a:r></a:p>"
+        f"{run_rtl}</a:rPr>",
+        text,
+    )
+    return (
+        "<c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/>"
+        f"<a:p><a:pPr{rtl_attr}/>{runs}</a:p>"
         "</c:rich></c:tx><c:layout/><c:overlay val=\"0\"/></c:title>"
     )
 
@@ -1424,9 +1428,11 @@ def _text_box_xml(
     bold_attr = ' b="1"' if bold else ""
     lang = detect_text_lang(text, ctx.primary_language)
     run_rtl = '<a:rtl val="1"/>' if text_has_rtl_characters(text) else ''
-    run_properties_xml = (
+    runs = text_runs_xml(
+        f'<a:rPr lang="{lang}" sz="{font_size}"{bold_attr}>'
         f'{fill_xml}{_font_face_xml(font_face, ctx.primary_language)}'
-        f'{run_rtl}'
+        f'{run_rtl}</a:rPr>',
+        text,
     )
     rtl_attr = (
         ' rtl="1"'
@@ -1449,7 +1455,7 @@ def _text_box_xml(
 <a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" anchor="{anchor}" anchorCtr="0"/>
 <a:lstStyle/>
 <a:p><a:pPr algn="{algn}"{rtl_attr}/>
-<a:r><a:rPr lang="{lang}" sz="{font_size}"{bold_attr}>{run_properties_xml}</a:rPr><a:t>{_xml_escape(text)}</a:t></a:r>
+{runs}
 </a:p>
 </p:txBody>
 </p:sp>'''

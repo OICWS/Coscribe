@@ -29,7 +29,7 @@ export type TurnEntry = TranscriptEntry | TaskCardEntry;
 
 const STATUSES: readonly string[] = ["pending", "in_progress", "completed"];
 
-function recordOf(value: unknown): Record<string, unknown> | null {
+export function recordOf(value: unknown): Record<string, unknown> | null {
   let parsed = value;
   if (typeof parsed === "string") {
     try {
@@ -115,9 +115,9 @@ export function taskListOf(items: LogItem[], tasks: ProgressItem[] = []): Progre
 
 /** What the Plan panel shows: the list, the plan text last proposed, and that plan's id while
  * it waits for an answer (its list can be edited then). */
-export function planPanelData(items: LogItem[]): { tasks: ProgressItem[]; plan: string | null; pendingPlanId: string | null } {
+export function planPanelData(items: LogItem[]): { tasks: ProgressItem[]; plan: string | null; planId: string | null; pendingPlanId: string | null } {
   const last = items.findLast((item): item is PlanItem => item.kind === "plan");
-  return { tasks: taskListOf(items), plan: last ? last.plan : null, pendingPlanId: last?.status === "pending" ? last.id : null };
+  return { tasks: taskListOf(items), plan: last ? last.plan : null, planId: last?.id ?? null, pendingPlanId: last?.status === "pending" ? last.id : null };
 }
 
 /** Keep the last active snapshot in each turn. Repeating a list in the same

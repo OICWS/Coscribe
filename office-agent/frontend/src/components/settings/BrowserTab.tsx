@@ -1,3 +1,4 @@
+import { pv } from "../../lib/privacyCopy";
 import { t } from "../../lib/i18n";
 import { useState } from "react";
 import { canClearBrowsingData, clearBrowsingData } from "../../lib/electron";
@@ -5,12 +6,14 @@ import { deleteSecret, getSecrets, saveSecret } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
 import type { SecretInfo, SecretsResponse } from "../../types/settings";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { AlertCircleIcon, PlusIcon } from "../icons";
+import { AlertCircleIcon, ArrowRightIcon, LockIcon, PlusIcon, ShieldCheckIcon } from "../icons";
 import { FetchRetry } from "./FetchRetry";
 import { loginName } from "./loginName";
-import { fieldClass, primaryButtonClass, secondaryButtonClass, SettingRow } from "./SettingRow";
+import { fieldClass, primaryButtonClass, secondaryButtonClass } from "./SettingRow";
 
 const EMPTY: SecretsResponse = { keychain: true, secrets: [] };
+const cardClass = "rounded-xl border border-[var(--border)] bg-[var(--field-bg)] p-4 @lg:p-5";
+const labelClass = "flex min-w-0 flex-col gap-1.5 text-sm";
 
 /** A saved login is a secret with a user name (decision 0064); its first host is its site. */
 type Login = SecretInfo & { username: string };
@@ -38,63 +41,79 @@ function LoginForm({ login, taken, onDone, onCancel }: { login: Login | null; ta
   };
 
   const ready = (login !== null || host !== "") && username.trim() !== "" && (login !== null || password !== "");
-  const title = login ? `Change the login for ${login.hosts[0]}` : "Add a login";
+  const title = login ? pv("editLogin", { name: login.hosts[0] }) : pv("newLogin");
   return (
-    <section className="rounded-xl border border-[var(--border)] p-5" aria-label={title}>
-      <h3 className="text-[17px] font-medium">{title}</h3>
-      <div className="mt-4 flex max-w-lg flex-col gap-4">
+    <section className="border-t border-[var(--border)] pt-4" aria-label={title}>
+      <h3 className="break-words text-[15px] font-semibold">{title}</h3>
+      <div className="mt-4 grid grid-cols-1 gap-4 @lg:grid-cols-2">
         {!login && (
-          <label className="flex flex-col gap-1 text-sm">
-            Site
-            <input className={`${fieldClass} font-mono`} value={site} placeholder="oa.example.com" autoComplete="off" spellCheck={false} onChange={(e) => setSite(e.target.value)} />
-            <span className="text-xs text-[var(--muted)]">The host of its sign-in page. The password is typed only there, over https.</span>
+          <label className={`${labelClass} @lg:col-span-2`}>
+            {pv("site")}
+            <input className={`${fieldClass} min-w-0`} value={site} placeholder="oa.example.com" autoComplete="off" spellCheck={false} onChange={(e) => setSite(e.target.value)} />
+            <span className="text-xs leading-relaxed text-[var(--muted)]">{pv("siteHint")}</span>
           </label>
         )}
-        <label className="flex flex-col gap-1 text-sm">
-          User name
-          <input className={fieldClass} value={username} autoComplete="off" spellCheck={false} onChange={(e) => setUsername(e.target.value)} />
+        <label className={labelClass}>
+          {pv("username")}
+          <input className={`${fieldClass} min-w-0`} value={username} placeholder={pv("usernamePlaceholder")} autoComplete="off" spellCheck={false} onChange={(e) => setUsername(e.target.value)} />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Password
-          <input className={fieldClass} type="password" value={password} autoComplete="new-password" placeholder={login ? "Unchanged" : ""} onChange={(e) => setPassword(e.target.value)} />
-          <span className="text-xs text-[var(--muted)]">At least 8 characters, kept in this computer's keychain. It can't be read back here.</span>
+        <label className={labelClass}>
+          {pv("password")}
+          <input className={`${fieldClass} min-w-0`} type="password" value={password} autoComplete="new-password" placeholder={login ? pv("unchanged") : pv("passwordPlaceholder")} onChange={(e) => setPassword(e.target.value)} />
+          <span className="text-xs leading-relaxed text-[var(--muted)]">{pv("passwordHint")}</span>
         </label>
-        {error && (
-          <p role="alert" className="text-sm text-[var(--danger)]">
-            {error}
-          </p>
-        )}
-        <div className="flex gap-2">
-          <button type="button" className={primaryButtonClass} disabled={!ready || saving} onClick={() => void save()}>
-            {saving ? "Saving…" : "Save"}
-          </button>
-          <button type="button" className={secondaryButtonClass} onClick={onCancel}>
-            Cancel
-          </button>
+        {error && <p role="alert" className="break-words text-sm text-[var(--danger)] @lg:col-span-2">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2 @lg:col-span-2">
+          <button type="button" className={secondaryButtonClass} onClick={onCancel}>{pv("cancel")}</button>
+          <button type="button" className={primaryButtonClass} disabled={!ready || saving} onClick={() => void save()}>{saving ? pv("saving") : pv("save")}</button>
         </div>
       </div>
     </section>
   );
 }
 
+function LoginSecurity({ onOpenWorkspaces }: { onOpenWorkspaces: () => void }) {
+  return (
+    <div className="flex items-start gap-3 rounded-lg bg-[var(--card-bg)] p-3.5 text-sm leading-relaxed">
+      <ShieldCheckIcon aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--muted)]" />
+      <div className="min-w-0 space-y-1">
+        <h3 className="font-semibold">{pv("loginSecurity")}</h3>
+        <p className="text-[var(--muted)]">{pv("loginHint")}</p>
+        <p className="text-[var(--muted)]">
+          {pv("workspaceHint")}{" "}
+          <button type="button" className="inline-flex items-center gap-1 text-[var(--fg)] underline underline-offset-2" onClick={onOpenWorkspaces}>{pv("workspaces")}<ArrowRightIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /></button>
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function EmptyLogins() {
+  return (
+    <div className="flex flex-col items-center gap-2 px-2 py-4 text-center">
+      <div className="mb-1 rounded-xl border border-[var(--border)] bg-[var(--card-bg)] p-3 text-[var(--muted)]"><LockIcon aria-hidden="true" className="h-5 w-5" /></div>
+      <p className="text-sm font-semibold">{pv("noLogins")}</p>
+      <p className="text-sm text-[var(--muted)]">{pv("noLoginsHint")}</p>
+    </div>
+  );
+}
+
 function ClearBrowsingData() {
-  const [note, setNote] = useState<string | null>(null);
+  const [cleared, setCleared] = useState(false);
   const clear = async () => {
-    setNote((await clearBrowsingData()) ? "Cleared." : null);
+    setCleared(await clearBrowsingData());
   };
   return (
-    <SettingRow
-      label={t("browsing")}
-      description="Signs you out of every site in Coscribe's browser by clearing its cookies and site data. Your own browser and the saved logins aren't affected."
-      control={
-        <div className="flex items-center gap-3">
-          {note && <span className="text-sm text-[var(--muted)]">{note}</span>}
-          <button type="button" className={secondaryButtonClass} onClick={() => void clear()}>
-            Clear browsing data
-          </button>
-        </div>
-      }
-    />
+    <section data-setting-label={t("browsing")} className={`${cardClass} flex flex-wrap items-center gap-4`}>
+      <div className="min-w-0 flex-1 basis-full @lg:basis-0">
+        <h3 data-setting-name className="relative text-[17px] font-semibold">{t("browsing")}</h3>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{pv("clearHint")}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 @lg:justify-end">
+        {cleared && <span className="text-sm text-[var(--muted)]">{pv("cleared")}</span>}
+        <button type="button" className={secondaryButtonClass} onClick={() => void clear()}>{pv("clear")}</button>
+      </div>
+    </section>
   );
 }
 
@@ -123,73 +142,56 @@ export function BrowserTab({ active, onOpenWorkspaces }: { active: boolean; onOp
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      <div data-setting-label={t("logins")} className="flex items-center gap-3">
-        <h2 className="mr-1 text-[22px] font-semibold">Browser</h2>
-        <div className="flex-1" />
-        <button type="button" className={`${primaryButtonClass} flex items-center gap-1.5`} disabled={!loaded || form !== null} onClick={() => setForm({ login: null })}>
-          <PlusIcon className="h-4 w-4" /> Add login
-        </button>
-      </div>
-
-      <div className="rounded-xl bg-[var(--card-bg)] px-5 py-4 text-sm leading-relaxed">
-        <p>
-          Saved logins let the assistant sign in to a site in its browser without asking you each time. It sees the site and
-          the user name, never the password, which is typed only into that site's own page over https. Give a login to the
-          conversations that need it in their workspace (right-click a conversation &gt; Edit workspace &gt; Secrets).
-        </p>
-        <p className="mt-2 text-[var(--muted)]">
-          Which sites a workspace may open, and whether it asks first, is set per workspace.{" "}
-          <button type="button" className="underline" onClick={onOpenWorkspaces}>
-            Open Workspaces
-          </button>
-        </p>
-      </div>
-
-      {!data.keychain && (
-        <div role="alert" className="flex gap-3 rounded-xl border border-[var(--danger)] px-5 py-4 text-sm">
-          <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" />
-          <p>This computer has no keychain, so a login can't be saved here: passwords are never written to a plain file.</p>
+    <div className="@container flex flex-col gap-5">
+      <header>
+        <h2 className="text-[22px] font-semibold">{pv("browser")}</h2>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{pv("browserDescription")}</p>
+      </header>
+      <section data-setting-label={t("logins")} className={`${cardClass} flex flex-col gap-4`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-full @lg:basis-0">
+            <h3 data-setting-name className="relative text-[17px] font-semibold">{pv("loginInformation")}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-[var(--muted)]">{pv("loginDescription")}</p>
+          </div>
+          {!form && <button type="button" className={`${primaryButtonClass} flex items-center gap-1.5`} disabled={!loaded} onClick={() => setForm({ login: null })}>
+            <PlusIcon aria-hidden="true" className="h-4 w-4" /> {pv("addLogin")}
+          </button>}
         </div>
-      )}
-      {actionError && (
-        <p role="alert" className="text-sm text-[var(--danger)]">
-          {actionError}
-        </p>
-      )}
-      {form && <LoginForm login={form.login} taken={new Set(data.secrets.map((s) => s.name))} onDone={finished} onCancel={() => setForm(null)} />}
-
-      <FetchRetry status={status} error={error} onRetry={retry} />
-      {status === "success" && logins.length === 0 && !form && <p className="py-6 text-center text-sm text-[var(--muted)]">No saved logins yet.</p>}
-      {logins.length > 0 && (
-        <ul className="divide-y divide-[var(--border)]" aria-label={t("logins")}>
-          {logins.map((login) => (
-            <li key={login.name} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
-              <div className="min-w-0 flex-1">
-                <div className="font-mono text-[15px]">{login.hosts.join(", ")}</div>
-                <div className="mt-1 text-sm text-[var(--muted)]">
-                  {login.username} · <span className="font-mono text-xs">{login.name}</span>
+        <LoginSecurity onOpenWorkspaces={onOpenWorkspaces} />
+        {!data.keychain && (
+          <div role="alert" className="flex gap-3 rounded-xl border border-[var(--danger)] px-4 py-3 text-sm">
+            <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" />
+            <p>{pv("noKeychain")}</p>
+          </div>
+        )}
+        {actionError && <p role="alert" className="break-words text-sm text-[var(--danger)]">{actionError}</p>}
+        {form && <LoginForm login={form.login} taken={new Set(data.secrets.map((s) => s.name))} onDone={finished} onCancel={() => setForm(null)} />}
+        <FetchRetry status={status} error={error} onRetry={retry} />
+        {status === "success" && logins.length === 0 && !form && <EmptyLogins />}
+        {logins.length > 0 && (
+          <ul className="divide-y divide-[var(--border)]" aria-label={t("logins")}>
+            {logins.map((login) => (
+              <li key={login.name} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
+                <div className="min-w-0 flex-1 basis-full break-words @lg:basis-0">
+                  <div className="font-mono text-[15px]">{login.hosts.join(", ")}</div>
+                  <div className="mt-1 text-sm text-[var(--muted)]">{login.username} · <span className="font-mono text-xs">{login.name}</span></div>
                 </div>
-              </div>
-              <div className="flex shrink-0 gap-2">
-                <button type="button" className={secondaryButtonClass} disabled={!data.keychain || form !== null} onClick={() => setForm({ login })}>
-                  Change
-                </button>
-                <button type="button" className={secondaryButtonClass} onClick={() => setRemoving(login)}>
-                  Delete
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={secondaryButtonClass} disabled={!data.keychain || form !== null} onClick={() => setForm({ login })}>{pv("change")}</button>
+                  <button type="button" className={secondaryButtonClass} onClick={() => setRemoving(login)}>{pv("delete")}</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {canClearBrowsingData() && <ClearBrowsingData />}
 
       {removing && (
         <ConfirmDialog
-          title={`Delete the login for ${removing.hosts[0]}?`}
-          description="It is removed from the keychain and from every workspace that was given it. This can't be undone."
+          title={pv("deleteLogin", { name: removing.hosts[0] })}
+          description={pv("deleteHint")}
           onCancel={() => setRemoving(null)}
           onConfirm={() => void confirmRemove()}
         />

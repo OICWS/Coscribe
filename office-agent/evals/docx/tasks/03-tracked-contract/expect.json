@@ -37,5 +37,6 @@
   {
    "text": "Governing law"
   }
- ]
+ ],
+ "edit_checks": ["facts", "headings", "tracked"]
 }

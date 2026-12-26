@@ -1,5 +1,5 @@
 import { chat } from "../../lib/chatCopy";
-import { useContext } from "react";
+import { useContext, useEffect, useState } from "react";
 import { SaveNoticeLine } from "../SaveNoticeLine";
 import { documentNotice } from "../../lib/saveNotice";
 import { filesCopy } from "../../lib/filesCopy";
@@ -61,6 +61,15 @@ function FileCard({ path, view, calls, sent, building }: {
 }) {
   const threadId = useContext(ThreadIdContext);
   const shown = useShownFile(threadId, path, calls.length);
+  // A click before the server has said whether this Markdown file is a Doc waits for its answer.
+  const [clicked, setClicked] = useState(false);
+  const open = (inApp: boolean) => (inApp ? openMentioned(view, threadId, path) : void openThreadFile(threadId, path, false));
+  useEffect(() => {
+    if (!clicked || shown === undefined) return;
+    setClicked(false);
+    open(shown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clicked, shown]);
   if (!shown && !sent && !building) return null;
   const kind = kindOfFile(path);
   const xlsx = isXlsx(path);
@@ -74,7 +83,7 @@ function FileCard({ path, view, calls, sent, building }: {
       type="button"
       title={chat("open", { file: name })}
       className="flex w-full max-w-[460px] items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-left hover:bg-[var(--card-bg)]"
-      onClick={() => (building || shown ? openMentioned(view, threadId, path) : void openThreadFile(threadId, path, false))}
+      onClick={() => (building || shown !== undefined ? open(building || shown === true) : setClicked(true))}
     >
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ color, background: `color-mix(in srgb, ${color} 14%, transparent)` }}>
         {xlsx ? <FileSheetIcon className="h-5 w-5" /> : <KindIcon kind={kind} className="h-5 w-5" />}

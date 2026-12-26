@@ -51,9 +51,7 @@ const THEMES = [
 
 const INTERFACE_FONTS = [
   { value: "default", label: "defaultFont" },
-  { value: "simplified-chinese", label: "chineseFont" },
   { value: "system", label: "system" },
-  { value: "dyslexic", label: "dyslexic" },
 ] as const;
 
 const MOTION = [

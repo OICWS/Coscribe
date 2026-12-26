@@ -1,19 +1,26 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from io import BytesIO
+from itertools import count
 from pathlib import Path
 from typing import Any
 
-from coscribe_ooxml import assert_wml_valid
+from coscribe_docx.package import Package
+from coscribe_ooxml import assert_wml_valid, upright_picture
 
 from ..._file_locks import locked_by_path
 from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
 from ..._revisions import WholeFileWrite
 from ..._thumbnail import render_thumbnail
+from ..doc_body import DocBody
 from ..toolkit import WorkspaceToolkit
+from ._doc_body import DocWriter
 from ._edit_text import edit_paragraph_text
-from ._markers import apply_markers, apply_pictures
-from ._review import edit_review, read_review
+from ._form import marked_copy
+from ._named_styles import ListStyles, body_style
+from ._review import add_comments, edit_review, read_review, unused_comment_ids
 from ._structure import (
     _title_tocs,
     add_blocks,
@@ -31,19 +38,18 @@ from ._style import (
     match_doc_digits,
 )
 from ._tables import tables_in_two_pieces
+from ._tracked import not_settled, other_changes, revisions, settle
 from ._unshown import unshown_objects
 from ._verified import ParagraphEdit, WordEdit
 from ._xml import (
     _apply_page_setup,
-    _build_comments_xml,
     _ChangeIdCounter,
     _clear_body,
     _mark_body_deleted,
     _new_comment_anchor,
+    _section_at,
     _text_column_emu,
     _toc_result_paragraphs,
-    _TrackedDocxHost,
-    _write_comments_part,
 )
 
 
@@ -74,27 +80,18 @@ def _story_text(story: Any) -> str:
     )
 
 
-def docx_from_markdown(
-    content: str, *, pictures: dict[str, tuple[bytes, str]] | None = None
-) -> bytes:
-    """A Word file made of `content` (the markdown subset `WriteDocument` takes) in the house
-    style, as bytes and without touching the workspace: for an export."""
+def docx_from_doc(body: DocBody) -> bytes:
+    """A Word file of a Doc's content in the house style, as bytes and without touching the
+    workspace: for an export."""
     import io
 
     from docx import Document
 
     document = Document()
-    apply_house_style(document, language=document_language("", content))
-    change_ids = _ChangeIdCounter()
-    written = add_blocks(document, content, None, change_ids, export=True)
-    _title_first_heading(document, written)
-    _title_tocs(document, written, named=True)
-    finish_tocs(document, written.tocs, written.headings, None, change_ids)
-    apply_markers(document)
-    if pictures:
-        apply_pictures(document, pictures)
+    apply_house_style(document, language=document_language("", body.words))
+    DocWriter(document).write(body)
     match_doc_digits(document)
-    assert_wml_valid(document.element, "docx_from_markdown")
+    assert_wml_valid(document.element, "docx_from_doc")
     out = io.BytesIO()
     document.save(out)
     return out.getvalue()
@@ -112,10 +109,12 @@ class DocxToolkit(WorkspaceToolkit):
         if view == "structure":
             from docx import Document
 
-            return cap_read_output(describe(Document(str(file_path))), rest)
+            return cap_read_output(describe(Document(str(file_path)), file_path.read_bytes()), rest)
         if view != "text":
             raise ValueError('view is "text" or "structure"')
-        with file_path.open("rb") as docx_file:
+        # A form's check boxes, prompts and empty cells have no markdown: their marks do.
+        data, places = marked_copy(file_path.read_bytes())
+        with BytesIO(data) as docx_file:
             # A document's title reads back as `#`, the way WriteDocument takes it.
             # A picture becomes a short marker: inline as base64 it can fill most of the read
             # and push the notes at the end past where the model stops reading.
@@ -134,7 +133,7 @@ class DocxToolkit(WorkspaceToolkit):
         from docx import Document
 
         document = Document(str(file_path))
-        text += unshown_objects(document)
+        text += places + unshown_objects(document)
         pieces = tables_in_two_pieces(document)
         if pieces:
             starts = "; ".join(f'"{start}"' for start in pieces)
@@ -168,8 +167,12 @@ class DocxToolkit(WorkspaceToolkit):
         file_path = write.files.target
         doc_language = document_language(language, content)
         change_ids = _ChangeIdCounter()
+        comment_ids: Iterator[int] = count()
         if write.template is not None:
             document = Document(write.template)
+            change_ids = _ChangeIdCounter.after(document)
+            comment_ids = unused_comment_ids(write.template.getvalue())
+            lists = ListStyles(document)
             if track_changes:
                 _mark_body_deleted(document, change_author, change_ids)
             else:
@@ -177,31 +180,36 @@ class DocxToolkit(WorkspaceToolkit):
         else:
             document = Document()
             apply_house_style(document, language=doc_language)
+            lists = ListStyles(document)
 
         if page_size or orientation:
             _apply_page_setup(document, page_size, orientation)
         author = change_author if track_changes else None
-        written = add_blocks(document, content, author, change_ids)
+        written = add_blocks(document, content, author, change_ids, lists=lists)
         if not template_path:
             _title_first_heading(document, written)
         _title_tocs(document, written, named=True)
         # Written only now, so the TOC also lists the headings after its marker.
         has_toc = finish_tocs(document, written.tocs, written.headings, author, change_ids)
-        pending_comments = written.comments
-        for index, (paragraph_element, _) in enumerate(pending_comments):
-            _new_comment_anchor(paragraph_element, str(index))
+        comments = {}
+        for paragraph_element, text in written.comments:
+            comment_id = next(comment_ids)
+            _new_comment_anchor(paragraph_element, str(comment_id))
+            comments[comment_id] = text
 
-        assert_wml_valid(document.element, "WriteDocument")
+        template = write.template
+        assert_wml_valid(
+            document.element,
+            "WriteDocument",
+            before=None if template is None else lambda: Document(template).element,
+        )
 
         document.save(write.package)
-        if pending_comments:
-            comments_xml = _build_comments_xml(
-                [
-                    (str(index), comment_author, text)
-                    for index, (_, text) in enumerate(pending_comments)
-                ]
-            )
-            _write_comments_part(write.package, comments_xml)
+        if comments:
+            commented = add_comments(write.package.getvalue(), comment_author, comments)
+            write.package.seek(0)
+            write.package.truncate()
+            write.package.write(commented)
 
         report = write.commit(write.files)
 
@@ -214,7 +222,7 @@ class DocxToolkit(WorkspaceToolkit):
             "preview_skipped_reason": preview_skipped_reason,
             "page_check": checked_pages(check, preview_skipped_reason),
             "has_toc": has_toc,
-            "comments_added": len(pending_comments),
+            "comments_added": len(comments),
             "tracked_changes": track_changes,
             **report,
         }
@@ -243,17 +251,13 @@ class DocxToolkit(WorkspaceToolkit):
         track_changes: bool = False,
         author: str = "Coscribe",
     ) -> dict[str, object]:
-        from docx.oxml.ns import qn
-
         if not operations:
             raise ValueError("operations is empty")
         source = self._check_readable(path) if output_path else self._check_editable(path)
         target = self._check_writable(output_path, overwrite=False) if output_path else source
         edit = WordEdit(source, "EditDocumentStructure", target)
         document = edit.document
-        # Word needs revision ids unique across the document, the user's own included.
-        ids = [int(v) for e in document.element.iter() if (v := e.get(qn("w:id"), "")).isdigit()]
-        change_ids = _ChangeIdCounter(max(ids, default=0) + 1)
+        change_ids = _ChangeIdCounter.after(document)
         done = apply_operations(document, operations, author if track_changes else None, change_ids)
         return {**self._save_edit(edit), "done": done, "document": summary(document)}
 
@@ -286,7 +290,8 @@ class DocxToolkit(WorkspaceToolkit):
         document = edit.document
         # Never wider than the text column: a chart sized for a slide runs
         # off the page edge in a portrait document.
-        column = _text_column_emu(document)
+        anchor = self._anchor(document, after_text)
+        column = _text_column_emu(_section_at(document, anchor)) or int(Inches(6))
         width_emu = min(int(Inches(width)), column) if width > 0 else column
         paragraph = add_chart_paragraph(
             document,
@@ -296,9 +301,9 @@ class DocxToolkit(WorkspaceToolkit):
             title,
             width_emu,
             int(Emu(int(Inches(height)))),
-            (document.styles["Normal"].font.name or LATIN_FONT, EAST_ASIAN_FONT),
+            (body_style(document).font.name or LATIN_FONT, EAST_ASIAN_FONT),
         )
-        self._place_after(document, paragraph, after_text, caption)
+        self._place_after(document, paragraph, anchor, caption)
         return self._save_edit(edit)
 
     @locked_by_path
@@ -315,17 +320,20 @@ class DocxToolkit(WorkspaceToolkit):
         image_file = self._check_readable(image_path)
         edit = WordEdit(self._check_editable(path), "AddDocumentImage", asset=image_file)
         document = edit.document
-        column = _text_column_emu(document)
+        anchor = self._anchor(document, after_text)
+        column = _text_column_emu(_section_at(document, anchor)) or int(Inches(6))
         paragraph = document.add_paragraph()
         run = paragraph.add_run()
         try:
-            picture = run.add_picture(str(image_file))
+            picture = run.add_picture(BytesIO(upright_picture(image_file.read_bytes())))
         except Exception as error:  # python-docx raises UnrecognizedImageError
             raise ValueError(f"{image_path} is not a PNG, JPEG, GIF or BMP image") from error
+        # A stream has no filename for python-docx to name the picture by.
+        picture._inline.graphic.graphicData.pic.nvPicPr.cNvPr.name = image_file.name
         target = min(int(Inches(width)), column) if width > 0 else min(picture.width, column)
         picture.height = Emu(int(picture.height * target / picture.width))
         picture.width = Emu(target)
-        self._place_after(document, paragraph, after_text, caption)
+        self._place_after(document, paragraph, anchor, caption)
         return self._save_edit(edit)
 
     @locked_by_path
@@ -399,11 +407,30 @@ class DocxToolkit(WorkspaceToolkit):
         }
 
     @staticmethod
-    def _place_after(document: Any, paragraph: Any, after_text: str, caption: str) -> None:
-        """Centre `paragraph`, add its caption, and move both after the
-        paragraph named by `after_text` (default: leave at the end)."""
+    def _anchor(document: Any, after_text: str) -> Any:
+        """The paragraph named by `after_text`; None for the end of the document."""
+        if not after_text:
+            return None
+        # A contents list's copies of headings are not places.
+        skipped = _toc_result_paragraphs(document.element.body)
+        others = [p for p in document.paragraphs if p._p not in skipped]  # noqa: SLF001
+        wanted = after_text.strip()
+        exact = [p for p in others if p.text.strip() == wanted]
+        matches = exact or [p for p in others if wanted in p.text]
+        if not matches:
+            raise ValueError(f"No paragraph contains {after_text!r}; nothing was added.")
+        if len(matches) > 1:
+            raise ValueError(
+                f"{len(matches)} paragraphs contain {after_text!r}; give more of the "
+                "text so it names one."
+            )
+        return matches[0]._p  # noqa: SLF001
+
+    @staticmethod
+    def _place_after(document: Any, paragraph: Any, anchor: Any, caption: str) -> None:
+        """Centre `paragraph`, add its caption, and move both after `anchor`
+        (without one they stay at the end)."""
         from docx.enum.text import WD_ALIGN_PARAGRAPH
-        from docx.text.paragraph import Paragraph
 
         paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
         last = paragraph
@@ -413,27 +440,11 @@ class DocxToolkit(WorkspaceToolkit):
             run.italic = True
             caption_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
             last = caption_paragraph
-        if not after_text:
+        if anchor is None:
             return
-        # The new paragraphs are still the last two in the body; find the
-        # anchor among the others, not counting a TOC's copies of headings.
-        skipped = {paragraph._p, last._p} | _toc_result_paragraphs(document.element.body)  # noqa: SLF001
-        others = [p for p in document.paragraphs if p._p not in skipped]  # noqa: SLF001
-        wanted = after_text.strip()
-        exact = [p for p in others if p.text.strip() == wanted]
-        matches = exact or [p for p in others if wanted in p.text]
-        if not matches:
-            raise ValueError(f"No paragraph contains {after_text!r}; the chart was not added.")
-        if len(matches) > 1:
-            raise ValueError(
-                f"{len(matches)} paragraphs contain {after_text!r}; give more of the "
-                "text so it names one."
-            )
-        anchor: Any = matches[0]._p  # noqa: SLF001
         anchor.addnext(paragraph._p)  # noqa: SLF001
         if last is not paragraph:
             paragraph._p.addnext(last._p)  # noqa: SLF001
-        del Paragraph
 
     @locked_by_path
     def insert_docx_text(
@@ -522,7 +533,7 @@ class DocxToolkit(WorkspaceToolkit):
         """Edit and MultiEdit on a Word file: plain replacements inside paragraphs, saved once
         and only when every edit applies."""
         edit = ParagraphEdit(self._check_editable(path), "Edit" if len(edits) == 1 else "MultiEdit")
-        replacements, plain = edit_paragraph_text(edit.document.element, edits, edit.targets)
+        replacements, plain = edit_paragraph_text(edit.document.element, edits, edit.plans)
         result: dict[str, object] = {"replacements": replacements}
         if plain:
             result["note"] = "old_text matched once Read's markdown marks were left out."
@@ -531,19 +542,26 @@ class DocxToolkit(WorkspaceToolkit):
 
     @locked_by_path
     def accept_docx_tracked_changes(self, path: str, author: str = "") -> dict[str, object]:
-        edit = WordEdit(self._check_editable(path), "AcceptTrackedChanges")
-        edit.select_revisions(author=author)
-        result = _TrackedDocxHost(edit.document).accept_changes(author=author or None)
-        result.update(self._save_edit(edit))
-        return result
+        return self._settle(WordEdit(self._check_editable(path), "AcceptTrackedChanges"), author)
 
     @locked_by_path
     def reject_docx_tracked_changes(self, path: str, author: str = "") -> dict[str, object]:
-        edit = WordEdit(self._check_editable(path), "RejectTrackedChanges")
+        return self._settle(WordEdit(self._check_editable(path), "RejectTrackedChanges"), author)
+
+    def _settle(self, edit: WordEdit, author: str) -> dict[str, object]:
+        accept = edit.action == "AcceptTrackedChanges"
         edit.select_revisions(author=author)
-        result = _TrackedDocxHost(edit.document).reject_changes(author=author or None)
-        result.update(self._save_edit(edit))
-        return result
+        package = Package(edit.original)
+        chosen = [r for r in revisions(package) if author in ("", r.author)]
+        count, left = settle(package, chosen, accept, whose=author)
+        edit.plan_review(package, left)
+        stays = not_settled(left, other_changes(package, author))
+        return {
+            "accepted" if accept else "rejected": count,
+            "scope": "by_author" if author else "all",
+            **({"not_settled": stays} if stays else {}),
+            **self._save_edit(edit),
+        }
 
     @locked_by_path
     def read_docx_review(self, path: str) -> dict[str, object]:
@@ -557,8 +575,11 @@ class DocxToolkit(WorkspaceToolkit):
         file_path = self._check_editable(path)
         edit = WordEdit(file_path, "EditDocumentReview")
         edit.select_revisions(operations=operations)
-        edit.candidate, done = edit_review(edit.original, operations, author, edit.plan_review)
-        review = read_review(edit.candidate)
+        package, done, left = edit_review(edit.original, operations, author)
+        edit.plan_review(package, left)
+        every = any(op.get("op") in ("accept_all", "reject_all") for op in operations)
+        stays = not_settled(left, other_changes(package)) if every else []
+        review = read_review(package.to_bytes())
         result = edit.commit(edit.files)
         check: dict[str, Any] = {}
         preview_path, preview_skipped_reason = render_thumbnail(file_path, self._state_dir, check)
@@ -566,6 +587,7 @@ class DocxToolkit(WorkspaceToolkit):
             "path": self._scope.relative(file_path),
             **result,
             "done": done,
+            **({"not_settled": stays} if stays else {}),
             "changes_left": len(review["changes"]),
             "open_comments": sum(1 for c in review["comments"] if not c["done"]),
             "preview_path": preview_path,

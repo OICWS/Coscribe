@@ -471,6 +471,7 @@ class TaskDraftRequiredEvent(TypedDict):
 class UsageEvent(TypedDict):
     type: Literal["usage"]
     total_tokens: int
+    total_is_estimated: NotRequired[bool]
     # The three cache fields are present only when the provider reported prompt-cache
     # stats for this call; absent, not zero, when nothing was reported.
     cache_read_tokens: NotRequired[int]
@@ -630,7 +631,7 @@ class UserMessageOut(TypedDict):
 class EditMessageOut(TypedDict):
     """Edit an earlier user turn and regenerate from there. `index` is 0-based over
     the history's "user" entries. The same events a fresh user_message would produce
-    follow; there is no dedicated confirmation."""
+    follow; there is no dedicated confirmation. Without `images` the turn keeps its own."""
 
     type: Literal["edit_message"]
     index: int

@@ -4,7 +4,7 @@ import { type ComponentType, useCallback, useEffect, useMemo, useRef, useState }
 import { createPortal } from "react-dom";
 import { getConfig, updateConfig } from "../../lib/rest";
 import type { ConfigResponse } from "../../types/settings";
-import { BookOpenIcon, ClockIcon, CloseIcon, BriefcaseIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, LinkIcon, SettingsIcon, SparkIcon } from "../icons";
+import { ArchiveIcon, BookOpenIcon, ClockIcon, CloseIcon, BriefcaseIcon, FolderIcon, GlobeIcon, KeyIcon, LockIcon, LinkIcon, SettingsIcon, SparkIcon } from "../icons";
 import { ActivityTab } from "./ActivityTab";
 import { BrowserTab } from "./BrowserTab";
 import { ConnectorsTab } from "./ConnectorsTab";
@@ -35,17 +35,17 @@ import { DIALOG_INSET_CLASS, openBackdrops } from "../../lib/titleBar";
 import { ProvidersTab } from "./ProvidersTab";
 import { SecretsTab } from "./SecretsTab";
 import { SettingsSearch } from "./SettingsSearch";
+import { StorageTab } from "./storage/StorageTab";
 import { useSettingTarget } from "./useSettingTarget";
 import { SkillsTab } from "./SkillsTab";
 import { WorkspaceTab } from "./WorkspaceTab";
 
-export type SettingsCategory = "general" | "workspace" | "providers" | "skills" | "connectors" | "secrets" | "browser" | "design-systems" | "capabilities" | "activity";
+export type SettingsCategory = "general" | "workspace" | "providers" | "skills" | "connectors" | "secrets" | "browser" | "design-systems" | "capabilities" | "activity" | "storage";
 
 interface CategoryDef {
   id: SettingsCategory;
   label: MessageKey;
   keywords?: MessageKey;
-  description?: MessageKey;
   icon: ComponentType<{ className?: string }>;
 }
 
@@ -60,41 +60,36 @@ const GROUPS: { label: MessageKey; categories: CategoryDef[] }[] = [
       { id: "secrets", label: "secrets", keywords: "secretsKeywords", icon: LockIcon },
       { id: "browser", label: "browser", icon: GlobeIcon },
       { id: "activity", label: "activity", icon: ClockIcon },
+      { id: "storage", label: "storage", keywords: "storageKeywords", icon: ArchiveIcon },
     ],
   },
   {
     label: "customize",
     categories: [
-      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", description: "skillsInfo", icon: BookOpenIcon },
-      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", description: "pluginsInfo", icon: LinkIcon },
+      { id: "skills", label: "skillsTab", keywords: "skillsTabKeywords", icon: BookOpenIcon },
+      { id: "connectors", label: "pluginsTab", keywords: "pluginsTabKeywords", icon: LinkIcon },
       { id: "design-systems", label: "designSystems", keywords: "designKeywords", icon: SparkIcon },
     ],
   },
 ];
 
-function CategoryButton({ cat, selected, help, onPick }: {
+function CategoryButton({ cat, selected, onPick }: {
   cat: CategoryDef;
   selected: boolean;
-  help?: MessageKey;
   onPick: (category: SettingsCategory) => void;
 }) {
-  const helpId = `settings-${cat.id}-help`;
   return (
     <button
       type="button" data-tour={`settings-${cat.id}`}
       aria-current={selected ? "page" : undefined}
       aria-label={t(cat.label)}
-      aria-describedby={help ? helpId : undefined}
       className={`flex min-h-9 items-center gap-3 rounded-lg px-3 text-left text-[15px] [&:lang(zh)]:text-base ${
         selected ? "bg-[var(--card-bg)] font-medium text-[var(--fg)]" : "text-[var(--fg)]/80 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
       }`}
       onClick={() => onPick(cat.id)}
     >
       <cat.icon className="h-[18px] w-[18px] shrink-0" />
-      <span className="min-w-0">
-        {t(cat.label)}
-        {help && <span id={helpId} className="zh-hint block pb-1 text-sm font-normal leading-5">{t(help)}</span>}
-      </span>
+      <span className="min-w-0">{t(cat.label)}</span>
     </button>
   );
 }
@@ -155,6 +150,10 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
   const [status, setStatus] = useState<SaveStatus | null>(null);
 
   const { setTarget, content } = useSettingTarget(category);
+  const openSetting = (id: SettingsCategory, label?: string) => {
+    setCategory(id);
+    setTarget(label ? { category: id, label } : null);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -258,10 +257,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
             <SettingsSearch
               categories={GROUPS.flatMap((g) => g.categories)}
               onPickCategory={setCategory}
-              onPickSetting={(id, label) => {
-                setCategory(id);
-                setTarget({ category: id, label });
-              }}
+              onPickSetting={openSetting}
             />
           </div>
           {/* Scrolls on its own, below the search box, so its scrollbar
@@ -273,7 +269,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
                 {group.categories.map((cat) => (
                   <CategoryButton
                     key={cat.id} cat={cat} selected={category === cat.id}
-                    help={chinese ? cat.description : undefined} onPick={setCategory}
+                    onPick={setCategory}
                   />
                 ))}
               </div>
@@ -304,6 +300,7 @@ export function SettingsModal({ open, initialCategory, start, onDescribeDesignSy
               {category === "browser" && <BrowserTab active={category === "browser"} onOpenWorkspaces={() => setCategory("workspace")} />}
               {category === "capabilities" && <CapabilitiesTab active values={values} onChange={(k, v) => setValues({ ...values, [k]: v })} onOpenEnvironments={() => setCategory("workspace")} onOpenActivity={() => setCategory("activity")} />}
               {category === "activity" && <ActivityTab onNavigate={close} />}
+              {category === "storage" && <StorageTab onNavigate={close} onOpenSetting={openSetting} />}
             </div>
           </div>
           {status && (category === "general" || category === "workspace" || category === "capabilities") && (

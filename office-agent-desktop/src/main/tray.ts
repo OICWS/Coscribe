@@ -7,19 +7,22 @@
 
 import { Tray, Menu, nativeImage, app } from "electron";
 import { join } from "node:path";
+import { t } from "./uiLanguage";
 
 let tray: Tray | undefined;
 
-export function createTray(iconsDir: string, showMain: () => void, quit: () => void): void {
+export function createTray(iconsDir: string, showMain: () => void, quit: () => void): () => void {
   const icon = nativeImage.createFromPath(join(iconsDir, "icon.png"));
   tray = new Tray(icon.isEmpty() ? nativeImage.createEmpty() : icon);
   tray.setToolTip("Coscribe");
 
-  const menu = Menu.buildFromTemplate([
-    { label: "Open Coscribe", click: () => showMain() },
-    { label: "Quit", click: () => quit() },
-  ]);
-  tray.setContextMenu(menu);
+  const refreshMenu = () => {
+    tray?.setContextMenu(Menu.buildFromTemplate([
+      { label: t("openCoscribe"), click: () => showMain() },
+      { label: t("quit"), click: () => quit() },
+    ]));
+  };
+  refreshMenu();
 
   // Left-click shows the window, same as a second app launch already
   // does via the single-instance handler -- the Rust version restricts
@@ -35,4 +38,5 @@ export function createTray(iconsDir: string, showMain: () => void, quit: () => v
     tray?.destroy();
     tray = undefined;
   });
+  return refreshMenu;
 }

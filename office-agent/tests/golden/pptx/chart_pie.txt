@@ -172,6 +172,10 @@
         </c:ser>
       </c:pieChart>
     </c:plotArea>
+    <c:legend>
+      <c:legendPos val="b"/>
+      <c:overlay val="0"/>
+    </c:legend>
     <c:dispBlanksAs val="gap"/>
   </c:chart>
   <c:txPr>

@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import { groupTurns } from "../../lib/transcriptGrouping";
 import type { LogItem } from "../../state/reducer";
+import * as docFile from "../../lib/docFile";
 import * as rest from "../../lib/rest";
 import { ViewFile } from "./contexts";
 import type { ToolOrApprovalItem } from "./types";
@@ -59,6 +60,12 @@ describe("the files at the end of a reply", () => {
     expect(unchecked).toContain("Not verified");
     expect(unchecked).not.toContain("Saved ·");
 
+    const pending = call("RunPython", { path }, { error: "Publication unknown", receipt: { outcome: "pending" } });
+    const unknown = render([clean, pending, handoff]);
+    expect(unknown).toContain("Save unconfirmed");
+    expect(unknown).not.toContain("Saved ·");
+    expect(unknown).not.toContain("Save refused");
+
     const refused = call("RunPython", { path }, { receipt: { ...receipt, outcome: "refused" } });
     const failure = render([clean, refused, handoff]);
     expect(failure).toContain("Save refused");
@@ -83,6 +90,10 @@ describe("the files at the end of a reply", () => {
     const partial = saved(title, ["Sheet!B1 #NAME?"], ["Calculation coverage"]);
     expect(partial).toContain("New formula error · Sheet!B1 #NAME?");
     expect(partial).toContain("Not verified · Calculation coverage");
+    const card = document.createElement("div");
+    card.innerHTML = partial;
+    const lines = [...card.querySelectorAll('[role="status"] > span')].map((span) => span.textContent);
+    expect(lines).toEqual([`Saved · ${title}`, "New formula error · Sheet!B1 #NAME?", "Not verified · Calculation coverage"]);
   });
 
   it.each(["Edit", "MultiEdit"])("uses the last %s Word write, including a refusal without a result path", (tool) => {
@@ -153,6 +164,35 @@ describe("the files at the end of a reply", () => {
     expect(html).not.toContain("Result");
     expect(html).not.toContain("File options");
   });
+});
+
+it("holds a click on a Markdown file until the server says whether it is a Doc", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const external = vi.spyOn(rest, "openThreadFile").mockResolvedValue(null);
+  const answers: ((doc: boolean) => void)[] = [];
+  const read = vi.spyOn(docFile, "getDoc").mockImplementation(
+    () => new Promise((resolve, reject) => answers.push((doc) => (doc ? resolve({} as never) : reject(new Error("not a Doc"))))),
+  );
+  const view = vi.fn(() => true);
+  try {
+    for (const doc of [true, false]) {
+      const path = doc ? "Gate receipt.md" : "notes.md";
+      const host = document.createElement("div");
+      const card = createRoot(host);
+      await act(async () => card.render(
+        <ViewFile.Provider value={view}><FileCards items={[call("SendUserFile", { paths: [path] }, { sent: [{ path }] })]} /></ViewFile.Provider>,
+      ));
+      act(() => host.querySelector("button")!.click());
+      expect([view.mock.calls.length, external.mock.calls.length]).toEqual([doc ? 0 : 1, 0]);
+      await act(async () => answers.pop()!(doc));
+      expect([view.mock.calls.length, external.mock.calls.length]).toEqual([1, doc ? 0 : 1]);
+      act(() => card.unmount());
+    }
+  } finally {
+    external.mockRestore();
+    read.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("waits through copying, editing and checking before offering just the finished deck", async () => {

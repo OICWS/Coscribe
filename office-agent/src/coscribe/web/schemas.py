@@ -30,6 +30,8 @@ class PluginSourceAdd(BaseModel):
 class OpenFileRequest(BaseModel):
     path: str
     reveal: bool = False
+    # The file at this path now, whoever put it there: what a file browser shows.
+    current: bool = False
 
 
 class FolderBriefRequest(BaseModel):
@@ -100,6 +102,8 @@ class DocCommentNew(BaseModel):
     path: str
     # The block the comment is on, by its index in the read the editor holds.
     block: int = Field(ge=0, le=100_000)
+    # That block's text in the same read: another window may have moved the blocks since.
+    block_text: str | None = None
     text: str = Field(min_length=1, max_length=4000)
     # The words of the block the comment was made on, when it was made on some.
     quote: str = Field(default="", max_length=1000)
@@ -261,6 +265,10 @@ class ThreadRename(BaseModel):
 
 class ThreadFork(BaseModel):
     title: str
+
+
+class CompactThreshold(BaseModel):
+    percent: int | None = Field(strict=True, ge=30, le=99)
 
 
 class ThreadMetaPatch(BaseModel):

@@ -1,5 +1,8 @@
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,8 +18,10 @@ from coscribe.tools.web.websearch import build_websearch_tools, web_search
 @pytest.fixture(autouse=True)
 def _fresh_search_memory() -> Iterator[None]:
     _search._unreachable.clear()
+    _search._refusals.clear()
     yield
     _search._unreachable.clear()
+    _search._refusals.clear()
 
 
 def test_web_search_normalizes_ddgs_result_shape(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -236,6 +241,95 @@ def test_web_search_says_the_engines_answered_with_nothing(
 
     with pytest.raises(_search.SearchEmptyError, match="1 search engine"):
         web_search("nothing")
+
+
+def _served_engines(
+    monkeypatch: pytest.MonkeyPatch, status: int, headers: dict[str, str] | None = None
+) -> list[str]:
+    """Every engine of ddgs itself, with this answer to each of its requests."""
+
+    asked: list[str] = []
+
+    def request(self: object, method: str, url: str, **kwargs: Any) -> Any:
+        asked.append(url)
+        page = "<html><body>Nothing here</body></html>"
+        raw = SimpleNamespace(headers=headers or {})
+        return SimpleNamespace(status_code=status, text=page, content=page.encode(), _resp=raw)
+
+    monkeypatch.setattr("ddgs.http_client.HttpClient.request", request)
+    monkeypatch.setattr(websearch, "_SEARCH_RETRY_SECONDS", 0)
+    return asked
+
+
+def test_web_search_does_not_call_a_refusal_no_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _served_engines(monkeypatch, 429, {"retry-after": "120"})
+    with pytest.raises(
+        _search.SearchEmptyError, match=r"7 .* refused the request \(HTTP 429\)"
+    ) as e:
+        web_search("ai news")
+    assert "Try other words" not in str(e.value)
+    first = len(asked)
+    assert first
+    # Asked again at once, the engines are left alone for as long as they said.
+    with pytest.raises(_search.SearchEmptyError, match="refused the request"):
+        web_search("latest ai news")
+    assert len(asked) == first
+    later = _search.time.monotonic() + 119
+    monkeypatch.setattr(_search.time, "monotonic", lambda: later + 2)
+    with pytest.raises(_search.SearchEmptyError, match="refused the request"):
+        web_search("ai news")
+    assert len(asked) == 2 * first
+
+
+def test_an_engine_may_say_until_when_to_wait_with_a_date() -> None:
+    def waits(said: str) -> float:
+        raw = SimpleNamespace(headers={"retry-after": said})
+        return _search._asked_wait(SimpleNamespace(_resp=raw))
+
+    now = datetime.now(UTC)
+    assert 295 < waits(format_datetime(now + timedelta(minutes=5), usegmt=True)) <= 300
+    assert waits(format_datetime(now + timedelta(days=2), usegmt=True)) == 600
+    assert waits(format_datetime(now - timedelta(minutes=5), usegmt=True)) == 0
+    for unread in (
+        "",
+        "soon",
+        "Fri, 99 Foo 2026 25:61:00 GMT",
+        "Fri, 01 Jan 2027 00:00:00 +999999999",
+    ):
+        assert waits(unread) == 60
+
+
+def test_a_shorter_wait_from_a_search_at_the_same_time_does_not_end_a_longer_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = {"retry-after": "600"}
+    asked = _served_engines(monkeypatch, 429, headers)
+    watch = _search._watch
+    with pytest.raises(_search._RefusedError):
+        _search._ask("brave", "a", 5, None)
+    kept = _search._refusals[None, "brave"]
+    _search._refusals.clear()
+    monkeypatch.setattr(
+        _search,
+        "_watch",
+        lambda e, n: (_search._refusals.update({(None, n): kept}), watch(e, n))[1],
+    )
+    headers["retry-after"] = "60"
+    with pytest.raises(_search._RefusedError):
+        _search._ask("brave", "b", 5, None)
+    assert len(asked) == 2
+    assert _search._refusals[None, "brave"] is kept
+
+
+def test_web_search_does_not_say_that_an_empty_page_means_no_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _served_engines(monkeypatch, 200)
+    with pytest.raises(
+        _search.SearchEmptyError, match="automated traffic, which look the same"
+    ) as e:
+        web_search("ai news")
+    assert not e.value.refused
 
 
 def _unreachable_engines(monkeypatch: pytest.MonkeyPatch) -> list[str]:

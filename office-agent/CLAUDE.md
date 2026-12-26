@@ -169,7 +169,7 @@ Nothing is pushed to `main` directly.
   reviews).
 - A PR that loosens a limit only the maintainer raises (decision 0009: the ratchet baseline, the
   size budgets in `quality/budgets.json`, import exceptions, the coverage floor, checks turned off
-  in `pyproject.toml`) says why on a `Loosened:` line and waits for the maintainer's
+  in `pyproject.toml`, a browser spec that stops running before a merge) says why on a `Loosened:` line and waits for the maintainer's
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
@@ -201,6 +201,9 @@ same PR: `UPDATE_TOOL_SCHEMAS=1 pytest tests/test_tool_schema_snapshot.py` rewri
 Python (descriptions are hashed without their indentation). One file per tool and no totals, so
 two PRs that change different tools never conflict there.
 
+A new Office tool, operation or chart kind needs an edit in `tests/openxml/`. CI checks what the
+edits write against Microsoft's schema (`scripts/openxml_check/README.md`).
+
 A test that fails and then passes on the one rerun CI allows (`--reruns 1`) is a flake, not a
 pass: the run lists it at the end and in the job summary. Open an issue for it and mark it
 `@pytest.mark.quarantine(issue=N, until="YYYY-MM-DD")`, at most a week out. It keeps running and
@@ -211,7 +214,9 @@ A pull request's CI runs only the tests its change can reach through imports (de
 `scripts/ci_scope.py`); `main` runs them all. A changed file that is not Python is matched to
 the tests whose text names it, and one no test names runs every test: name a fixture file in
 the test that reads it rather than building its path from parts. To see what a branch runs:
-`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`.
+`git diff --name-only origin/main... | python scripts/ci_scope.py --tests`. The browser tests
+(`E2E`) run before the merge instead, in the merge candidate (decision 0092); run them by hand on
+your branch when you change what they cover.
 
 Three checks read what the tests prove (`scripts/pr_gates.py`): a pull request that changes
 code under `src/` changes a test, and one of its changed test files fails on the base's code

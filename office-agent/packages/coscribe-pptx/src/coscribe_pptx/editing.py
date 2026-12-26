@@ -7,19 +7,21 @@ import io
 import re
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from coscribe_ooxml import assert_ooxml_valid
+from coscribe_ooxml import assert_ooxml_valid, upright_picture
 from lxml import etree
 from PIL import Image
 from pptx import Presentation
-from pptx.dml.color import RGBColor
 from pptx.oxml.shapes.picture import CT_Picture
 
+from .appearance import set_fill
 from .inspection import MAX_DECK_BYTES, inspect_deck
+from .references import Removed, remove_shape
 from .verification import EditScope
 
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
@@ -52,6 +54,11 @@ def validated_picture(data: bytes, *, native: bool = False) -> dict[str, Any]:
         "height": height,
         "format": kind,
     }
+
+
+def _part(data: bytes, name: str) -> Any:
+    with ZipFile(io.BytesIO(data)) as package:
+        return etree.fromstring(package.read(name))
 
 
 def _xml(node: Any) -> bytes:
@@ -132,7 +139,7 @@ class EditResult:
     receipt: dict[str, list[str]] = field(default_factory=dict)
 
 
-def _change(slide: Any, op: EditOperation) -> None:
+def _change(slide: Any, op: EditOperation) -> Removed | None:
     shape = next((s for s in slide.shapes if s.shape_id == op.shape_id), None)
     if shape is None:
         raise ValueError("object already deleted")
@@ -143,13 +150,28 @@ def _change(slide: Any, op: EditOperation) -> None:
     elif op.action == "fill":
         if not re.fullmatch("#[0-9a-fA-F]{6}", op.value):
             raise ValueError("invalid colour")
-        shape.fill.solid()
-        colour: Any = RGBColor.from_string
-        shape.fill.fore_color.rgb = colour(op.value[1:].upper())
+        set_fill(shape, op.value[1:])
     elif op.action == "delete":
-        slide.shapes._spTree.remove(shape._element)
+        return remove_shape(slide._element, shape._element)
     else:
         raise ValueError("unsupported operation")
+    return None
+
+
+def write_parts(package: ZipFile, result: ZipFile, changes: dict[str, bytes]) -> None:
+    """Copy the original members and emit only planned replacements and additions."""
+    # Generated slide history restores ZIP timestamps by position. Keep replacements
+    # in their original slots so the revision can be reproduced by a later rebuild.
+    for member in package.infolist():
+        name = member.filename
+        original = package.read(member)
+        if changes.get(name) == original:
+            del changes[name]
+        result.writestr(member, changes.get(name, original))
+    for path, content in changes.items():
+        if path not in package.NameToInfo:
+            result.writestr(path, content)
+    result.comment = package.comment
 
 
 def edit_deck(
@@ -160,6 +182,10 @@ def edit_deck(
         raise ValueError("oversized presentation or empty edit")
     if hashlib.sha256(data).hexdigest() != expected_revision:
         raise StaleRevision("presentation changed")
+    operations = [
+        replace(op, image=upright_picture(op.image)) if op.action == "picture" else op
+        for op in operations
+    ]
     prs: Any = Presentation(io.BytesIO(data))
     snapshot = inspect_deck(
         data, presentation=prs, slide_id=operations[0].slide_id if len(operations) == 1 else None
@@ -186,7 +212,13 @@ def edit_deck(
                 raise StaleRevision("slide")
             slide = slides[sid]
             if sid not in last_id:
-                last_id[sid] = max(int(n) for n in slide.shapes._spTree.xpath(".//p:cNvPr/@id"))
+                last_id[sid] = max(
+                    int(n)
+                    for n in slide._element.xpath(
+                        ".//p:cNvPr/@id | .//a:stCxn/@id | .//a:endCxn/@id | .//@spid"
+                    )
+                    if n.isdigit()
+                )
             if op.action == "picture":
                 if target is not None or op.value:
                     raise ValueError("picture requires only image bytes")
@@ -201,22 +233,19 @@ def edit_deck(
                     or op.image
                 ):
                     raise ValueError("unsupported object")
-                _change(slide, op)
+                removed = _change(slide, op)
+                if removed is not None:
+                    scope.removes(scope.slides[str(slide.part.partname).lstrip("/")], removed)
             number = scope.slides[str(slide.part.partname).lstrip("/")]
             scope.request(number, target, op.action)
             affected[sid, target] = None
         for sid in last_id:
             slide = slides[sid]
-            assert_ooxml_valid(slide._element, "Imported slide")
-            changes[str(slide.part.partname).lstrip("/")] = _xml(slide._element)
-        for member in package.infolist():
-            if member.filename in changes and package.read(member) == changes[member.filename]:
-                del changes[member.filename]
-            if member.filename not in changes:
-                result.writestr(member, package.read(member))
-        for path, content in changes.items():
-            result.writestr(path, content)
-        result.comment = package.comment
+            name = str(slide.part.partname).lstrip("/")
+            before = partial(_part, data, name)
+            assert_ooxml_valid(slide._element, "Imported slide", before=before)
+            changes[name] = _xml(slide._element)
+        write_parts(package, result, changes)
     candidate = out.getvalue()
     if len(candidate) > MAX_DECK_BYTES:
         raise ValueError("presentation too large")

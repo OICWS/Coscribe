@@ -2,17 +2,20 @@
 
 import json
 from io import BytesIO
+from itertools import count
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
+from coscribe_docx.package import Package
 from docx import Document
 from docx.document import Document as WordDocument
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from PIL import Image
 
-from coscribe.tools.office.docx import DocxToolkit, _designs, build_docx_tools, toolkit
+from coscribe.tools.office.docx import DocxToolkit, _designs, build_docx_tools
 
 _CASES = {
     "EditDocumentStructure": {
@@ -59,7 +62,7 @@ def report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _call(report: Path, name: str, **kwargs: Any) -> dict[str, Any]:
     tools = {tool.__name__: tool for tool in build_docx_tools(DocxToolkit(report.parent))}
-    return tools[name](path=report.name, **_CASES[name], **kwargs)
+    return tools[name](path=report.name, **_CASES.get(name, {}), **kwargs)
 
 
 @pytest.mark.parametrize("name", _CASES)
@@ -94,16 +97,15 @@ def test_collateral_refused_byte_identical(
             doc.sections[1].header.paragraphs[0].text = "Collateral"
         save(doc, target)
 
-    edit = toolkit.edit_review
+    to_bytes = Package.to_bytes
 
-    def damaged_review(*args: Any) -> Any:
-        candidate, done = edit(*args)
+    def damaged(package: Package) -> bytes:
         out = BytesIO()
-        damage(Document(BytesIO(candidate)), out)
-        return out.getvalue(), done
+        damage(Document(BytesIO(to_bytes(package))), out)
+        return out.getvalue()
 
     monkeypatch.setattr(WordDocument, "save", damage)
-    monkeypatch.setattr(toolkit, "edit_review", damaged_review)
+    monkeypatch.setattr(Package, "to_bytes", damaged)
     with pytest.raises(ValueError, match="collateral"):
         _call(report, name)
     assert report.read_bytes() == original
@@ -186,11 +188,10 @@ def test_comment_does_not_authorize_rewriting_its_insertion(
     report: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     original = report.read_bytes()
-    edit = toolkit.edit_review
+    to_bytes = Package.to_bytes
 
-    def damage(*args: Any) -> Any:
-        candidate, done = edit(*args)
-        doc = Document(BytesIO(candidate))
+    def damage(package: Package) -> bytes:
+        doc = Document(BytesIO(to_bytes(package)))
         insertion = doc.element.xpath(".//w:ins[@w:id='10']")[0]
         if fault == "text":
             insertion.find(".//" + qn("w:t")).text = "changed"
@@ -198,9 +199,9 @@ def test_comment_does_not_authorize_rewriting_its_insertion(
             insertion.getparent().remove(insertion)
         out = BytesIO()
         doc.save(out)
-        return out.getvalue(), done
+        return out.getvalue()
 
-    monkeypatch.setattr(toolkit, "edit_review", damage)
+    monkeypatch.setattr(Package, "to_bytes", damage)
     with pytest.raises(ValueError, match="collateral"):
         DocxToolkit(report.parent).edit_docx_review(
             report.name, [{"op": "comment", "on": "na", "text": "Check"}]
@@ -251,7 +252,7 @@ def paragraph_marks(report: Path) -> Path:
     from coscribe.tools.office.docx._xml import _ChangeIdCounter, _mark_paragraph_deleted
 
     doc = Document(report)
-    _mark_paragraph_deleted(doc.paragraphs[-1]._p, "Ana", _ChangeIdCounter(12))
+    _mark_paragraph_deleted(doc.paragraphs[-1]._p, "Ana", _ChangeIdCounter(count(12)))
     properties = OxmlElement("w:rPr")
     insertion = OxmlElement("w:ins")
     insertion.set(qn("w:id"), "14")
@@ -263,44 +264,39 @@ def paragraph_marks(report: Path) -> Path:
 
 
 @pytest.mark.parametrize("op", ["accept_all", "reject_all"])
-def test_review_all_settles_only_listed_text_changes(paragraph_marks: Path, op: str) -> None:
+def test_review_all_settles_paragraph_ends(paragraph_marks: Path, op: str) -> None:
     report = paragraph_marks
     tool = DocxToolkit(report.parent)
     result = tool.edit_docx_review(report.name, [{"op": op}])
     saved = Document(report)
-    assert saved.element.xpath(".//w:pPr/w:rPr/w:del/@w:id") == ["12"]
-    assert saved.element.xpath(".//w:pPr/w:rPr/w:ins/@w:id") == ["14"]
-    assert result["receipt"]["requested"] == [
-        "revision del 13",
-        "revision ins 10",
-        "revision ins 11",
-    ]
-    assert result["changes_left"] == 0
-    assert result["done"] == [("accepted" if op == "accept_all" else "rejected") + " 3 changes"]
-    assert tool.read_docx_review(report.name)["other_changes"] == 2
+    assert saved.element.xpath(".//w:del | .//w:ins") == []
+    settled = {f"revision {name}" for name in ("del 12", "del 13", "ins 10", "ins 11", "ins 14")}
+    assert settled <= set(result["receipt"]["requested"])
+    assert result["changes_left"] == 0 and "not_settled" not in result
+    assert result["done"] == [("accepted" if op == "accept_all" else "rejected") + " 5 changes"]
     assert saved.paragraphs[0].text == ("DraftAnaBen" if op == "accept_all" else "Draft")
     assert saved.paragraphs[-1].text == ("" if op == "accept_all" else "Keep this")
+    assert len(saved.sections) == 2
 
 
-def test_review_all_refuses_lost_paragraph_mark(
+def test_review_refuses_a_lost_paragraph_mark(
     paragraph_marks: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = paragraph_marks.read_bytes()
-    edit = toolkit.edit_review
+    to_bytes = Package.to_bytes
 
-    def damage(*args: Any) -> Any:
-        candidate, done = edit(*args)
-        doc = Document(BytesIO(candidate))
+    def damage(package: Package) -> bytes:
+        doc = Document(BytesIO(to_bytes(package)))
         mark = doc.element.xpath(".//w:pPr/w:rPr/w:del")[0]
         mark.getparent().remove(mark)
         out = BytesIO()
         doc.save(out)
-        return out.getvalue(), done
+        return out.getvalue()
 
-    monkeypatch.setattr(toolkit, "edit_review", damage)
+    monkeypatch.setattr(Package, "to_bytes", damage)
     with pytest.raises(ValueError, match="collateral.*revision del 12"):
         DocxToolkit(paragraph_marks.parent).edit_docx_review(
-            paragraph_marks.name, [{"op": "accept_all"}]
+            paragraph_marks.name, [{"op": "accept", "change": "10"}]
         )
     assert paragraph_marks.read_bytes() == original
 
@@ -326,3 +322,26 @@ def test_insert_design_sends_staged_footer_and_reports_unfilled_fields(
     monkeypatch.setattr(_designs._office_com, "run_job", run_job)
     missing = _designs.insert_design(staged, "footer", "Annual", "", fields, tmp_path)
     assert missing == ["Client"]
+
+
+def test_a_leftover_part_is_named_and_does_not_stop_the_edit(report: Path) -> None:
+    with ZipFile(report, "a") as package:
+        package.writestr("customXml/item9.xml", "<old/>")
+    result = _call(report, "ReplaceDocumentText", find="Keep this", replace="Keep that")
+    assert result["receipt"]["not_kept"] == ["unlinked part customXml/item9.xml"]
+    assert result["receipt"]["collateral"] == []
+
+
+def test_a_lost_setting_stops_the_save(report: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = report.read_bytes()
+    save = WordDocument.save
+
+    def lossy(self: WordDocument, target: Any) -> None:
+        settings = self.settings.element
+        settings.remove(settings.find(qn("w:zoom")))
+        save(self, target)
+
+    monkeypatch.setattr(WordDocument, "save", lossy)
+    with pytest.raises(ValueError, match="collateral changes to setting zoom"):
+        _call(report, "ReplaceDocumentText", find="Keep this", replace="Keep that")
+    assert report.read_bytes() == original

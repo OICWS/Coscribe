@@ -41,7 +41,9 @@ from coscribe_pptx.manifest import (
 )
 from coscribe_pptx.section_format import SectionError, TemplateEdit, UnsafeRebuild
 from coscribe_pptx.sections import compile_sections
+from coscribe_pptx.theme import set_deck_fonts
 
+from .....state_files import StateUnreadable
 from ...._file_locks import file_lock, replace_with_retry
 from ...._presentation_record import MANIFEST as MANIFEST
 from ...._presentation_record import (
@@ -51,6 +53,7 @@ from ...._presentation_record import (
     write_manifest,
 )
 from ...._presentation_record import slide_hashes as slide_hashes
+from . import retained_png
 from .design_check import library_system, off_system, unplaced_logo
 from .history import assign_slide_ids, record_state
 from .picture_inputs import check_pictures, picture_inputs
@@ -271,16 +274,29 @@ def _build_and_publish(
     )
     texts = [(p.name, p.read_text(encoding="utf-8")) for p in files]
     source_texts, warnings = _source_texts(sources)
+    assets, resource_root, recovering = retained_png.build_inputs(
+        out,
+        previous,
+        files,
+        pages_dir,
+        resource_root,
+        candidate.parent,
+        panel_assets,
+        existing=expected is not None,
+        replace=replace_changes,
+        template=template,
+    )
     compiled = compile_sources(
         texts,
         candidate,
         sections=sections,
-        assets=panel_assets or pages_dir,
+        assets=assets,
         resource_root=resource_root,
         template=template,
         source_texts=source_texts if sources else None,
         svg_compiler=compile_pages,
         before_save=before_save,
+        fonts=previous.get("fonts", {}) if panel_assets is not None or recovering else None,
     )
     report = BuildReport(out, compiled.pages, warnings=warnings)
     pictures = picture_inputs(compiled.pages)
@@ -298,7 +314,10 @@ def _build_and_publish(
         if (logo := unplaced_logo(system, pages_dir, texts)) is not None:
             report.warnings.append(logo)
 
-    manifest = build_manifest(report, candidate, texts, previous, pictures, template)
+    manifest = build_manifest(
+        report, candidate, texts, previous, pictures, template, compiled.fonts
+    )
+    retained_png.verify_rebuild(previous, manifest, recovering=recovering)
     assign_slide_ids(manifest, previous, files, restoring=recorded_as is None)
     if template_record:
         manifest["template"] = template_record
@@ -313,7 +332,10 @@ def _build_and_publish(
     replace_with_retry(candidate, out)
     write_manifest(pages_dir, manifest)
     if recorded_as is not None:
-        record_state(pages_dir, files, recorded_as)
+        try:
+            record_state(pages_dir, files, recorded_as)
+        except StateUnreadable as error:
+            report.warnings.append(f"The deck is saved, but this build can't be undone: {error}")
     return report
 
 
@@ -393,10 +415,18 @@ def _reproduces_legacy_build(folder: Path, previous: dict[str, Any], package: st
         return False
     with tempfile.TemporaryDirectory() as tmp:
         probe = Path(tmp) / "original.pptx"
+
+        def keep_fonts(prs: Any) -> None:
+            set_deck_fonts(prs, previous.get("fonts", {}))
+
         if any(page.suffix.lower() == ".html" for page in files):
-            report = compile_sections(texts, probe, resource_root=folder, sections_dir=folder)
+            report = compile_sections(
+                texts, probe, resource_root=folder, sections_dir=folder, before_save=keep_fonts
+            )
         else:
-            report = compile_pages(texts, probe, resource_root=folder, svg_dir=folder)
+            report = compile_pages(
+                texts, probe, resource_root=folder, svg_dir=folder, before_save=keep_fonts
+            )
         if not report.ok or package_digest(probe) != package:
             return False
         # Only an exact reproduction can supply the missing legacy picture record.

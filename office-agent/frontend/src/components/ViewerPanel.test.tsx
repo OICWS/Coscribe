@@ -119,6 +119,10 @@ it.each([
       expect(preview()).toBe("revision-b");
       expect(host.textContent).toContain(scope);
       expect(host.textContent).toContain(`Saved · ${field}`);
+      await show({ path, receipt: { requested: [field], new_errors: ["Sheet!B1 #DIV/0!"] } });
+      expect(host.textContent).toContain(`Saved · ${field}`);
+      expect(host.textContent).toContain("New formula error · Sheet!B1 #DIV/0!");
+      expect(host.textContent).not.toContain("Save refused");
     }
     await show({ path, receipt: { requested: [field], unverified: ["Fonts"] } });
     expect(host.textContent).toContain("Not verified · Fonts");

@@ -47,10 +47,9 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
         `template_path`, if given, is an existing .pptx file (e.g. one with
         the user's own branding/theme) to build the new deck on: its theme,
         fonts, and colors carry over, and its own slides are removed before
-        the new ones from `content` are added. The template needs at least
-        the standard "Title and Content" and "Title Only" layouts; a
-        template missing those raises a clear error rather than a
-        confusing one deep inside slide creation.
+        the new ones from `content` are added. Each slide uses a layout of
+        the template with a title and room for its text; a template that
+        has none is refused.
 
         `theme`, if given, gives a from-scratch deck (no `template_path`
         needed) a cohesive background/color/typography identity instead of
@@ -194,29 +193,29 @@ def build_templates_tools(toolkit: PresentationToolkit) -> dict[str, Callable[..
         remove: bool = False,
         edits: str = "",
     ) -> dict[str, object]:
-        """Change what an existing slide *says*, without touching how it
-        looks. Use edits for several targets in one save. Change a title or content
-        placeholder's text, or with `find` every occurrence of a phrase in
-        any shape (text boxes, group members, table cells) on one slide or
-        on all, each keeping its font, size and colour. The theme, images and
-        other shapes stay as they were. Read(path, slide=n) shows the slide.
+        """Change what existing slides *say*: a title, a body, a phrase in any
+        shape or table cell, a new or removed paragraph, bold or colour of one
+        paragraph, speaker notes. Put all changes to a deck in one call with
+        edits. Words keep their look; everything else stays as it was.
 
         Args:
             path: path to an existing .pptx already in the workspace
-            edits: JSON array string for several targets in one save. Each entry
-                gives slide and the same edit fields as a single call. Pass only path
-                and edits. Any invalid entry cancels the batch. Example:
-                [{"slide":1,"title":"Plan"},{"slide":2,"content":"- Budget"}]
+            edits: JSON array string, with only path beside it. Entries run in
+                order; a bad one cancels all. Each has slide and the fields below, or:
+                after or before (words of one paragraph) + text: new paragraph
+                beside it, in its format;
+                paragraph (words of it) + text, bold, color or remove;
+                notes (all), add_notes (at the end), find_notes + replace.
+                Example: [{"slide":1,"title":"Plan","notes":"Greet"},
+                {"slide":2,"after":"Budget","text":"Staff","bold":true},
+                {"slide":3,"paragraph":"Due May","color":"C00000"}]
             slide: 1-based slide index to edit; with `find`, 0 for every slide
             title: replace the title placeholder. Omit to keep the existing title.
-            content: new body text (markdown bullets/paragraphs -- same
-                convention as WritePresentation, but no tables and no `layout:`
-                directives), completely replacing one content
-                placeholder's existing text. Omit to leave all content
-                placeholders on this slide untouched.
+            content: markdown bullets/paragraphs (no tables) replacing all text
+                of one content placeholder. Indent a bullet for a lower level;
+                with no indent each line keeps the level at its place.
             placeholder_index: 0-based body slot. Use 1 for the second column.
-            find: exact text to replace (instead of title/content), as
-                Read shows it; the result lists where it was
+            find: exact text to replace everywhere on the slide, as Read shows it
             replace: the one-line text `find` becomes; remove: true deletes it
         """
         return toolkit.edit_pptx_text(

@@ -2,9 +2,10 @@ import { chat } from "./chatCopy";
 import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
-import { isFailedTaskChange, runsInBackground, taskCardPlaces, type TaskCardEntry } from "./taskCard";
+import { recordOf, taskCardPlaces, type TaskCardEntry } from "./taskCard";
+import { basename, listNames, toolCallTitle } from "./toolCallTitles";
 import { originalToolId } from "./toolLabels";
-import { baseForm, presentTense, unsuccessfulWrite } from "./toolVerbs";
+import { baseForm, presentTense, toInfinitive } from "./toolVerbs";
 
 type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }>;
 type UserItem = Extract<LogItem, { kind: "user" }>;
@@ -334,47 +335,15 @@ function str(args: ArgRecord, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** AskUserQuestion's first question; an older call asked one directly. */
-function firstQuestion(args: ArgRecord): string | undefined {
-  const questions = args.questions;
-  if (!Array.isArray(questions)) return str(args, "question");
-  const first: unknown = questions[0];
-  const text = first && typeof first === "object" ? (first as Record<string, unknown>).question : undefined;
-  if (typeof text !== "string" || !text) return undefined;
-  return questions.length > 1 ? `${text} (+${questions.length - 1} more)` : text;
-}
-
-function basename(path: string): string {
-  return path.split(/[/\\]/).pop() || path;
-}
-
-function fileArg(args: ArgRecord): string | undefined {
-  const path = str(args, "path") ?? str(args, "file_path");
-  return path ? basename(path) : undefined;
-}
-
-/** A summary split into a plain verb phrase and an optional "object" (a
- * filename, query, or other identifier) the UI renders as an emphasized
- * inline chip -- e.g. verb "Wrote", object "deck.pptx" -- rather than one
- * flat string, so a row can visually distinguish "what happened" from
- * "what it happened to" the way Claude Code's own transcript rows do.
- * `glue` is the text between them when both are present -- a space for
- * the common "Verb object" phrasing ("Wrote deck.pptx"), ": " for the
- * handful that read better as "Verb: object" (a query or question).
- */
+/** A summary as a verb phrase and the thing it names ("Wrote", "deck.pptx"), which the UI draws with
+ * more weight. `glue` is the text between them when it isn't a space: ": " before a query, say. */
 export interface SummaryParts {
   verb: string;
   object: string | null;
   glue?: string;
-  /** This label represents one call that itself errored (see `isFailure`
-   * below) -- rendered as red text for the whole label, not just a
-   * marker. */
+  /** The one call this stands for failed: the whole label is red. */
   failed?: boolean;
-  /** This label represents an *aggregated* run of several calls (see
-   * summarizeGroupParts' command-run collapsing) -- how many of them
-   * errored, rendered as a red "(N failed)" suffix. Mutually exclusive
-   * with `failed` in practice: an aggregated clause is never also a
-   * single failed item. */
+  /** How many of the calls this stands for failed, as a red "(N failed)" after it. */
   failedCount?: number;
   /** Still running: the verb is in the present tense ("Reading"). */
   running?: boolean;
@@ -382,168 +351,24 @@ export interface SummaryParts {
   shimmer?: boolean;
 }
 
-/** The one generic, works-for-every-tool failure signal this app has --
- * straight off the checkpointed ToolMessage's own `.status` field (see
- * wire.ts's ToolResultEvent/HistoryEntry, set server-side by agent.py's
- * _CatchToolErrorsMiddleware whenever the tool's Python body raised).
- * Deliberately NOT inferred by sniffing each tool's own result shape
- * (e.g. a command's exit_code) -- that would only cover the tools this
- * file happens to special-case, where this covers all of them, including
- * a failed Write/Edit/Read. `undefined` (not yet resolved, or a denied
- * approval that never ran) reads as "not a failure", same as a still-pending item. */
+/** Whether the call itself failed: the server sets it whenever a tool raised an error, for every tool
+ * alike. A call still running, and a denied one that never ran, have not failed. */
 export function isFailure(item: ToolOrApprovalItem): boolean {
   return item.isError === true;
 }
 
-/** run_python_script/run_node_script are the two tools a user would call
- * "running a command" in the Claude-Code-web sense the reference UI this
- * matches uses -- run_background_script/check_background_task have their
- * own distinct "started"/"checked" semantics and aren't folded in here. */
+/** The tools that run a command and wait for it; one started in the background is work of its own. */
 const COMMAND_TOOL_NAMES = new Set(["RunPython", "RunNode", "run_code_command"]);
-
-/** Exact-name handlers for the common built-in tools -- gives Claude-Code-
- * style specificity ("Wrote deck.pptx", "Ran a command") for the tools a
- * user actually sees most. Anything not listed here (a less common
- * built-in, or a dynamically-named MCP connector tool like
- * "playwright_browser_navigate") falls through to summarizeToolNameParts's
- * generic prefix table below, not a hardcoded entry for all ~35+ tools. */
-const TOOL_SUMMARIES: Record<string, (args: ArgRecord) => SummaryParts> = {
-  // description is a required argument on both -- "one sentence, plain
-  // language, what this script does" (see scripts.py's own docstring)
-  // -- real, live-reported complaint: without it, every command in a
-  // group read as a bare "Ran a command" with zero way to tell them
-  // apart short of expanding each one, unlike the reference UI's own
-  // Background Tasks panel, which always shows what a command was for.
-  RunPython: (a) => ({ verb: chat("actionRanACommand"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
-  RunNode: (a) => ({ verb: chat("actionRanACommand"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
-  RunScriptInBackground: (a) => ({
-    verb: chat("actionStartedABackgroundScript"),
-    object: str(a, "description") ?? null,
-    glue: chat("verbSeparator"),
-  }),
-  RunCommandInBackground: (a) => ({
-    verb: chat("actionStartedABackgroundCommand"),
-    object: str(a, "description") ?? null,
-    glue: chat("verbSeparator"),
-  }),
-  CheckBackgroundTask: () => ({ verb: chat("actionCheckedABackgroundTask"), object: null }),
-  TaskStop: () => ({ verb: chat("actionStoppedATask"), object: null }),
-  StopBackgroundTask: () => ({ verb: chat("actionKilledABackgroundTask"), object: null }),
-  StopAgent: () => ({ verb: chat("actionStoppedASubAgent"), object: null }),
-  wake_on_task: (a) => ({
-    verb: chat("actionWaitingOnABackgroundTask"),
-    object: str(a, "reason") ?? null,
-    glue: chat("verbSeparator"),
-  }),
-  WriteDocument: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionADocument") }),
-  WritePdf: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionAPdf") }),
-  write_xlsx: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
-  WriteCells: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
-  EditSpreadsheet: (a) => ({ verb: chat("actionChanged"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
-  WritePresentation: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionAPresentation") }),
-  Write: (a) => ({ verb: chat("actionWrote"), object: fileArg(a) ?? chat("actionAFile") }),
-  Edit: (a) => ({ verb: chat("actionEdited"), object: fileArg(a) ?? chat("actionAFile") }),
-  MultiEdit: (a) => ({ verb: chat("actionEdited"), object: fileArg(a) ?? chat("actionAFile") }),
-  ReadDocument: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionADocument") }),
-  ReadPdf: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionAPdf") }),
-  ReadSpreadsheet: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
-  ShowSpreadsheetChart: (a) => ({ verb: chat("actionCharted"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
-  ReadPresentation: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionAPresentation") }),
-  Read: (a) => ({ verb: chat("actionRead"), object: fileArg(a) ?? chat("actionAFile") }),
-  ViewImage: (a) => ({ verb: chat("actionViewed"), object: fileArg(a) ?? chat("actionAnImage") }),
-  ViewPage: (a) => ({ verb: chat("actionViewed"), object: fileArg(a) ?? chat("actionAPage") }),
-  Glob: (a) => {
-    const path = str(a, "path");
-    const pattern = str(a, "pattern");
-    if (pattern && pattern !== "*") return { verb: chat("actionFoundFilesMatching"), object: pattern };
-    return path && path !== "." ? { verb: chat("actionListed"), object: basename(path) } : { verb: chat("actionListedFiles"), object: null };
-  },
-  Grep: (a) => ({ verb: chat("actionSearchedFiles"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
-  SearchImages: (a) => ({ verb: chat("actionSearchedImages"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
-  WebSearch: (a) => ({ verb: chat("actionSearchedTheWeb"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
-  DownloadImage: (a) => ({ verb: chat("actionDownloaded"), object: fileArg(a) ?? chat("actionAnImage") }),
-  SaveConnectorFile: () => ({ verb: chat("actionDownloaded"), object: chat("actionAConnectorFile") }),
-  WaitForMcpServers: () => ({ verb: chat("actionWaitedForConnectorsToConnect"), object: null }),
-  SetSlideBackground: () => ({ verb: chat("actionSetASlideBackgroundImage"), object: null }), AddTextBackdrop: () => ({ verb: chat("actionAddedATextLegibilityOverlay"), object: null }),
-  AddSlideChart: () => ({ verb: chat("actionAddedAChart"), object: null }),
-  AddSlideImage: () => ({ verb: chat("actionAddedAnImage"), object: null }),
-  add_xlsx_chart: () => ({ verb: chat("actionAddedAChart"), object: null }),
-  AddDocumentChart: () => ({ verb: chat("actionAddedAChart"), object: null }),
-  AddDocumentImage: () => ({ verb: chat("actionAddedAnImage"), object: null }),
-  format_xlsx_cells: () => ({ verb: chat("actionFormattedCells"), object: null }),
-  RecalculateSpreadsheet: (a) => ({ verb: chat("actionRecalculated"), object: fileArg(a) ?? chat("actionASpreadsheet") }),
-  TaskCreate: (a) => ({ verb: chat("actionAddedATask"), object: str(a, "content") ?? null, glue: chat("verbSeparator") }),
-  TaskUpdate: () => ({ verb: chat("actionUpdatedATask"), object: null }),
-  TaskList: () => ({ verb: chat("actionListedTasks"), object: null }),
-  Remember: () => ({ verb: chat("actionSavedAMemory"), object: null }),
-  AskUserQuestion: (a) => ({ verb: chat("actionAsked"), object: firstQuestion(a) ?? chat("actionAQuestion"), glue: chat("verbSeparator") }),
-  InstallPackage: (a) => ({ verb: chat("actionAskedToInstall"), object: str(a, "package") ?? chat("actionAPackage") }),
-  Agent: (a) => ({
-    verb: runsInBackground(a) ? chat("actionStartedASubAgent") : chat("actionDelegatedToASubAgent"),
-    object: str(a, "description") ?? null,
-    glue: chat("verbSeparator"),
-  }),
-  DelegateToCode: (a) => ({ verb: chat("actionSentToCode"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
-  // Named like the other commands; the script and its output are inside.
-  run_code_command: (a) => ({ verb: chat("actionRanACommand"), object: str(a, "description") ?? null, glue: chat("verbSeparator") }),
-  apply_code_change: (a) => {
-    const paths = Array.isArray(a.paths) ? a.paths.filter((p): p is string => typeof p === "string") : [];
-    return paths.length > 0 ? { verb: chat("actionChanged"), object: paths.map(basename).join(chat("listSeparator")) } : { verb: chat("actionChangedFiles"), object: null };
-  },
-  FileInfo: (a) => ({ verb: chat("actionChecked"), object: fileArg(a) ?? chat("actionAFile") }),
-  DeleteFile: (a) => ({ verb: chat("actionDeleted"), object: fileArg(a) ?? chat("actionAFile") }),
-  WaitUntil: () => ({ verb: chat("actionScheduledAWakeUp"), object: null }), Wait: () => ({ verb: chat("actionScheduledAWakeUp"), object: null }),
-  wake_on_subagent: () => ({ verb: chat("actionSetToResumeWhenTheSubAgentFinishes"), object: null }),
-  WaitForEvent: (a) => ({ verb: chat("actionSetToResumeOn"), object: str(a, "event_key") ?? chat("actionAnEvent") }), SignalEvent: (a) => ({ verb: chat("actionSignaled"), object: str(a, "event_key") ?? chat("actionAnEvent") }),
-  CheckAgent: () => ({ verb: chat("actionCheckedOnASubAgent"), object: null }), ListAgents: () => ({ verb: chat("actionListedSubAgents"), object: null }),
-  EnterPlanMode: () => ({ verb: chat("actionTurnedPlanModeOn"), object: null }),
-  CheckDocument: (a) => ({ verb: chat("actionChecked"), object: fileArg(a) ?? chat("actionADocument") }),
-  CompareDocuments: (a) => ({ verb: chat("actionCompared"), object: str(a, "after") ? chat("comparedFiles", { left: basename(str(a, "before") ?? ""), right: basename(str(a, "after")!) }) : chat("actionTwoVersions") }),
-  ReviewWork: () => ({ verb: chat("actionAskedAReviewerToCheckTheWork"), object: null }),
-  SendUserFile: (a) => ({ verb: chat("actionSent"), object: Array.isArray(a.paths) && a.paths.length === 1 ? basename(String(a.paths[0])) : chat("actionTheFinishedFiles") }),
-  PushNotification: (a) => ({ verb: chat("actionSentANotification"), object: str(a, "message") ?? null, glue: chat("verbSeparator") }),
-  Skill: (a) => ({ verb: chat("actionLoadedSkill"), object: str(a, "name") ?? null }),
-  DraftWorkflow: () => ({ verb: chat("actionDraftedAWorkflow"), object: null }),
-  FindConnector: (a) => ({ verb: chat("actionLookedForAConnector"), object: str(a, "need") ?? null, glue: chat("verbSeparator") }),
-  ReviseWorkflow: () => ({ verb: chat("actionRevisedAWorkflow"), object: null }), TestWorkflow: () => ({ verb: chat("actionTestedAWorkflow"), object: null }),
-  Monitor: (a) => ({ verb: chat("actionWatchingTheOutputOf"), object: str(a, "task_id") ? chat("taskId", { id: str(a, "task_id")! }) : chat("actionABackgroundTask") }),
-  EditScheduledTask: () => ({ verb: chat("actionProposedChangesToATask"), object: null }),
-  ToolSearch: (a) => ({ verb: chat("actionSearchedTools"), object: str(a, "query") ?? null, glue: chat("verbSeparator") }),
-  WebFetch: (a) => ({ verb: chat("actionRead"), object: str(a, "url") ?? chat("actionAWebPage") }),
-};
+export const isCommand = (toolName: string) => COMMAND_TOOL_NAMES.has(toolName);
 
 type Key = Parameters<typeof chat>[0];
-const PREFIX_VERBS: [prefix: string, verb: Key][] = [
-  ["write_", "actionWrote"],
-  ["read_", "actionRead"],
-  ["search_", "actionSearched"],
-  ["download_", "actionDownloaded"],
-  ["list_", "actionListed"],
-  ["add_", "actionAdded"],
-  ["set_", "actionUpdated"],
-  ["delete_", "actionDeleted"],
-  ["remove_", "actionRemoved"],
-  ["install_", "actionInstalled"],
-  ["uninstall_", "actionUninstalled"],
-  ["create_", "actionCreated"],
-  ["update_", "actionUpdated"],
-  ["run_", "actionRan"],
-];
 
-/** Fallback for a tool not in TOOL_SUMMARIES, MCP connector tools included (their names can't
- * be listed ahead of time): a prefix table of the built-ins' ids, else the bare tool name. */
-function summarizeToolNameParts(toolName: string, args: ArgRecord): SummaryParts {
-  const id = originalToolId(toolName);
-  for (const [prefix, key] of PREFIX_VERBS) {
-    if (id.startsWith(prefix)) {
-      const verb = chat(key);
-      const object = fileArg(args) ?? str(args, "query") ?? str(args, "name");
-      if (object) return { verb, object };
-      const suffix = id.slice(prefix.length).replace(/_/g, " ");
-      return { verb: `${verb} ${suffix}`, object: null };
-    }
-  }
-  return { verb: toolName, object: null };
+/** How a script or command that ran ended badly: its tool answers without an error either way. */
+function commandProblem(item: ToolOrApprovalItem): "commandTimedOut" | "commandError" | null {
+  if (!isCommand(item.toolName)) return null;
+  const ended = recordOf(item.result);
+  if (ended?.timed_out === true) return "commandTimedOut";
+  return typeof ended?.exit_code === "number" && ended.exit_code !== 0 ? "commandError" : null;
 }
 
 /** A call counts as running while a live turn hasn't returned its result;
@@ -553,36 +378,26 @@ export function isRunning(item: ToolOrApprovalItem, live: boolean): boolean {
   return item.kind === "tool" || item.status === "approved";
 }
 
+const isRefused = (item: ToolOrApprovalItem) => item.kind === "approval" && item.status === "denied";
 
 function failedImageView(item: ToolOrApprovalItem): boolean {
   return isFailure(item) && item.toolName === "ViewImage";
 }
 
 function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
-  const summarized =
-    TOOL_SUMMARIES[item.toolName]?.(item.arguments) ?? summarizeToolNameParts(item.toolName, item.arguments);
-  const base = running
-    ? { ...summarized, verb: chat("ongoing", { verb: presentTense(summarized.verb) }), running: true, shimmer: true }
-    : summarized;
-  let parts: SummaryParts =
-    item.kind === "approval" && item.status === "pending" ? { ...base, verb: baseForm(base.verb) } : base;
-  if (item.kind === "approval" && item.status === "denied") {
-    parts = { ...parts, verb: chat("refused", { verb: unsuccessfulWrite(parts.verb, "denied") }) };
-  } else if (failedImageView(item)) {
-    parts = { ...parts, verb: chat("viewError"), failed: true };
-  } else if (isFailedTaskChange(item)) {
-    parts = { verb: item.toolName === "TaskCreate" ? chat("createError") : chat("updateError"), object: null, failed: true };
-  } else if (isFailure(item)) {
-    parts = {
-      ...parts,
-      verb: COMMAND_TOOL_NAMES.has(item.toolName) ? chat("runError") : chat("failedAction", { verb: unsuccessfulWrite(parts.verb, "failed") }),
-      failed: true,
-    };
+  const title = toolCallTitle(item.toolName, item.arguments);
+  if (running) return { ...title, verb: chat("ongoing", { verb: presentTense(title.verb) }), running: true, shimmer: true };
+  if (isRefused(item)) return { ...title, verb: chat("refused", { verb: toInfinitive(title.verb) }) };
+  if (failedImageView(item)) return { ...title, verb: chat("viewError"), failed: true };
+  if (isFailure(item)) {
+    // Chinese puts a space between a connector's Latin name and the word after it.
+    const verb = chat("failedAction", { verb: toInfinitive(title.verb) }).replace(/(\w)失败$/, "$1 失败");
+    return { ...title, verb, failed: true };
   }
-  if (!running && !parts.failed && !(item.kind === "approval" && item.status !== "approved") && parts.verb !== item.toolName) {
-    parts.verb = chat("completedAction", { verb: parts.verb });
-  }
-  return parts;
+  const problem = commandProblem(item);
+  if (problem) return { ...title, verb: chat(problem), failed: true };
+  if (item.kind === "approval" && item.status === "pending") return { ...title, verb: baseForm(title.verb) };
+  return { ...title, verb: chat("completedAction", { verb: title.verb }) };
 }
 
 /** Structured form -- verb plus an optional emphasized object -- for a
@@ -615,7 +430,7 @@ const VIEW_TOOL_IDS = new Set(["look_at_image", "look_at_page"]);
 
 function categoryOf(toolName: string, connectorTools: ReadonlySet<string>): Category {
   if (connectorTools.has(toolName)) return "connector";
-  if (COMMAND_TOOL_NAMES.has(toolName) || toolName === "RunScriptInBackground" || toolName === "RunCommandInBackground")
+  if (isCommand(toolName) || toolName === "RunScriptInBackground" || toolName === "RunCommandInBackground")
     return "command";
   if (SUBAGENT_TOOL_NAMES.has(toolName)) return "subagent";
   const id = originalToolId(toolName);
@@ -643,11 +458,6 @@ const CATEGORY_WORDS: Record<Exclude<Category, "other">, [past: Key, present: Ke
   connector: ["actionUsed", "actionUsing", "unitsTool"],
 };
 const FILE_CATEGORIES = new Set<Category>(["write", "edit", "read", "view"]);
-// How many pictures a "Viewed N images" line names before it counts the rest.
-const VIEW_NAMES_SHOWN = 3;
-
-/** "a.png, b.png, c.png, +2 more": the pictures a run of views showed, so the line still says
- * which ones (a bare count hides what the model looked at). */
 // The grouped headline keeps useful names but omits opaque thumbnail-like names.
 // This is a display heuristic, not an assertion about where a file came from.
 function opaqueViewName(name: string): boolean {
@@ -655,11 +465,7 @@ function opaqueViewName(name: string): boolean {
 }
 
 function viewedNames(paths: string[]): string {
-  const readable = paths.map(basename).filter((name) => !opaqueViewName(name));
-  const names = readable.slice(0, VIEW_NAMES_SHOWN);
-  const rest = readable.length - names.length;
-  const list = names.join(chat("listSeparator"));
-  return rest > 0 ? chat("restNames", { names: list, count: rest }) : list;
+  return listNames(paths.map(basename).filter((name) => !opaqueViewName(name)));
 }
 
 /** What a run of views counts: images, pages, or files when it mixes both. */
@@ -697,10 +503,11 @@ function filePathsArg(args: ArgRecord): string[] {
   return Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string" && p !== "") : [];
 }
 
-type SummaryCategory = Category | "failedView";
+type SummaryCategory = Category | "failedView" | "refused";
 
 function categoryClause(category: Exclude<SummaryCategory, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
   if (items.length === 1) return partsFor(items[0], isRunning(items[0], live));
+  if (category === "refused") return { verb: chat("refusedActions", { count: items.length }), object: null };
   if (category === "failedView") {
     const names = viewedNames(items.flatMap(item => filePathsArg(item.arguments)));
     return {
@@ -713,7 +520,7 @@ function categoryClause(category: Exclude<SummaryCategory, "other">, items: Tool
   const [past, present, categoryNoun] = CATEGORY_WORDS[category];
   const noun = category === "view" ? viewNoun(items) : categoryNoun;
   const running = items.some((item) => isRunning(item, live));
-  const failedCount = items.filter(isFailure).length;
+  const failedCount = items.filter((item) => isFailure(item) || commandProblem(item) !== null).length;
   // A file category counts files, not calls: five edits to one deck are
   // one edited file. A call without a path counts on its own.
   let count = items.length;
@@ -732,11 +539,7 @@ function categoryClause(category: Exclude<SummaryCategory, "other">, items: Tool
       if (!onlyFile) named = viewedNames([...paths].filter((key) => !key.startsWith("#"))) || null;
     }
   }
-  // The count includes every attempted path, even a denied one that never ran.
-  const incompleteWrite = category === "write" && (
-    failedCount > 0 || items.some((item) => item.kind === "approval" && item.status === "denied")
-  );
-  const verb = chat(running ? present : incompleteWrite ? "tryWrite" : past);
+  const verb = chat(running ? present : category === "write" && failedCount > 0 ? "tryWrite" : past);
   const counted = chat(noun, { count, verb });
   return {
     verb: onlyFile ? verb : counted,
@@ -776,8 +579,9 @@ export function summarizeGroupParts(
 
   const byCategory = new Map<SummaryCategory, ToolOrApprovalItem[]>();
   for (const item of items) {
+    // An action the person refused never happened, so it is never counted with those that did.
     // Separate failed attempts before deduplicating paths so a successful retry cannot hide one.
-    const category = failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
+    const category = isRefused(item) ? "refused" : failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
     const bucket = byCategory.get(category);
     if (bucket) bucket.push(item);
     else byCategory.set(category, [item]);
@@ -786,8 +590,10 @@ export function summarizeGroupParts(
   byCategory.delete("other");
 
   if (byCategory.size === 0) {
-    const clauses = others.map((item) => partsFor(item, isRunning(item, live)));
-    return { shown: clauses.slice(0, SUMMARY_CAP), more: Math.max(clauses.length - SUMMARY_CAP, 0), active };
+    // Three clicks read "Clicked on the page, and 2 more actions", not the same words three times.
+    const clauses = new Map(others.map((item) => partsFor(item, isRunning(item, live))).map((parts) => [JSON.stringify(parts), parts]));
+    const shown = [...clauses.values()].slice(0, SUMMARY_CAP);
+    return { shown, more: others.length - shown.length, active };
   }
   const categories = [...byCategory.entries()] as [Exclude<SummaryCategory, "other">, ToolOrApprovalItem[]][];
   const shown = categories.slice(0, SUMMARY_CAP).map(([category, its]) => categoryClause(category, its, live));

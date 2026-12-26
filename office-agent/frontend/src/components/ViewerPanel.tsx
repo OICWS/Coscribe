@@ -22,18 +22,9 @@ const DocPanel = lazy(() => import("./doc").then((m) => ({ default: m.DocPanel }
 
 const NO_DRAFTS: DraftPage[] = [];
 
-/** The viewer panel's content: a deck in the Slides panel, a Doc in the Doc editor. */
+/** Word and Excel share a read-only preview header. The other viewers own their controls. */
 export function ViewerPanel({
-  threadId,
-  path,
-  at,
-  refreshKey,
-  draft,
-  onSendComment,
-  onFileChanged,
-  busy = false,
-  items = [],
-  generated,
+  threadId, path, at, refreshKey, draft, generated, items = [], busy = false, onSendComment, onFileChanged,
 }: {
   threadId: string;
   path: string;
@@ -47,40 +38,29 @@ export function ViewerPanel({
   onFileChanged?: (path: string | null) => void;
   /** coscribe is in the middle of a turn, so the file may be half written. */
   busy?: boolean;
-  /** The conversation's log: the slide pages written so far show until the deck is built from them. */
+  /** The thread log supplies the last save receipt and in-progress slide pages. */
   items?: Parameters<typeof draftPages>[0];
 }) {
   const { controls, headerProps } = useDockPanel();
   const [menu, setMenu] = useState<DOMRect | null>(null);
-  // Word and Excel files are shown, not edited: what can be done to the file (open it in its
-  // program, show it in its folder) is in the menu under its name, as in the Slides panel.
-  const notice = documentNotice(items, path);
-  const header = isDocx(path) || isXlsx(path) ? <>
-    <div className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3" {...headerProps}>
-      <PanelTitleButton title={fileTitle(path)} path={path} onMenu={setMenu} />
-      <div className="flex-1" />
-      {controls}
-    </div>
-    {notice && <div className="shrink-0 px-4 py-1">
-      <p className="text-xs leading-4 text-[var(--muted)]">{filesCopy("saveLastScope")}</p>
-      <SaveNoticeLine label={filesCopy("saveLast")} notice={notice} />
-    </div>}
-    {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} onFileChanged={onFileChanged} onClose={() => setMenu(null)} />}
-  </> : null;
-  if (isDocx(path)) {
-    return <Suspense fallback={null}>
-      <div className="flex h-full min-h-0 flex-col">
-        {header}
-        <div className="min-h-0 flex-1"><WordPreview key={path} threadId={threadId} path={path} at={at} /></div>
-      </div>
-    </Suspense>;
-  }
-  if (isXlsx(path)) {
+  if (isDocx(path) || isXlsx(path)) {
+    const notice = documentNotice(items, path);
     return <div className="flex h-full min-h-0 min-w-0 flex-col">
-      {header}
+      <div className="flex h-12 min-w-0 shrink-0 items-center gap-2 border-b border-[var(--border)] px-3" {...headerProps}>
+        <PanelTitleButton title={fileTitle(path)} path={path} onMenu={setMenu} />
+        <div className="flex-1" />
+        {controls}
+      </div>
+      {notice && <div className="shrink-0 px-4 py-1">
+        <p className="text-xs leading-4 text-[var(--muted)]">{filesCopy("saveLastScope")}</p>
+        <SaveNoticeLine label={filesCopy("saveLast")} notice={notice} />
+      </div>}
+      {menu && <PanelFileMenu anchor={menu} threadId={threadId} path={path} onFileChanged={onFileChanged} onClose={() => setMenu(null)} />}
       <div className="min-h-0 flex-1">
         <Suspense fallback={null}>
-          <SpreadsheetPreview key={path} path={path} threadId={threadId} refreshKey={refreshKey} at={at} />
+          {isDocx(path)
+            ? <WordPreview key={path} threadId={threadId} path={path} at={at} />
+            : <SpreadsheetPreview key={path} path={path} threadId={threadId} refreshKey={refreshKey} at={at} />}
         </Suspense>
       </div>
     </div>;

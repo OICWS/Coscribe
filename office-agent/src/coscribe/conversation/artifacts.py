@@ -28,10 +28,12 @@ from langchain_core.messages import BaseMessage
 
 from .. import tools
 from ..runtime import ToolMetadata
+from ..state_files import keep_damaged, read_state, write_state
 from ..tools import NotADoc, WorkspaceScope, read_doc_file
 from .activity import summarize_activity
 from .artifact_files import recover_trash
 from .design_canvas import canvas_name, in_canvas_folder, is_canvas
+from .file_moves import FileMoves, move_row
 
 ARTIFACT_KINDS = {
     ".pptx": "slides",
@@ -61,10 +63,13 @@ def _made(output: dict[str, Any]) -> bool:
 
 
 def artifact_paths(
-    messages: list[BaseMessage], catalog: dict[str, ToolMetadata], scope: WorkspaceScope
+    messages: list[BaseMessage],
+    catalog: dict[str, ToolMetadata],
+    scope: WorkspaceScope,
+    moves: FileMoves | None = None,
 ) -> list[str]:
     """The artifacts the messages made, most recently touched first."""
-    outputs = summarize_activity(messages, catalog, scope)["outputs"]
+    outputs = summarize_activity(messages, catalog, scope, moves)["outputs"]
     return [o["path"] for o in outputs if o["exists"] and _made(o)]
 
 
@@ -107,6 +112,7 @@ class ArtifactRegistry:
 
     def __init__(self, state_dir: str | Path) -> None:
         self._path = Path(state_dir) / "artifacts.json"
+        self.moves = FileMoves(state_dir)
         try:
             tools.document_files.recover_doc_rename(self._path.parent, self._registered_path)
         except OSError as error:
@@ -144,7 +150,13 @@ class ArtifactRegistry:
             lambda source, target: self.moved(source, target, artifact=artifact),
         )
 
-    def entries(self, *, strict: bool = False) -> list[dict[str, Any]]:
+    def entries(self, *, strict: bool = False, changing: bool = False) -> list[dict[str, Any]]:
+        if changing:
+            data = read_state(self._path, list, changing=True)
+            rows = [e for e in data if isinstance(e, dict) and "id" in e]
+            if rows != data:
+                keep_damaged(self._path)
+            return rows
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -164,23 +176,17 @@ class ArtifactRegistry:
         return _unique_entry(self.entries(), artifact)
 
     def _save(self, entries: list[dict[str, Any]]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        try:
-            tmp.write_text(json.dumps(entries, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self._path)
-        except OSError:
-            tmp.unlink(missing_ok=True)
-            raise
+        write_state(self._path, entries)
 
     def adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
         with self._lock:
             self._adopt(locations, folders, thread_id)
 
     def _adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
-        known = self.entries()
+        known = self.entries(changing=True)
         have = {os.path.normcase(e["location"]) for e in known}
-        used = {e["id"] for e in known}
+        # A deleted artifact's renames stay on record under its ID, so a new file never gets it.
+        used = {e["id"] for e in known} | {m["id"] for m in self.moves.rows()}
         added = []
         for location in locations:
             key = os.path.normcase(location)
@@ -206,7 +212,7 @@ class ArtifactRegistry:
     def update(self, artifact: str, **fields: Any) -> None:
         """Changes an entry's fields, the id being the one thing that stays."""
         with self._lock:
-            entries = self.entries()
+            entries = self.entries(changing=True)
             entry = _unique_entry(entries, artifact)
             if entry is not None:
                 entry.update(fields)
@@ -222,11 +228,22 @@ class ArtifactRegistry:
             if entry is None:
                 return
             entry["location"] = str(target)
-            self._save(entries)
+            if source == target:
+                self._save(entries)
+                return
+            # First: the registry's new location is what commits it (`FileMoves.rows`), so a
+            # stop in between leaves neither a rename without its record nor the reverse.
+            before = self.moves.rows(strict=True)
+            self.moves.replace([*before, move_row(entry["id"], source, target)])
+            try:
+                self._save(entries)
+            except OSError:
+                self.moves.replace(before)
+                raise
 
     def remove(self, artifact: str) -> None:
         with self._lock:
-            entries = self.entries()
+            entries = self.entries(changing=True)
             entry = _unique_entry(entries, artifact)
             if entry is not None:
                 entries.remove(entry)
@@ -244,7 +261,7 @@ async def adopt_thread(
     """Register what the conversation created, read from its checkpoint."""
     state = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
     messages = list(state.checkpoint["channel_values"].get("messages", [])) if state else []
-    paths = await asyncio.to_thread(artifact_paths, messages, catalog, scope)
+    paths = await asyncio.to_thread(artifact_paths, messages, catalog, scope, registry.moves)
     found = [d["location"] for path in paths if (d := describe_artifact(scope, path))]
     registry.adopt(found, folders, thread_id)
 

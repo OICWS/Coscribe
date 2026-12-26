@@ -2,12 +2,16 @@
 
 [Decision 0077](decisions/0077-office-job-recovery.md) sets the target. Today only the
 [single approved PDF insertion](decisions/0074-recovering-an-approved-pdf-insertion.md)
-uses a durable answer and the single-file receipt. The scheduler stores the live question
+uses a durable answer. The single-file receipt (`SingleFileCommit`) is shared more widely: the
+Excel, Word, PowerPoint and PDF tools and scoped scripts publish through it, and
+their [verified edits](decisions/0084-verified-office-edits.md) return a receipt for the call
+only. The scheduler stores the live question
 and its checkpoint with the action. It records the answer in the same write that reopens
 the run. Retry can repeat the continuation only at that checkpoint. A new question expires
 the old answer. The client echoes `pdf_approval.pause_id` on the answer request. A refreshed
 question requires that ID. An older pause without a binding needs a new run. The general job owner, new records and
-delegated MCP operations described here are design work. See the [failure cases,
+delegated MCP operations described here are design work; the direct-mode MCP tools write only
+outputs they create. See the [failure cases,
 controls and rollout gates](office-runtime-validation.md) for what has been tested.
 
 ## Start with one visible result
@@ -213,7 +217,8 @@ clients of the same admission path. A status read must work without launching an
 install an engine and optionally a plugin or MCP transport. The caller supplies explicit
 input and output authority and owns any publication and recovery. No app, account, job
 database or LangGraph is needed. A standalone engine can return ordinary files or checks.
-Keep the existing PDF distribution work and #1261 release sequence independent.
+Keep the existing PDF distribution work and the 0.2.0 release (#1275) independent. Over local
+stdio the 0.2.0 tools write only outputs they create: a deck, an edited copy or a page.
 
 **Delegated.** Start with read-only jobs. Through a separate adapter a scoped caller can
 submit, inspect, follow, answer an authorized pause, cancel and retrieve. Bind the caller

@@ -1,8 +1,9 @@
 import { chat } from "../lib/chatCopy";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnnotateEntry } from "./ImageAnnotator";
 import { ChevronDownIcon, CloseIcon } from "./icons";
+import { ModalDialog } from "./ModalDialog";
 
 import { type AttachmentView } from "../lib/attachments";
 import { copyImage } from "../lib/copyImage";
@@ -13,8 +14,11 @@ const WordPreview = lazy(() => import("./files").then((m) => m.loadWordPreview()
 // Loaded with the menu: the artifacts feature reaches the panels, which a message bubble does not need.
 const PanelFileMenu = lazy(() => import("./artifacts").then((m) => ({ default: m.PanelFileMenu })));
 
-function pdfPageUrl(path: string, threadId: string, page: number, width: number): string {
+/** `look` tells one opening from the next: the page keeps a picture it already drew for the same
+ * address, and the file may have been edited since. */
+function pdfPageUrl(path: string, threadId: string, page: number, width: number, look?: number): string {
   const query = new URLSearchParams({ path, page: String(page), width: String(width) });
+  if (look) query.set("look", String(look));
   if (threadId) query.set("thread_id", threadId);
   return `/api/attachment/pdf/page?${query}`;
 }
@@ -217,38 +221,6 @@ function usePdfPages(view: AttachmentView, threadId: string, initialPage?: numbe
   return { pages, start, error, failed };
 }
 
-function PdfModal({ children, className, ...props }: React.ComponentPropsWithoutRef<"dialog">) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    // Let the browser make the background inert and restore the opener before unmount.
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-
-  const cycleFocus = (event: React.KeyboardEvent<HTMLDialogElement>) => {
-    if (event.key !== "Tab") return;
-    const stops = event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, [tabindex='0']");
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    if (document.activeElement === (event.shiftKey ? first : last)) {
-      event.preventDefault();
-      (event.shiftKey ? last : first).focus({ preventScroll: true });
-    }
-  };
-
-  return (
-    <dialog
-      {...props}
-      ref={ref}
-      className={`${className} m-0 h-full w-full max-h-none max-w-none border-0 text-inherit backdrop:bg-transparent`}
-      onKeyDown={cycleFocus}
-    >
-      {children}
-    </dialog>
-  );
-}
-
 /** A file shown on its own: the picture or the pages when it has them, and a
  * plain line when it can't be shown here. */
 export function AttachmentDialog({
@@ -266,10 +238,11 @@ export function AttachmentDialog({
   onAnnotated?: (dataUrl: string) => void;
 }) {
   const { pages, start, error, failed } = usePdfPages(view, threadId, initialPage);
+  const [look] = useState(() => Date.now());
   const [menu, setMenu] = useState<{ at: MenuAt; src: string } | null>(null);
 
   const pdf = view.kind === "pdf";
-  const Frame = pdf ? PdfModal : "div";
+  const Frame = pdf ? ModalDialog : "div";
   useEffect(() => {
     if (pdf) return;
     const key = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -328,7 +301,7 @@ export function AttachmentDialog({
                   {Array.from({ length: Math.min(pages, 50) }, (_, i) => (
                     <img
                       key={i}
-                      {...imageProps(pdfPageUrl(view.path, threadId, start + i, 900), chat("page", { page: start + i }))}
+                      {...imageProps(pdfPageUrl(view.path, threadId, start + i, 900, look), chat("page", { page: start + i }))}
                       loading={start + i === initialPage ? "eager" : "lazy"}
                       onLoad={start + i === initialPage ? (event) => event.currentTarget.scrollIntoView({ block: "start" }) : undefined}
                       onError={start + i === initialPage ? failed : undefined}

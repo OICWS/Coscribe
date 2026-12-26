@@ -27,13 +27,17 @@ function collapsedTitle(names: string[], live = false) {
 describe("collapsed tool titles", () => {
   const calls = ["RunPageScript", "PressKey", "WaitForPage"];
 
-  it("keeps raw identifiers in either order", () => {
-    expect.soft(collapsedTitle(calls)).toBe("RunPageScript, PressKey, WaitForPage");
-    expect.soft(collapsedTitle([...calls].reverse())).toBe("WaitForPage, PressKey, RunPageScript");
+  it("says what each call did, in either order", () => {
+    expect.soft(collapsedTitle(calls)).toBe("Ran a script on the page, pressed a key, waited for the page");
+    expect.soft(collapsedTitle([...calls].reverse())).toBe("Waited for the page, pressed a key, ran a script on the page");
   });
 
-  it("keeps the identifier of the running call after completed actions", () => {
-    expect(collapsedTitle(calls, true)).toBe("RunPageScript, PressKey, WaitForPage");
+  it("says what the running call does after the finished ones", () => {
+    expect(collapsedTitle(calls, true)).toBe("Ran a script on the page, pressed a key, waiting for the page");
+  });
+
+  it("says the same action once and counts the rest", () => {
+    expect(collapsedTitle(["Click", "Click", "Click", "Scroll"])).toBe("Clicked on the page, scrolled the page, and 2 more actions");
   });
 
   it("still lowercases Read when it starts an action phrase", () => {

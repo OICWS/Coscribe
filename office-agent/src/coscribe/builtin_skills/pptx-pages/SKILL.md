@@ -16,7 +16,8 @@ references (MIT licence, copyright Hugo He).
    material writes it ("399 元" stays "399 元", not "¥399"; "41%" stays "41%"), because the reader
    checks the slide against the material.
 2. **Plan the deck** before drawing: one line per page with its role (cover, agenda, section,
-   content, closing), its title (a short claim, not a label: "华东增长最快", not "区域数据"), and
+   content, closing), its title (a short claim, not a label: "华东增长最快", not "区域数据"; a
+   title the request gives is used word for word instead, even a label), and
    the figures it must show. A breakdown keeps all its parts (every share of a survey, every
    price of an offer); before writing pages, check that each figure in the material is on a
    page or left out on purpose. One idea per page. Page count as the user asked; otherwise about
@@ -161,8 +162,9 @@ Then write `design.md` in the pages folder, short, with exactly these parts:
   13-14.
 - **Grid**: margins (56-80 px), columns, the gap between blocks, the corner radius (0 for a
   hard-edged style).
-- **Recurring elements**: what sits in the same place on every content page (a header rule, a
-  section index, a source line) and what the cover and the section pages share.
+- **Recurring elements**: what sits in the same place on every content page (a rule under the
+  title, a footer line with the section's name, the source and the page number) and what the
+  cover and the section pages share.
 - **Pages**: one line each, its role and its composition (a hero number, chart and takeaway, a
   table, a comparison, a timeline, cards...). No three pages in a row with the same composition;
   a dense page is followed by a lighter one.
@@ -245,6 +247,11 @@ Never tell the user something cannot be done on their template before checking b
 
 Canvas 1280 x 720. Keep text inside a 64 px margin. A title zone of about 100 px at the top, the
 content field below it, an optional footer line at the bottom.
+
+The title is the topmost text of its page, on the cover too. Set no small line above it (a section
+name, "02 · 现状", "PUBLIC BRIEFING", a date), even where a style file names kickers or eyebrows:
+it is read first and taken for the title. A section's name and the page number go in the footer
+line, a date or an audience under the title. Only a user who asks for such a line gets one.
 
 Pick the structure from how the content relates, not from habit:
 
@@ -360,7 +367,8 @@ mark in a corner), never redrawn, recoloured or stretched; the build warns when 
 `<image href="store.jpg" x y width height preserveAspectRatio="xMidYMid slice"/>` (cropped to
 fill its box), text over it only on a dark scrim, and for an "attribution-required" result its
 `attribution_text` as a 13-14 px credit line on the same page. One search per photo, at most
-three photos a deck unless the user asks for more.
+three photos a deck unless the user asks for more. Say what a picture shows in its `aria-label`:
+the deck keeps it as the alternative text.
 
 ## Avoid
 

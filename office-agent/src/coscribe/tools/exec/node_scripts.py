@@ -28,9 +28,9 @@ from pathlib import Path
 from typing import Any
 
 from ...runtime import tool_metadata
-from .._files_written import snapshot_workspace, with_files_written
 from .._output_truncation import truncate_script_output
 from .._revisions import Revisions, ScriptOutputs
+from .._what_changed import EarlierFiles
 from .._workspace import WorkspaceScope
 from . import _office_outputs
 from ._edit_scope import Target
@@ -98,7 +98,7 @@ def _run_node_script(
     # Only our own TEMP can safely pass to background or turn cleanup.
     env.update(dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(scratch_dir)))
     guard = node_guard_args(node, writable_roots(workspace_root, [*extra_writable, scratch_dir]))
-    before = snapshot_workspace(workspace_root)
+    earlier = EarlierFiles(workspace_root, script)
     keep = detachable.cut_output_dir(state_dir) if detachable else None
     handed_over = False
     try:
@@ -126,7 +126,7 @@ def _run_node_script(
             return ran.detached
         if ran.timed_out:
             result = timed_out_result(ran, timeout, keep)
-            return ran.report(with_files_written(result, before, workspace_root))
+            return earlier.report(ran.report(earlier.written(result)))
         blocked, stderr = blocked_write(without_guard_warnings(ran.stderr))
         hint = ran.document_hint(stderr)
         finished: dict[str, object] = {
@@ -147,7 +147,7 @@ def _run_node_script(
                 finished["blocked_folder"] = folder
         if guard is None:
             finished["folder_guard"] = "off: this Node is too old (22 or newer needed)"
-        result = ran.report(with_files_written(finished, before, workspace_root))
+        result = earlier.report(ran.report(earlier.written(finished)))
         if not blocked and ran.returncode == 0:
             outputs.confirm(scratch_dir, workspace_root, extra_writable)
             handed_over = WorkspaceScope.keep_scratch_for_images(
