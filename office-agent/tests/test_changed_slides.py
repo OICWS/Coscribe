@@ -11,6 +11,7 @@ from zipfile import ZipFile
 import httpx
 import pytest
 from langchain_core.messages import ToolMessage
+from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -352,6 +353,48 @@ def test_slide_canvas_change_counts_even_without_slide_part_changes(tmp_path: Pa
         deck.slide_width = Inches(13.333)
         deck.save(str(path))
         assert changed_slides(path) == [1, 2, 3, 4]
+
+
+def test_comments_and_unused_namespaces_do_not_change_text_defaults(tmp_path: Path) -> None:
+    path = tmp_path / "d.pptx"
+    before = _deck(path)
+    with checks_for_turn():
+        began_as(path, before)
+        deck = Presentation(str(path))
+        [defaults] = deck.element.xpath("./p:defaultTextStyle")
+        defaults.append(etree.Comment("Copied from the template"))
+        etree.cleanup_namespaces(
+            deck.element, top_nsmap={"unused": "urn:unused"}, keep_ns_prefixes=["unused"]
+        )
+        deck.save(str(path))
+        assert changed_slides(path) == []
+
+
+def test_preview_shows_text_inheriting_a_changed_deck_default(
+    tmp_path: Path, drawn: list[int]
+) -> None:
+    path = tmp_path / "d.pptx"
+    deck = Presentation()
+    first = deck.slides.add_slide(deck.slide_layouts[6])
+    first.shapes.add_textbox(0, 0, Inches(3), Inches(1)).text = "Heading"
+    second = deck.slides.add_slide(deck.slide_layouts[6])
+    table = second.shapes.add_table(1, 1, 0, 0, Inches(3), Inches(1)).table
+    table.cell(0, 0).text = "Amount"
+    deck.save(str(path))
+    with checks_for_turn():
+        began_as(path, path.read_bytes())
+        preview = _registered_preview(tmp_path)
+        assert isinstance(preview("d.pptx"), dict)
+        [style] = deck.element.xpath("./p:defaultTextStyle/a:lvl1pPr/a:defRPr")
+        style.set("b", "1")
+        deck.save(str(path))
+        result = preview("d.pptx")
+        assert isinstance(result, list)
+        assert "(1, 2)" in tool_result_value(result)["picture"]
+        assert changed_slides(path) == [1, 2]
+        assert "image_url" in str(_forward(result))
+        assert changed_slides(path) == []
+        assert isinstance(preview("d.pptx"), dict)
 
 
 @pytest.mark.parametrize("name", ["gpt-4o", "gpt-5.4"])

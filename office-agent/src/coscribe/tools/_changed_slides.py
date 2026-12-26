@@ -191,14 +191,22 @@ def _looks(data: bytes) -> DeckLook | None:
             presentation = etree.fromstring(package.read(_PRESENTATION), _parser())
             size = presentation.find("{*}sldSz")
             geometry = f"{size.get('cx')}/{size.get('cy')}".encode() if size is not None else b""
+            shared = hashlib.sha256(geometry)
+            # Shapes and table cells can inherit text formatting outside the slide's relationships.
+            defaults = presentation.find("{*}defaultTextStyle")
+            if defaults is not None:
+                shared.update(
+                    etree.tostring(defaults, method="c14n", exclusive=True, with_comments=False)
+                )
             slides = []
             hidden = False
             for slide in presentation.iter("{*}sldId"):
                 target = targets[slide.get(_OFFICE + "id")]
                 root = etree.fromstring(package.read(target), _parser())
                 hidden |= root.get("show", "1") in ("0", "false")
-                digest = hashlib.sha256(geometry + parts.look(target).encode()).hexdigest()
-                slides.append((slide.get("id", ""), digest))
+                digest = shared.copy()
+                digest.update(parts.look(target).encode())
+                slides.append((slide.get("id", ""), digest.hexdigest()))
             return DeckLook(hashlib.sha256(data).digest(), tuple(slides), hidden)
     except (BadZipFile, KeyError, OSError, ValueError, etree.XMLSyntaxError):
         return None
