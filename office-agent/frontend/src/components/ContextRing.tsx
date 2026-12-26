@@ -124,7 +124,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
           }}
         >
           <ContextBreakdownPanel
-            key={`${threadId}:${contextWindow}:${totalTokens}:${estimated}`}
+            key={`${threadId}:${contextWindow}:${estimated ? totalTokens : "reported"}`}
             threadId={threadId}
             cacheStats={cacheStats}
             onMemoryFile={onMemoryFile}
