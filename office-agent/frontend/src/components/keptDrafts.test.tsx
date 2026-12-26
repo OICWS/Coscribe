@@ -304,3 +304,50 @@ describe.each(EDITORS)("$name", (editor) => {
     expect(editor.box()?.value ?? host.textContent).toContain("typed");
   });
 });
+
+// Unlike a note, the rule's description and its structured conditions must travel together.
+it("recovers a failed rule edit only in its workspace and retries against the reopened revision", async () => {
+  const { WorkspaceSettingsDialog } = await import("./environment");
+  const row = { id: "target", description: "Stored", verdict: "ask", rule: "Edit(old/**)", editable: true };
+  const saved = { ...row, description: "Typed", rule: "Edit(reports/**)", verdict: "deny" };
+  const put = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ workspace: "team", revision: "r3", editable: true, rules: [saved] }));
+  const click = (label: string) => act(async () => {
+    [...document.querySelectorAll("button")].find(el => el.textContent?.trim().startsWith(label))!.click();
+  });
+  const editor = () => [...document.querySelectorAll("dialog")].at(-1)!;
+  const open = async (workspace: string, revision: string) => {
+    await act(async () => root.render(null));
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return put(JSON.parse(String(init.body)));
+      return Promise.resolve(Response.json(url.endsWith("/rules")
+        ? { workspace, revision, editable: true, rules: [row] }
+        : { workspace, revision, writable: false, goal: "", auto: false, files: [] }));
+    });
+    await act(async () => root.render(
+      <WorkspaceSettingsDialog threadId="chat" workspaceName={workspace} folder="/synthetic/rules" onClose={vi.fn()} />,
+    ));
+    await click("Stored");
+    await click("Edit rule");
+  };
+  await open("team", "r1");
+  await typeIn(editor().querySelector("textarea")!, "Typed");
+  await typeIn(editor().querySelector<HTMLInputElement>("input:not([type=radio])")!, "reports");
+  await act(async () => editor().querySelector<HTMLInputElement>('input[value="deny"]')!.click());
+  await click("Save");
+  expect(editor().textContent).toContain("Couldn’t save the rule");
+  await open("another", "r1");
+  expect(editor().querySelector("textarea")!.value).toBe("Stored");
+  await open("team", "r2");
+  expect(editor().querySelector("textarea")!.value).toBe("Typed");
+  expect(editor().querySelector("code")!.textContent).toBe("Edit(reports/**)");
+  expect(editor().querySelector<HTMLInputElement>("input:checked")!.value).toBe("deny");
+  expect(put).toHaveBeenCalledOnce();
+  await click("Save");
+  expect(put).toHaveBeenLastCalledWith({
+    workspace: "team", expected_revision: "r2", id: "target", description: "Typed", verdict: "deny", rule: "Edit(reports/**)",
+  });
+  await open("team", "r4");
+  expect(editor().querySelector("textarea")!.value).toBe("Stored");
+});

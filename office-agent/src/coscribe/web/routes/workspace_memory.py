@@ -74,8 +74,19 @@ def _view(store: WorkspaceFolders.Panel) -> dict[str, Any]:
     return dict(store.memory.view(), writable=store.memory.writable)
 
 
+class SaveRule(MemoryVersion):
+    id: str | None
+    rule: str = Field(max_length=540)
+    verdict: str
+    description: str = Field(max_length=500)
+
+
+class DeleteRule(MemoryVersion):
+    id: str
+
+
 def router(state: AppState) -> APIRouter:
-    routes = APIRouter(prefix="/api/threads/{thread_id}/memory")
+    routes = APIRouter(prefix="/api/threads/{thread_id}")
 
     def view(thread_id: str, response: Response) -> dict[str, Any]:
         with current_folder(state, thread_id, response) as store:
@@ -105,10 +116,30 @@ def router(state: AppState) -> APIRouter:
         with current_folder(state, thread_id, response, body.workspace, write=True) as store:
             return store.memory.archive(body.expected_revision)
 
-    routes.add_api_route("", view, methods=["GET"])
-    routes.add_api_route("", configure, methods=["PUT"])
-    routes.add_api_route("/files/{file}", read, methods=["GET"])
-    routes.add_api_route("/files/{file}", save, methods=["PUT"])
-    routes.add_api_route("/files/{file}", delete, methods=["DELETE"])
-    routes.add_api_route("/archive", archive, methods=["POST"])
+    routes.add_api_route("/memory", view, methods=["GET"])
+    routes.add_api_route("/memory", configure, methods=["PUT"])
+    routes.add_api_route("/memory/files/{file}", read, methods=["GET"])
+    routes.add_api_route("/memory/files/{file}", save, methods=["PUT"])
+    routes.add_api_route("/memory/files/{file}", delete, methods=["DELETE"])
+    routes.add_api_route("/memory/archive", archive, methods=["POST"])
+
+    def rules(thread_id: str, response: Response) -> dict[str, Any]:
+        with current_folder(state, thread_id, response) as store:
+            return dict(store.rules.view(), workspace=store.memory.workspace)
+
+    def save_rule(thread_id: str, body: SaveRule, response: Response) -> dict[str, Any]:
+        with current_folder(state, thread_id, response, body.workspace) as store:
+            view = store.rules.save(
+                body.expected_revision, body.id, body.rule, body.verdict, body.description
+            )
+            return dict(view, workspace=store.memory.workspace)
+
+    def delete_rule(thread_id: str, body: DeleteRule, response: Response) -> dict[str, Any]:
+        with current_folder(state, thread_id, response, body.workspace) as store:
+            view = store.rules.remove(body.expected_revision, body.id)
+            return dict(view, workspace=store.memory.workspace)
+
+    routes.add_api_route("/rules", rules, methods=["GET"])
+    routes.add_api_route("/rules", save_rule, methods=["PUT"])
+    routes.add_api_route("/rules", delete_rule, methods=["DELETE"])
     return routes

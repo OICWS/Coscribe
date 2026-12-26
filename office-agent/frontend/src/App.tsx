@@ -6,7 +6,7 @@ import { ChatLog } from "./components/ChatLog";
 import { Composer, type ComposerSendPayload } from "./components/Composer";
 import { ContextRing } from "./components/ContextRing";
 import { EnvironmentPicker } from "./components/EnvironmentPicker";
-import { useMemoryDock, WorkspaceMemoryPanel } from "./components/environment";
+import { useMemoryDock, WorkspaceMemoryPanel, WorkspaceRuleScope } from "./components/environment";
 import { ModePill } from "./components/ModePill";
 import { isElectron, onBrowserAgent, onShowShortcuts } from "./lib/electron";
 import { useAppearance } from "./lib/appearance";
@@ -904,7 +904,7 @@ function App() {
   );
 
   return (
-    <ThreadIdContext.Provider value={threadId}>
+    <ThreadIdContext.Provider value={threadId}><WorkspaceRuleScope value={{ threadId, environment: state.environment, folder: state.workspaceRoot, ready: memory.canOpen && !state.workspaceUpdate }}>
     <div className="relative flex h-full flex-col">
       {DRAWS_TITLE_BAR && <TitleBar navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} />}
       <div className="relative flex min-h-0 flex-1">
@@ -1073,7 +1073,7 @@ function App() {
         onNewScheduledTask={createTaskWithCoscribe}
       />
     </div>
-    </ThreadIdContext.Provider>
+    </WorkspaceRuleScope></ThreadIdContext.Provider>
   );
 }
 

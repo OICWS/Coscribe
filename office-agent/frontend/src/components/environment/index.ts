@@ -9,3 +9,4 @@ export { ScriptsPage } from "./ScriptsPage";
 export { FoldersSection, SecretsSection, SitesSection } from "./WorkspaceSections";
 export { type MachineLimits, runSummary, type RunSwitches, useMachineLimits, useNetworkDraft } from "./drafts";
 export { formatEnvText, parseEnvText } from "./envText";
+export { WorkspaceRuleScope, WorkspaceRulesEntry, WorkspaceSettingsDialog } from "./WorkspaceRules";

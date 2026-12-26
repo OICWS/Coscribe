@@ -17,6 +17,7 @@ interface Props {
   width: number;
   colours: string[];
   select: (node: Target | null) => void;
+  starting?: () => boolean;
   saved: (save: SavedSlide) => void;
   failed: (error: unknown) => void;
 }
@@ -44,7 +45,12 @@ function targetName(groups: Groups, item: Target) {
   return `${kind} · ${label}`;
 }
 
-function TargetFrame({ groups, node, zoom, width, colours, select, saved, failed }: Props) {
+function consume(event: React.KeyboardEvent) {
+  event.stopPropagation();
+  event.preventDefault();
+}
+
+function TargetFrame({ groups, node, zoom, width, colours, select, starting, saved, failed }: Props) {
   const [popup, setPopup] = useState<Popup | null>(null);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState<{ x: number; y: number; dx: number; dy: number } | null>(null);
@@ -55,7 +61,7 @@ function TargetFrame({ groups, node, zoom, width, colours, select, saved, failed
   const focus = useGroupFocus(popup);
   const close = () => setPopup(null);
   const change = async (action: Parameters<Groups["edit"]>[1]) => {
-    if (busy) return;
+    if (busy || (starting && !starting())) return;
     close();
     setBusy(true);
     try {
@@ -79,8 +85,8 @@ function TargetFrame({ groups, node, zoom, width, colours, select, saved, failed
         className={`absolute border-2 border-[var(--accent)] outline-none ${group ? "pointer-events-none" : movable ? "cursor-move touch-none" : ""}`}
         style={{ left, top, width: w * zoom, height: h * zoom }}
         onKeyDown={e => {
-          e.stopPropagation();
           if (e.key === "Escape" && (popup || drag)) {
+            consume(e);
             close();
             setDrag(null);
             return;
@@ -88,10 +94,10 @@ function TargetFrame({ groups, node, zoom, width, colours, select, saved, failed
           if (busy || popup || drag || e.altKey || e.metaKey || e.ctrlKey) return;
           const key = e.key;
           if (key === "Enter" || key === "Escape" || key === "ArrowUp" || key === "ArrowDown") {
-            e.preventDefault();
+            consume(e);
             select(groups.navigate(node, key));
           } else if ((key === "Delete" || key === "Backspace") && node.actions.includes("delete")) {
-            e.preventDefault();
+            consume(e);
             setPopup({ type: "delete" });
           }
         }}
