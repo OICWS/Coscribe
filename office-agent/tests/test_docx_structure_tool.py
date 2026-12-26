@@ -13,8 +13,10 @@ from coscribe_ooxml import assert_wml_valid
 from docx import Document
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
-from docx.shared import Inches
+from docx.shared import Inches, Pt
+from lxml import etree
 
+from coscribe.tools.files import build_file_tools
 from coscribe.tools.office.document_tools import build_document_tools
 from coscribe.tools.office.docx import toolkit
 from coscribe.tools.office.docx._structure import summary
@@ -127,6 +129,121 @@ def test_tracked_insert_and_delete_use_ids_above_the_documents_own(tmp_path: Pat
     ids = [e.get(f"{_W}id") for e in body.iter(f"{_W}ins", f"{_W}del")]
     assert len(ids) == len(set(ids)) > 2
     assert "Onboarding" in "".join(t.text or "" for t in body.iter(f"{_W}delText"))
+
+
+def _paragraph_tools(path: Path, *, blank: bool = False) -> dict[str, Any]:
+    document = Document()
+    lines = ["North", "", "South"] if blank else ["North", "South"]
+    for number, text in enumerate(lines, 1):
+        p = document.add_paragraph(text)
+        p._p.set(qn("w14:paraId"), f"{number:08X}")
+        p.paragraph_format.space_after = Pt(10 + number)
+    document.save(path)
+    tools = build_file_tools(path.parent, office_tools=build_document_tools(path.parent))
+    return {tool.__name__: tool for tool in tools}
+
+
+def _body_xml(path: Path) -> bytes:
+    document = Document(path)
+    assert_wml_valid(document.element, "tracked insert")
+    return etree.tostring(document.element.body, method="c14n", exclusive=True)
+
+
+def _insert_tracked(tools: dict[str, Any], path: Path, author: str, content: str) -> None:
+    tools["Read"](path=path.name)
+    result = tools["EditDocumentStructure"](
+        path=path.name,
+        track_changes=True,
+        author=author,
+        operations=[{"op": "insert", "after": "North", "content": content}],
+    )
+    assert result["receipt"]["collateral"] == []
+
+
+@pytest.mark.parametrize(
+    ("content", "shown", "style"),
+    [
+        ("Middle", "Middle", "Normal"),
+        ("## Heading", "Heading", "Heading 2"),
+        ("- Item", "Item", "List Bullet"),
+        ("1. Step", "Step", "List Number"),
+        ("See [guide](https://example.invalid/y) now.", "See guide now.", "Normal"),
+    ],
+)
+@pytest.mark.parametrize("decision", ["reject", "accept", "other author"])
+def test_a_tracked_insert_includes_the_paragraph_end(
+    tmp_path: Path, content: str, shown: str, style: str, decision: str
+) -> None:
+    path = tmp_path / "insert.docx"
+    tools = _paragraph_tools(path)
+    original = _body_xml(path)
+    _insert_tracked(tools, path, "Aster", content)
+    tracked = _body_xml(path)
+    changes = tools["ReadDocumentReview"](path=path.name)["changes"]
+    assert all(c["kind"] == "insert" and c["author"] == "Aster" and c["date"] for c in changes)
+    assert len({c["id"] for c in changes}) == len(changes)
+
+    action = "AcceptTrackedChanges" if decision == "accept" else "RejectTrackedChanges"
+    result = tools[action](
+        path=path.name, author="Birch" if decision == "other author" else "Aster"
+    )
+    assert result["receipt"]["collateral"] == [] and "not_settled" not in result
+    remaining = tools["ReadDocumentReview"](path=path.name)["changes"]
+    saved = _body_xml(path)
+    if decision == "other author":
+        assert result["rejected"] == 0 and remaining == changes and saved == tracked
+    elif decision == "accept":
+        assert result["accepted"] == len(changes) and not remaining
+        assert _outline(path) == [("Normal", "North"), (style, shown), ("Normal", "South")]
+        if "[" in content:
+            (link,) = Document(path).paragraphs[1].hyperlinks
+            assert link.address == "https://example.invalid/y"
+    else:
+        assert result["rejected"] == len(changes) and not remaining
+        assert [p.text for p in Document(path).paragraphs] == ["North", "South"]
+        assert saved == original
+        assert [c.get("of", "text") for c in changes].count("paragraph end") == 1
+        assert "".join(c["text"] for c in changes if "of" not in c) == shown
+
+
+@pytest.mark.parametrize(
+    "content", ["Middle", "## Heading\n\nSee [guide](https://example.invalid/y) now."]
+)
+def test_insertions_can_be_rejected_in_the_order_listed(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "order.docx"
+    tools = _paragraph_tools(path)
+    original = _body_xml(path)
+    _insert_tracked(tools, path, "Aster", content)
+    saved = path.read_bytes()
+    changes = tools["ReadDocumentReview"](path=path.name)["changes"]
+    expected = []
+    for p in Document(path).paragraphs[1:-1]:
+        expected.extend(p._p.xpath(".//w:ins[w:r]/@w:id"))
+        expected.extend(p._p.xpath("./w:pPr/w:rPr/w:ins/@w:id"))
+    assert [c["id"] for c in changes] == expected
+
+    # An explicit request to join different formats must still fail in the order given.
+    operations = [{"op": "reject", "change": c["id"]} for c in changes]
+    with pytest.raises(ValueError, match="operation 1: .*another format"):
+        tools["EditDocumentReview"](path=path.name, operations=list(reversed(operations)))
+    assert path.read_bytes() == saved
+
+    tools["EditDocumentReview"](path=path.name, operations=operations)
+    assert _body_xml(path) == original
+
+
+def test_rejecting_an_insert_preserves_another_author_and_an_empty_paragraph(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "mixed.docx"
+    tools = _paragraph_tools(path, blank=True)
+    _insert_tracked(tools, path, "Birch", "Keep pending")
+    before = _body_xml(path)
+    pending = tools["ReadDocumentReview"](path=path.name)["changes"]
+    _insert_tracked(tools, path, "Aster", "Remove this")
+    tools["RejectTrackedChanges"](path=path.name, author="Aster")
+    assert tools["ReadDocumentReview"](path=path.name)["changes"] == pending
+    assert _body_xml(path) == before
 
 
 @pytest.mark.parametrize(

@@ -7,6 +7,7 @@ from coscribe_docx.package import Package, W
 from docx import Document
 from lxml import etree
 
+from coscribe.tools._check_document import build_check_document_tools
 from coscribe.tools.office.document_tools import build_document_tools
 from coscribe.tools.office.docx import review_findings
 from coscribe.tools.office.docx._tracked import revisions, settle
@@ -581,6 +582,37 @@ def test_a_strict_file_without_changes_has_none(tmp_path: Path) -> None:
     path = _file(tmp_path / "r.docx", _p(_r("Text")))
     _strict(path)
     assert review_findings(path) == []
+
+
+@pytest.mark.parametrize("target", ["comments.xml", "/word/comments.xml"])
+def test_classic_comments_keep_their_own_anchors(tmp_path: Path, target: str) -> None:
+    path = tmp_path / "comments.docx"
+    doc = Document()
+    doc.add_comment(doc.add_paragraph().add_run("Amount"), text="Check total.", author="Finance")
+    doc.add_comment(doc.add_paragraph().add_run("日期"), text="请核对日期。", author="法务")
+    doc.save(path)
+    parts = _parts(path)
+    assert b"paraId=" not in parts["word/comments.xml"]
+    rels = "word/_rels/document.xml.rels"
+    assert b'Target="comments.xml"' in parts[rels]
+    parts[rels] = parts[rels].replace(b'Target="comments.xml"', f'Target="{target}"'.encode())
+    _write(path, parts)
+    before = path.read_bytes()
+
+    comments = _tools(tmp_path)["ReadDocumentReview"](path=path.name)["comments"]
+    assert [(c["id"], c["author"], c["anchor"], c["text"]) for c in comments] == [
+        ("0", "Finance", "Amount", "Check total."),
+        ("1", "法务", "日期", "请核对日期。"),
+    ]
+    assert all(not c["done"] and not c["replies"] for c in comments)
+    (check,) = build_check_document_tools(tmp_path, state_dir=tmp_path / ".state")
+    report = check(path=path.name)
+    assert "review" in report["checked"]
+    [finding] = [f for f in report["findings"] if f["where"] == {"part": "comments"}]
+    assert finding["problem"] == "2 open comments are still in the document"
+    assert "Finance on 'Amount': 'Check total.'" in finding["evidence"]
+    assert "法务 on '日期': '请核对日期。'" in finding["evidence"]
+    assert path.read_bytes() == before
 
 
 def test_comments_and_headers_are_found_by_their_links(tmp_path: Path, redline: dict) -> None:
