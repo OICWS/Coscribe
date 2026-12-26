@@ -92,6 +92,7 @@ PLACES: tuple[Place, ...] = (
     Place("templates", "elsewhere"),
     Place("browser_data", "elsewhere", (), ("Partitions", "electron")),
     Place("chat_database", "shown", ("chats",)),
+    Place("workspace_memory", "shown", ("workspace-memory",)),
     Place("web_pictures", "shown", ("screenshots",)),
     Place("keys", "shown", ("mcp_oauth", "secrets.json*")),
     Place(
@@ -179,6 +180,9 @@ class Storage:
 
     def folder(self, place_id: str) -> Path | None:
         """The one folder to name and open for a place; None when it is spread over several."""
+        # Private memory records are for sizing only, even if the folder is a link.
+        if place_id == "workspace_memory":
+            return None
         paths = self.paths(place_id)
         if len(paths) == 1 and paths[0].is_dir():
             return paths[0]
