@@ -13,9 +13,16 @@ from coscribe_pptx.theme import (
     set_scheme_color,
 )
 
+from ..._changed_slides import (
+    changed_slides,
+    deck_look,
+    register_slide_picture,
+    unsupported_picture,
+)
 from ..._file_locks import locked_by_path
 from ..._presentation_record import MANIFEST, pages_folder
 from ..._revisions import TurnCheck, _revision, mark_this_turn
+from ..._thumbnail import LOOK, LOOK_AT_MOST, picture_of_slides
 from .qa import (
     preview_deck,
 )
@@ -40,6 +47,16 @@ def _preview_basis(deck: Path) -> tuple[Path | None, bytes | None, bool] | None:
     except (OSError, ValueError, KeyError):
         return None
     return None
+
+
+def _said_of(shown: list[int], left: list[int]) -> str:
+    said = (
+        f"Below, as they look now: the slides changed since you last saw them "
+        f"({', '.join(map(str, shown))}). They need no ViewImage, save for a detail too small here."
+    )
+    if left:
+        said += f" Changed too: {', '.join(map(str, left))}; call PreviewSlides again to see them."
+    return said
 
 
 class ReviewToolsMixin(ToolkitBase):
@@ -162,25 +179,60 @@ class ReviewToolsMixin(ToolkitBase):
     @locked_by_path
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
-        result = self._preview(file_path, max_slides)
+        deck = file_path.resolve()
+        look = deck_look(deck)
+        changed = changed_slides(deck, look) if look is not None else []
+        unsupported = unsupported_picture(deck, look, changed) if look and changed else None
+        shown = changed[:LOOK_AT_MOST] if not unsupported else []
+        through = max(shown, default=0)
+        basis = _preview_basis(file_path) if shown else None
+        result = self._preview(file_path, max_slides, through)
+        drawn = cast("list[str]", result.pop("drawn"))
+        if unsupported:
+            result["picture"] = unsupported
+        elif look is not None and shown:
+            expected = min(len(look.slides), max(max_slides, through))
+            # Office PDF export may skip hidden slides. A truncated set containing hidden slides
+            # cannot prove where the remaining page numbers belong.
+            if len(drawn) != expected or (look.hidden and len(drawn) != len(look.slides)):
+                result["picture"] = (
+                    "Changed slides were not visually verified: "
+                    "the preview pages could not be matched to their slide numbers."
+                )
+            elif self._state_dir is not None:
+                slides = [(number, drawn[number - 1]) for number in shown]
+                picture = picture_of_slides(slides, Path(self._state_dir))
+                stable = basis is not None and basis == _preview_basis(file_path)
+                receipt = (
+                    register_slide_picture(deck, look, shown, changed)
+                    if picture is not None and stable else None
+                )
+                if receipt is not None:
+                    result[LOOK] = picture, receipt
+                    result["picture"] = _said_of(shown, changed[LOOK_AT_MOST:])
+                else:
+                    result["picture"] = (
+                        "Changed slides were not visually verified: "
+                        "the deck or its drawing changed or was unavailable."
+                    )
         # A look counts only when there was something to look at.
         looked = result.get("built_from_pages") and result.get("preview_paths")
-        if looked and mark_this_turn("looked at deck", file_path.resolve()):
+        if looked and mark_this_turn("looked at deck", deck):
             from .engine.tool import AFTER_THE_LOOK
 
             return {**result, "next": AFTER_THE_LOOK}
         return result
 
-    def _preview(self, file_path: Path, max_slides: int) -> dict[str, object]:
+    def _preview(self, file_path: Path, max_slides: int, through: int) -> dict[str, object]:
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         basis = _preview_basis(file_path)
         if basis is None:
-            return preview_deck(file_path, state_dir, max_slides)
-        check = TurnCheck("PreviewSlides", file_path, max_slides, state_dir, basis=basis)
+            return preview_deck(file_path, state_dir, max_slides, through)
+        check = TurnCheck("PreviewSlides", file_path, max_slides, through, state_dir, basis=basis)
         if previous := check.previous():
             return previous
-        result = preview_deck(file_path, state_dir, max_slides)
-        paths = result["preview_paths"]
+        result = preview_deck(file_path, state_dir, max_slides, through)
+        paths = result["drawn"]
         if (
             state_dir
             and isinstance(paths, list)
