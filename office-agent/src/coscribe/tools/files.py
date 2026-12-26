@@ -637,7 +637,7 @@ def build_file_tools(
         return toolkit.get_file_info(path=path)
 
     def search_files(
-        query: str,
+        query: str | list[str],
         path: str = ".",
         pattern: str = "*",
         regex: bool = False,
@@ -647,26 +647,26 @@ def build_file_tools(
         head_limit: int = 100,
         offset: int = 0,
     ) -> dict[str, Any]:
-        """Search files under the workspace (or an allowed extra folder): text files by line,
-        Word by paragraph or table cell (headers and notes too, not list numbers), Excel by sheet
-        and cell (saved values), PowerPoint by slide, PDF by page and line. Use it to find where
-        something is before reading a whole file; change it with Edit, or in bulk with RunPython.
+        """Search text by line, Word by paragraph or cell (including headers and notes,
+        excluding list numbers), Excel by saved cell value, PowerPoint by slide and PDF by
+        page and line. Use Edit for changes or RunPython for bulk edits.
 
-        "content" returns `matches` (`{"path", location, "text"}`, with `before`/`after`
-        when `context` is set), "files_with_matches" `files`, "count" `counts`. When
-        `truncated` is true there is more: raise `offset` or narrow `path`/`pattern`.
-        `skipped`, `partly_searched` and `not_searched` say what was not (fully) searched.
+        For one .docx or .pdf, a list gives ordered `results` including duplicates and misses.
+        Terms page independently and share 500 entries and 80,000 characters. Retry a
+        `truncated` term alone, adding its shown count to `offset`. Check `skipped`,
+        `partly_searched` and `not_searched` for gaps.
 
         Args:
-            query: text to find, or (regex=True) a Python regular expression
-            path: file or directory to search, relative to the workspace root
-            pattern: glob pattern to filter files by, e.g. "*.docx"
-            regex: treat query as a regular expression instead of literal text
+            query: literal text, or 1 to 20 independent terms for one Word document or PDF
+            path: workspace file or directory, or an allowed absolute path
+            pattern: file glob, e.g. "*.docx"
+            regex: treat each term as a Python regular expression
             ignore_case: match regardless of letter case
-            output_mode: "content", "files_with_matches" or "count"
-            context: lines (or paragraphs, cells) to show around each match, up to 10
-            head_limit: how many results to return, up to 500
-            offset: how many results to skip, to page through a long result
+            output_mode: content (matches with location and text), files_with_matches (files)
+                or count (counts)
+            context: up to 10 lines, paragraphs or cells before and after each match
+            head_limit: results per term, up to 500
+            offset: results to skip per term
         """
         request = GrepRequest(
             query, path, pattern, regex, ignore_case, output_mode, min(max(context, 0), 10),
