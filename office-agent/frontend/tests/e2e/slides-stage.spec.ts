@@ -442,3 +442,23 @@ test("tint and drag a grouped icon using successive inspected revisions", async 
   expect(icons[1]).toMatchObject({ id: "right", stroke: "#FFFFFF" });
   expect(Math.abs(icons[1].x - 204)).toBeLessThan(2);
 });
+
+test("Escape from the outermost group returns zoom and exit keys to the slide editor", async ({ page }) => {
+  await openSectionDeck(page, freshDeckName(), buildings);
+  const group = page.getByRole("group", { name: "Group · card" });
+  const editor = page.getByLabel("Slide editor", { exact: true });
+  await clickSlide(page, 276, 210);
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Icon · right" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(group).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(group).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  const width = (await editor.boundingBox())!.width;
+  await page.keyboard.press("Control+-");
+  await expect.poll(async () => (await editor.boundingBox())!.width).toBeLessThan(width);
+  await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Edit the slide")).toBeVisible();
+});

@@ -587,13 +587,18 @@ function restoreFocus(layerRef: { current: HTMLDivElement | null }) {
   });
 }
 
-function useInspectedSelection(selection: ReturnType<typeof useSlideSelection>, groups: Groups | null | undefined) {
+function useInspectedSelection(
+  selection: ReturnType<typeof useSlideSelection>, groups: Groups | null | undefined,
+  layerRef: { current: HTMLDivElement | null },
+) {
   const [groupTarget, setGroupTarget] = useState<GroupTarget | null>(null);
   const target = groupTarget && groups?.box(groupTarget) ? groupTarget : null;
   const clearGroup = () => setGroupTarget(null);
   const ordinarySelect = selection.select;
   const selectGroup = (node: GroupTarget | null) => {
     ordinarySelect(null);
+    // The outer frame is about to unmount with focus, which would send the next key to the body.
+    if (node === null) layerRef.current?.focus({ preventScroll: true });
     setGroupTarget(node);
   };
   const setSelected = useCallback((at: number | null) => {
@@ -617,7 +622,7 @@ function useEditorInput(
   const boxes = slide.doc ? nodeBoxes(slide.doc, slide.parts) : [];
   const selection = useSlideSelection(slide.doc, boxes, slide.change);
   const { selected } = selection;
-  const { target, selectGroup, setSelected, clearGroup } = useInspectedSelection(selection, slide.groups);
+  const { target, selectGroup, setSelected, clearGroup } = useInspectedSelection(selection, slide.groups, layerRef);
   const stackDrop = useStackDrop(slide.doc, boxes, slide.change, setSelected);
   useDeselectOnStageClick(layerRef, () => setSelected(null));
   const place = (at: number, box: Box, rises?: boolean) => {
