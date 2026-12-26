@@ -513,6 +513,69 @@ def test_cells_that_share_a_formula_keep_it_when_its_first_cell_changes(path: Pa
     assert [values[c].value for c in ("D1", "D2", "E1", "E2")] == [6, 10, 9, "high"]
 
 
+@pytest.mark.parametrize(
+    ("master", "at", "value", "total"),
+    [(7, "B2", 25, 65), ("=B1*2", "B3", 55, 60)],
+)
+def test_splitting_a_shared_sumif_keeps_its_single_start(
+    tmp_path: Path, master: int | str, at: str, value: int, total: int
+) -> None:
+    from xml.etree import ElementTree
+
+    from coscribe.tools.files import build_file_tools
+
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Ledger"
+    for flag, amount in zip([1, 1, 0, 1, 1], [10, 20, 30, 40, 50], strict=True):
+        sheet.append([flag, amount, None, 0, 0])
+    sheet["H1"] = "Ledger note"
+    book.create_sheet("Archive").append(["Unrelated"])
+    book.save(path)
+    _put(
+        path,
+        _cell("D1", '<f t="shared" ref="D1:D3" si="0">SUMIF(A1:A3,1,B1)</f><v>30</v>'),
+        _cell("D2", '<f t="shared" si="0"/><v>60</v>'),
+        _cell("D3", '<f t="shared" si="0"/><v>90</v>'),
+        _cell("E1", "<f>ZZTESTFAKE(B1)</f><v>10</v>"),
+        _cell("E2", "<f>D2*5</f><v>300</v>"),
+        _cell("E3", "<f>D3*2</f><v>180</v>"),
+    )
+    before = _parts(path)
+    registry = build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    tools = {tool.__name__: tool for tool in registry}
+    assert "Ledger note" in tools["Read"](path=path.name, sheet="Ledger")
+    result = tools["WriteCells"](
+        path=path.name,
+        blocks=[
+            {"sheet": "Ledger", "at": "D1", "rows": [[master]]},
+            {"sheet": "Ledger", "at": at, "rows": [[value]]},
+        ],
+        overwrite=True,
+    )
+    assert not result["saved_as_copy"] and not result["receipt"]["collateral"]
+    assert result["recalc"]["total_errors"] == 0
+    after = _parts(path)
+    assert {
+        name for name in before.keys() | after.keys() if before.get(name) != after.get(name)
+    } == {SHEET}
+    xml = ElementTree.fromstring(after[SHEET])
+    for address, text in [("D2", "SUMIF(A2:A4,1,B2)"), ("D3", "SUMIF(A3:A5,1,B3)")]:
+        formula = xml.find(f".//{{*}}c[@r='{address}']/{{*}}f")
+        assert formula is not None and not formula.attrib and formula.text == text
+    saved = load_workbook(path)["Ledger"]
+    assert saved["D1"].value == master and saved[at].value == value
+    values = load_workbook(path, data_only=True)["Ledger"]
+    assert [values[c].value for c in ("D2", "D3", "E1", "E2", "E3")] == [
+        total,
+        90,
+        10,
+        total * 5,
+        180,
+    ]
+
+
 @pytest.mark.usefixtures("no_rebuild")
 def test_the_order_of_calculation_forgets_a_formula_that_is_gone(path: Path) -> None:
     chain = "xl/calcChain.xml"
