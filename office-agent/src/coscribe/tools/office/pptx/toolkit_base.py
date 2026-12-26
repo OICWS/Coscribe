@@ -145,6 +145,7 @@ class ToolkitBase:
         with directory as folder:
             pdf = Path(folder) / f"{file_path.stem}.pdf"
             try:
+                WorkspaceScope.check_preview_source(file_path)
                 program = lay_out_as_pdf(file_path, pdf, state)
                 reason = None if program else NO_OFFICE_PROGRAM
             except (ValueError, SyntaxError, RuntimeError, OSError):
@@ -152,7 +153,7 @@ class ToolkitBase:
             warnings = []
             if reason is None:
                 try:
-                    preview, skipped = render_thumbnail(pdf, state)
+                    preview, skipped = render_thumbnail(pdf, state, source=file_path)
                 except OSError:
                     preview, skipped = None, "could not store preview"
                 try:

@@ -81,34 +81,93 @@ def _without_office_lock_file(resolved: Path, delete: bool) -> Path:
     return resolved
 
 
-_TURN_FOLDERS: ContextVar[tuple[set[Path], list[Path]] | None] = ContextVar(
+_Access = Callable[[Path], str | None]
+_TURN_FOLDERS: ContextVar[tuple[set[Path], list[Path], _Access | None] | None] = ContextVar(
     "turn_folders", default=None
 )
+_PreviewOwner = tuple[str, Callable[[], "WorkspaceScope | None"]]
+_PREVIEW_OWNER: ContextVar[_PreviewOwner | None] = ContextVar("preview_owner", default=None)
 _TURN_SCRATCH: ContextVar[tuple[ExitStack, dict[Path, tuple[Path, str]]] | None] = ContextVar(
     "turn_scratch", default=None
 )
 
 
-def _still_allowed(folder: Path) -> bool:
+def _still_allowed(
+    folder: Path, *, write: bool = False, delete: bool = False, current: _Access | None = None
+) -> bool:
+    """A live check can only remove access from a tool's original lists."""
+
+    def permits(access: str | None) -> bool:
+        if delete:
+            return access == "read-write-delete"
+        if write:
+            return access in ("read-write", "read-write-delete")
+        return access is not None
+
+    if current and not permits(current(folder)):
+        return False
     tracked = _TURN_FOLDERS.get()
-    return (
-        not tracked
-        or folder not in tracked[0]
-        or any(_scope_folder(path) == folder for path in tracked[1])
-    )
+    if not tracked or folder not in tracked[0]:
+        return True
+    _, live, access = tracked
+    if access:
+        return permits(access(folder))
+    return any(_scope_folder(path) == folder for path in live)
 
 
 class WorkspaceScope:
     @staticmethod
-    def allowed_extra_folders(folders: Sequence[Path]) -> list[Path]:
+    def allowed_extra_folders(folders: Sequence[Path], *, write: bool = False) -> list[Path]:
         """Only narrow a tool's cached grants when launching a new script."""
-        return [folder for folder in folders if _still_allowed(_scope_folder(folder))]
+        return [folder for folder in folders if _still_allowed(_scope_folder(folder), write=write)]
 
     @staticmethod
     def inherit_extra_folders(child: Context) -> None:
         """Share only the live revocation tracker with a delegated tool context."""
         if (tracked := _TURN_FOLDERS.get()) is not None:
             child.run(_TURN_FOLDERS.set, tracked)
+            child.run(_PREVIEW_OWNER.set, _PREVIEW_OWNER.get())
+
+    @staticmethod
+    def preview_name(path: str) -> bool:
+        return re.fullmatch(r"[0-9a-f]{32}\.png", path) is not None
+
+    @staticmethod
+    def preview_owner() -> _PreviewOwner | None:
+        return _PREVIEW_OWNER.get()
+
+    @staticmethod
+    def check_preview_source(source: Path) -> None:
+        """Check the original before making or rendering a temporary copy."""
+        if owner := WorkspaceScope.preview_owner():
+            scope = owner[1]()
+            if scope is None or scope.resolve(str(source)) != source:
+                raise PermissionError
+
+    def check_page_inputs(self, deck: Path) -> None:
+        from ._thumbnail import check_page_inputs
+
+        check_page_inputs(deck, self)
+
+    @staticmethod
+    def preview_bytes(
+        state_dir: Path, names: list[str], scope_for: Callable[[str], WorkspaceScope | None]
+    ) -> list[bytes]:
+        """Only read after every source in the request passes the current owner checks."""
+        from ._thumbnail import checked_previews
+
+        return [p.read() for p in checked_previews(state_dir, names, scope_for)]
+
+    @staticmethod
+    def check_preview(
+        state_dir: Path,
+        name: str,
+        scope_for: Callable[[str], WorkspaceScope | None],
+    ) -> None:
+        """History needs the current ownership and source decision without reading pixels."""
+        from ._thumbnail import checked_previews
+
+        checked_previews(state_dir, [name], scope_for)
 
     @staticmethod
     def grant_extra_folder(folders: list[Path], folder: Path) -> None:
@@ -120,17 +179,26 @@ class WorkspaceScope:
 
     @staticmethod
     @contextmanager
-    def track_extra_folders(folders: list[Path]) -> Iterator[None]:
+    def track_extra_folders(
+        folders: list[Path],
+        access: _Access | None = None,
+        *,
+        thread_folders: Sequence[Path] = (),
+        preview_owner: _PreviewOwner | None = None,
+    ) -> Iterator[None]:
         """Already-built tools can lose grants during a turn. A later switch replaces
         the list, so it cannot redirect a task which is still running in this context.
         Only a single turn's tool workers can share previous checks."""
-        token = _TURN_FOLDERS.set(({_scope_folder(f) for f in folders}, folders))
+        original = {_scope_folder(f) for f in (*folders, *thread_folders)}
+        token = _TURN_FOLDERS.set((original, folders, access))
+        owner = _PREVIEW_OWNER.set(preview_owner)
         with checks_for_turn(), ExitStack() as cleanup:
             scratch = _TURN_SCRATCH.set((cleanup, {}))
             try:
                 yield
             finally:
                 _TURN_SCRATCH.reset(scratch)
+                _PREVIEW_OWNER.reset(owner)
                 _TURN_FOLDERS.reset(token)
 
     @staticmethod
@@ -151,12 +219,17 @@ class WorkspaceScope:
         extra_readable: Sequence[str | Path] = (),
         extra_writable: Sequence[str | Path] = (),
         extra_deletable: Sequence[str | Path] = (),
+        current_access: _Access | None = None,
         protected: Sequence[str | Path] = (),
         create_root: bool = True,
         skill_reference: Callable[[str, str], Path] | None = None,
     ) -> None:
         self.root = _scope_folder(root)
+        self._current_access = current_access
         self.skill_reference = skill_reference
+        self.preview_reference: Callable[[str], None] | None = None
+        self.preview_generation: Callable[[str], str | None] | None = None
+        self.viewer_scope: Callable[[], WorkspaceScope | None] | None = None
         self._protected = [_scope_folder(p) for p in protected]
         if create_root:
             self.root.mkdir(parents=True, exist_ok=True)
@@ -166,11 +239,24 @@ class WorkspaceScope:
 
     @property
     def extra_readable(self) -> list[Path]:
-        return list(self._extra_readable)
+        return [p for p in self._extra_readable if _still_allowed(p, current=self._current_access)]
 
     @property
     def extra_writable(self) -> list[Path]:
-        return list(self._extra_writable)
+        return [
+            p
+            for p in self._extra_writable
+            if _still_allowed(p, write=True, current=self._current_access)
+        ]
+
+    def viewer_source(self, path: str) -> Path:
+        """A queued viewer must still open the same file in the current conversation."""
+        source = self.resolve(path)
+        if self.viewer_scope is not None:
+            current = self.viewer_scope()
+            if current is None or current.resolve(path) != source:
+                raise PermissionError
+        return source
 
     def resolve(
         self, path: str, *, write: bool = False, delete: bool = False, image: bool = False
@@ -223,9 +309,13 @@ class WorkspaceScope:
                     return resolved
         allowed = self._extra_writable if write else self._extra_readable
         for extra_root in allowed:
-            if self._under(resolved, extra_root) and _still_allowed(extra_root):
+            if self._under(resolved, extra_root) and _still_allowed(
+                extra_root, write=write, current=self._current_access
+            ):
                 if delete and not any(
-                    self._under(resolved, p) and _still_allowed(p) for p in self._extra_deletable
+                    self._under(resolved, p)
+                    and _still_allowed(p, delete=True, current=self._current_access)
+                    for p in self._extra_deletable
                 ):
                     raise PermissionError(
                         f"{path} is in a folder that allows reading and writing but no deleting, "

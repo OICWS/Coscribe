@@ -28,6 +28,24 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from coscribe.runtime import current_agent
 from coscribe.runtime_lg.review_report import NO_ERRORS_NEXT
 from coscribe.runtime_lg.subagents import build_review_work_tool
+from coscribe.tools import WorkspaceScope, _thumbnail
+
+
+def _preview(state: Path, png: bytes) -> str:
+    scope = WorkspaceScope(state / "workspace")
+    deck = scope.root / "slides.pptx"
+    deck.touch()
+    with WorkspaceScope.track_extra_folders([], preview_owner=("chat", lambda: scope)):
+        return _thumbnail._publish(state, png, {deck})
+
+
+def _review(model: Any, state: Path) -> Any:
+    return build_review_work_tool(
+        model,
+        [],
+        state,
+        scope_for=lambda owner: WorkspaceScope(state / "workspace") if owner == "chat" else None,
+    )
 
 
 class _FakeModel(BaseChatModel):
@@ -109,15 +127,13 @@ def test_review_work_plain_text_content_without_preview_name(tmp_path: Path) -> 
 
 
 def test_review_work_builds_multimodal_content_when_preview_exists(tmp_path: Path) -> None:
-    previews_dir = tmp_path / "previews"
-    previews_dir.mkdir()
     image_bytes = b"\x89PNG\r\n\x1a\nfake png bytes for this test"
-    (previews_dir / "shot.png").write_bytes(image_bytes)
+    name = _preview(tmp_path, image_bytes)
 
     model = _FakeModel(responses=[AIMessage(content="ok")])
-    review_work = build_review_work_tool(model, [], tmp_path)
+    review_work = _review(model, tmp_path)
 
-    review_work(original_request="req", summary_of_work="summary", preview_name="shot.png")
+    review_work(original_request="req", summary_of_work="summary", preview_name=name)
 
     sent = _last_human_message(model.calls[0]).content
     assert isinstance(sent, list)
@@ -131,20 +147,18 @@ def test_review_work_builds_multimodal_content_when_preview_exists(tmp_path: Pat
 def test_review_work_accepts_comma_separated_preview_names_for_a_multi_slide_deck(
     tmp_path: Path,
 ) -> None:
-    previews_dir = tmp_path / "previews"
-    previews_dir.mkdir()
     slide1 = b"fake png bytes slide 1"
     slide2 = b"fake png bytes slide 2"
-    (previews_dir / "slide1.png").write_bytes(slide1)
-    (previews_dir / "slide2.png").write_bytes(slide2)
+    first = _preview(tmp_path, slide1)
+    second = _preview(tmp_path, slide2)
 
     model = _FakeModel(responses=[AIMessage(content="ok")])
-    review_work = build_review_work_tool(model, [], tmp_path)
+    review_work = _review(model, tmp_path)
 
     review_work(
         original_request="req",
         summary_of_work="summary",
-        preview_name="slide1.png, slide2.png",
+        preview_name=f"{first}, {second}",
     )
 
     sent = _last_human_message(model.calls[0]).content
@@ -162,7 +176,7 @@ def test_review_work_accepts_comma_separated_preview_names_for_a_multi_slide_dec
 
 def test_review_work_falls_back_to_text_only_when_preview_file_missing(tmp_path: Path) -> None:
     model = _FakeModel(responses=[AIMessage(content="ok")])
-    review_work = build_review_work_tool(model, [], tmp_path)
+    review_work = _review(model, tmp_path)
 
     # No file actually written at tmp_path/previews/missing.png.
     review_work(original_request="req", summary_of_work="summary", preview_name="missing.png")
@@ -184,18 +198,16 @@ def test_review_work_downscales_a_preview_past_the_max_dimension(tmp_path: Path)
 
     from coscribe.runtime_lg.subagents import _REVIEW_PREVIEW_MAX_DIMENSION
 
-    previews_dir = tmp_path / "previews"
-    previews_dir.mkdir()
     oversized = Image.new("RGB", (3200, 1800), color=(200, 50, 50))
     buffer = BytesIO()
     oversized.save(buffer, format="PNG")
     original_bytes = buffer.getvalue()
-    (previews_dir / "big.png").write_bytes(original_bytes)
+    name = _preview(tmp_path, original_bytes)
 
     model = _FakeModel(responses=[AIMessage(content="ok")])
-    review_work = build_review_work_tool(model, [], tmp_path)
+    review_work = _review(model, tmp_path)
 
-    review_work(original_request="req", summary_of_work="summary", preview_name="big.png")
+    review_work(original_request="req", summary_of_work="summary", preview_name=name)
 
     sent = _last_human_message(model.calls[0]).content
     assert isinstance(sent, list)
@@ -212,18 +224,16 @@ def test_review_work_downscales_a_preview_past_the_max_dimension(tmp_path: Path)
 def test_review_work_leaves_a_small_preview_untouched(tmp_path: Path) -> None:
     from PIL import Image
 
-    previews_dir = tmp_path / "previews"
-    previews_dir.mkdir()
     small = Image.new("RGB", (400, 225), color=(50, 100, 200))
     buffer = BytesIO()
     small.save(buffer, format="PNG")
     original_bytes = buffer.getvalue()
-    (previews_dir / "small.png").write_bytes(original_bytes)
+    name = _preview(tmp_path, original_bytes)
 
     model = _FakeModel(responses=[AIMessage(content="ok")])
-    review_work = build_review_work_tool(model, [], tmp_path)
+    review_work = _review(model, tmp_path)
 
-    review_work(original_request="req", summary_of_work="summary", preview_name="small.png")
+    review_work(original_request="req", summary_of_work="summary", preview_name=name)
 
     sent = _last_human_message(model.calls[0]).content
     expected_data_url = f"data:image/png;base64,{base64.b64encode(original_bytes).decode('ascii')}"
@@ -567,18 +577,11 @@ def test_a_review_with_no_findings_is_an_empty_list_and_a_prose_review_stays_tex
 
 
 def test_a_review_names_what_the_reviewer_was_given(tmp_path: Path) -> None:
-    (tmp_path / "previews").mkdir()
-    (tmp_path / "previews" / "slide1.png").write_bytes(
-        b"\x89PNG\r\n\x1a\nfake png bytes for this test"
-    )
+    name = _preview(tmp_path, b"\x89PNG\r\n\x1a\nfake png bytes for this test")
     reply = '{"summary": "Fine.", "findings": []}'
-    review_work = build_review_work_tool(
-        _FakeModel(responses=[AIMessage(content=reply)]), [], tmp_path
-    )
+    review_work = _review(_FakeModel(responses=[AIMessage(content=reply)]), tmp_path)
 
-    result = review_work(
-        original_request="req", summary_of_work="summary", preview_name="slide1.png"
-    )
+    result = review_work(original_request="req", summary_of_work="summary", preview_name=name)
 
     assert isinstance(result, dict) and result["checked"] == ["the previews"]
 
@@ -636,3 +639,21 @@ def test_a_file_is_reviewed_again_only_after_a_review_that_found_an_error(
     prose.append(ToolMessage("Slide 3 is wrong.", name="ReviewWork", tool_call_id="r1"))
     assert review_work("r", "s", file_path="out/deck.pptx", state={"messages": prose}) == "ok"
     assert reviewer_model.i == 6
+
+
+def test_review_requires_the_whole_batch_before_opening_any_picture(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    model = _FakeModel(responses=[AIMessage(content="ok")])
+    first = _preview(tmp_path, b"synthetic")
+    other = WorkspaceScope(tmp_path / "second")
+    source = other.root / "slide.pptx"
+    source.touch()
+    with WorkspaceScope.track_extra_folders([], preview_owner=("second", lambda: other)):
+        second = _thumbnail._publish(tmp_path, b"synthetic", {source})
+    with patch.object(_thumbnail._Preview, "read") as reader:
+        _review(model, tmp_path)(
+            original_request="req", summary_of_work="summary", preview_name=f"{first},{second}"
+        )
+        reader.assert_not_called()
+    assert isinstance(_last_human_message(model.calls[0]).content, str)

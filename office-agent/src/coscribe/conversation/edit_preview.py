@@ -102,7 +102,8 @@ async def build_document_edit_preview(
             workspace_root, extra_readable=extra_readable, extra_writable=extra_writable
         )
         real_path = real_scope.resolve(path_arg)
-    except (PermissionError, OSError):
+        WorkspaceScope.check_preview_source(real_path)
+    except (OSError, ValueError, RuntimeError):
         return None, None
     if not real_path.is_file():
         return None, None
@@ -120,6 +121,7 @@ async def build_document_edit_preview(
     tmp_dir = tempfile.mkdtemp(prefix="coscribe_preview_edit_")
     try:
         preview_path = Path(tmp_dir) / real_path.name
+        WorkspaceScope.check_preview_source(real_path)
         shutil.copyfile(real_path, preview_path)
         preview_toolkit = toolkit_cls(tmp_dir)
         method = getattr(preview_toolkit, method_name)
@@ -134,8 +136,10 @@ async def build_document_edit_preview(
             )
             return before_name, None
         after_name, _ = await asyncio.to_thread(
-            render_single_page_preview, preview_path, state_dir, page
+            render_single_page_preview, preview_path, state_dir, page, source=real_path
         )
+    except (OSError, ValueError, RuntimeError):
+        return before_name, None
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
     return before_name, after_name

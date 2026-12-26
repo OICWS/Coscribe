@@ -30,7 +30,7 @@ from .design_canvas import (
     with_parts,
     with_pictures,
 )
-from .look_image import image_blocks
+from .look_image import _MAX_BYTES, _MAX_PIXELS, image_blocks
 from .page_shot import PageShotError, shoot_page
 
 _MAX_BOARDS = 4
@@ -111,8 +111,29 @@ def _smaller(png: bytes) -> bytes:
         return out.getvalue()
 
 
+def _preview_blocks(png: bytes, name: str) -> list[dict[str, Any]]:
+    """Decode only the bytes verified for this handle. Never reopen the managed path."""
+    from PIL import Image
+
+    if len(png) > _MAX_BYTES:
+        raise ValueError("Preview too large.")
+    with Image.open(BytesIO(png), formats=["PNG"]) as image:
+        w, h = image.size
+        if w * h > _MAX_PIXELS:
+            raise ValueError("Preview too large.")
+        image.thumbnail((_MAX_SIDE, _MAX_SIDE))
+        out = BytesIO()
+        image.save(out, format="PNG", optimize=True)
+        note = {"path": name, "size": f"{w}x{h}", "shown": f"{image.width}x{image.height}"}
+    return [{"type": "text", "text": json.dumps(note)}, _encoded_image(out.getvalue())]
+
+
 def _image_block(png: bytes) -> dict[str, Any]:
-    data = base64.b64encode(_smaller(png)).decode("ascii")
+    return _encoded_image(_smaller(png))
+
+
+def _encoded_image(png: bytes) -> dict[str, Any]:
+    data = base64.b64encode(png).decode("ascii")
     return {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}
 
 
@@ -160,6 +181,7 @@ def build_page_tools(
     scope: Callable[[], WorkspaceScope],
     state_dir: str | Path | None = None,
     thread_id: str | None = None,
+    preview_scope: Callable[[], WorkspaceScope | None] | None = None,
 ) -> list[Callable[..., Any]]:
     """`ViewPage` and `ViewImage`, read only and deferred like the other non-core tools
     (0001). With the
@@ -225,18 +247,29 @@ def build_page_tools(
                 foreground script saved this turn
         """
         workspace = scope()
-        previews = Path(state_dir) / "previews" if state_dir is not None else None
         if (
-            previews is not None
+            state_dir is not None
             and Path(path).name == path
             and not (workspace.root / path).exists()
         ):
-            if (previews / path).is_file():
-                return image_blocks(previews / path, path)
+            try:
+                (png,) = WorkspaceScope.preview_bytes(
+                    Path(state_dir),
+                    [path],
+                    lambda owner: (preview_scope or scope)() if owner == thread_id else None,
+                )
+                return _preview_blocks(png, path)
+            except OSError:
+                raise ValueError(f"File does not exist: {path}") from None
         file = workspace.resolve(path, image=True)
         if not file.is_file():
             raise ValueError(f"File does not exist: {path}")
-        return image_blocks(file, workspace.relative(file))
+        shown = workspace.relative(file)
+        # Give ambiguous ordinary filenames an explicit workspace-relative
+        # identity. Managed previews always report their bare handle.
+        if WorkspaceScope.preview_name(path) and file == workspace.root / path:
+            shown = f"./{path}"
+        return image_blocks(file, shown)
 
     return [
         tool_metadata(look_at_page, name="ViewPage", risk_category="READ", category="documents"),

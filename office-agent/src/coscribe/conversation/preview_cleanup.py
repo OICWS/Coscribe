@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import sqlite3
+import stat
 import time
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager, suppress
@@ -44,6 +45,17 @@ _GOING = "removing"
 
 _PICTURE = re.compile(r"[0-9a-f]{32}\.png")
 _NAMED = re.compile(rb"[0-9a-f]{32}\.png")
+
+_RETRY = re.compile(r"([0-9a-f]{32}\.png)\.removing-[0-9a-f-]+\.json")
+
+
+def _pending_name(name: str, info: os.stat_result) -> str:
+    # Only the exact regular record staged beside a selected picture can be retried.
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise PermissionError
+    key = f"{info.st_dev:x}-{info.st_ino:x}-{info.st_size:x}-{info.st_mtime_ns:x}"
+    return f"{name}.removing-{key}.json"
+
 
 _LAST_RUN = "preview-cleanup.json"
 
@@ -176,8 +188,9 @@ class PreviewCleanup:
         return any(session._turn_lock.locked() for session in self._sessions.values())
 
     async def _removed(self) -> Removed:
-        await asyncio.to_thread(self._put_back)
-        names = await asyncio.to_thread(self._old_pictures)
+        pending = await asyncio.to_thread(self._put_back)
+        pictures = await asyncio.to_thread(self._old_pictures)
+        names = pictures | pending.keys()
         if not names:
             return Removed()
         saver = self._checkpointer()
@@ -186,14 +199,18 @@ class PreviewCleanup:
         names -= await self._named(saver)
         if not names:
             return Removed()
-        await asyncio.to_thread(self._move_away, names)
+        await asyncio.to_thread(self._move_away, names & pictures)
         await asyncio.sleep(_SETTLE)
         async with self._no_saves(saver):
             if await self._versions(saver) != before or self._saving_soon():
                 raise _Changed("something was saved meanwhile")
             if names & self._on_screen():
                 raise _Changed("a card opened meanwhile")
-            return await asyncio.to_thread(self._remove, names)
+            removed = await asyncio.to_thread(self._remove, names & pictures)
+            if pending:
+                extra = await asyncio.to_thread(self._retry, names - pictures, pending)
+                return Removed(removed.files, removed.size + extra)
+            return removed
 
     @asynccontextmanager
     async def _no_saves(self, saver: Any) -> AsyncIterator[None]:
@@ -232,19 +249,74 @@ class PreviewCleanup:
 
     def _move_away(self, names: Iterable[str]) -> None:
         folder = self._state_dir / "previews"
+        if (folder / _GOING).resolve() != self._state_dir.resolve() / "previews" / _GOING:
+            raise _CannotTell("linked preview staging directory")
         (folder / _GOING).mkdir(exist_ok=True)
         for name in names:
             # Open in another program: the next run takes it.
-            with suppress(OSError):
+            try:
                 (folder / name).rename(folder / _GOING / name)
+            except OSError:
+                continue
+            # Stop this sweep on a partial move. run() restores the staged
+            # pictures in its finally block before the next attempt.
+            record = folder / (name + ".json")
+            try:
+                record.lstat()
+            except FileNotFoundError:
+                continue
+            record.rename(folder / _GOING / record.name)
 
-    def _put_back(self) -> None:
+    def _put_back(self) -> dict[str, Path]:
         folder = self._state_dir / "previews"
-        for path in list((folder / _GOING).glob("*")):
+        away = folder / _GOING
+        if away.resolve() != self._state_dir.resolve() / "previews" / _GOING:
+            return {}
+        pending = {}
+        # Restore interrupted pairs before moving the pictures back. Once the
+        # picture is gone, keep the tagged record out of the live directory.
+        paths = set(away.glob("*"))
+        for path in paths:
+            target = folder / path.name
             with suppress(OSError):
-                path.rename(folder / path.name)
+                if match := _RETRY.fullmatch(path.name):
+                    name = match[1]
+                    if path.name != _pending_name(name, path.lstat()):
+                        continue
+                    if away / name not in paths:
+                        pending[name] = path
+                        continue
+                    target = folder / (name + ".json")
+                if not os.path.lexists(target):
+                    path.rename(target)
         with suppress(OSError):
-            (folder / _GOING).rmdir()
+            away.rmdir()
+        return pending
+
+    def _retry(self, names: set[str], pending: dict[str, Path]) -> int:
+        folder = self._state_dir / "previews"
+        size = 0
+        for name in names:
+            record = pending[name]
+            with suppress(OSError):
+                info = record.lstat()
+                if record.name != _pending_name(name, info):
+                    continue
+                if (
+                    record.resolve()
+                    != self._state_dir.resolve() / "previews" / _GOING / record.name
+                ):
+                    continue
+                for path in (folder / name, folder / (name + ".json"), folder / _GOING / name):
+                    try:
+                        path.lstat()
+                    except FileNotFoundError:
+                        continue
+                    break
+                else:
+                    record.unlink()
+                    size += info.st_size
+        return size
 
     def _remove(self, names: Iterable[str]) -> Removed:
         """Only what this run looked for: another app on the same folder may be moving others."""
@@ -253,9 +325,21 @@ class PreviewCleanup:
             path = self._state_dir / "previews" / _GOING / name
             try:
                 freed = path.stat().st_size
+                record = path.with_suffix(".png.json")
+                try:
+                    info = record.lstat()
+                except FileNotFoundError:
+                    info = None
+                if info is not None:
+                    # Tag before unlinking either file, while both are still recoverable.
+                    record = record.rename(path.with_name(_pending_name(name, info)))
                 path.unlink()
             except OSError:
                 continue
+            if info is not None:
+                with suppress(OSError):
+                    record.unlink()
+                    freed += info.st_size
             files, size = files + 1, size + freed
         return Removed(files, size)
 

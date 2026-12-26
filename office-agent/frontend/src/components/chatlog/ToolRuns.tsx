@@ -1,3 +1,6 @@
+import { area } from "../../lib/i18n";
+import english from "../../locales/en/workspaceRules.json";
+import chinese from "../../locales/zh-CN/workspaceRules.json";
 import { chat } from "../../lib/chatCopy";
 import { useContext, useState, type ReactNode } from "react";
 import { blockedWriteOf, groupHasPendingApproval, isCommand, isRunning, summarizeGroupParts, summarizeItemParts, withRuns, type GroupHeaderParts, type ToolRunGroup } from "../../lib/transcriptGrouping";
@@ -20,6 +23,8 @@ import { ToolCardBody } from "./ToolCardBody";
 import { ArgLines, CommandBox } from "./ToolFields";
 import { askedBecauseText } from "../../lib/askedBecause";
 import type { ApprovalScope } from "../../types/session";
+
+const accessText = area(english, chinese);
 
 /** A run of tool calls: one sentence-like summary with a chevron after
  * it; opened, a bordered list with a row per call, each opening to its
@@ -273,6 +278,14 @@ function ApprovalDetail({
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
   onPptxShapePicked: (capture: PptxShapeCapture) => void;
 }) {
+  if (item.restricted) {
+    return (
+      <>
+        <p className="text-[13px] text-[var(--muted)]">{accessText("denied")}</p>
+        <ApprovalButtons item={item} codeAction={false} onApprove={onApprove} />
+      </>
+    );
+  }
   const isScript =
     item.toolName === "RunPython" ||
     item.toolName === "run_code_command" ||
@@ -331,13 +344,15 @@ function ApprovalButtons({
 }) {
   return (
     <div className="mt-2 flex gap-2">
-      <button
-        type="button"
-        className="rounded-md bg-[var(--accent)] px-3 py-1 text-sm text-[var(--accent-fg)]"
-        onClick={() => onApprove(item.id, true)}
-      >
-        {chat("approve")}
-      </button>
+      {!item.restricted && (
+        <button
+          type="button"
+          className="rounded-md bg-[var(--accent)] px-3 py-1 text-sm text-[var(--accent-fg)]"
+          onClick={() => onApprove(item.id, true)}
+        >
+          {chat("approve")}
+        </button>
+      )}
       {codeAction && (
         <button
           type="button"
@@ -347,7 +362,7 @@ function ApprovalButtons({
           {chat("taskAllow")}
         </button>
       )}
-      {item.allowSimilar && (
+      {!item.restricted && item.allowSimilar && (
         <button
           type="button"
           className="rounded-md border border-[var(--border)] px-3 py-1 text-sm"

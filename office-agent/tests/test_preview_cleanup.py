@@ -650,3 +650,108 @@ async def test_a_picture_another_program_holds_is_left_for_the_next_run(
 
     assert (await cleanup(tmp_path, saver).run()).files == 1
     assert left(tmp_path) == {held} and free not in left(tmp_path)
+
+
+async def test_a_preview_record_moves_and_returns_with_its_picture(
+    tmp_path: Path, saver: Any
+) -> None:
+    name = picture(tmp_path)
+    record = tmp_path / "previews" / (name + ".json")
+    record.write_bytes(b"metadata")
+    service = cleanup(tmp_path, saver)
+    service._move_away([name])
+    assert not record.exists() and name not in left(tmp_path)
+    service._put_back()
+    assert left(tmp_path) == {name, record.name}
+    removed = await service.run()
+    assert (removed.files, removed.size) == (1, 14)
+    assert not left(tmp_path)
+
+
+async def test_an_interrupted_record_move_keeps_the_pair_for_another_run(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = picture(tmp_path)
+    record = tmp_path / "previews" / (name + ".json")
+    record.write_bytes(b"metadata")
+    rename = Path.rename
+
+    def move(path: Path, target: Path) -> Path:
+        if path == record:
+            raise PermissionError("in use")
+        return rename(path, target)
+
+    service = cleanup(tmp_path, saver)
+    with monkeypatch.context() as blocked:
+        blocked.setattr(Path, "rename", move)
+        assert (await service.run()).files == 0
+        assert left(tmp_path) == {name, record.name}
+    assert (await service.run()).files == 1
+    assert not left(tmp_path)
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+async def test_a_blocked_record_is_retried_only_while_it_is_the_same_unused_orphan(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch, replaced: bool
+) -> None:
+    name = picture(tmp_path)
+    folder = tmp_path / "previews"
+    record = folder / (name + ".json")
+    record.write_bytes(b"metadata")
+    unrelated = folder / f"{uuid4().hex}.png.json"
+    unrelated.touch()
+    os.utime(unrelated, (0, 0))
+    held = []
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if name in path.name and path.suffix == ".json":
+            assert not (folder / name).exists() and not (folder / "removing" / name).exists()
+            held.append(path)
+            raise PermissionError("in use")
+        unlink(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(Path, "unlink", refuse)
+        removed = await cleanup(tmp_path, saver).run()
+        assert (removed.files, removed.size) == (1, 6)
+    [pending] = held
+    assert pending.is_file() and not (folder / name).exists()
+    session = chat_session()
+    session._approvals.open_prompts["pending"] = {"before_preview": name}
+    assert (await cleanup(tmp_path, saver, {"chat": session}).run()).size == 0
+    assert pending.is_file()
+    live = folder / name
+    live.touch()
+    assert (await cleanup(tmp_path, saver).run()).size == 0
+    assert live.is_file() and pending.is_file()
+    live.rename(tmp_path / "retained.png")
+    if replaced:
+        pending.write_bytes(b"replacement")
+    recovered = await cleanup(tmp_path, saver).run()
+    assert pending.exists() == replaced
+    assert (recovered.files, recovered.size) == (0, 0 if replaced else 8)
+    assert unrelated.is_file()
+    if not replaced:
+        assert left(tmp_path) == {unrelated.name}
+
+
+async def test_a_blocked_picture_keeps_its_record_for_the_next_cleanup(
+    tmp_path: Path, saver: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = picture(tmp_path)
+    record = tmp_path / "previews" / (name + ".json")
+    record.touch()
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False) -> None:
+        if path.name == name:
+            raise PermissionError("in use")
+        unlink(path, missing_ok=missing_ok)
+
+    with monkeypatch.context() as blocked:
+        blocked.setattr(Path, "unlink", refuse)
+        assert (await cleanup(tmp_path, saver).run()).files == 0
+    assert left(tmp_path) == {name, record.name}
+    assert (await cleanup(tmp_path, saver).run()).files == 1
+    assert not left(tmp_path)

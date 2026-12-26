@@ -70,7 +70,16 @@ def renders(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[bytes
     """The pages rendered, as (the file's bytes at that moment, the page number)."""
     pages: list[tuple[bytes, int]] = []
 
-    def render(path: Path, state_dir: Path, page: int) -> tuple[str, str]:
+    original: Path | None = None
+
+    def render(
+        path: Path, state_dir: Path, page: int, *, source: Path | None = None
+    ) -> tuple[str, str]:
+        nonlocal original
+        if not pages:
+            original = path
+        else:
+            assert source == original and path != original
         pages.append((Path(path).read_bytes(), page))
         return (f"picture-{len(pages)}.png", "ok")
 
@@ -412,3 +421,97 @@ async def test_the_raw_arguments_are_not_changed_by_redaction(
     await _decide(session, LOCAL, socket, answer=True, args=args)
 
     assert args == {"path": "a.txt", "token": "abc"}
+
+
+@pytest.mark.parametrize("resolution", ["refuse", "restore", "veto"])
+async def test_reconnected_decision_keeps_the_interrupt_and_checks_the_active_card(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, resolution: str
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from coscribe.conversation.history import ConversationHistory
+    from coscribe.tools import WorkspaceScope
+
+    session = _session(tmp_path, monkeypatch)
+    session._gated_tool_risks["EditShape"] = "WRITE_LOCAL"
+    folder = tmp_path / "optional"
+    folder.mkdir()
+    args = {"path": str(folder / "empty.pptx"), "slide": 1, "shape_index": 0}
+    request = {"name": "EditShape", "args": args}
+    human = HumanMessage("check", response_metadata={"coscribe_root": str(session.workspace_root)})
+    call = AIMessage("", tool_calls=[dict(request, id="call")])
+    interrupt = SimpleNamespace(id="checkpoint", value={"action_requests": [request]})
+    paused = SimpleNamespace(
+        next=("tools",),
+        values={"messages": [human, call]},
+        tasks=[SimpleNamespace(interrupts=[interrupt])],
+    )
+    answers = []
+
+    async def state(*unused):
+        return SimpleNamespace(next=(), tasks=[]) if answers else paused
+
+    async def resume(answer, socket):
+        answers.append(answer.decisions)
+        return "done"
+
+    session.lg_agent = SimpleNamespace(aget_state=state)
+    scope = WorkspaceScope(session.workspace_root)
+    render = AsyncMock(return_value=(None, None))
+    monkeypatch.setattr(session, "_build_document_edit_preview", render)
+    monkeypatch.setattr(session, "_stream_turn", resume)
+    monkeypatch.setattr(session, "history_scope", lambda: scope)
+    socket = _Socket(True)
+    task = asyncio.create_task(session.resume_after_reconnect(socket))
+    async with asyncio.timeout(10):
+        while not socket.sent and not task.done():
+            await asyncio.sleep(0)
+        [blocked] = socket.sent
+        key = blocked["id"]
+        assert blocked["restricted"] and blocked["arguments"] == {}
+        assert not any(
+            blocked[k]
+            for k in (
+                "reviewer_note",
+                "before_preview",
+                "after_preview",
+                "allow_similar",
+            )
+        )
+        render.assert_not_awaited()
+        future = session._pending_approvals[key]
+        session.resolve_approval(key, True, "similar")
+        assert not future.done() and not answers and not session._similar_requests
+        assert session._approvals.open_prompts[key]["arguments"] == args
+        scope = WorkspaceScope(session.workspace_root, extra_readable=[folder])
+        session.resolve_approval(key, True)
+        assert not future.done()  # no positive response until the person can review the details
+        replay = _Socket(True)
+        await ConversationHistory(session).send_history(replay)
+        restored = replay.sent[-1]
+        assert restored["id"] == key and restored["arguments"] == args
+        assert not restored.get("restricted")
+        if resolution == "refuse":
+            scope = WorkspaceScope(session.workspace_root)
+            session.resolve_approval(key, True, "similar")
+            assert not future.done() and not session._similar_requests
+            await ConversationHistory(session).send_history(replay)
+            assert replay.sent[-1] == blocked
+        if resolution == "veto":
+            _veto(monkeypatch, session, "blocked by policy")
+        session.resolve_approval(key, resolution != "refuse")
+        session.resolve_approval(key, False)
+        await task
+    [result] = answers
+    [decision] = result["checkpoint"]["decisions"]
+    expected = "approve" if resolution == "restore" else "reject"
+    assert decision["type"] == expected
+    assert call.tool_calls[0]["id"] == "call" and call.tool_calls[0]["args"] == args
+    assert not session._pending_approvals and not session._approvals.open_prompts
+    [entry] = AuditLog(session.settings.state_dir).read_all()
+    assert entry.decision == expected
+    assert entry.reason == ("hook_veto" if resolution == "veto" else "human")

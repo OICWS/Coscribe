@@ -12,6 +12,82 @@ from coscribe.runtime_lg import CheckpointConversations, extract_text, split_att
 from coscribe.tools import WorkspaceScope
 
 
+@pytest.mark.parametrize("call", ["turn", "manual", "automatic"])
+async def test_model_selects_current_inputs_without_rewriting_the_original_turns(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    from coscribe.runtime import Environments
+    from tests.test_builtin_plugins import _session
+    from tests.test_runtime_lg_agent import _SEEN, _PromptRecordingModel
+
+    session, _ = _session(tmp_path, monkeypatch, set())
+    session.settings.state_dir.mkdir(exist_ok=True)
+    model = _PromptRecordingModel(responses=[AIMessage("ok"), AIMessage("summary")])
+    session.model = model
+    if call == "automatic":
+        monkeypatch.setattr(session._assembly, "compact_limits", lambda _: (1000, 1000, None))
+    session.lg_agent = session._build_lg_agent(model, "fake:model", [])
+    elsewhere = tmp_path / "other"
+    elsewhere.mkdir()
+
+    def source(folder: Path) -> dict[str, object]:
+        return {"coscribe_root": str(folder), "coscribe_open_file": {"path": "sample.txt"}}
+
+    messages = [
+        HumanMessage("unselected request", response_metadata=source(elsewhere), id="outside"),
+        AIMessage("unselected response"),
+        HumanMessage("ordinary request", response_metadata=source(session.workspace_root)),
+        AIMessage("ordinary response " + "x" * 6000),
+        HumanMessage("next question"),
+    ]
+    _SEEN.clear()
+    await session.lg_agent.ainvoke({"messages": messages}, config=session.config)
+    if call == "manual":
+        _SEEN.clear()
+        await session._handle_compact(SimpleNamespace(send_json=AsyncMock()))
+    if call == "automatic":
+        assert any("## Requests" in request for request in _SEEN)
+    assert any("ordinary request" in request for request in _SEEN)
+    assert all("unselected" not in request for request in _SEEN)
+    saved = await session._current_messages()
+    if call == "turn":
+        assert saved[0].id == "outside" and saved[0].content == "unselected request"
+        assert saved[1].content == "unselected response"
+        assert "next question" in _SEEN[-1]
+        session.settings.extra_readable_dirs = [elsewhere]
+        await session.lg_agent.ainvoke({"messages": [HumanMessage("again")]}, config=session.config)
+        assert "unselected" not in _SEEN[-1]
+        grants = Environments(session.settings.state_dir)
+        grants.allow_for_thread(session.thread_id, str(elsewhere), "read")
+        model.responses.append(AIMessage("ok"))
+        await session.lg_agent.ainvoke({"messages": [HumanMessage("now")]}, config=session.config)
+        assert "unselected request" in _SEEN[-1] and "unselected response" in _SEEN[-1]
+    else:
+        assert "coscribe_summary_inputs" in saved[0].response_metadata
+        visible = CheckpointConversations.visible_messages(saved, session.history_scope())
+        assert visible[0].content == "[Earlier conversation compacted to save context.]"
+
+
+async def test_missing_history_scope_stops_before_the_model_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.test_builtin_plugins import _session
+
+    session, _ = _session(tmp_path, monkeypatch, set())
+    session.model.responses.append(AIMessage("unused"))
+    monkeypatch.setattr(session, "history_scope", lambda: None)
+    metadata = {
+        "coscribe_root": str(session.workspace_root),
+        "coscribe_open_file": {"path": "sample.txt"},
+    }
+    with pytest.raises(PermissionError):
+        await session.lg_agent.ainvoke(
+            {"messages": [HumanMessage("sample", response_metadata=metadata)]},
+            config=session.config,
+        )
+    assert session.model.received == []
+
+
 def _old(messages, scope):
     files = {}
     for message in messages:
@@ -401,3 +477,54 @@ async def test_compacted_inputs_rechecked_after_a_second_summary(tmp_path: Path,
     scope = WorkspaceScope(home)
     text = str(await reader.transcript("t"))
     assert "private summary" not in text and "later turn" in text
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_workspace_picture_with_a_handle_shaped_name_keeps_its_source(
+    tmp_path: Path, wrapped: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from PIL import Image
+
+    from coscribe.conversation.page_tools import build_page_tools
+
+    workspace = WorkspaceScope(tmp_path / "workspace")
+    name = "c" * 32 + ".png"
+    Image.new("RGB", (20, 20), "red").save(workspace.root / name)
+    view = build_page_tools(lambda: workspace, tmp_path / "state", "chat")[1]
+    content = view(path=name)
+    call = {"name": "ViewImage", "args": {"path": name}, "id": "image"}
+    if wrapped:
+        call = {
+            "name": "UseTool",
+            "args": {"name": "ViewImage", "arguments": {"path": name}},
+            "id": "image",
+        }
+    turn = [
+        HumanMessage("check", response_metadata={"coscribe_root": str(workspace.root)}),
+        AIMessage("", tool_calls=[call]),
+        ToolMessage(content=content, tool_call_id="image"),
+        AIMessage("ordinary"),
+    ]
+    check = Mock(side_effect=PermissionError)
+    workspace.preview_reference = check
+    other = WorkspaceScope(tmp_path / "second")
+    for messages in (
+        turn,
+        [
+            HumanMessage(
+                "ordinary",
+                additional_kwargs={"lc_source": "summarization"},
+                response_metadata=CheckpointConversations.summary_metadata(turn),
+            )
+        ],
+    ):
+        assert CheckpointConversations.visible_messages(messages, workspace) == messages
+        assert "ordinary" not in str(CheckpointConversations.visible_messages(messages, other))
+    check.assert_not_called()
+
+    # A previous result with only the bare name has no workspace provenance.
+    previous = [*turn[:2], ToolMessage("{}", tool_call_id="image"), turn[-1]]
+    assert "ordinary" not in str(CheckpointConversations.visible_messages(previous, workspace))
+    check.assert_called_once_with(name)

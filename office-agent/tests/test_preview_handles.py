@@ -1,5 +1,7 @@
 """The file tools hand a rendered page to ViewImage by its managed name."""
 
+from collections.abc import Iterator
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -13,10 +15,19 @@ from coscribe.conversation.page_tools import build_page_tools
 from coscribe.tools import (
     WorkspaceScope,
     _office_com,
+    _thumbnail,
     build_document_tools,
     build_file_tools,
     build_presentation_tools,
 )
+
+
+@pytest.fixture(autouse=True)
+def _owner(tmp_path: Path) -> Iterator[None]:
+    with WorkspaceScope.track_extra_folders(
+        [], preview_owner=("chat", lambda: WorkspaceScope(tmp_path / "workspace"))
+    ):
+        yield
 
 
 def _tools(root: Path, state: Path) -> dict[str, Any]:
@@ -24,7 +35,7 @@ def _tools(root: Path, state: Path) -> dict[str, Any]:
         root, state_dir=state
     )
     tools = build_file_tools(root, office_tools=office)
-    tools += build_page_tools(lambda: WorkspaceScope(root), state)
+    tools += build_page_tools(lambda: WorkspaceScope(root), state, "chat")
     return {tool.__name__: tool for tool in tools}
 
 
@@ -77,6 +88,8 @@ def test_every_slide_gets_a_handle_and_review_work_keeps_its_csv(tmp_path: Path)
     # The deck is offered as one sheet to look at; each slide's own handle still opens.
     sheets = result["contact_sheets"]
     assert len(sheets) == 1
+    for name in [*names, *sheets]:
+        assert (state / "previews" / (name + ".json")).is_file()
     _check(tools, result, sheets)
     for name in names:
         assert "ViewImage" in tools["Read"](path=name)
@@ -96,9 +109,11 @@ def test_contact_sheets_hold_nine_numbered_slides_within_the_view_size(tmp_path:
     previews.mkdir()
     names = []
     for index in range(10):
-        name = f"slide{index}.png"
-        Image.new("RGB", (1920, 1080), (index * 20, 90, 160)).save(previews / name)
-        names.append(name)
+        image = BytesIO()
+        Image.new("RGB", (1920, 1080), (index * 20, 90, 160)).save(image, format="PNG")
+        source = WorkspaceScope(tmp_path / "workspace").root / f"page{index}.svg"
+        source.touch()
+        names.append(_thumbnail._publish(tmp_path, image.getvalue(), {source}))
 
     sheets = contact_sheets(names, tmp_path)
 
@@ -110,3 +125,102 @@ def test_contact_sheets_hold_nine_numbered_slides_within_the_view_size(tmp_path:
         assert last.getpixel((100, 100)) == (180, 90, 160)
     assert contact_sheets([], tmp_path) == []
     assert contact_sheets(["missing.png"], tmp_path) == []
+
+
+def test_a_record_with_missing_or_changed_identity_is_not_opened(tmp_path: Path) -> None:
+    import json
+
+    state = tmp_path / "state"
+    scope = WorkspaceScope(tmp_path / "workspace")
+    sources = {scope.root / "first.svg", scope.root / "second.svg"}
+    for source in sources:
+        source.touch()
+    name = _thumbnail._publish(state, b"synthetic", sources)
+    image = state / "previews" / name
+    record = image.with_suffix(".png.json")
+    original = json.loads(record.read_text(encoding="utf-8"))
+    assert sorted(map(str, sources)) == original["sources"]
+    assert set(original) == {"version", "owner", "id", "sources", "sha256"}
+    view = _tools(scope.root, state)["ViewImage"]
+    with patch.object(_thumbnail._Preview, "read") as reader:
+        for value in [
+            "{",
+            "{}",
+            json.dumps({**original, "owner": None}),
+            json.dumps({**original, "owner": "other"}),
+            json.dumps({**original, "sources": original["sources"][:1]}),
+            json.dumps({**original, "sources": ["first.svg"]}),
+        ]:
+            record.write_text(value, encoding="utf-8")
+            with pytest.raises(ValueError, match="File does not exist"):
+                view(path=name)
+        record.write_text(json.dumps(original), encoding="utf-8")
+        other = build_page_tools(lambda: scope, state, "other")[1]
+        with pytest.raises(ValueError, match="File does not exist"):
+            other(path=name)
+        reader.assert_not_called()
+    image.write_bytes(b"another synthetic image")
+    with pytest.raises(PermissionError):
+        WorkspaceScope.preview_bytes(state, [name], lambda _: scope)
+    assert image.is_file() and record.is_file()
+
+
+def test_failed_record_publication_does_not_advertise_a_preview(tmp_path: Path) -> None:
+    scope = WorkspaceScope(tmp_path / "workspace")
+    source = scope.root / "blank.pdf"
+    source.touch()
+    with patch.object(_thumbnail, "write_state", side_effect=OSError):
+        with pytest.raises(OSError):
+            _thumbnail._publish(tmp_path, b"synthetic", {source})
+    assert not list((tmp_path / "previews").iterdir())
+    assert source.is_file()
+
+
+async def test_approval_and_pdf_layout_keep_the_original_deck_as_source(tmp_path: Path) -> None:
+    import json
+
+    from coscribe.conversation.edit_preview import build_document_edit_preview
+    from coscribe.tools.office.pptx.toolkit import PresentationToolkit
+
+    scope = WorkspaceScope(tmp_path / "workspace")
+    state = tmp_path / "state"
+    path = scope.root / "report.pptx"
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = "First"
+    deck.save(path)
+    original = path.read_bytes()
+    with patch.object(_office_com, "convert", _office):
+        before, after = await build_document_edit_preview(
+            "EditSlideText",
+            {"path": path.name, "slide": 1, "find": "First", "replace": "Second"},
+            scope.root,
+            [],
+            [],
+            state,
+        )
+        layout = PresentationToolkit(scope.root, state_dir=state)._check_and_preview(path)
+    assert path.read_bytes() == original
+    for name in (before, after, layout["preview_path"]):
+        assert isinstance(name, str)
+        record = state / "previews" / (name + ".json")
+        assert json.loads(record.read_text(encoding="utf-8"))["sources"] == [str(path)]
+        (png,) = WorkspaceScope.preview_bytes(state, [name], lambda _: scope)
+        assert png.startswith(b"\x89PNG")
+
+
+def test_unselected_deck_never_reaches_a_renderer(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx import toolkit_base
+
+    state = tmp_path / "state"
+    scope = WorkspaceScope(tmp_path / "workspace")
+    source = tmp_path / "other.pptx"
+    source.touch()
+    with patch.object(_thumbnail, "_draw") as draw:
+        name, reason = _thumbnail.render_thumbnail(source, state)
+        assert name is None and reason
+        draw.assert_not_called()
+    with patch.object(toolkit_base, "lay_out_as_pdf") as render:
+        kit = toolkit_base.ToolkitBase(scope.root, state_dir=state)
+        assert kit._check_and_preview(source)["preview_path"] is None
+        render.assert_not_called()
+    assert not (state / "previews").exists()
