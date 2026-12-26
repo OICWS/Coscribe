@@ -288,16 +288,25 @@ test("#1382 deleting objects of a slide's first page leaves the others where the
   await clickSlide(page, 300, 360);
   await expect(page.locator("[data-selection]")).toBeVisible();
   await settled(page);
-  // Off the slide, so no hover frame or pointer is in the pictures.
-  await page.mouse.move(5, 5);
   // Canvas px around what stays: the title, the group and the footer.
   const areas: [number, number, number, number][] = [[90, 60, 1000, 130], [1120, 220, 670, 430], [90, 950, 800, 90]];
   const shots = async () => {
+    // The middle of the title bar is clear of both the slide and the sidebar's hover target.
+    await page.mouse.move(page.viewportSize()!.width / 2, 5);
+    await expect(page.locator("[data-slide-hover]")).toHaveCount(0);
     const from = await slideAt(page, 0, 0);
     const zoom = ((await slideAt(page, 1920, 0)).x - from.x) / 1920;
     const taken: Buffer[] = [];
     for (const [x, y, width, height] of areas) {
-      taken.push(await page.screenshot({ clip: { x: from.x + x * zoom, y: from.y + y * zoom, width: width * zoom, height: height * zoom } }));
+      const clip = { x: from.x + x * zoom, y: from.y + y * zoom, width: width * zoom, height: height * zoom };
+      // A sidebar covering the left edge can give two identical pictures of a truncated title or footer.
+      const clear = await page.locator("[data-slide]").evaluate((slide, { x, y, width, height }) => {
+        const columns = [x, x + width - 1];
+        const rows = [y, y + height - 1];
+        return columns.every((px) => rows.every((py) => slide.contains(document.elementFromPoint(px, py))));
+      }, clip);
+      expect(clear, `slide visible at all corners of area ${taken.length}`).toBe(true);
+      taken.push(await page.screenshot({ clip }));
     }
     return taken;
   };
@@ -335,7 +344,6 @@ test("#1382 deleting objects of a slide's first page leaves the others where the
   await page.keyboard.press("Delete");
   await expect.poll(() => pageSource(name, "01.html")).not.toContain('id="brown"');
   await settled(page);
-  await page.mouse.move(5, 5);
   await expect(page.locator("[data-slide-edit-drawing]")).toHaveCSS("opacity", "0");
   for (const [i, shot] of (await shots()).entries()) expect(await moved(before[i], shot), `area ${i}`).toBeLessThan(0.01);
 });
