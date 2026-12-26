@@ -611,7 +611,7 @@ def build_background_task_tools(
 
     def launch_folders() -> dict[str, list[Path]]:
         return {
-            "writable": [root, *WorkspaceScope.allowed_extra_folders(writable)],
+            "writable": [root, *WorkspaceScope.allowed_extra_folders(writable, write=True)],
             "readable": WorkspaceScope.allowed_extra_folders(readable),
         }
 

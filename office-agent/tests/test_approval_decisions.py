@@ -1851,3 +1851,94 @@ async def test_resumed_approval_rechecks_prebuilt_tools_after_revocation(
     socket = _Socket(True)
     await session.resume_after_reconnect(socket)
     assert any(event.get("text") == "revoked" for event in socket.sent)
+
+
+async def test_resumed_approval_respects_a_lower_access_level(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextvars import Context
+    from unittest.mock import AsyncMock, Mock
+
+    from coscribe.tools import WorkspaceScope
+
+    session = _session(tmp_path, monkeypatch)
+    extra = tmp_path / "shared"
+    extra.mkdir()
+    session.extra_folders.append(extra)
+    session.settings.extra_deletable_dirs = [extra]
+    tool = WorkspaceScope(session.workspace_root, extra_deletable=[extra])
+    held = session.workspace_scope()
+    path = str(extra / "sample")
+    action = {"name": "Write", "args": {"path": path, "content": "sample"}}
+    interrupt = SimpleNamespace(id="i", value={"action_requests": [action]})
+    paused = SimpleNamespace(
+        next=("tools",), values={}, tasks=[SimpleNamespace(interrupts=[interrupt])]
+    )
+    done = SimpleNamespace(next=(), tasks=[])
+    session.lg_agent = SimpleNamespace(
+        aget_state=AsyncMock(side_effect=[paused, paused, paused, done])
+    )
+    effect = Mock()
+
+    async def decide(*args: Any) -> dict[str, str]:
+        assert tool.resolve(path, delete=True) == Path(path)
+        session.settings.extra_readable_dirs = [extra]
+        session.settings.extra_deletable_dirs = []
+        return {"type": "approve"}
+
+    async def resume(*args: Any) -> str:
+        child = Context()
+        WorkspaceScope.inherit_extra_folders(child)
+        for scope in (tool, held):
+            assert scope.resolve(path) == Path(path)
+            with pytest.raises(PermissionError):
+                effect(scope.resolve(path, write=True))
+            with pytest.raises(PermissionError):
+                effect(child.run(scope.resolve, path, delete=True))
+        return "checked"
+
+    monkeypatch.setattr(session, "_decide_action_request", decide)
+    monkeypatch.setattr(session, "_stream_turn", resume)
+    socket = _Socket(True)
+    await session.resume_after_reconnect(socket)
+    assert any(event.get("text") == "checked" for event in socket.sent)
+    effect.assert_not_called()
+
+
+def test_tool_rebuild_failure_cannot_reuse_the_old_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    session = _session(tmp_path, monkeypatch)
+    refresh = Mock(side_effect=["unavailable", None])
+    monkeypatch.setattr(session._reconfigurer, "refresh_folder_tools", refresh)
+    session.allowed_folders_changed()
+    with pytest.raises(RuntimeError):
+        session.apply_pending_tools()
+    session.apply_pending_tools()
+    assert refresh.call_count == 2
+
+
+def test_running_tools_honor_only_the_current_chats_own_grants(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe.runtime import Environments
+    from coscribe.tools import WorkspaceScope
+
+    session = _session(tmp_path, monkeypatch)
+    folder = tmp_path / "project"
+    folder.mkdir()
+    grants = Environments(session.settings.state_dir)
+    grants.allow_for_thread(session.thread_id, str(folder), "read-write")
+    grants.allow_for_thread("other", str(folder), "read-write-delete")
+    tool = WorkspaceScope(session.workspace_root, extra_writable=[folder])
+    path = str(folder / "example")
+    with session.track_extra_folders():
+        assert tool.resolve(path, write=True) == Path(path)
+        grants.allow_for_thread(session.thread_id, str(folder), "read")
+        assert tool.resolve(path) == Path(path)
+        with pytest.raises(PermissionError):
+            tool.resolve(path, write=True)
+        assert not tool.extra_writable
+    assert grants.thread_folders("other") == {str(folder): "read-write-delete"}

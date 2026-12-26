@@ -436,16 +436,16 @@ class ChatSessionLG(PermissionModes):
     def resolve_approval(
         self, request_id: str, approved: bool, scope: str | None = None, reply: str | None = None
     ) -> None:
-        # "task": the person allowed this kind of action for the rest of the code task that asked.
-        code_request = self._code_requests.get(request_id)
-        if approved and scope == "task" and code_request is not None:
-            self._code_task_allowances.add(code_request)
+        future = self._pending_approvals.get(request_id)
+        if not future or future.done():
+            return
+        if not self._approvals.access.accepts(request_id, approved, self._pending_tool_args):
+            return
+        if approved and scope == "task" and request_id in self._code_requests:
+            self._code_task_allowances.add(self._code_requests[request_id])
         if approved and scope == "similar":
             self._similar_requests.add(request_id)
-        future = self._pending_approvals.get(request_id)
-        if future is not None and not future.done():
-            # Words written in the chat instead of choosing deny the call and go to the model.
-            future.set_result((reply or "").strip() or approved)
+        future.set_result((reply or "").strip() or approved)
 
     def resolve_question(self, request_id: str, answer: Any) -> None:
         future = self._pending_questions.get(request_id)
@@ -760,8 +760,10 @@ class ChatSessionLG(PermissionModes):
         return self._query_scope(self.thread_id)
 
     def workspace_scope(self) -> WorkspaceScope:
-        readable, writable, _ = self.settings.reach_of(list(self.extra_folders))
-        return WorkspaceScope(self.workspace_root, extra_readable=readable, extra_writable=writable)
+        return self._reconfigurer.workspace_scope()
+
+    def track_extra_folders(self) -> contextlib.AbstractContextManager[None]:
+        return self._reconfigurer.track_extra_folders()
 
     def workflow_context(self, model: str | None) -> StepContext:
         return self._drafting.workflow_context(model)
@@ -1173,7 +1175,8 @@ class ChatSessionLG(PermissionModes):
         # Notes here, not in the system prompt: see current_date_note()'s docstring (caching).
         described = conversation_context(self.settings, self.workspace_root, self.extra_folders)
         context, memory = self._assembly.context(described)
-        history = (await CheckpointConversations.current(self.lg_agent, self.config)).messages
+        transcript = await CheckpointConversations.current(self.lg_agent, self.config)
+        history = await asyncio.to_thread(self._assembly.model_messages, transcript.messages)
         told = last_conversation_context(history) == context
         # What the user changed in a deck or a document in the app, told once, with the other notes.
         deck_note = await asyncio.to_thread(user_edits_note, self, history)
@@ -1198,7 +1201,7 @@ class ChatSessionLG(PermissionModes):
         )
 
         self._pending_tool_args = defaultdict(list)
-        if not history and self._wants_title():
+        if not transcript.messages and self._wants_title():
             self._title_task = asyncio.create_task(self._name_thread(websocket, text))
         return turn_input
 

@@ -521,7 +521,9 @@ def test_after_one_look_in_a_request_the_deck_is_delivered(tmp_path: Path) -> No
     build = _tool(tmp_path)
     preview = PresentationToolkit(tmp_path, state_dir=tmp_path / "state").render_pptx_preview
 
-    with WorkspaceScope.track_extra_folders([]):
+    with WorkspaceScope.track_extra_folders(
+        [], preview_owner=("chat", lambda: WorkspaceScope(tmp_path))
+    ):
         assert "no ReviewWork" in build("deck-pages", "deck.pptx")["next"]
         # A preview that drew nothing is not a look.
         assert "next" not in preview("deck.pptx", 0)

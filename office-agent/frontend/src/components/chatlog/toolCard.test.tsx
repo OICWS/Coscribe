@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { setLocale } from "../../lib/i18n";
 import type { ToolRunGroup } from "../../lib/transcriptGrouping";
+import { chatReducer, initialChatState } from "../../state/reducer";
 import { ViewFile } from "./contexts";
 import { cardBlock } from "./toolCard";
 import { ToolCardBody } from "./ToolCardBody";
@@ -22,6 +23,30 @@ const card = (items: ToolOrApprovalItem[]) =>
   );
 
 afterEach(() => setLocale("en"));
+
+it("keeps a restricted request pending with only a refusal until access is restored", () => {
+  const prompt = {
+    type: "approval_required", id: "current", tool_name: "EditShape", arguments: {},
+    before_preview: null, after_preview: null, reviewer_note: null, asked_because: "approval_mode", allow_similar: null,
+  } as const;
+  const state = chatReducer(initialChatState, { ...prompt, restricted: true });
+  const item = state.items[0];
+  if (item?.kind !== "approval") throw new Error("missing pending approval");
+  const html = card([item]);
+  expect(html).toContain('data-waiting="current"');
+  expect(html).toContain("Check your access to this folder");
+  expect(html).toContain("Deny");
+  expect(html).not.toContain("Approve");
+  expect(html.match(/<button/g)).toHaveLength(2); // disclosure and refusal
+  const reply = { type: "local_approval_resolved", id: item.id } as const;
+  expect(chatReducer(state, { ...reply, approved: true }).items[0]).toMatchObject({ status: "pending" });
+  expect(chatReducer(state, { ...reply, approved: false }).items[0]).toMatchObject({ status: "denied" });
+  const restored = chatReducer(initialChatState, prompt).items[0];
+  if (restored?.kind !== "approval") throw new Error("missing ordinary approval");
+  expect(card([restored])).toContain("Approve");
+  setLocale("zh-CN");
+  expect(card([item])).toContain("请检查文件夹访问权限");
+});
 
 describe("a built-in tool's card", () => {
   it("shows words: a file, a page, a sub-agent's answer", () => {

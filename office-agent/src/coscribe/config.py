@@ -372,6 +372,13 @@ class Settings(BaseSettings):
                 return access
         return None
 
+    def selected_access(self, folder: Path, extra: list[Path]) -> str | None:
+        """The default for a task's own folder applies only while it is selected."""
+        key = _folder_key(folder)
+        if not any(_folder_key(f) == key for f in extra):
+            return None
+        return self.allowed_access(folder) or "read-write"
+
     def reach_of(self, extra: list[Path]) -> tuple[list[Path], list[Path], list[Path]]:
         """What a conversation's folders past its first give the file tools: (readable,
         writable, deletable). One of Settings' Allowed folders, which a workspace reaches only

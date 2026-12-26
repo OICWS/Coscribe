@@ -30,6 +30,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphBubbleUp
 
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
+from ..tools import WorkspaceScope
 from .call_order import CallOrderMiddleware
 from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
@@ -461,6 +462,7 @@ class _CompactMiddleware(SummarizationMiddleware):
         trigger_tokens: int,
         open_tasks: Callable[[], str] | None,
         notes: Sequence[str] = (),
+        select_messages: Callable[[list[Any]], list[Any]] | None = None,
     ) -> None:
         super().__init__(
             model=model,
@@ -471,6 +473,23 @@ class _CompactMiddleware(SummarizationMiddleware):
         )
         self.open_tasks = open_tasks
         self.notes = list(notes)
+        self._select_messages = select_messages
+
+    # Only the summary request gets a filtered copy. LangChain still partitions the
+    # original messages, preserving the retained tail, IDs and compaction metadata.
+    def _create_summary(self, messages_to_summarize: list[Any]) -> str:
+        if self._select_messages:
+            with WorkspaceScope.without_scratch():
+                messages_to_summarize = self._select_messages(messages_to_summarize)
+        return super()._create_summary(messages_to_summarize)
+
+    async def _acreate_summary(self, messages_to_summarize: list[Any]) -> str:
+        if self._select_messages:
+            with WorkspaceScope.without_scratch():
+                messages_to_summarize = await asyncio.to_thread(
+                    self._select_messages, messages_to_summarize
+                )
+        return await super()._acreate_summary(messages_to_summarize)
 
     def _with_tasks(self, update: dict[str, Any] | None, state: Any) -> dict[str, Any] | None:
         if update is None:
@@ -529,18 +548,28 @@ def _writer_names(
     }
 
 
-def _compaction(
+def _model_context(
     model: Any,
-    trigger_tokens: int,
+    trigger_tokens: int | None,
     open_tasks: Callable[[], str] | None,
     tools: Sequence[Callable[..., Any] | BaseTool],
+    select_messages: Callable[[list[Any]], list[Any]] | None,
 ) -> list[Any]:
-    """The automatic compaction, and the clearing of old tool results from half its size; both
-    keep the tools' standing notes in front of the model."""
+    """Select current inputs before editing old results or moving pictures to user messages."""
+    middleware: list[Any] = []
+    if select_messages is not None:
+
+        def visible_request(request: Any) -> Any:
+            return request.override(messages=select_messages(list(request.messages)))
+
+        middleware.append(_PatchModelCall(visible_request, reads_files=True))
+    if trigger_tokens is None:
+        return middleware
     found = (get_tool_metadata(cast(Callable[..., Any], t)).standing_note for t in tools)
     notes = list(dict.fromkeys(note for note in found if note))
     return [
-        _CompactMiddleware(model, trigger_tokens, open_tasks, notes),
+        *middleware,
+        _CompactMiddleware(model, trigger_tokens, open_tasks, notes, select_messages),
         clear_old_tool_results_middleware(trigger_tokens // 2, notes),
     ]
 
@@ -604,6 +633,7 @@ def build_langgraph_agent(
     open_tasks: Callable[[], str] | None = None,
     on_write: Callable[[Path, bool], None] | None = None,
     on_move: Callable[[Path, Path], None] | None = None,
+    select_messages: Callable[[list[Any]], list[Any]] | None = None,
     request_notes: Callable[[Any], Any] | None = None,
     on_context: Callable[[Any, Any], Any] | None = None,
 ) -> Any:
@@ -733,8 +763,7 @@ def build_langgraph_agent(
         middleware.append(_TurnModelCallLimitMiddleware(max_turns))
     if max_tokens is not None:
         middleware.append(TokenLimitMiddleware(*max_tokens))
-    if auto_compact_tokens is not None:
-        middleware += _compaction(model, auto_compact_tokens, open_tasks, tools)
+    middleware += _model_context(model, auto_compact_tokens, open_tasks, tools, select_messages)
 
     middleware += turn_end(open_tasks, tools, resolve_file, redact)
     middleware += [_PatchModelCall(_every_call_answered), _old_tool_ids()]

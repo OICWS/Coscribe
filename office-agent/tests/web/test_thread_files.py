@@ -432,6 +432,42 @@ def test_query_scope_never_recreates_an_unavailable_workspace(tmp_path: Path) ->
     assert files.query_scope("t2").root == other
 
 
+def test_held_workspace_only_loses_access_as_settings_change(tmp_path: Path) -> None:
+    from unittest.mock import Mock
+
+    main, extra = tmp_path / "project", tmp_path / "shared"
+    main.mkdir()
+    extra.mkdir()
+    settings = _settings(tmp_path, extra_deletable_dirs=[extra])
+    in_environment(settings.state_dir, "t1", folders=[str(main), str(extra)])
+    files = ThreadFiles(settings)
+    held = files.workspace_scope("t1")
+    path = str(extra / "example")
+    assert held.resolve(path, delete=True) == Path(path)
+    settings.extra_writable_dirs = [extra]
+    settings.extra_deletable_dirs = []
+    assert held.resolve(path, write=True) == Path(path)
+    with pytest.raises(PermissionError):
+        held.resolve(path, delete=True)
+    settings.extra_readable_dirs = [extra]
+    settings.extra_writable_dirs = []
+    limited = files.workspace_scope("t1")
+    for scope in (held, limited):
+        assert scope.resolve(path) == Path(path)
+        with pytest.raises(PermissionError):
+            scope.resolve(path, write=True)
+    settings.extra_writable_dirs = [extra]
+    with pytest.raises(PermissionError):
+        limited.resolve(path, write=True)
+    Environments(settings.state_dir).drop_folders({str(extra)})
+    reader = Mock()
+    for scope in (held, limited, files.workspace_scope("t1")):
+        with pytest.raises(PermissionError):
+            reader(scope.resolve(path))
+        assert scope.resolve("example", write=True) == main / "example"
+    reader.assert_not_called()
+
+
 def test_query_scope_honours_only_current_conversation_grants(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     settings.workspace_root.mkdir(exist_ok=True, parents=True)
@@ -680,3 +716,72 @@ async def test_workflow_file_references_survive_without_messages(tmp_path):
         names = {"report.xlsx", "out.docx", "unrelated.txt"}
         assert await named_elsewhere(saver, "mine", names) == {"report.xlsx", "out.docx"}
         assert await named_elsewhere(saver, "run~step", names) == set()
+
+
+def test_folder_restrictions_update_live_folder_lists_before_the_next_turn(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from typing import cast
+
+    from coscribe.conversation.reconfigure import ReconfigureHost, SessionReconfigurer
+
+    main, retained, removed = (tmp_path / name for name in ("main", "retained", "removed"))
+    for folder in (main, retained, removed):
+        folder.mkdir()
+    settings = _settings(tmp_path)
+    environments = Environments(settings.state_dir)
+    thread_ids = ("first", "second")
+    for thread in thread_ids:
+        in_environment(settings.state_dir, thread, folders=[str(main), str(retained), str(removed)])
+    live = [
+        SimpleNamespace(
+            settings=settings,
+            thread_id=thread,
+            workspace_root=main,
+            extra_folders=[retained, removed],
+        )
+        for thread in thread_ids
+    ]
+    lists = [host.extra_folders for host in live]
+    environments.drop_folders({str(removed)})
+    for host, folders in zip(live, lists, strict=True):
+        SessionReconfigurer(cast(ReconfigureHost, host)).folders_changed()
+        assert host.extra_folders is folders
+        assert folders == [retained]
+        assert host.workspace_root == main
+        assert ThreadFiles(settings).workspace_folders(host.thread_id) == [main, retained]
+
+
+def test_only_actual_runs_own_scheduled_previews(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    from coscribe.tools import WorkspaceScope, _thumbnail, document_files
+    from coscribe.tools.bookkeeping.scheduled_tasks import (
+        ScheduledTriggerStore,
+        create_trigger,
+        run_thread_id,
+    )
+
+    settings = _settings(tmp_path)
+    state = settings.state_dir
+    files = ThreadFiles(settings)
+    store = ScheduledTriggerStore(state)
+    task = create_trigger(store, name="t", kind="manual", at="", prompt="p")
+    _, run, _ = store.start_run(task.trigger_id, "manual")
+    files.resolve_folders(run.thread_id)
+    scope = WorkspaceScope(settings.workspace_root)
+    source = scope.root / "document.docx"
+    source.touch()
+
+    def publish(owner: str) -> str:
+        with WorkspaceScope.track_extra_folders([], preview_owner=(owner, lambda: scope)):
+            return _thumbnail._publish(state, b"synthetic", {source})
+
+    owner = (run.thread_id, lambda: files.query_scope(run.thread_id))
+    with WorkspaceScope.track_extra_folders([], preview_owner=owner):
+        name = _thumbnail._publish(state, b"synthetic", {source})
+    assert document_files.preview_bytes(state, [name], files.query_scope) == [b"synthetic"]
+    with patch.object(_thumbnail._Preview, "read", return_value=b"canary") as read:
+        for owner in ["other", "scheduled-unknown", run_thread_id(task.trigger_id, "unknown")]:
+            with pytest.raises(PermissionError):
+                document_files.preview_bytes(state, [publish(owner)], files.query_scope)
+        read.assert_not_called()

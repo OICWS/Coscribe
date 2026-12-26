@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -14,10 +15,10 @@ from langchain_core.tools import BaseTool
 
 from ..config import Settings
 from ..runtime import Environments
-from ..tools import SCHEDULED_THREAD_PREFIX, load_builtin_skills, load_skills
+from ..tools import SCHEDULED_THREAD_PREFIX, WorkspaceScope, load_builtin_skills, load_skills
 from .agent_assembly import AgentAssembly
 from .events import EventSink
-from .folder_access import join_library
+from .folder_access import current_access, join_library
 from .turn_lock import TurnLock
 
 
@@ -44,6 +45,8 @@ class ReconfigureHost(Protocol):
 
     def _build_agent(self) -> Any: ...
 
+    def history_scope(self) -> WorkspaceScope | None: ...
+
     def _build_lg_agent_with_risks(self) -> tuple[Any, dict[str, str]]: ...
 
     async def send_state(self, websocket: EventSink, *, with_turn: bool = False) -> None: ...
@@ -53,6 +56,34 @@ class SessionReconfigurer:
     def __init__(self, host: ReconfigureHost) -> None:
         self._host = host
         self._folders_changed = False
+
+    def workspace_scope(self) -> WorkspaceScope:
+        host = self._host
+        readable, writable, _ = host.settings.reach_of(list(host.extra_folders))
+        return WorkspaceScope(
+            host.workspace_root,
+            extra_readable=readable,
+            extra_writable=writable,
+            current_access=lambda folder: host.settings.selected_access(folder, host.extra_folders),
+        )
+
+    def track_extra_folders(self) -> AbstractContextManager[None]:
+        """Keep the turn on its own list, including any independent chat grant."""
+        host = self._host
+        folders = host.extra_folders
+        environments = Environments(host.settings.state_dir)
+
+        def access(folder: Path) -> str | None:
+            grants = environments.thread_folders(host.thread_id)
+            return current_access(host.settings, grants, folders, folder)
+
+        granted = [Path(p) for p in environments.thread_folders(host.thread_id)]
+        return WorkspaceScope.track_extra_folders(
+            folders,
+            access,
+            thread_folders=granted,
+            preview_owner=(host.thread_id, host.history_scope),
+        )
 
     async def _wait_idle(self, websocket: EventSink, refusal: str) -> bool:
         # A short wait, not an immediate refusal: resume_after_reconnect holds the lock
@@ -118,7 +149,7 @@ class SessionReconfigurer:
         before = list(self._host.extra_folders)
         self._drop_gone_folders()
         if self._host.extra_folders != before:
-            self.folders_changed()
+            self._folders_changed = True
         await self._host.send_state(websocket)
 
     async def add_folder(self, path: str, websocket: EventSink) -> bool:
@@ -198,15 +229,21 @@ class SessionReconfigurer:
         return None
 
     def folders_changed(self) -> None:
-        """Settings' Allowed folders changed. Like a connector change, each open conversation
-        takes it on its next use (`apply_pending_tools`), not all at once."""
+        """Remove revoked folders now; rebuilding the agent waits until the next safe use."""
         self._folders_changed = True
+        self._drop_gone_folders()
 
     def apply_folder_change(self) -> None:
         if self._folders_changed:
             self._folders_changed = False
-            self._drop_gone_folders()
-            self.refresh_folder_tools()
+            try:
+                self._drop_gone_folders()
+                if self.refresh_folder_tools() is not None:
+                    raise RuntimeError("Could not refresh folder permissions. Try again.")
+            except Exception:
+                # Never fall back to an agent built with the previous folder grants.
+                self._folders_changed = True
+                raise
 
     def _drop_gone_folders(self) -> None:
         """A folder taken off Allowed folders has left the workspace's stored folders; the open
@@ -216,8 +253,8 @@ class SessionReconfigurer:
         if host.thread_id.startswith(SCHEDULED_THREAD_PREFIX):
             return
         stored = Environments(host.settings.state_dir).for_thread(host.thread_id)["folders"]
-        kept = {str(Path(f)) for f in stored[1:]}
-        host.extra_folders[:] = [f for f in host.extra_folders if str(Path(f)) in kept]
+        kept = {Path(f).expanduser().resolve() for f in stored[1:]}
+        host.extra_folders[:] = [f for f in host.extra_folders if f.expanduser().resolve() in kept]
 
     async def set_enabled_skills(
         self, skill_names: set[str], websocket: EventSink, *, announce: bool = True

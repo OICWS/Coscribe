@@ -13,11 +13,14 @@ from PIL import Image
 from coscribe.conversation import look_image
 from coscribe.conversation.page_tools import build_page_tools
 from coscribe.needs_permission import NeedsPermission
-from coscribe.tools import WorkspaceScope, build_file_tools
+from coscribe.tools import WorkspaceScope, _thumbnail, build_file_tools
 
 
 def _tools(root: Path, state: Path | None = None) -> dict[str, object]:
-    tools = [*build_file_tools(root), *build_page_tools(lambda: WorkspaceScope(root), state)]
+    tools = [
+        *build_file_tools(root),
+        *build_page_tools(lambda: WorkspaceScope(root), state, "chat"),
+    ]
     return {tool.__name__: tool for tool in tools}
 
 
@@ -53,15 +56,18 @@ def test_a_phone_photo_is_shown_the_right_way_up(tmp_path: Path):
 
 def test_a_preview_a_render_tool_returned_opens_by_its_name(tmp_path: Path):
     state = tmp_path / "state"
-    previews = state / "previews"
-    previews.mkdir(parents=True)
-    Image.new("RGBA", (64, 36), (255, 0, 0, 128)).save(previews / "deck-1.png")
     workspace = tmp_path / "workspace"
-    workspace.mkdir()
+    scope = WorkspaceScope(workspace)
+    deck = workspace / "deck.pptx"
+    deck.touch()
+    png = BytesIO()
+    Image.new("RGBA", (64, 36), (255, 0, 0, 128)).save(png, format="PNG")
+    with WorkspaceScope.track_extra_folders([], preview_owner=("chat", lambda: scope)):
+        name = _thumbnail._publish(state, png.getvalue(), {deck})
 
-    note, picture = _tools(workspace, state)["ViewImage"]("deck-1.png")
+    note, picture = _tools(workspace, state)["ViewImage"](name)
 
-    assert json.loads(note["text"])["path"] == "deck-1.png"
+    assert json.loads(note["text"])["path"] == name
     assert _picture(picture).mode == "RGBA"
 
 
@@ -114,3 +120,28 @@ def test_a_picture_too_large_in_pixels_is_refused(tmp_path: Path, monkeypatch):
 
     with pytest.raises(ValueError, match="too large"):
         look_image.image_blocks(tmp_path / "big.png", "big.png")
+
+
+def test_a_managed_picture_is_decoded_from_its_verified_bytes_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    scope = WorkspaceScope(tmp_path / "workspace")
+    source = scope.root / "deck.pptx"
+    source.touch()
+    png = BytesIO()
+    Image.new("RGBA", (34, 12), (9, 7, 5, 128)).save(png, format="PNG")
+    with WorkspaceScope.track_extra_folders([], preview_owner=("chat", lambda: scope)):
+        name = _thumbnail._publish(tmp_path, png.getvalue(), {source})
+    read = Image.open
+
+    def memory_only(file, *args, **kwargs):
+        assert isinstance(file, BytesIO)
+        return read(file, *args, **kwargs)
+
+    monkeypatch.setattr(Image, "open", memory_only)
+    with patch.object(_thumbnail._Preview, "read", return_value=png.getvalue()) as verified:
+        _, image = _tools(scope.root, tmp_path)["ViewImage"](name)
+        verified.assert_called_once()
+    assert _picture(image).getpixel((0, 0)) == (9, 7, 5, 128)

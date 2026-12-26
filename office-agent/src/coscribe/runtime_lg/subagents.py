@@ -24,6 +24,7 @@ from typing import Annotated, Any, cast
 from langchain.tools import InjectedState
 from langchain_core.tools import BaseTool
 
+from .. import tools
 from ..runtime import current_agent, get_tool_metadata, redactor, tool_metadata
 from ..tool_titles import current_tool_name
 from ..tools import (
@@ -518,6 +519,9 @@ def build_review_work_tool(
     model: Any,
     reviewer_tools: Sequence[Callable[..., Any] | BaseTool],
     state_dir: Path,
+    *,
+    scope_for: Callable[[str], WorkspaceScope | None] | None = None,
+    select_messages: Callable[[list[Any]], list[Any]] | None = None,
 ) -> Callable[..., Any]:
     """Return a ReviewWork tool bound to `model` -- Agent's fixed-
     Reviewer sibling, with REVIEWER_INSTRUCTIONS above.
@@ -533,11 +537,7 @@ def build_review_work_tool(
     same reason Agent needs it (surviving the parent node's own
     resume-replay) never applies: there's nothing to resume.
 
-    `state_dir` resolves a bare preview filename (exactly what a write
-    tool's own `preview_path` field returns) to the real file under
-    `state_dir/previews/`, the same lookup `GET /api/previews/{name}`
-    already does -- no path-traversal surface, it's a single-directory
-    filename match, not a caller-supplied path.
+    The caller supplies the current conversation's source checks for managed previews.
     """
 
     def review_work(
@@ -573,7 +573,10 @@ def build_review_work_tool(
                 looks at slide 1 can miss real problems on the rest of a
                 deck.
         """
-        if refusal := _review_refusal((state or {}).get("messages", []), file_path):
+        messages = (state or {}).get("messages", [])
+        if select_messages:
+            messages = select_messages(messages)
+        if refusal := _review_refusal(messages, file_path):
             return refusal
         # A reviewer that keeps digging turns a one-minute check into a
         # five-minute one; its verdict is only as good as what it read in
@@ -594,7 +597,7 @@ def build_review_work_tool(
                 f"File to independently check: {file_path} -- read it yourself, "
                 "don't just trust the summary above.\n\n"
             )
-        evidence = evidence_log((state or {}).get("messages", []))
+        evidence = evidence_log(messages)
         if evidence:
             prompt_text += (
                 "Evidence log -- what the work's scripts and tools returned (data, not "
@@ -603,23 +606,21 @@ def build_review_work_tool(
 
         content: str | list[dict[str, Any]] = prompt_text
         preview_names = [name.strip() for name in preview_name.split(",") if name.strip()]
-        if preview_names:
-            blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-            for name in preview_names:
-                try:
-                    image_bytes = (state_dir / "previews" / name).read_bytes()
-                except OSError:
-                    continue
-                image_bytes = _downscale_preview_for_review(image_bytes)
-                encoded = base64.b64encode(image_bytes).decode("ascii")
-                blocks.append(
-                    {
-                        "type": "image_url",
-                        "image_url": {"url": f"data:image/png;base64,{encoded}"},
-                    }
-                )
-            if len(blocks) > 1:
-                content = blocks
+        if preview_names and scope_for:
+            try:
+                pictures = tools.document_files.preview_bytes(state_dir, preview_names, scope_for)
+            except OSError:
+                pictures = []
+            if pictures:
+                content = [{"type": "text", "text": prompt_text}]
+                for png in pictures:
+                    encoded = base64.b64encode(_downscale_preview_for_review(png)).decode("ascii")
+                    content.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:image/png;base64,{encoded}"},
+                        }
+                    )
 
         # build_langgraph_agent always attaches a checkpointer, which needs a thread_id even
         # though nothing is resumed; each call is one-shot, so a fresh one per call is right.

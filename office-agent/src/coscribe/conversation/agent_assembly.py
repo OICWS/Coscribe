@@ -30,6 +30,7 @@ from ..runtime import (
 from ..runtime_lg import (
     CODE_APPROVAL_RISKS,
     CODE_TASK_TOOL,
+    CheckpointConversations,
     CodeTaskContext,
     SubAgentHost,
     bound_tool_names,
@@ -266,6 +267,13 @@ class AgentAssembly:
         turn = self.memory_turn or MemoryTurn.resume(self._host, request.state["messages"])
         return turn.apply(request) if turn else request
 
+    def model_messages(self, messages: list[Any]) -> list[Any]:
+        """A graph can outlive the grants it was built with, including across an approval."""
+        scope = self._host.history_scope()
+        if messages and scope is None:
+            raise PermissionError("The conversation's folder access could not be verified.")
+        return CheckpointConversations.visible_messages(messages, scope, for_model=True)
+
     def side_model(self) -> Any:
         """The model for side jobs around a turn (`Settings.side_model`): the reviewer, the title,
         the suggestion. A picked model falls back to the conversation's, so a key without access
@@ -305,7 +313,13 @@ class AgentAssembly:
         # an approval.
         reviewer_tools = select_reviewer_tools(combined_tools)
         review_work_tool = build_review_work_tool(
-            model, reviewer_tools, self._host.settings.state_dir
+            model,
+            reviewer_tools,
+            self._host.settings.state_dir,
+            scope_for=lambda owner: (
+                self._host.history_scope() if owner == self._host.thread_id else None
+            ),
+            select_messages=self.model_messages,
         )
         code_tools: list[Callable[..., Any]] = []
         if self._host.settings.code_module_enabled:
@@ -354,7 +368,10 @@ class AgentAssembly:
             *build_http_tools(self._host.settings.state_dir, self._host.thread_id),
             *build_artifact_tools(self._host.settings.state_dir, self._host.workspace_scope),
             *build_page_tools(
-                self._host.workspace_scope, self._host.settings.state_dir, self._host.thread_id
+                self._host.workspace_scope,
+                self._host.settings.state_dir,
+                self._host.thread_id,
+                self._host.history_scope,
             ),
             *build_plan_mode_entry_tools(
                 lambda: self._host.permission_mode, self._enter_plan_mode, self._unattended
@@ -451,6 +468,7 @@ class AgentAssembly:
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
             on_write=wrote,
             on_move=moved,
+            select_messages=self.model_messages,
             request_notes=self.request_notes,
             on_context=record_context,
             open_tasks=lambda: TaskToolkit(

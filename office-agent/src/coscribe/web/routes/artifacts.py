@@ -12,6 +12,7 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
+from ... import tools
 from ...conversation import (
     ArtifactFileError,
     copy_file,
@@ -60,6 +61,14 @@ def router(state: AppState) -> APIRouter:
         if found is None or found[1]["kind"] != "slides":
             return JSONResponse({"error": "No thumbnail"}, status_code=404)
         deck = Path(found[0]["location"])
+        try:
+            current = state.thread_files.query_scope(found[0]["thread_id"])
+            if current is None or current.resolve(str(deck)) != deck:
+                raise PermissionError
+            current.resolve(str(found[2].root))
+            await asyncio.to_thread(tools.document_files.check_page_inputs, deck, current)
+        except (OSError, ValueError, RuntimeError):
+            return JSONResponse({"error": "No thumbnail"}, status_code=404)
         svg = await asyncio.to_thread(slide_svg, deck, 0, found[2].root)
         if isinstance(svg, Response) and svg.status_code == 409:
             svg = await asyncio.to_thread(foreign_slide_svg, deck, 0, settings.state_dir)
@@ -109,6 +118,16 @@ def _described(state: AppState, adoption: ArtifactAdoption, artifact: str) -> _F
     if entry is None:
         return None
     folders = [Path(f) for f in entry["folders"]] or [state.settings.workspace_root]
+    # Registration records where the artifact came from. It cannot grant access.
+    current = state.thread_files.query_scope(entry["thread_id"])
+    if current is None:
+        return None
+    try:
+        location = Path(entry["location"])
+        if current.resolve(str(location)) != location or not folders[0].is_dir():
+            return None
+    except (OSError, ValueError, RuntimeError):
+        return None
     scope = state.thread_files.scope_of_folders(folders[0], folders[1:])
     file = describe_artifact(scope, entry["location"])
     return None if file is None else (entry, file, scope)

@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import re
+import sqlite3
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.messages.notification import get_notification_metadata
 
+from .. import tools
 from ..config import Settings
 from ..runtime import Environments
 from ..state_files import UnreadableChat
@@ -39,6 +44,7 @@ from .messages import (
     starts_a_turn,
     strip_mode_note,
     tool_called_at,
+    tool_result_value,
 )
 
 
@@ -76,14 +82,55 @@ _INHERITED = "coscribe_inherited_output"
 # (original workspace, path, plugin). None marks unknown legacy provenance.
 _Input = tuple[str | None, str, str | None] | None
 _INPUTS = "coscribe_summary_inputs"
+_PREVIEW = "coscribe_preview"
+
+
+def _file_input(root: str | None, path: str) -> _Input:
+    # Keep explicit file references distinct from legacy bare preview names
+    # through repeated compactions without changing the stored tuple format.
+    return root, f"./{path}" if WorkspaceScope.preview_name(path) else path, None
+
+
+def _image_input(root: str | None, path: str, result: ToolMessage | None) -> _Input:
+    if result is not None and isinstance(result.content, list):
+        note = tool_result_value(result.content)
+        if isinstance(note, dict) and note.get("pictures") and note.get("path") == f"./{path}":
+            if not root or not Path(root).is_absolute():
+                return None
+            return _file_input(root, path)
+    return _PREVIEW, path, None
+
+
+def _review_inputs(names: Any) -> Iterator[_Input]:
+    if not isinstance(names, str):
+        yield None
+        return
+    for name in names.split(","):
+        if name.strip():
+            yield _PREVIEW, name.strip(), None
+
+
+def _called_tool(call: dict[str, Any]) -> dict[str, Any]:
+    from .tool_deferral import unwrap_use_tool_call
+
+    args = call.get("args")
+    if not isinstance(args, dict):
+        return call
+    name, args = unwrap_use_tool_call(call.get("name", ""), args)
+    return {**call, "name": current_tool_name(name), "args": args}
 
 
 def _call_inputs(
-    call: dict[str, Any], root: str | None, inherited: dict[str, Any]
+    call: dict[str, Any],
+    root: str | None,
+    inherited: dict[str, Any],
+    result: ToolMessage | None,
 ) -> Iterator[_Input]:
     args = call.get("args")
-    tool = current_tool_name(call.get("name", ""))
+    tool = call.get("name")
     if isinstance(args, dict):
+        if tool == "ReviewWork" and args.get("preview_name"):
+            yield from _review_inputs(args["preview_name"])
         if tool == "ReadSkillFile":
             name, path = args.get("name"), args.get("path")
             yield (None, path, name) if isinstance(name, str) and isinstance(path, str) else None
@@ -103,14 +150,26 @@ def _call_inputs(
                 yield (root, path, None) if isinstance(path, str) else None
     recorded = inherited.get(call.get("id", ""))
     for path in _paths(call):
-        if path != recorded:
-            yield root, path, None
+        if path == recorded:
+            continue
+        if tool == "ViewImage" and WorkspaceScope.preview_name(path):
+            yield _image_input(root, path, result)
+        else:
+            yield _file_input(root, path)
 
 
 def _permitted(scope: WorkspaceScope, ref: _Input) -> bool:
     if ref is None:
         return False
     root, path, skill = ref
+    if skill is None and (root == _PREVIEW or WorkspaceScope.preview_name(path)):
+        if scope.preview_reference is None:
+            return False
+        try:
+            scope.preview_reference(path)
+            return True
+        except (OSError, ValueError, RuntimeError):
+            return False
     if skill is None:
         return _allowed(scope, path, root) is not None
     if not scope.skill_reference:
@@ -132,7 +191,45 @@ def _turns(messages: list[Any]) -> Iterator[list[Any]]:
         yield messages[start:]
 
 
-def _inputs(turn: list[Any]) -> Iterator[_Input]:
+def _slide_picture_inputs(result: ToolMessage | None) -> Iterator[_Input]:
+    if result is None or not isinstance(result.content, list):
+        return
+    value = tool_result_value(result.content)
+    if not isinstance(value, dict) or not value.get("pictures"):
+        return
+    names = value.get("preview_paths")
+    if not isinstance(names, list) or not names:
+        yield None
+        return
+    for name in names:
+        yield (_PREVIEW, name, None) if isinstance(name, str) else None
+
+
+def _rejected(message: Any) -> bool:
+    if not isinstance(message, ToolMessage) or message.status != "error":
+        return False
+    meta = get_notification_metadata(message)
+    return bool(meta and meta.get("data", {}).get("decision") == "reject")
+
+
+def _viewed_image(call: dict[str, Any], result: ToolMessage | None, scope: WorkspaceScope) -> bool:
+    """Use ViewImage's own turn-, root- and agent-bound permission for this result only."""
+    if result is None or result.status != "success" or not isinstance(result.content, list):
+        return False
+    args = call.get("args")
+    path = args.get("path") if isinstance(args, dict) and set(args) == {"path"} else None
+    if not isinstance(path, str) or not Path(path).is_absolute():
+        return False
+    note = tool_result_value(result.content)
+    if not isinstance(note, dict) or not note.get("pictures") or note.get("path") != path:
+        return False
+    try:
+        return scope.resolve(path, image=True) == Path(path)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _inputs(turn: list[Any], image_scope: WorkspaceScope | None = None) -> Iterator[_Input]:
     first = turn[0]
     root = first.response_metadata.get("coscribe_root") if isinstance(first, HumanMessage) else None
     for message in turn:
@@ -146,11 +243,16 @@ def _inputs(turn: list[Any]) -> Iterator[_Input]:
                 yield (ref[0], ref[1], ref[2]) if ref else None
         else:
             if opened := message.response_metadata.get("coscribe_open_file"):
-                yield root, opened["path"], None
+                yield _file_input(root, opened["path"])
             for path in split_attached_files(text)[1]:
-                yield root, path, None
-    # A refused read contributed no file contents. Keep checking pending calls.
-    failed = {m.tool_call_id for m in turn if isinstance(m, ToolMessage) and m.status == "error"}
+                yield _file_input(root, path)
+    # A failed read contributed no file contents. A rejected approval still
+    # carries the original edit arguments in the model's call.
+    failed = {
+        m.tool_call_id
+        for m in turn
+        if isinstance(m, ToolMessage) and m.status == "error" and not _rejected(m)
+    }
     calls = (
         call for m in turn for call in getattr(m, "tool_calls", []) if call.get("id") not in failed
     )
@@ -159,12 +261,27 @@ def _inputs(turn: list[Any]) -> Iterator[_Input]:
         for m in turn
         if isinstance(m, ToolMessage) and _INHERITED in m.response_metadata
     }
-    for call in calls:
-        yield from _call_inputs(call, root, inherited)
+    results = {m.tool_call_id: m for m in turn if isinstance(m, ToolMessage)}
+    for wrapped in calls:
+        call = _called_tool(wrapped)
+        result = results.get(call.get("id", ""))
+        if (
+            image_scope is not None
+            and call.get("name") == "ViewImage"
+            and root == str(image_scope.root)
+            and _viewed_image(call, result, image_scope)
+        ):
+            continue
+        yield from _call_inputs(call, root, inherited, result)
+        if call.get("name") == "PreviewSlides":
+            yield from _slide_picture_inputs(result)
 
 
-def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
-    if all(_permitted(scope, ref) for ref in _inputs(turn)):
+def _visible_turn(
+    turn: list[Any], scope: WorkspaceScope, *, for_model: bool, latest: bool
+) -> list[Any]:
+    images = scope if for_model and latest and starts_a_turn(turn[0]) else None
+    if all(_permitted(scope, ref) for ref in _inputs(turn, images)):
         return turn
     first = turn[0]
     if not isinstance(first, HumanMessage):
@@ -185,6 +302,8 @@ def _visible_turn(turn: list[Any], scope: WorkspaceScope) -> list[Any]:
     # Tool results, image blocks and the answer may all quote the revoked input. Keep
     # one user position so that an edit in a later visible turn still targets its own turn.
     notice = "[Folder access changed]"
+    if for_model and any(_rejected(m) for m in turn):
+        notice += "\nA tool call was declined. Do not retry it."
     if kept:
         notice += f"\n{attached_files_note(kept)}"
     metadata = dict(first.response_metadata)
@@ -199,10 +318,16 @@ class Transcript:
     messages: list[Any]
     updated_at: str | None = None
 
-    def visible(self, scope: WorkspaceScope | None) -> Transcript:
+    def visible(self, scope: WorkspaceScope | None, *, for_model: bool = False) -> Transcript:
         if scope is None:
             return Transcript([], self.updated_at)
-        visible = [m for turn in _turns(self.messages) for m in _visible_turn(turn, scope)]
+        visible = [
+            m
+            for turn in _turns(self.messages)
+            for m in _visible_turn(
+                turn, scope, for_model=for_model, latest=turn[-1] is self.messages[-1]
+            )
+        ]
         return Transcript(visible, self.updated_at)
 
     @cached_property
@@ -240,6 +365,29 @@ class CheckpointConversations:
         self._scope_for = scope_for
         self._checkpointer = checkpointer
 
+    @staticmethod
+    def chat_generation(state_dir: Path, thread_id: str) -> str | None:
+        """The message log UUID survives edits and compaction, but never thread ID reuse."""
+        database = state_dir.resolve() / "chats" / "runtime_lg_checkpoints.sqlite"
+        if database.resolve() != database or not database.is_file():
+            return None
+        try:
+            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                row = db.execute(
+                    "SELECT files.name FROM files JOIN checkpoints ON thread=thread_id "
+                    "WHERE thread_id=? AND checkpoint_ns='' LIMIT 1",
+                    (thread_id,),
+                ).fetchone()
+        except sqlite3.Error:
+            return None
+        if (
+            not row
+            or not isinstance(row[0], str)
+            or not re.fullmatch(r"[\w-]+-[a-f0-9]{32}\.jsonl", row[0])
+        ):
+            return None
+        return row[0]
+
     async def thread_ids(self) -> list[str]:
         # Same setup the sidebar listing does: a fresh database has no tables yet.
         await self._checkpointer.setup()
@@ -271,12 +419,21 @@ class CheckpointConversations:
                 return None
             grants = Environments(settings.state_dir).thread_folders(thread_id)
             output = script_output_dir(settings.state_dir, thread_id)
-            return WorkspaceScope(
+            scope = WorkspaceScope(
                 root,
                 extra_readable=[*extra, *grants, settings.skills_dir, output],
                 create_root=False,
                 skill_reference=skill_reference,
             )
+            scope.preview_generation = lambda owner: (
+                CheckpointConversations.chat_generation(settings.state_dir, owner)
+                if owner == thread_id
+                else None
+            )
+            scope.preview_reference = lambda name: tools.document_files.check_preview(
+                settings.state_dir, name, lambda owner: scope if owner == thread_id else None
+            )
+            return scope
         except (OSError, RuntimeError, ValueError):
             return None
 
@@ -316,8 +473,42 @@ class CheckpointConversations:
         }
 
     @staticmethod
-    def visible_messages(messages: list[Any], scope: WorkspaceScope | None) -> list[Any]:
-        return Transcript(messages).visible(scope).messages
+    def approval_check(
+        messages: list[Any], name: str, args: dict[str, Any]
+    ) -> Callable[[WorkspaceScope | None], bool] | None:
+        """Keep only the pending turn's input references for later response checks."""
+        turn = next(
+            (messages[i:] for i in range(len(messages) - 1, -1, -1) if starts_a_turn(messages[i])),
+            messages,
+        )
+        root = (
+            turn[0].response_metadata.get("coscribe_root")
+            if turn and isinstance(turn[0], HumanMessage)
+            else None
+        )
+        direct = list(_call_inputs({"name": name, "args": args}, root, {}, None))
+        refs = [*(_inputs(turn) if turn else []), *direct]
+        if not refs:
+            return None
+
+        def allowed(scope: WorkspaceScope | None) -> bool:
+            if scope is None or not all(_permitted(scope, ref) for ref in refs):
+                return False
+            # A pending edit will resolve its relative name in the live root.
+            # Access to the old root as an extra folder cannot redirect that edit.
+            return all(
+                _allowed(scope, ref[1], root) == _allowed(scope, ref[1], None)
+                for ref in direct
+                if ref and root and ref[0] == root and ref[2] is None
+            )
+
+        return allowed
+
+    @staticmethod
+    def visible_messages(
+        messages: list[Any], scope: WorkspaceScope | None, *, for_model: bool = False
+    ) -> list[Any]:
+        return Transcript(messages).visible(scope, for_model=for_model).messages
 
     @staticmethod
     def from_snapshot(snapshot: Any) -> Transcript:
