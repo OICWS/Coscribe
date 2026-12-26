@@ -4,7 +4,8 @@ import math
 from pathlib import Path
 from typing import Any, Literal
 
-from .column_widths import displayed_text
+from .cell_text import displayed_text
+from .column_widths import chart_number_scale
 
 ChartKind = Literal["bar", "line", "stacked", "pie"]
 
@@ -48,13 +49,13 @@ def _label(cell: Any) -> str:
     return label
 
 
-def _series(sheet: Any, address: str, length: int) -> tuple[dict[str, Any], list[bool]]:
+def _series(sheet: Any, address: str, length: int) -> tuple[dict[str, Any], set[str]]:
     reference, cells = _cells(sheet, address, length + 1, length + 1)
     if len(cells) != length + 1:
         raise ValueError(f"Could not read all cells in {reference}.")
     values: list[float] = []
     formatted: list[str] = []
-    percentages: list[bool] = []
+    scales: set[str] = set()
     for cell in cells[1:]:
         value = cell.value
         if (
@@ -66,16 +67,16 @@ def _series(sheet: Any, address: str, length: int) -> tuple[dict[str, Any], list
             raise ValueError(_NO_VALUE.format(reference=reference))
         values.append(value)
         number_format = cell.number_format or "General"
-        display = displayed_text(value, number_format)
+        display = displayed_text(value, number_format).strip()
         formatted.append(display if len(display) <= 120 else str(value))
-        percentages.append(number_format.count("%") == 1 and "%" in display)
+        scales.add(chart_number_scale(value, number_format))
     return {
         "name": _label(cells[0]),
         "range": reference,
         "values": values,
         "display": formatted,
         "format": cells[1].number_format or "General",
-    }, percentages
+    }, scales
 
 
 def _keep_top(
@@ -90,7 +91,7 @@ def _keep_top(
         if rest:
             total = sum(item["values"][i] for i in rest)
             values.append(total)
-            display.append(displayed_text(total, item["format"]))
+            display.append(displayed_text(total, item["format"]).strip())
         item["values"], item["display"] = values, display
     return [labels[i] for i in kept] + ([rest_label] if rest else []), len(rest)
 
@@ -106,7 +107,7 @@ def read_chat_chart(
     top: int = 0,
     rest_label: str = "Other",
 ) -> dict[str, object]:
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     if path.suffix.lower() != ".xlsx":
         raise ValueError("Chat charts use an .xlsx workbook.")
@@ -123,7 +124,7 @@ def read_chat_chart(
             "Use 1 to 120 characters for a title, up to 40 for a unit and 1 to 40 for rest_label."
         )
     most = _MAX_LINE_POINTS if kind == "line" else _MAX_GROUPED if top else shown
-    workbook = load_workbook(path, read_only=True, data_only=True)
+    workbook = open_workbook(path, read_only=True, data_only=True)
     try:
         if sheet_name not in workbook.sheetnames:
             raise ValueError(f"Sheet {sheet_name!r} was not found in the workbook.")
@@ -140,9 +141,11 @@ def read_chat_chart(
         if not labels:
             raise ValueError(f"No categories found in {reference}.")
         series = [_series(sheet, address, len(labels)) for address in series_ranges]
-        percentages = [flag for _, flags in series for flag in flags]
-        if any(percentages) and not all(percentages):
+        scales = {scale for _, observed in series for scale in observed}
+        scales.discard("neutral_zero")
+        if len(scales) != 1:
             raise ValueError("Use the same percentage or numeric scale for all chart data cells.")
+        scale = scales.pop()
         items = [item for item, _ in series]
         if kind == "pie" and (
             any(v < 0 for v in items[0]["values"]) or not any(items[0]["values"])
@@ -150,7 +153,7 @@ def read_chat_chart(
             raise ValueError("A pie chart needs non-negative values that are not all zero.")
         grouped = 0
         if top and len(labels) > top:
-            if all(percentages):
+            if scale != "number":
                 raise ValueError("Percentages cannot be added up into one category; drop top.")
             labels, grouped = _keep_top(labels, items, top, rest_label)
         for item in items:
@@ -159,8 +162,8 @@ def read_chat_chart(
             "version": 1,
             "kind": kind,
             "title": title,
-            "unit": "%" if all(percentages) else unit,
-            "percent": all(percentages),
+            "unit": "%" if scale != "number" else unit,
+            "percent": scale == "fraction",
             "sheet": sheet_name,
             "label_range": reference,
             "labels": labels,

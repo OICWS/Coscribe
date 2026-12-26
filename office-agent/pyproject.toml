@@ -98,7 +98,7 @@ dependencies = [
     # (runtime_lg/effort.py). Below 4.4: 4.4 requires google-genai>=2.20, past the
     # thought_signature range pinned above.
     "langchain-google-genai>=4.3.0,<4.4",
-    "langchain-openai>=0.2.0",
+    "langchain-openai>=1.2.0",
     # coscribe's persistent checkpointer (cli.py) -- lets --thread
     # survive a process restart. Also used by web/session.py's async
     # twin, AsyncSqliteSaver, from the same package.
@@ -290,7 +290,7 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_packages = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+root_packages = ["coscribe", "coscribe_ooxml", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
 include_external_packages = true
 
 # Decision 0069: an office engine stands on its own, so the app and every adapter share it.
@@ -376,13 +376,31 @@ layers = [
     "document_tools",
     "docx | doc | pdf | pptx | xlsx",
     "table_layout",
-    "markdown_blocks | toolkit",
+    "doc_body | markdown_blocks | toolkit",
 ]
 exhaustive = true
 ignore_imports = [
     "coscribe.tools._thumbnail -> coscribe.tools.office.pptx.engine.build",
 ]
-broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
+broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, doc_body, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
+
+[[tool.importlinter.contracts]]
+name = "Only the PowerPoint engine imports its implementation modules"
+type = "protected"
+protected_modules = [
+    "coscribe_pptx._native_formula",
+    "coscribe_pptx._native_svg",
+    "coscribe_pptx._output",
+    "coscribe_pptx._page_scale",
+    "coscribe_pptx._placement",
+]
+allowed_importers = ["coscribe_pptx"]
+
+[[tool.importlinter.contracts]]
+name = "OOXML validation stands alone"
+type = "forbidden"
+source_modules = ["coscribe_ooxml"]
+forbidden_modules = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
 
 # BEGIN generated from components.toml (python office-agent/scripts/gen_components.py)
 
@@ -424,7 +442,7 @@ broken_contract_guidance = "Import from coscribe.code_runtime (the names in its 
 [[tool.importlinter.contracts]]
 name = "coscribe.tools is entered through its package"
 type = "protected"
-protected_modules = ["coscribe.tools.files", "coscribe.tools.document_files", "coscribe.tools.convert", "coscribe.tools.pdf_pages", "coscribe.tools.libreoffice", "coscribe.tools.libreoffice_install", "coscribe.tools.mcp", "coscribe.tools.connector_permissions", "coscribe.tools.design_systems", "coscribe.tools.skills", "coscribe.tools.skill_catalog", "coscribe.tools.plugin_sources", "coscribe.tools.pptx_templates", "coscribe.tools.presentations", "coscribe.tools._chart_data", "coscribe.tools._check_document", "coscribe.tools._compare_documents", "coscribe.tools._doc_marker", "coscribe.tools._document_commit", "coscribe.tools._docx_chart", "coscribe.tools._edit_every_format", "coscribe.tools._file_locks", "coscribe.tools._files_written", "coscribe.tools._move_doc", "coscribe.tools._native_docx_tracks", "coscribe.tools._office_bins", "coscribe.tools._office_com", "coscribe.tools._office_search", "coscribe.tools._output_truncation", "coscribe.tools._page_check", "coscribe.tools._panel_commit", "coscribe.tools._pdfium", "coscribe.tools._pptx_shapes", "coscribe.tools._pptx_text", "coscribe.tools._presentation_record", "coscribe.tools._read_every_format", "coscribe.tools._revisions", "coscribe.tools._send_user_file", "coscribe.tools._svg_preview", "coscribe.tools._svg_slide", "coscribe.tools._thumbnail", "coscribe.tools._workspace"]
+protected_modules = ["coscribe.tools.files", "coscribe.tools.document_files", "coscribe.tools.convert", "coscribe.tools.pdf_pages", "coscribe.tools.libreoffice", "coscribe.tools.libreoffice_install", "coscribe.tools.mcp", "coscribe.tools.connector_permissions", "coscribe.tools.design_systems", "coscribe.tools.skills", "coscribe.tools.skill_catalog", "coscribe.tools.plugin_sources", "coscribe.tools.pptx_templates", "coscribe.tools.presentations", "coscribe.tools._change_notes", "coscribe.tools._changed_slides", "coscribe.tools._chart_data", "coscribe.tools._check_document", "coscribe.tools._compare_documents", "coscribe.tools._deck_texts", "coscribe.tools._doc_marker", "coscribe.tools._document_commit", "coscribe.tools._docx_chart", "coscribe.tools._edit_every_format", "coscribe.tools._file_locks", "coscribe.tools._files_written", "coscribe.tools._known_fields", "coscribe.tools._move_doc", "coscribe.tools._native_docx_tracks", "coscribe.tools._office_bins", "coscribe.tools._office_com", "coscribe.tools._office_layout", "coscribe.tools._office_search", "coscribe.tools._output_truncation", "coscribe.tools._page_check", "coscribe.tools._panel_commit", "coscribe.tools._pdfium", "coscribe.tools._pptx_shapes", "coscribe.tools._pptx_text", "coscribe.tools._presentation_record", "coscribe.tools._read_every_format", "coscribe.tools._revisions", "coscribe.tools._send_user_file", "coscribe.tools._svg_preview", "coscribe.tools._svg_slide", "coscribe.tools._thumbnail", "coscribe.tools._table_row", "coscribe.tools._what_changed", "coscribe.tools._workspace"]
 allowed_importers = ["coscribe.tools"]
 broken_contract_guidance = "Import from coscribe.tools (the names in its __all__, listed on its card), not from a submodule. If the name is missing, export it from coscribe.tools/__init__.py and put it on the card. Do not add an ignore line."
 

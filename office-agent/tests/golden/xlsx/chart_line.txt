@@ -21,9 +21,9 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
   <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml" PartName="/docProps/app.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" PartName="/xl/worksheets/sheet1.xml"/>
-  <Override ContentType="application/vnd.openxmlformats-officedocument.drawing+xml" PartName="/xl/drawings/drawing1.xml"/>
-  <Override ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml" PartName="/xl/charts/chart1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml" PartName="/xl/workbook.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml" PartName="/xl/charts/chart1.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.drawing+xml" PartName="/xl/drawings/drawing1.xml"/>
 </Types>
 ===== _rels/.rels
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -65,6 +65,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
           </a:p>
         </rich>
       </tx>
+      <overlay val="0"/>
     </title>
     <plotArea>
       <lineChart>
@@ -127,6 +128,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               </numCache>
             </numRef>
           </val>
+          <smooth val="0"/>
         </ser>
         <axId val="10"/>
         <axId val="100"/>
@@ -152,9 +154,11 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               </a:p>
             </rich>
           </tx>
+          <overlay val="0"/>
         </title>
         <majorTickMark val="none"/>
         <minorTickMark val="none"/>
+        <tickLblPos val="low"/>
         <crossAx val="100"/>
         <lblOffset val="100"/>
       </catAx>
@@ -180,6 +184,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
               </a:p>
             </rich>
           </tx>
+          <overlay val="0"/>
         </title>
         <majorTickMark val="none"/>
         <minorTickMark val="none"/>
@@ -188,6 +193,7 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
     </plotArea>
     <legend>
       <legendPos val="r"/>
+      <overlay val="0"/>
     </legend>
     <plotVisOnly val="1"/>
     <dispBlanksAs val="gap"/>
@@ -230,35 +236,35 @@ C4 '=SUM(C2:C3)' -> 1 | fmt='0.0%' italic font=Calibri,11.0
   </numFmts>
   <fonts count="4">
     <font>
-      <name val="Calibri"/>
-      <family val="2"/>
+      <sz val="11"/>
       <color theme="1"/>
-      <sz val="11"/>
+      <name val="Calibri"/>
+      <family val="2"/>
       <scheme val="minor"/>
     </font>
     <font>
-      <name val="Calibri"/>
-      <family val="2"/>
       <b val="1"/>
-      <color rgb="00FFFFFF"/>
       <sz val="11"/>
+      <color rgb="00FFFFFF"/>
+      <name val="Calibri"/>
+      <family val="2"/>
       <scheme val="minor"/>
     </font>
     <font>
-      <name val="Calibri"/>
-      <family val="2"/>
       <b val="1"/>
       <i val="1"/>
-      <color rgb="00FFFFFF"/>
       <sz val="11"/>
+      <color rgb="00FFFFFF"/>
+      <name val="Calibri"/>
+      <family val="2"/>
       <scheme val="minor"/>
     </font>
     <font>
+      <i val="1"/>
+      <sz val="11"/>
+      <color theme="1"/>
       <name val="Calibri"/>
       <family val="2"/>
-      <i val="1"/>
-      <color theme="1"/>
-      <sz val="11"/>
       <scheme val="minor"/>
     </font>
   </fonts>

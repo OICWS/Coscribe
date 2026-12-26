@@ -41,13 +41,81 @@ def build_solid_fill(
     )
 
 
+def linear_axis(grad_elem: ET.Element) -> tuple[float, float, float, float]:
+    """Return a linear gradient's ends, in shares of the shape's box."""
+    x1, y1, x2, y2 = (
+        parse_project_linear_gradient_coordinate(grad_elem.get(name, default))
+        for name, default in (('x1', '0'), ('y1', '0'), ('x2', '1'), ('y2', '0'))
+    )
+    return x1, y1, x2, y2
+
+
+def _stops_across_box(
+    axis: tuple[float, float, float, float],
+    box: tuple[float, float],
+    stops: list[tuple[float, str, float]],
+) -> list[tuple[float, str, float]]:
+    """Place the stops of an SVG axis on PowerPoint's.
+
+    A DrawingML linear gradient always runs across the whole box at its angle.
+    An SVG one runs between its own two ends and is solid beyond them.
+    ``axis`` and the size of the ``box`` are in the same unit.
+    """
+    x1, y1, x2, y2 = axis
+    width, height = box
+    length = math.hypot(x2 - x1, y2 - y1)
+    along_x, along_y = (x2 - x1) / length, (y2 - y1) / length
+    low = min(0.0, along_x * width) + min(0.0, along_y * height)
+    span = abs(along_x * width) + abs(along_y * height)
+    first = (x1 * along_x + y1 * along_y - low) / span
+    share = length / span
+    if math.isclose(first, 0.0, abs_tol=1e-3) and math.isclose(share, 1.0, abs_tol=1e-3):
+        return stops
+    placed = [(first + offset * share, color, alpha) for offset, color, alpha in stops]
+    before = [stop for stop in reversed(placed) if stop[0] <= 0.0]
+    after = [stop for stop in placed if stop[0] >= 1.0]
+    return [
+        _edge_stop(before, [stop for stop in placed if stop[0] > 0.0], 0.0),
+        *(stop for stop in placed if 0.0 < stop[0] < 1.0),
+        _edge_stop(after, [stop for stop in reversed(placed) if stop[0] < 1.0], 1.0),
+    ]
+
+
+def _edge_stop(
+    outside: list[tuple[float, str, float]],
+    rest: list[tuple[float, str, float]],
+    edge: float,
+) -> tuple[float, str, float]:
+    """Return what a gradient shows just inside one edge of the box.
+
+    ``outside`` are the stops on or beyond the edge and ``rest`` the others,
+    each with the one nearest to the edge first. Of several stops on the edge
+    itself, the innermost one is what the box shows.
+    """
+    if not outside or not rest:
+        return edge, *(outside or rest)[0][1:]
+    (start, color, alpha), (end, next_color, next_alpha) = outside[0], rest[0]
+    share = (edge - start) / (end - start)
+    mixed = ''.join(
+        f'{round(a + (b - a) * share):02X}'
+        for a, b in zip(bytes.fromhex(color), bytes.fromhex(next_color))
+    )
+    return edge, mixed, alpha + (next_alpha - alpha) * share
+
+
 def build_gradient_fill(
     grad_elem: ET.Element,
     opacity: float | None = None,
     theme_color_spec: ThemeColorSpec | None = None,
     usage: str = "fill",
+    placed: tuple[tuple[float, float, float, float], tuple[float, float]] | None = None,
 ) -> str:
-    """Build <a:gradFill> from SVG linearGradient or radialGradient element."""
+    """Build <a:gradFill> from SVG linearGradient or radialGradient element.
+
+    ``placed`` is a linear gradient's axis and the size of the shape it
+    paints, in pixels from the shape's corner, for a shape whose box is not
+    the one the gradient belongs to.
+    """
     native = preserved_native_gradient_xml(grad_elem)
     if native is not None:
         if opacity is None or opacity == 1.0:
@@ -65,7 +133,7 @@ def build_gradient_fill(
         return ET.tostring(gradient, encoding='unicode')
     tag = grad_elem.tag.replace(f'{{{SVG_NS}}}', '')
 
-    stops_xml = []
+    stops: list[tuple[float, str, float]] = []
     for child in grad_elem:
         child_tag = child.tag.replace(f'{{{SVG_NS}}}', '')
         if child_tag != 'stop':
@@ -74,8 +142,11 @@ def build_gradient_fill(
         offset_str = child.get('offset')
         if offset_str is None:
             raise ValueError('Gradient stop requires an explicit offset')
-        offset = parse_project_gradient_ratio(offset_str)
-        pos = quantize_ooxml_unit_ratio(offset)
+        # SVG never lets a stop come before the one ahead of it.
+        offset = max(
+            parse_project_gradient_ratio(offset_str),
+            stops[-1][0] if stops else 0.0,
+        )
 
         # Parse color from style attribute or direct attributes
         style = child.get('style', '')
@@ -94,45 +165,34 @@ def build_gradient_fill(
                 allow_percentage=True,
             )
 
-        alpha_xml = ''
         effective_opacity = combine_opacity(stop_opacity, opacity)
-        if effective_opacity is not None:
-            alpha_xml = (
-                f'<a:alpha val="{quantize_ooxml_alpha(effective_opacity)}"/>'
-            )
+        stops.append((offset, color, 1.0 if effective_opacity is None else effective_opacity))
 
-        stops_xml.append(
-            f'<a:gs pos="{pos}">'
-            f'{color_node_xml(color, theme_color_spec, usage, alpha_xml)}'
-            '</a:gs>'
-        )
-
-    if not stops_xml:
+    if not stops:
         return ''
 
-    gs_list = '\n'.join(stops_xml)
+    if tag == 'linearGradient':
+        axis, box = placed or (linear_axis(grad_elem), (1.0, 1.0))
+        stops = _stops_across_box(axis, box, stops)
+    gs_list = '\n'.join(
+        f'<a:gs pos="{quantize_ooxml_unit_ratio(position)}">'
+        + color_node_xml(
+            color, theme_color_spec, usage,
+            f'<a:alpha val="{quantize_ooxml_alpha(alpha)}"/>' if alpha < 1.0 else '',
+        )
+        + '</a:gs>'
+        for position, color, alpha in stops
+    )
 
     if tag == 'linearGradient':
-        x1 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('x1', '0')
-        )
-        y1 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('y1', '0')
-        )
-        x2 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('x2', '1')
-        )
-        y2 = parse_project_linear_gradient_coordinate(
-            grad_elem.get('y2', '0')
-        )
-
+        x1, y1, x2, y2 = axis
         angle_rad = math.atan2(y2 - y1, x2 - x1)
         angle_deg = math.degrees(angle_rad)
         dml_angle = int((angle_deg % 360) * ANGLE_UNIT)
 
         return f'''<a:gradFill>
 <a:gsLst>{gs_list}</a:gsLst>
-<a:lin ang="{dml_angle}" scaled="1"/>
+<a:lin ang="{dml_angle}" scaled="{0 if placed else 1}"/>
 </a:gradFill>'''
 
     elif tag == 'radialGradient':
@@ -459,7 +519,7 @@ def _emit_line_end(
     return f'<a:{dml_tag} type="{typ}" w="{w_bucket}" len="{len_bucket}"/>'
 
 
-def _effective_stroke_scale(elem: ET.Element, ctx: ConvertContext) -> float:
+def effective_stroke_scale(elem: ET.Element, ctx: ConvertContext) -> float:
     """Approximate the effective SVG geometry transform as one line-width scale."""
     vector_effect = _get_attr(elem, 'vector-effect', ctx)
     if vector_effect:
@@ -504,7 +564,7 @@ def build_stroke_xml(
     source_width = parse_svg_length(_get_attr(elem, 'stroke-width', ctx), 1.0)
     if source_width <= 0:
         return '<a:ln><a:noFill/></a:ln>'
-    width_emu = px_to_emu(source_width * _effective_stroke_scale(elem, ctx))
+    width_emu = px_to_emu(source_width * effective_stroke_scale(elem, ctx))
     validate_ooxml_line_width(width_emu)
 
     # Dash pattern

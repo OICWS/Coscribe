@@ -333,11 +333,14 @@ def _run_control_routes(router: APIRouter, state: AppState) -> None:
 
     @router.get("/api/scheduled-tasks/{trigger_id}/runs/{run_id}/report")
     async def workflow_run_report(trigger_id: str, run_id: str) -> JSONResponse:
-        trigger = ScheduledTriggerStore(settings.state_dir).load(trigger_id)
+        store = ScheduledTriggerStore(settings.state_dir)
+        trigger = store.load(trigger_id)
         run = trigger.find_run(run_id) if trigger is not None else None
         if trigger is None or trigger.workflow is None or run is None:
             return JSONResponse({"error": f"No workflow run {run_id!r}"}, status_code=404)
-        workflow = parse_workflow(trigger.workflow)
+        # A run is told with the steps it ran; a fix is offered to the task as it is now.
+        ran = store.versions.get(trigger_id, run.versions[-1]) if run.versions else None
+        workflow = parse_workflow(ran["workflow"] if ran else trigger.workflow)
         report = run_report(workflow, run.steps, run.started_at, run.finished_at, run.called)
         report["versions"] = run.versions
         fixes = heal_fixes(trigger.workflow, report["healed"])

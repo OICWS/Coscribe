@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -60,7 +60,9 @@ test("a run that needs a folder it hasn't been allowed stops, and carries on onc
     await page.getByRole("button", { name: "Allow and continue" }).click();
 
     await expect(page.getByTestId("permission-request")).toHaveCount(0);
-    await expect.poll(() => readFileSync(join(folder, "out.txt"), "utf-8").toString(), { timeout: 15_000 }).toBe("report");
+    // A read that throws would end the poll before the run has written the file.
+    const saved = () => existsSync(join(folder, "out.txt")) ? readFileSync(join(folder, "out.txt"), "utf-8") : "";
+    await expect.poll(saved, { timeout: 15_000 }).toBe("report");
   } finally {
     await page.request.delete(`/api/scheduled-tasks/${task.trigger_id}`);
     rmSync(folder, { recursive: true, force: true });

@@ -9,12 +9,33 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
+from zipfile import ZipFile
 
+from coscribe_pptx.slide_removal import Retired
 from coscribe_pptx.verification import EditScope, VerificationError
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._workspace import WorkspaceScope
+
+
+def _check_diagram_owner(data: Any) -> None:
+    from pptx.parts.slide import SlidePart
+
+    # A copied slide may share a diagram part. Even a single relationship
+    # can serve two shapes on one slide, so a part-level receipt is not enough.
+    owners = (
+        (part, rel.rId)
+        for part in data.package.iter_parts()
+        for rel in part.rels.values()
+        if not rel.is_external and rel.target_part is data
+    )
+    first = next(owners, None)
+    if first is not None and next(owners, None) is None:
+        owner, rid = first
+        if isinstance(owner, SlidePart) and owner.slide.element.xpath(".//@r:*").count(rid) == 1:
+            return
+    raise VerificationError("Cannot edit shared SmartArt data for only one shape.")
 
 
 class DeckEdit(SingleFileCommit):
@@ -34,7 +55,8 @@ class DeckEdit(SingleFileCommit):
         data = self.files.target.read_bytes()
         if sha256(data).hexdigest() != self.evidence["base"]["source"]:
             raise ValueError(self.changed)
-        self.prs = Presentation(BytesIO(data))
+        self.original = BytesIO(data)
+        self.prs = Presentation(self.original)
         self.scope = EditScope(self.prs)
         self.related: dict[str, bytes | None] = {}
         self.check_stage: Callable[[Path], None] | None = None
@@ -43,11 +65,39 @@ class DeckEdit(SingleFileCommit):
         for slide, name in zip(self.prs.slides, self.scope.slides, strict=True):
             slide.part.partname = type(slide.part.partname)("/" + name)
 
+    def check_schema(self, part: Any, action: str, root: Any = None) -> None:
+        """Refuse a fault this edit brings into a slide or theme, not one the deck had before."""
+        from coscribe_ooxml import assert_ooxml_valid
+        from pptx.oxml import parse_xml
+
+        def before() -> Any:
+            with ZipFile(self.original) as package:
+                return parse_xml(package.read(str(part.partname).lstrip("/")))
+
+        assert_ooxml_valid(part._element if root is None else root, action, before=before)
+
     def target_part(self, part: Any) -> None:
         """A theme, notes slide or SmartArt data part edited in place."""
+        from pptx.opc.constants import CONTENT_TYPE as CT
+
+        if part.content_type == CT.DML_DIAGRAM_DATA:
+            _check_diagram_owner(part)
         name = str(part.partname).lstrip("/")
         self.scope.requested.add(name)
         self.related[name] = part.blob
+
+    def retired_slides(self, retired: Retired) -> None:
+        """What changed outside the slide list when slides were removed."""
+        for part in retired.parts:
+            name = str(part.partname).lstrip("/")
+            if name not in self.scope.slides:
+                self.scope.consequences.add(name)
+                self.related[name] = part.blob
+            self.relationships(part)
+        for part, shape in retired.unlinked:
+            number = self.scope.slides.get(str(part.partname).lstrip("/"))
+            if number is not None:
+                self.scope.unlinks(number, shape)
 
     def relationships(self, owner: Any) -> None:
         self.related[str(owner.partname.rels_uri).lstrip("/")] = (

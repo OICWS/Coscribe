@@ -16,8 +16,20 @@ from ..._document_commit import CommitFiles, SingleFileCommit
 from ..._revisions import WholeFileWrite
 from ..._workspace import WorkspaceScope
 from . import edit
-from .navigation import keep_navigation
+from .radicals import meant
 from .running_text import page_label, running_header
+
+
+def _check_inserted_widgets(order: list[Any], original_pages: set[int]) -> None:
+    # add_page copies widget annotations, not the source document's AcroForm field tree.
+    for page in order:
+        if id(page) not in original_pages and any(
+            ref.get_object().get("/Subtype") == "/Widget" for ref in page.annotations or []
+        ):
+            raise ValueError(
+                "PDF save refused: an inserted page has form controls that cannot be "
+                "preserved as working fields. Insert pages without form controls instead."
+            )
 
 
 def _layout(
@@ -46,26 +58,22 @@ def _layout(
     header = running_header(writer) if any(op["op"] == "copy_header" for op in ops) else None
     for op in page_ops:
         order = edit._reordered(order, op, resolve)
+    if any(op["op"] == "insert" for op in page_ops):
+        _check_inserted_widgets(order, set(original))
     requested = []
     allowed: list[str] = []
     reordered = list(map(id, order)) != original
     if reordered:
         requested.append("page order (" + ", ".join(op["op"] for op in page_ops) + ")")
+    radicals = meant(writer, order)
     if reordered or running:
-        extract = any(op["op"] == "keep" for op in page_ops)
-        if extract or any(op["op"] == "delete" for op in page_ops):
-            edit._prune_deleted_widgets(writer, order)
-            keep_navigation(writer, order, extract=extract)
-        kept = set(map(id, order))
-        for i in reversed(range(len(writer.pages))):
-            writer.remove_page(i, clean=extract and id(writer.pages[i]) not in kept)
-        for page in order:
-            writer.add_page(page)
+        _, effects = edit.arrange(writer, order, ops)
+        allowed.extend(effects)
         # Predict generated labels and headers from the inputs. A renderer's
         # report of extra pages changed cannot enlarge an explicit scope.
         for text in edit._running_edits(writer, running, order, original, label, header):
             allowed.extend(f"running text on page {n}" for n in text["changed"] + text["copied_to"])
-    if repair and edit.repair_text(writer):
+    if repair and edit.repair_text(writer, radicals):
         allowed.append("repaired font maps")
     planned = BytesIO()
     writer.write(planned)
@@ -117,6 +125,9 @@ class CheckedPdfEdit(SingleFileCommit):
             if key != "op"
         }
         scope = Scope(pages=frozenset(pages), properties=frozenset(properties))
+        # pypdf writes the file open. Say so, because the owner may have locked it on purpose.
+        unlocked = "/Encrypt" in snapshot(original).catalog
+        planned.catalog.pop("/Encrypt", None)
         data = stage.read_bytes()
         after = snapshot(data)
         self.checked = sha256(data).digest()
@@ -152,6 +163,8 @@ class CheckedPdfEdit(SingleFileCommit):
             "unverified": report.unverified,
             "unchanged": report.unchanged,
         }
+        if unlocked:
+            result["receipt"]["not_kept"] = ["encryption and the owner's permissions"]
         return result
 
 

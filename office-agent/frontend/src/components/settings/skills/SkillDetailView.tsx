@@ -1,3 +1,4 @@
+import { sk } from "../../../lib/skillsCopy";
 import { useEffect, useMemo, useState } from "react";
 import { getSkillFileContent, getSkillFiles, getTools } from "../../../lib/rest";
 import type { SkillInfo } from "../../../types/settings";
@@ -72,19 +73,19 @@ export function SkillDetailView({
         <div className="min-w-0 flex-1">
           <div className="truncate text-lg font-semibold">{skill.name}</div>
           <div className="text-sm text-[var(--muted)]">
-            {skill.plugin ? `Part of ${skill.plugin}` : SOURCE_BYLINE[skill.source].replace(/^./, (c) => c.toUpperCase())} &middot; updated{" "}
+            {skill.plugin ? sk("part", { name: skill.plugin }) : sk(SOURCE_BYLINE[skill.source]).replace(/^./, (c) => c.toUpperCase())} {sk("updated")}{" "}
             {shortDate(skill.updated)}
           </div>
         </div>
-        <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? "Turn off" : "Turn on"} />
+        <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? sk("disable") : sk("enable")} />
         {removable && <SkillMenu label={skill.name} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
       </div>
       <div className="flex border-b border-[var(--border)]">
         <button type="button" className={tabClass(tab === "overview")} onClick={() => setTab("overview")}>
-          Overview
+          {sk("overview")}
         </button>
         <button type="button" className={tabClass(tab === "contents")} onClick={() => setTab("contents")}>
-          Contents{files ? <span className="text-[var(--muted)]"> &middot; {files.length}</span> : null}
+          {sk("contents")}{files ? <span className="text-[var(--muted)]"> &middot; {files.length}</span> : null}
         </button>
       </div>
 
@@ -93,12 +94,12 @@ export function SkillDetailView({
           <p className="text-[15px] leading-relaxed">{skill.description}</p>
           {skill.source === "anthropic" && (
             <p className="text-sm text-[var(--muted)]">
-              From github.com/anthropics/skills, under the Apache License 2.0 (see LICENSE.txt in Contents).
+              {sk("licenseInfo")}
             </p>
           )}
           {mentionedTools.length > 0 && (
             <div>
-              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">Coscribe tools it uses</div>
+              <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">{sk("tools")}</div>
               <div className="flex flex-wrap gap-1.5">
                 {mentionedTools.map((name) => (
                   <code key={name} className="rounded bg-[var(--card-bg)] px-1.5 py-0.5 font-mono text-xs">
@@ -110,7 +111,7 @@ export function SkillDetailView({
           )}
         </div>
       ) : files === null ? (
-        <p className="py-6 text-center text-sm text-[var(--muted)]">Loading...</p>
+        <p className="py-6 text-center text-sm text-[var(--muted)]">{sk("loading")}</p>
       ) : (
         <div className="flex min-h-[420px] flex-1 overflow-hidden rounded-xl border border-[var(--border)]">
           <div className="w-60 shrink-0 overflow-y-auto border-r border-[var(--border)] bg-[var(--card-bg)]/40 p-2">
@@ -134,7 +135,7 @@ export function SkillDetailView({
           {selected ? (
             <FileViewer source={skill.name} path={selected} load={(path) => getSkillFileContent(skill.name, path)} />
           ) : (
-            <p className="p-5 text-sm text-[var(--muted)]">No files.</p>
+            <p className="p-5 text-sm text-[var(--muted)]">{sk("noFiles")}</p>
           )}
         </div>
       )}

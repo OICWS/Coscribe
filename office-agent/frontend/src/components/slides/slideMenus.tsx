@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { ZOOM_STEPS, stepZoom, zoomLabel, type SlideExport } from "../../lib/slides";
 import { BookOpenIcon, PlayIcon } from "../icons";
 import type { MenuEntry } from "./SlideMenu";
@@ -14,23 +15,23 @@ export function zoomEntries(
   const now = (step: number) => Math.abs(step - zoom) < 1e-6;
   return [
     {
-      label: "Zoom in",
+      label: copy("zoomIn"),
       hint: "Ctrl +",
       disabled: stepZoom(zoom, 1) === zoom,
       onSelect: () => setZoom(stepZoom(zoom, 1)),
     },
     {
-      label: "Zoom out",
+      label: copy("zoomOut"),
       hint: "Ctrl −",
       disabled: stepZoom(zoom, -1) === zoom,
       onSelect: () => setZoom(stepZoom(zoom, -1)),
     },
     {
-      label: view === "slide" ? "Fit the slide" : "Fit the slides",
+      label: view === "slide" ? copy("fitTheSlide") : copy("fitTheSlides"),
       onSelect: () => setZoom(null),
     },
     "divider",
-    { note: `Now ${zoomLabel(zoom)}` },
+    { note: copy("now", { value: zoomLabel(zoom) }) },
     ...ZOOM_STEPS.map((step) => ({
       label: zoomLabel(step),
       checked: now(step),
@@ -43,24 +44,24 @@ export function zoomEntries(
 export function downloadEntries(download: (format: SlideExport) => void): MenuEntry[] {
   return [
     { label: "PDF (.pdf)", onSelect: () => download("pdf") },
-    { label: "Web page (.html)", onSelect: () => download("html") },
-    { label: "Current slide as an image (.png)", onSelect: () => download("png") },
+    { label: copy("webPageHtml"), onSelect: () => download("html") },
+    { label: copy("currentSlideAsAnImagePng"), onSelect: () => download("png") },
     "divider",
-    { label: "PowerPoint, current fonts (.pptx)", onSelect: () => download("pptx") },
-    { label: "PowerPoint, basic fonts (.pptx)", onSelect: () => download("pptx-basic") },
-    { note: "Basic fonts work on any computer" },
+    { label: copy("powerpointCurrentFontsPptx"), onSelect: () => download("pptx") },
+    { label: copy("powerpointBasicFontsPptx"), onSelect: () => download("pptx-basic") },
+    { note: copy("basicFontsWorkOnAnyComputer") },
   ];
 }
 
 export function presentEntries(present: (withNotes: boolean) => void): MenuEntry[] {
   return [
-    { label: "Present", icon: <PlayIcon className="h-4 w-4" />, onSelect: () => present(false) },
-    { label: "Present with speaker notes", icon: <BookOpenIcon className="h-4 w-4" />, onSelect: () => present(true) },
+    { label: copy("present"), icon: <PlayIcon className="h-4 w-4" />, onSelect: () => present(false) },
+    { label: copy("presentWithSpeakerNotes"), icon: <BookOpenIcon className="h-4 w-4" />, onSelect: () => present(true) },
   ];
 }
 
 /** What only a deck's menu has, after the entries every artifact's menu has. */
 export function deckEntries(history: ReturnType<typeof useSlideHistory>, askDiscard: () => void): MenuEntry[] {
-  return [{ label: "Discard my edits", disabled: !history.canDiscard, onSelect: askDiscard }];
+  return [{ label: copy("discardMyEdits"), disabled: !history.canDiscard, onSelect: askDiscard }];
 }
 

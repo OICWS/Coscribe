@@ -3,7 +3,7 @@ history, and the small stores it reads. Used by the web server and the CLI,
 which is why it does not live under web/ and knows nothing of HTTP: it talks to
 whoever is connected through an EventSink."""
 
-from .activity import OPENABLE_EXTENSIONS, open_in_os
+from .activity import OPENABLE_EXTENSIONS, open_in_os, renamed_away
 from .approvals import question_answer
 from .artifact_files import ArtifactFileError, copy_file, rename_file, trash_file
 from .artifacts import ArtifactRegistry, adopt_thread, describe_artifact
@@ -37,6 +37,7 @@ from .folder_access import add_allowed_folder, join_library
 from .open_file import viewer_file
 from .page_shot import NoBrowser, PageShotError, find_browser
 from .page_tools import NotSquare, export_board, served_page
+from .preview_cleanup import PreviewCleanup
 from .session import ChatSessionLG
 from .thread_meta import ThreadMetaStore, ThreadModelStore
 from .turn_export import eval_candidate, failed_turns, find_turn
@@ -59,6 +60,7 @@ __all__ = [
     "trash_file",
     "describe_artifact",
     "ChatFiles",
+    "PreviewCleanup",
     "viewer_file",
     "BoardEditError",
     "BoardElementChanged",
@@ -85,6 +87,7 @@ __all__ = [
     "find_browser",
     "NotSquare",
     "open_in_os",
+    "renamed_away",
     "failed_turns",
     "find_turn",
     "eval_candidate",

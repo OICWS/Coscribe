@@ -343,18 +343,15 @@ async def test_a_test_run_doesnt_wait_and_answers_with_the_defaults(
     assert stopped["status"] == "stopped_at_approval" and asks.written == []
 
 
-async def test_old_sqlite_pause_resumes_through_the_host_adapter(tmp_path: Path) -> None:
-    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
-
+async def test_a_pause_resumes_after_a_restart_through_the_host_adapter(tmp_path: Path) -> None:
     from coscribe.runtime_lg import CheckpointConversations
 
-    path = tmp_path / "existing.sqlite"
     r = Run(tmp_path, [_ask(), _write("{{got.amount}}")], inputs=[{"name": "who"}])
-    async with AsyncSqliteSaver.from_conn_string(str(path)) as old:
-        original = WorkflowRun(r.workflow, r.ctx, old, "existing", r.on_step)
+    async with CheckpointConversations.open(tmp_path) as first:
+        original = WorkflowRun(r.workflow, r.ctx, first, "existing", r.on_step)
         assert (await original.start({"who": "Lee"})).status == "waiting"
 
-    async with CheckpointConversations.open(path) as reopened:
+    async with CheckpointConversations.open(tmp_path) as reopened:
         restored = WorkflowRun(r.workflow, r.ctx, reopened, "existing", r.on_step)
         assert (await restored.answer(True, "", {"amount": "12.5"})).status == "completed"
     assert r.written == [12.5]

@@ -29,9 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from ...runtime import tool_metadata
-from .._files_written import snapshot_workspace, with_files_written
 from .._output_truncation import truncate_script_output
 from .._revisions import Revisions, ScriptOutputs
+from .._what_changed import EarlierFiles
 from .._workspace import WorkspaceScope
 from . import _office_outputs
 from ._edit_scope import Target
@@ -109,7 +109,7 @@ def _run_python_script(
     wrapper, guard_config = write_python_wrapper(
         script_path.parent, writable_roots(workspace_root, [*extra_writable, scratch_dir])
     )
-    before = snapshot_workspace(workspace_root)
+    earlier = EarlierFiles(workspace_root, script)
     keep = detachable.cut_output_dir(state_dir) if detachable else None
     handed_over = False
     try:
@@ -134,7 +134,7 @@ def _run_python_script(
             ran.stderr = quiet_stderr(ran.stderr)
         if ran.timed_out:
             result = timed_out_result(ran, timeout, keep)
-            return ran.report(with_files_written(result, before, workspace_root))
+            return earlier.report(ran.report(earlier.written(result)))
         blocked, stderr = blocked_write(ran.stderr)
         hint = ran.document_hint(stderr)
         finished: dict[str, object] = {
@@ -154,7 +154,7 @@ def _run_python_script(
             folder = suggested_folder(blocked)
             if folder:
                 finished["blocked_folder"] = folder
-        result = ran.report(with_files_written(finished, before, workspace_root))
+        result = earlier.report(ran.report(earlier.written(finished)))
         if not blocked and ran.returncode == 0:
             outputs.confirm(scratch_dir, workspace_root, extra_writable)
             handed_over = WorkspaceScope.keep_scratch_for_images(

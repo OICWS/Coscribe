@@ -11,7 +11,7 @@ import type { BrowserCapture } from "./browserCapture";
 import type { ApprovalScope } from "../types/session";
 import type { ScheduledRun, ScheduledTask } from "../types/settings";
 import type { PanelId, Rect } from "./dockLayout";
-import { PANEL_IDS } from "./dockLayout";
+import { PANEL_IDS, STAYS_IN_MAIN_WINDOW } from "./dockLayout";
 import { isElectron } from "./electron";
 import type { PlanComment } from "./planComments";
 import type { PlanPanelAction } from "./planState";
@@ -35,12 +35,13 @@ export type PanelWindowState =
     }
   | { panel: "browser"; threadId: string }
   | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null }
-  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; at?: FilePlace }
+  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; generated?: import("./draftPages").GeneratedDeck; at?: FilePlace }
   | {
       panel: "plan";
       threadId: string;
       tasks: ProgressItem[];
       plan: string | null;
+      planId: string | null;
       busy: boolean;
       comments: PlanComment[];
       review: { planId: string; steps: DraftStep[] } | null;
@@ -63,7 +64,7 @@ export type PanelWindowAction =
 /** The panel this page shows on its own, when it is a panel's window. */
 export const PANEL_WINDOW: PanelId | null = (() => {
   const panel = new URLSearchParams(window.location.search).get("panelWindow");
-  return PANEL_IDS.includes(panel as PanelId) ? (panel as PanelId) : null;
+  return PANEL_IDS.includes(panel as PanelId) && panel !== "memory" ? (panel as PanelId) : null;
 })();
 
 export function canOpenPanelWindows(): boolean {
@@ -89,7 +90,7 @@ export function focusPanelWindow(panel: PanelId): void {
 async function listPanelWindows(): Promise<PanelId[]> {
   if (!canOpenPanelWindows()) return [];
   const panels = (await window.coscribeDesktop.listPanelWindows?.()) ?? [];
-  return panels.filter((p): p is PanelId => PANEL_IDS.includes(p as PanelId));
+  return panels.filter((p): p is PanelId => PANEL_IDS.includes(p as PanelId) && p !== "memory");
 }
 
 function sendPanelWindowState(state: PanelWindowState): void {
@@ -147,7 +148,7 @@ export function usePanelWindows({
   onAction,
   onClosed,
 }: {
-  states: Record<PanelId, PanelWindowState>;
+  states: Record<Exclude<PanelId, "memory">, PanelWindowState>;
   titles: Record<PanelId, string>;
   threadId: string;
   onAction: (action: PanelWindowAction) => void;
@@ -174,6 +175,7 @@ export function usePanelWindows({
 
   useEffect(() => {
     for (const panel of poppedOut) {
+      if (panel === "memory") continue;
       const json = JSON.stringify(states[panel]);
       if (sent.current.get(panel) === json) continue;
       sent.current.set(panel, json);
@@ -183,6 +185,7 @@ export function usePanelWindows({
 
   const popOut = useCallback(
     (panel: PanelId, rect: Rect) => {
+      if (STAYS_IN_MAIN_WINDOW.includes(panel)) return;
       sent.current.delete(panel);
       setPoppedOut((current) => (current.includes(panel) ? current : [...current, panel]));
       void openPanelWindow({

@@ -19,14 +19,16 @@ from pathlib import Path
 from typing import Any, Literal, Optional
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata, tool_metadata
-from ._doc_marker import is_doc
+from . import document_files
 from ._edit_every_format import fold_office_editors
-from ._file_locks import file_lock, locked_by_path, write_atomically
+from ._file_locks import file_lock, locked_by_path
+from ._known_fields import refuse_unknown_fields
 from ._office_search import GrepRequest, grep
 from ._output_truncation import cap_read_output
 from ._read_every_format import PreviewHandles, fold_office_readers
 from ._revisions import OFFICE_SUFFIXES, Revisions, bind_revisions, observations, save_with_undo
 from ._send_user_file import build_send_user_file_tools
+from ._what_changed import after_a_tool
 from ._workspace import WorkspaceScope
 from .document_files import OnMove, interrupted_doc_moves, move_document, publish_text
 
@@ -38,20 +40,6 @@ LEGACY_TEXT_ENCODING = "gb18030"
 # zip (OOXML), PDF, OLE (legacy .doc/.xls/.ppt)
 _BINARY_MAGIC = (b"PK\x03\x04", b"%PDF", b"\xd0\xcf\x11\xe0")
 _PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff")
-
-
-def _save_text(
-    path: Path, text: str, encoding: str, previous: str | None, expected: bytes | None
-) -> None:
-    dataset = any(parent.name.lower().endswith(".dashboard") for parent in path.parents)
-    if dataset or path.name.lower().endswith((".design.json", ".html", ".htm")):
-        publish_text(
-            path, text, encoding, expected=expected, create_only=dataset and previous is None
-        )
-    elif path.suffix.lower() == ".md" and (is_doc(text) or is_doc(previous or "")):
-        write_atomically(path, lambda draft: draft.write_text(text, encoding=encoding))
-    else:
-        path.write_text(text, encoding=encoding)
 
 
 def _glob_part(part: str) -> str:
@@ -205,14 +193,14 @@ class FileToolkit:
         return done
 
     def changed_by(self, path: str, change: Callable[[], dict[str, object]]) -> dict[str, object]:
-        """Run another format's editor on `path` under the file's lock, once this conversation
-        read the file as it is, and record what it saved."""
+        """Run another format's editor on `path` under the file's lock and record what it saved."""
         file_path = self._resolve(path, write=True)
         with file_lock(file_path):
             if not file_path.is_file():
                 raise ValueError(f"File does not exist: {path}")
-            self._check_revision(file_path, file_path.read_bytes())
+            self._check_revision(file_path, before := file_path.read_bytes())
             result = self.previews.describe(change())
+            after_a_tool(result, path, before, file_path, file_path)
             self._revisions[file_path] = hashlib.sha256(file_path.read_bytes()).digest()
         return result
 
@@ -220,7 +208,13 @@ class FileToolkit:
         data = text.replace("\n", os.linesep).encode(encoding)
         # The revision the caller just checked, so a program that replaced the file since is
         # caught where the file is published.
-        _save_text(path, text, encoding, previous, self._revisions.get(path))
+        publish_text(
+            path,
+            text,
+            encoding,
+            expected=self._revisions.get(path),
+            create_only=previous is None,
+        )
         self._revisions[path] = hashlib.sha256(data).digest()
 
     @property
@@ -428,9 +422,8 @@ class FileToolkit:
 
     @locked_by_path
     def edit_file_batch(self, path: str, edits: Sequence[Mapping[str, Any]]) -> dict[str, object]:
-        """Apply Edit's (old_text, new_text, replace_all) edits to one file in order, each
-        against the result of the ones before it, and write once: nothing is written unless
-        every edit applies."""
+        """Apply Edit's edits to one file in order, each against the result of the ones before
+        it, and write once: nothing is written unless every edit applies."""
         if not edits:
             raise ValueError("edits needs at least one {old_text, new_text} edit.")
         file_path = self._resolve(path, write=True)
@@ -441,15 +434,14 @@ class FileToolkit:
         original_content, encoding = self._read_for_edit(path, file_path)
         content = original_content
         for index, edit in enumerate(edits):
+            refuse_unknown_fields(edit, {"old_text", "new_text", "replace_all"}, f"edit {index}")
             old_text, new_text = edit.get("old_text"), edit.get("new_text")
             if not isinstance(old_text, str) or not old_text:
                 raise ValueError(f"edit {index} has no old_text.")
             if not isinstance(new_text, str):
                 raise ValueError(f'edit {index} has no new_text (to delete the text, pass "").')
             if old_text == new_text:
-                raise ValueError(
-                    f"edit {index}: old_text and new_text are identical -- nothing to change."
-                )
+                raise ValueError(f"edit {index}: old_text and new_text are identical.")
             occurrences = content.count(old_text)
             if occurrences == 0:
                 raise ValueError(
@@ -480,8 +472,9 @@ class FileToolkit:
             raise ValueError(f"File does not exist: {path}")
         if file_path.is_dir():
             raise ValueError(
-                f"Path is a directory: {path} -- DeleteFile only removes a single "
-                "file; use RunPython for a whole directory."
+                f"{path} is a folder. DeleteFile only removes a single file by sending it "
+                "to the Recycle Bin. It cannot delete folders. Do not retry with a script or "
+                "command. Leave it intact and tell the user they can remove it in File Explorer."
             )
         # Loaded on first use: only a delete needs it.
         from send2trash import send2trash
@@ -505,7 +498,7 @@ class FileToolkit:
                 raise ValueError(
                     f"Destination already exists and is a directory: {destination} "
                     "-- MoveFile won't merge into or replace an existing "
-                    "directory; use RunPython for that."
+                    "directory. Give the full, new destination path instead."
                 )
             if not overwrite:
                 raise FileExistsError(f"Destination already exists: {destination}")
@@ -539,12 +532,21 @@ class FileToolkit:
             )
         if dest_path.exists() and not overwrite:
             raise FileExistsError(f"Destination already exists: {destination}")
+        if dest_path.is_dir():
+            raise ValueError(
+                f"Destination is a directory: {destination} -- give the copy's own file name."
+            )
         dest_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(source_path), str(dest_path))
+        read, written = document_files.copy_document(
+            source_path, dest_path, self._revisions.get(dest_path), self._scope
+        )
         self._carry_revision(source_path, dest_path)
+        if dest_path in self._revisions:
+            self._revisions[dest_path] = bytes.fromhex(written)
         return {
             "source": self._relative(source_path),
             "destination": self._relative(dest_path),
+            "receipt": {"source_sha256": read, "output_sha256": written},
         }
 
 
@@ -564,7 +566,7 @@ def build_file_tools(
 ) -> list[Callable[..., Any]]:
     """File tools and Office readers folded into Read. Protected paths are never written."""
     revisions = revisions if revisions is not None else {}
-    office_tools = bind_revisions(office_tools, revisions)
+    office_tools = bind_revisions(office_tools, revisions, after_a_tool)
     toolkit = FileToolkit(
         root, protected=protected, extra_deletable=extra_deletable, revisions=revisions,
         extra_readable=extra_readable, extra_writable=extra_writable, on_move=on_move,
@@ -646,9 +648,9 @@ def build_file_tools(
         offset: int = 0,
     ) -> dict[str, Any]:
         """Search files under the workspace (or an allowed extra folder): text files by line,
-        Word by paragraph or table cell, Excel by sheet and cell (saved values), PowerPoint by
-        slide, PDF by page and line. Use it to find where something is before reading a
-        whole document; change what it finds with Edit, or RunPython for a bulk rewrite.
+        Word by paragraph or table cell (headers and notes too, not list numbers), Excel by sheet
+        and cell (saved values), PowerPoint by slide, PDF by page and line. Use it to find where
+        something is before reading a whole file; change it with Edit, or in bulk with RunPython.
 
         "content" returns `matches` (`{"path", location, "text"}`, with `before`/`after`
         when `context` is set), "files_with_matches" `files`, "count" `counts`. When
@@ -753,8 +755,7 @@ def build_file_tools(
         delete"; the destination in any writable folder. `destination` must not already exist unless
         `overwrite=True` -- and even then, an existing *directory* at
         `destination` is always rejected (moving into vs. replacing it is
-        ambiguous either way overwrite is set); use RunPython for
-        that case.
+        ambiguous either way overwrite is set). Give the full, new destination path.
 
         Args:
             source: file or directory to move, relative to the workspace

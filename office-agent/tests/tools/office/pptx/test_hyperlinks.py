@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -24,7 +25,7 @@ def test_add_pptx_hyperlink_whole_shape(tmp_path: Path) -> None:
         "url": "https://example.com",
         "text": None,
         "receipt": {
-            "requested": ["slide 1 shape 2"],
+            "requested": ["link slide 1 shape 2"],
             "allowed_consequences": ["ppt/slides/_rels/slide1.xml.rels"],
             "collateral": [],
         },
@@ -255,3 +256,60 @@ def test_add_pptx_hyperlink_slide_jump_survives_libreoffice_conversion(
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
+
+
+@pytest.mark.parametrize("text", [None, "prices"])
+@pytest.mark.parametrize("url", ["https://example.com/prices", "#slide-2"])
+@pytest.mark.parametrize("new", ["same", "other"])
+def test_a_link_keeps_its_tooltip_and_its_neighbours_link(
+    tmp_path: Path, text: str | None, url: str, new: str
+) -> None:
+    """The neighbour uses the same relationship, as PowerPoint writes two equal links."""
+    from copy import deepcopy
+
+    from pptx import Presentation
+
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    for _ in range(2):
+        prs.slides.add_slide(prs.slide_layouts[6])
+    boxes = [slide.shapes.add_textbox(0, n * 500_000, 2_000_000, 400_000) for n in range(2)]
+    for box in boxes:
+        box.text_frame.text = "prices"
+    prs.save(tmp_path / "deck.pptx")
+    link: Any = _tools_by_name(tmp_path)["AddLink"]
+    where = dict(path="deck.pptx", slide=1, shape_index=0, text=text)
+    link(**where, url=url)
+    prs = Presentation(tmp_path / "deck.pptx")
+    first, second = prs.slides[0].shapes
+    node = first._element.xpath(".//a:hlinkClick")[0]
+    node.set("tooltip", "Opens the approved price list")
+    second._element.xpath(".//p:cNvPr")[0].insert(0, deepcopy(node))
+    prs.save(tmp_path / "deck.pptx")
+    before = _links(tmp_path / "deck.pptx")
+
+    goal = url if new == "same" else "https://example.com/new"
+    receipt = link(**where, url=goal)["receipt"]
+
+    after = _links(tmp_path / "deck.pptx")
+    assert after[1] == before[1]
+    assert after[0]["tooltip"] == "Opens the approved price list"
+    assert receipt["collateral"] == []
+    if new == "same":
+        assert after == before and receipt["requested"] == []
+    else:
+        assert after[0]["to"] == goal and "action" not in after[0]
+
+
+def _links(path: Path) -> list[dict[str, str]]:
+    from pptx import Presentation
+    from pptx.oxml.ns import qn
+
+    slide = Presentation(path).slides[0]
+    found = []
+    for node in slide.shapes._spTree.xpath(".//a:hlinkClick"):
+        relation = slide.part.rels[node.get(qn("r:id"))]
+        to = relation.target_ref if relation.is_external else str(relation.target_part.partname)
+        rest = {k: v for k, v in node.attrib.items() if k != qn("r:id")}
+        found.append({**rest, "to": to})
+    return found

@@ -222,7 +222,9 @@ def _expand_cell(
         cell = copy.deepcopy(value)
         _reject_unknown_fields(cell, _CELL_FIELDS, "cell")
     else:
-        cell = {"text": "" if value is None else str(value)}
+        # A list goes on as it is, for the table's own check to name its place.
+        text = value if isinstance(value, list) else str(value)
+        cell = {"text": "" if value is None else text}
 
     style_name = cell.pop("cell_style", None)
     if style_name is None:

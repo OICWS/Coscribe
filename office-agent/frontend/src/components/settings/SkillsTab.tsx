@@ -1,3 +1,4 @@
+import { sk } from "../../lib/skillsCopy";
 import { useState } from "react";
 import { getSkills, removeSkill, setSkillEnabled } from "../../lib/rest";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
@@ -59,9 +60,9 @@ export function SkillsTab({ active, onCreateSkill }: SkillsTabProps) {
 
   const removeDialog = removeTarget && (
     <ConfirmDialog
-      title={"info" in removeTarget ? `Remove the plugin ${removeTarget.info.name}?` : `Remove ${removeTarget.name}?`}
+      title={"info" in removeTarget ? sk("removePackage", { name: removeTarget.info.name }) : sk("removeSkill", { name: removeTarget.name })}
       description={removeDescription(removeTarget)}
-      confirmLabel="Remove"
+      confirmLabel={sk("remove")}
       onCancel={() => setRemoveTarget(null)}
       onConfirm={confirmRemove}
     />
@@ -115,7 +116,7 @@ export function SkillsTab({ active, onCreateSkill }: SkillsTabProps) {
       <>
         <SkillDetailView
           skill={detailSkill}
-          backLabel={plugin ?? "Your plugins"}
+          backLabel={plugin ?? sk("yourSkills")}
           onBack={() => setView(plugin ? { kind: "installed", name: plugin } : { kind: "list" })}
           onToggle={() => toggle(detailSkill)}
           onRemove={() => setRemoveTarget(detailSkill)}
@@ -134,22 +135,22 @@ export function SkillsTab({ active, onCreateSkill }: SkillsTabProps) {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="mr-1 text-[22px] font-semibold">Plugins</h2>
+        <h2 className="mr-1 text-[22px] font-semibold">{sk("title")}</h2>
         <div className="flex rounded-lg bg-[var(--card-bg)] p-0.5">
           <button type="button" aria-pressed={tab === "yours"} className={segment(tab === "yours")} onClick={() => setTab("yours")}>
-            Yours
+            {sk("yours")}
           </button>
           <button type="button" aria-pressed={tab === "discover"} className={segment(tab === "discover")} onClick={() => setTab("discover")}>
-            Discover
+            {sk("discover")}
           </button>
         </div>
         <div className="flex-1" />
         <div className="flex h-9 w-60 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-3 focus-within:border-[var(--focus)] focus-within:ring-2 focus-within:ring-[var(--focus)]/15">
           <SearchIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
           <input
-            aria-label="Search plugins and skills"
+            aria-label={sk("search")}
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
-            placeholder="Search plugins and skills"
+            placeholder={sk("search")}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -178,7 +179,7 @@ export function SkillsTab({ active, onCreateSkill }: SkillsTabProps) {
           )}
           {status === "success" && visible.length === 0 && (
             <p className="py-6 text-center text-sm text-[var(--muted)]">
-              {skills.length === 0 ? "No plugins or skills yet." : `Nothing matches "${search.trim()}".`}
+              {skills.length === 0 ? sk("empty") : sk("noMatch", { name: search.trim() })}
             </p>
           )}
         </>
@@ -191,8 +192,8 @@ export function SkillsTab({ active, onCreateSkill }: SkillsTabProps) {
 }
 
 function removeDescription(target: SkillInfo | PluginEntry): string {
-  if ("info" in target) return `Its folder is deleted with its ${target.skills.length} skills. This can't be undone.`;
+  if ("info" in target) return sk("deleteAll", { count: target.skills.length });
   const skill = target;
-  if (skill.source === "anthropic") return "Its folder is deleted. You can add it again from Discover.";
-  return "Its folder is deleted from your skills directory. This can't be undone.";
+  if (skill.source === "anthropic") return sk("deleteInstalled");
+  return sk("deleteCustom");
 }

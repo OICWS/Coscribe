@@ -1,0 +1,6 @@
+ClickAt
+found through ToolSearch
+EXTERNAL | browser
+parameters: double?:boolean, tab_id?:integer|string, x:integer, y:integer
+parameter schema: 461 chars, sha256 411e2bd8b5
+description: 146 chars, sha256 262da3aad0

@@ -82,6 +82,9 @@ def _chart_xml(
         "pie": XL_CHART_TYPE.PIE,
     }[chart_type]
     root = etree.fromstring(ChartXmlWriter(xl_type, chart_data).xml.encode("utf-8"))  # type: ignore[no-untyped-call]
+    for number in root.iter(f"{{{_C}}}axId", f"{{{_C}}}crossAx"):
+        # The writer's bar chart has negative axis numbers, which the schema doesn't allow.
+        number.set("val", number.get("val", "").lstrip("-"))
     ns = {"c": _C, "a": _A}
 
     chart = root.find("c:chart", ns)
@@ -125,6 +128,12 @@ def _chart_xml(
         )
         value_axis.find("c:majorTickMark", ns).addprevious(number_format)
 
+    for name in root.iterfind(".//c:barChart/c:ser/c:tx", ns):
+        # Word draws a negative bar white when the file doesn't say.
+        name.addnext(etree.Element(f"{{{_C}}}invertIfNegative", val="0"))
+    for labels in root.iterfind(".//c:catAx/c:tickLblPos", ns):
+        # Next to the axis, a category's name stands on its negative bar.
+        labels.set("val", "low")
     if colors:
         _paint_series(root, chart_type, len(categories), colors)
 
@@ -168,9 +177,14 @@ def add_chart_paragraph(
     while f"/word/charts/chart{number}.xml" in existing:
         number += 1
 
+    # Imported documents need not number a chart and its embedded workbook alike.
+    book_number = 1
+    while f"/word/embeddings/Microsoft_Excel_Sheet{book_number}.xlsx" in existing:
+        book_number += 1
+
     xml_blob, workbook_blob = _chart_xml(chart_type, categories, series, title, fonts, colors)
     workbook_part = Part(
-        PackURI(f"/word/embeddings/Microsoft_Excel_Sheet{number}.xlsx"),
+        PackURI(f"/word/embeddings/Microsoft_Excel_Sheet{book_number}.xlsx"),
         _XLSX_CT,
         workbook_blob,
         package,

@@ -14,15 +14,17 @@ a plain name match in that one directory without path-traversal checks.
 
 from __future__ import annotations
 
+import base64
 import shutil
 import tempfile
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from . import _office_com
 from ._page_check import page_problems
-from ._pdfium import PDFIUM_LOCK
+from ._pdfium import PDFIUM_LOCK, init_static_forms, page_characters
 from .libreoffice import convert_with_libreoffice
 
 # The first start of Word or PowerPoint after a login can take half a minute.
@@ -179,10 +181,9 @@ def _measure_page_words(pdf_path: Path, max_pages: int) -> list[dict[str, Any]] 
             page = document[index]
             width, height = page.get_size()
             textpage = page.get_textpage()
-            text = textpage.get_text_range()
             words: list[tuple[float, float, float, float]] = []
             current: list[float] | None = None
-            for position, char in enumerate(text):
+            for position, char in page_characters(textpage):
                 if char.isspace() or char in "\x02\ufffe":
                     if current is not None:
                         words.append((current[0], current[1], current[2], current[3]))
@@ -223,6 +224,7 @@ def _render_locked(pdf_path: Path, out_dir: Path, first: int, last: int) -> list
     document = pdfium.PdfDocument(str(pdf_path))
     files: list[Path] = []
     try:
+        init_static_forms(document)
         for number in range(max(first, 1), min(last, len(document)) + 1):
             image = document[number - 1].render(scale=_PREVIEW_DPI / 72).to_pil()
             target = out_dir / f"page-{number:04d}.png"
@@ -245,6 +247,89 @@ def render_all_page_previews(
     each page when the file was drawn through its PDF. `([], reason)` when skipped; never
     raises."""
     return _previews(file_path, state_dir, 1, max_pages, layout)
+
+
+# Three across keeps a sheet under the 1568-pixel long edge ViewImage and the reviewer shrink
+# to, with a 16:9 slide still about 500 pixels wide: titles, layout and contrast stay readable.
+_SHEET_COLUMNS = 3
+_SHEET_PER_SHEET = 9
+_SHEET_TILE_WIDTH = 500
+_SHEET_GAP = 12
+# Up to so many slides: the columns and the width of each.
+_LOOK_SIZES = (
+    (1, (1, 1100)),
+    (4, (2, 760)),
+    (_SHEET_PER_SHEET, (_SHEET_COLUMNS, _SHEET_TILE_WIDTH)),
+)
+LOOK_AT_MOST = _SHEET_PER_SHEET
+# A result's picture for the model itself and its opaque revision receipt.
+LOOK = "_look"
+# On an image block the model did not ask for: only a model known to take pictures gets it.
+UNASKED_PICTURE = "unasked"
+_SHEET_LABEL = 22
+
+
+def contact_sheets(names: list[str], state_dir: Path | None) -> list[str]:
+    """`names` (previews under `state_dir/previews/`) drawn small in numbered grids, nine to a
+    sheet, saved beside them: one look at a sheet replaces nine. The model opened a deck's
+    previews one per reply, and every reply re-sends the whole conversation. `[]` when there is
+    nothing to draw or a preview cannot be read; never raises."""
+    if state_dir is None or not names:
+        return []
+    try:
+        return _contact_sheets(names, state_dir / "previews")
+    except (OSError, ValueError):
+        return []
+
+
+def _contact_sheets(names: list[str], previews_dir: Path) -> list[str]:
+    sheets: list[str] = []
+    for start in range(0, len(names), _SHEET_PER_SHEET):
+        slides = [
+            (start + index, previews_dir / name)
+            for index, name in enumerate(names[start : start + _SHEET_PER_SHEET], 1)
+        ]
+        name = f"{uuid.uuid4().hex}.png"
+        _sheet(slides, _SHEET_COLUMNS, _SHEET_TILE_WIDTH).save(previews_dir / name)
+        sheets.append(name)
+    return sheets
+
+
+def _sheet(slides: list[tuple[int, Path]], most_columns: int, width: int) -> Any:
+    from PIL import Image, ImageDraw
+
+    tiles = []
+    for _, file in slides:
+        with Image.open(file) as page:
+            tile = page.convert("RGB")
+        tile.thumbnail((width, width))
+        tiles.append(tile)
+    cell_height = max(tile.height for tile in tiles) + _SHEET_LABEL
+    rows = -(-len(tiles) // most_columns)
+    columns = min(len(tiles), most_columns)
+    size = columns * (width + _SHEET_GAP), rows * (cell_height + _SHEET_GAP)
+    sheet = Image.new("RGB", (size[0] + _SHEET_GAP, size[1] + _SHEET_GAP), "#9AA0A6")
+    draw = ImageDraw.Draw(sheet)
+    for index, ((number, _), tile) in enumerate(zip(slides, tiles, strict=True)):
+        row, column = divmod(index, most_columns)
+        x = _SHEET_GAP + column * (width + _SHEET_GAP)
+        y = _SHEET_GAP + row * (cell_height + _SHEET_GAP)
+        draw.text((x, y + 3), f"Slide {number}", fill="#000000")
+        sheet.paste(tile, (x, y + _SHEET_LABEL))
+    return sheet
+
+
+def picture_of_slides(slides: list[tuple[int, str]], state_dir: Path) -> str | None:
+    """The numbered previews in one picture as a data URL, each as large as fits for so many:
+    body text is readable up to four, titles and layout up to nine. None when one can't be read."""
+    columns, width = next(size for most, size in _LOOK_SIZES if len(slides) <= most)
+    out = BytesIO()
+    try:
+        files = [(number, state_dir / "previews" / name) for number, name in slides]
+        _sheet(files, columns, width).save(out, format="PNG", optimize=True)
+    except (OSError, ValueError):
+        return None
+    return "data:image/png;base64," + base64.b64encode(out.getvalue()).decode("ascii")
 
 
 def render_single_page_preview(

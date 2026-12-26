@@ -1,12 +1,16 @@
+import { useSentText } from "../../lib/useSentText";
+import { copy } from "./copy";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { createPortal } from "react-dom";
 import {
   addComment,
+  authorName,
   commentMessage,
   commentPlace,
   deleteComment,
   elementAt,
   getComments,
+  isAnswered,
   replyChannel,
   replyToComment,
   resolveComment,
@@ -29,18 +33,21 @@ const slideId = (slide: SlideInfo) => slide.name.replace(/\.[^.]+$/, "");
 /** The deck's comments, kept fresh while an answer from coscribe is on its way. */
 export function useSlideComments(threadId: string, path: string, refreshKey: string, onSaved: () => void) {
   const [comments, setComments] = useState<SlideComment[]>([]);
-  const [failed, setFailed] = useState<string | null>(null);
-  const refresh = useCallback(
-    () =>
-      getComments(threadId, path).then(
-        (loaded) => {
-          setComments(loaded);
-          setFailed(null);
-        },
-        (e: unknown) => setFailed(`Comments could not be read: ${e instanceof Error ? e.message : String(e)}`),
-      ),
-    [threadId, path],
-  );
+  const [failure, setFailed] = useState<{ key: "read" | "save"; reason: string } | null>(null);
+  const latestRead = useRef(0);
+  const refresh = useCallback(() => {
+    const read = ++latestRead.current;
+    return getComments(threadId, path).then(
+      (loaded) => {
+        if (read !== latestRead.current) return;
+        setComments(loaded);
+        setFailed(null);
+      },
+      (e: unknown) => {
+        if (read === latestRead.current) setFailed({ key: "read", reason: e instanceof Error ? e.message : String(e) });
+      },
+    );
+  }, [threadId, path]);
   useEffect(() => {
     void refresh();
   }, [refresh, refreshKey]);
@@ -50,18 +57,22 @@ export function useSlideComments(threadId: string, path: string, refreshKey: str
     channel.onmessage = () => { answerSaved(); void refresh(); };
     return () => channel.close();
   }, [threadId, path, refresh]);
-  const waiting = comments.some((c) => c.sent && !c.resolved && !c.replies.some((r) => r.author === "coscribe"));
+  const waiting = comments.some((c) => c.sent && !c.resolved && !isAnswered(c));
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void refresh(), ANSWER_POLL_MS);
     return () => clearInterval(timer);
   }, [waiting, refresh]);
-  const act = (job: Promise<unknown>) =>
+  // Whether it was stored: what was typed for it stays in its box when it was not.
+  const act = (job: Promise<unknown>): Promise<boolean> =>
     job.then(() => {
       onSaved();
-      return refresh();
-    }, (e: unknown) => setFailed(`The comment could not be saved: ${e instanceof Error ? e.message : String(e)}`));
-  return { comments, failed, refresh, act };
+      return refresh().then(() => true);
+    }, (e: unknown) => {
+      setFailed({ key: "save", reason: e instanceof Error ? e.message : String(e) });
+      return false;
+    });
+  return { comments, failed: failure && copy(failure.key, { reason: failure.reason }), refresh, act };
 }
 
 /** `slide` is where the slide sat on screen when the card opened, for placing the card. */
@@ -87,6 +98,12 @@ export interface CommentStart {
   y: number;
   element: string;
   box: [number, number, number, number];
+}
+
+/** Where the pointer is, in fractions of the slide. */
+function point(e: PointerEvent<HTMLDivElement>) {
+  const box = e.currentTarget.getBoundingClientRect();
+  return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
 }
 
 /** Over the slide: the element under the pointer in comment mode, a marker per comment, the box
@@ -122,10 +139,6 @@ export function SlideComments({
   const here = store.comments.filter((c) => c.slide === slideId(slide) && (showResolved || !c.resolved));
   useEffect(() => setOpened(null), [slide.name]);
 
-  const point = (e: PointerEvent<HTMLDivElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
-  };
   const thread = opened?.kind === "thread" ? store.comments.find((c) => c.id === opened.id) : undefined;
 
   return (
@@ -133,7 +146,7 @@ export function SlideComments({
       <span ref={layerRef} hidden />
       {commenting && (
         <div
-          aria-label="Click to comment"
+          aria-label={copy("clickToComment")}
           className="absolute inset-0 cursor-crosshair"
           onPointerMove={(e) => {
             const { x, y } = point(e);
@@ -160,13 +173,12 @@ export function SlideComments({
             onPost={(text, send) => {
               const element = opened.element?.label ?? "";
               const made = addComment(threadId, { path, slide: slideId(slide), x: opened.x, y: opened.y, element, text, sent: send });
-              void store.act(
-                made.then((comment) => {
-                  if (send) onSend?.(commentMessage(deckName, slideNumber, slide.name, element, text), { path, commentId: comment.id });
-                }),
-              );
-              setOpened(null);
+              const sent = made.then((comment) => {
+                if (send) onSend?.(commentMessage(deckName, slideNumber, slide.name, element, text), { path, commentId: comment.id });
+              });
+              return store.act(sent);
             }}
+            onDone={() => setOpened((now) => (now === opened ? null : now))}
           />
         </Popover>
       )}
@@ -175,7 +187,7 @@ export function SlideComments({
           <Thread
             comment={thread}
             place={commentPlace(slideNumber, thread.element)}
-            onReply={(text) => void store.act(replyToComment(threadId, path, thread.id, text))}
+            onReply={(text) => store.act(replyToComment(threadId, path, thread.id, text))}
             onResolve={() => {
               void store.act(resolveComment(threadId, path, thread.id, !thread.resolved));
               setOpened(null);
@@ -197,7 +209,7 @@ function CommentPin({ comment, onOpen }: { comment: SlideComment; onOpen: (slide
   return (
     <button
       type="button"
-      aria-label={`Comment by ${comment.author}: ${comment.text}`}
+      aria-label={copy("by", { author: authorName(comment), text: comment.text })}
       className={`absolute z-[5] flex h-7 w-7 -translate-y-full items-center justify-center rounded-full rounded-bl-none border-2 border-white text-xs font-semibold text-white shadow ${comment.resolved ? "bg-[var(--muted)]" : "bg-[var(--accent)]"}`}
       style={{ left: `${comment.x * 100}%`, top: `${comment.y * 100}%` }}
       onClick={(e) => {
@@ -206,7 +218,7 @@ function CommentPin({ comment, onOpen }: { comment: SlideComment; onOpen: (slide
         if (slide) onOpen(slide);
       }}
     >
-      {comment.author.charAt(0).toUpperCase()}
+      {authorName(comment).charAt(0).toUpperCase()}
     </button>
   );
 }
@@ -263,17 +275,17 @@ function NewComment({
   canSend,
   onCancel,
   onPost,
+  onDone,
 }: {
   place: string;
   canSend: boolean;
   onCancel: () => void;
-  onPost: (text: string, send: boolean) => void;
+  onPost: (text: string, send: boolean) => Promise<boolean>;
+  onDone: () => void;
 }) {
-  const [text, setText] = useState("");
+  const comment = useSentText();
   const [send, setSend] = useState(canSend);
-  const post = () => {
-    if (text.trim()) onPost(text.trim(), send);
-  };
+  const post = () => void comment.send((text) => onPost(text, send)).then((done) => done && onDone());
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
     if (e.key === "Escape") onCancel();
@@ -293,23 +305,23 @@ function NewComment({
       <textarea
         autoFocus
         rows={2}
-        value={text}
-        aria-label="Comment"
-        placeholder="Add a comment"
+        value={comment.text}
+        aria-label={copy("comment")}
+        placeholder={copy("addAComment")}
         className="w-full resize-none bg-transparent text-[15px] text-[var(--fg)] outline-none placeholder:text-[var(--muted)]"
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => comment.setText(e.target.value)}
         onKeyDown={onKeyDown}
       />
       <div className="flex items-center gap-2 pt-1.5">
         {canSend && (
-          <ToggleRow className="items-center text-sm text-[var(--fg)]" label="Send to Coscribe" on={send} onChange={setSend} />
+          <ToggleRow className="items-center text-sm text-[var(--fg)]" label={copy("sendToCoscribe")} on={send} onChange={setSend} />
         )}
         <div className="flex-1" />
         <button
           type="button"
-          aria-label="Post comment"
-          title="Post (Enter)"
-          disabled={!text.trim()}
+          aria-label={copy("postComment")}
+          title={copy("postEnter")}
+          disabled={!comment.text.trim() || comment.sending}
           className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)] disabled:opacity-40"
           onClick={post}
         >
@@ -330,13 +342,13 @@ function Thread({
 }: {
   comment: SlideComment;
   place: string;
-  onReply: (text: string) => void;
+  onReply: (text: string) => Promise<boolean>;
   onResolve: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const [reply, setReply] = useState("");
-  const waiting = comment.sent && !comment.replies.some((r) => r.author === "coscribe");
+  const reply = useSentText();
+  const waiting = comment.sent && !isAnswered(comment);
   const iconButton =
     "flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]";
   return (
@@ -346,38 +358,35 @@ function Thread({
         <button
           type="button"
           className={iconButton}
-          title={comment.resolved ? "Reopen" : "Resolve"}
-          aria-label={comment.resolved ? "Reopen" : "Resolve"}
+          title={comment.resolved ? copy("reopen") : copy("resolve")}
+          aria-label={comment.resolved ? copy("reopen") : copy("resolve")}
           onClick={onResolve}
         >
           <CheckIcon className="h-4 w-4" />
         </button>
-        <button type="button" className={iconButton} title="Delete" aria-label="Delete comment" onClick={onDelete}>
+        <button type="button" className={iconButton} title={copy("delete")} aria-label={copy("deleteComment")} onClick={onDelete}>
           <TrashIcon className="h-4 w-4" />
         </button>
       </div>
       <div className="max-h-[260px] space-y-2.5 overflow-auto">
         {[{ author: comment.author, text: comment.text }, ...comment.replies].map((entry, i) => (
           <div key={i}>
-            <div className="text-[13px] font-semibold text-[var(--fg)]">{entry.author}</div>
+            <div className="text-[13px] font-semibold text-[var(--fg)]">{authorName(entry)}</div>
             <div className="whitespace-pre-wrap text-sm text-[var(--fg)]">{entry.text}</div>
           </div>
         ))}
-        {waiting && <div className="text-[13px] text-[var(--muted)]">Sent to Coscribe; its answer appears here.</div>}
+        {waiting && <div className="text-[13px] text-[var(--muted)]">{copy("sentToCoscribeItsAnswerAppearsHere")}</div>}
       </div>
       <input
-        value={reply}
-        aria-label="Reply"
-        placeholder="Reply"
+        value={reply.text}
+        aria-label={copy("reply")}
+        placeholder={copy("reply")}
         className="mt-2.5 h-8 w-full rounded-lg border border-[var(--border)] bg-[var(--field-bg)] px-2.5 text-sm text-[var(--fg)] outline-none"
-        onChange={(e) => setReply(e.target.value)}
+        onChange={(e) => reply.setText(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === "Escape") onClose();
-          if (e.key === "Enter" && reply.trim()) {
-            onReply(reply.trim());
-            setReply("");
-          }
+          if (e.key === "Enter") void reply.send(onReply);
         }}
       />
     </>

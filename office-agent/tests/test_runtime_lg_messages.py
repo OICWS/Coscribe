@@ -181,6 +181,19 @@ def test_the_note_naming_attached_files_becomes_the_entrys_files_not_its_text() 
     ]
 
 
+def test_attached_files_come_back_as_the_names_that_were_noted() -> None:
+    from coscribe.runtime_lg import split_attached_files
+    from coscribe.runtime_lg.messages import attached_files_note
+
+    # The composer writes the same text (lib/attachments.test.ts).
+    noted = '(Attached files, now in the workspace: ["Budget, final.txt","预算.txt"])'
+    assert attached_files_note(["Budget, final.txt", "预算.txt"]) == noted
+    for files in (["Budget, final.txt"], ["[draft] a.txt", "b.txt"], ["a.txt", "b.txt"]):
+        assert split_attached_files(f"hi\n\n{attached_files_note(files)}") == ("hi", files)
+    old = "(Attached files, now in the workspace: [draft] a.txt, b.txt)"
+    assert split_attached_files(old) == ("", ["[draft] a.txt", "b.txt"])
+
+
 def test_a_replayed_call_names_a_renamed_tool_by_its_current_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

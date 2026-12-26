@@ -113,15 +113,29 @@ class SectionError(ValueError):
     """The section is outside the language; the message says where and what to write instead."""
 
     user_message: str | None = None
+    reason: str | None = None
+    slide: int | None = None
 
 
 class UnsafeRebuild(SectionError):
     """The panel can explain this refusal without exposing raw XML or local paths."""
 
-    user_message = (
-        "Change not saved. Check that all pictures are available and the slides use "
-        "compatible sizes, or edit this presentation in PowerPoint."
-    )
+    def __init__(
+        self, message: str, *, slide: int | None = None, canvas: bool = False, picture: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.slide = slide
+        where = f"slide {slide}" if slide else "this slide"
+        if canvas:
+            self.reason = "slide_canvas"
+            advice = f"Match the size of {where} to the presentation and try again."
+        elif picture:
+            self.reason = "slide_picture"
+            advice = f"Check the picture on {where} and try again."
+        else:
+            self.reason = "slide_render"
+            advice = f"Check the content of {where} or edit it in PowerPoint."
+        self.user_message = f"Change not saved. {advice}"
 
 
 class TemplateEdit(SectionError):
@@ -230,6 +244,8 @@ class Section:
     template_binding: dict[str, str] = field(default_factory=dict)
     transition: str | None = None
     page_size: tuple[int, int] | None = None
+    # Text that no element places, which a slide has nowhere to show: errors for the build.
+    unplaced: list[str] = field(default_factory=list)
 
 
 def colour(raw: str, where: str) -> str:
@@ -271,6 +287,7 @@ def parse_section(text: str) -> Section:
         colour=style.colour("color", "000000") or "000000",
         page_size=TEMPLATE_SIZES.get(root.get("data-page-size", "")),
         transition=_named(root, "data-transition", TRANSITIONS),
+        unplaced=_unplaced_text(root),
     )
     try:
         laid = expand_stacks(root, _text_measure(section))
@@ -284,6 +301,38 @@ def parse_section(text: str) -> Section:
             placed[id(child)] = before
     section.nodes = _nodes(section, laid, placed)
     return section
+
+
+# What is drawn from its attributes. A container refuses text itself.
+_NO_TEXT = frozenset({"img", "x-icon"})
+_TABLE_PARTS = frozenset({"table", "thead", "tbody", "tfoot", "tr", "colgroup", "col"})
+
+
+def _unplaced_text(root: ET.Element) -> list[str]:
+    """An error for each piece of text that sits outside every text element."""
+    found: list[str] = []
+
+    def walk(elem: ET.Element) -> None:
+        tag = local(elem)
+        pieces = [elem.text, *(child.tail for child in elem)]
+        advice = "a cell" if tag in _TABLE_PARTS else "a positioned <p> or heading"
+        found.extend(
+            f"{label(elem)}: the text {_short(piece)!r} is in no element that shows it; "
+            f"put it in {advice}"
+            for piece in pieces
+            if piece and piece.strip()
+        )
+        for child in elem:
+            if local(child) in _NO_TEXT | _TABLE_PARTS:
+                walk(child)
+
+    walk(root)
+    return found
+
+
+def _short(text: str) -> str:
+    words = " ".join(text.split())
+    return words if len(words) <= 60 else f"{words[:59]}\u2026"
 
 
 def _nodes(section: Section, laid: Laid, placed: dict[int, int]) -> list[Node]:

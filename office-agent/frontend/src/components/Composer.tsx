@@ -1,3 +1,5 @@
+import { formatNumber } from "../lib/i18n";
+import { chat } from "../lib/chatCopy";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { PAGE_KINDS, type PageKind } from "../lib/artifacts";
 import { withAnnotatedCopy } from "../lib/annotation";
@@ -6,11 +8,11 @@ import { isCommand, useCommandMenu } from "../lib/useCommandMenu";
 import { CommandMenu, CommandsAfterReply } from "./CommandMenu";
 import { useWindowFileDrop } from "../lib/useWindowFileDrop";
 import { ArtifactChip } from "./ArtifactChip";
-import { uploadFile } from "../lib/rest";
+import { useComposerUploads } from "../lib/useComposerUploads";
 import { ThreadIdContext } from "./threadContext";
 import type { CommandInfo } from "../types/session";
 import type { BrowserCapture } from "./BrowserPanel";
-import { attachedFilesNote, attachmentKind, type AttachmentView } from "../lib/attachments";
+import { attachedFilesNote, attachmentKind, pairPictures, type AttachmentView } from "../lib/attachments";
 import { AttachmentCard, AttachmentDialog } from "./Attachments";
 import { PlusIcon, ReturnIcon } from "./icons";
 import { StopRingIcon } from "./StopRingIcon";
@@ -58,15 +60,6 @@ interface PendingImage {
   path?: string;
 }
 
-function readDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
 function pickNote(img: PendingImage): string {
   if (img.source === "pptx") return `(Selected from the pptx preview: ${img.text})`;
   if (img.source === "annotation") return `(${img.text})`;
@@ -91,10 +84,6 @@ interface PendingPaste {
 // guess at an exact upstream number.
 const PASTE_CARD_MIN_CHARS = 1000;
 const PASTE_CARD_MIN_LINES = 12;
-
-// Explicit cap: images and files share this limit (both are literal file
-// attachments, unlike a pasted-text card, which isn't).
-const MAX_ATTACHED_FILES = 5;
 
 // The Send/Stop button's middle on the middle of the last text line: the box's 0.75rem padding
 // less half of what the h-7 button is taller than a 0.9rem line at leading-normal (1.35rem).
@@ -202,6 +191,8 @@ export function Composer({
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [pendingPastes, setPendingPastes] = useState<PendingPaste[]>([]);
+  const { uploading, choose: onFileChosen } = useComposerUploads(threadId, pendingImages.length + pendingFiles.length, onLocalError,
+    (image) => setPendingImages((prev) => [...prev, image]), (file) => setPendingFiles((prev) => [...prev, file]));
   const [openAttachment, setOpenAttachment] = useState<AttachmentView | null>(null);
   const [pastePreview, setPastePreview] = useState<string | null>(null);
   const menu = useCommandMenu(commands, value);
@@ -213,7 +204,7 @@ export function Composer({
   // During a reply a command would reach the model as a note; it waits in the box instead.
   const heldDuringReply = (text: string) => turnInFlight && !/^\/stop\s*$/i.test(text.trim()) && isCommand(text, commands);
   const showReplyNote = turnInFlight && !/^\/stop$/i.test(value) && /^\/\S*$/.test(value);
-  useReportDraft(onHasDraftChange, value.trim() !== "" || [pendingImages, pendingFiles, pendingPastes].some((list) => list.length > 0));
+  useReportDraft(onHasDraftChange, value.trim() !== "" || [pendingImages, pendingFiles, pendingPastes, uploading].some((list) => list.length > 0));
 
   useEffect(() => {
     if (!externalImage) return;
@@ -229,12 +220,12 @@ export function Composer({
 
   useEffect(() => {
     if (externalDraft === null) return;
-    setValue(externalDraft.text);
-    const images = externalDraft.images ?? [];
+    // Ahead of what is typed, never instead of it: the text here is nowhere else.
+    setValue((typed) => (typed.trim() ? `${externalDraft.text.trimEnd()}\n\n${typed}` : externalDraft.text));
+    const { images, files } = pairPictures(externalDraft.images ?? [], externalDraft.files ?? []);
     if (images.length > 0) {
-      setPendingImages((prev) => [...prev, ...images.map((dataUrl, i) => ({ name: `Image ${prev.length + i + 1}`, dataUrl }))]);
+      setPendingImages((prev) => [...prev, ...images.map((image, i) => ({ name: `Image ${prev.length + i + 1}`, ...image }))]);
     }
-    const files = externalDraft.files ?? [];
     if (files.length > 0) {
       setPendingFiles((prev) => [...prev, ...files.map((path) => ({ name: path.split(/[\\/]/).pop() ?? path, path }))]);
     }
@@ -272,6 +263,8 @@ export function Composer({
   const submit = (override?: string) => {
     if (isCompacting) return;
     const text = override ?? value;
+    // Sent now, the message would leave its file behind for the next one.
+    if (uploading.length > 0 && text.trim().toLowerCase() !== "/stop") return;
     if (
       !text.trim() &&
       pendingImages.length === 0 &&
@@ -359,7 +352,7 @@ export function Composer({
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // The chip sits where the text would start, so Backspace in an empty box takes it off.
     if (event.key === "Backspace" && artifact && !value && !event.nativeEvent.isComposing) return onArtifactRemoved();
-    if (autocompleteOpen) {
+    if (autocompleteOpen && !event.nativeEvent.isComposing) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
         menu.move(1);
@@ -445,32 +438,12 @@ export function Composer({
     setPendingPastes((prev) => [...prev, { text, charCount: text.length }]);
   };
 
-  const onFileChosen = async (file: File, pasted = false) => {
-    if (pendingImages.length + pendingFiles.length >= MAX_ATTACHED_FILES) {
-      onLocalError(`Up to ${MAX_ATTACHED_FILES} attachments at a time -- remove one first.`);
-      return;
-    }
-    if (file.type.startsWith("image/")) {
-      const [dataUrl, saved] = await Promise.all([
-        readDataUrl(file),
-        uploadFile(file, threadId, pasted).catch(() => null),
-      ]);
-      setPendingImages((prev) => [...prev, { name: file.name, dataUrl, path: saved && !("error" in saved) ? saved.path : undefined }]);
-      return;
-    }
-    const result = await uploadFile(file, threadId);
-    if ("error" in result) {
-      onLocalError(`couldn't attach ${file.name} -- ${result.error}`);
-      return;
-    }
-    setPendingFiles((prev) => [...prev, { name: file.name, path: result.path }]);
-  };
-
   const dropping = useWindowFileDrop((files) => files.forEach((file) => void onFileChosen(file)), !isCompacting);
 
-  let sendTitle = "Send";
-  if (turnInFlight) sendTitle = "Add to the reply in progress";
-  const canSend = value.trim().length > 0 || hasAttachments;
+  let sendTitle = chat("send");
+  if (turnInFlight) sendTitle = chat("add");
+  if (uploading.length > 0) sendTitle = chat("sendAfterUpload");
+  const canSend = (value.trim().length > 0 || hasAttachments) && uploading.length === 0;
 
   return (
     <>
@@ -479,7 +452,7 @@ export function Composer({
         data-testid="drop-overlay"
         className="pointer-events-none fixed inset-1 z-[60] flex items-center justify-center rounded-xl border-2 border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] text-sm font-medium text-[var(--accent)]"
       >
-        Drop files to attach
+        {chat("drop")}
       </div>
     )}
     <div
@@ -509,7 +482,7 @@ export function Composer({
         {/* Attachment tray -- inside the composer box now (used to sit
          * above it, outside the border, reading as a separate element),
          * explicit correction. Each item stays click-to-preview/remove. */}
-        {(pendingImages.length > 0 || pendingFiles.length > 0 || pendingPastes.length > 0) && (
+        {(hasAttachments || uploading.length > 0) && (
           <div className="mb-2 flex flex-wrap gap-2">
             {pendingImages.map((img, i) => (
               <AttachmentCard
@@ -532,6 +505,11 @@ export function Composer({
                 />
               );
             })}
+            {uploading.map((name, i) => (
+              <span key={`upload-${i}`} role="status" className="max-w-[220px] animate-pulse truncate rounded-full border border-[var(--border)] bg-[var(--card-bg)] px-3 py-1.5 text-xs text-[var(--muted)]">
+                {chat("uploading", { file: name })}
+              </span>
+            ))}
             {pendingPastes.map((p, i) => (
               <span
                 key={`paste-${i}`}
@@ -539,15 +517,15 @@ export function Composer({
               >
                 <button
                   type="button"
-                  title="Preview pasted content"
+                  title={chat("paste")}
                   className="min-w-0 flex-1 truncate text-left hover:underline"
                   onClick={() => setPastePreview(p.text)}
                 >
-                  Pasted ({p.charCount.toLocaleString()} chars)
+                  {chat("pasted", { size: formatNumber(p.charCount) })}
                 </button>
                 <button
                   type="button"
-                  aria-label="Remove pasted content"
+                  aria-label={chat("removePaste")}
                   className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--border)]"
                   onClick={() => setPendingPastes((prev) => prev.filter((_, idx) => idx !== i))}
                 >
@@ -566,7 +544,7 @@ export function Composer({
           rows={1}
           disabled={isCompacting}
           value={value}
-          placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || "Type / for commands")}
+          placeholder={ghost ?? ((artifact && PAGE_KINDS[artifact].placeholder) || chat("prompt"))}
           onChange={(event) => {
             if (suggestion) onSuggestionDismiss();
             setValue(event.target.value);
@@ -583,7 +561,7 @@ export function Composer({
           <button
             type="button"
             // Still pressable while stopping: a second Stop is how a page that missed the end asks again.
-            title={stopping ? "Stopping…" : "Stop"} aria-label={stopping ? "Stopping…" : "Stop"}
+            title={stopping ? chat("stopping") : chat("stop")} aria-label={stopping ? chat("stopping") : chat("stop")}
             className={`absolute ${besideLastLine} right-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--card-bg)] ${stopping ? "text-[var(--muted)]" : "text-[var(--fg)]"}`}
             onClick={() => (onStop(), textareaRef.current?.focus())}
           >
@@ -602,7 +580,7 @@ export function Composer({
         )}
       </div>
 
-      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">Your message wasn't sent. Try again.</p>}
+      {sendFailed && canSend && <p role="alert" className="pt-2 text-sm text-[var(--danger)]">{chat("sendFailed")}</p>}
       <div className="flex items-center justify-between gap-2 whitespace-nowrap pt-2">
         {/* ml-1.5 puts the + under the first letter typed in the box above. */}
         <div className="ml-1.5 flex min-w-0 items-center gap-0.5">
@@ -618,7 +596,7 @@ export function Composer({
           />
           <button
             type="button"
-            title="Attach a file or photo"
+            title={chat("attach")}
             disabled={isCompacting}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={() => fileInputRef.current?.click()}

@@ -105,3 +105,40 @@ test("a message added while working has its time and Copy after delivery and rel
     await setMode("auto");
   }
 });
+
+test("Copy table writes each math cell's source once without changing the table", async ({ page }) => {
+  // Capture writes from this new page only; no system clipboard access is needed.
+  const writes: string[] = [];
+  await page.exposeFunction("recordTableCopy", (text: string) => { writes.push(text); });
+  await page.addInitScript(() => {
+    localStorage.setItem("coscribe-tour-done", "1");
+    const sink = window as Window & { recordTableCopy: (text: string) => Promise<void> };
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: (text: string) => sink.recordTableCopy(text) } });
+  });
+  const reply = [
+    "| Rule | Value |", "| --- | --- |", "| Area | $x^2$ |",
+    "| Mixed | $a+b$ & $x_1$ |", "| Literal | `$not_math$` |", "| Plain | A & B |",
+  ].join("\n");
+  await page.routeWebSocket(/\/ws\//, socket => socket.send(JSON.stringify({
+    type: "history", has_older: false, entries: [{ kind: "user", text: "Summarize these rules." }, { kind: "agent", text: reply }],
+  })));
+  await page.goto(freshThreadPath("copy-table-math"));
+  const table = page.getByRole("table");
+  await expect(table.locator(".katex")).toHaveCount(3);
+  const formula = table.locator("tbody tr").first().locator("td").last();
+  const individual = await formula.evaluate(cell => {
+    const selection = getSelection()!, range = document.createRange();
+    range.selectNodeContents(cell); selection.removeAllRanges(); selection.addRange(range);
+    const clipboardData = new DataTransfer();
+    cell.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+    selection.removeAllRanges();
+    return clipboardData.getData("text/plain");
+  });
+  expect(individual).toBe("$x^2$");
+  await table.hover();
+  await page.getByRole("button", { name: "Copy table" }).click();
+  await expect.poll(() => writes).toEqual([
+    `Rule\tValue\nArea\t${individual}\nMixed\t$a+b$ & $x_1$\nLiteral\t$not_math$\nPlain\tA & B`,
+  ]);
+  await expect(table.locator(".katex")).toHaveCount(3);
+});

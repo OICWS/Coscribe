@@ -1,3 +1,5 @@
+import { formatDate } from "../lib/i18n";
+import { chat } from "../lib/chatCopy";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDockPanel } from "./dock";
 import { formatElapsed, formatTokenCount } from "../lib/format";
@@ -48,9 +50,9 @@ function modelLabel(model: string): string {
 /** What it's doing now, in a word or two: "Writing", "Searching the web". */
 function activity(task: SubAgentTask): string | null {
   if (task.status === "needs_approval") return null;
-  if (!task.last_tool) return "Thinking";
+  if (!task.current_tool) return chat("thinkingNow");
   const parts = summarizeItemParts(
-    { id: task.task_id, kind: "tool", toolName: task.last_tool.tool_name, arguments: task.last_tool.arguments },
+    { id: task.task_id, kind: "tool", toolName: task.current_tool.tool_name, arguments: task.current_tool.arguments },
     true,
   );
   return parts.verb;
@@ -59,8 +61,8 @@ function activity(task: SubAgentTask): string | null {
 function Facts({ task, children }: { task: SubAgentTask; children?: ReactNode }) {
   const facts = [
     modelLabel(task.model),
-    `${formatTokenCount(task.tokens)} tokens`,
-    `${task.tool_uses} tool ${task.tool_uses === 1 ? "use" : "uses"}`,
+    chat("consumed", { amount: formatTokenCount(task.tokens) }),
+    chat("toolUses", { count: task.tool_uses }),
   ].filter(Boolean);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-[var(--muted)]">
@@ -78,8 +80,8 @@ function StopButton({ onStop, busy }: { onStop: () => void; busy: boolean }) {
   return (
     <button
       type="button"
-      title="Stop"
-      aria-label="Stop"
+      title={chat("stop")}
+      aria-label={chat("stop")}
       disabled={busy}
       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)] hover:bg-[var(--panel-bg)] disabled:opacity-40"
       onClick={(event) => {
@@ -94,7 +96,7 @@ function StopButton({ onStop, busy }: { onStop: () => void; busy: boolean }) {
 
 /** Which task a follow-up carries on from. */
 function FollowUpNote({ of }: { of: string }) {
-  return <span className="min-w-0 truncate text-xs text-[var(--muted)]">Follow-up to “{of}”</span>;
+  return <span className="min-w-0 truncate text-xs text-[var(--muted)]">{chat("follow", { of })}</span>;
 }
 
 function RunningCard({
@@ -115,7 +117,7 @@ function RunningCard({
   const task = entry.task;
   const doing = entry.kind === "agent" ? activity(entry.task) : null;
   const viewLabel =
-    entry.kind === "script" ? "View output" : entry.task.status === "needs_approval" ? "Review" : "View transcript";
+    entry.kind === "script" ? chat("outputDetails") : entry.task.status === "needs_approval" ? chat("review") : chat("transcript");
   const view = (
     <button type="button" className="text-[var(--accent)] hover:underline" onClick={onOpen}>
       {viewLabel}
@@ -134,7 +136,7 @@ function RunningCard({
         {entry.kind === "agent" && entry.task.status === "needs_approval" && (
           <span className="flex items-center gap-1 font-medium text-[var(--warning)]">
             <AlertCircleIcon className="h-3.5 w-3.5" />
-            Needs your approval
+            {chat("needsApproval")}
           </span>
         )}
       </div>
@@ -181,7 +183,7 @@ function FinishedRow({
         {duration !== null && task.finished_at && (
           <span
             className="shrink-0 text-xs tabular-nums text-[var(--muted)]"
-            title={`Finished at ${new Date(task.finished_at).toLocaleString()}`}
+            title={chat("finishedAt", { time: formatDate(new Date(task.finished_at), { dateStyle: "medium", timeStyle: "medium" }) })}
           >
             {duration}
           </span>
@@ -231,7 +233,7 @@ function PromptBox({ prompt }: { prompt: string }) {
           className="mt-2 text-[13px] text-[var(--muted)] hover:text-[var(--fg)]"
           onClick={() => setExpanded((v) => !v)}
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded ? chat("less") : chat("more")}
         </button>
       )}
     </div>
@@ -292,13 +294,13 @@ function SubAgentDetail({
     <div className="flex flex-col gap-4 px-4 pb-6 pt-3">
       <div className="flex items-center justify-between gap-3 text-[13px] text-[var(--muted)]">
         <span>
-          Model <span className="text-[var(--fg)]">{task.model}</span>
-          {task.background ? " · in the background" : ""}
+          {chat("model")} <span className="text-[var(--fg)]">{task.model}</span>
+          {task.background ? chat("background") : ""}
         </span>
         {isActive(task) && <StopButton onStop={() => onStop(task)} busy={busy} />}
       </div>
       <PromptBox prompt={task.prompt} />
-      {shown.length === 0 && isActive(task) && <p className="shimmer-text text-sm">Starting</p>}
+      {shown.length === 0 && isActive(task) && <p className="shimmer-text text-sm">{chat("starting")}</p>}
       <TranscriptItems
         items={shown}
         live={isActive(task)}
@@ -315,7 +317,7 @@ function SubAgentDetail({
           {task.error}
         </p>
       )}
-      {task.status === "stopped" && <p className="text-sm text-[var(--muted)]">Stopped before it finished.</p>}
+      {task.status === "stopped" && <p className="text-sm text-[var(--muted)]">{chat("earlyStop")}</p>}
     </div>
   );
 }
@@ -364,7 +366,7 @@ function ScriptDetail({
     <div className="flex flex-col gap-4 px-4 pb-6 pt-3">
       <div className="flex items-center justify-between gap-3 text-[13px] text-[var(--muted)]">
         <span>
-          {task.language === "shell" ? "Command" : `${task.language === "node" ? "Node" : "Python"} script`} ·{" "}
+          {task.language === "shell" ? chat("command") : chat("script", { language: task.language === "node" ? "Node" : "Python" })} ·{" "}
           <span className="text-[var(--fg)]">{scriptOutcome(task)}</span>
         </span>
         {running && <StopButton onStop={() => onStop(task)} busy={busy} />}
@@ -372,14 +374,14 @@ function ScriptDetail({
       {task.note && <p className="text-sm text-[var(--muted)]">{task.note}</p>}
       <pre
         ref={outputRef}
-        aria-label="Output"
+        aria-label={chat("output")}
         onScroll={(e) => {
           const el = e.currentTarget;
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
         }}
         className="max-h-[70vh] overflow-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--bg)] px-4 py-3 font-mono text-[13px] leading-relaxed [overflow-wrap:anywhere]"
       >
-        {output || (running ? "No output yet." : "No output.")}
+        {output || (running ? chat("noOutputYet") : chat("noOutput"))}
       </pre>
     </div>
   );
@@ -471,8 +473,8 @@ export function BackgroundTasksPanel({
         {openId && (
           <button
             type="button"
-            title="All background tasks"
-            aria-label="All background tasks"
+            title={chat("allTasks")}
+            aria-label={chat("allTasks")}
             className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={() => setOpenId(null)}
           >
@@ -480,7 +482,7 @@ export function BackgroundTasksPanel({
           </button>
         )}
         <span className="min-w-0 flex-1 truncate px-1 text-[15px]">
-          {openId ? (opened?.task.description ?? "Background task") : "Background tasks"}
+          {openId ? (opened?.task.description ?? chat("backgroundTask")) : chat("backgroundTasks")}
         </span>
         {dock.controls}
       </div>
@@ -507,12 +509,12 @@ export function BackgroundTasksPanel({
           <div className="flex flex-col gap-2 px-3 pb-4">
             {entries.length === 0 && (
               <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">
-                Sub-agents, scripts and commands this conversation runs in the background show up here.
+                {chat("emptyTasks")}
               </p>
             )}
             {running.length > 0 && (
               <>
-                <h3 className="px-1 pt-1 text-sm text-[var(--muted)]">Running</h3>
+                <h3 className="px-1 pt-1 text-sm text-[var(--muted)]">{chat("running")}</h3>
                 {running.map((entry) => (
                   <RunningCard
                     key={entryId(entry)}
@@ -535,15 +537,15 @@ export function BackgroundTasksPanel({
                     className="flex items-center gap-1 rounded-md px-1 py-1 text-sm text-[var(--muted)] hover:text-[var(--fg)]"
                     onClick={() => setShowFinished((v) => !v)}
                   >
-                    Finished {finished.length}
+                    {chat("finishedCount", { count: finished.length })}
                     <ChevronRightIcon
                       className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${showFinished ? "rotate-90" : ""}`}
                     />
                   </button>
                   <button
                     type="button"
-                    title="Clear finished"
-                    aria-label="Clear finished"
+                    title={chat("clearFinished")}
+                    aria-label={chat("clearFinished")}
                     className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
                     onClick={clearFinished}
                   >

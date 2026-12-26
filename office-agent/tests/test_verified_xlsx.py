@@ -113,6 +113,7 @@ def test_receipt_counts_only_actual_changes_and_separates_caches(tmp_path: Path)
         ("rule", "rule Archive!B1"),
     ],
 )
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_extra_change_in_staged_workbook_refuses_the_whole_edit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str, detail: str
 ) -> None:
@@ -203,6 +204,7 @@ def test_batch_targets_follow_a_sheet_rename(tmp_path: Path) -> None:
     assert load_workbook(path)["Data"].column_dimensions["B"].width == 24
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_border_on_existing_merge_only_allows_the_written_edge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -304,6 +306,7 @@ def test_literal_text_in_a_formula_series_leaves_a_gap_on_an_unrelated_edit(tmp_
     assert [(point.idx, point.v) for point in cache.pt] == [(0, 60)]
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_imported_literal_series_rebuilds_the_cache_with_a_gap(tmp_path: Path) -> None:
     from openpyxl.chart import BarChart, Reference
     from openpyxl.chart.data_source import NumData, NumVal

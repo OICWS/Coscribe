@@ -1,30 +1,32 @@
 ---
-title: 文件夹自己的说明和规则
-description: 让文件夹告诉 Coscribe 它装着什么、用哪些技能和连接器，以及哪些操作不用问。
+title: 为文件夹保存常用说明
+description: 把报告格式、文件命名等约定写一次。打开共享文件夹时，先检查随附的规则，再决定是否使用。
 ---
 
-文件夹可以在里面的 `.coscribe` 文件夹里给 Coscribe 留下说明。任何使用这个文件夹的对话都会读取它们，前提是你已经接受。
+如果团队每月都用同一种格式交报告，可以在项目文件夹里的 `.coscribe/memory.md` 写下「金额以万元为单位，文件名用年月加门店名」。接受这些说明后，在该文件夹开始的新对话都会读到它们。
 
-## 文件夹里可以放什么 {#what-a-folder-can-hold}
+## 先检查文件夹带来的设置 {#accept-a-folders-settings}
+
+打开 **Task details**，找到 **What Coscribe knows about this folder**。对共享文件夹有写入权限的人都能改这些设置，Coscribe 会等你同意后才使用。
+
+1. 查看列出的技能、连接器和提供给脚本的变量。
+2. 留意 **Runs without asking**（直接执行）、**Always asks first**（每次先问）和 **Never runs**（禁止执行）。
+3. 认可这些设置后再点 **Use them**。如果有人在 Coscribe 之外修改了这些文件，应用会再次询问。
+
+## 各项设置存在哪里 {#what-a-folder-can-hold}
 
 | 文件 | 作用 |
 |---|---|
-| `.coscribe/memory.md` | Coscribe 在这个文件夹里每次开始对话时读的笔记：文件夹的用途、惯例、名称。 |
+| `.coscribe/memory.md` | 每次对话开始时读取的笔记，可以写文件夹的用途、惯例和名称。 |
 | `.coscribe/skills/<name>/SKILL.md` | 只在这个文件夹里生效的[技能](../customize/skills.md)。 |
-| `.coscribe/settings.json` | 权限规则（`allow`、`ask`、`deny`）和脚本的环境变量。 |
+| `.coscribe/settings.json` | 权限规则（`allow`、`ask`、`deny`）和传给脚本的设置值。 |
 | `.coscribe/mcp.json` | 这个文件夹使用的[连接器](../customize/connectors.md)。 |
 
-Coscribe 自己从不写 `memory.md`、`settings.json` 或 `mcp.json`，只有你会编辑它们。你发送的附件保存在 `.coscribe/uploads/` 里。
+`memory.md`、`settings.json` 和 `mcp.json` 由你维护，Coscribe 不会自行写入。对话附件保存在 `.coscribe/uploads/`。
 
-## 接受文件夹的设置 {#accept-a-folders-settings}
+## 规定哪些操作要先问你 {#permission-rules}
 
-文件夹里的设置可能来自任何能写这个文件夹的人，所以在你同意之前 Coscribe 不会照做。**Task details** 面板会显示 **What Coscribe knows about this folder**，列出文件夹带来的技能、连接器和规则，分为 **Runs without asking**、**Always asks** 和 **Never runs**，以及给脚本的变量。点 **Use them** 接受。
-
-只要这些文件在 Coscribe 之外被改动，它就会再问一次。
-
-## 权限规则 {#permission-rules}
-
-`.coscribe/settings.json` 的格式和 Claude Code 的设置文件相同：
+只想统一报告写法，可以跳过本节。需要规定哪些操作能直接执行时，编辑 `.coscribe/settings.json`。下面的例子允许编辑 `reports` 里的文件，运行后台命令前询问，禁止删除文件和读取匹配的 `.env` 文件。
 
 ```json
 {
@@ -39,14 +41,14 @@ Coscribe 自己从不写 `memory.md`、`settings.json` 或 `mcp.json`，只有�
 }
 ```
 
-一条规则是一个 Coscribe 工具名、一个用 `*` 匹配名称的模式，或者在它们后面用括号加上主参数的模式，比如 `Write(docs/*)`。和 Claude Code 一样，`Read` 也包括 Grep 和 Glob，`Edit` 也包括 Write 和 MultiEdit；路径模式可以用 `./` 开头，也可以用 `**`。用改名前的工具名写的规则（比如 `write_file`）仍然有效。规则只决定那些本来要等你批准的操作。**deny** 优先于 **ask**，**ask** 优先于 **allow**。
+这些规则只影响原本需要批准的操作。发生冲突时，`deny` 优先于 `ask`，`ask` 优先于 `allow`。请留意三项限制。
 
-有几条限制始终有效：
+- `allow` 无法免除对外操作的询问，例如通过连接器发送消息。
+- 单独一个 `*` 不能放行任何操作。
+- `ask` 在 **Auto** 模式下也会询问。
 
-- 规则永远不会放行离开你电脑的操作，比如通过连接器发消息；这类操作仍然会问。
-- 单独一个 `*` 不放行任何操作。
-- `ask` 规则在 **Auto** 模式下也会询问。
+规则写法沿用 Claude Code 的格式。可以填工具名、用 `*` 匹配名称，也可以在括号里限定主要参数，例如 `Write(docs/*)`。路径可用 `./` 开头，也支持 `**`。`Read` 包括 `Grep` 和 `Glob`，`Edit` 包括 `Write` 和 `MultiEdit`。旧工具名如 `write_file` 仍然有效。
 
-## 脚本的变量 {#variables-for-scripts}
+## 给脚本指定地区等信息 {#variables-for-scripts}
 
-`settings.json` 里的 `env` 值会传给这个文件夹里的脚本和命令。文件夹不能设置会改变运行哪个程序或流量去向的变量，比如 `PATH`、代理设置或 `PYTHONPATH`。
+上例通过 `env` 把 `REPORT_REGION` 设为 `East`，这个文件夹里的脚本和命令都能读到。文件夹不能设置会改变所运行程序或网络去向的变量，例如 `PATH`、代理设置或 `PYTHONPATH`。

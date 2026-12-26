@@ -9,6 +9,7 @@ plan file this Phase came from) for what this is and isn't proving yet.
 
 from __future__ import annotations
 
+import asyncio
 import errno
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
@@ -30,6 +31,7 @@ from langgraph.errors import GraphBubbleUp
 
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
 from .call_order import CallOrderMiddleware
+from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
 from .conversation_source import CheckpointConversations
 from .dsml_calls import repair_model_response
@@ -143,6 +145,16 @@ class _ApprovalMiddleware(HumanInTheLoopMiddleware):
     # Paused conversations resume at the node named in their checkpoint.
     name = "HumanInTheLoopMiddleware"
 
+    def __init__(self, refusal: Callable[[str, dict[str, Any]], str], **options: Any) -> None:
+        super().__init__(**options)
+        self.refusal = refusal
+
+    def _should_interrupt(self, tool_call: ToolCall, *args: Any) -> bool:
+        # Refused when it is dispatched (`_CatchToolErrorsMiddleware`), so there is nothing to ask.
+        if self.refusal(tool_call["name"], tool_call["args"]):
+            return False
+        return super()._should_interrupt(tool_call, *args)
+
     @staticmethod
     def _process_decision(
         decision: Any, tool_call: ToolCall, config: Any
@@ -215,13 +227,24 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
     interrupt still pauses (`state.next` populated) and resumes correctly
     with this middleware installed alongside it."""
 
-    def __init__(self, after: Callable[[Any, Any], Any] | None = None) -> None:
+    def __init__(
+        self,
+        after: Callable[[Any, Any], Any] | None = None,
+        refusal: Callable[[str, dict[str, Any]], str] | None = None,
+    ) -> None:
         super().__init__()
+        self.refusal = refusal or call_refusal(())
         # What a successful result goes through on its way back (turn_checks.repeat_note).
         self.after = after or (lambda request, result: result)
 
+    def _refuse(self, request: Any) -> None:
+        call = request.tool_call
+        if problem := self.refusal(call["name"], call["args"]):
+            raise ValueError(problem)
+
     def wrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
+            self._refuse(request)
             return self.after(request, handler(request))
         except GraphBubbleUp:
             raise
@@ -231,6 +254,7 @@ class _CatchToolErrorsMiddleware(AgentMiddleware):
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:
         try:
+            self._refuse(request)
             return self.after(request, await handler(request))
         except GraphBubbleUp:
             raise
@@ -307,7 +331,7 @@ def _every_call_answered(request: Any) -> Any:
     user message after the step's results, which every provider that reads
     images accepts."""
     messages, answered = answer_every_tool_call(list(request.messages))
-    messages, moved = pictures_as_user_message(messages)
+    messages, moved = pictures_as_user_message(messages, request.model)
     return request.override(messages=messages) if answered or moved else request
 
 
@@ -319,7 +343,10 @@ class _PatchModelCall(AgentMiddleware):
         self,
         request: Callable[[Any], Any] | None = None,
         response: Callable[[Any, Any], Any] | None = None,
+        *,
+        reads_files: bool = False,
     ) -> None:
+        self._reads_files = reads_files
         self._request = request or (lambda r: r)
         self._response = response or (lambda _, r: r)
         # LangChain refuses two middleware of one name.
@@ -333,7 +360,13 @@ class _PatchModelCall(AgentMiddleware):
         return self._response(request, handler(self._request(request)))
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
-        return self._response(request, await handler(self._request(request)))
+        # A user's workspace can be on a slow drive.
+        patched = (
+            await asyncio.to_thread(self._request, request)
+            if self._reads_files
+            else self._request(request)
+        )
+        return self._response(request, await handler(patched))
 
 
 def _completed_response(_request: Any, response: Any) -> Any:
@@ -541,12 +574,13 @@ def _dispatch(
     middleware: list[Any] = [CallOrderMiddleware()]
     if state is not None or redact is not None:
         effects = {
-            tool_name(t): meta for t in tools
+            tool_name(t): meta
+            for t in tools
             if (meta := get_tool_metadata(cast(Callable[..., Any], t))).risk_category != "READ"
         }
         receipts = RecordedEffects(state, effects) if state is not None and effects else None
         middleware.append(_RedactToolResultsMiddleware(redact or (lambda s: s), receipts))
-    middleware.append(_CatchToolErrorsMiddleware(after=repeat_note(tools)))
+    middleware.append(_CatchToolErrorsMiddleware(repeat_note(tools), call_refusal(tools)))
     return middleware
 
 
@@ -570,6 +604,8 @@ def build_langgraph_agent(
     open_tasks: Callable[[], str] | None = None,
     on_write: Callable[[Path, bool], None] | None = None,
     on_move: Callable[[Path, Path], None] | None = None,
+    request_notes: Callable[[Any], Any] | None = None,
+    on_context: Callable[[Any, Any], Any] | None = None,
 ) -> Any:
     """Build a LangGraph agent reusing coscribe's own ToolMetadata.
 
@@ -690,7 +726,7 @@ def build_langgraph_agent(
         interrupt_on.update(
             dict.fromkeys(question_tool_names_set, {"allowed_decisions": ["respond"]})
         )
-        middleware.append(_ApprovalMiddleware(interrupt_on=interrupt_on))
+        middleware.append(_ApprovalMiddleware(call_refusal(tools), interrupt_on=interrupt_on))
     if take_steers is not None:
         middleware.append(_SteerMiddleware(take_steers))
     if max_turns is not None:
@@ -700,7 +736,7 @@ def build_langgraph_agent(
     if auto_compact_tokens is not None:
         middleware += _compaction(model, auto_compact_tokens, open_tasks, tools)
 
-    middleware += turn_end(open_tasks, tools, resolve_file)
+    middleware += turn_end(open_tasks, tools, resolve_file, redact)
     middleware += [_PatchModelCall(_every_call_answered), _old_tool_ids()]
 
     final_tools = list(tools)
@@ -714,6 +750,10 @@ def build_langgraph_agent(
         final_tools.append(build_search_tools_tool(deferred))
         final_tools.append(build_use_tool_tool())
         middleware.append(DeferredToolMiddleware(core_names))
+    if request_notes is not None:
+        middleware.append(_PatchModelCall(request_notes, reads_files=True))
+    if on_context is not None:
+        middleware.append(_PatchModelCall(response=on_context))
     middleware.append(_PatchModelCall(without_reply_times, _completed_response))
 
     return create_agent(

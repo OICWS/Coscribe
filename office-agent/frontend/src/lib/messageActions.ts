@@ -1,11 +1,14 @@
+import { chat } from "./chatCopy";
+import { formatDate } from "./i18n";
 import { useMemo } from "react";
 import type { LogItem } from "../state/reducer";
+import type { ComposerDraft } from "./steerNotes";
 import { WAITING_ON_PERSON } from "./sessionSignals";
 import { originalToolId } from "./toolLabels";
 
 /** What a sent message's own Rewind and Edit do, and whether they can run now. */
 export interface MessageActions {
-  rewind: (turnIndex: number, text: string) => void;
+  rewind: (turnIndex: number, draft: ComposerDraft) => void;
   edit: (turnIndex: number, text: string) => void;
   /** Why neither can run now, or null when both can. The server refuses both mid-turn and while
    * an approval or a question waits, since either would race the history it truncates. */
@@ -16,7 +19,7 @@ export interface MessageActions {
 
 // A rewind only cuts the conversation: what these calls did to files, the computer or a connected
 // service stays. Matched by verb because connector tools are named per service.
-const CHANGES = /_(write|edit|modify|add|set|format|recalc|delete|remove|move|rename|copy|apply|run|download|install|uninstall|duplicate|reorder|insert|replace|send|create|update|post|upload|spawn)_/;
+const CHANGES = /_(write|edit|modify|add|set|format|recalc|delete|remove|move|rename|copy|apply|run|download|install|uninstall|duplicate|reorder|insert|replace|send|create|update|post|upload|spawn|build|fill|crop|embed|recolor|merge|convert|accept|reject|extract|save)_/;
 // Changes to the conversation's own task list, which the rewind takes back with it.
 const CONVERSATION_ONLY = /^task_/;
 
@@ -49,7 +52,7 @@ export function messagesLeavingChanges(items: LogItem[]): Set<number> {
 export function fullTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDate(date, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 /** The sent messages' Rewind and Edit for the chat: disabled while a reply runs or something waits
@@ -62,7 +65,7 @@ export function useMessageActions(
 ): MessageActions | null {
   const leavesChanges = useMemo(() => messagesLeavingChanges(items), [items]);
   if (edit && rewind) {
-    return { edit, rewind, blocked: items.some(WAITING_ON_PERSON) ? "Answer the open request first" : null, leavesChanges };
+    return { edit, rewind, blocked: items.some(WAITING_ON_PERSON) ? chat("answer") : null, leavesChanges };
   }
-  return turnInFlight ? { edit: () => {}, rewind: () => {}, blocked: "Unavailable while working", leavesChanges } : null;
+  return turnInFlight ? { edit: () => {}, rewind: () => {}, blocked: chat("busy"), leavesChanges } : null;
 }

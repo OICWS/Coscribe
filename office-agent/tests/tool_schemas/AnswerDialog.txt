@@ -1,0 +1,6 @@
+AnswerDialog
+found through ToolSearch
+EXTERNAL | browser
+parameters: accept?:boolean, tab_id?:integer|string
+parameter schema: 290 chars, sha256 527f27aaa1
+description: 157 chars, sha256 99bbe14dd1

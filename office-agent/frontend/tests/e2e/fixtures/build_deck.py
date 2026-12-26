@@ -18,7 +18,8 @@ if sys.argv[3:] == ["4:3"]:
         <rect x="0" y="0" width="960" height="720" fill="#122a43"/>
         <rect x="72" y="76" width="88" height="8" fill="#5eeaca"/>
         <text x="72" y="164" font-size="26" fill="#5eeaca">FIELD NOTES   /   2026</text>
-        <text x="72" y="282" font-size="62" fill="#ffffff">Coastal survey</text>
+        <text x="72" y="282" font-size="62" fill="#ffffff">Coastal <tspan
+        font-weight="bold">survey</tspan></text>
         <text x="72" y="352" font-size="32" fill="#c4ddf0">North Atlantic</text>
         <circle cx="768" cy="564" r="100" fill="#3474a4"/>
         <circle cx="820" cy="564" r="60" fill="#5eeaca"/>

@@ -1,3 +1,6 @@
+import { findChatRanges } from "../lib/chatFindRanges";
+import { panelsCopy } from "../lib/panelsCopy";
+import { formatNumber } from "../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onFindStep } from "../lib/menuCommands";
 import { ArrowDownIcon, ArrowUpIcon, CloseIcon } from "./icons";
@@ -7,24 +10,6 @@ const CURRENT = "coscribe-find-current";
 
 function chatLog(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-testid="chat-log"]');
-}
-
-/** Every case-insensitive occurrence of `query` in the chat's text. A
- * match split across two elements (half bold, say) isn't found. */
-function findRanges(root: HTMLElement, query: string): Range[] {
-  const needle = query.toLocaleLowerCase();
-  const ranges: Range[] = [];
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = (node.nodeValue ?? "").toLocaleLowerCase();
-    for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) {
-      const range = document.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + needle.length);
-      ranges.push(range);
-    }
-  }
-  return ranges;
 }
 
 function clearHighlights() {
@@ -48,7 +33,7 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
 
   const search = useCallback(() => {
     const root = chatLog();
-    setRanges(root && query ? findRanges(root, query) : []);
+    setRanges(root && query ? findChatRanges(root, query) : []);
   }, [query]);
 
   useEffect(() => {
@@ -104,9 +89,9 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
     >
       <input
         ref={inputRef}
-        aria-label="Find in page"
+        aria-label={panelsCopy("find")}
         className="w-52 bg-transparent text-sm outline-none placeholder:text-[var(--muted)]"
-        placeholder="Find in page"
+        placeholder={panelsCopy("find")}
         value={query}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -123,15 +108,15 @@ export function FindInPage({ focusKey, onClose }: { focusKey: number; onClose: (
         }}
       />
       <span className="min-w-12 text-right text-xs tabular-nums text-[var(--muted)]" aria-live="polite">
-        {query ? `${current + 1}/${ranges.length}` : ""}
+        {query ? `${formatNumber(current + 1)}/${formatNumber(ranges.length)}` : ""}
       </span>
-      <button type="button" aria-label="Previous match" className={iconButton} disabled={ranges.length === 0} onClick={() => step(-1)}>
+      <button type="button" aria-label={panelsCopy("prevMatch")} className={iconButton} disabled={ranges.length === 0} onClick={() => step(-1)}>
         <ArrowUpIcon className="h-4 w-4" />
       </button>
-      <button type="button" aria-label="Next match" className={iconButton} disabled={ranges.length === 0} onClick={() => step(1)}>
+      <button type="button" aria-label={panelsCopy("nextMatch")} className={iconButton} disabled={ranges.length === 0} onClick={() => step(1)}>
         <ArrowDownIcon className="h-4 w-4" />
       </button>
-      <button type="button" aria-label="Close find" className={iconButton} onClick={onClose}>
+      <button type="button" aria-label={panelsCopy("closeFind")} className={iconButton} onClick={onClose}>
         <CloseIcon className="h-4 w-4" />
       </button>
     </div>

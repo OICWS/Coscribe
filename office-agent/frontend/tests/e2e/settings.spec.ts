@@ -156,25 +156,44 @@ test("Plugins tab: a skill switched off from its menu shows Off, and back on", a
   await expect(row.getByText("Off", { exact: true })).toHaveCount(0);
 });
 
-test("General tab: the interface font changes the whole interface, not only the chat", async ({ page }) => {
-  await page.goto(freshThreadPath("interface-font"));
-  await waitForConnected(page);
-  const fontOf = (selector: string) =>
-    page.evaluate((s) => getComputedStyle(document.querySelector(s) as Element).fontFamily, selector);
-  const original = await page.evaluate(() => document.documentElement.dataset.interfaceFont ?? "default");
-  const restore = { default: "Figtree", system: "The system's own font", dyslexic: "OpenDyslexic" }[original] ?? "Figtree";
-
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Interface font" }).click();
-  await page.getByRole("menuitemradio", { name: "OpenDyslexic" }).click();
-  await page.getByRole("button", { name: "Close settings" }).click();
+test("General tab: Default and System are the only interface fonts and survive reload", async ({ page, request }) => {
+  const prior = (await (await request.get("/api/config")).json()).COSCRIBE_INTERFACE_FONT;
+  const setFont = async (font: string) => {
+    const response = await request.post("/api/config", { data: { updates: { COSCRIBE_INTERFACE_FONT: font } } });
+    expect(await response.json()).toMatchObject({ rejected: {}, restart_required: false });
+  };
+  await setFont("default");
   try {
-    expect(await fontOf("textarea")).toContain("OpenDyslexic");
-    expect(await fontOf("body")).toContain("OpenDyslexic");
-  } finally {
+    await page.goto(freshThreadPath("interface-font"));
+    await waitForConnected(page);
+    const fontOf = (selector: string) =>
+      page.evaluate((s) => getComputedStyle(document.querySelector(s) as Element).fontFamily, selector);
+    const fontMenu = page.getByRole("button", { name: "Interface font" });
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Interface font" }).click();
-    await page.getByRole("menuitemradio", { name: restore, exact: true }).click();
+    await expect(fontMenu).toHaveText("Default");
+    await fontMenu.click();
+    await expect(page.getByRole("menuitemradio")).toHaveText(["Default", "System"]);
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
+    await page.getByRole("menuitemradio", { name: "System", exact: true }).click();
+    expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
+    await page.getByRole("button", { name: "Close settings" }).click();
+    expect(await fontOf("textarea")).toMatch(/^system-ui/);
+    expect(await fontOf("body")).toMatch(/^system-ui/);
+    await page.evaluate(() => localStorage.removeItem("coscribe-appearance"));
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-interface-font", "system");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(fontMenu).toHaveText("System");
+    await fontMenu.click();
+    const resaved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
+    await page.getByRole("menuitemradio", { name: "Default", exact: true }).click();
+    expect(await (await resaved).json()).toMatchObject({ rejected: {}, restart_required: false });
+    await page.getByRole("button", { name: "Close settings" }).click();
+    expect(await fontOf("textarea")).toMatch(/^"?Figtree/);
+    expect(await fontOf("body")).toMatch(/^"?Figtree/);
+    expect((await (await request.get("/api/config")).json()).COSCRIBE_INTERFACE_FONT).toBe("default");
+  } finally {
+    await setFont(prior ?? "default");
   }
 });
 
@@ -273,4 +292,109 @@ test("the permission menu offers Bypass only after it is allowed in Settings", a
   } finally {
     await set(earlier ?? "false");
   }
+});
+
+test.describe("App language", () => {
+  test.afterEach(async ({ request }) => {
+    // All specs in this shard share one backend, even when a failed test has lost its page.
+    const response = await request.post("/api/config", { data: { updates: { COSCRIBE_UI_LANGUAGE: "en" } } });
+    expect(await response.json()).toMatchObject({ rejected: {}, restart_required: false });
+    expect((await (await request.get("/api/config")).json()).COSCRIBE_UI_LANGUAGE).toBe("en");
+  });
+
+  test("General changes language in place and restores it from the server on reload", async ({ page }) => {
+    await page.goto(freshThreadPath("app-language"));
+    await waitForConnected(page);
+    const root = page.locator("html");
+    await expect(root).toHaveAttribute("lang", "en");
+    const open = page.getByRole("button", { name: "Settings", exact: true });
+    await open.click();
+    await page.getByRole("button", { name: "App language" }).click();
+    await expect(page.getByRole("menuitemradio")).toHaveText(["English", "简体中文"]);
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
+    await page.getByRole("menuitemradio", { name: "简体中文" }).click();
+    await expect(root).toHaveAttribute("lang", "zh-CN");
+    await expect(root).toHaveAttribute("data-interface-font", "default");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Figtree/);
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"?Figtree/);
+    await expect(page.getByRole("button", { name: "界面字体" })).toHaveText("默认");
+    await expect(page.getByRole("heading", { name: "外观" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "常规", exact: true })).toHaveAttribute("aria-current", "page");
+    expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
+
+    const search = page.getByRole("combobox", { name: "搜索设置" });
+    await search.fill("App language");
+    await page.getByRole("option", { name: /应用语言/ }).click();
+    await expect(page.locator('[data-setting-label="应用语言"]')).toHaveClass(/setting-flash/);
+    const nav = page.locator("nav");
+    await expect(nav.getByRole("button", { name: "技能", exact: true })).toHaveText("技能");
+    await expect(nav.getByRole("button", { name: "插件", exact: true })).toHaveText("插件");
+    await expect(nav.getByRole("button", { name: "品牌样式" })).toBeVisible();
+    for (const term of ["插件", "Plugins", "Connectors", "Integrations", "MCP"]) {
+      await search.fill(term);
+      await expect(page.getByRole("option", { name: "插件", exact: true })).toBeVisible();
+    }
+    await search.fill("zzz-no-such-setting");
+    await expect(page.getByRole("listbox")).toContainText("换个关键词");
+    await search.fill("令牌");
+    await expect(page.getByRole("option", { name: "密钥", exact: true })).toBeVisible();
+    await search.fill("Providers");
+    await expect(page.getByRole("option", { name: "AI 服务商", exact: true })).toBeVisible();
+
+    await page.evaluate(() => localStorage.removeItem("coscribe-appearance"));
+    await page.reload();
+    await expect(root).toHaveAttribute("lang", "zh-CN");
+    await page.locator('[data-tour="sidebar"]').hover();
+    await expect(page.getByRole("button", { name: "新建对话", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveText("简体中文");
+    await expect(page.getByRole("heading", { name: "对话", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "默认权限模式" }).click();
+    const modes = page.getByRole("menu", { name: "默认权限模式" }).getByRole("menuitemradio");
+    await expect(modes).toHaveText([/^每次询问.*命令/, /^自动接受编辑.*删除工作区文件/, /^先出方案.*确认方案/, /^帮我判断.*放行还是拦截/]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("switch", { name: "允许使用完全访问权限" })).toBeVisible();
+    await page.getByRole("button", { name: "应用语言" }).click();
+    await page.getByRole("menuitemradio", { name: "English" }).click();
+    await expect(root).toHaveAttribute("lang", "en");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Figtree/);
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(page.getByRole("status")).toHaveText("Saved");
+  });
+
+  test("Chinese settings explain rejected changes and a failed connection without raw errors", async ({ page, request }) => {
+    await request.post("/api/config", { data: { updates: { COSCRIBE_UI_LANGUAGE: "zh-CN" } } });
+    await page.goto(freshThreadPath("plain-chinese"));
+    await page.getByRole("button", { name: /固定侧栏/ }).waitFor();
+    await expect(page.getByTestId("model-pill")).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+    const loaded = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "GET");
+    await page.getByRole("button", { name: "设置", exact: true }).click();
+    await loaded;
+    const raw = "401 API key token timeout";
+    await page.route("**/api/config", (route) => route.request().method() === "POST"
+      ? route.fulfill({ json: { rejected: { COSCRIBE_BACKGROUND_AGENTS: raw }, restart_required: false } })
+      : route.continue());
+    await page.getByRole("switch", { name: "后台助手", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "有些设置" })).toHaveText("有些设置没能保存。请检查刚改过的内容，再试一次。");
+    await expect(page.getByRole("heading", { name: "网络代理" })).toBeHidden();
+    await page.getByRole("combobox", { name: "搜索设置" }).fill("Proxy");
+    await page.getByRole("option", { name: /网络代理/ }).click();
+    await expect(page.getByRole("heading", { name: "网络代理" })).toBeVisible();
+    await page.route("**/api/settings/proxy", (route) => route.fulfill({ status: 422, json: { error: raw } }));
+    await page.getByRole("button", { name: "手动设置代理" }).click();
+    await page.getByLabel("代理地址", { exact: true }).fill("wrong");
+    await page.getByRole("heading", { name: "网络代理" }).click();
+    await expect(page.getByText(/未能保存网络代理/)).toBeVisible();
+    await page.route("**/api/settings/proxy", (route) => route.fulfill({
+      json: { ...route.request().postDataJSON(), mode: "manual", password_set: false, keychain: true },
+    }));
+    await page.route("**/api/settings/proxy/test", (route) => route.fulfill({
+      json: { ok: false, status: null, target: "example.com", proxy: "localhost:1234", error: "The proxy asks for a user name and password, or did not accept these." },
+    }));
+    await page.getByLabel("代理地址", { exact: true }).fill("localhost:1234");
+    await page.getByRole("heading", { name: "网络代理" }).click();
+    await expect(page.getByText(/已保存，但连接失败。请核对代理的用户名和密码/)).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(raw);
+  });
 });

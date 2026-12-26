@@ -100,19 +100,22 @@ protected_modules = [
     "coscribe.tools.plugin_sources",
     "coscribe.tools.pptx_templates",
     "coscribe.tools.presentations",
+    "coscribe.tools._change_notes", "coscribe.tools._changed_slides",
     "coscribe.tools._chart_data",
     "coscribe.tools._check_document",
-    "coscribe.tools._compare_documents",
+    "coscribe.tools._compare_documents", "coscribe.tools._deck_texts",
     "coscribe.tools._doc_marker",
     "coscribe.tools._document_commit",
     "coscribe.tools._docx_chart",
     "coscribe.tools._edit_every_format",
     "coscribe.tools._file_locks",
     "coscribe.tools._files_written",
+    "coscribe.tools._known_fields",
     "coscribe.tools._move_doc",
     "coscribe.tools._native_docx_tracks",
     "coscribe.tools._office_bins",
     "coscribe.tools._office_com",
+    "coscribe.tools._office_layout",
     "coscribe.tools._office_search",
     "coscribe.tools._output_truncation",
     "coscribe.tools._page_check",
@@ -127,7 +130,7 @@ protected_modules = [
     "coscribe.tools._svg_preview",
     "coscribe.tools._svg_slide",
     "coscribe.tools._thumbnail",
-    "coscribe.tools._workspace",
+    "coscribe.tools._table_row", "coscribe.tools._what_changed", "coscribe.tools._workspace",
 ]
 
 [[component]]
@@ -237,6 +240,13 @@ owner = ["@OICWS"]
 [[component]]
 name = "thread_paths"
 path = "office-agent/src/coscribe/thread_paths.py"
+layer = "runtime | config"
+core = true
+owner = ["@OICWS"]
+
+[[component]]
+name = "state_files"
+path = "office-agent/src/coscribe/state_files.py"
 layer = "runtime | config"
 core = true
 owner = ["@OICWS"]
@@ -450,8 +460,8 @@ consumers = [
 
 [[component.checks]]
 cwd = "office-agent"
-run = "python -m pytest -q packages/coscribe-xlsx/tests tests/test_verified_xlsx.py tests/test_xlsx_calculation_verification.py tests/test_xlsx_pivots.py tests/test_evals_preservation.py"
-tests = ["packages/coscribe-xlsx/tests/test_*.py", "tests/test_verified_xlsx.py", "tests/test_xlsx_calculation_verification.py", "tests/test_xlsx_pivots.py", "tests/test_evals_preservation.py"]
+run = "python -m pytest -q packages/coscribe-xlsx/tests tests/test_verified_xlsx.py tests/test_xlsx_calculation_verification.py tests/test_xlsx_pivots.py tests/test_evals_preservation.py tests/test_edit_check_mutations.py"
+tests = ["packages/coscribe-xlsx/tests/test_*.py", "tests/test_verified_xlsx.py", "tests/test_xlsx_calculation_verification.py", "tests/test_xlsx_pivots.py", "tests/test_evals_preservation.py", "tests/test_edit_check_mutations.py"]
 requires = "Install the local workspace engines with the app."
 
 [[component]]
@@ -469,8 +479,8 @@ consumers = [
 
 [[component.checks]]
 cwd = "office-agent"
-run = "python -m pytest -q packages/coscribe-docx/tests tests/test_verified_docx.py tests/test_evals_preservation.py"
-tests = ["packages/coscribe-docx/tests/test_*.py", "tests/test_verified_docx.py", "tests/test_evals_preservation.py"]
+run = "python -m pytest -q packages/coscribe-docx/tests tests/test_verified_docx.py tests/test_evals_preservation.py tests/test_edit_check_mutations.py"
+tests = ["packages/coscribe-docx/tests/test_*.py", "tests/test_verified_docx.py", "tests/test_evals_preservation.py", "tests/test_edit_check_mutations.py"]
 requires = "Install the local workspace engines with the app."
 
 [[component]]

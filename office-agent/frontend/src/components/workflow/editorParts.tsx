@@ -1,3 +1,4 @@
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
 import type { ReactNode } from "react";
 import { withFailure } from "./failureWords";
 import { inputClass } from "../../lib/formStyles";
@@ -19,10 +20,10 @@ import { SelectMenu } from "../SelectMenu";
 import { VarToken } from "./parts";
 
 const FIELD_TYPE_LABEL: Record<OutputFieldType, string> = {
-  text: "Text",
-  number: "Number",
-  boolean: "Yes / no",
-  list: "List",
+  get text() { return taskFieldsText("text"); },
+  get number() { return taskFieldsText("number"); },
+  get boolean() { return taskFieldsText("yesNo"); },
+  get list() { return taskFieldsText("list"); },
 };
 
 export interface EditorContext {
@@ -51,12 +52,12 @@ export function ValuesHint({ context }: { context: EditorContext }) {
   if (roots.length === 0) return null;
   return (
     <div className="mt-1.5 flex flex-wrap items-baseline gap-1.5 text-xs text-[var(--muted)]">
-      <span>Available:</span>
+      <span>{taskFieldsText("available")}</span>
       {roots.map((name) => (
         <VarToken key={name} name={name} isInput={context.inputNames.has(name)} />
       ))}
       <span>
-        -- write <span className="font-mono">{"{{name}}"}</span> to use one.
+        {taskFieldsText("write")} <span className="font-mono">{"{{name}}"}</span> {taskFieldsText("toUseOne")}
       </span>
     </div>
   );
@@ -70,20 +71,20 @@ export function SaveAsField<T extends ToolStep | ScriptStep | LLMStep | AgentSte
   const invalid = value !== "" && !IDENTIFIER.test(value);
   return (
     <div className="max-w-xs">
-      <FieldLabel htmlFor={`${step.id}-save-as`}>Save result as</FieldLabel>
+      <FieldLabel htmlFor={`${step.id}-save-as`}>{taskFieldsText("saveResultAs")}</FieldLabel>
       <input
         id={`${step.id}-save-as`}
         spellCheck={false}
         className={`${inputClass} font-mono text-[12.5px]`}
         value={value}
         aria-invalid={invalid}
-        placeholder={step.kind === "llm" ? "required" : "not saved"}
+        placeholder={step.kind === "llm" ? taskFieldsText("required") : taskFieldsText("notSaved")}
         onChange={(e) => onChange({ ...step, save_as: e.target.value.trim() || (step.kind === "llm" ? "" : null) })}
       />
       <p className={`mt-1 text-xs ${invalid ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
         {invalid
-          ? "Lowercase letters, digits and _, starting with a letter."
-          : "Renaming it updates the later steps that read it."}
+          ? taskFieldsText("lowercaseLettersDigitsAndStartingWith")
+          : taskFieldsText("renamingItUpdatesTheLaterSteps")}
       </p>
     </div>
   );
@@ -111,9 +112,9 @@ export function OutputFieldsTable({
       {fields.length > 0 && (
         <div className="overflow-hidden rounded-lg border border-[var(--border)]">
           <div className="grid grid-cols-[minmax(0,160px)_120px_minmax(0,1fr)_32px] bg-[var(--card-bg)] text-xs text-[var(--muted)]">
-            <div className="px-3 py-2">Field</div>
-            <div className="px-3 py-2">Type</div>
-            <div className="px-3 py-2">Meaning</div>
+            <div className="px-3 py-2">{taskFieldsText("field")}</div>
+            <div className="px-3 py-2">{taskFieldsText("type")}</div>
+            <div className="px-3 py-2">{taskFieldsText("meaning")}</div>
             <div />
           </div>
           {fields.map((field, index) => {
@@ -125,7 +126,7 @@ export function OutputFieldsTable({
               >
                 <div className="px-1.5 py-1">
                   <input
-                    aria-label={`Field ${index + 1} name`}
+                    aria-label={taskFieldsText("fieldName", { v1: index + 1 })}
                     aria-invalid={invalid}
                     spellCheck={false}
                     className={`${inputClass} border-transparent py-1 font-mono text-[12.5px] ${invalid ? "text-[var(--danger)]" : ""}`}
@@ -135,7 +136,7 @@ export function OutputFieldsTable({
                 </div>
                 <div className="px-1.5 py-1">
                   <SelectMenu
-                    ariaLabel={`Type of field ${index + 1}`}
+                    ariaLabel={taskFieldsText("typeOfField", { v1: index + 1 })}
                     variant="field"
                     triggerClassName="border-transparent py-1"
                     value={field.type}
@@ -145,17 +146,17 @@ export function OutputFieldsTable({
                 </div>
                 <div className="px-1.5 py-1">
                   <input
-                    aria-label={`Meaning of field ${index + 1}`}
+                    aria-label={taskFieldsText("meaningOfField", { v1: index + 1 })}
                     className={`${inputClass} border-transparent py-1`}
                     value={field.description}
-                    placeholder="What it should contain"
+                    placeholder={taskFieldsText("whatItShouldContain")}
                     onChange={(e) => setField(index, { description: e.target.value })}
                   />
                 </div>
                 <div>
                   {fields.length > minimum && (
                     <RemoveButton
-                      label={`Remove field ${field.name || index + 1}`}
+                      label={taskFieldsText("removeField", { v1: field.name || index + 1 })}
                       onClick={() => onChange(fields.filter((_, i) => i !== index))}
                     />
                   )}
@@ -169,7 +170,7 @@ export function OutputFieldsTable({
         <AddRowButton
           onClick={() => onChange([...fields, { name: `field${fields.length + 1}`, type: "text", description: "" }])}
         >
-          Add a field
+          {taskFieldsText("addAField")}
         </AddRowButton>
       </div>
     </div>
@@ -187,7 +188,7 @@ export function IrreversibleToggle<T extends ToolStep | AgentStep>({
     <label className="flex items-start gap-2.5 text-sm">
       <ToggleSwitch
         on={step.irreversible}
-        label="Can't be undone"
+        label={taskFieldsText("canTBeUndone689")}
         // A step that can't be undone is never tried again on its own (decision 0032).
         onClick={() =>
           onChange(
@@ -198,10 +199,9 @@ export function IrreversibleToggle<T extends ToolStep | AgentStep>({
         }
       />
       <span>
-        Can’t be undone
+        {taskFieldsText("canTBeUndone")}
         <span className="block text-[13px] text-[var(--muted)]">
-          It submits, sends, pays or deletes something. A test run stops before it, so checking the workflow doesn’t
-          send anything.
+          {taskFieldsText("itSubmitsSendsPaysOrDeletes")}
         </span>
       </span>
     </label>

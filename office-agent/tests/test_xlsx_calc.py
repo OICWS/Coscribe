@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from coscribe.tools import _file_locks
+from coscribe import state_files
 from coscribe.tools.office.xlsx.calc import recalculate
 
 
@@ -93,7 +93,7 @@ def test_recalculation_retries_a_transient_windows_replace_error(
     book = Workbook()
     book.active.append(["=1+1"])
     book.save(path)
-    real_replace = _file_locks.os.replace
+    real_replace = state_files.os.replace
     attempts: list[Path] = []
 
     def replace(src: Path, target: Path) -> None:
@@ -102,10 +102,8 @@ def test_recalculation_retries_a_transient_windows_replace_error(
             raise PermissionError("File temporarily in use")
         real_replace(src, target)
 
-    monkeypatch.setattr(_file_locks, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(
-        _file_locks, "os", SimpleNamespace(getpid=_file_locks.os.getpid, replace=replace)
-    )
+    monkeypatch.setattr(state_files, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(state_files, "os", SimpleNamespace(replace=replace))
 
     assert recalculate(path)["status"] == "success"
     assert len(attempts) == 2
@@ -136,3 +134,27 @@ def test_a_defined_name_is_a_name_excel_knows(tmp_path: Path) -> None:
     book.save(path)
 
     assert recalculate(path)["unchecked"]["cells"] == ["Sheet!B1"]
+
+
+def test_a_result_is_worked_out_from_shown_texts_and_stored_with_its_escapes(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "escapes.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for row, text in enumerate(["_x005F_x0041_", "a_x000D_b", "a_x0001_&b", "Box005F_R12"], 1):
+        sheet.cell(row, 1, text)
+        sheet.cell(row, 2, f"=A{row}")
+        sheet.cell(row, 3, f"=LEN(A{row})")
+    sheet["D1"] = '="_x0041_"'
+    book.save(path)
+
+    assert recalculate(path)["status"] == "success"
+
+    values = load_workbook(path, data_only=True).active
+    assert [values.cell(row, 2).value for row in range(1, 5)] == [
+        values.cell(row, 1).value for row in range(1, 5)
+    ]
+    assert [values.cell(row, 3).value for row in range(1, 5)] == [7, 3, 4, 11]
+    assert values["D1"].value == "_x005F_x0041_"
+    assert load_workbook(path).active["D1"].value == '="_x0041_"'

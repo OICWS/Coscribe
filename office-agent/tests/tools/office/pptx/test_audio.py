@@ -83,9 +83,7 @@ def test_add_pptx_audio_on_click_trigger_uses_indefinite_delay(tmp_path: Path) -
     tools["WritePresentation"](path="deck.pptx", content="# Title\n- body")
     _write_wav(tmp_path / "narration.wav")
 
-    tools["AddAudio"](
-        path="deck.pptx", slide=1, audio_path="narration.wav", trigger="on-click"
-    )
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav", trigger="on-click")
 
     prs = Presentation(tmp_path / "deck.pptx")
     timing = prs.slides[0].element.find(f"{{{_P_NS}}}timing")
@@ -134,9 +132,7 @@ def test_add_pptx_audio_rejects_unknown_trigger(tmp_path: Path) -> None:
     _write_wav(tmp_path / "narration.wav")
 
     with pytest.raises(ValueError, match="Unknown trigger"):
-        tools["AddAudio"](
-            path="deck.pptx", slide=1, audio_path="narration.wav", trigger="bogus"
-        )
+        tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav", trigger="bogus")
 
 
 @pytest.mark.parametrize("extension", [".mp3", ".m4a", ".wav"])
@@ -179,14 +175,7 @@ def test_add_pptx_audio_rejects_missing_file(tmp_path: Path) -> None:
 
 
 def test_add_pptx_audio_two_calls_share_one_media_part(tmp_path: Path) -> None:
-    """Regression test for a real bug: python-pptx's own `PartFactory`
-    ships with no content-type registered for any media part, so
-    reopening a .pptx that already has one audio part loads it back as a
-    plain `Part` (no `.sha1`), and `get_or_add_media_part`'s own
-    dedup-by-sha1 lookup used to crash with `AttributeError: 'Part'
-    object has no attribute 'sha1'` on a second AddAudio call in
-    the same process -- hit for real before
-    `_register_audio_media_part_class` fixed it, not a hypothetical."""
+    """A sound read back from a file is a plain part, which python-pptx cannot compare."""
     tools = _tools_by_name(tmp_path)
     tools["WritePresentation"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
     _write_wav(tmp_path / "narration.wav")
@@ -310,3 +299,38 @@ def test_add_pptx_audio_survives_libreoffice_conversion_in_both_orders(
 
     convert_with_libreoffice(tmp_path / "deck.pptx", tmp_path)
     assert (tmp_path / "deck.pdf").is_file()
+
+
+@pytest.mark.parametrize("content_type", ["audio/wav", "audio/x-wav"])
+def test_a_deck_with_a_sound_takes_more_media(tmp_path: Path, content_type: str) -> None:
+    """The deck comes from another program: nothing in this process has seen its sound yet."""
+    from pptx import Presentation
+
+    tools = _tools_by_name(tmp_path)
+    tools["WritePresentation"](path="deck.pptx", content="# S1\n- a\n---\n# S2\n- b")
+    _write_wav(tmp_path / "narration.wav")
+    (tmp_path / "clip.mp4").write_bytes(b"clip")
+    tools["AddAudio"](path="deck.pptx", slide=1, audio_path="narration.wav")
+    with zipfile.ZipFile(tmp_path / "deck.pptx") as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    types = parts["[Content_Types].xml"]
+    parts["[Content_Types].xml"] = types.replace(b"audio/wav", content_type.encode())
+    with zipfile.ZipFile(tmp_path / "deck.pptx", "w") as archive:
+        for name, part in parts.items():
+            archive.writestr(name, part)
+
+    tools["AddVideo"](
+        path="deck.pptx",
+        slide=2,
+        video_path="clip.mp4",
+        left_in=1,
+        top_in=1,
+        width_in=2,
+        height_in=2,
+    )
+    tools["AddAudio"](path="deck.pptx", slide=2, audio_path="narration.wav")
+
+    Presentation(str(tmp_path / "deck.pptx"))
+    with zipfile.ZipFile(tmp_path / "deck.pptx") as archive:
+        media = [name for name in archive.namelist() if name.endswith((".wav", ".mp4"))]
+    assert len(media) == 2

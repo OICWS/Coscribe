@@ -18,3 +18,24 @@ it("keeps a closed object's draft when another object on the same slide is saved
   acknowledge();
   expect([...saved.values()]).toEqual(["first revised"]);
 });
+
+it("warns about a failed current draft without surfacing obsolete failures after retry", async () => {
+  const calls: ((response: Response) => void)[] = [];
+  vi.stubGlobal("fetch", () => new Promise<Response>(resolve => calls.push(resolve)));
+  const report = vi.fn();
+  const writer = slideWriter("thread", "retry.pptx", report);
+  const edit = { index: 1, text: "first" };
+  writer("v1", edit);
+  writer("v1", { ...edit, text: "newer" });
+  calls[1](new Response(null, { status: 500 }));
+  await vi.waitFor(() => expect(report).toHaveBeenCalledWith(
+    "Could not keep a private slide draft. Keep this panel open.",
+  ));
+  const saved = writer("v1", { ...edit, text: "retry" });
+  saved();
+  calls[3](Response.json({ accepted: true }));
+  calls[0](new Response(null, { status: 500 }));
+  calls[2](new Response(null, { status: 500 }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(report).toHaveBeenCalledTimes(1);
+});

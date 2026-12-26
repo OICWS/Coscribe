@@ -69,10 +69,11 @@ A successful write has already saved and checked the workbook. Cells in `recalc.
 keep the original cached result because the formula and its inputs stayed the same.
 Do not describe those results as freshly calculated. Compare `formula_results`
 with the inputs. Review `recalc`, `findings` and `saved_layout` (including the saved header
-and final row label). Fix concrete errors before delivery. Report checks that did not run.
+and final row label). Fix concrete errors before delivery, but leave `older_problems`, which
+the workbook had before the edit, unless the user asked for them. Report checks that did not run.
 Skip extra reads, scripts, scratch copies, cosmetic passes and separate recalculation.
 
 On `saved_as_copy` deliver that copy and leave the original untouched. A feature listed in
 `retained_in_copy` was put back into the copy and needs no manual repair. Tell the user
 where the copy is and what, if anything, is missing (`lost_in_copy` when provided,
-otherwise `lost_if_saved_over_original`).
+otherwise `lost_if_saved_over_original`). When a receipt has `not_kept`, name those settings too.

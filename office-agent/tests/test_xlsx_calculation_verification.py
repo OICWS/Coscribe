@@ -14,7 +14,7 @@ from openpyxl.worksheet.table import Table
 from coscribe.tools.office.xlsx import build_spreadsheet_tools, workbook_findings
 
 
-def _seed(path: Path, *sheets: dict[str, int | str]) -> None:
+def _seed(path: Path, *sheets: dict[str, int | str | tuple[str, str]]) -> None:
     """Seed native formula caches independently of the calculator being tested."""
     with ZipFile(path) as archive:
         parts = {name: archive.read(name) for name in archive.namelist()}
@@ -23,9 +23,14 @@ def _seed(path: Path, *sheets: dict[str, int | str]) -> None:
         root = etree.fromstring(parts[part])
         for address, value in cells.items():
             cell = root.find(f".//{{*}}c[@r='{address}']")
-            cell.find("{*}v").text = str(value)
-            if isinstance(value, str):
-                cell.set("t", "e")
+            if isinstance(value, tuple):
+                kind, stored = value
+                cell.set("t", kind)
+                cell.find("{*}v").text = stored
+            else:
+                cell.find("{*}v").text = str(value)
+                if isinstance(value, str):
+                    cell.set("t", "e")
         parts[part] = etree.tostring(root)
     with ZipFile(path, "w") as archive:
         for name, xml in parts.items():
@@ -40,6 +45,7 @@ def _write(path: Path, sheet: str, at: str, row: list[Any]) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("mac", [True, False])
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_date_system_applies_to_functions_and_dependents(tmp_path: Path, mac: bool) -> None:
     path = tmp_path / "dates.xlsx"
     book = Workbook()
@@ -163,6 +169,7 @@ def test_1904_date_warning_does_not_spread_to_independent_table_caches(tmp_path:
     assert path.read_bytes() == before
 
 
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_unrelated_edit_keeps_structured_formula_caches(tmp_path: Path) -> None:
     path = tmp_path / "purchases.xlsx"
     _purchases(path, False)
@@ -330,3 +337,134 @@ def test_long_table_does_not_hide_the_unverified_summary(tmp_path: Path) -> None
     with pytest.raises(ValueError, match="unverified.*Summary!B2.*Summary!B3.*11 more"):
         recalc(path=path.name)
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("tool", ["write", "recalculate"])
+@pytest.mark.parametrize(
+    ("cached", "value"),
+    [(("n", "42"), 42), (("str", "saved text"), "saved text"), (("b", "1"), True)],
+    ids=["number", "text", "boolean"],
+)
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_refuses_to_replace_saved_value_with_new_name_error(
+    tmp_path: Path, tool: str, cached: tuple[str, str], value: Any
+) -> None:
+    path = tmp_path / "custom.xlsx"
+    book = Workbook()
+    book.active.append([2, "=CUSTOMDOUBLE(A1)", "old label"])
+    book.save(path)
+    _seed(path, {"B1": cached})
+    before = path.read_bytes()
+    assert load_workbook(path, data_only=True).active["B1"].value == value
+
+    with pytest.raises(ValueError, match=r"Formula value unverified at Sheet!B1.*#NAME\?"):
+        if tool == "write":
+            _write(path, "Sheet", "C1", ["new label"])
+        else:
+            recalc = next(
+                t
+                for t in build_spreadsheet_tools(tmp_path)
+                if t.__name__ == "RecalculateSpreadsheet"
+            )
+            recalc(path=path.name)
+
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("existing_copy", [False, True])
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_unverified_name_error_prevents_a_guarded_copy(tmp_path: Path, existing_copy: bool) -> None:
+    from .test_xlsx_blocks import _table, _with_sparklines
+
+    seed = _table(tmp_path / "table.xlsx")
+    book = load_workbook(seed)
+    book["Data"]["D2"] = "=CUSTOMDOUBLE(B2)"
+    book.save(seed)
+    path = _with_sparklines(seed)
+    _seed(path, {"D2": 3000})
+    copy = tmp_path / "sparkline (coscribe).xlsx"
+    if existing_copy:
+        copy.write_bytes(seed.read_bytes())
+
+    before = {item.name: item.read_bytes() for item in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match=r"Formula value unverified at Data!D2.*#NAME\?"):
+        _write(path, "Data", "A2", ["Updated rent"])
+
+    assert {item.name: item.read_bytes() for item in tmp_path.iterdir()} == before
+    assert not (tmp_path / "sparkline (coscribe 2).xlsx").exists()
+
+
+def test_name_error_guard_does_not_depend_on_the_capped_preview(tmp_path: Path) -> None:
+    from shutil import copyfile
+
+    from coscribe.tools.office.xlsx.calc import recalculate
+
+    path = tmp_path / "many.xlsx"
+    book = Workbook()
+    for _ in range(25):
+        book.active.append(["=NOSUCHFN(1)"])
+    protected = book.create_sheet("Last worksheet")
+    protected["A1"] = "=CUSTOMDOUBLE(21)"
+    book.save(path)
+    _seed(path, {}, {"A1": 42})
+    preview = tmp_path / "preview.xlsx"
+    copyfile(path, preview)
+    recalc = recalculate(preview)
+    assert recalc["total_errors"] == 26
+    assert len(recalc["error_locations"]["#NAME?"]) == 20
+    assert "Last worksheet!A1" not in recalc["error_locations"]["#NAME?"]
+    preview.unlink()
+    before = path.read_bytes()
+
+    with pytest.raises(ValueError, match=r"Formula value unverified at Last worksheet!A1.*#NAME\?"):
+        _write(path, "Last worksheet", "B1", ["new label"])
+
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_refuses_a_name_error_from_an_unchanged_conditional_formula(tmp_path: Path) -> None:
+    # A legitimate input can activate a previously unused name. A same-formula
+    # name failure cannot be verified without going beyond the staged workbook.
+    from coscribe.tools.office.xlsx.calc import evaluate
+
+    path = tmp_path / "conditional.xlsx"
+    book = Workbook()
+    book.active.append([0, "=IF(A1=1,MissingAuditRate,42)"])
+    book.save(path)
+    _seed(path, {"B1": 42})
+    before = path.read_bytes()
+    assert evaluate(path) == ({"Sheet": {"B1": 42.0}}, [], None)
+    comparison = tmp_path / "switch.xlsx"
+    book.active["A1"] = 1
+    book.save(comparison)
+    assert evaluate(comparison) == ({"Sheet": {"B1": "#NAME?"}}, [], None)
+    comparison.unlink()
+
+    with pytest.raises(ValueError, match=r"Formula value unverified at Sheet!B1.*#NAME\?"):
+        _write(path, "Sheet", "A1", [1])
+
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("cached", [None, "#NAME?", 42], ids=["unseeded", "existing-error", "edit"])
+def test_name_errors_outside_the_saved_unchanged_formula_guard(
+    tmp_path: Path, cached: int | str | None
+) -> None:
+    path = tmp_path / "outside.xlsx"
+    book = Workbook()
+    book.active.append([2, "=CUSTOMDOUBLE(A1)", "old label"])
+    book.save(path)
+    if cached is not None:
+        _seed(path, {"B1": cached})
+    if cached == 42:
+        result = _write(path, "Sheet", "B1", ["=NOSUCHFN(A1)"])
+    else:
+        result = _write(path, "Sheet", "C1", ["new label"])
+    if cached == "#NAME?":
+        assert "new_errors" not in result["receipt"]
+    else:
+        assert result["receipt"]["new_errors"] == ["Sheet!B1 #NAME?"]
+    assert load_workbook(path, data_only=True).active["B1"].value == "#NAME?"

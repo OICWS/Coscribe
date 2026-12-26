@@ -2,8 +2,8 @@
 
 What the quarterly human security review (decision 0009) reads. Every row names the code, the
 decision that explains it and the test that guards it, so the reviewer can start from the test
-and see what would break. Facts here were checked against the code on 2026-10-17; a row whose test
-is missing says so.
+and see what would break. Facts here were checked against the code on 2026-10-17, and section 4's listeners again on
+2026-12-20; a row whose test is missing says so.
 
 ## 1. Invariant paths
 
@@ -103,6 +103,8 @@ allowed host that echoes a value back, and encodings the redaction does not know
 | The connector sign-in callback | `localhost`, one fixed port, only during a sign-in | `runtime_lg/mcp_oauth.py` | the callback tests in `tests/web/test_connectors.py` |
 | The in-app browser's debugging port | loopback, a port Chromium picks (`--remote-debugging-port=0`) | `web/browser_panel.py` | `tests/test_browser_panel.py` |
 | The desktop shell's background-event stream | the same server, `/internal/` | `web/routes/internal.py` | no auth beyond being reachable, as the file says |
+| The event listener for tasks a program starts (decision 0040) | `127.0.0.1`, port 8790 by default, only while such a task is on | `web/webhook_listener.py` | the task's key, checked by its hash; a request with an `Origin` header is refused; over the per-task limits it answers 429 (`tests/web/test_webhook.py`) |
+| The standalone `coscribe-mcp` server over Streamable HTTP | `127.0.0.1`, port 8765 by default, only when started with HTTP | `packages/coscribe-mcp/src/coscribe_mcp/server.py` | the bearer token in `COSCRIBE_MCP_TOKEN`; read-only (`packages/coscribe-mcp/tests/test_server.py`) |
 
 Every request and WebSocket handshake passes `LocalOnlyGuard` (`web/local_guard.py`) first. The
 `Host` must be `localhost`, `127.0.0.1` or `::1` (or a name in `COSCRIBE_ALLOWED_HOSTS`, which
@@ -180,4 +182,3 @@ Text the model reads (files, pages, messages from other conversations) is covere
 2. Break one row of each section on purpose (flip a precedence in `approvals.py`, let a secret
    through the redaction, drop the host check) and see the named test fail.
 3. Read the audit log of a real week (`runtime_lg/audit.py` writes it under the state directory).
-4. Decide the open question in section 4 and record the answer in `docs/decisions/`.

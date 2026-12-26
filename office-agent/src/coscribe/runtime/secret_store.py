@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 import threading
 from collections.abc import Callable, Iterable
@@ -26,6 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from ..state_files import read_state, write_state
 from . import secrets as _secrets
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -94,19 +94,11 @@ class SecretStore:
         self.path = Path(state_dir) / "secrets.json"
         self.state_dir = Path(state_dir)
 
-    def _read(self) -> dict[str, dict[str, Any]]:
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return raw if isinstance(raw, dict) else {}
+    def _read(self, *, changing: bool = False) -> dict[str, dict[str, Any]]:
+        return read_state(self.path, dict, changing=changing)
 
     def _write(self, data: dict[str, dict[str, Any]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, self.path)
-        _secrets.harden_file_permissions(self.path)
+        write_state(self.path, data, indent=2, private=True)
 
     def entries(self) -> list[dict[str, Any]]:
         """Names, hosts and a login's user name, never values."""
@@ -144,7 +136,7 @@ class SecretStore:
         cleaned = clean_hosts(hosts)
         user = _clean_username(username)
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             entry = data.get(name)
             if value is None:
                 if entry is None:
@@ -209,7 +201,7 @@ class SecretStore:
         """Remove it, its keychain entry, and its place in every environment's
         list."""
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             entry = data.pop(name, None)
             if entry is None:
                 return False

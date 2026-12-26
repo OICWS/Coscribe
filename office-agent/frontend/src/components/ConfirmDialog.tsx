@@ -1,6 +1,8 @@
+import { copy } from "../lib/onboardingCopy";
 import { useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DIALOG_INSET_CLASS } from "../lib/titleBar";
+import { ModalDialog, useInModal } from "./ModalDialog";
 
 interface ConfirmDialogProps {
   title: string;
@@ -11,6 +13,7 @@ interface ConfirmDialogProps {
   onConfirm: () => void;
   /** "neutral" for a confirm that destroys nothing (an acknowledgement). */
   tone?: "danger" | "neutral";
+  modal?: boolean;
 }
 
 /** Shared styled confirm dialog -- matches SettingsModal's overlay/card
@@ -20,23 +23,32 @@ interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   description,
-  confirmLabel = "Delete",
-  cancelLabel = "Cancel",
+  confirmLabel = copy("delete"),
+  cancelLabel = copy("cancel"),
   onCancel,
   onConfirm,
   tone = "danger",
+  modal = false,
 }: ConfirmDialogProps) {
   const titleId = useId();
+  const inModal = useInModal() || modal;
+  const Frame = inModal ? ModalDialog : "div";
   // Portaled to document.body -- same fix, same reason as SettingsModal's
   // own (see its docstring): a modal rendered in place, deep in App's
   // tree, could end up painted under a sibling panel despite z-index math
   // saying otherwise.
   return createPortal(
-    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`} onClick={onCancel}>
+    <Frame
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`}
+      aria-labelledby={inModal ? titleId : undefined}
+      onClick={onCancel}
+      onCancel={inModal ? onCancel : undefined}
+      onKeyDown={inModal ? event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onCancel(); } } : undefined}
+    >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
+        role={inModal ? undefined : "dialog"}
+        aria-modal={inModal ? undefined : "true"}
+        aria-labelledby={inModal ? undefined : titleId}
         className="w-[min(360px,100vw-2rem)] rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] p-4 shadow-[var(--shadow)]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -65,7 +77,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>,
+    </Frame>,
     document.body,
   );
 }

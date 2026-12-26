@@ -75,8 +75,8 @@ export function slideGroups<T>(
       if (!bounds || !node.members.includes(member)) return false;
       const [l, t, w, h] = bounds;
       if (!(l <= x && x < l + w && t <= y && y < t + h)) return false;
-      // A background and a symbol can share one drawing. Leave the rest
-      // of that drawing available for ordinary selection and manual layout.
+      // A residual drawing also contains its background. Only the icon/ancestor
+      // hit selects the inspected tree; other drawing hits remain ordinary edits.
       return node.kind === "icon" || hit(member, x, y, node) !== null;
     }) ?? null;
   }

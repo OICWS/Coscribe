@@ -1,3 +1,5 @@
+import { formatNumber } from "../../lib/i18n";
+import { resultsText } from "../../lib/resultsCopy";
 import { useEffect, useState } from "react";
 import type { ScheduledRun } from "../../types/settings";
 import type { RunReport } from "../../types/workflow";
@@ -8,14 +10,14 @@ import { AddedStepsSection } from "./AddedStepsSection";
 
 function where(iteration: number[]): string {
   return iteration.length
-    ? ` · item ${iteration.map((i) => i + 1).join(".")}`
+    ? resultsText("item", { v1: iteration.map((i) => i + 1).join(".") })
     : "";
 }
 
 /** Cached input is billed far below new tokens, so a total alone overstates the cost. */
 export function tokenLine(tokens: number, cached?: number): string {
-  if (!cached) return `${tokens.toLocaleString()} tokens`;
-  return `${(tokens - cached).toLocaleString()} new tokens (+${cached.toLocaleString()} cached)`;
+  if (!cached) return resultsText("tokens", { v1: formatNumber(tokens) });
+  return resultsText("newTokensCached", { v1: formatNumber(tokens - cached), v2: formatNumber(cached) });
 }
 
 /** The steps an agent healed while running, and how to keep their fixes (decision 0030). */
@@ -34,13 +36,13 @@ function HealedSection({
 }) {
   return (
     <div>
-      <div className="font-medium">Healed while running</div>
+      <div className="font-medium">{resultsText("healedWhileRunning")}</div>
       {report.healed.map((item, index) => (
         <div key={index} className="text-[13px]">
           {item.title}
           {where(item.iteration)}: {item.did}
           <span className="text-[var(--muted)]">
-            {item.carried ? " -- the same fix as an earlier item" : ` -- it had failed: ${item.error}`}
+            {item.carried ? resultsText("theSameFixAsAnEarlier") : resultsText("itHadFailed", { v1: item.error })}
           </span>
         </div>
       ))}
@@ -56,10 +58,10 @@ function HealedSection({
 }
 
 const HOW: Record<NonNullable<RunReport["recovered"]>[number]["how"], string> = {
-  skipped: "skipped",
-  fallback: "ran the steps in its place",
-  item_skipped: "skipped the item",
-  added: "the run added steps for it",
+  get skipped() { return resultsText("skipped426"); },
+  get fallback() { return resultsText("ranTheStepsInItsPlace"); },
+  get item_skipped() { return resultsText("skippedTheItem"); },
+  get added() { return resultsText("theRunAddedStepsForIt"); },
 };
 
 /** What went wrong without stopping the run, and what ran because it stopped (decision 0032). */
@@ -70,14 +72,14 @@ function FailuresSection({ report }: { report: RunReport }) {
   const tries = new Map(retried.map((item) => [`${item.step_id}:${item.iteration.join(".")}`, item.attempts]));
   const triesOf = (item: { step_id: string; iteration: number[] }) => {
     const count = tries.get(`${item.step_id}:${item.iteration.join(".")}`);
-    return count ? ` after ${count} tries` : "";
+    return count ? resultsText("afterTries", { v1: count }) : "";
   };
   const worked = retried.filter((item) => item.worked);
   return (
     <>
       {recovered.length > 0 && (
         <div data-testid="report-recovered">
-          <div className="font-medium">Failed without stopping the run</div>
+          <div className="font-medium">{resultsText("failedWithoutStoppingTheRun")}</div>
           {recovered.map((item, index) => (
             <div key={index} className="text-[13px]">
               {item.title}
@@ -90,25 +92,25 @@ function FailuresSection({ report }: { report: RunReport }) {
       )}
       {worked.length > 0 && (
         <div>
-          <div className="font-medium">Worked when tried again</div>
+          <div className="font-medium">{resultsText("workedWhenTriedAgain")}</div>
           {worked.map((item, index) => (
             <div key={index} className="text-[13px]">
               {item.title}
-              {where(item.iteration)}: on try {item.attempts}
+              {where(item.iteration)}{resultsText("onTry")} {item.attempts}
             </div>
           ))}
         </div>
       )}
       {after.length > 0 && (
         <div>
-          <div className="font-medium">Ran because the run failed</div>
+          <div className="font-medium">{resultsText("ranBecauseTheRunFailed")}</div>
           {after.map((item, index) => (
             <div key={index} className="text-[13px]">
               {item.title}
               {item.status === "failed" ? (
-                <span className="text-[var(--danger)]"> -- it failed too: {item.error}</span>
+                <span className="text-[var(--danger)]"> {resultsText("itFailedToo")} {item.error}</span>
               ) : (
-                <span className="text-[var(--muted)]"> -- done</span>
+                <span className="text-[var(--muted)]"> {resultsText("done")}</span>
               )}
             </div>
           ))}
@@ -125,7 +127,7 @@ function DecidedSection({ report }: { report: RunReport }) {
     <>
       {report.assumed.length > 0 && (
         <div>
-          <div className="font-medium">Decided by the agent</div>
+          <div className="font-medium">{resultsText("decidedByTheAgent")}</div>
           {report.assumed.map((item, index) => (
             <div key={index} className="text-[13px]">
               {item.title}
@@ -136,7 +138,7 @@ function DecidedSection({ report }: { report: RunReport }) {
       )}
       {report.unanswered.length > 0 && (
         <div>
-          <div className="font-medium">No one answered, went on with the defaults</div>
+          <div className="font-medium">{resultsText("noOneAnsweredWentOnWith")}</div>
           {report.unanswered.map((item, index) => (
             <div key={index} className="text-[13px]">
               {item.title}
@@ -149,7 +151,7 @@ function DecidedSection({ report }: { report: RunReport }) {
   );
 }
 
-const TASK_ENDED: Record<string, string> = { done: "done", failed: "stopped", running: "not finished" };
+const TASK_ENDED: Record<string, string> = { get done() { return resultsText("done370"); }, get failed() { return resultsText("stopped"); }, get running() { return resultsText("notFinished"); } };
 
 /** The tasks its steps ran, and the version of each it ran (decision 0035). */
 function TasksSection({ report }: { report: RunReport }) {
@@ -157,11 +159,11 @@ function TasksSection({ report }: { report: RunReport }) {
   if (tasks.length === 0) return null;
   return (
     <div data-testid="report-tasks">
-      <div className="font-medium">Tasks it ran</div>
+      <div className="font-medium">{resultsText("tasksItRan")}</div>
       {tasks.map((item) => (
         <div key={item.step_id} className="text-[13px]">
-          “{item.name}”{item.version ? ` · version ${item.version}` : ""}
-          <span className="text-[var(--muted)]"> -- {TASK_ENDED[item.status ?? ""] ?? "not reached"}</span>
+          “{item.name}”{item.version ? resultsText("version", { v1: item.version }) : ""}
+          <span className="text-[var(--muted)]"> -- {TASK_ENDED[item.status ?? ""] ?? resultsText("notReached")}</span>
         </div>
       ))}
     </div>
@@ -174,7 +176,7 @@ function RememberedSection({ report, kept }: { report: RunReport; kept: boolean 
   if (remembered.length === 0) return null;
   return (
     <div>
-      <div className="font-medium">{kept ? "Kept for the next run" : "Not kept: the run didn't finish"}</div>
+      <div className="font-medium">{kept ? resultsText("keptForTheNextRun") : resultsText("notKeptTheRunDidnT")}</div>
       {remembered.map((item) => (
         <div key={item.step_id} className="min-w-0 truncate text-[13px]">
           {item.label || item.name}: <span className="text-[var(--muted)]">{memoryPreview(item.value)}</span>
@@ -210,8 +212,8 @@ export function RunReportCard({
   if (!report) return null;
   const versions = report.versions ?? [];
   const usage = [
-    versions.length ? `version ${versions.join(", ")}` : null,
-    report.tool_calls ? `${report.tool_calls} agent tool calls` : null,
+    versions.length ? resultsText("version366", { v1: versions.join(", ") }) : null,
+    report.tool_calls ? resultsText("agentToolCalls", { v1: report.tool_calls }) : null,
     report.tokens ? tokenLine(report.tokens, report.cached_tokens) : null,
   ].filter(Boolean);
   return (
@@ -220,23 +222,23 @@ export function RunReportCard({
       data-testid="run-report"
     >
       <div className="text-[13px] text-[var(--muted)]">
-        Report · {AUTONOMY_LABEL[report.autonomy]}
+        {resultsText("report")} {AUTONOMY_LABEL[report.autonomy]}
         {usage.length > 0 && ` · ${usage.join(" · ")}`}
       </div>
       {report.loops.map((loop) => (
         <div key={loop.step_id}>
-          {loop.title}: {loop.done} of {loop.total} done
-          {loop.skipped ? `, ${loop.skipped} skipped` : ""}
+          {loop.title}: {loop.done} {resultsText("of")} {loop.total} {resultsText("done370")}
+          {loop.skipped ? resultsText("skipped", { v1: loop.skipped }) : ""}
         </div>
       ))}
       {report.ended ? (
-        <div>Ended at “{report.ended.title}”: nothing to do this time.</div>
+        <div>{resultsText("endedAt")}{report.ended.title}{resultsText("nothingToDoThisTime")}</div>
       ) : (
-        report.not_done.length === 0 && (report.recovered ?? []).length === 0 && <div>Every step was done.</div>
+        report.not_done.length === 0 && (report.recovered ?? []).length === 0 && <div>{resultsText("everyStepWasDone")}</div>
       )}
       {report.not_done.length > 0 && (
         <div>
-          <div className="font-medium">Not done</div>
+          <div className="font-medium">{resultsText("notDone")}</div>
           {report.not_done.map((item, index) => (
             <div key={index} className="text-[13px]">
               {item.title}
@@ -264,7 +266,7 @@ export function RunReportCard({
       )}
       {report.irreversible.length > 0 && (
         <div>
-          <div className="font-medium">Done, can't be undone</div>
+          <div className="font-medium">{resultsText("doneCanTBeUndone")}</div>
           {report.irreversible.map((item, index) => (
             <div key={index} className="text-[13px]">
               {item.title}

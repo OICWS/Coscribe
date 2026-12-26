@@ -1,3 +1,4 @@
+import io
 import zipfile
 from pathlib import Path
 
@@ -283,6 +284,11 @@ def _language(path: Path) -> tuple[str | None, str | None, str | None]:
         ("", "# 報告\n\nこれはテストです。", ("en-US", "ja-JP", "游ゴシック")),
         ("", "# 보고서\n\n본문입니다.", ("en-US", "ko-KR", "맑은 고딕")),
         ("zh-Hant", "# 報告\n\n正文。", ("en-US", "zh-TW", "微軟正黑體")),
+        ("zh-Hant-TW", "# 報告\n\n正文。", ("en-US", "zh-TW", "微軟正黑體")),
+        ("zh-Hant-CN", "# 報告\n\n正文。", ("en-US", "zh-TW", "微軟正黑體")),
+        ("zh-Hans-CN", "# 报告\n\n正文。", ("en-US", "zh-CN", "微软雅黑")),
+        ("cmn-Hans-CN", "# 报告\n\n正文。", ("en-US", "zh-CN", "微软雅黑")),
+        ("ja-Jpan-JP", "# 報告\n\n本文。", ("en-US", "ja-JP", "游ゴシック")),
         ("en-gb", "# Report\n\nPlain text.", ("en-GB", None, "微软雅黑")),
     ],
 )
@@ -818,6 +824,42 @@ def test_replace_docx_text_marks_only_the_changed_portion(tmp_path: Path) -> Non
     assert inserted == {"gadgets"}
 
 
+def test_a_word_2007_file_takes_a_tracked_replacement(tmp_path: Path) -> None:
+    """Word 2007 declares no ``w14``, the namespace of the paragraph IDs an edit adds."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import qn
+
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+    w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+    path = tmp_path / "old.docx"
+    Document().save(path)
+    with zipfile.ZipFile(path) as package:
+        parts = {name: package.read(name) for name in package.namelist()}
+    parts["word/document.xml"] = f"""<w:document xmlns:ve="{mc}" xmlns:w="{w}"
+xmlns:shape="urn:shape"><w:body>
+<w:p><w:r><w:t>Delivery of 100 widgets</w:t></w:r></w:p>
+<w:p><w:r><ve:AlternateContent><ve:Choice xmlns:wps="urn:shape" Requires="wps"/>
+<ve:Fallback><w:t>shape</w:t></ve:Fallback></ve:AlternateContent></w:r></w:p>
+</w:body></w:document>""".encode()
+    with zipfile.ZipFile(path, "w") as package:
+        for name, data in parts.items():
+            package.writestr(name, data)
+
+    _tools_by_name(tmp_path)["ReplaceDocumentText"](
+        path="old.docx", find="widgets", replace="gadgets"
+    )
+
+    with zipfile.ZipFile(path) as package:
+        root = parse_xml(package.read("word/document.xml"))
+    assert [t.text for t in root.iter(qn("w:delText"))] == ["widgets"]
+    assert root.nsmap["w14"] == w14
+    assert root.get(f"{{{mc}}}Ignorable") == "w14"
+    assert all(p.get(f"{{{w14}}}paraId") for p in root.iter(qn("w:p")))
+    choice = next(root.iter(f"{{{mc}}}Choice"))
+    assert choice.nsmap["wps"] == "urn:shape"
+
+
 def test_accept_docx_tracked_changes_makes_insertions_permanent_and_removes_deletions(
     tmp_path: Path,
 ) -> None:
@@ -907,7 +949,7 @@ def test_tracked_edit_tools_still_validate_against_wml_xsd(tmp_path: Path) -> No
     # through the same validation gate WriteDocument does -- not just that
     # they produce *some* w:ins/w:del, but that the whole resulting tree
     # stays a schema-conformant document.
-    from coscribe_pptx._ooxml_validate import _WML_XSD, ooxml_errors
+    from coscribe_ooxml import WORD_SCHEMA, ooxml_errors
 
     tools = _tools_by_name(tmp_path)
     tools["WriteDocument"](path="c.docx", content=_CONTRACT_CONTENT)
@@ -916,7 +958,7 @@ def test_tracked_edit_tools_still_validate_against_wml_xsd(tmp_path: Path) -> No
     tools["ReplaceDocumentText"](path="c.docx", find="widgets", replace="gadgets")
 
     doc = Document(tmp_path / "c.docx")
-    assert ooxml_errors(doc.element, schema_path=_WML_XSD) == []
+    assert ooxml_errors(doc.element, schema_path=WORD_SCHEMA) == []
 
 
 def test_insert_docx_text_with_track_changes_false_edits_silently(tmp_path: Path) -> None:
@@ -1524,17 +1566,16 @@ def test_write_docx_paragraph_after_a_table_has_space_above(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("part", ["[Content_Types].xml", "word/_rels/document.xml.rels"])
 def test_comment_package_rejects_document_types(tmp_path: Path, part: str) -> None:
-    from coscribe.tools.office.docx._xml import _write_comments_part
+    from coscribe.tools.office.docx._review import add_comments
 
-    target = tmp_path / "comments.docx"
-    with zipfile.ZipFile(target, "w") as archive:
-        for name, root in [
-            ("[Content_Types].xml", "Types"),
-            ("word/_rels/document.xml.rels", "Relationships"),
-        ]:
-            prefix = f"<!DOCTYPE {root}>" if name == part else ""
-            archive.writestr(name, f"{prefix}<{root}/>")
-    before = target.read_bytes()
+    source = tmp_path / "plain.docx"
+    Document().save(str(source))
+    target = io.BytesIO()
+    with zipfile.ZipFile(source) as plain, zipfile.ZipFile(target, "w") as archive:
+        for name in plain.namelist():
+            data = plain.read(name)
+            if name == part:
+                data = data.replace(b"?>", b"?><!DOCTYPE x>", 1)
+            archive.writestr(name, data)
     with pytest.raises(ValueError, match="DOCTYPE"):
-        _write_comments_part(target, b"<comments/>")
-    assert target.read_bytes() == before
+        add_comments(target.getvalue(), "Ana", {0: "Check"})

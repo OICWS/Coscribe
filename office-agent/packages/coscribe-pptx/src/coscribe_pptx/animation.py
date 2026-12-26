@@ -8,6 +8,7 @@ from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
 
+from .transitions import insert_in_order, wrapped_timing
 from .xmlns import A_NS, P14_NS, P_NS, R_NS
 
 # Each preset is a real PowerPoint-exported `<p:cTn>` row (203 presets across entrance, emphasis,
@@ -87,27 +88,19 @@ AUDIO_TRIGGERS = frozenset({"auto", "on-click"})
 AUDIO_MARKER_SIZE_EMU = 457200
 
 
-def register_audio_media_part_class() -> None:
-    """Register `MediaPart` for every audio content type AddAudio
-    uses -- python-pptx's own `PartFactory.part_type_for` dict is a real,
-    documented extension point ("Client code can register a subclass of
-    |Part| to be used for a package blob based on its content type," per
-    its own docstring), but ships with nothing registered for *any*
-    media content type, audio or video. Without this, reopening a .pptx
-    that already has one audio/video part loads it back as a plain
-    |Part| (no `.sha1`), and `Package.get_or_add_media_part`'s own
-    dedup-by-sha1 lookup crashes with `AttributeError: 'Part' object has
-    no attribute 'sha1'` on every subsequent AddAudio call in the
-    same process -- confirmed by hitting exactly that crash on a second
-    call before adding this registration, not assumed. A one-time,
-    idempotent process-wide side effect, matching how the module-level
-    docstring already documents this file lazily importing `pptx`/`lxml`
-    inside functions rather than at module scope."""
-    from pptx.opc.package import PartFactory
-    from pptx.parts.media import MediaPart
+def let_media_be_compared(package: Any) -> None:
+    """python-pptx finds a sound or video that the deck already has by its hash, which only the
+    media types it registers can give. A sound read back from a file is a plain part without one,
+    so adding any media to such a deck failed."""
+    from hashlib import sha1
 
-    for content_type in AUDIO_CONTENT_TYPES.values():
-        PartFactory.part_type_for[content_type] = MediaPart
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    for rel in package.iter_rels():
+        if not rel.is_external and rel.reltype in (RT.MEDIA, RT.VIDEO):
+            part = rel.target_part
+            if not hasattr(part, "sha1"):
+                part.sha1 = sha1(part.blob, usedforsecurity=False).hexdigest()
 
 
 def _ctn_numeric_delay(ctn: Any) -> int:
@@ -263,11 +256,7 @@ def _instantiate_animation_preset_row(
 def _append_main_seq(root_child: Any, main_seq_id: int) -> Any:
     """Append a fresh, empty <p:seq> (mainSeq) to `root_child` (tmRoot's
     own <p:childTnLst>), returning mainSeq's own (also empty) childTnLst
-    for the caller to append its first <p:par> step into -- the shared
-    "add animation support to a slide" step, whether that slide has no
-    timing tree at all yet (`_new_timing_tree`) or already has one
-    without a mainSeq because `AddAudio` created it first
-    (`add_animation_step`'s own mainSeq-missing branch)."""
+    for the caller to append its first <p:par> step into."""
     from lxml import etree
 
     seq = etree.SubElement(root_child, f"{{{P_NS}}}seq", concurrent="1", nextAc="seek")
@@ -284,61 +273,56 @@ def _append_main_seq(root_child: Any, main_seq_id: int) -> Any:
     return main_child
 
 
-def _new_timing_tree(slide_element: Any) -> tuple[Any, Any]:
-    """Create `slide_element`'s (a <p:sld>) very first <p:timing> tree,
-    including its mainSeq -- the tmRoot/seq/mainSeq skeleton every
-    animation, regardless of trigger, lives under. Returns (timing,
-    mainSeq's own childTnLst)."""
-    from lxml import etree
-
-    timing = etree.SubElement(slide_element, f"{{{P_NS}}}timing")
-    tn_lst = etree.SubElement(timing, f"{{{P_NS}}}tnLst")
-    root_par = etree.SubElement(tn_lst, f"{{{P_NS}}}par")
-    root_ctn = etree.SubElement(
-        root_par, f"{{{P_NS}}}cTn", id="1", dur="indefinite", restart="never", nodeType="tmRoot"
-    )
-    root_child = etree.SubElement(root_ctn, f"{{{P_NS}}}childTnLst")
-    main_child = _append_main_seq(root_child, 2)
-    return timing, main_child
-
-
-def next_timing_id(timing: Any) -> int:
+def next_timing_id(timing: Any, used: int = 1) -> int:
     existing_ids = [
         int(element.get("id"))
         for element in timing.iter(f"{{{P_NS}}}cTn")
         if element.get("id") is not None
     ]
-    return max(existing_ids, default=2) + 1
+    return max(existing_ids, default=used) + 1
 
 
 def timing_root_child_list(slide_element: Any) -> Any:
-    """Return-or-create the <p:timing>'s tmRoot <p:cTn>'s own
-    <p:childTnLst> -- where <p:seq> (AddAnimation's mainSeq) and
-    <p:audio>/<p:video> (auto-playing media, AddAudio's own node)
-    live as siblings. Creates only the minimal tmRoot/childTnLst skeleton
-    if the slide has no <p:timing> yet -- deliberately *not* an empty
-    mainSeq: `CT_TimeNodeList` (mainSeq's own childTnLst type) requires
-    at least one child, so an empty <p:seq> is schema-invalid on its own,
-    confirmed by hitting exactly that real validation error before fixing
-    this. mainSeq is only ever added once an actual animation needs it
-    (see add_animation_step's own mainSeq-missing branch)."""
+    """Return or create the tmRoot's own `<p:childTnLst>`, where the animations' mainSeq and
+    media that plays by itself live side by side.
+
+    It creates no empty mainSeq: `CT_TimeNodeList` needs at least one child, so that is only
+    added with the first animation."""
     from lxml import etree
 
+    if wrapped_timing(slide_element) is not None:
+        raise ValueError(
+            "This slide's animations are written in a way that only newer PowerPoint versions "
+            "read, so a new one can't be added safely. Add it in PowerPoint."
+        )
     timing = slide_element.find(f"{{{P_NS}}}timing")
     if timing is None:
-        timing = etree.SubElement(slide_element, f"{{{P_NS}}}timing")
-        tn_lst = etree.SubElement(timing, f"{{{P_NS}}}tnLst")
-        root_par = etree.SubElement(tn_lst, f"{{{P_NS}}}par")
-        root_ctn = etree.SubElement(
+        timing = etree.Element(f"{{{P_NS}}}timing")
+        insert_in_order(slide_element, timing)
+    root = timing.find(f".//{{{P_NS}}}cTn[@nodeType='tmRoot']")
+    if root is None:
+        nodes = timing.find(f"{{{P_NS}}}tnLst")
+        if nodes is None:
+            nodes = etree.Element(f"{{{P_NS}}}tnLst")
+            timing.insert(0, nodes)
+        root_par = etree.SubElement(nodes, f"{{{P_NS}}}par")
+        root = etree.SubElement(
             root_par,
             f"{{{P_NS}}}cTn",
-            id="1",
+            id=str(next_timing_id(timing, 0)),
             dur="indefinite",
             restart="never",
             nodeType="tmRoot",
         )
-        return etree.SubElement(root_ctn, f"{{{P_NS}}}childTnLst")
-    return timing.find(f".//{{{P_NS}}}cTn[@nodeType='tmRoot']/{{{P_NS}}}childTnLst")
+    children = root.find(f"{{{P_NS}}}childTnLst")
+    if children is None:
+        children = etree.Element(f"{{{P_NS}}}childTnLst")
+        later = root.find(f"{{{P_NS}}}subTnLst")
+        if later is None:
+            root.append(children)
+        else:
+            later.addprevious(children)
+    return children
 
 
 _AUDIO_EXT_URI = "{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}"
@@ -511,25 +495,12 @@ def add_animation_step(
     where the very first animation on a slide still plays even if its
     own Start mode is "After Previous"."""
     node_type = _TRIGGER_NODE_TYPES[trigger]
+    root_child = timing_root_child_list(slide_element)
     timing = slide_element.find(f"{{{P_NS}}}timing")
-    if timing is None:
-        timing, main_child = _new_timing_tree(slide_element)
-        group = None
-    else:
-        main_child = timing.find(f".//{{{P_NS}}}cTn[@nodeType='mainSeq']/{{{P_NS}}}childTnLst")
-        if main_child is None:
-            # AddAudio already created this slide's <p:timing> tree
-            # without a mainSeq (an empty <p:seq> is itself schema-
-            # invalid, so it's only ever added once an animation needs
-            # it) -- add one now, alongside whatever audio/video nodes
-            # are already there, rather than discarding the tree.
-            root_child = timing.find(
-                f".//{{{P_NS}}}cTn[@nodeType='tmRoot']/{{{P_NS}}}childTnLst"
-            )
-            main_child = _append_main_seq(root_child, next_timing_id(timing))
-            group = None
-        else:
-            group = main_child[-1] if len(main_child) else None
+    main_child = timing.find(f".//{{{P_NS}}}cTn[@nodeType='mainSeq']/{{{P_NS}}}childTnLst")
+    if main_child is None:
+        main_child = _append_main_seq(root_child, next_timing_id(timing))
+    group = main_child[-1] if len(main_child) else None
 
     next_id = next_timing_id(timing)
 
@@ -544,10 +515,10 @@ def add_animation_step(
         if trigger != "on-click":
             # This slide has no existing animation to chain onto, so this
             # with-previous/after-previous call anchors a new group that
-            # starts on slide entry instead: it waits for mainSeq (id=2)
+            # starts on slide entry instead: it waits for mainSeq
             # itself to begin, not a click.
             begin_cond = etree.SubElement(outer_st, f"{{{P_NS}}}cond", evt="onBegin", delay="0")
-            etree.SubElement(begin_cond, f"{{{P_NS}}}tn", val="2")
+            etree.SubElement(begin_cond, f"{{{P_NS}}}tn", val=main_child.getparent().get("id"))
         outer_child = etree.SubElement(outer_ctn, f"{{{P_NS}}}childTnLst")
         _append_step(
             outer_child, step_id, row_id, shape_id, animation, duration_ms, node_type,
@@ -584,7 +555,8 @@ def ensure_paragraph_build(timing: Any, shape_id: int) -> None:
 
     bld_lst = timing.find(f"{{{P_NS}}}bldLst")
     if bld_lst is None:
-        bld_lst = etree.SubElement(timing, f"{{{P_NS}}}bldLst")
+        bld_lst = etree.Element(f"{{{P_NS}}}bldLst")
+        timing.find(f"{{{P_NS}}}tnLst").addnext(bld_lst)
     for existing in bld_lst.findall(f"{{{P_NS}}}bldP"):
         if existing.get("spid") == str(shape_id):
             return

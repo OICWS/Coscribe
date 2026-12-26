@@ -1,25 +1,25 @@
 name: E2E
 
-# Run the real server with a stub model on UI and server changes, nightly and on demand.
-# The merger checks the result on matching PRs. No model key is needed.
+# Run the real server with a stub model: nightly, by hand on any branch, and before a pull request
+# that changes the UI or the server merges. Too slow for every push. No model key is needed.
 "on":
   schedule:
     - cron: "31 21 * * *"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/e2e.yml"
-      - "office-agent/frontend/src/**"
-      - "office-agent/src/coscribe/web/**"
-      - "office-agent/src/coscribe/conversation/**"
-      - "office-agent/src/coscribe/workflows/**"
-      - "office-agent/src/coscribe/tools/office/**"
-      - "office-agent/frontend/tests/e2e/**"
-      - "office-agent/scripts/stub_llm.py"
+  # One merge candidate (candidate.yml), when it changes a path in merge_candidate.E2E_PATHS.
+  workflow_call:
+    inputs:
+      through:
+        description: The pull request a merge candidate ends with
+        type: string
+        required: true
+      heads:
+        description: The candidate's ordered `<number>:<sha>` entries
+        type: string
+        required: true
 
 concurrency:
-  group: e2e-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: e2e-${{ github.event_name }}-${{ github.ref }}-${{ inputs.through }}
 
 permissions:
   contents: read
@@ -28,18 +28,6 @@ defaults:
   run:
     shell: bash
     working-directory: office-agent
-
-env:
-  # The specs that pass against the stub model. This is the one list; a spec that is not
-  # here is left out for the reason given:
-  #   approval.spec.ts  needs a model that decides on its own to call a tool that asks first
-  #                     (the stub only calls the tool a message names, see slides.spec.ts)
-  #   chat.spec.ts      checks the model's answer ("4"); the stub only says "OK"
-  # A spec file in neither list fails the run, so a new spec is never skipped unnoticed.
-  EXCLUDED: approval chat
-  SPECS: >-
-    artifacts attachment chat-files code composer-drop-paste connector-setup connectors providers find labels model-picker navigation
-    files-panel panel-windows panels permissions workflow-agent workflow-approvals workflow-ask-and-wait workflow-autonomy workflow-memory-and-triggers workflow-connector-trigger workflow-webhook-trigger workflow-tasks-and-versions workflow-parallel-steps workflow-canvas workflow-failure-handling workflow-quick-edit workflow-run-canvas task-reach first-workspace rail-dialog secrets settings sidebar skill-plugins slides slides-panels slides-stage slides-drafts slides-foreign titlebar tool-rows plan-panel plan-proposal plan-comments image-annotation prompt-suggestion run-in-background design-systems doc-editor dashboard design-canvas toolbar python-interpreter capabilities output-notices message-actions slash-menu side-chat xlsx-preview question-cards activity-robot unified-previews
 
 jobs:
   playwright:
@@ -55,22 +43,32 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.heads && '0' || '1' }}
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
+          # A candidate runs with main's cache scope, so unmerged code must not save a cache there.
+          cache: ${{ !inputs.heads && 'pip' || '' }}
           cache-dependency-path: office-agent/uv.lock
+
+      - uses: ./.github/actions/candidate
+        if: inputs.heads
+        with:
+          heads: ${{ inputs.heads }}
 
       # Reads uv.lock for scripts/install_locked.py.
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.7"
+          enable-cache: ${{ !inputs.heads }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: npm
+          cache: ${{ !inputs.heads && 'npm' || '' }}
           cache-dependency-path: office-agent/frontend/package-lock.json
 
       # keyrings.alt gives secrets.spec.ts a keychain; a Linux runner has none. The dev extra brings
@@ -117,8 +115,9 @@ jobs:
           # shell does.
           shell="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f | sort | tail -n 1)"
           test -n "$shell" || { echo "Playwright's chrome-headless-shell is not installed"; exit 1; }
+          server="$PWD/scripts/e2e_server.py"
           (cd "$scratch" && COSCRIBE_LAUNCH_TOKEN=e2e-launch-token PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring \
-            COSCRIBE_PAGE_BROWSER="$shell" XDG_DATA_HOME="$scratch/xdg" nohup coscribe-web --port "$web_port" > "$scratch/web.log" 2>&1 &)
+            COSCRIBE_PAGE_BROWSER="$shell" XDG_DATA_HOME="$scratch/xdg" nohup python "$server" --port "$web_port" > "$scratch/web.log" 2>&1 &)
           (cd frontend && COSCRIBE_LAUNCH_TOKEN=e2e-launch-token nohup npx vite --host 127.0.0.1 --port "$vite_port" --strictPort > "$scratch/vite.log" 2>&1 &)
           for url in "http://127.0.0.1:$stub_port/v1/models" "$COSCRIBE_BACKEND/" "$base_url/static/"; do
             for _ in $(seq 60); do curl -sf "$url" > /dev/null && continue 2; sleep 1; done
@@ -134,12 +133,13 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
         run: |
           export PLAYWRIGHT_CHROMIUM_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')"
-          for f in tests/e2e/*.spec.ts; do
-            name="$(basename "$f" .spec.ts)"
-            case " $SPECS $EXCLUDED " in *" $name "*) ;; *) echo "$name.spec.ts is in neither SPECS nor EXCLUDED"; exit 1;; esac
-          done
-          files=()
-          for name in $SPECS; do files+=("tests/e2e/$name.spec.ts"); done
+          # The merged tree lists the specs, so a pull request that adds one runs it. What reads the
+          # list comes from main in a merge candidate, like this file: a pull request can't make it
+          # skip a listed spec.
+          git show "$GITHUB_SHA:office-agent/scripts/e2e_specs.py" > "$RUNNER_TEMP/e2e_specs.py"
+          python -I "$RUNNER_TEMP/e2e_specs.py" tests/e2e > "$RUNNER_TEMP/specs"
+          mapfile -t files < "$RUNNER_TEMP/specs"
+          test "${#files[@]}" -gt 0
           npx playwright test "${files[@]}" --shard="$SHARD/$SHARD_COUNT" --reporter=list,json,html --trace=retain-on-failure
 
       - name: Summary
@@ -175,7 +175,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report-${{ matrix.shard }}
+          name: playwright-report-${{ inputs.through && format('pr{0}-', inputs.through) }}${{ matrix.shard }}
           path: |
             office-agent/frontend/playwright-report/
             office-agent/frontend/test-results/
@@ -183,7 +183,7 @@ jobs:
             ${{ runner.temp }}/e2e-${{ matrix.shard }}/*.log
 
   result:
-    # The merger looks for this exact check. A skipped or cancelled shard cannot pass it.
+    # A skipped or cancelled shard cannot pass this.
     name: playwright
     needs: playwright
     if: always()

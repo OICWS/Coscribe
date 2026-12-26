@@ -1,0 +1,21 @@
+name: Build Microsoft's schema check
+description: >-
+  Builds office-agent/scripts/openxml_check and fetches the real files it runs on, so that
+  tests/test_openxml_schema.py runs instead of skipping.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: "10.0.x"
+    - shell: bash
+      working-directory: office-agent
+      env:
+        DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      run: |
+        dotnet publish scripts/openxml_check -o "$RUNNER_TEMP/openxml_check" -p:RestoreLockedMode=true
+        echo "COSCRIBE_OPENXML_CHECK=$RUNNER_TEMP/openxml_check/openxml_check.dll" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      with:
+        path: office-agent/evals/runs/.fidelity-cache
+        key: fidelity-${{ hashFiles('office-agent/evals/fidelity/tasks.toml') }}

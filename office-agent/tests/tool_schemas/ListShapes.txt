@@ -1,6 +1,6 @@
 ListShapes
 found through ToolSearch
 READ | documents
-parameters: path:string, slide:integer
-parameter schema: 256 chars, sha256 ff1135548a
-description: 1020 chars, sha256 3e07d9d133
+parameters: path:string, slide?:integer|null, slides?:array|null
+parameter schema: 492 chars, sha256 12361015b6
+description: 849 chars, sha256 ad1b51ef66

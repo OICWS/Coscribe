@@ -1,34 +1,5 @@
-"""ChatSessionLG: the web equivalent of cli.py's chat() loop body, built
-on runtime_lg instead of runtime/ (see runtime_lg/README.md, Phase 3).
-
-Mirrors conversation/session.py's ChatSession public shape (handle_user_message,
-resolve_approval, send_state) closely enough that app.py's WS handler is
-nearly identical to app.py's -- but the internals are native async
-(agent.astream/aget_state) instead of the queue.Queue/asyncio.to_thread
-bridging ChatSession needs only because Runner.run_sync is synchronous.
-
-/plan, /accept-edits, /compact, /clear, /stop, model switching, and Hooks
-are supported here (see runtime_lg/README.md's "Plan mode, accept-edits,
-compact, and Hooks under runtime_lg" section for the design of the first
-four; /stop and switch_model follow the same "port the contract, adapt the
-mechanism to a compiled graph" approach -- /stop is cooperative, checked at
-_stream_turn/_decide_action_request's own yield points; switch_model rebuilds
-self.lg_agent against the same checkpointer/thread_id rather than mutating
-a model string in place, since create_agent() bakes the model into a fixed
-compiled graph at construction time). Threshold-triggered *automatic*
-compaction (Settings.auto_compact_threshold) and a turn cap
-(Settings.max_turns) *are* both wired in too -- see _build_lg_agent below,
-which passes both through to build_langgraph_agent as
-SummarizationMiddleware/ModelCallLimitMiddleware. Still narrower than
-ChatSession in one documented way: Hooks configured on a top-level
-session don't propagate into Agent's/ReviewWork's own nested
-sub-agent graphs -- a sub-agent's own tool calls run without PreToolUse/
-PostToolUse checks. Agent/ReviewWork delegation *is* wired in
-(see runtime_lg/README.md's "spawn_agent's nested-interrupt bridge" section --
-live-verified against Gemini before being added here, including that a
-nested approval bridges up through _resolve_pending_approvals below with
-zero changes needed, since the bridged interrupt's payload shape matches
-HumanInTheLoopMiddleware's own exactly).
+"""One interactive chat. A model or compaction change rebinds the graph while keeping the
+same conversation and checkpointer. Hooks apply to the parent, not nested agent calls.
 """
 
 from __future__ import annotations
@@ -104,7 +75,7 @@ from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
 from .edit_preview import build_document_edit_preview
 from .events import EventSink, QueuedSteer, TurnSocket, deliver_steers, keeps_running
-from .history import ConversationHistory
+from .history import CheckpointUpkeep, ConversationHistory
 from .prompts import INIT_PROMPT
 from .reconfigure import SessionReconfigurer
 from .skill_save import SkillSave
@@ -118,9 +89,11 @@ from .turn_text import (
     TITLE_INSTRUCTIONS,
     PermissionModes,
     design_system_for_start,
+    failed_turn_event,
     open_question_note,
     reject_stale_file,
     title_for_goal,
+    usage_after_compaction,
     usage_event,
 )
 from .user_edits import user_edits_note
@@ -252,40 +225,21 @@ class ChatSessionLG(PermissionModes):
         self._turn_lock = TurnLock(self._turn_lock_changed)
         # Notes stay queued until the next model step can take them.
         self._steers: list[QueuedSteer] = []
-        # The task currently holding _turn_lock (handle_user_message or
-        # resume_after_reconnect), if any -- see abandon_orphaned_turn's
-        # docstring for why this exists: a turn lock alone would let an
-        # orphaned task (one whose websocket died mid-approval-wait, so
-        # nothing can ever resolve its pending Future) block every future
-        # turn on this thread_id forever, including a genuine reconnect's
-        # own attempt to redeliver that same pending approval.
+        # The task holding _turn_lock (handle_user_message or resume_after_reconnect), if any:
+        # a lock alone would let an orphaned task (its websocket died mid-approval-wait, so
+        # nothing can resolve its Future) block every later turn on this thread_id, a
+        # reconnect's redelivery of that same approval included (abandon_orphaned_turn).
         self._current_turn_task: asyncio.Task[None] | None = None
-        # None = no /create-skill curation in progress; otherwise awaiting the
-        # user's answer to a clarifying question or confirmation of a
-        # proposed save -- see _handle_pending_skill_save_proposal.
+        # None = no /create-skill curation in progress; otherwise awaiting the user's answer
+        # to a question or a proposed save -- see _handle_pending_skill_save_proposal.
         self.pending_save_skill_proposal: dict[str, Any] | None = None
 
         self.enabled_skill_names: set[str] = set(enabled_skill_names or ())
         self._checkpointer = checkpointer
+        self._checkpoint_upkeep = CheckpointUpkeep(self)
         agent = self._build_agent()
-        # Unrestricted by enabled_skill_names deliberately -- a /<slug>
-        # slash command is an explicit, one-off user request to follow
-        # that skill for this message, distinct from the passive "is it
-        # listed in instructions" toggle set_enabled_skills controls
-        # below. Keyed by SkillInfo.slug (a single command-safe token,
-        # e.g. "skill-creator"), not skill.name -- every current built-in
-        # skill's display name has a space in it ("Skill Creator", "Word
-        # Documents", ...), which a bare `.lower()` on the name can never
-        # match against the single word _handle_user_message_locked below
-        # actually parses out of "/<word> <rest>". Real, previously-
-        # shipped-but-untested bug: the frontend's own autocomplete
-        # (Composer.tsx's selectAutocomplete) inserted the literal display
-        # name including its space, so selecting a multi-word skill from
-        # the dropdown produced text this lookup could never match --
-        # confirmed by reading through both sides together, not by a
-        # live report. Distinct from web/app.py's *other*, separately-
-        # scoped `skills_by_name` (the enable/disable toggle, correctly
-        # keyed by display name -- that one was never broken).
+        # An explicit /slug invocation is available even for a disabled listing. The
+        # display name can contain spaces, which the command parser splits on.
         self.skills_by_slug = {
             skill.slug: skill for skill in load_builtin_skills() + load_skills(settings.skills_dir)
         }
@@ -304,10 +258,11 @@ class ChatSessionLG(PermissionModes):
         self._instructions = agent.instructions or ""
         self._model_string = settings.default_model
         self._effort: str = settings.default_effort
+        meta = ThreadMetaStore(settings.state_dir).get(thread_id)
+        self.compact_percent: int | None = meta.get("compact_percent")
         self.model, self._effort_fit = opening_model(self)
         lg_tools = self._build_lg_tools(self.model)
-        # The *original* requires_approval set, computed independently of
-        # what actually ends up in HumanInTheLoopMiddleware's interrupt_on
+        # The approval set is independent of extra middleware interrupts
         # (which _build_lg_agent below may widen to include every tool, if
         # PreToolUse hooks are configured) -- plan mode needs to tell
         # "genuinely risky, blocked outright" apart from "only gated so a
@@ -516,6 +471,8 @@ class ChatSessionLG(PermissionModes):
 
     def _turn_lock_changed(self, active: bool) -> None:
         BROWSER_HOST.set_active(self.thread_id, active)
+        if not active:
+            self._checkpoint_upkeep.after_turn()
         # The turn ended before its next model step could read them.
         if not active and self._steers:
             asyncio.get_running_loop().create_task(self._send_unread_steers())
@@ -671,6 +628,8 @@ class ChatSessionLG(PermissionModes):
             self._effort, self._effort_fit = effort, fit
             await self.send_state(websocket)
             ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
+            if previous[2] != model:
+                self.reset_context_usage()
         except Exception as exc:  # noqa: BLE001 -- a bad/misconfigured provider must not corrupt session state
             (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit) = (
                 previous
@@ -834,6 +793,35 @@ class ChatSessionLG(PermissionModes):
         self, review_scope: Callable[[WorkspaceScope], WorkspaceScope | None] | None = None
     ) -> dict[str, Any]:
         return await query_activity(self, review_scope)
+
+    def set_compact_percent(self, percent: int | None) -> bool:
+        if self._turn_lock.locked() or self.turn_running:
+            return False
+        if percent is not None and percent > self.settings.auto_compact_threshold * 100:
+            raise ValueError("Choose an earlier threshold or Auto.")
+        if self.compact_percent == percent:
+            return True
+        # No yield between the idle check and swapping in the new graph. A failed
+        # write must leave the running choice and the old graph together.
+        previous, self.compact_percent = self.compact_percent, percent
+        try:
+            agent = self._build_lg_agent(
+                self.model, self._model_string, self._build_lg_tools(self.model)
+            )
+            ThreadMetaStore(self.settings.state_dir).update(self.thread_id, compact_percent=percent)
+        except Exception:
+            self.compact_percent = previous
+            raise
+        self.lg_agent = agent
+        return True
+
+    def reset_context_usage(self, tokens_saved: int | None = None) -> None:
+        self._last_usage_metadata = (
+            usage_after_compaction(self._last_usage_metadata, tokens_saved)
+            if tokens_saved is not None
+            else None
+        )
+        self._assembly.reset_report(self._last_usage_metadata)
 
     async def get_context_breakdown(self) -> dict[str, Any]:
         """Where this thread's context-window budget goes, for the context panel."""
@@ -1037,6 +1025,8 @@ class ChatSessionLG(PermissionModes):
                 {"type": "error", "message": "Add a model in Settings > Providers first."}
             )
             return
+        if await self._checkpoint_upkeep.refuses_turn(websocket):
+            return
         meta = ThreadMetaStore(self.settings.state_dir)
         if meta.get(self.thread_id)["archived"]:
             # Talking to an archived conversation brings it back.
@@ -1088,11 +1078,15 @@ class ChatSessionLG(PermissionModes):
             turn_input = await self._prepare_turn(
                 text, prompt, websocket, images, notice, artifact, design_system, open_file
             )
+            turn_input = await self._assembly.start_memory(text, turn_input)
         except asyncio.CancelledError:
             if self._stop_requested:
                 await self._turn_streamer.send_cancelled(websocket, before_stream=True)
             raise
-        await self._run_model_turn(text, websocket, turn_input)
+        try:
+            await self._run_model_turn(text, websocket, turn_input)
+        finally:
+            self._assembly.memory_turn = None
 
     async def _prompt_text(self, text: str, websocket: EventSink, notice: bool) -> str | None:
         await self._run_observational_hooks(
@@ -1178,7 +1172,7 @@ class ChatSessionLG(PermissionModes):
         mode_note = self.mode_note
         # Notes here, not in the system prompt: see current_date_note()'s docstring (caching).
         described = conversation_context(self.settings, self.workspace_root, self.extra_folders)
-        context = self._assembly.context(described)
+        context, memory = self._assembly.context(described)
         history = (await CheckpointConversations.current(self.lg_agent, self.config)).messages
         told = last_conversation_context(history) == context
         # What the user changed in a deck or a document in the app, told once, with the other notes.
@@ -1199,7 +1193,9 @@ class ChatSessionLG(PermissionModes):
         if images:
             content = [{"type": "text", "text": model_input}]
             content.extend({"type": "image_url", "image_url": {"url": url}} for url in images)
-        turn_input = chat_turn.ChatInput(content, notice, self.workspace_root, open_file=open_file)
+        turn_input = chat_turn.ChatInput(
+            content, notice, self.workspace_root, open_file=open_file, memory=() if told else memory
+        )
 
         self._pending_tool_args = defaultdict(list)
         if not history and self._wants_title():
@@ -1242,19 +1238,20 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                try:
-                    await websocket.send_json({"type": "error", "message": str(exc)})
-                except Exception:  # noqa: BLE001 -- the client is already gone
-                    # A tab that dropped mid-turn closed the socket, so this send fails too; left
-                    # to propagate it only logs "Task exception was never retrieved" (the turn
-                    # lock releases either way) and there is no one to tell.
-                    pass
+                # A tab that dropped mid-turn closed the socket, so this send fails too; left to
+                # propagate it only logs "Task exception was never retrieved" (the turn lock
+                # releases either way) and there is no one to tell.
+                with contextlib.suppress(Exception):
+                    await websocket.send_json(failed_turn_event(exc))
                 return
 
         if self._stop_requested:
             shown = await self._turn_streamer.stopped(reply_text)
         else:
             shown = self._turn_streamer.reply(reply_text)
+            if reply_text.strip() and not self._pending_approvals and not self._pending_questions:
+                if memory := self._assembly.memory_turn:
+                    await asyncio.to_thread(memory.capture)
         await websocket.send_json({"type": "agent_message", "text": shown})
         # self._last_usage_metadata is set by _stream_turn (see its
         # docstring) -- None if the model never populated usage_metadata at

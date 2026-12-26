@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from coscribe_pptx._ooxml_validate import assert_ooxml_valid
 from coscribe_pptx.theme import (
     THEME_SCHEME_SLOTS,
     parse_theme_color_slots,
@@ -13,9 +13,16 @@ from coscribe_pptx.theme import (
     set_scheme_color,
 )
 
+from ..._changed_slides import (
+    changed_slides,
+    deck_look,
+    register_slide_picture,
+    unsupported_picture,
+)
 from ..._file_locks import locked_by_path
 from ..._presentation_record import MANIFEST, pages_folder
-from ..._revisions import TurnCheck, _revision
+from ..._revisions import TurnCheck, _revision, mark_this_turn
+from ..._thumbnail import LOOK, LOOK_AT_MOST, picture_of_slides
 from .qa import (
     preview_deck,
 )
@@ -40,6 +47,16 @@ def _preview_basis(deck: Path) -> tuple[Path | None, bytes | None, bool] | None:
     except (OSError, ValueError, KeyError):
         return None
     return None
+
+
+def _said_of(shown: list[int], left: list[int]) -> str:
+    said = (
+        f"Below, as they look now: the slides changed since you last saw them "
+        f"({', '.join(map(str, shown))}). They need no ViewImage, save for a detail too small here."
+    )
+    if left:
+        said += f" Changed too: {', '.join(map(str, left))}; call PreviewSlides again to see them."
+    return said
 
 
 class ReviewToolsMixin(ToolkitBase):
@@ -101,7 +118,7 @@ class ReviewToolsMixin(ToolkitBase):
             sizes[role] = {
                 "points": points,
                 "px_on_1920": round(points * scale),
-                "bold": run.get("b") == "1",
+                "bold": run.get("b") in ("1", "true"),
             }
         return {
             "path": self._scope.relative(file_path),
@@ -135,7 +152,7 @@ class ReviewToolsMixin(ToolkitBase):
                 continue
             for slot, hex_value in tokens.items():
                 set_scheme_color(clr_scheme, slot, hex_value)
-            assert_ooxml_valid(root, "EditThemeColors")
+            edit.check_schema(theme_part, "EditThemeColors", root)
             theme_part._blob = etree.tostring(  # noqa: SLF001
                 root, xml_declaration=True, encoding="UTF-8", standalone=True
             )
@@ -162,15 +179,60 @@ class ReviewToolsMixin(ToolkitBase):
     @locked_by_path
     def render_pptx_preview(self, path: str, max_slides: int = 8) -> dict[str, object]:
         file_path = self._check_readable(path)
+        deck = file_path.resolve()
+        look = deck_look(deck)
+        changed = changed_slides(deck, look) if look is not None else []
+        unsupported = unsupported_picture(deck, look, changed) if look and changed else None
+        shown = changed[:LOOK_AT_MOST] if not unsupported else []
+        through = max(shown, default=0)
+        basis = _preview_basis(file_path) if shown else None
+        result = self._preview(file_path, max_slides, through)
+        drawn = cast("list[str]", result.pop("drawn"))
+        if unsupported:
+            result["picture"] = unsupported
+        elif look is not None and shown:
+            expected = min(len(look.slides), max(max_slides, through))
+            # Office PDF export may skip hidden slides. A truncated set containing hidden slides
+            # cannot prove where the remaining page numbers belong.
+            if len(drawn) != expected or (look.hidden and len(drawn) != len(look.slides)):
+                result["picture"] = (
+                    "Changed slides were not visually verified: "
+                    "the preview pages could not be matched to their slide numbers."
+                )
+            elif self._state_dir is not None:
+                slides = [(number, drawn[number - 1]) for number in shown]
+                picture = picture_of_slides(slides, Path(self._state_dir))
+                stable = basis is not None and basis == _preview_basis(file_path)
+                receipt = (
+                    register_slide_picture(deck, look, shown, changed)
+                    if picture is not None and stable else None
+                )
+                if receipt is not None:
+                    result[LOOK] = picture, receipt
+                    result["picture"] = _said_of(shown, changed[LOOK_AT_MOST:])
+                else:
+                    result["picture"] = (
+                        "Changed slides were not visually verified: "
+                        "the deck or its drawing changed or was unavailable."
+                    )
+        # A look counts only when there was something to look at.
+        looked = result.get("built_from_pages") and result.get("preview_paths")
+        if looked and mark_this_turn("looked at deck", deck):
+            from .engine.tool import AFTER_THE_LOOK
+
+            return {**result, "next": AFTER_THE_LOOK}
+        return result
+
+    def _preview(self, file_path: Path, max_slides: int, through: int) -> dict[str, object]:
         state_dir = Path(self._state_dir) if self._state_dir is not None else None
         basis = _preview_basis(file_path)
         if basis is None:
-            return preview_deck(file_path, state_dir, max_slides)
-        check = TurnCheck("PreviewSlides", file_path, max_slides, state_dir, basis=basis)
+            return preview_deck(file_path, state_dir, max_slides, through)
+        check = TurnCheck("PreviewSlides", file_path, max_slides, through, state_dir, basis=basis)
         if previous := check.previous():
             return previous
-        result = preview_deck(file_path, state_dir, max_slides)
-        paths = result["preview_paths"]
+        result = preview_deck(file_path, state_dir, max_slides, through)
+        paths = result["drawn"]
         if (
             state_dir
             and isinstance(paths, list)
@@ -179,7 +241,8 @@ class ReviewToolsMixin(ToolkitBase):
             and not result.get("not_checked")
             and basis == _preview_basis(file_path)
         ):
-            check.remember(result, [state_dir / "previews" / name for name in paths])
+            sheets = cast("list[str]", result.get("contact_sheets") or [])
+            check.remember(result, [state_dir / "previews" / name for name in [*paths, *sheets]])
         return result
 
 
@@ -192,7 +255,7 @@ def _master_pictures(path: str, master: Any, scale: float) -> list[dict[str, obj
     found: dict[str, dict[str, object]] = {}
     owners = [(master, "master"), *((lay, f"layout {lay.name!r}") for lay in master.slide_layouts)]
     for owner, label in owners:
-        for shape in owner.shapes:
+        for shape, (across, down) in _shown_at(owner.shapes):
             if shape.shape_type != MSO_SHAPE_TYPE.PICTURE:
                 continue
             embed = shape._element.xpath(".//a:blip/@r:embed")
@@ -205,11 +268,27 @@ def _master_pictures(path: str, master: Any, scale: float) -> list[dict[str, obj
                     "file": f"{path}#{str(part.partname).lstrip('/')}",
                     "on": [],
                     "shown_px_on_1920": [
-                        round((shape.width or 0) / 12700 * scale),
-                        round((shape.height or 0) / 12700 * scale),
+                        round((shape.width or 0) * across / 12700 * scale),
+                        round((shape.height or 0) * down / 12700 * scale),
                     ],
                     "pixels": list(shape.image.size),
                 },
             )
             cast(list[str], entry["on"]).append(label)
     return list(found.values())
+
+
+def _shown_at(shapes: Any, scale: tuple[float, float] = (1.0, 1.0)) -> Iterator[tuple[Any, Any]]:
+    """Every shape with how much larger its groups draw it than its own size says."""
+    from pptx.oxml.ns import qn
+
+    for shape in shapes:
+        if not hasattr(shape, "shapes"):
+            yield shape, scale
+            continue
+        inner = shape._element.find(f"{qn('p:grpSpPr')}/{qn('a:xfrm')}/{qn('a:chExt')}")
+        across, down = (
+            size / int(inner.get(side)) if inner is not None and int(inner.get(side, 0)) else 1.0
+            for side, size in (("cx", shape.width), ("cy", shape.height))
+        )
+        yield from _shown_at(shape.shapes, (scale[0] * across, scale[1] * down))

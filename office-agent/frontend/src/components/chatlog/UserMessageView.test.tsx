@@ -86,3 +86,23 @@ describe("a sent message", () => {
     expect(html).toContain("Copy");
   });
 });
+
+describe("rewinding a sent message", () => {
+  const actions = { rewind: () => {}, edit: () => {}, blocked: null, leavesChanges: new Set() } as unknown as MessageActions;
+  const sent = { id: "1", kind: "user", text: "Compare", turnIndex: 0, images: ["data:a"], files: ["plan.csv"] } as const;
+  const page = (composerHasDraft: boolean) =>
+    renderToStaticMarkup(
+      <MessageActionsContext.Provider value={actions}>
+        <SteerActionsContext.Provider value={{ withdraw: () => {}, sendNow: () => {}, composerHasDraft }}>
+          <UserMessageView item={{ ...sent, images: [...sent.images], files: [...sent.files] }} />
+        </SteerActionsContext.Provider>
+      </MessageActionsContext.Provider>,
+    );
+  const rewind = (html: string) => html.match(/<button[^>]*aria-label="Rewind to here"[^>]*>/)?.[0] ?? "";
+
+  it("waits while the message box holds a draft it would mix with", () => {
+    expect(rewind(page(false))).toContain("Rewind");
+    expect(rewind(page(false))).not.toContain(` disabled=""`);
+    expect(rewind(page(true))).toContain(` disabled=""`);
+  });
+});

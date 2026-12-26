@@ -1,3 +1,4 @@
+import { panelsCopy } from "../../lib/panelsCopy";
 import {
   useCallback,
   useEffect,
@@ -39,7 +40,7 @@ import { DockPanelContext, type DockPanelApi } from "./dockContext";
 const CHAT_MIN = 320;
 const CHAT_ROOMY = 560;
 const PANEL_MIN = 140;
-const PREFERRED_WIDTH: Record<PanelId, number> = { task: 320, browser: 440, background: 440, viewer: 720, plan: 440, files: 760, side: 400 };
+const PREFERRED_WIDTH: Record<PanelId, number> = { task: 320, browser: 440, background: 440, viewer: 720, plan: 440, files: 760, memory: 440, side: 400 };
 const DRAG_THRESHOLD = 5;
 const NO_PANELS: Arrangement = { left: [], right: [] };
 
@@ -350,7 +351,7 @@ export function PanelDock({
             key={`column:${column.side}${column.index}`}
             role="separator"
             aria-orientation="vertical"
-            aria-label="Resize the panels"
+            aria-label={panelsCopy("resize")}
             className="group/gutter absolute z-10 flex cursor-col-resize justify-center py-3"
             style={boxStyle(rect)}
             onPointerDown={(e) => startColumnResize(column, e)}
@@ -366,7 +367,7 @@ export function PanelDock({
 function MoveGrip({ onPointerDown }: { onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => void }) {
   return (
     <div
-      title="Move"
+      title={panelsCopy("move")}
       className="absolute left-1/2 top-0 z-10 flex h-3 w-14 -translate-x-1/2 cursor-grab justify-center pt-1 active:cursor-grabbing"
       onPointerDown={onPointerDown}
     >

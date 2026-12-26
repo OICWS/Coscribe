@@ -1,3 +1,6 @@
+import { formatNumber } from "../../lib/i18n";
+import { axisLabels } from "./chartTickLabels";
+import { chat } from "../../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 
 type PlotSeries = { name: string; values: number[]; display: string[] };
@@ -40,15 +43,6 @@ function ticks(chart: PlotData, active: ActiveSeries[]) {
   const first = Math.floor(lower / step);
   const last = Math.max(first + 1, Math.ceil(upper / step));
   return Array.from({ length: last - first + 1 }, (_, i) => (first + i) * step);
-}
-
-function tickLabel(value: number, percent: boolean) {
-  const scaled = percent ? value * 100 : value;
-  const abs = Math.abs(scaled);
-  const formatted = abs !== 0 && (abs >= 1e7 || abs < 0.001)
-    ? scaled.toExponential(1)
-    : scaled.toLocaleString(undefined, { maximumSignificantDigits: 12 });
-  return percent ? `${formatted}%` : formatted;
 }
 
 function shorten(value: string, limit: number) {
@@ -99,6 +93,8 @@ function SeriesMarks({ chart, active, dense, x, y, slot }: {
   chart: PlotData; active: ActiveSeries[]; dense: boolean; x: Scale; y: Scale; slot: number;
 }) {
   const barWidth = Math.min(chart.stacked ? 112 : 42, slot * 0.74 / (chart.stacked ? 1 : active.length));
+  // The room between bars shrinks with them, so many bars in a narrow window keep a width.
+  const gap = Math.min(3, barWidth * 0.25);
   return active.map((series, j) => (
     <g key={series.index} className={`chat-chart-series-${series.index}`}>
       {chart.kind === "line" && <polyline fill="none" stroke="currentColor" strokeWidth="2.35" strokeLinejoin="round" strokeLinecap="round"
@@ -113,9 +109,9 @@ function SeriesMarks({ chart, active, dense, x, y, slot }: {
           ? active.slice(0, j).reduce((sum, prior) => sum + (prior.values[i] * value > 0 ? prior.values[i] : 0), 0)
           : 0;
         const offset = chart.stacked ? -barWidth / 2 : (j - active.length / 2) * barWidth;
-        return <rect key={i} x={x(i) + offset + 1.5} y={Math.min(y(previous + value), y(previous))}
-          width={barWidth - 3} height={Math.max(1, Math.abs(y(previous + value) - y(previous)))}
-          rx="3" fill="currentColor" aria-label={tip} />;
+        return <rect key={i} x={x(i) + offset + gap / 2} y={Math.min(y(previous + value), y(previous))}
+          width={barWidth - gap} height={Math.max(1, Math.abs(y(previous + value) - y(previous)))}
+          rx={gap} fill="currentColor" aria-label={tip} />;
       })}
     </g>
   ));
@@ -146,6 +142,7 @@ export function ChatPlot({ chart, hidden }: { chart: PlotData; hidden?: Readonly
   const bar = chart.kind === "bar";
   const active = chart.series.map((series, index) => ({ ...series, index })).filter((s) => !hidden?.has(s.index));
   const axis = ticks(chart, active);
+  const labels = axisLabels(axis, chart.percent);
   const low = axis[0];
   const high = axis[axis.length - 1];
   const dense = chart.labels.length > 24;
@@ -187,13 +184,13 @@ export function ChatPlot({ chart, hidden }: { chart: PlotData; hidden?: Readonly
   return (
     <div ref={viewport} className="chat-chart-scroll">
       <div className="chat-chart-canvas" style={{ minWidth: width }}>
-        <svg role="img" aria-label={`${bar ? "Bar" : "Line"} chart`}
+        <svg role="img" aria-label={bar ? chat("bar") : chat("line")}
           viewBox={`0 0 ${width} ${height}`} className="chat-chart-plot"
           onPointerMove={pickCategory} onPointerDown={pickCategory} onPointerLeave={() => setHovered(null)}>
           <g ref={yTicks.ref}>
-            {axis.map((value) => (
+            {axis.map((value, i) => (
               <text key={value} x={left - tickGap} y={y(value)} dominantBaseline="central" textAnchor="end">
-                {tickLabel(value, chart.percent)}
+                {labels[i]}
               </text>
             ))}
           </g>
@@ -237,10 +234,10 @@ export function PiePlot({ labels, values, display }: { labels: string[]; values:
   const total = values.reduce((sum, value) => sum + value, 0) || 1;
   const ends = values.map((_, i) => values.slice(0, i + 1).reduce((sum, value) => sum + value, 0) / total);
   const slices = values.map((value, i) => ({ i, start: ends[i] - value / total, end: ends[i] }));
-  const share = (value: number) => `${(100 * value / total).toLocaleString(undefined, { maximumFractionDigits: 1 })}%`;
+  const share = (value: number) => formatNumber(value / total, { style: "percent", maximumFractionDigits: 1 });
   return (
     <div className="chat-pie">
-      <svg viewBox="0 0 100 100" role="img" aria-label="Pie chart" onPointerLeave={() => setActive(null)}>
+      <svg viewBox="0 0 100 100" role="img" aria-label={chat("pie")} onPointerLeave={() => setActive(null)}>
         {slices.filter(({ start: from, end }) => end > from).map(({ i, start: from, end }) => (
           <path key={i} d={slicePath(from, end)} fill="currentColor" className={`chat-chart-series-${i}`}
             data-active={active === i} onPointerEnter={() => setActive(i)}>

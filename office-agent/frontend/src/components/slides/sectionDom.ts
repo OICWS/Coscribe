@@ -53,7 +53,7 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
 
 /** The server draws text with PowerPoint's line metrics and the browser with the font's own, so
  * the same line can sit a few px apart. Each text node moves to where the slide's picture puts its
- * first baseline, so the text does not jump when the picture gives way to the editor. A gap wider
+ * first baseline and starts it, so the text does not jump when the picture gives way to the editor. A gap wider
  * than this share of the text's size is a different line, not a metric, and is left alone. */
 const BASELINE_GAP = 0.6;
 
@@ -71,8 +71,9 @@ function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts
   if (!frame.height || !slide.offsetHeight) return;
   const scale = frame.height / slide.offsetHeight;
   nodes.forEach((node, i) => {
-    const { baseline, box, readLayout } = parts[i] ?? {};
+    const { baseline, box, readLayout, nudge } = parts[i] ?? {};
     const text = textNode(node);
+    if (text && nudge) Object.assign(text.style, { position: "relative", left: `${nudge}px` });
     if (baseline == null || !box || !node || !text || readLayout !== layoutOf(elements[i])) return;
     // The baseline is where the picture had the box: a box moved since keeps it at the same
     // height in the box, and a box resized since has no target the picture can give.
@@ -153,6 +154,9 @@ function drawElement(el: Element, part: SlidePart | undefined, editable: boolean
   image.src = part.picture;
   image.alt = "";
   image.draggable = false;
+  if (part.box && (el.localName === "x-shape" || (el.localName === "img" && style.get("object-fit") === "fill"))) {
+    stretchBoxes.set(image, part.box);
+  }
   placePicture(image, box);
   return image;
 }
@@ -250,9 +254,20 @@ export function placeNode(node: HTMLElement, box: Box, rises?: boolean) {
   if (node.dataset.line !== undefined) drawLine(node, w, h, rises ?? node.dataset.line === "up");
 }
 
+// The server SVG has a fixed viewBox. Resizing its img tag alone letterboxes
+// the shape. Scale from the original content corner inside the stroke margin.
+const stretchBoxes = new WeakMap<HTMLImageElement, Box>();
+
 function placePicture(image: HTMLImageElement, [x, y, w, h]: Box) {
   // A freshly inserted local image has no server-rendered SVG margin.
   const m = image.src.startsWith("blob:") ? 0 : PICTURE_MARGIN;
+  const original = stretchBoxes.get(image);
+  if (original && original[2] > 0 && original[3] > 0) {
+    image.style.transformOrigin = `${m}px ${m}px`;
+    image.style.transform = w === original[2] && h === original[3] ? "" : `scale(${w / original[2]}, ${h / original[3]})`;
+    w = original[2];
+    h = original[3];
+  }
   Object.assign(image.style, { left: `${x - m}px`, top: `${y - m}px`, width: `${w + 2 * m}px`, height: `${h + 2 * m}px` });
 }
 

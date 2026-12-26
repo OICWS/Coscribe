@@ -23,11 +23,13 @@ import re
 import shutil
 import uuid
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
 from ...needs_permission import SIGN_IN_MARK, SITE_MARK, NeedsPermission
 from ...runtime import NetworkGuard, SecretError, placeholders_in, tool_metadata
+from .._document_commit import publish_new
 from .._workspace import WorkspaceScope
 from ._browser_data import data_tools
 from ._browser_forms import form_tools, wait_for_any
@@ -37,7 +39,6 @@ from ._browser_pages import (
     DEFAULT_TIMEOUT,
     DEFAULT_WAIT,
     NAVIGATE_TIMEOUT,
-    free_path,
     snapshot_tool,
     tab_tools,
     wait_limit,
@@ -590,8 +591,11 @@ def _waiting_tools(
                 folder.mkdir(parents=True, exist_ok=True)
                 for item in done:
                     source = scope.resolve(str(item.get("path")))
-                    target = free_path(folder, str(item.get("name") or source.name))
-                    shutil.move(str(source), target)
+                    target = publish_new(
+                        folder / str(item.get("name") or source.name),
+                        partial(shutil.copy2, source),
+                    )
+                    source.unlink()
                     item["path"] = scope.relative(target)
             files = [str(item.get("path")) for item in done]
             return {
@@ -666,7 +670,9 @@ def _page_tools(
         browser, as the page's own scripts would, and return its value
         (awaited if it's a promise). For reading what a snapshot doesn't
         show or doing what clicks can't; prefer the other browser tools
-        when they can do the job.
+        when they can do the job. Return bounded text (at most 5,000 characters);
+        for longer read-only results, return numbered portions or a specific field.
+        Do not repeat scripts that may have changed the page just to see their output.
 
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
@@ -680,7 +686,12 @@ def _page_tools(
         if len(value) > _EVALUATE_CHARS:
             value = (
                 f"{value[:_EVALUATE_CHARS]}\n[... {len(value) - _EVALUATE_CHARS} more "
-                "characters -- return less, e.g. a slice or a count]"
+                "characters of the returned value omitted. If it was a read-only expression "
+                "and the page is unchanged, return the next part of that same text, e.g. "
+                "Array.from(document.body.innerText).slice(5000, 10000).join('') "
+                "for body text. For objects, slice Array.from(JSON.stringify(value)) "
+                "or return selected fields. Do not rerun a script with possible side effects "
+                "to recover its output; inspect the resulting page instead.]"
             )
         return with_tab(value, result)
 

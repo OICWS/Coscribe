@@ -122,10 +122,23 @@ DESKTOP_ENV_VARS = [
 # doesn't survive an origin change.
 APPEARANCE_ENV_VARS: dict[str, tuple[str, ...]] = {
     "COSCRIBE_THEME": ("system", "light", "dark"),
-    "COSCRIBE_INTERFACE_FONT": ("default", "system", "dyslexic", "simplified-chinese"),
+    "COSCRIBE_UI_LANGUAGE": ("en", "zh-CN"),
+    "COSCRIBE_INTERFACE_FONT": ("default", "system"),
     "COSCRIBE_MOTION": ("system", "reduced"),
     "COSCRIBE_CONVERSATION_VIEW": ("detailed", "simple"),
 }
+
+
+# Old installations can keep their .env untouched until the person next chooses a font.
+_INTERFACE_FONT_ALIASES = {
+    "simplified-chinese": "default",
+    "segoe-ui": "system",
+    "dyslexic": "default",
+}
+
+
+def _appearance_value(key: str, value: str) -> str:
+    return _INTERFACE_FONT_ALIASES.get(value, value) if key == "COSCRIBE_INTERFACE_FONT" else value
 
 
 # Blank is a silent footgun for these -- Path("") resolves to Path("."),
@@ -203,12 +216,10 @@ def router(state: AppState) -> APIRouter:
             result[key] = {"set": bool(value), "masked": _mask(value) if value else None}
         for key in PROVIDER_DEFAULT_MODEL_ENV_VARS:
             result[key] = values.get(key) or None
-        for key in (*COSCRIBE_ENV_VARS, *PROFILE_ENV_VARS):
-            result[key] = values.get(key) or None
-        for key in DESKTOP_ENV_VARS:
+        for key in (*COSCRIBE_ENV_VARS, *PROFILE_ENV_VARS, *DESKTOP_ENV_VARS):
             result[key] = values.get(key) or None
         for key in APPEARANCE_ENV_VARS:
-            result[key] = values.get(key) or None
+            result[key] = _appearance_value(key, values.get(key) or "") or None
         return result
 
     @router.post("/api/config")
@@ -247,6 +258,7 @@ def router(state: AppState) -> APIRouter:
             if key == "COSCRIBE_DEFAULT_PERMISSION_MODE" and value not in get_args(PermissionMode):
                 rejected[key] = f"must be one of {', '.join(get_args(PermissionMode))}"
                 continue
+            value = _appearance_value(key, value)
             if key in APPEARANCE_ENV_VARS and value not in APPEARANCE_ENV_VARS[key]:
                 rejected[key] = f"must be one of {', '.join(APPEARANCE_ENV_VARS[key])}"
                 continue
