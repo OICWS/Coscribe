@@ -23,8 +23,12 @@ export interface SlidePart {
   readLayout?: string;
 }
 
-export interface SlideParts {
+interface DraftProof {
   draftFingerprint?: string;
+  draftPictures?: string;
+}
+
+export interface SlideParts extends DraftProof {
   name: string;
   /** A reversible edit can keep the authored SVG page. */
   kind: "page" | "section";
@@ -44,7 +48,7 @@ export interface SlideSave {
   };
 }
 
-export interface SavedSlide extends SlideSave {
+export interface SavedSlide extends SlideSave, DraftProof {
   name: string;
   version: string;
   /** What the build found on the slide: text that no longer fits, ... */

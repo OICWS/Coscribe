@@ -111,7 +111,7 @@ def _drawing(deck: Path | io.BytesIO, *, independent: bool = False) -> _Drawing 
             else:
                 shared.update(hashlib.sha256(name.encode()).digest())
                 shared.update(hashlib.sha256(data).digest())
-        if owners != notes or len(slides) < 2:
+        if owners != notes or len(slides) < (1 if independent else 2):
             return None
         rels = etree.fromstring(package.read("ppt/_rels/presentation.xml.rels"), parser)
         targets = {rel.get("Id"): "ppt/" + rel.get("Target", "") for rel in rels}

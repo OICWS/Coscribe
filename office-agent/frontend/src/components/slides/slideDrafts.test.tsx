@@ -7,6 +7,7 @@ import { SlideEditor } from "./SlideEditor";
 import { getSlideDeck } from "../../lib/slides";
 import { SlideRecovery } from "./SlideRecovery";
 import { useSlideDraft } from "./useSlideDraft";
+import { useEditedSlide } from "./useEditedSlide";
 
 // What the reported deck held: the section spells the text in a way typing does not write back.
 const TEXT = '<p id="word" style="left:160px;top:140px;width:900px;height:120px;font-size:32px">Source <strong>rich</strong> original<br/></p>';
@@ -240,4 +241,46 @@ it.each(["b".repeat(64), undefined])("keeps the parts proof even if preview A re
   await type("p", "Draft text");
   expect(writes[0].fingerprint).toBe(proof ?? "unknown");
   expect(writes[0].fingerprint).not.toBe(first.slides[0].draftFingerprint);
+});
+
+it.each(["same", "changed"])("binds drafts after a position save to the new revision with %s pictures", async (pictures) => {
+  const first = "a".repeat(64);
+  const next = "b".repeat(64);
+  let reads = 0;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.includes("/parts?")) {
+      reads++;
+      return Response.json({ source: SOURCE, kind: "section", version: "v1", parts: [],
+        draftFingerprint: first, draftPictures: "same" });
+    }
+    const body = JSON.parse(String(init?.body));
+    if (url.endsWith("/drafts")) {
+      drafts.push(body);
+      return Response.json({ accepted: true });
+    }
+    saves.push(body);
+    return saves.length === 1
+      ? Response.json({ version: "v2", draftFingerprint: next, draftPictures: pictures, problems: [] })
+      : Response.json({ error: "Disk full" }, { status: 503 });
+  });
+  let editor!: ReturnType<typeof useEditedSlide>;
+  const nothing = () => {};
+  const counts = { current: { made: 0, saved: 0 } };
+  function Panel() {
+    editor = useEditedSlide("t", "deck.pptx", 0, "1", "v1", null, nothing, nothing, counts);
+    return null;
+  }
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => root.render(<Panel />));
+  await act(async () => editor.change(([word]) => { word.setAttribute("style", word.getAttribute("style")!.replace("160px", "161px")); }, false));
+  expect(counts.current.saved).toBe(1);
+  expect(saves[0].source).toContain("161px");
+  const expected = { version: "v2", fingerprint: pictures === "same" ? next : "unknown" };
+  await act(async () => editor.record("typing"));
+  expect(drafts.at(-1)).toMatchObject(expected);
+  await act(async () => editor.change(([word]) => { word.textContent = "pending"; }, false));
+  expect(drafts.at(-1)).toMatchObject(expected);
+  expect(reads).toBe(1);
+  expect(saves[1].version).toBe("v2");
 });

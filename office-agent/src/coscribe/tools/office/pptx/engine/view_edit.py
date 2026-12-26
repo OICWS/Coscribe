@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import io
+import json
 import re
 from dataclasses import asdict
 from pathlib import Path
@@ -162,6 +164,27 @@ def _editor_read(
     return prs, source, projection, inputs, fingerprint
 
 
+def _draft_fields(inputs: dict[str, str] | None, fingerprint: str | None) -> dict[str, str]:
+    if inputs is None or not fingerprint:
+        return {}
+    pictures = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    return {"draftFingerprint": fingerprint, "draftPictures": pictures}
+
+
+def _saved_draft(
+    deck: Path, index: int, root: Path, page: Path, identity: str, manifest: dict[str, Any]
+) -> dict[str, str]:
+    # Still under the publication lock. A missing optional proof must not turn a
+    # completed save into a reported failure.
+    try:
+        _, _, _, inputs, fingerprint = _editor_read(
+            deck, page, index, identity, manifest, root, False
+        )
+        return _draft_fields(inputs, fingerprint)
+    except (AttributeError, KeyError, OSError, ValueError, SyntaxError, RuntimeError):
+        return {}
+
+
 def _slide_parts(
     deck: Path, index: int, resource_root: Path, bind_objects: bool, include_selection: bool
 ) -> dict[str, Any]:
@@ -230,7 +253,7 @@ def _slide_parts(
         "kind": "section" if page.suffix.lower() == ".html" else "page",
         "slide_id": identity,
         "version": page_version(base, identity),
-        **({"draftFingerprint": fingerprint} if fingerprint else {}),
+        **_draft_fields(inputs, fingerprint),
         "source": source,
         "parts": parts,
         **(
@@ -417,12 +440,14 @@ def save_slide(
                     receipt = picture_edit.verify_picture_page(candidate)
                 else:
                     receipt = check.verify(candidate)
-        _, saved_base, identity, _ = _page(deck, index)
+        saved_page, saved_base, identity, saved_manifest = _page(deck, index)
+        proof = _saved_draft(deck, index, resource_root, saved_page, identity, saved_manifest)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
         "receipt": receipt,
         "name": target.name,
         "version": page_version(saved_base, identity),
+        **proof,
         "problems": built.errors if built else [],
     }
 

@@ -298,3 +298,54 @@ def test_native_draft_requires_the_original_page_even_with_reused_shape_ids(tmp_
     assert saved[1]["draftFingerprint"] != two["draftFingerprint"]
     assert saved[2] == three
     assert [s["objects"][0]["text"] for s in saved] == ["Updated", "Draft", "Third"]
+
+
+def test_single_native_page_has_a_draft_proof(tmp_path: Path) -> None:
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from coscribe.tools.office.pptx.engine.native_edit import capabilities
+
+    deck = tmp_path / "single.pptx"
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, Inches(3), Inches(1)).text = "Single"
+    prs.save(deck)
+    preview = capabilities(deck, "owner", Presentation(deck), deck.read_bytes())
+    assert preview and preview["slides"][0].get("draftFingerprint")
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_move_receipt_carries_updated_draft_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    from ..test_deck_edit import _deck
+    from ..test_deck_sections import SECTION
+
+    root = tmp_path / "workspace"
+    page = (
+        '<section><p id="word" style="left:160px;top:140px;'
+        'width:900px;height:120px;font-size:32px">Title</p></section>'
+    )
+    deck = _deck(root, *(("01.html", page), ("02.html", SECTION))[:count])
+    url = "/api/threads/t_one/slides"
+    path = {"path": deck.name}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        before = client.get(url + "/0/parts", params=path).json()
+        assert before.get("draftFingerprint")
+        saved = client.put(
+            url + "/0/source",
+            json={
+                **path,
+                "version": before["version"],
+                "source": before["source"].replace("160px", "161px"),
+            },
+        ).json()
+        after = client.get(url + "/0/parts", params=path).json()
+        preview = client.get(url, params=path).json()["slides"][0]
+        assert before["version"] != saved["version"] == after["version"]
+        assert (
+            before["draftFingerprint"] != after["draftFingerprint"] == preview["draftFingerprint"]
+        )
+        assert saved.get("draftFingerprint") == after["draftFingerprint"]
+        assert saved["draftPictures"] == before["draftPictures"] == after["draftPictures"]
