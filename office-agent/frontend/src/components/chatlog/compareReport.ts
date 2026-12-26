@@ -10,6 +10,7 @@ interface DocumentChange {
   where: Record<string, unknown>;
   before?: string;
   after?: string;
+  notShown: boolean;
 }
 
 /** CompareDocuments' result: the two files, the counts and the listed changes. */
@@ -38,6 +39,7 @@ function documentChange(value: unknown): DocumentChange | null {
     where,
     before: typeof item.before === "string" && item.before ? item.before : undefined,
     after: typeof item.after === "string" && item.after ? item.after : undefined,
+    notShown: typeof item.not_shown === "string" && item.not_shown.trim() !== "",
   };
 }
 
@@ -99,6 +101,7 @@ export function compareList(report: CompareReport): CardList {
       lines: [
         ...(item.before ? [{ text: item.before, tone: item.after ? "struck" as const : "muted" as const }] : []),
         ...(item.after ? [{ text: item.after }] : []),
+        ...(item.notShown ? [{ text: chat("compareFurtherDifferences"), tone: "muted" as const }] : []),
       ],
     })),
     after: report.notListed > 0 ? [chat("notListed", { count: report.notListed })] : [],

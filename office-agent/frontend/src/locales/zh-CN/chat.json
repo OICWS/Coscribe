@@ -390,6 +390,7 @@
   "unchecked": "未检查 {name}，原因是{why}",
   "fix": "修复方法：{fix}",
   "notListed": "还有 {count} 项未列出。",
+  "compareFurtherDifferences": "未显示的文字中还有差异。",
   "mark_added": "新增",
   "count_added": "新增 {count} 项",
   "mark_changed": "修改",

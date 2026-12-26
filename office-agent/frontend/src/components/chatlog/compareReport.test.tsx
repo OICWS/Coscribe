@@ -1,8 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { setLocale } from "../../lib/i18n";
 import { changeLabel, changePlace, compareList, readCompareReport } from "./compareReport";
 import { ToolCardBody } from "./ToolCardBody";
 import { ViewFile } from "./contexts";
+import { cardBlock } from "./toolCard";
+
+afterEach(() => setLocale("en"));
 
 const deck = readCompareReport(
   JSON.stringify({
@@ -56,6 +60,38 @@ describe("CompareDocuments' changes in the chat", () => {
     expect(html).toMatch(/line-through">Revenue 10<\/p>/);
     expect(html).not.toMatch(/line-through">Old slide/);
     expect(html).toContain("4 more not listed.");
+  });
+
+  it.each([
+    ["en", "1 changed", "Slide 1", "The text not shown also contains differences."],
+    ["zh-CN", "修改 1 项", "第 1 张幻灯片", "未显示的文字中还有差异。"],
+  ] as const)("shows the omitted text difference in %s without adding a change", (lang, count, slide, notice) => {
+    setLocale(lang);
+    const long = (word: string) => (`START ${word} ${"same middle ".repeat(30)} ${word} END`).slice(0, 199) + "…";
+    const render = (before: string, after: string, omitted: boolean) => {
+      const result = {
+        before: "v1.pptx", after: "v2.pptx", added: 0, removed: 0, changed: 1,
+        changes: [{ change: "changed", where: { slide: 1 }, before, after, ...(omitted ? { not_shown: "the two differ further on too" } : {}) }],
+      };
+      const block = cardBlock({ id: "compare", kind: "tool", toolName: "CompareDocuments", arguments: {}, result }, "t1");
+      expect(block?.kind).toBe("list");
+      if (block?.kind !== "list") throw new Error("expected a comparison list");
+      expect(block.before).toEqual([{ text: count, tone: "muted" }]);
+      expect(block.rows).toHaveLength(1);
+      expect(block.rows[0].open).toEqual({ path: "v2.pptx", place: { slide: 1 } });
+      expect(block.after).toEqual([]);
+      const html = renderToStaticMarkup(<ViewFile.Provider value={() => true}><ToolCardBody block={block} /></ViewFile.Provider>);
+      expect(html).toContain(`>${slide}</button>`);
+      expect(html).toContain(before);
+      expect(html).toContain(after);
+      return { html, lines: block.rows[0].lines };
+    };
+    const short = render("Budget 1,140", "Budget 2,000", false);
+    expect(short.html).not.toContain(notice);
+    expect(short.lines).toHaveLength(2);
+    const omitted = render(long("OLD"), long("NEW"), true);
+    expect(omitted.html).toContain(notice);
+    expect(omitted.lines).toEqual([{ text: long("OLD"), tone: "struck" }, { text: long("NEW") }, { text: notice, tone: "muted" }]);
   });
 
   it("says when the two files hold the same", () => {
