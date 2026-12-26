@@ -63,6 +63,11 @@ def test_docs_only_changes_run_the_slice_checks(path: str) -> None:
         ["office-agent/tests/conftest.py"],
         ["office-agent/tests/web/conftest.py"],
         [".github/workflows/office-agent-ci.yml"],
+        [
+            ".github/workflows/office-agent-ci.yml",
+            "office-agent/scripts/prefix_ci.py",
+            "docs/log/2026-12-26-prefix-ci.md",
+        ],
         [".github/workflows/windows.yml"],
         ["office-agent/scripts/check.sh"],
         # Split, so this file does not name it.

@@ -1,6 +1,18 @@
 name: Coscribe CI
 
 "on":
+  # The caller must be an explicit, pinned main dispatch. No caller is enabled here.
+  workflow_call:
+    inputs:
+      through:
+        type: string
+        required: true
+      heads:
+        type: string
+        required: true
+      plan:
+        type: string
+        required: true
   schedule:
     - cron: "37 22 * * *"
   push:
@@ -13,7 +25,11 @@ name: Coscribe CI
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' || inputs.plan || inputs.heads || inputs.through ||
+         !startsWith(github.workflow_ref, format('{0}/.github/workflows/office-agent-ci.yml@', github.repository)))
+        && format('prefix-linux-{0}-{1}-{2}', github.run_id, github.run_attempt, inputs.through)
+        || format('ci-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -31,13 +47,69 @@ jobs:
       (needs.test.outputs.tests == '' || contains(needs.test.outputs.tests, 'test_pdf_job.py'))
     runs-on: ubuntu-latest
     steps:
+      # A reusable workflow sees the caller's event and repository. Reject foreign
+      # entry points before checking out or invoking any repository code.
+      - &caller
+        name: Require the main candidate caller
+        if: >-
+          github.event_name == 'workflow_dispatch' || inputs.plan || inputs.heads || inputs.through ||
+          !startsWith(github.workflow_ref, format('{0}/.github/workflows/office-agent-ci.yml@', github.repository))
+        working-directory: .
+        run: |
+          test "$GITHUB_REPOSITORY" = OICWS/Coscribe
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/.github/workflows/merge-candidate.yml@$GITHUB_REF"
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
+          persist-credentials: ${{ github.event_name != 'workflow_dispatch' }}
+      - &prepare
+        name: Verify cumulative trees on trusted main
+        if: github.event_name == 'workflow_dispatch'
+        id: prefix
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_AUTHOR_NAME: Candidate
+          GIT_AUTHOR_EMAIL: candidate@example.invalid
+          GIT_COMMITTER_NAME: Candidate
+          GIT_COMMITTER_EMAIL: candidate@example.invalid
+          PREFIX_JOB: ${{ toJSON(job) }}
+          PREFIX_HEADS: ${{ inputs.heads }}
+          PREFIX_THROUGH: ${{ inputs.through }}
+          PREFIX_PLAN: ${{ inputs.plan }}
+        run: python3 -I -B office-agent/scripts/prefix_ci.py
+      - &switch
+        name: Check out the verified prefix
+        if: github.event_name == 'workflow_dispatch'
+        working-directory: .
+        env:
+          COMMIT: ${{ steps.prefix.outputs.commit }}
+          TREE: ${{ steps.prefix.outputs.tree }}
+        run: |
+          git switch --detach "$COMMIT"
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          git diff --exit-code HEAD --
+      # A checkout receipt precedes untrusted build steps. It never means a job passed.
+      - &receipt
+        name: Save the prefix checkout identity
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: prefix-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.through }}-${{ github.job }}
+          path: ${{ runner.temp }}/prefix.json
+          if-no-files-found: error
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.7"
+          enable-cache: ${{ github.event_name == 'workflow_dispatch' && 'false' || 'auto' }}
       - name: Run the fixed PDF job without a graph executor
         env:
           PYTHONPATH: src
@@ -60,9 +132,14 @@ jobs:
       pull-requests: read
     steps:
       # The whole history: the changed-lines coverage compares with main.
+      - *caller
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: ${{ github.event_name != 'workflow_dispatch' }}
+      - *prepare
+      - *switch
+      - *receipt
 
       # Before anything slow, so a run that should not have started gives its runner back.
       - name: Room for this pull request in the queue
@@ -133,19 +210,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'pip' || '' }}
           cache-dependency-path: office-agent/uv.lock
 
       # Reads uv.lock for scripts/install_locked.py.
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.7"
+          enable-cache: ${{ github.event_name == 'workflow_dispatch' && 'false' || 'auto' }}
 
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.scope != 'docs'
         with:
           node-version: "20"
-          cache: npm
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: office-agent/frontend/package-lock.json
 
       # web/static/ is a gitignored build artifact (see frontend/README.md
@@ -170,6 +248,8 @@ jobs:
           steps.scope.outputs.scope != 'docs' && (steps.scope.outputs.tests == '' ||
           contains(steps.scope.outputs.tests, 'test_openxml_schema.py'))
         uses: ./.github/actions/openxml-check
+        with:
+          cache: ${{ github.event_name != 'workflow_dispatch' }}
 
       # The one command contributors run locally too: builds the frontend
       # (tsc -b, vite), then ruff, mypy and pytest. Keeping them in one script
@@ -211,9 +291,14 @@ jobs:
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
+      - *caller
       - uses: actions/checkout@v4
         with:
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          fetch-depth: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
+          persist-credentials: ${{ github.event_name != 'workflow_dispatch' }}
+      - *prepare
+      - *switch
+      - *receipt
       - *main-docs
 
       - uses: actions/setup-node@v4
@@ -221,7 +306,7 @@ jobs:
         with:
           # tar 8 (forced under electron-builder for its extraction fixes) needs Node 22.
           node-version: "22"
-          cache: npm
+          cache: ${{ github.event_name != 'workflow_dispatch' && 'npm' || '' }}
           cache-dependency-path: office-agent-desktop/package-lock.json
 
       - run: npm ci
