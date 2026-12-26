@@ -87,6 +87,8 @@ def page_size(prs: Any, *, template: bool = False) -> str | None:
 
 
 def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str, Any]:
+    from .import_preview import draft_pages
+
     manifest = read_manifest(folder / MANIFEST)
     entries = manifest["pages"]
     log = read_log(folder)
@@ -95,7 +97,8 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
     prs = Presentation(str(deck))
     size = page_size(prs, template=bool(manifest.get("template")))
     changed = not matches_build(deck, folder, displayed=manifest)
-    slides = []
+    slides: list[dict[str, Any]] = []
+    fingerprints = draft_pages(deck) if resource_root is not None and not changed else ()
     shared: dict[Any, str] = {}
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
@@ -114,9 +117,11 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
                 except (AttributeError, KeyError, OSError, ValueError):
                     # A picture identity is only an optimization. Keep the readable preview.
                     pass
+        fingerprint = _draft_fingerprint(manifest, len(slides), identity, picture, fingerprints)
         slides.append(
             {
                 "name": entry["page"],
+                **({"draftFingerprint": fingerprint} if fingerprint else {}),
                 **({"pageSize": size} if size else {}),
                 "slide_id": identity,
                 "version": page_version(version, identity) if text is not None else None,
@@ -137,6 +142,16 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
         "history": actions(log),
         "version": None if changed else version,
     }
+
+
+def _draft_fingerprint(
+    manifest: dict[str, Any], index: int, identity: str, picture: str | None, pages: tuple[str, ...]
+) -> str | None:
+    if not picture or not identity or index >= len(pages):
+        return None
+    page = manifest["pages"][index]["page"]
+    basis = [identity, page, picture, pages[index], manifest.get("template")]
+    return hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
 
 
 def _picture_inputs(text: str, page: Path, resource_root: Path) -> dict[str, str] | None:
