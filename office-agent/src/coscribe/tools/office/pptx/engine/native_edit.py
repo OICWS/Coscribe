@@ -97,12 +97,15 @@ def _text_notice(obj: Any, shape: Any) -> dict[str, str]:
 
 
 def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any] | None:
+    from .import_preview import draft_pages
+
     snapshot = inspect_deck(data, presentation=prs)
     if snapshot.reason:
         return None
     version = snapshot.revision
     history = _history((owner, deck.resolve()), version)
     styles = NativeTextStyles(prs)
+    pages = draft_pages(io.BytesIO(data))
     return {
         "version": version,
         "ratio": snapshot.width_emu / snapshot.height_emu,
@@ -112,6 +115,7 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
         "slides": [
             {
                 "id": slide.id,
+                **({"draftFingerprint": pages[index]} if index < len(pages) else {}),
                 "objects": [
                     {
                         "id": obj.id,
@@ -120,13 +124,14 @@ def capabilities(deck: Path, owner: str, prs: Any, data: bytes) -> dict[str, Any
                         **_text_notice(obj, shape),
                         **(
                             {"text": obj.text, "textStyle": styles.read(shape)}
-                            if obj.text is not None else {}
+                            if obj.text is not None
+                            else {}
                         ),
                     }
                     for obj, shape in zip(slide.objects, page.shapes, strict=True)
                 ],
             }
-            for slide, page in zip(snapshot.slides, prs.slides, strict=True)
+            for index, (slide, page) in enumerate(zip(snapshot.slides, prs.slides, strict=True))
         ],
     }
 

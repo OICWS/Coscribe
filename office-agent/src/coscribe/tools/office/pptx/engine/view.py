@@ -87,6 +87,8 @@ def page_size(prs: Any, *, template: bool = False) -> str | None:
 
 
 def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str, Any]:
+    from .import_preview import draft_pages
+
     manifest = read_manifest(folder / MANIFEST)
     entries = manifest["pages"]
     log = read_log(folder)
@@ -95,7 +97,8 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
     prs = Presentation(str(deck))
     size = page_size(prs, template=bool(manifest.get("template")))
     changed = not matches_build(deck, folder, displayed=manifest)
-    slides = []
+    slides: list[dict[str, Any]] = []
+    fingerprints = draft_pages(deck) if resource_root is not None and not changed else ()
     shared: dict[Any, str] = {}
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
@@ -114,9 +117,21 @@ def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str
                 except (AttributeError, KeyError, OSError, ValueError):
                     # A picture identity is only an optimization. Keep the readable preview.
                     pass
+        fingerprint = None
+        if picture and identity and len(slides) < len(fingerprints):
+            # Bind the authored page and actual render inputs to its package dependencies.
+            basis = [
+                identity,
+                entry["page"],
+                picture,
+                fingerprints[len(slides)],
+                manifest.get("template"),
+            ]
+            fingerprint = hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()
         slides.append(
             {
                 "name": entry["page"],
+                **({"draftFingerprint": fingerprint} if fingerprint else {}),
                 **({"pageSize": size} if size else {}),
                 "slide_id": identity,
                 "version": page_version(version, identity) if text is not None else None,

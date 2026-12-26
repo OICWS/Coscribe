@@ -11,6 +11,7 @@ export interface SlideInfo {
   version?: string | null;
   /** Exact picture inputs, separate from the editor concurrency guard. Absent when uncertain. */
   pictureRevision?: string | null;
+  draftFingerprint?: string;
   /** "page": an unedited SVG page. "section": a slide that was edited. Both are drawn as images. */
   kind: "page" | "section";
   notes: string;
@@ -34,7 +35,10 @@ export interface SlideDeck {
   history?: SlideHistory;
   /** Lock page-source edits. Imported decks may advertise separate native actions. */
   readOnly?: boolean;
-  native?: NativeDeck | null;
+  draftReadOnly?: boolean;
+  native?: (Omit<NativeDeck, "slides"> & {
+    slides: (NativeDeck["slides"][number] & { draftFingerprint?: string })[];
+  }) | null;
   slides: SlideInfo[];
 }
 
@@ -58,6 +62,10 @@ export class DeckNotBuilt extends Error {}
 
 const base = (threadId: string) => `/api/threads/${encodeURIComponent(threadId)}/slides`;
 
+// Never keep an unmounted preview alive for a draft. A missed read is unproved.
+const previews = new Map<string, WeakRef<SlideDeck>>();
+export const observedDeck = (thread: string, path: string) => previews.get(JSON.stringify([thread, path]))?.deref();
+
 export async function getSlideDeck(threadId: string, path: string): Promise<SlideDeck> {
   const response = await fetch(`${base(threadId)}?path=${encodeURIComponent(path)}`);
   if (response.status === 409) throw new DeckNotBuilt();
@@ -67,7 +75,12 @@ export async function getSlideDeck(threadId: string, path: string): Promise<Slid
     };
     throw new Error(body.error ?? `HTTP ${response.status}`);
   }
-  return (await response.json()) as SlideDeck;
+  const deck = (await response.json()) as SlideDeck;
+  const key = JSON.stringify([threadId, path]);
+  previews.delete(key);
+  if (!deck.changed) previews.set(key, new WeakRef(deck));
+  if (previews.size > 16) previews.delete(previews.keys().next().value!);
+  return deck;
 }
 
 /** Only use a stable picture identity for a successfully loaded image. A fresh attempt can
