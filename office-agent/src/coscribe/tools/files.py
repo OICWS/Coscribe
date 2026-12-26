@@ -637,7 +637,7 @@ def build_file_tools(
         return toolkit.get_file_info(path=path)
 
     def search_files(
-        query: str | list[str],
+        query: str,
         path: str = ".",
         pattern: str = "*",
         regex: bool = False,
@@ -646,18 +646,17 @@ def build_file_tools(
         context: int = 0,
         head_limit: int = 100,
         offset: int = 0,
+        additional_queries: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """Search text by line, Word by paragraph or cell (including headers and notes,
         excluding list numbers), Excel by saved cell value, PowerPoint by slide and PDF by
-        page and line. Use Edit for changes or RunPython for bulk edits.
-
-        For one .docx or .pdf, a list gives ordered `results` including duplicates and misses.
-        Terms page independently and share 500 entries and 80,000 characters. Retry a
-        `truncated` term alone, adding its shown count to `offset`. Check `skipped`,
+        page and line. With extra terms, `results` includes duplicates and misses in input
+        order. Each term has its own page within 500 entries and 80,000 characters total.
+        Retry a `truncated` term alone, adding its shown count to `offset`. Check `skipped`,
         `partly_searched` and `not_searched` for gaps.
 
         Args:
-            query: literal text, or 1 to 20 independent terms for one Word document or PDF
+            query: first or only term, treated as literal text by default
             path: workspace file or directory, or an allowed absolute path
             pattern: file glob, e.g. "*.docx"
             regex: treat each term as a Python regular expression
@@ -667,10 +666,11 @@ def build_file_tools(
             context: up to 10 lines, paragraphs or cells before and after each match
             head_limit: results per term, up to 500
             offset: results to skip per term
+            additional_queries: up to 19 more terms for one .docx or .pdf (1 to 20 total)
         """
         request = GrepRequest(
             query, path, pattern, regex, ignore_case, output_mode, min(max(context, 0), 10),
-            head_limit, offset,
+            head_limit, offset, additional_queries,
         )  # fmt: skip
         return toolkit.search_files(request)
 

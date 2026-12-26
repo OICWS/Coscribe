@@ -154,7 +154,7 @@ def _shown(scope: WorkspaceScope, item: Path) -> str:
 
 @dataclass(frozen=True)
 class GrepRequest:
-    query: str | list[str]
+    query: str
     path: str = "."
     pattern: str = "*"
     regex: bool = False
@@ -163,6 +163,7 @@ class GrepRequest:
     context: int = 0
     head_limit: int = 100
     offset: int = 0
+    additional_queries: tuple[str, ...] = ()
 
 
 def _needle(request: GrepRequest, query: str) -> re.Pattern[str]:
@@ -269,13 +270,16 @@ def grep(
     cell, slide or page, without converting or writing any of them."""
     if request.output_mode not in _OUTPUT_MODES:
         raise ValueError(f"output_mode is one of {', '.join(_OUTPUT_MODES)}.")
-    if isinstance(request.query, list):
-        if not 1 <= len(request.query) <= _MAX_QUERIES:
-            raise ValueError(f"Give 1 to {_MAX_QUERIES} terms in query.")
-        terms = [(query, _needle(request, query)) for query in request.query]
+    if not isinstance(request.additional_queries, (list, tuple)):
+        raise ValueError("additional_queries must be an array of strings.")
+    if request.additional_queries:
+        if len(request.additional_queries) >= _MAX_QUERIES:
+            raise ValueError(f"Give at most {_MAX_QUERIES} terms including query.")
+        queries = (request.query, *request.additional_queries)
+        terms = [(query, _needle(request, query)) for query in queries]
         path = scope.resolve(request.path)
         if not path.is_file() or path.suffix.lower() not in (".docx", ".pdf"):
-            raise ValueError("For a query list, give the path to one .docx or .pdf file.")
+            raise ValueError("For additional_queries, give the path to one .docx or .pdf file.")
         return _term_pages(request, terms, _shown(scope, path), _read_file(path, text_of))
     needle = _needle(request, request.query)
     base = scope.resolve(request.path)

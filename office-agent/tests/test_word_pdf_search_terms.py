@@ -15,6 +15,30 @@ from .test_prompt_cache import _session, _Socket
 from .test_tool_deferral import FakeToolCallingChatModel
 
 
+def test_gemini_sees_a_required_string_and_an_optional_array_of_strings(tmp_path: Path) -> None:
+    from langchain_google_genai._function_utils import convert_to_genai_function_declarations
+
+    (tool,) = convert_to_genai_function_declarations([_search(tmp_path)])
+    (grep,) = tool.function_declarations
+    assert grep.name == "Grep" and grep.parameters.required == ["query"]
+    first = grep.parameters.properties["query"]
+    extra = grep.parameters.properties["additional_queries"]
+    assert first.type == "STRING" and not first.any_of
+    assert extra.type == "ARRAY" and extra.items.type == "STRING" and not extra.any_of
+
+
+def test_empty_extra_terms_keep_single_search_defaults_and_result_shape(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("first", encoding="utf-8")
+    tool = StructuredTool.from_function(_search(tmp_path))
+    expected = {
+        "matches": [{"path": "a.txt", "line": 1, "text": "first"}],
+        "truncated": False,
+        "files_searched": 1,
+    }
+    assert tool.invoke({"query": "first"}) == expected
+    assert tool.invoke({"query": "first", "additional_queries": []}) == expected
+
+
 async def test_chat_returns_the_same_results_as_individual_searches(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -24,10 +48,8 @@ async def test_chat_returns_the_same_results_as_individual_searches(
     _write_pdf(root / "a.pdf", "Café [A.1]+", "second page")
     queries = ["[A.1]+", "Café", "missing", "续约", "Café"]
     names = ["a.docx", "a.pdf"]
-    calls = [
-        {"name": "Grep", "args": {"query": queries, "path": name, "context": 1}, "id": name}
-        for name in names
-    ]
+    args = {"query": queries[0], "additional_queries": queries[1:], "context": 1}
+    calls = [{"name": "Grep", "args": {**args, "path": name}, "id": name} for name in names]
     model = FakeToolCallingChatModel(
         responses=[AIMessage(content="", tool_calls=calls), AIMessage(content="Done.")]
     )
@@ -57,7 +79,7 @@ def test_one_read_returns_each_single_search_in_order(tmp_path: Path, name: str,
     expected = [{"query": q, **grep(query=q, **options)} for q in queries]
     tool = StructuredTool.from_function(grep)
     with patch.object(_office_search, "_office_items", wraps=_office_search._office_items) as read:
-        result = tool.invoke({"query": queries, **options})
+        result = tool.invoke({"query": queries[0], "additional_queries": queries[1:], **options})
     read.assert_called_once_with(path)
     assert result == {"results": expected, "truncated": False}
     if mode == "content":
@@ -77,17 +99,19 @@ def test_regular_expressions_and_paging_are_independent(tmp_path: Path) -> None:
     queries = [r"(?P<digit>\d)(?P=digit)", "(?i)final", r"^D-(\d)\1$", "never"]
     for offset in (0, 1, 2, 3):
         options = dict(path="a.pdf", head_limit=1, offset=offset, context=1, regex=True)
-        result = grep(query=queries, **options)
+        result = grep(query=queries[0], additional_queries=queries[1:], **options)
         assert result["results"] == [{"query": q, **grep(query=q, **options)} for q in queries]
         assert result["truncated"] == (offset < 2)
     with pytest.raises(ValueError, match="Invalid regex"):
-        grep(query=["D", "(bad"], regex=True, path="a.pdf")
+        grep(query="D", additional_queries=["(bad"], regex=True, path="a.pdf")
 
 
 def test_each_term_centres_its_own_snippet_even_when_a_whole_hit_will_not_fit(tmp_path: Path):
     path = _docx(tmp_path / "a.docx", _p("first" + "x" * 81_000 + "last"))
     grep = _search(tmp_path)
-    result = grep(query=["first.*last", "first", "last"], path=path.name, regex=True)
+    result = grep(
+        query="first.*last", additional_queries=["first", "last"], path=path.name, regex=True
+    )
     omitted, first, last = result["results"]
     assert result["truncated"] and omitted["truncated"] and omitted["matches"] == []
     for group in (first, last):
@@ -105,7 +129,7 @@ def test_partial_or_unreadable_is_not_a_miss(
     (tmp_path / "bad.docx").write_bytes(b"bad")
     grep = _search(tmp_path)
     for name in ("a.pdf", "a.docx", "bad.docx"):
-        group = grep(query=["one", "two"], path=name)
+        group = grep(query="one", additional_queries=["two"], path=name)
         assert not group["truncated"]
         for item in group["results"]:
             assert item["skipped" if name == "bad.docx" else "partly_searched"] == [name]
@@ -116,15 +140,15 @@ def test_batch_shares_the_result_budget_and_keeps_whole_matches(tmp_path: Path) 
     path = tmp_path / "a.docx"
     grep = _search(tmp_path)
     _docx(path, _p("common") * 501 + _p("rare"))
-    queries = ["common", "common", "rare"]
-    result = grep(query=queries, path=path.name, head_limit=500)
+    options = dict(query="common", additional_queries=["common", "rare"], path=path.name)
+    result = grep(**options, head_limit=500)
     groups = result["results"]
     assert result["truncated"] and [g["truncated"] for g in groups] == [True, True, False]
     assert sum(len(g["matches"]) for g in groups) == 500
     assert groups[-1]["matches"][0]["paragraph"] == 502
 
     _docx(path, _p("common" + "字" * 390) * 101 + _p("rare"))
-    result = grep(query=queries, path=path.name, context=10)
+    result = grep(**options, context=10)
     assert len(json.dumps(result, ensure_ascii=False)) <= 80_000
     assert result["truncated"]
     for group in result["results"]:
@@ -141,13 +165,21 @@ def test_reject_bad_batches_and_keep_workspace_checks(tmp_path: Path) -> None:
     _write_pdf(path, "first")
     root = tmp_path / "workspace"
     with pytest.raises(PermissionError):
-        _search(root)(query=["first", "second"], path=str(path))
+        _search(root)(query="first", additional_queries=["second"], path=str(path))
     grep = _search(root, shared)
-    assert grep(query=["first"], path=str(path))["results"][0]["matches"][0]["path"] == str(path)
-    for invalid in ([], ["first", ""], ["first", 1], ["x"] * 21, ["x" * 80_000]):
+    tool = StructuredTool.from_function(grep)
+    args = {"query": "first", "path": str(path)}
+    groups = tool.invoke({**args, "additional_queries": ["second"] * 19})["results"]
+    assert len(groups) == 20 and groups[0]["matches"][0]["path"] == str(path)
+    for invalid in ("second", [""], [1], ["x"] * 20, ["x" * 80_000]):
+        with pytest.raises(ValueError, match="query|additional_queries"):
+            tool.invoke({**args, "additional_queries": invalid})
+    for invalid in ({}, {"query": ""}, {"query": ["first"]}):
         with pytest.raises(ValueError, match="query"):
-            grep(query=invalid, path=str(path))
+            tool.invoke({**invalid, "additional_queries": ["second"], "path": str(path)})
+    with pytest.raises(ValueError, match="additional_queries"):
+        grep(**args, additional_queries="second")
     (root / "a.txt").write_text("first", encoding="utf-8")
     for name in (".", "a.txt"):
         with pytest.raises(ValueError, match="docx"):
-            grep(query=["first", "second"], path=name)
+            grep(query="first", additional_queries=["second"], path=name)
