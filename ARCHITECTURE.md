@@ -72,11 +72,13 @@ tools, and repeat work on a schedule. It needs only a model API key.
   `workflows | code_runtime`, `tools`, `runtime | config | needs_permission | workflow_spec`,
   `tool_titles`. A package imports only from below; the rule is checked in CI (`lint-imports`).
 - **Office engines** in `office-agent/packages/` import neither the app nor a transport.
-  The app and the `coscribe-mcp` adapter share all three: `coscribe-pdf` reads PDFs;
+  The app and the `coscribe-mcp` adapter share all five: `coscribe-pdf` reads PDFs;
   `coscribe-pptx`, also a command of its own, does page discovery, compilation, slide checks and
   the build manifest. Its wheel also carries `coscribe_ooxml`, the standalone schema checks used by Word and PowerPoint.
-  `coscribe-dashboard`, also a command of its own, reads a page's companion data and renders its HTML with
-  embedded datasets, source details and optional d3. The PPTX Pages and Dashboard plugins in
+  `coscribe-docx` provides Word parsing and comparison; `coscribe-xlsx` provides worksheet
+  reading and comparison. `coscribe-dashboard`, also a command of its own, reads a page's
+  companion data and renders its HTML with embedded datasets, source details and optional d3.
+  The PPTX Pages and Dashboard plugins in
   `plugins/` hold the guides other agents follow with those tools. The app reads source documents, keeps history and runs the editor
   ([decision 0069](docs/decisions/0069-office-engines-are-packages-the-app-and-plugins-share.md)).
 

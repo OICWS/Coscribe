@@ -1657,7 +1657,10 @@ with a fake LLM client). The actual LLM round-trip needs a real key and is
 not covered by automated tests; run it manually to verify end-to-end
 behavior.
 
-Before pushing, run `bash scripts/check.sh --fast` (and the tests for what you touched);
-`bash scripts/check.sh` is what CI runs. CI (`.github/workflows/office-agent-ci.yml`) starts on
-every push and pull request; a pull request runs only the tests its change can reach
-(decision 0059, `scripts/ci_scope.py`) and `main` runs them all.
+Before pushing, run `bash scripts/check.sh --fast` (and the tests for what you touched).
+CI (`.github/workflows/office-agent-ci.yml`) runs on pull requests to `main`, pushes to `main`,
+and nightly. Documentation-only pull requests and documentation-only pushes to `main` run
+the documentation checks. Other runs use `bash scripts/check.sh`: a pull request selects
+tests or runs the full suite (decision 0059, `scripts/ci_scope.py`); other pushes to `main`
+and nightly CI run the full suite. The browser suite runs separately as described in
+`../docs/workflow.md`.
