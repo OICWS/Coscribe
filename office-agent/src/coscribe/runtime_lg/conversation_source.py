@@ -211,7 +211,24 @@ def _rejected(message: Any) -> bool:
     return bool(meta and meta.get("data", {}).get("decision") == "reject")
 
 
-def _inputs(turn: list[Any]) -> Iterator[_Input]:
+def _viewed_image(call: dict[str, Any], result: ToolMessage | None, scope: WorkspaceScope) -> bool:
+    """Use ViewImage's own turn-, root- and agent-bound permission for this result only."""
+    if result is None or result.status != "success" or not isinstance(result.content, list):
+        return False
+    args = call.get("args")
+    path = args.get("path") if isinstance(args, dict) and set(args) == {"path"} else None
+    if not isinstance(path, str) or not Path(path).is_absolute():
+        return False
+    note = tool_result_value(result.content)
+    if not isinstance(note, dict) or not note.get("pictures") or note.get("path") != path:
+        return False
+    try:
+        return scope.resolve(path, image=True) == Path(path)
+    except (OSError, ValueError, RuntimeError):
+        return False
+
+
+def _inputs(turn: list[Any], image_scope: WorkspaceScope | None = None) -> Iterator[_Input]:
     first = turn[0]
     root = first.response_metadata.get("coscribe_root") if isinstance(first, HumanMessage) else None
     for message in turn:
@@ -247,13 +264,23 @@ def _inputs(turn: list[Any]) -> Iterator[_Input]:
     for wrapped in calls:
         call = _called_tool(wrapped)
         result = results.get(call.get("id", ""))
+        if (
+            image_scope is not None
+            and call.get("name") == "ViewImage"
+            and root == str(image_scope.root)
+            and _viewed_image(call, result, image_scope)
+        ):
+            continue
         yield from _call_inputs(call, root, inherited, result)
         if call.get("name") == "PreviewSlides":
             yield from _slide_picture_inputs(result)
 
 
-def _visible_turn(turn: list[Any], scope: WorkspaceScope, *, for_model: bool) -> list[Any]:
-    if all(_permitted(scope, ref) for ref in _inputs(turn)):
+def _visible_turn(
+    turn: list[Any], scope: WorkspaceScope, *, for_model: bool, latest: bool
+) -> list[Any]:
+    images = scope if for_model and latest and starts_a_turn(turn[0]) else None
+    if all(_permitted(scope, ref) for ref in _inputs(turn, images)):
         return turn
     first = turn[0]
     if not isinstance(first, HumanMessage):
@@ -296,7 +323,9 @@ class Transcript:
         visible = [
             m
             for turn in _turns(self.messages)
-            for m in _visible_turn(turn, scope, for_model=for_model)
+            for m in _visible_turn(
+                turn, scope, for_model=for_model, latest=turn[-1] is self.messages[-1]
+            )
         ]
         return Transcript(visible, self.updated_at)
 

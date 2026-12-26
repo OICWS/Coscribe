@@ -30,6 +30,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.errors import GraphBubbleUp
 
 from ..runtime import COMPACT_INSTRUCTIONS, get_tool_metadata
+from ..tools import WorkspaceScope
 from .call_order import CallOrderMiddleware
 from .certain_arguments import call_refusal
 from .context_editing import clear_old_tool_results_middleware, message_text, notes_in
@@ -478,14 +479,16 @@ class _CompactMiddleware(SummarizationMiddleware):
     # original messages, preserving the retained tail, IDs and compaction metadata.
     def _create_summary(self, messages_to_summarize: list[Any]) -> str:
         if self._select_messages:
-            messages_to_summarize = self._select_messages(messages_to_summarize)
+            with WorkspaceScope.without_scratch():
+                messages_to_summarize = self._select_messages(messages_to_summarize)
         return super()._create_summary(messages_to_summarize)
 
     async def _acreate_summary(self, messages_to_summarize: list[Any]) -> str:
         if self._select_messages:
-            messages_to_summarize = await asyncio.to_thread(
-                self._select_messages, messages_to_summarize
-            )
+            with WorkspaceScope.without_scratch():
+                messages_to_summarize = await asyncio.to_thread(
+                    self._select_messages, messages_to_summarize
+                )
         return await super()._acreate_summary(messages_to_summarize)
 
     def _with_tasks(self, update: dict[str, Any] | None, state: Any) -> dict[str, Any] | None:

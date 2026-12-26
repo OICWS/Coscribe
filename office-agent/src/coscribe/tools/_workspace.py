@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from contextvars import Context, ContextVar
+from copy import copy
 from pathlib import Path, PureWindowsPath
 
 from ..needs_permission import NeedsPermission
@@ -137,6 +138,68 @@ class WorkspaceScope:
         return _PREVIEW_OWNER.get()
 
     @staticmethod
+    @contextmanager
+    def workflow_previews(
+        thread: str, started: str, current: Callable[[], WorkspaceScope | None] | None
+    ) -> Iterator[None]:
+        """A resumed pass keeps its recorded run identity and rechecks its grants."""
+
+        def preview_scope() -> WorkspaceScope | None:
+            if not current or not isinstance(started, str) or not started.strip():
+                return None
+            scope = current()
+            if scope is None or not (generation := scope.preview_generation):
+                return None
+            if generation(thread) != started:
+                return None
+            # Recheck the same generation when binding the resulting handle.
+            bound = copy(scope)
+            bound.preview_generation = lambda owner: (
+                started if owner == thread and generation(thread) == started else None
+            )
+            return bound
+
+        token = _PREVIEW_OWNER.set((thread, preview_scope))
+        try:
+            with WorkspaceScope.without_scratch():
+                yield
+        finally:
+            _PREVIEW_OWNER.reset(token)
+
+    @staticmethod
+    def workflow_context(thread_id: str | None = None) -> Context:
+        """Keep only the preview owner in a fresh step or its delegated graph."""
+        child = Context()
+        owner = _PREVIEW_OWNER.get()
+        thread = thread_id if thread_id is not None else (owner[0] if owner else "")
+
+        def current() -> WorkspaceScope | None:
+            if not owner or owner[0] != thread:
+                return None
+            scope = owner[1]()
+            if (
+                scope is None
+                or not scope.preview_generation
+                or not scope.preview_generation(thread)
+            ):
+                return None
+            return scope
+
+        # Even a missing owner must go through the check before a renderer starts.
+        child.run(_PREVIEW_OWNER.set, (thread, current))
+        return child
+
+    @staticmethod
+    @contextmanager
+    def without_scratch() -> Iterator[None]:
+        """A summary or a workflow must not inherit the active script turn."""
+        token = _TURN_SCRATCH.set(None)
+        try:
+            yield
+        finally:
+            _TURN_SCRATCH.reset(token)
+
+    @staticmethod
     def check_preview_source(source: Path) -> None:
         """Check the original before making or rendering a temporary copy."""
         if owner := WorkspaceScope.preview_owner():
@@ -193,10 +256,12 @@ class WorkspaceScope:
         token = _TURN_FOLDERS.set((original, folders, access))
         owner = _PREVIEW_OWNER.set(preview_owner)
         with checks_for_turn(), ExitStack() as cleanup:
-            scratch = _TURN_SCRATCH.set((cleanup, {}))
+            owners: dict[Path, tuple[Path, str]] = {}
+            scratch = _TURN_SCRATCH.set((cleanup, owners))
             try:
                 yield
             finally:
+                owners.clear()  # A copied worker context can outlive the turn.
                 _TURN_SCRATCH.reset(scratch)
                 _PREVIEW_OWNER.reset(owner)
                 _TURN_FOLDERS.reset(token)

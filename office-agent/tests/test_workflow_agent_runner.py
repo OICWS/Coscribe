@@ -841,3 +841,116 @@ async def test_summary_rechecks_read_permission_before_resuming(
     assert env.tool_results()[-1].startswith("Auto mode blocked this: This step isn't allowed")
     assert not env.ran
     assert [row["decision"] for row in env.audit()] == ["reject"]
+
+
+@pytest.mark.parametrize("delegated", [False, True])
+async def test_workflow_previews_belong_only_to_the_current_recorded_run(
+    tmp_path: Path, delegated: bool
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from pypdf import PdfWriter
+
+    from coscribe.runtime_lg.scheduled_tasks import _run_workflow
+    from coscribe.tools import WorkspaceScope, _thumbnail
+    from coscribe.tools.bookkeeping.scheduled_tasks import ScheduledTriggerStore, create_trigger
+    from coscribe.web.thread_files import ThreadFiles
+    from tests.web.helpers import _settings
+
+    settings = _settings(tmp_path)
+    state = settings.state_dir
+    files = ThreadFiles(settings)
+    store = ScheduledTriggerStore(state)
+    task = create_trigger(
+        store,
+        name="Review",
+        kind="manual",
+        at="",
+        prompt="",
+        workflow={"version": 2, "steps": [_agent(autonomy="high")]},
+    )
+    task, run, _ = store.start_run(task.trigger_id, "manual")
+    files.resolve_folders(run.thread_id)
+    scope = WorkspaceScope(settings.workspace_root)
+    source = scope.root / "sample.pdf"
+    pdf = PdfWriter()
+    pdf.add_blank_page(72, 72)
+    pdf.write(source)
+    responses = [_calls(("Read", {"path": source.name})), _says("Checked.")]
+    if delegated:
+        responses = [_spawn(), *responses, _says("Finished.")]
+    env = Env(tmp_path, responses)
+    handles: list[str] = []
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    def check_page(path: str) -> str:
+        """Inspect a synthetic PDF page."""
+        with pytest.raises(PermissionError):
+            scope.resolve(str(scratch / "other.png"), image=True)
+        page, _ = _thumbnail.render_thumbnail(scope.resolve(path), state)
+        assert page
+        sheets = _thumbnail.contact_sheets([page], state)
+        # The run may cease to be verifiable while the same runner is still alive.
+        with (
+            patch.object(_thumbnail, "_draw") as draw,
+            patch.object(_thumbnail._Preview, "read") as read,
+        ):
+            for generation in (None, "replaced"):
+                with patch.object(files, "_run_generation", return_value=generation):
+                    assert _thumbnail.render_thumbnail(source, state)[0] is None
+                    assert _thumbnail.contact_sheets([page], state) == []
+            draw.assert_not_called()
+            read.assert_not_called()
+        # A sub-agent reports tool errors to its caller. Record success only after every check.
+        handles.extend([page, *sheets])
+        return "checked"
+
+    env.tools = [tool_metadata(check_page, name="Read", risk_category="READ", category="files")]
+    runner = env.runner()
+    runner.thread_id = run.thread_id
+    ctx = StepContext(
+        tools={"Read": env.tools[0]},
+        workspace_root=scope.root,
+        state_dir=state,
+        make_model=lambda _: env.model,
+        run_agent=runner,
+    )
+    session = SimpleNamespace(
+        thread_id=run.thread_id,
+        settings=settings,
+        checkpointer=env.checkpointer,
+        workflow_context=lambda _: ctx,
+        workspace_scope=lambda: scope,
+        history_scope=lambda: files.query_scope(run.thread_id),
+    )
+    with WorkspaceScope.track_extra_folders([], preview_owner=("unrelated", lambda: scope)):
+        assert WorkspaceScope.keep_scratch_for_images(scope.root, scratch, lambda _: None)
+        parent = WorkspaceScope.preview_owner()
+        status, error = await _run_workflow(store, task, run, session, lambda wf: wf.start({}))
+        assert WorkspaceScope.preview_owner() == parent
+    assert status == "completed", error
+    assert env.tool_results() == (["Checked."] if delegated else ["checked"])
+    assert len(handles) == 2
+    assert all(WorkspaceScope.preview_bytes(state, handles, ThreadFiles(settings).query_scope))
+
+
+def test_a_workflow_step_requires_a_matching_verifiable_owner_before_rendering(
+    tmp_path: Path,
+) -> None:
+    from unittest.mock import Mock, patch
+
+    from coscribe.tools import WorkspaceScope, _thumbnail
+
+    scope = WorkspaceScope(tmp_path / "workspace")
+    source = scope.root / "empty.pdf"
+    source.touch()
+    unrelated = Mock(return_value=scope)
+    with patch.object(_thumbnail, "_draw") as draw:
+        for owner in (None, ("other", unrelated), ("run", lambda: scope)):
+            with WorkspaceScope.track_extra_folders([], preview_owner=owner):
+                child = WorkspaceScope.workflow_context("run")
+                assert child.run(_thumbnail.render_thumbnail, source, tmp_path)[0] is None
+        unrelated.assert_not_called()
+        draw.assert_not_called()

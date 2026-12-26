@@ -13,7 +13,6 @@ that budget when it starts."""
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -26,6 +25,7 @@ from langchain_core.tools import BaseTool, InjectedToolCallId
 
 from ..runtime import redactor, tool_metadata
 from ..tool_titles import current_tool_name
+from ..tools import WorkspaceScope
 from ..workflows import SUB_AGENT_TOOL, AgentCall, AgentRequest
 from .agent import build_langgraph_agent, tool_name
 from .agent_stream import RunRecord
@@ -172,7 +172,7 @@ class SubAgents:
             # for a subgraph of the step's, its pauses stop the step, and its words stream out.
             run = asyncio.create_task(
                 self._run(role.instructions, prompt, selected, cap, tool_call_id, not requested),
-                context=contextvars.Context(),
+                context=WorkspaceScope.workflow_context(),
             )
             text, usage = await run
             return answer(text, usage)

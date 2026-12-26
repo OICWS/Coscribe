@@ -528,3 +528,85 @@ def test_workspace_picture_with_a_handle_shaped_name_keeps_its_source(
     previous = [*turn[:2], ToolMessage("{}", tool_call_id="image"), turn[-1]]
     assert "ordinary" not in str(CheckpointConversations.visible_messages(previous, workspace))
     check.assert_called_once_with(name)
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_only_the_current_model_turn_sees_its_successful_scratch_image(
+    tmp_path: Path, wrapped: bool
+) -> None:
+    from contextvars import copy_context
+    from unittest.mock import Mock
+
+    from PIL import Image
+
+    from coscribe.conversation.page_tools import build_page_tools
+    from coscribe.runtime import current_agent
+    from coscribe.runtime_lg.agent import _CompactMiddleware
+    from tests.test_runtime_lg_agent import _SEEN, _PromptRecordingModel
+
+    scope = WorkspaceScope(tmp_path / "work")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    picture = scratch / "chart.png"
+    Image.new("RGB", (8, 8), "blue").save(picture)
+    view = build_page_tools(lambda: scope, tmp_path / "state", "chat")[1]
+    cleanup = Mock()
+
+    def selected(messages: list[object], workspace: WorkspaceScope = scope) -> bool:
+        return (
+            CheckpointConversations.visible_messages(messages, workspace, for_model=True)
+            == messages
+        )
+
+    with WorkspaceScope.track_extra_folders([]):
+        assert WorkspaceScope.keep_scratch_for_images(scope.root, scratch, cleanup)
+        blocks = view(path=str(picture))
+        args = {"path": str(picture)}
+        call = {"name": "ViewImage", "args": args, "id": "picture"}
+        if wrapped:
+            call = {"name": "UseTool", "args": {"name": "ViewImage", "arguments": args},
+                    "id": "picture"}  # fmt: skip
+        first = HumanMessage(
+            "Check the chart", response_metadata={"coscribe_root": str(scope.root)}
+        )
+        result = ToolMessage(content=blocks, tool_call_id="picture")
+        turn = [first, AIMessage("", tool_calls=[call]), result]
+        assert selected(turn)
+        assert not selected(turn, WorkspaceScope(tmp_path / "other"))
+        assert not selected([*turn, HumanMessage("next")])
+        assert not selected(turn[:2])
+        assert not selected([*turn[:2], ToolMessage("{}", tool_call_id="picture")])
+        assert not selected(
+            [first, AIMessage("", tool_calls=[{**call, "name": "Read", "args": args}]), result]
+        )
+        assert CheckpointConversations.visible_messages(turn, scope) != turn
+        summary = HumanMessage(
+            "Summary",
+            additional_kwargs={"lc_source": "summarization"},
+            response_metadata=CheckpointConversations.summary_metadata(turn),
+        )
+        assert not selected([summary])
+        compact = _CompactMiddleware(
+            _PromptRecordingModel(responses=[AIMessage("Summary")]),
+            1000,
+            None,
+            select_messages=lambda ms: CheckpointConversations.visible_messages(
+                ms, scope, for_model=True
+            ),
+        )
+        _SEEN.clear()
+        if wrapped:
+            await compact._acreate_summary(turn)
+        else:
+            compact._create_summary(turn)
+        assert _SEEN and "Check the chart" not in _SEEN[-1]
+        assert selected(turn)
+        worker = copy_context()
+        token = current_agent.set("different-agent")
+        try:
+            assert not selected(turn)
+        finally:
+            current_agent.reset(token)
+    cleanup.assert_called_once_with(scratch)
+    assert not selected(turn)
+    assert not worker.run(selected, turn)
