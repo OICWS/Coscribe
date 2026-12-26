@@ -754,7 +754,7 @@ def test_folder_restrictions_update_live_folder_lists_before_the_next_turn(tmp_p
 def test_only_actual_runs_own_scheduled_previews(tmp_path: Path) -> None:
     from unittest.mock import patch
 
-    from coscribe.tools import WorkspaceScope, _thumbnail
+    from coscribe.tools import WorkspaceScope, _thumbnail, preview_bytes
     from coscribe.tools.bookkeeping.scheduled_tasks import (
         ScheduledTriggerStore,
         create_trigger,
@@ -779,9 +779,9 @@ def test_only_actual_runs_own_scheduled_previews(tmp_path: Path) -> None:
     owner = (run.thread_id, lambda: files.query_scope(run.thread_id))
     with WorkspaceScope.track_extra_folders([], preview_owner=owner):
         name = _thumbnail._publish(state, b"synthetic", {source})
-    assert WorkspaceScope.preview_bytes(state, [name], files.query_scope) == [b"synthetic"]
+    assert preview_bytes(state, [name], files.query_scope) == [b"synthetic"]
     with patch.object(_thumbnail._Preview, "read", return_value=b"canary") as read:
         for owner in ["other", "scheduled-unknown", run_thread_id(task.trigger_id, "unknown")]:
             with pytest.raises(PermissionError):
-                WorkspaceScope.preview_bytes(state, [publish(owner)], files.query_scope)
+                preview_bytes(state, [publish(owner)], files.query_scope)
         read.assert_not_called()

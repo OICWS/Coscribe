@@ -184,6 +184,22 @@ def checked_previews(
         raise PermissionError("Preview unavailable.") from exc
 
 
+def preview_bytes(
+    state_dir: Path, names: list[str], scope_for: Callable[[str], WorkspaceScope | None]
+) -> list[bytes]:
+    """Only read after every source in the request passes the current owner checks."""
+    return [p.read() for p in checked_previews(state_dir, names, scope_for)]
+
+
+def check_preview(
+    state_dir: Path,
+    name: str,
+    scope_for: Callable[[str], WorkspaceScope | None],
+) -> None:
+    """History needs the current ownership and source decision without reading pixels."""
+    checked_previews(state_dir, [name], scope_for)
+
+
 def _draw(
     file_path: Path,
     out_dir: Path,

@@ -33,6 +33,7 @@ from ..tools import (
     SubAgentTask,
     SubAgentTaskStore,
     WorkspaceScope,
+    preview_bytes,
     register_subagent_run,
 )
 from .agent import build_langgraph_agent
@@ -607,7 +608,7 @@ def build_review_work_tool(
         preview_names = [name.strip() for name in preview_name.split(",") if name.strip()]
         if preview_names and scope_for:
             try:
-                pictures = WorkspaceScope.preview_bytes(state_dir, preview_names, scope_for)
+                pictures = preview_bytes(state_dir, preview_names, scope_for)
             except OSError:
                 pictures = []
             if pictures:

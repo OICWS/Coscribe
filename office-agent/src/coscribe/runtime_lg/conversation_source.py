@@ -23,6 +23,7 @@ from ..tools import (
     SCHEDULED_THREAD_PREFIX,
     ConversationTranscript,
     WorkspaceScope,
+    check_preview,
     disabled_skill_names,
     load_builtin_skills,
     load_skills,
@@ -429,7 +430,7 @@ class CheckpointConversations:
                 if owner == thread_id
                 else None
             )
-            scope.preview_reference = lambda name: WorkspaceScope.check_preview(
+            scope.preview_reference = lambda name: check_preview(
                 settings.state_dir, name, lambda owner: scope if owner == thread_id else None
             )
             return scope

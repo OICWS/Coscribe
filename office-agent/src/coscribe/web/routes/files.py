@@ -316,7 +316,7 @@ def router(state: AppState) -> APIRouter:
     async def get_preview(name: str) -> Response:
         try:
             (png,) = await asyncio.to_thread(
-                WorkspaceScope.preview_bytes,
+                tools.preview_bytes,
                 settings.state_dir,
                 [name],
                 state.thread_files.query_scope,

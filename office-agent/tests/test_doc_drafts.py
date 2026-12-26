@@ -74,6 +74,7 @@ async def test_unwritable_workspace_at_turn_end_still_closes_the_doc_draft(tmp_p
         permission_mode="manual",
         extra_folders=[],
         workspace_scope=unwritable,
+        track_extra_folders=lambda: WorkspaceScope.track_extra_folders(session.extra_folders),
         _turn_streamer=streamer,
         _model_string="fake:model",
         _effort="low",

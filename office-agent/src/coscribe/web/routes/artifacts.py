@@ -22,7 +22,7 @@ from ...conversation import (
 )
 from ...runtime import Environments
 from ...state_files import StateUnreadable
-from ...tools import WorkspaceScope, foreign_slide_svg, slide_svg
+from ...tools import WorkspaceScope, check_page_inputs, foreign_slide_svg, slide_svg
 from ..artifact_adoption import ArtifactAdoption
 from ..schemas import ArtifactRename, ArtifactShow
 from ..state import AppState
@@ -65,7 +65,7 @@ def router(state: AppState) -> APIRouter:
             if current is None or current.resolve(str(deck)) != deck:
                 raise PermissionError
             current.resolve(str(found[2].root))
-            await asyncio.to_thread(current.check_page_inputs, deck)
+            await asyncio.to_thread(check_page_inputs, deck, current)
         except (OSError, ValueError, RuntimeError):
             return JSONResponse({"error": "No thumbnail"}, status_code=404)
         svg = await asyncio.to_thread(slide_svg, deck, 0, found[2].root)

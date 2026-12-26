@@ -207,31 +207,6 @@ class WorkspaceScope:
             if scope is None or scope.resolve(str(source)) != source:
                 raise PermissionError
 
-    def check_page_inputs(self, deck: Path) -> None:
-        from ._thumbnail import check_page_inputs
-
-        check_page_inputs(deck, self)
-
-    @staticmethod
-    def preview_bytes(
-        state_dir: Path, names: list[str], scope_for: Callable[[str], WorkspaceScope | None]
-    ) -> list[bytes]:
-        """Only read after every source in the request passes the current owner checks."""
-        from ._thumbnail import checked_previews
-
-        return [p.read() for p in checked_previews(state_dir, names, scope_for)]
-
-    @staticmethod
-    def check_preview(
-        state_dir: Path,
-        name: str,
-        scope_for: Callable[[str], WorkspaceScope | None],
-    ) -> None:
-        """History needs the current ownership and source decision without reading pixels."""
-        from ._thumbnail import checked_previews
-
-        checked_previews(state_dir, [name], scope_for)
-
     @staticmethod
     def grant_extra_folder(folders: list[Path], folder: Path) -> None:
         """Extend the live list and its revocation history together."""

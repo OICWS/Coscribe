@@ -15,7 +15,7 @@ from typing import Any
 from coscribe_dashboard import is_dashboard, render_dashboard
 
 from ..runtime import tool_metadata
-from ..tools import DesignSystemStore, WorkspaceScope
+from ..tools import DesignSystemStore, WorkspaceScope, preview_bytes
 from .design_canvas import (
     BOARD_INSPECTOR,
     BOARD_LINKS,
@@ -253,7 +253,7 @@ def build_page_tools(
             and not (workspace.root / path).exists()
         ):
             try:
-                (png,) = WorkspaceScope.preview_bytes(
+                (png,) = preview_bytes(
                     Path(state_dir),
                     [path],
                     lambda owner: (preview_scope or scope)() if owner == thread_id else None,
