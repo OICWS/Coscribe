@@ -16,6 +16,11 @@ from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
 from pptx.enum.chart import XL_CHART_TYPE
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.opc.package import Part
+from pptx.opc.packuri import PackURI
+from pptx.oxml import parse_xml
+from pptx.oxml.ns import nsdecls
 from pptx.util import Inches
 
 from coscribe.runtime_lg.messages import pictures_as_user_message, tool_result_value
@@ -395,6 +400,135 @@ def test_preview_shows_text_inheriting_a_changed_deck_default(
         assert "image_url" in str(_forward(result))
         assert changed_slides(path) == []
         assert isinstance(preview("d.pptx"), dict)
+
+
+def test_preview_follows_the_imported_tables_custom_style(tmp_path: Path, drawn: list[int]) -> None:
+    path = tmp_path / "d.pptx"
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    table = slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(7), Inches(4)).table
+    table.first_row = table.horz_banding = False
+    table.cell(0, 0).text = "Revenue"
+    style_id = "{BDE58DCB-106A-4BBD-A3E3-C311610E64A1}"
+    table._tbl.xpath("./a:tblPr/a:tableStyleId")[0].text = style_id
+    styles = deck.part.part_related_by(RT.TABLE_STYLES)
+    styles.partname = PackURI("/ppt/custom/tablePalette.xml")
+    styles.blob = (
+        f'<a:tblStyleLst {nsdecls("a")} def="{style_id}">'
+        f'<a:tblStyle styleId="{style_id}" styleName="Custom"><a:wholeTbl><a:tcStyle>'
+        '<a:fill><a:solidFill><a:srgbClr val="CC3333"/></a:solidFill></a:fill>'
+        '</a:tcStyle></a:wholeTbl></a:tblStyle></a:tblStyleLst>'
+    ).encode()
+    deck.save(str(path))
+    with checks_for_turn():
+        began_as(path, path.read_bytes())
+        preview = _registered_preview(tmp_path)
+        deck = Presentation(str(path))
+        styles = deck.part.part_related_by(RT.TABLE_STYLES)
+        styles.blob = styles.blob.replace(b"CC3333", b"33CC33")
+        deck.save(str(path))
+        result = preview("d.pptx")
+        assert isinstance(result, list) and "(1)" in tool_result_value(result)["picture"]
+        assert changed_slides(path) == [1]
+        assert "image_url" in str(_forward(result))
+        assert isinstance(preview("d.pptx"), dict) and changed_slides(path) == []
+
+        deck.core_properties.title = "Reviewed"
+        deck.element.set("saveSubsetFonts", "0")
+        view = deck.part.part_related_by(RT.VIEW_PROPS)
+        view.blob = view.blob.replace(b"sldThumbnailView", b"slideView")
+        xml = etree.fromstring(styles.blob)
+        xml.append(etree.Comment("Imported"))
+        styles.blob = etree.tostring(xml, pretty_print=True)
+        deck.save(str(path))
+        assert isinstance(preview("d.pptx"), dict) and changed_slides(path) == []
+
+
+def test_section_metadata_does_not_mask_changes_to_real_slides(tmp_path: Path) -> None:
+    path = tmp_path / "d.pptx"
+    before = _deck(path, 1)
+    deck = Presentation(str(path))
+    sections = parse_xml(
+        f'<p:extLst {nsdecls("p")} xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">'
+        '<p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst>'
+        '<p14:section name="Intro" id="{BDE58DCB-106A-4BBD-A3E3-C311610E64A1}">'
+        f'<p14:sldIdLst><p14:sldId id="{deck.slides[0].slide_id}"/></p14:sldIdLst>'
+        '</p14:section></p14:sectionLst></p:ext></p:extLst>'
+    )
+    with checks_for_turn():
+        began_as(path, before)
+        deck.element.append(sections)
+        deck.save(str(path))
+        assert deck_look(path) is not None and changed_slides(path) == []
+        _retitle(path, 1)
+        assert changed_slides(path) == [1]
+
+
+@pytest.mark.parametrize("data", [b"<broken", b'<a:styles xmlns:a="relative"/>'])
+def test_noncanonical_table_styles_still_count_as_changes(tmp_path: Path, data: bytes) -> None:
+    path = tmp_path / "d.pptx"
+    before = _deck(path, 1)
+    deck = Presentation(str(path))
+    with checks_for_turn():
+        began_as(path, before)
+        deck.part.part_related_by(RT.TABLE_STYLES).blob = data
+        deck.save(str(path))
+        assert changed_slides(path) == [1]
+
+
+@pytest.mark.parametrize("change", ["theme", "font data", "font mapping"])
+def test_presentation_theme_and_embedded_fonts_are_shared(tmp_path: Path, change: str) -> None:
+    path = tmp_path / "d.pptx"
+    _deck(path, 2)
+    deck = Presentation(str(path))
+    # A master normally points to the same theme, which would mask a missed presentation link.
+    theme = deck.part.part_related_by(RT.THEME)
+    separate = Part(
+        PackURI("/ppt/theme/deck.xml"), theme.content_type, deck.part.package, theme.blob
+    )
+    deck.part.drop_rel(deck.part.rels.get_or_add(RT.THEME, theme))
+    deck.part.relate_to(separate, RT.THEME)
+    font = Part(
+        PackURI("/ppt/fonts/body.fntdata"), "application/x-fontdata", deck.part.package, b"A"
+    )
+    rel = deck.part.relate_to(font, RT.FONT)
+    fonts = parse_xml(
+        f'<p:embeddedFontLst {nsdecls("p", "r")}><p:embeddedFont>'
+        f'<p:font typeface="Example"/><p:regular r:id="{rel}"/>'
+        '</p:embeddedFont></p:embeddedFontLst>'
+    )
+    deck.element.insert_element_before(fonts, "p:defaultTextStyle")
+    deck.save(str(path))
+    with checks_for_turn():
+        began_as(path, path.read_bytes())
+        if change == "theme":
+            separate.blob = theme.blob.replace(b"4F81BD", b"345678")
+        elif change == "font data":
+            font.blob = b"B"
+        else:
+            fonts[0][0].set("typeface", "Replacement")
+        deck.save(str(path))
+        assert changed_slides(path) == [1, 2]
+
+
+@pytest.mark.parametrize(
+    "setting", ["firstSlideNum", "strictFirstAndLastChars", "showSpecialPlsOnTitleSld", "kinsoku"]
+)
+def test_deck_settings_that_can_change_visible_text(tmp_path: Path, setting: str) -> None:
+    path = tmp_path / "d.pptx"
+    before = _deck(path, 2)
+    deck = Presentation(str(path))
+    with checks_for_turn():
+        began_as(path, before)
+        if setting == "kinsoku":
+            rules = parse_xml(
+                f'<p:kinsoku {nsdecls("p")} lang="ja-JP" invalStChars="。" invalEndChars="「"/>'
+            )
+            deck.element.insert_element_before(rules, "p:defaultTextStyle")
+        else:
+            deck.element.set(setting, "12" if setting == "firstSlideNum" else "0")
+        deck.save(str(path))
+        assert changed_slides(path) == [1, 2]
 
 
 @pytest.mark.parametrize("name", ["gpt-4o", "gpt-5.4"])

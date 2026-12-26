@@ -187,24 +187,18 @@ def _looks(data: bytes) -> DeckLook | None:
     try:
         with ZipFile(BytesIO(data)) as package:
             parts = _Parts(package)
-            targets = {rel: target for rel, _, target in parts.related(_PRESENTATION)}
-            presentation = etree.fromstring(package.read(_PRESENTATION), _parser())
-            size = presentation.find("{*}sldSz")
-            geometry = f"{size.get('cx')}/{size.get('cy')}".encode() if size is not None else b""
-            shared = hashlib.sha256(geometry)
-            # Shapes and table cells can inherit text formatting outside the slide's relationships.
-            defaults = presentation.find("{*}defaultTextStyle")
-            if defaults is not None:
-                shared.update(
-                    etree.tostring(defaults, method="c14n", exclusive=True, with_comments=False)
-                )
+            related = parts.related(_PRESENTATION)
+            targets = {rel: target for rel, _, target in related}
+            presentation = etree.fromstring(package.read(_PRESENTATION), _parser(style=True))
+            shared = parts.shared_look(presentation, related)
             slides = []
             hidden = False
-            for slide in presentation.iter("{*}sldId"):
+            # Section lists repeat slide ids without relationships to the actual slides.
+            for slide in presentation.iterfind("{*}sldIdLst/{*}sldId"):
                 target = targets[slide.get(_OFFICE + "id")]
                 root = etree.fromstring(package.read(target), _parser())
                 hidden |= root.get("show", "1") in ("0", "false")
-                digest = shared.copy()
+                digest = hashlib.sha256(shared)
                 digest.update(parts.look(target).encode())
                 slides.append((slide.get("id", ""), digest.hexdigest()))
             return DeckLook(hashlib.sha256(data).digest(), tuple(slides), hidden)
@@ -212,8 +206,16 @@ def _looks(data: bytes) -> DeckLook | None:
         return None
 
 
-def _parser() -> etree.XMLParser:
-    return etree.XMLParser(resolve_entities=False, no_network=True)
+def _parser(*, style: bool = False) -> etree.XMLParser:
+    return etree.XMLParser(resolve_entities=False, no_network=True, remove_blank_text=style)
+
+
+def _style_xml(node: Any) -> bytes:
+    try:
+        return bytes(etree.tostring(node, method="c14n", exclusive=True, with_comments=False))
+    except etree.C14NError:
+        # A nonstandard namespace must not make a changed style disappear from the preview.
+        return bytes(etree.tostring(node))
 
 
 class _Parts:
@@ -236,7 +238,27 @@ class _Parts:
                 found.append((rel.get("Id", ""), kind, target.lstrip("/")))
         return sorted(found)
 
-    def look(self, part: str) -> str:
+    def shared_look(self, presentation: Any, related: list[tuple[str, str, str]]) -> bytes:
+        # These inputs can affect any slide without a link from the slide or its master.
+        # Hashing the whole presentation would count reordering, notes and editor settings.
+        size = presentation.find("{*}sldSz")
+        geometry = f"{size.get('cx')}/{size.get('cy')}".encode() if size is not None else b""
+        digest = hashlib.sha256(geometry)
+        for key in ("firstSlideNum", "showSpecialPlsOnTitleSld", "strictFirstAndLastChars"):
+            digest.update(f"{key}={presentation.get(key, '')}".encode())
+        for name in ("defaultTextStyle", "kinsoku", "embeddedFontLst"):
+            node = presentation.find("{*}" + name)
+            if node is not None:
+                digest.update(_style_xml(node))
+        for rel, kind, target in sorted(related, key=lambda item: item[1]):
+            if kind in ("tableStyles", "theme", "font"):
+                # Font faces address their data by id. The table and theme links are implicit.
+                key = rel if kind == "font" else kind
+                digest.update(key.encode())
+                digest.update(self.look(target, style=kind != "font").encode())
+        return digest.digest()
+
+    def look(self, part: str, *, style: bool = False) -> str:
         if part in self._known:
             return self._known[part]
         # A part that leads back to itself ends here.
@@ -244,7 +266,14 @@ class _Parts:
         if part not in self._names:
             return part
         digest = hashlib.sha256()
-        if part.endswith(".xml"):
+        if style:
+            data = self._package.read(part)
+            try:
+                digest.update(_style_xml(etree.fromstring(data, _parser(style=True))))
+            except etree.XMLSyntaxError:
+                # Keep a byte-level comparison even when the renderer must repair the style.
+                digest.update(data)
+        elif part.endswith(".xml"):
             # Another program writes the same XML with other quotes and another first line.
             root = etree.fromstring(self._package.read(part), _parser())
             digest.update(etree.tostring(root, method="c14n"))
