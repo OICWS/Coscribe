@@ -271,6 +271,11 @@ _FOLDER_INSTRUCTIONS = ("memory.md", "settings.json", "settings.local.json", "mc
 
 
 def _is_folder_instructions(path: Path) -> bool:
+    if any(
+        p.name.casefold() == "memory" and p.parent.name.casefold() == ".coscribe"
+        for p in (path, *path.parents)
+    ):
+        return True
     return (
         path.name.casefold() in _FOLDER_INSTRUCTIONS and path.parent.name.casefold() == ".coscribe"
     )

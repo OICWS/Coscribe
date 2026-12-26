@@ -122,6 +122,7 @@
   "deferredHint": "只计算已经加载的工具。",
   "contextEstimate": "模型还没有返回当前上下文的用量，以上为估算值。",
   "categoryEstimate": "总用量由模型提供，各项用量为估算值。",
+  "memoryReferenceWait": "请等待当前工作区重新连接后再打开记忆引用。",
   "memory_files": "记忆文件",
   "mcp_tools_deferred": "插件工具（按需加载）",
   "system_tools_deferred": "内置工具（按需加载）",

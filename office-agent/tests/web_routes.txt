@@ -19,6 +19,7 @@ DELETE /api/thread-groups/{name}
 DELETE /api/threads/{thread_id}
 DELETE /api/threads/{thread_id}/background-tasks
 DELETE /api/threads/{thread_id}/doc/comments/{comment_id}
+DELETE /api/threads/{thread_id}/memory/files/{file}
 DELETE /api/threads/{thread_id}/slides/comments/{comment_id}
 DELETE /api/threads/{thread_id}/subagents
 GET /
@@ -99,6 +100,8 @@ GET /api/threads/{thread_id}/doc/drafts
 GET /api/threads/{thread_id}/export
 GET /api/threads/{thread_id}/failed-turns
 GET /api/threads/{thread_id}/files/download
+GET /api/threads/{thread_id}/memory
+GET /api/threads/{thread_id}/memory/files/{file}
 GET /api/threads/{thread_id}/open-file
 GET /api/threads/{thread_id}/own-files
 GET /api/threads/{thread_id}/slides
@@ -200,6 +203,7 @@ POST /api/threads/{thread_id}/failed-turns/export
 POST /api/threads/{thread_id}/files/open
 POST /api/threads/{thread_id}/folder-brief
 POST /api/threads/{thread_id}/fork
+POST /api/threads/{thread_id}/memory/archive
 POST /api/threads/{thread_id}/meta
 POST /api/threads/{thread_id}/rename
 POST /api/threads/{thread_id}/secret
@@ -238,6 +242,8 @@ PUT /api/threads/{thread_id}/context-compact
 PUT /api/threads/{thread_id}/doc/blocks
 PUT /api/threads/{thread_id}/doc/comments/{comment_id}
 PUT /api/threads/{thread_id}/doc/drafts
+PUT /api/threads/{thread_id}/memory
+PUT /api/threads/{thread_id}/memory/files/{file}
 PUT /api/threads/{thread_id}/slides/drafts
 PUT /api/threads/{thread_id}/slides/{index}/icon
 PUT /api/threads/{thread_id}/slides/{index}/source

@@ -72,7 +72,7 @@ from .provenance import CARRIERS
 from .push_notification import Send, build_push_notification_tools
 from .save_offer import SaveOffer
 from .turn_text import build_instructions
-from .workspace_folder import WorkspaceFolders, under_own_variables
+from .workspace_folder import MemoryTurn, WorkspaceFolders, under_own_variables
 
 # Any fixed namespace keeps a conversation's id the same across restarts.
 _SESSION_NAMESPACE = uuid.UUID("5d3c3f86-6f1e-4c62-9a43-2f3c1b3f5a0e")
@@ -145,6 +145,8 @@ class AssemblyHost(Protocol):
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
+    def history_scope(self) -> WorkspaceScope | None: ...
+
     def tool_catalog(self) -> dict[str, Any]: ...
 
     @property
@@ -187,6 +189,7 @@ class AgentAssembly:
         self._host = host
         self._plans: WeakKeyDictionary[Any, ContextSnapshot] = WeakKeyDictionary()
         self._reported: ContextSnapshot | None = None
+        self.memory_turn: MemoryTurn | None = None
         self._side: tuple[str, Any] | None = None
 
     @cached_property
@@ -251,6 +254,17 @@ class AgentAssembly:
             self.folder_briefs.context(described, folders), folders, on_notes=on_notes
         )
         return context, tuple(memory)
+
+    async def start_memory(self, text: str, turn: chat_turn.ChatInput) -> chat_turn.ChatInput:
+        self.memory_turn = await asyncio.to_thread(MemoryTurn.start, self._host, text, turn)
+        if self.memory_turn is None:
+            return turn
+        return replace(turn, memory_scope=(self.memory_turn.workspace, len(text)))
+
+    def request_notes(self, request: Any) -> Any:
+        # A tool picture can look like a newer user message in the provider's copy.
+        turn = self.memory_turn or MemoryTurn.resume(self._host, request.state["messages"])
+        return turn.apply(request) if turn else request
 
     def side_model(self) -> Any:
         """The model for side jobs around a turn (`Settings.side_model`): the reviewer, the title,
@@ -437,6 +451,7 @@ class AgentAssembly:
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
             on_write=wrote,
             on_move=moved,
+            request_notes=self.request_notes,
             on_context=record_context,
             open_tasks=lambda: TaskToolkit(
                 self._host.thread_id, self._host.settings.state_dir

@@ -6,6 +6,7 @@ import { ContextBreakdownPanel } from "./sessions";
 
 interface ContextRingProps {
   threadId: string;
+  onMemoryFile?: (file: string, revision?: string) => void;
   totalTokens: number;
   contextWindow: number;
   /** The total was worked out after a compaction, not reported by the provider. */
@@ -35,7 +36,7 @@ function panelPosition(anchor: DOMRect, panel: DOMRect) {
 }
 
 /** Viewport-bound usage details, independent of the conversation panel's clipping. */
-export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, estimated = false }: ContextRingProps) {
+export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, estimated = false, onMemoryFile }: ContextRingProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -116,7 +117,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
           tabIndex={-1}
           aria-label={chat("usage")}
           style={position}
-          className="fixed z-[60] max-h-[calc(100dvh-16px)] w-[360px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] px-[15px] pt-2 pb-3 text-[13px] leading-5 tabular-nums shadow-[var(--shadow)]"
+          className="fixed z-[60] max-h-[calc(100dvh-16px)] w-[360px] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-[14px] border border-[var(--border)] bg-[var(--panel-bg)] px-[15px] pt-2 pb-3 text-[13.25px] leading-5 tracking-[0.012em] [--muted:#686665] dark:[--muted:#bfbdbc] tabular-nums shadow-[var(--shadow)]"
           onMouseDown={event => {
             // The threshold menu is a React child rendered in a separate portal.
             if (!event.currentTarget.contains(event.target as Node)) event.stopPropagation();
@@ -126,6 +127,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
             key={`${threadId}:${contextWindow}:${totalTokens}:${estimated}`}
             threadId={threadId}
             cacheStats={cacheStats}
+            onMemoryFile={onMemoryFile}
             onClose={() => setOpen(false)}
           />
         </div>, document.body
