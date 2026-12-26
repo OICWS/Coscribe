@@ -27,7 +27,7 @@ jobs:
   pdf-without-langgraph:
     needs: test
     if: >-
-      needs.test.outputs.scope != 'docs' &&
+      !cancelled() && needs.test.result == 'success' && needs.test.outputs.scope != 'docs' &&
       (needs.test.outputs.tests == '' || contains(needs.test.outputs.tests, 'test_pdf_job.py'))
     runs-on: ubuntu-latest
     steps:
@@ -49,12 +49,19 @@ jobs:
           .venv/bin/python -c 'from importlib.util import find_spec; assert find_spec("langgraph") is None'
           .venv/bin/python tests/test_pdf_job.py
 
-  test:
+  checks:
     outputs:
+      mode: ${{ steps.route.outputs.mode }}
+      base: ${{ steps.route.outputs.base }}
+      plan: ${{ steps.plan.outputs.plan }}
+      openxml: ${{ steps.plan.outputs.openxml }}
+      docs: ${{ steps.docs-tests.outcome }}
+      checks: ${{ steps.checks.outcome }}
+      changed: ${{ steps.changed.outcome }}
       scope: ${{ steps.scope.outputs.scope }}
       tests: ${{ steps.scope.outputs.tests }}
     runs-on: ubuntu-latest
-    permissions:
+    permissions: &test-permissions
       actions: read
       contents: read
       pull-requests: read
@@ -130,20 +137,32 @@ jobs:
         if: github.event_name == 'pull_request'
         run: python3 scripts/card_freshness.py --changed < "$RUNNER_TEMP/changed.txt"
 
-      - uses: actions/setup-python@v5
+      - name: Keep small selections on this runner
+        id: route
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          COSCRIBE_TESTS: ${{ steps.scope.outputs.tests }}
+        run: |
+          python3 -m scripts.linux_shards route >> "$GITHUB_OUTPUT"
+          base=$(git rev-parse "${{ github.event_name == 'pull_request' && 'origin/main' || 'HEAD' }}")
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - &python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: office-agent/uv.lock
 
       # Reads uv.lock for scripts/install_locked.py.
-      - uses: astral-sh/setup-uv@v7
+      - &uv
+        uses: astral-sh/setup-uv@v7
         with:
           version: "0.13.7"
 
       - uses: actions/setup-node@v4
         if: steps.scope.outputs.scope != 'docs'
-        with:
+        with: &node
           node-version: "20"
           cache: npm
           cache-dependency-path: office-agent/frontend/package-lock.json
@@ -162,44 +181,183 @@ jobs:
         working-directory: office-agent/frontend
         run: npm ci
 
-      - name: Install coscribe
+      - &install
+        name: Install coscribe
         run: python scripts/install_locked.py --extra dev --extra web
 
       - name: Build Microsoft's schema check
-        if: >-
-          steps.scope.outputs.scope != 'docs' && (steps.scope.outputs.tests == '' ||
-          contains(steps.scope.outputs.tests, 'test_openxml_schema.py'))
+        if: steps.route.outputs.mode == 'short' && contains(steps.scope.outputs.tests, 'test_openxml_schema.py')
         uses: ./.github/actions/openxml-check
 
-      # The one command contributors run locally too: builds the frontend
-      # (tsc -b, vite), then ruff, mypy and pytest. Keeping them in one script
-      # is what keeps "passes locally" and "passes in CI" the same thing.
       - name: Checks
+        id: checks
         if: steps.scope.outputs.scope != 'docs'
-        run: bash scripts/check.sh
+        run: bash scripts/check.sh ${{ steps.route.outputs.mode == 'long' && '--fast' || '' }}
         env:
           COSCRIBE_COVERAGE: "1"
           COSCRIBE_TESTS: ${{ steps.scope.outputs.tests }}
 
       - name: Documentation checks
+        id: docs-tests
         if: steps.scope.outputs.scope == 'docs'
         run: python -m pytest -q ${{ steps.scope.outputs.tests }}
 
-      # The lines this pull request changed are at least 80% covered when it changed 5 or more
-      # that coverage can measure; a `Changed-line coverage: <why>` line in the description
-      # waives it (scripts/pr_gates.py). The description is read when the job starts.
       - name: Coverage of the changed lines
-        # A selected run still covers the changed lines: the tests it picks are the ones that
-        # import the changed modules.
-        if: github.event_name == 'pull_request' && steps.scope.outputs.scope != 'docs'
-        env:
+        id: changed
+        if: github.event_name == 'pull_request' && steps.route.outputs.mode == 'short'
+        env: &pr
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
+        run: &changed |
           pip install diff-cover==10.6.0
-          diff-cover coverage.xml --compare-branch=origin/main \
+          diff-cover coverage.xml --compare-branch="${BASE:-origin/main}" \
             --format markdown:diff-coverage.md,json:diff-coverage.json
           cat diff-coverage.md >> "$GITHUB_STEP_SUMMARY"
           python scripts/pr_gates.py coverage diff-coverage.json
+
+      # Read timings once. A different nightly on each runner could assign a file twice.
+      - name: Read the last successful Windows nightly
+        if: steps.route.outputs.mode == 'long'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api 'repos/{owner}/{repo}/actions/workflows/windows.yml/runs?branch=main&event=schedule&status=success&per_page=1' --jq '.workflow_runs[0].id // empty') || run=
+          if [[ -n "$run" ]] && gh run download "$run" --pattern 'windows-junit*' --dir "$RUNNER_TEMP/nightly"; then
+            mv "$RUNNER_TEMP/nightly" "$RUNNER_TEMP/history"
+            echo "Timing source: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No nightly timings available. Using test counts." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Collect the original selection and partition it
+        id: plan
+        if: steps.route.outputs.mode == 'long'
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+          COSCRIBE_TESTS: ${{ steps.scope.outputs.tests }}
+          BASE: ${{ steps.route.outputs.base }}
+        run: python -m scripts.linux_shards plan
+      - uses: actions/upload-artifact@v4
+        if: steps.route.outputs.mode == 'long'
+        with:
+          name: linux-${{ github.run_attempt }}-plan
+          path: ${{ runner.temp }}/input
+          if-no-files-found: error
+
+  shard:
+    needs: checks
+    if: needs.checks.outputs.mode == 'long'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        number: [0, 1, 2]
+    env: &selection
+      SCOPE: ${{ needs.checks.outputs.scope }}
+      COSCRIBE_TESTS: ${{ needs.checks.outputs.tests }}
+      BASE: ${{ needs.checks.outputs.base }}
+      PLAN: ${{ needs.checks.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-${{ github.run_attempt }}-plan
+          path: ${{ runner.temp }}/input
+      - *python
+      - *uv
+      - uses: actions/setup-node@v4
+        with: *node
+      # The slide round trip and ratchet tests use the local frontend tools.
+      - run: npm ci
+        working-directory: office-agent/frontend
+      - *install
+      - uses: ./.github/actions/openxml-check
+        if: needs.checks.outputs.openxml == format('{0}', matrix.number)
+      - run: python -m scripts.linux_shards run ${{ matrix.number }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ github.run_attempt }}-${{ matrix.number }}
+          path: ${{ runner.temp }}/result
+          if-no-files-found: error
+
+  # GitHub accepts a skipped required job. Even a cancelled prerequisite must reach this check.
+  test:
+    needs: [checks, shard]
+    permissions: *test-permissions
+    if: always()
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ needs.checks.outputs.scope }}
+      tests: ${{ needs.checks.outputs.tests }}
+    env: *selection
+    steps:
+      - uses: actions/checkout@v4
+        if: &long >-
+          needs.checks.result == 'success' && needs.shard.result == 'success' &&
+          needs.checks.outputs.mode == 'long'
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        if: *long
+        with:
+          pattern: linux-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/inputs
+      - uses: actions/setup-python@v5
+        if: *long
+        with:
+          python-version: "3.11"
+      - name: Report combined coverage with the original full-suite floor
+        id: report
+        if: *long
+        env:
+          PYTHONPATH: src
+        run: |
+          version=$(python - <<'PY'
+          import tomllib
+          with open("uv.lock", "rb") as lock:
+              print(next(p["version"] for p in tomllib.load(lock)["package"] if p["name"] == "coverage"))
+          PY
+          )
+          pip install "coverage==$version"
+          python -m scripts.linux_shards combine
+          floor=()
+          if [ "$SCOPE" = selected ]; then floor=(--fail-under=0); fi
+          python -m coverage report "${floor[@]}"
+          python -m coverage xml "${floor[@]}"
+      - name: Coverage of the changed lines
+        id: diff
+        if: github.event_name == 'pull_request' && steps.report.outcome == 'success'
+        env: *pr
+        run: *changed
+
+      - name: Require every applicable job and gate
+        if: always()
+        working-directory: .
+        shell: python
+        env:
+          CHECKS: ${{ needs.checks.result }}
+          MODE: ${{ needs.checks.outputs.mode }}
+          SHARDS: ${{ needs.shard.result }}
+          DOCS: ${{ needs.checks.outputs.docs }}
+          CHECK: ${{ needs.checks.outputs.checks }}
+          CHANGED: ${{ needs.checks.outputs.changed }}
+          REPORT: ${{ steps.report.outcome }}
+          DIFF: ${{ steps.diff.outcome }}
+        run: |
+          from os import environ as env
+          long = ["CHECK", "REPORT"]
+          if env["GITHUB_EVENT_NAME"] == "pull_request":
+              long.append("DIFF")
+          required = {
+              ("docs", "docs", "skipped"): ["DOCS"],
+              ("selected", "short", "skipped"): ["CHECK", "CHANGED"],
+              ("selected", "long", "success"): long,
+              ("full", "long", "success"): long,
+          }
+          key = (env["SCOPE"], env["MODE"], env["SHARDS"])
+          if key not in required or any(env[k] != "success" for k in ["CHECKS", *required[key]]):
+              raise SystemExit(f"Incomplete Linux run {key}. Re-run all jobs.")
 
   # Typechecks the Electron shell, which had no check at all. Not a required
   # check until it has passed once.
