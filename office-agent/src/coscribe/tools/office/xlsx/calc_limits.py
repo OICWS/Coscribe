@@ -14,7 +14,7 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
-from .affected import Area, Cell, Reached, References, Unsupported, formulas, spread
+from .affected import Area, Cell, Reached, References, Unsupported, _area, formulas, spread
 from .number_text import exact, number_sections, pick_section
 
 _SUBTOTAL = re.compile(r"\bSUBTOTAL\s*\(", re.IGNORECASE)
@@ -122,7 +122,7 @@ class Limits:
         return rewritten
 
     def rewrite_conditions(self, texts: dict[Cell, str], formulas_in_file: Iterable[str]) -> None:
-        """IronCalc compares <>text only to strings. Excel includes other types too."""
+        """Correct unequal IFS ranges and <>text comparisons in the calculation copy."""
         if not any(_CONDITIONAL.search(f) for f in formulas_in_file):
             return
         for cell, original, area in formulas(self.book):
@@ -316,6 +316,25 @@ def _filter_term(ref: str, criterion: str | None, term: str) -> str:
     raise Unsupported("an additional criteria predicate")
 
 
+def _unequal_rectangles(book: Any, sheet: str, ranges: list[list[Any]]) -> bool:
+    """Compare both dimensions without reading any cells or guessing a computed range."""
+    from .helpers import split_sheet_ref
+
+    shapes = set()
+    for part in ranges:
+        if len(part) != 1 or part[0].subtype != "RANGE":
+            return False
+        name, address = split_sheet_ref(part[0].value, sheet)
+        if name != sheet and not any(name.casefold() == s.casefold() for s in book.sheetnames):
+            return False
+        area = _area(address)
+        if area is None:
+            return False
+        left, top, right, bottom = area
+        shapes.add((right - left + 1, bottom - top + 1))
+    return len(shapes) > 1
+
+
 def _conditional(book: Any, sheet: str, name: str, args: list[list[Any]]) -> str | None:
     if not name.endswith("S") and len(args) not in ((2, 3) if name == "SUMIF" else (2,)):
         return None
@@ -324,16 +343,23 @@ def _conditional(book: Any, sheet: str, name: str, args: list[list[Any]]) -> str
         args = args[:2]
     elif name == "SUMIFS":
         amount = args[0]
+        if not amount:
+            return None
         args = args[1:]
     else:
         amount = []
     if len(args) < 2 or len(args) % 2 or any(not part for part in args):
         return None
+    ranges = args[::2]
+    operands = [*ranges, amount] if amount else ranges
+    # Unlike SUMIF, Excel never stretches an IFS range. Replace just the call
+    # so IFERROR, arithmetic and dependents all see the same Excel error.
+    if name.endswith("S") and _unequal_rectangles(book, sheet, operands):
+        return "#VALUE!"
     criteria = [_criterion(book, sheet, part) for part in args[1::2]]
     if not any(map(_text_comparison, criteria)):
         return None
-    ranges = args[::2]
-    if any(len(a) != 1 or a[0].subtype != "RANGE" for a in ranges + ([amount] if amount else [])):
+    if any(len(a) != 1 or a[0].subtype != "RANGE" for a in operands):
         raise Unsupported("a calculated conditional range")
     refs = [a[0].value for a in ranges]
     if all(

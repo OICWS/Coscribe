@@ -694,3 +694,106 @@ def test_text_inequality_preserves_other_predicates(tmp_path: Path) -> None:
         assert _conditions(book, "Sheet", text) == text
     quoted = '="COUNTIF(A1:A3,""<>Skip"")"'
     assert _conditions(book, "Sheet", quoted[1:]) == quoted[1:]
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_unequal_ifs_ranges_save_excel_errors_and_keep_short_sumif(
+    tmp_path: Path, cached: bool
+) -> None:
+    from coscribe.tools.files import build_file_tools
+
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for amount in (1, 2, 4):
+        sheet.append(["Keep", amount])
+    formulas = [
+        '=SUMIF(A1:A3,"Keep",B1:B2)',
+        '=SUMIFS(B1:B2,A1:A3,"Keep")',
+        '=COUNTIFS(A1:A3,"Keep",B1:B2,">0")',
+        '=SUMIFS(B1:B3,A1:A3,"Keep",B1:B2,">0")',
+        '=SUMIF(A1:A3,"Keep",B1)',
+        '=SUMIFS(B1:B3,A1:A3,"Keep")',
+        '=COUNTIFS(A1:A3,"Keep",B1:B3,">0")',
+        "=E1*5",
+        '=IFERROR(COUNTIFS(A1:A3,"Keep",B1:B2,">0"),I1)',
+    ]
+    for col, formula in enumerate(formulas, 4):
+        sheet.cell(1, col, formula)
+    book.create_sheet("Archive")["A1"] = "=3*19"
+    book.save(path)
+    errors = ["#VALUE!"] * 3
+    initial = [7, *errors, 7, 7, 3, "#VALUE!", 7]
+    caches = {f"{col}1": v for col, v in zip("DEFGHIJKL", initial, strict=True)}
+    _seed(path, caches if cached else {}, {"A1": 57})
+    with ZipFile(path) as archive:
+        original = {
+            n: archive.read(n) for n in archive.namelist() if n != "xl/worksheets/sheet1.xml"
+        }
+    tools = {
+        t.__name__: t
+        for t in build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    }
+    tools["Read"](path=path.name, sheet="Sheet")
+    result = tools["WriteCells"](
+        path=path.name, blocks=[{"sheet": "Sheet", "at": "B2", "rows": [[12]]}], overwrite=True
+    )
+    assert result["receipt"]["collateral"] == []
+    assert [c.value for c in load_workbook(path).active[1][3:]] == formulas
+    saved = load_workbook(path, data_only=True)
+    assert [c.value for c in saved.active[1][3:]] == [17, *errors, 17, 17, 3, "#VALUE!", 17]
+    assert all(saved.active[cell].data_type == "e" for cell in ("E1", "F1", "G1", "K1"))
+    assert result["recalc"]["total_errors"] == (0 if cached else 4)
+    with ZipFile(path) as archive:
+        assert {
+            n: archive.read(n) for n in archive.namelist() if n != "xl/worksheets/sheet1.xml"
+        } == original
+
+
+@pytest.mark.parametrize("recalculate", [False, True])
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_ifs_range_dimensions_on_rebuild_and_recalculation(
+    tmp_path: Path, recalculate: bool
+) -> None:
+    path = tmp_path / "totals.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for value, amount in [("Skip", 1), (7, 2), ("Keep", 4)]:
+        sheet.append([value, amount])
+    sheet["D1"] = '=SUMIFS(B1:B3,A1:A3,"<>Skip",B1:B2,">0")'
+    sheet["D2"] = '=COUNTIFS(A1:A3,"<>Skip",B1:B2,">0")'
+    sheet["D3"] = '=SUMIFS(B1:B3,A1:A3,"<>Skip",B1:B3,">0")'
+    sheet["D4"] = '=COUNTIFS(A1:A3,"<>Skip",B1:B3,">0")'
+    sheet["D5"] = "=IFERROR(sUmIfS($B$1:$B$3,'Other sheet'!A1:C1,1),42)"
+    book.create_sheet("Other sheet").append([1, 1, 1])
+    book.save(path)
+    if recalculate:
+        recalc = next(
+            t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "RecalculateSpreadsheet"
+        )
+        recalc(path=path.name)
+    else:
+        _write(path, "Sheet", "A2", [8])
+    assert [c.value for c in load_workbook(path, data_only=True).active["D"]] == [
+        "#VALUE!",
+        "#VALUE!",
+        6,
+        2,
+        42,
+    ]
+
+
+def test_ifs_shape_check_requires_static_rectangles() -> None:
+    from coscribe.tools.office.xlsx.calc_limits import _conditions
+
+    book = Workbook()
+    for formula in (
+        "SUMIFS(B1:B3,OFFSET(A1,0,0,3),1)",
+        "SUMIFS(,A1:A2,1,B1:B3,2)",
+        "COUNTIFS(A1:A3,1,Inputs,2)",
+        "SUMIFS(B1:B3,Missing!A1:A2,1)",
+        "SUMIFS(A1:B3,D2:E4,1)",
+        "COUNTIFS(A1:A3,1)",
+        '"SUMIFS(A1:A2,B1:B3,1)"',
+    ):
+        assert _conditions(book, "Sheet", formula) == formula
