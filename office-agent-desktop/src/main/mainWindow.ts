@@ -28,6 +28,7 @@ import { splashPagePath } from "./paths";
 import { openLinkFromApp } from "./browserPanel";
 import { t } from "./uiLanguage";
 import { titleBarWindowOptions } from "./windowChrome";
+import { rememberWindowsPlacement, windowsPlacement } from "./windowPlacement";
 import { sidecarProcess, shouldKeepRunningInBackground } from "./sidecar";
 
 const STARTUP_TIMEOUT_MS = 180_000;
@@ -137,12 +138,11 @@ async function waitForSidecarThenNavigate(win: BrowserWindow, port: number): Pro
 }
 
 export function createMainWindow(port: number, preloadPath: string): BrowserWindow {
+  const placement = process.platform === "win32" ? windowsPlacement() : undefined;
   mainWindow = new BrowserWindow({
     title: "Coscribe",
-    width: 1280,
-    height: 860,
-    minWidth: 960,
-    minHeight: 620,
+    ...(placement?.bounds ?? { width: 1280, height: 860, minWidth: 960, minHeight: 620 }),
+    show: !placement?.maximized,
     ...titleBarWindowOptions(),
     webPreferences: {
       preload: preloadPath,
@@ -153,6 +153,13 @@ export function createMainWindow(port: number, preloadPath: string): BrowserWind
   });
 
   const win = mainWindow;
+  if (placement) {
+    rememberWindowsPlacement(win, placement.maximized);
+    if (placement.maximized) {
+      win.maximize();
+      win.show();
+    }
+  }
   void win.loadFile(splashPagePath())
     .then(() => waitForSidecarThenNavigate(win, port))
     .catch(() => {
