@@ -122,6 +122,8 @@
   "saveLast": "上次保存",
   "saveLastFile": "文件上次保存",
   "saveSaved": "已保存",
+  "saveCopy": "已另存副本",
+  "saveCopyLoss": "副本未保留 · {list}",
   "saveRelatedOnly": "只有相关改动",
   "saveNoChanges": "没有报告改动",
   "saveNewErrors": {

@@ -122,6 +122,8 @@
   "saveLast": "Last save",
   "saveLastFile": "Last file save",
   "saveSaved": "Saved",
+  "saveCopy": "Saved a copy",
+  "saveCopyLoss": "Missing from copy · {list}",
   "saveRelatedOnly": "Related changes only",
   "saveNoChanges": "No changes reported",
   "saveNewErrors": {

@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { setLocale } from "../lib/i18n";
 import { PANEL_TITLES } from "../lib/dockLayout";
 
 vi.mock("./SpreadsheetPreview", () => ({
@@ -130,6 +131,40 @@ it.each([
     expect(host.textContent).toContain("Save refused");
     expect(host.textContent).not.toContain("Saved ·");
   } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows only the published copy's losses in the viewer and clears the warnings on refusal", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const original = "Trend.xlsx";
+  const copy = "Trend (coscribe).xlsx";
+  const receipt = {
+    requested: ["sheet May"], collateral: ["extension May!trend"],
+    output_sha256: "a".repeat(64), source_sha256: "b".repeat(64),
+  };
+  const result = { path: copy, saved_as_copy: true, lost_in_copy: ["Sparkline Group"], receipt };
+  const item = { toolName: "EditSpreadsheet", arguments: { path: original }, result };
+  const show = (path: string, failed = false) => act(async () => root.render(
+    <ViewerPanel path={path} threadId="chat" refreshKey="same" items={[{ ...item, isError: failed }]} />,
+  ));
+  const title = () => host.querySelector('[role="status"]')?.getAttribute("title");
+  try {
+    await show(original);
+    expect(title()).toBeUndefined();
+    await show(copy);
+    expect(title()).toBe("Saved a copy · sheet May · Missing from copy · Sparkline Group");
+    setLocale("zh-CN");
+    await show(copy);
+    expect(title()).toBe("已另存副本 · sheet May · 副本未保留 · Sparkline Group");
+    await show(copy, true);
+    expect(title()).toBe("保存被拒绝");
+    expect(host.textContent).not.toContain("Sparkline Group");
+  } finally {
+    setLocale("en");
     act(() => root.unmount());
     vi.unstubAllGlobals();
   }

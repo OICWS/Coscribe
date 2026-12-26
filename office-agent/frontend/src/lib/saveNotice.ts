@@ -4,7 +4,6 @@ import { originalToolId } from "./toolLabels";
 import { isDocx, isXlsx } from "./viewers";
 
 type Write = { toolName: string; arguments: Record<string, unknown>; result?: unknown; isError?: boolean };
-type Result = { path?: string; receipt?: Record<string, unknown>; error?: unknown };
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === "string");
 const normalized = (value: unknown) => typeof value === "string" ? value.replaceAll("\\", "/").replace(/^\.\//, "") : "";
 
@@ -13,7 +12,7 @@ function notice(summary: string, warnings: string[] = [], related: string[] = []
 }
 
 // A replayed result can be JSON, or plain text when the write failed.
-function parse(raw: unknown): Result {
+function parse(raw: unknown): Record<string, unknown> & { receipt?: Record<string, unknown> } {
   try { return (typeof raw === "string" ? JSON.parse(raw) : raw) ?? {}; }
   catch { return {}; }
 }
@@ -21,8 +20,7 @@ function parse(raw: unknown): Result {
 /** A later refusal supersedes a success. A guarded copy belongs only to its returned path. */
 export function documentNotice(items: (Write | { kind: string })[], path: string) {
   if (!isDocx(path) && !isXlsx(path)) return null;
-  const key = normalized(path);
-  const matches = (name: unknown) => normalized(name) === key;
+  const matches = (name: unknown) => normalized(name) === normalized(path);
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
     if (!("toolName" in item) || item.result === undefined || looksOnly(item.toolName)) continue;
@@ -33,7 +31,7 @@ export function documentNotice(items: (Write | { kind: string })[], path: string
     if (tool === "write_file" && matches(destination)) return null;
     if (!script && !wordEdit && !/(?:^|_)(docx|xlsx)(?:_|$)/.test(tool) && tool !== "InsertWordDesign") continue;
     const result = parse(item.result);
-    const { receipt } = result;
+    const { receipt, lost_if_saved_over_original: losses } = result;
     if (script && !destination) {
       // Untargeted scripts can change several files even on a nonzero exit.
       if (receipt?.outcome === "unverified" && strings(receipt.unverified) && receipt.unverified.some(matches))
@@ -42,18 +40,23 @@ export function documentNotice(items: (Write | { kind: string })[], path: string
       continue;
     }
     if (!matches(result.path || destination)) continue;
-    if (receipt?.outcome === "pending") return notice(filesCopy("saveUnconfirmed"));
-    if (item.isError || result.error || receipt?.outcome === "refused" || (Array.isArray(receipt?.collateral) && receipt.collateral.length))
-      return notice(filesCopy("saveRefused"));
+    const { outcome, output_sha256: digest } = receipt ?? {};
+    if (outcome === "pending") return notice(filesCopy("saveUnconfirmed"));
+    if (item.isError || result.error || outcome === "refused" || outcome === "error") return notice(filesCopy("saveRefused"));
+    const copy = isXlsx(path) && result.saved_as_copy === true && (tool === "write_xlsx_cells" || tool === "modify_xlsx");
+    if (copy && (!result.path || !normalized(item.arguments.path) || matches(item.arguments.path) || (outcome && outcome !== "verified") ||
+      typeof digest !== "string" || !/^[a-f0-9]{64}$/i.test(digest))) return notice(filesCopy("saveUnconfirmed"));
+    if (!copy && Array.isArray(receipt?.collateral) && receipt.collateral.length) return notice(filesCopy("saveRefused"));
     if (!receipt || (script && receipt.outcome !== "verified")) return null;
     const { requested, allowed_consequences: related = [], unverified = [], new_errors: errors = [] } = receipt;
     if (!strings(requested) || !strings(related) || !strings(unverified)) return null;
     const changed = requested.join(", ") || filesCopy(related.length ? "saveRelatedOnly" : "saveNoChanges");
     const warnings = [];
-    if (isXlsx(path) && strings(errors) && errors.length)
-      warnings.push(filesCopy("saveNewErrors", { count: errors.length, list: errors.join(", ") }));
+    if (isXlsx(path) && strings(errors) && errors.length) warnings.push(filesCopy("saveNewErrors", { count: errors.length, list: errors.join(", ") }));
     if (unverified.length) warnings.push(filesCopy("saveNotVerifiedList", { list: unverified.join(", ") }));
-    return notice(`${filesCopy("saveSaved")} · ${changed}`, warnings, related);
+    const lost = result.lost_in_copy ?? (strings(losses) && losses.length ? losses : receipt.collateral);
+    if (copy && strings(lost) && lost.length) warnings.push(filesCopy("saveCopyLoss", { list: lost.join(", ") }));
+    return notice(`${filesCopy(copy ? "saveCopy" : "saveSaved")} · ${changed}`, warnings, related);
   }
   return null;
 }

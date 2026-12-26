@@ -110,6 +110,30 @@ describe("the files at the end of a reply", () => {
     expect(html).not.toContain("Saved ·");
   });
 
+  it("keeps copy losses, formula errors and unverified fields separate on the delivered copy", () => {
+    const path = "Rates.xlsx";
+    const copy = "Rates (coscribe 2).xlsx";
+    const receipt = {
+      requested: ["cell Data!A1"], collateral: ["extension Data!validation"], new_errors: ["Data!B1 #DIV/0!"],
+      unverified: ["Layout"], source_sha256: "1".repeat(64), output_sha256: "2".repeat(64),
+    };
+    const edit = call("WriteCells", { path }, JSON.stringify({
+      path: copy, saved_as_copy: true, receipt, lost_in_copy: ["Data validation"],
+      lost_if_saved_over_original: ["Data validation", "Sparklines"], retained_in_copy: ["Sparklines"],
+    }));
+    const delivered = (name: string) => render([edit, call("SendUserFile", { paths: [name] }, { sent: [{ path: name }] })]);
+    for (const name of [path, "Rates (coscribe).xlsx"]) expect(delivered(name)).not.toContain('role="status"');
+    const fragment = document.createElement("div");
+    fragment.innerHTML = delivered(copy);
+    const lines = Array.from(fragment.querySelectorAll('[role="status"] > span'), (span) => span.textContent);
+    expect(lines).toEqual([
+      "Saved a copy · cell Data!A1", "New formula error · Data!B1 #DIV/0!",
+      "Not verified · Layout", "Missing from copy · Data validation",
+    ]);
+    expect(fragment.textContent).not.toContain("Save refused");
+    expect(fragment.textContent).not.toContain("Sparklines");
+  });
+
   it("attaches a guarded copy's receipt only to the returned workbook", () => {
     const path = "book.xlsx";
     const copy = "out/book.xlsx";
