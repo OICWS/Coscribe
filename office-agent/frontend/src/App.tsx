@@ -747,6 +747,7 @@ function App() {
       else if (action.type === "sendComment") onSendComment(action.text, action.link);
       else if (action.type === "planComments" || action.type === "planSteps") plans.onPanelAction(action);
       else if (action.type === "stopAgent") onStop();
+      else if (action.type === "tasksCleared") setSubAgentsTick((tick) => tick + 1);
       else onApprove(action.id, action.approved, action.scope);
     },
     onClosed: (panel, dock) => {
@@ -858,7 +859,7 @@ function App() {
     if (panel === "memory" && state.workspaceRoot) return <WorkspaceMemoryPanel key={memory.scope} threadId={threadId} workspaceName={memory.name} folder={state.workspaceRoot} scope={memory.scope} closeRef={memory.closeRef} initialFile={memory.dialog?.file} initialRevision={memory.dialog?.revision} referenceKey={memory.key} onReferenceHandled={memory.clearReference} canDraft={!composerHasDraft} onDraft={text => setPendingComposerDraft({ text })} onClose={closeMemory} />;
     if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
-    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} />;
+    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} onCleared={() => setSubAgentsTick((tick) => tick + 1)} />;
   };
 
   // The page's title: the conversation's name, or where in Scheduled this is.

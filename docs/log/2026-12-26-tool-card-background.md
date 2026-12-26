@@ -14,7 +14,7 @@ had it. This is step 5 of the general tool card (#1986, settled with the maintai
   what was printed before the move.
 - Several of them in one run read "2 background tasks (1 still running)", apart from the commands
   that ran to their end.
-- When the finished tasks are cleared from the panel, the line says only that the script was moved
+- When the finished tasks are cleared from the panel, also from its own window, the line says only that the script was moved
   or the command started.
 - An opened document check no longer lists the names of the checks that ran ("package, slides").
   What could not be checked is still there.

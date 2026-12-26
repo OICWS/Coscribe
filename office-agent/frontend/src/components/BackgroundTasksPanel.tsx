@@ -382,6 +382,8 @@ interface BackgroundTasksPanelProps {
   /** A run to open, e.g. one that just asked for approval. */
   focusTaskId: string | null;
   onApprove: (id: string, approved: boolean, scope?: ApprovalScope) => void;
+  /** The finished tasks were removed: the server sends no event for it, and the chat shows them too. */
+  onCleared?: () => void;
 }
 
 /** What this conversation runs in the background: the running ones as cards
@@ -394,6 +396,7 @@ export function BackgroundTasksPanel({
   refreshKey,
   focusTaskId,
   onApprove,
+  onCleared,
 }: BackgroundTasksPanelProps) {
   const [entries, setEntries] = useState<BackgroundEntry[]>([]);
   const entriesRef = useRef<BackgroundEntry[]>([]);
@@ -443,6 +446,7 @@ export function BackgroundTasksPanel({
 
   const clearFinished = async () => {
     await Promise.all([clearFinishedSubAgents(threadId), clearFinishedBackgroundScripts(threadId).catch(() => null)]);
+    onCleared?.();
     setEntries(await loadBackgroundEntries(threadId, entriesRef.current));
   };
 
@@ -489,11 +493,7 @@ export function BackgroundTasksPanel({
           )
         ) : (
           <div className="flex flex-col gap-2 px-3 pb-4">
-            {entries.length === 0 && (
-              <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">
-                {chat("emptyTasks")}
-              </p>
-            )}
+            {entries.length === 0 && <p className="px-3 py-8 text-center text-sm text-[var(--muted)]">{chat("emptyTasks")}</p>}
             {running.length > 0 && (
               <>
                 <h3 className="px-1 pt-1 text-sm text-[var(--muted)]">{chat("running")}</h3>

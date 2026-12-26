@@ -59,6 +59,7 @@ export type PanelWindowAction =
   | { type: "sendComment"; text: string; link?: CommentLink }
   | PlanPanelAction
   | { type: "stopAgent" }
+  | { type: "tasksCleared" }
   | { type: "approve"; id: string; approved: boolean; scope?: ApprovalScope };
 
 /** The panel this page shows on its own, when it is a panel's window. */
