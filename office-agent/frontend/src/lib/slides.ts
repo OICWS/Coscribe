@@ -9,6 +9,8 @@ export interface SlideInfo {
   name: string;
   /** Generated page identity and source at the time the preview was read. */
   version?: string | null;
+  /** Exact picture inputs, separate from the editor concurrency guard. Absent when uncertain. */
+  pictureRevision?: string | null;
   /** "page": an unedited SVG page. "section": a slide that was edited. Both are drawn as images. */
   kind: "page" | "section";
   notes: string;
@@ -68,9 +70,17 @@ export async function getSlideDeck(threadId: string, path: string): Promise<Slid
   return (await response.json()) as SlideDeck;
 }
 
-/** The slide as one SVG with nothing outside it; `version` changes when the deck is rebuilt. */
-export function slideImageUrl(threadId: string, path: string, index: number, version: string): string {
-  return `${base(threadId)}/${index}/svg?path=${encodeURIComponent(path)}&v=${encodeURIComponent(version)}`;
+/** Only use a stable picture identity for a successfully loaded image. A fresh attempt can
+ * retry a failed or interrupted load even when the picture inputs have not changed. */
+export function slideImageUrl(threadId: string, path: string, index: number, version: string, picture?: string | null): string {
+  const url = `${base(threadId)}/${index}/svg?path=${encodeURIComponent(path)}&v=`;
+  return picture ? `${url}${encodeURIComponent(`picture:${picture}`)}&attempt=${encodeURIComponent(version)}` : `${url}${encodeURIComponent(version)}`;
+}
+
+export function slidePictureKey(src: string): string | null {
+  const marker = "&attempt=";
+  const at = src.lastIndexOf(marker);
+  return at >= 0 && src.includes("&v=picture%3A") ? src.slice(0, at) : null;
 }
 
 /** The zoom that fits a slide inside `width` × `height`. */

@@ -491,7 +491,9 @@ def _finish_patch(
             _widen(temporary, _formula_cells(workbook, written))
             saved = open_workbook(str(temporary))
             values = open_workbook(str(temporary), data_only=True)
-            edit.verify(temporary, saved, recalc)
+            edit.verify(
+                temporary, saved, recalc, recalculated=patch.affected, expanded=patch.expanded
+            )
             if edit.scope.lost:
                 raise Unsupported("a change nobody asked for")
         except (Unsupported, ValueError) as reason:
@@ -525,7 +527,7 @@ def _patch_objects(
             saved = open_workbook(str(temporary))
             values = open_workbook(str(temporary), data_only=True)
             patch.fill_new_charts(temporary, saved, values)
-            edit.verify(temporary, saved, recalc)
+            edit.verify(temporary, saved, recalc, recalculated=set())
             if edit.scope.lost:
                 raise Unsupported("a change nobody asked for")
         except (Unsupported, ValueError) as reason:

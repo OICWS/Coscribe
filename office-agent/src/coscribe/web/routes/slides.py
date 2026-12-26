@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, UploadFile
+from fastapi import APIRouter, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 from ...tools import (
@@ -99,7 +99,7 @@ def router(state: AppState) -> APIRouter:
         found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
-        deck = await _run(read_preview, read_deck, found[0])
+        deck = await _run(read_preview, read_deck, *found)
         if isinstance(deck, Response) and deck.status_code == 409:
             imported = await _run(
                 read_preview, ImportedSlides.read, found[0], state.settings.state_dir, thread_id
@@ -111,12 +111,16 @@ def router(state: AppState) -> APIRouter:
             return imported or deck
         return deck
 
-    async def get_slide_svg(thread_id: str, index: int, path: str) -> Response:
+    async def get_slide_svg(thread_id: str, index: int, path: str, request: Request) -> Response:
         found = await _deck_file(state, thread_id, path)
         if found is None:
             return _no_deck(path)
-        svg = await _run(slide_svg, found[0], index, found[1])
-        if isinstance(svg, Response) and svg.status_code == 409:
+        # Older clients use v only to trigger a fresh load. A picture revision, unlike
+        # that request key, promises that the response was drawn from those exact inputs.
+        key = request.query_params.get("v", "")
+        revision = key.removeprefix("picture:") if key.startswith("picture:") else None
+        svg = await _run(slide_svg, found[0], index, found[1], revision)
+        if revision is None and isinstance(svg, Response) and svg.status_code == 409:
             svg = await _run(foreign_slide_svg, found[0], index, state.settings.state_dir)
         if isinstance(svg, Response):
             return svg

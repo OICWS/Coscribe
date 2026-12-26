@@ -9,6 +9,8 @@ built .pptx, so the panel shows what the user will get.
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import math
 import mimetypes
 import re
@@ -19,17 +21,19 @@ from xml.etree import ElementTree as ET
 
 from coscribe_pptx.compiler import EMU_PER_PX, SVG_NS
 from coscribe_pptx.icons import expand_icons
+from coscribe_pptx.manifest import slide_digest
 from coscribe_pptx.native import native_kind
 from coscribe_pptx.section_format import PAGE_SIZES, TEMPLATE_SIZES
 from coscribe_pptx.template import canvas
 from coscribe_pptx.text_box import EMU_PER_PX as SECTION_EMU_PER_PX
+from lxml import etree
 from pptx import Presentation
 
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
 from ...._presentation_record import pages_folder as pages_folder
 from . import retained_png
-from .build import _source_hash, matches_build
+from .build import DeckChangedError, _source_hash, matches_build
 from .history import COMMENTS, actions, read_log, slide_id
 from .panel_revision import deck_version
 from .section_view import section_drawing
@@ -64,7 +68,7 @@ def page_version(base: str, identity: str) -> str:
     return f"{base[:64]}.{identity}"
 
 
-def read_deck(deck: Path) -> dict[str, Any]:
+def read_deck(deck: Path, resource_root: Path | None = None) -> dict[str, Any]:
     """The deck's slides for the panel. `changed` says the .pptx or a page differs from what the
     last build saw, so what the panel shows may not be what the file holds."""
     with file_lock(deck):
@@ -72,7 +76,7 @@ def read_deck(deck: Path) -> dict[str, Any]:
         if folder is None:
             raise NotBuiltFromPages(f"{deck.name} was not built from pages")
         with file_lock(folder / COMMENTS):
-            return _read_deck(deck, folder)
+            return _read_deck(deck, folder, resource_root)
 
 
 def page_size(prs: Any, *, template: bool = False) -> str | None:
@@ -82,7 +86,7 @@ def page_size(prs: Any, *, template: bool = False) -> str | None:
     return next((key for key, page in sizes.items() if page == size), None)
 
 
-def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
+def _read_deck(deck: Path, folder: Path, resource_root: Path | None) -> dict[str, Any]:
     manifest = read_manifest(folder / MANIFEST)
     entries = manifest["pages"]
     log = read_log(folder)
@@ -92,18 +96,31 @@ def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
     size = page_size(prs, template=bool(manifest.get("template")))
     changed = not matches_build(deck, folder, displayed=manifest)
     slides = []
+    shared: dict[Any, str] = {}
     for entry, slide in zip(entries, prs.slides, strict=False):
         page = folder / entry["page"]
         text = page.read_text(encoding="utf-8") if page.is_file() else None
         if text is None or _source_hash(text) != entry["source"]:
             changed = True
         identity = slide_id(manifest, page.stem)
+        picture = None
+        if text is not None and resource_root is not None:
+            inputs = _picture_inputs(text, page, resource_root)
+            if inputs is not None:
+                try:
+                    picture = _picture_revision(
+                        prs, slide, manifest, entry, page, text, inputs, shared
+                    )
+                except (AttributeError, KeyError, OSError, ValueError):
+                    # A picture identity is only an optimization. Keep the readable preview.
+                    pass
         slides.append(
             {
                 "name": entry["page"],
                 **({"pageSize": size} if size else {}),
                 "slide_id": identity,
                 "version": page_version(version, identity) if text is not None else None,
+                **({"pictureRevision": picture} if resource_root is not None else {}),
                 "kind": "page" if page.suffix.lower() == ".svg" else "section",
                 "notes": _notes(slide),
                 "transition": _transition(slide),
@@ -122,7 +139,77 @@ def _read_deck(deck: Path, folder: Path) -> dict[str, Any]:
     }
 
 
-def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
+def _picture_inputs(text: str, page: Path, resource_root: Path) -> dict[str, str] | None:
+    """Capture exactly the authorized external image bytes, not the last build's record.
+
+    Missing pictures may be recovered using the whole package/manifest: no reusable identity
+    in that case. Section pictures retain their source hrefs when converted to SVG.
+    """
+    try:
+        root = ET.fromstring(text)
+        _make_safe(root)
+        inputs: dict[str, str] = {}
+        section = page.suffix.lower() != ".svg"
+        for node in root.iter():
+            tag = node.tag.rsplit("}", 1)[-1]
+            if section and tag == "img":
+                href = node.get("src", "")
+            elif tag == "image" and (section or node.tag == f"{{{SVG_NS}}}image"):
+                href = node.get("href", node.get(_XLINK, ""))
+            else:
+                continue
+            if href.startswith("data:") or href in inputs:
+                continue
+            uri = _image_uri(href, page.parent, resource_root.resolve())
+            if uri is None:
+                return None
+            inputs[href] = uri
+        return inputs
+    except (OSError, ET.ParseError, ValueError, RuntimeError):
+        return None
+
+
+def _picture_revision(
+    prs: Any,
+    slide: Any,
+    manifest: dict[str, Any],
+    entry: dict[str, Any],
+    page: Path,
+    text: str,
+    inputs: dict[str, str],
+    shared: dict[Any, str],
+) -> str:
+    # slide_svg reads the slide's native charts/tables, its layout/master underlay and the
+    # latter's theme/pictures. Their direct relationship blobs cover those reads; slide
+    # dimensions and the manifest's template shape count are separate drawing inputs.
+    def common(part_owner: Any) -> str:
+        if part_owner.part not in shared:
+            shared[part_owner.part] = slide_digest(part_owner)
+        return shared[part_owner.part]
+
+    layout = slide.slide_layout
+    # The native presentation's default text styles are shared across slides. Conservatively
+    # invalidate on their change even where the source-page renderer has its own font defaults.
+    defaults = prs.element.find(f"{_P}defaultTextStyle")
+    style = hashlib.sha256(etree.tostring(defaults)).hexdigest() if defaults is not None else ""
+    dependencies = [
+        page.suffix.lower(),
+        prs.slide_width,
+        prs.slide_height,
+        style,
+        bool(manifest.get("template")),
+        entry.get("template_shapes", 0),
+        slide_digest(slide),
+        common(layout),
+        common(layout.slide_master),
+        sorted((href, hashlib.sha256(uri.encode()).hexdigest()) for href, uri in inputs.items()),
+    ]
+    return hashlib.sha256(text.encode() + b"\0" + json.dumps(dependencies).encode()).hexdigest()
+
+
+def slide_svg(
+    deck: Path, index: int, resource_root: Path | None, picture_revision: str | None = None
+) -> str:
     """Slide `index` (from 0) as one SVG with nothing outside it: icons drawn, pictures inlined,
     native charts and tables drawn from the built deck. With `resource_root` None the pictures
     keep their hrefs, for a renderer that reads them from the pages folder itself. Raises
@@ -141,6 +228,19 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
     text = page.read_text(encoding="utf-8")
     section = page.suffix.lower() != ".svg"
     prs = Presentation(str(deck))
+    inputs = None
+    if picture_revision is not None:
+        inputs = _picture_inputs(text, page, resource_root) if resource_root is not None else None
+        actual = None
+        if inputs is not None and index < len(prs.slides):
+            try:
+                actual = _picture_revision(
+                    prs, prs.slides[index], manifest, entries[index], page, text, inputs, {}
+                )
+            except (AttributeError, KeyError, OSError, ValueError):
+                pass
+        if actual != picture_revision:
+            raise DeckChangedError("The slide picture changed before it could be drawn.")
     root = (
         section_drawing(
             text,
@@ -160,6 +260,7 @@ def slide_svg(deck: Path, index: int, resource_root: Path | None) -> str:
             lambda href: retained_png.recover(
                 deck, manifest, index, page, page.parent, resource_root, href
             ),
+            inputs=inputs,
         )
     slides = prs.slides
     if index < len(slides):
@@ -304,6 +405,8 @@ def _inline_images(
     folder: Path,
     resource_root: Path,
     fallback: Callable[[str], bytes | None] | None = None,
+    *,
+    inputs: dict[str, str] | None = None,
 ) -> None:
     """A picture becomes a data URI: an SVG drawn as an image loads nothing from outside it."""
     for image in root.iter(f"{{{SVG_NS}}}image"):
@@ -311,7 +414,13 @@ def _inline_images(
         href = image.get(key, "")
         if href.startswith("data:"):
             continue
-        data = _image_uri(href, folder, resource_root)
+        if inputs is None:
+            data = _image_uri(href, folder, resource_root)
+        elif href not in inputs:
+            # Never bind a revision to a picture the captured dependencies did not cover.
+            raise DeckChangedError("The slide picture inputs could not be matched.")
+        else:
+            data = inputs[href]
         if data is None and fallback and (picture := fallback(href)):
             data = f"data:image/png;base64,{base64.b64encode(picture).decode()}"
         image.attrib.pop("href", None)

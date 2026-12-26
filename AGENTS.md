@@ -80,8 +80,8 @@ Each is checked by a test or a decision record; the detail is where the line poi
 
 ```bash
 cd office-agent
-bash scripts/check.sh --fast    # frontend build, linters, type check
-bash scripts/check.sh           # also pytest; CI runs this
+bash scripts/check.sh --fast    # frontend build and tests, linters, type and static checks
+# Also run the tests for what you touched; the full check is bash scripts/check.sh.
 python scripts/doc_impact.py    # the documents your change can make untrue
 python scripts/ci_gate.py queue # fails while CI is backed up: then don't push
 ```
