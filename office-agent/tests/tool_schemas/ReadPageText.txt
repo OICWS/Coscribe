@@ -1,0 +1,6 @@
+ReadPageText
+found through ToolSearch
+READ | browser
+parameters: near?:string, start?:integer, tab_id?:integer|string, timeout?:number
+parameter schema: 545 chars, sha256 ad1f7e4b73
+description: 437 chars, sha256 a9ce3c2f5a
