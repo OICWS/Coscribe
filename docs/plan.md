@@ -11,12 +11,13 @@ Coscribe's value is reliable, verifiable Office work, with the strongest proven 
 available as standalone plugins sharing the app's engines (maintainer, 2026-11-25; decision 0069).
 The [Plan issue #1341](https://github.com/OICWS/Coscribe/issues/1341) owns the accepted queue,
 order, owners, budgets and stop rules; [workflow.md](workflow.md) owns how work is done.
-- Current batch 48: finish the Office change-list work (#2014), then freeze the W5 measured commit.
-  The new requests/rules stay separate from development. The planner handles acceptance and measurements.
-- The extended dots block in #1341 owns A1–P, including grant safety, Office/browser efficiency,
-  slide editing, interrupted runs, provider fixtures, search, paging and CI. Keep its dependency
-  gates; B1–B4 merge only after W5's commit is fixed, E1/session.py and F1 wait for #1926.
-- #1693/#1745 are O1/O2; #1764/#1765 stay parked; #1926/#1927, Bug 398 and #1986 are Duet's queue.
+- Current batch 48: W1–W4 merged; W5 is pinned to #2014's merge `5cc3b92d` (main CI passed).
+  The W5 comparison and batch acceptance remain. #2006 is offline preparation only until W5
+  is reported; no production system prompt or fixed-tool-list change before then.
+- The extended dots block in #1341 owns A1–R, including grant safety, Office/browser efficiency,
+  slide editing, interrupted runs, provider fixtures, search, paging and CI (R trial #2023).
+  The W5 pin is fixed; keep other dependency/hold gates. E1/session.py, F1 and Q wait for #1926.
+- #1693/#1745 are O1/O2; #1764/#1765 resumed as O3/O4. #1926/#1927, Bug 398 and #1986 are Duet's queue.
   The [bug register #1609](https://github.com/OICWS/Coscribe/issues/1609) tracks individual defects.
 - Recurring research/maintenance: #1533, #2004 (instruction hygiene), #2006 (context engineering),
   #1912 (search) and #1992 (provider contracts). Each implementation needs its assigned scope.
@@ -32,7 +33,7 @@ order, owners, budgets and stop rules; [workflow.md](workflow.md) owns how work 
   from a component guide alone. Review advisory PR checks individually after live evidence (0075).
 - #1381 [document lifecycle](document-lifecycle.md): current writer inventory is in the issue,
   not a new parallel save path. Windows large-Office reopen remains; cover version/manifest groups,
-  drafts across delegates and future writable MCP. Claim implicit output names atomically (row M);
+  drafts across delegates and future writable MCP. Row M stopped: no automatic-name overwrite reproduced;
   an independent copy of selected files with sources/origins is still wanted (#1188/#1264).
 - #1488 orchestration after #1384: Python host, [runtime validation](office-runtime-validation.md)
   before delegated mutations; retain receipts, shared claims, called tasks/lanes (#1106/#843), and
@@ -122,6 +123,8 @@ unless Collins decides otherwise. Other benchmark reruns stay under their existi
 - Chat visuals: findings open exact cell, workbook change refresh, shared chart spec for SVG plugins (#1235).
 
 ## Manual acceptance and unresolved reports
+
+Native Windows/Office acceptance: [#2024](https://github.com/OICWS/Coscribe/issues/2024); dedicated Windows thread only with explicit authorization.
 
 - Windows: Activity download/original log; Excel open during grid preview; Word mixed orientation
   and open-in-Word preview; unified Files previews during Office writes/Doc drafts. Scheduled This run

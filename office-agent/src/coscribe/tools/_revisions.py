@@ -19,6 +19,7 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 
 from ..runtime import SAVED_STEP, current_agent, get_tool_metadata
+from ._changed_slides import stop_watching, watch_slides
 from ._document_commit import CommitFiles, SingleFileCommit
 from ._file_locks import file_lock, write_atomically
 
@@ -91,9 +92,11 @@ def checks_for_turn() -> Iterator[None]:
     token = _turn_checks.set({})
     marks = _turn_marks.set(set())
     sources = _turn_sources.set({})
+    looks = watch_slides()
     try:
         yield
     finally:
+        stop_watching(looks)
         _turn_sources.reset(sources)
         _turn_marks.reset(marks)
         _turn_checks.reset(token)
@@ -329,6 +332,7 @@ class WholeFileWrite(SingleFileCommit):
 
 def _save_report(path: Path, write: Callable[[], Any]) -> Any:
     """Stage exact package bytes under the writer lock. A fallback copy left the target alone."""
+
     class SavedElsewhere(Exception):
         pass
 

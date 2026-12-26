@@ -330,7 +330,7 @@ def _every_call_answered(request: Any) -> Any:
     user message after the step's results, which every provider that reads
     images accepts."""
     messages, answered = answer_every_tool_call(list(request.messages))
-    messages, moved = pictures_as_user_message(messages)
+    messages, moved = pictures_as_user_message(messages, request.model)
     return request.override(messages=messages) if answered or moved else request
 
 
