@@ -20,7 +20,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.types import Command, interrupt
 
-from coscribe.runtime_lg import chat_store, checkpoint_store
+from coscribe.runtime_lg import answer_every_tool_call, chat_store, checkpoint_store
 from coscribe.runtime_lg.chat_store import open_chat_store
 from coscribe.state_files import UnreadableChat
 
@@ -296,6 +296,44 @@ async def test_round_trip_edits_and_rewinds(tmp_path):
         assert len(history) == 7
         assert history[3].parent_config == second
         assert history[3].checkpoint["channel_values"]["messages"] == [photo, answer, result, text]
+
+
+@pytest.mark.parametrize("provided", [False, True])
+async def test_equal_text_keeps_distinct_ids_across_repair_and_rewind(tmp_path, provided):
+    def ids(items):
+        return [m.id for m in items]
+
+    a, b = [HumanMessage("same", id=k) if provided else HumanMessage("same") for k in ("a", "b")]
+    assert a.id != b.id
+    original = [
+        HumanMessage("start"),
+        AIMessage("", tool_calls=[{"name": "lookup", "args": {}, "id": "call"}]),
+        a,
+        b,
+    ]
+    async with open_chat_store(tmp_path) as s:
+        first = await put(s, original)
+        repaired, changed = answer_every_tool_call(await messages(s, first))
+        assert changed and isinstance(repaired[2], ToolMessage)
+        fixed = await put(s, repaired, first)
+        assert ids(await messages(s, fixed)) == ids(repaired)
+        short = await put(s, [b], fixed)
+        await put(s, [a, b], short)
+        assert ids(await messages(s)) == [a.id, b.id]
+
+    async with open_chat_store(tmp_path) as s:
+        assert ids(await messages(s)) == [a.id, b.id]
+        assert ids(await messages(s, first)) == ids(original)
+        pages = [p async for p in chat_store.message_pages(s, fixed, limit=10)]
+        assert len(pages) == 1 and ids(pages[0].messages) == ids(repaired)
+
+
+async def test_json_round_trip_requires_the_original_message_id(tmp_path):
+    message = HumanMessage("same")
+    async with open_chat_store(tmp_path) as s:
+        with patch.object(chat_store, "messages_from_dict", return_value=[HumanMessage("same")]):
+            await put(s, [message])
+            assert (await messages(s))[0].id == message.id
 
 
 @pytest.mark.parametrize("damage", ["file", "header", "body", "index", "short", "name"])

@@ -102,6 +102,9 @@ def same(a: Any, b: Any) -> bool:
     """Compare round trips structurally when a nested NaN defeats ordinary equality."""
     if type(a) is not type(b):
         return False
+    # LangChain equality ignores generated IDs, but a cached line must name the exact message.
+    if isinstance(a, BaseMessage) and a.id != b.id:
+        return False
     if a == b:
         return True
     if isinstance(a, float):
@@ -119,7 +122,7 @@ def _encode(serde: Any, msg: Any) -> bytes:
     try:
         body = json.dumps({"message": message_to_dict(msg)}, ensure_ascii=False, allow_nan=False)
         encoded = body.encode("utf-8", "backslashreplace")
-        if _decode(serde, json.loads(encoded)) == msg:
+        if same(_decode(serde, json.loads(encoded)), msg):
             return encoded
     except (AttributeError, TypeError, ValueError):
         pass
