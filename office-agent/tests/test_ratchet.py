@@ -522,3 +522,41 @@ def test_the_real_tree_is_inside_its_budgets(ratchet: ModuleType) -> None:
     assert (
         ratchet.budget_problems(budgets, ratchet.component_lines(), ratchet.core_components()) == []
     )
+
+
+@pytest.mark.skipif(not _frontend_installed(), reason="needs `npm ci` in frontend/")
+def test_untranslated_jsx_only_counts_user_facing_literals(
+    ratchet: ModuleType, tmp_path: Path
+) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "card.tsx").write_text(
+        """
+        const text = "Not rendered here";
+        const card = <section aria-expanded="true" aria-labelledby="header" id="card">
+          {/* not copy */}
+          <header id="header">Your files</header>
+          <input title={t("name")} placeholder="File name" aria-label={"Choose"} />
+          <p>{open ? "Close" : t("open")}</p>
+          <p>{error && "Try again"}</p>
+          <div title={`Edit ${name}`} aria-description={help}>{userText}</div>
+          <div aria-valuetext={progress ?? "Waiting"}>{`当前：${value}`}</div>
+          <span>{label("key")} · {count}</span>
+        </section>;
+        """,
+        encoding="utf-8",
+    )
+    for path in ("card.test.tsx", "card.spec.tsx", "__tests__/card.tsx"):
+        file = src / path
+        file.parent.mkdir(exist_ok=True)
+        file.write_text("const sample = <span>Test</span>;", encoding="utf-8")
+    (src / "clean.tsx").write_text('const view = <b>{t("title")}</b>;', encoding="utf-8")
+
+    name = "frontend_untranslated_jsx"
+    found = ratchet.METRICS[name](tmp_path, ("src",))
+
+    assert found == {"src/card.tsx": 8}
+    worse, _ = ratchet.compare({name: {"src/card.tsx": 7}}, {name: found})
+    assert worse == [f"{name}: src/card.tsx grew 7 -> 8"]
+    worse, better = ratchet.compare({name: found}, {name: {}})
+    assert not worse and better

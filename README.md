@@ -161,8 +161,10 @@ feature in detail.
 | `site/` | The project website (GitHub Pages) |
 
 Developers and AI coding sessions: start with [`CLAUDE.md`](CLAUDE.md) (a map of the code and what
-to read first) and [`CONTRIBUTING.md`](CONTRIBUTING.md). Before every change run
-`cd office-agent && bash scripts/check.sh`. Security issues: [`SECURITY.md`](SECURITY.md).
+to read first) and [`CONTRIBUTING.md`](CONTRIBUTING.md). Check your setup with
+`cd office-agent && bash scripts/check.sh --fast`; run it and the tests for what you touched
+before pushing.
+Security issues: [`SECURITY.md`](SECURITY.md).
 Behaviour in the project: [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
 
 <div align="center">

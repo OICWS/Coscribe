@@ -71,12 +71,13 @@ jobs:
           cache: ${{ !inputs.heads && 'npm' || '' }}
           cache-dependency-path: office-agent/frontend/package-lock.json
 
-      # keyrings.alt gives secrets.spec.ts a keychain; a Linux runner has none. The dev extra brings
-      # pytest, imported by tests/test_deck_engine.py, whose pages slides.spec.ts builds its deck from.
+      # The lock supplies Python SecretStorage. Each shard starts its own Linux login vault.
+      # The dev extra brings pytest for the pages slides.spec.ts builds its deck from.
       - name: Install coscribe
         run: |
           python scripts/install_locked.py --extra web --extra dev
-          pip install keyrings.alt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon libglib2.0-bin gnome-keyring
 
       # The server serves web/static/, a build output.
       - name: Build the frontend and install Chromium
@@ -86,7 +87,10 @@ jobs:
           npm run build
           npx playwright install --with-deps chromium
 
-      - name: Start the stub model, the server and the dev server
+      - name: Verify credentials across server and keychain restarts
+        run: python scripts/e2e_secret_service.py --check
+
+      - name: Start the stub model and the dev server
         run: |
           scratch="$RUNNER_TEMP/e2e-$SHARD"
           stub_port=$((9900 + SHARD))
@@ -110,15 +114,37 @@ jobs:
           COSCRIBE_STATE_DIR=$scratch/state
           ENV
           nohup python scripts/stub_llm.py --port "$stub_port" > "$scratch/stub.log" 2>&1 &
+          (cd frontend && COSCRIBE_LAUNCH_TOKEN=e2e-launch-token nohup npx vite --host 127.0.0.1 --port "$vite_port" --strictPort > "$scratch/vite.log" 2>&1 &)
+
+      - name: Specs
+        working-directory: office-agent/frontend
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
+        run: |
+          scratch="$RUNNER_TEMP/e2e-$SHARD"
+          stub_port=$((9900 + SHARD))
+          web_port=$((8000 + SHARD))
+          base_url="$PLAYWRIGHT_BASE_URL"
           # Board exports draw with a browser on PATH, the runner image's google-chrome; Chrome 153
           # never exits after a one-shot --dump-dom or --screenshot. Playwright's pinned headless
           # shell does.
           shell="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f | sort | tail -n 1)"
           test -n "$shell" || { echo "Playwright's chrome-headless-shell is not installed"; exit 1; }
-          server="$PWD/scripts/e2e_server.py"
-          (cd "$scratch" && COSCRIBE_LAUNCH_TOKEN=e2e-launch-token PYTHON_KEYRING_BACKEND=keyrings.alt.file.PlaintextKeyring \
-            COSCRIBE_PAGE_BROWSER="$shell" XDG_DATA_HOME="$scratch/xdg" nohup python "$server" --port "$web_port" > "$scratch/web.log" 2>&1 &)
-          (cd frontend && COSCRIBE_LAUNCH_TOKEN=e2e-launch-token nohup npx vite --host 127.0.0.1 --port "$vite_port" --strictPort > "$scratch/vite.log" 2>&1 &)
+          # Wait for this step's own child so a failed vault cannot give a green shard.
+          server="$PWD/../scripts/e2e_secret_service.py"
+          (
+            cd "$scratch" || exit 1
+            export COSCRIBE_LAUNCH_TOKEN=e2e-launch-token COSCRIBE_PAGE_BROWSER="$shell" XDG_DATA_HOME="$scratch/xdg"
+            exec python "$server" --port "$web_port"
+          ) > "$scratch/web.log" 2>&1 &
+          server_pid=$!
+          stop_server() {
+            status=$?
+            kill -TERM "$server_pid" || status=1
+            wait "$server_pid" || status=1
+            exit "$status"
+          }
+          trap stop_server EXIT
           for url in "http://127.0.0.1:$stub_port/v1/models" "$COSCRIBE_BACKEND/" "$base_url/static/"; do
             for _ in $(seq 60); do curl -sf "$url" > /dev/null && continue 2; sleep 1; done
             echo "$url did not come up"; tail -n 30 "$scratch"/*.log; exit 1
@@ -127,12 +153,8 @@ jobs:
           curl -sf -X POST "$COSCRIBE_BACKEND/api/workspace/first" -H "Content-Type: application/json" \
             -H "x-coscribe-token: e2e-launch-token" -d "{\"folder\": \"$scratch/workspace\"}" > /dev/null
 
-      - name: Specs
-        working-directory: office-agent/frontend
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report.json
-        run: |
-          export PLAYWRIGHT_CHROMIUM_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')"
+          PLAYWRIGHT_CHROMIUM_PATH="$(node -e 'console.log(require("@playwright/test").chromium.executablePath())')"
+          export PLAYWRIGHT_CHROMIUM_PATH
           # The merged tree lists the specs, so a pull request that adds one runs it. What reads the
           # list comes from main in a merge candidate, like this file: a pull request can't make it
           # skip a listed spec.

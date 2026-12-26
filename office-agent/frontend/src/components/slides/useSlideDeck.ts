@@ -39,7 +39,8 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
   const current = loaded?.file === file ? loaded : null;
   useViewerContent(threadId, path, current?.deck.version ?? current?.deck, current?.deck.fileRevision);
   const imageKey = current?.request ?? request;
-  const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, imageKey), [threadId, path, imageKey]);
+  const pictures = current?.deck.slides;
+  const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, imageKey, pictures?.[i]?.pictureRevision), [threadId, path, imageKey, pictures]);
   // A fresh read can return the same file version. Only the request identifies when it is safe to edit again.
   const refreshing = loaded !== null && loaded.request !== request;
   // A source save can finish before its preview arrives. Pin New slide to that exact

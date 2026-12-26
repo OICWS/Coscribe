@@ -168,7 +168,7 @@ def complex_functions(src: Path = SRC, listed: int = COMPLEXITY_LISTED) -> dict[
 
 @functools.cache
 def _ts_sizes(repo: Path, dirs: tuple[str, ...]) -> dict[str, dict[str, int]]:
-    """Line counts of every TypeScript file and named function, from `ts_sizes.mjs`."""
+    """TypeScript line counts and literal JSX strings from `ts_sizes.mjs`."""
     if not (Path(__file__).resolve().parents[1] / "frontend/node_modules/typescript").is_dir():
         raise SystemExit("ratchet: the frontend is not installed; run `npm ci` in frontend/ first")
     result = subprocess.run(
@@ -200,6 +200,13 @@ def frontend_long_functions(
 ) -> dict[str, int]:
     sizes = _ts_sizes(repo or ROOT.parent, dirs)["functions"]
     return {name: n for name, n in sizes.items() if n > listed}
+
+
+def frontend_untranslated_jsx(
+    repo: Path | None = None, dirs: tuple[str, ...] = FRONTEND_DIRS
+) -> dict[str, int]:
+    """Literal JSX text and accessible labels, titles and placeholders per production file."""
+    return _ts_sizes(repo or ROOT.parent, dirs)["untranslated"]
 
 
 def frontend_unused_exports(repo: Path | None = None) -> dict[str, int]:
@@ -508,6 +515,7 @@ METRICS = {
     "complex_functions": complex_functions,
     "frontend_file_lines": frontend_file_lines,
     "frontend_long_functions": frontend_long_functions,
+    "frontend_untranslated_jsx": frontend_untranslated_jsx,
     "frontend_unused_exports": frontend_unused_exports,
     "frontend_feature_imports": frontend_feature_imports,
     "suppressions": suppressions,

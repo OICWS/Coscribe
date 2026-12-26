@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
+from ._output_truncation import MAX_READ_CHARS
 from ._workspace import WorkspaceScope
 
 logger = logging.getLogger(__name__)
@@ -19,8 +21,9 @@ logger = logging.getLogger(__name__)
 _FORMATS = frozenset({".docx", ".xlsx", ".pptx", ".pdf"})
 _MAX_FILES = 100
 _MAX_HEAD = 500
+_MAX_QUERIES = 20
 _MAX_LINE = 400
-_OUTPUT_MODES = ("content", "files_with_matches", "count")
+_OUTPUT_MODES = {"content": "matches", "files_with_matches": "files", "count": "counts"}
 _MAX_BYTES = 25 * 1024 * 1024
 _MAX_PACKAGE_BYTES = 100 * 1024 * 1024
 _MAX_ITEMS = 200_000
@@ -160,31 +163,35 @@ class GrepRequest:
     context: int = 0
     head_limit: int = 100
     offset: int = 0
+    additional_queries: tuple[str, ...] = ()
 
 
-def _needle(request: GrepRequest) -> re.Pattern[str]:
-    if not request.query:
+def _needle(request: GrepRequest, query: str) -> re.Pattern[str]:
+    if not isinstance(query, str):
+        raise ValueError("Each query must be a string.")
+    if not query:
         raise ValueError("query is empty: give the text to find.")
     flags = re.IGNORECASE if request.ignore_case else 0
     try:
-        return re.compile(request.query if request.regex else re.escape(request.query), flags)
+        return re.compile(query if request.regex else re.escape(query), flags)
     except re.error as exc:
-        raise ValueError(f"Invalid regex {request.query!r}: {exc}") from exc
+        raise ValueError(f"Invalid regex {query!r}: {exc}") from exc
 
 
 def _entries(
     request: GrepRequest, where: str, items: list[Item], needle: re.Pattern[str]
-) -> list[Any]:
-    hits = [
+) -> Iterator[Any]:
+    hits = (
         (index, found) for index, (_, text) in enumerate(items) if (found := needle.search(text))
-    ]
-    if not hits:
-        return []
+    )
     if request.output_mode == "files_with_matches":
-        return [where]
+        if next(hits, None) is not None:
+            yield where
+        return
     if request.output_mode == "count":
-        return [{"path": where, "count": len(hits)}]
-    entries = []
+        if count := sum(1 for _ in hits):
+            yield {"path": where, "count": count}
+        return
     for index, found in hits:
         location, text = items[index]
         entry: dict[str, Any] = {"path": where, **location, "text": _snippet(text, *found.span())}
@@ -192,8 +199,65 @@ def _entries(
             around = request.context
             entry["before"] = [_snippet(t, 0, 0) for _, t in items[max(0, index - around) : index]]
             entry["after"] = [_snippet(t, 0, 0) for _, t in items[index + 1 : index + 1 + around]]
-        entries.append(entry)
-    return entries
+        yield entry
+
+
+def _read_file(
+    item: Path, text_of: Callable[[bytes], str | None]
+) -> tuple[list[Item], bool] | None:
+    try:
+        if item.stat().st_size > _MAX_BYTES:
+            return None
+        if item.suffix.lower() in _FORMATS:
+            return _office_items(item)
+        return _text_items(item, text_of)
+    except _unreadable():
+        logger.debug("Could not search %s", item, exc_info=True)
+        return None
+
+
+def _term_pages(
+    request: GrepRequest,
+    terms: list[tuple[str, re.Pattern[str]]],
+    where: str,
+    read: tuple[list[Item], bool] | None,
+) -> dict[str, Any]:
+    key = _OUTPUT_MODES[request.output_mode]
+    items, partial = read if read is not None else ([], False)
+    info: dict[str, Any] = {"files_searched": 1}
+    if read is None:
+        info["skipped"] = [where]
+    elif partial:
+        info["partly_searched"] = [where]
+    results = [{"query": q, key: [], "truncated": False, **info} for q, _ in terms]
+    response = {"results": results, "truncated": False}
+    space = MAX_READ_CHARS - len(json.dumps(response, ensure_ascii=False))
+    if space < 0:
+        raise ValueError("The query list is too long. Search fewer or shorter terms.")
+    offset = min(max(0, request.offset), len(items))
+    limit = max(1, min(request.head_limit, _MAX_HEAD))
+    pending = [
+        (result, islice(_entries(request, where, items, needle), offset, None))
+        for (_, needle), result in zip(terms, results, strict=True)
+    ]
+    # A common first term must not use up every place before a rarer one gets a turn.
+    remaining = _MAX_HEAD
+    while pending:
+        more = []
+        for result, entries in pending:
+            entry = next(entries, None)
+            if entry is None:
+                continue
+            size = len(json.dumps(entry, ensure_ascii=False)) + 2
+            if not remaining or size > space or len(result[key]) >= limit:
+                result["truncated"] = response["truncated"] = True
+                continue
+            result[key].append(entry)
+            space -= size
+            remaining -= 1
+            more.append((result, entries))
+        pending = more
+    return response
 
 
 def grep(
@@ -206,7 +270,18 @@ def grep(
     cell, slide or page, without converting or writing any of them."""
     if request.output_mode not in _OUTPUT_MODES:
         raise ValueError(f"output_mode is one of {', '.join(_OUTPUT_MODES)}.")
-    needle, unreadable = _needle(request), _unreadable()
+    if not isinstance(request.additional_queries, (list, tuple)):
+        raise ValueError("additional_queries must be an array of strings.")
+    if request.additional_queries:
+        if len(request.additional_queries) >= _MAX_QUERIES:
+            raise ValueError(f"Give at most {_MAX_QUERIES} terms including query.")
+        queries = (request.query, *request.additional_queries)
+        terms = [(query, _needle(request, query)) for query in queries]
+        path = scope.resolve(request.path)
+        if not path.is_file() or path.suffix.lower() not in (".docx", ".pdf"):
+            raise ValueError("For additional_queries, give the path to one .docx or .pdf file.")
+        return _term_pages(request, terms, _shown(scope, path), _read_file(path, text_of))
+    needle = _needle(request, request.query)
     base = scope.resolve(request.path)
     if not base.exists():
         raise ValueError(f"No file or folder at {request.path!r}.")
@@ -228,15 +303,7 @@ def grep(
             stopped_at = where
             break
         office_files += office
-        try:
-            if item.stat().st_size > _MAX_BYTES:
-                skipped.append(where)
-                continue
-            read = _office_items(item) if office else _text_items(item, text_of)
-        except unreadable:
-            logger.debug("Could not search %s", where, exc_info=True)
-            skipped.append(where)
-            continue
+        read = _read_file(item, text_of)
         if read is None:
             skipped.append(where)
             continue
@@ -246,9 +313,8 @@ def grep(
         if len(found) > offset + limit:
             truncated = True
             break
-    key = {"content": "matches", "files_with_matches": "files", "count": "counts"}
     result: dict[str, Any] = {
-        key[request.output_mode]: found[offset : offset + limit],
+        _OUTPUT_MODES[request.output_mode]: found[offset : offset + limit],
         "truncated": truncated or len(found) > offset + limit,
     }
     result["files_searched"] = len(checked) - bool(stopped_at)

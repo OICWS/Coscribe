@@ -513,6 +513,112 @@ def test_cells_that_share_a_formula_keep_it_when_its_first_cell_changes(path: Pa
     assert [values[c].value for c in ("D1", "D2", "E1", "E2")] == [6, 10, 9, "high"]
 
 
+@pytest.mark.parametrize(
+    ("master", "at", "value", "total"),
+    [(7, "B2", 25, 65), ("=B1*2", "B3", 55, 60)],
+)
+def test_splitting_a_shared_sumif_keeps_its_single_start(
+    tmp_path: Path, master: int | str, at: str, value: int, total: int
+) -> None:
+    from xml.etree import ElementTree
+
+    from coscribe.tools.files import build_file_tools
+
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Ledger"
+    for flag, amount in zip([1, 1, 0, 1, 1], [10, 20, 30, 40, 50], strict=True):
+        sheet.append([flag, amount, None, 0, 0])
+    sheet["H1"] = "Ledger note"
+    book.create_sheet("Archive").append(["Unrelated"])
+    book.save(path)
+    _put(
+        path,
+        _cell("D1", '<f t="shared" ref="D1:D3" si="0">SUMIF(A1:A3,1,B1)</f><v>30</v>'),
+        _cell("D2", '<f t="shared" si="0"/><v>60</v>'),
+        _cell("D3", '<f t="shared" si="0"/><v>90</v>'),
+        _cell("E1", "<f>ZZTESTFAKE(B1)</f><v>10</v>"),
+        _cell("E2", "<f>D2*5</f><v>300</v>"),
+        _cell("E3", "<f>D3*2</f><v>180</v>"),
+    )
+    before = _parts(path)
+    registry = build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    tools = {tool.__name__: tool for tool in registry}
+    assert "Ledger note" in tools["Read"](path=path.name, sheet="Ledger")
+    result = tools["WriteCells"](
+        path=path.name,
+        blocks=[
+            {"sheet": "Ledger", "at": "D1", "rows": [[master]]},
+            {"sheet": "Ledger", "at": at, "rows": [[value]]},
+        ],
+        overwrite=True,
+    )
+    assert not result["saved_as_copy"] and not result["receipt"]["collateral"]
+    assert result["recalc"]["total_errors"] == 0
+    after = _parts(path)
+    assert {
+        name for name in before.keys() | after.keys() if before.get(name) != after.get(name)
+    } == {SHEET}
+    xml = ElementTree.fromstring(after[SHEET])
+    for address, text in [("D2", "SUMIF(A2:A4,1,B2)"), ("D3", "SUMIF(A3:A5,1,B3)")]:
+        formula = xml.find(f".//{{*}}c[@r='{address}']/{{*}}f")
+        assert formula is not None and not formula.attrib and formula.text == text
+    saved = load_workbook(path)["Ledger"]
+    assert saved["D1"].value == master and saved[at].value == value
+    values = load_workbook(path, data_only=True)["Ledger"]
+    assert [values[c].value for c in ("D2", "D3", "E1", "E2", "E3")] == [
+        total,
+        90,
+        10,
+        total * 5,
+        180,
+    ]
+
+
+@pytest.fixture
+def totals(tmp_path: Path) -> Path:
+    path = tmp_path / "totals.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Sales"
+    sheet.append(["Key", "Amount", None, "Total"])
+    for key, amount in [(1, 10), (2, 20), (1, 30), (1, 40)]:
+        sheet.append([key, amount, None, 0])
+    book.save(path)
+    return path
+
+
+def test_replacing_only_the_first_running_total_reaches_the_shared_followers(totals: Path) -> None:
+    _put(
+        totals,
+        _cell("D2", '<f t="shared" ref="D2:D4" si="3">N(D1)+SUMIF(A2,1,B2)</f><v>10</v>'),
+        _cell("D3", '<f t="shared" si="3"/><v>10</v>'),
+        _cell("D4", '<f t="shared" si="3"/><v>40</v>'),
+    )
+    result = _write(totals, "D2", 100)
+    assert result["receipt"]["requested"] == ["cell Sales!D2"]
+    assert not result["receipt"]["collateral"]
+    formulas = load_workbook(totals)["Sales"]
+    assert formulas["D3"].value == "=N(D2)+SUMIF(A3,1,B3)"
+    assert formulas["D4"].value == "=N(D3)+SUMIF(A4,1,B4)"
+    values = load_workbook(totals, data_only=True)["Sales"]
+    assert [values[c].value for c in ("D2", "D3", "D4")] == [100, 100, 130]
+
+
+def test_splitting_a_shared_sumif_fills_a_missing_cache_and_keeps_the_formula(totals: Path) -> None:
+    _put(
+        totals,
+        _cell("D2", '<f t="shared" ref="D2:D3" si="3">sumif($A2:$A4, 1, $B2)</f><v>40</v>'),
+        _cell("D3", '<f t="shared" si="3"/>'),
+    )
+    result = _write(totals, "D2", 5)
+    assert result["receipt"]["requested"] == ["cell Sales!D2"]
+    assert not result["receipt"]["collateral"]
+    assert load_workbook(totals)["Sales"]["D3"].value == "=sumif($A3:$A5, 1, $B3)"
+    assert load_workbook(totals, data_only=True)["Sales"]["D3"].value == 70
+
+
 @pytest.mark.usefixtures("no_rebuild")
 def test_the_order_of_calculation_forgets_a_formula_that_is_gone(path: Path) -> None:
     chain = "xl/calcChain.xml"
@@ -709,3 +815,107 @@ def test_a_new_sheet_takes_numbers_that_are_free(path: Path) -> None:
     assert re.search(r'name="New" sheetId="10"', book)
     ids = re.findall(r'Id="([^"]+)"', parts["xl/_rels/workbook.xml.rels"].decode())
     assert len(ids) == len(set(ids))
+
+
+def test_index_endpoint_includes_the_gap_and_all_selector_dependencies() -> None:
+    book = Workbook()
+    sheet = book.active
+    book.create_sheet("Inputs")
+    sheet["F3"] = "=Inputs!A1+1"
+    sheet["D1"] = "=SUM($C$4:INDEX($A$6:$B$8,F3,G3))"
+    sheet["D2"] = "=D1*3"
+    total = {("Sheet", 1, 4), ("Sheet", 2, 4)}
+    for row, column in [(4, 3), (4, 1), (5, 2), (8, 3), (8, 1), (3, 6), (3, 7)]:
+        assert affected.reached(book, [("Sheet", row, column)], []) == total
+    assert affected.reached(book, [("Inputs", 1, 1)], []) == total | {("Sheet", 3, 6)}
+    assert affected.reached(book, [], [("Sheet", 1, 4)]) == total
+    assert not affected.reached(book, [("Sheet", 3, 8), ("Sheet", 9, 1)], [])
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        'SUM(A1:INDEX(A1:A9,INDIRECT("F3")))',
+        "SUM(A1:INDEX(A1:A9,RANDBETWEEN(1,9)))",
+        "SUM(A1:INDEX(Missing,3))",
+        "SUM(A1:INDEX(Archive!A1:A9,3))",
+        "SUM(A1:INDEX(A1:A9,3):D9)",
+        "SUM(A1:INDEX((A1:A9,B1:B9),3))",
+    ],
+)
+def test_uncertain_index_inputs_still_count_as_affected(formula: str) -> None:
+    book = Workbook()
+    book.create_sheet("Archive")
+    book.active["D1"] = "=" + formula
+    assert affected.reached(book, [("Sheet", 3, 8)], []) == {("Sheet", 1, 4)}
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_kept_index_sum_still_feeds_real_results_and_errors(path: Path) -> None:
+    _put(
+        path,
+        _cell("D1", "<f>SUM(B1:INDEX(B1:B2,1))</f><v>2</v>"),
+        _cell("E1", "<f>D1+C1</f><v>5</v>"),
+        _cell("D2", "<f>SUM(B1:INDEX(B1:B2,1))=2</f><v>1</v>", "b"),
+        _cell("E2", '<f>IF(D2,"yes","no")</f><v>yes</v>', "str"),
+    )
+    assert _write(path, "C1", 8)["receipt"]["allowed_consequences"] == ["recalculated Sales!E1"]
+    assert load_workbook(path, data_only=True)["Sales"]["E1"].value == 10
+    result = _write(path, "C1", "text")
+    assert result["receipt"]["new_errors"] == ["Sales!E1 #VALUE!"]
+    assert result["recalc"]["error_locations"] == {"#VALUE!": ["Sales!E1"]}
+    sheet = load_workbook(path, data_only=True)["Sales"]
+    assert sheet["D1"].value == 2 and sheet["E1"].value == "#VALUE!"
+    assert sheet["D2"].value is True and sheet["E2"].value == "yes"
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_iferror_cannot_prove_an_index_result_even_when_the_number_matches(
+    path: Path, named: bool
+) -> None:
+    if named:
+        _name(path, "Sales!$B$1:INDEX(Sales!$B$1:$B$2,1)")
+    source = "N" if named else "B1:INDEX(B1:B2,1)"
+    _put(path, _cell("D1", f"<f>IFERROR(SUM({source}),2)</f><v>2</v>"))
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified at Sales!D1"):
+        _write(path, "B1", 8)
+    assert path.read_bytes() == original
+
+
+def test_an_index_example_in_text_does_not_block_a_real_edit(path: Path) -> None:
+    result = _write(path, "D2", '=B2&"A1:INDEX(B1:B2,1)"')
+    assert result["recalc"]["status"] == "success"
+    assert load_workbook(path, data_only=True)["Sales"]["D2"].value == "5A1:INDEX(B1:B2,1)"
+
+
+@pytest.mark.parametrize(
+    ("formula", "calculation"),
+    [
+        ('SUMIF(A1:A3,"OPEN",B1)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ('SUMIF(A1:A3,"OPEN",B1:B2)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ('SUMIF(A1:A3,"OPEN",B1:B3)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ("SUMIF(A1,1,B1)", "SUMIF(A1:A1,1,B1:B1)"),
+        ("SUMIF(A1:B3,IF(C1,1,2),'New York'!$D$5)", "SUMIF(A1:B3,IF(C1,1,2),'New York'!D5:E7)"),
+        ('SUMIF(A1:A3,"a,b",(B1))', 'SUMIF(A1:A3,"a,b",(B1:B3))'),
+        ('"SUMIF(A1:A3,1,B1)"', '"SUMIF(A1:A3,1,B1)"'),
+        ("SUMIF(A1:A3,1)", "SUMIF(A1:A3,1)"),
+        ("SUMIF(A1:A3,1,B1048576)", None),
+        ("SUMIF(A1:B1,1,XFD1)", None),
+        ("SUMIF(A:A,1,B1)", None),
+        ("SUMIF(Unknown,1,B1)", None),
+        ("SUMIF(A1:A3,1,INDEX(B1:B3,1))", None),
+        ("SUMIF(A1:A3,1,B1)+SUM(A1:INDEX(A1:A3,2))", None),
+    ],
+)
+def test_sumif_expands_only_the_calculation_copy(formula: str, calculation: str | None) -> None:
+    book = Workbook()
+    book.create_sheet("New York")
+    references = affected.References(book)
+    assert references.calculation_text(formula, ("Sheet", 1, 4)) == calculation
+
+
+def test_a_name_cannot_hide_a_short_sumif_from_verification() -> None:
+    book = Workbook()
+    book.defined_names["Total"] = DefinedName("Total", attr_text="SUMIF(Sheet!A1:A3,1,Sheet!B1)")
+    assert affected.References(book).calculation_text("Total+1", ("Sheet", 1, 4)) is None
