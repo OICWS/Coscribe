@@ -32,6 +32,7 @@ import { ConversationConnection } from "./components/ConversationConnection";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { BackgroundTasksPanel } from "./components/BackgroundTasksPanel";
 import { SideChatPanel } from "./components/SideChatPanel";
+import { saveReceipt } from "./lib/saveNotice";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { PlanPanel } from "./components/PlanPanel";
 import { FilesPanel } from "./components/files";
@@ -718,11 +719,13 @@ function App() {
     if (panel === "background") setSubAgentFocus(null);
   };
   const refreshKey = `${state.turnTick}:${finishedToolCalls}`;
-  const generated = state.turnInFlight ? liveDeck(state.items, viewerFiles[threadId]) : undefined;
-  const viewerKey = `${refreshKey}:${opened.opening}`;
+  const log = [...state.olderItems, ...state.items];
+  const receipt = state.historyReceived && viewerFile ? saveReceipt(log, viewerFile) : null;
+  const generated = state.turnInFlight ? liveDeck(state.items, viewerFile) : undefined;
+  const viewerProps = { threadId, refreshKey: `${refreshKey}:${opened.opening}`, generated, draft: state.docDrafts[viewerFile ?? ""], at: placeIn(viewerFile ?? ""), receipt };
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
-  const delivery = deliveryEvidence([...state.olderItems, ...state.items], state.workspaceRoot);
+  const delivery = deliveryEvidence(log, state.workspaceRoot);
   const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal, delivery };
   const focusTaskId = subAgentFocus?.threadId === threadId ? subAgentFocus.taskId : null;
   const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId };
@@ -731,7 +734,7 @@ function App() {
       task: { panel: "task", ...taskProps, busy: state.turnInFlight, canSaveAsWorkflow: !threadTask },
       browser: { panel: "browser", threadId },
       background: { panel: "background", ...backgroundProps },
-      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey: viewerKey, generated, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
+      viewer: { panel: "viewer", path: viewerFile ?? null, ...viewerProps },
       plan: { panel: "plan", threadId, ...plans.panelState, busy: state.turnInFlight },
       files: { panel: "files", threadId, refreshKey: refreshSignal },
       side: { panel: "side", threadId },
@@ -767,7 +770,7 @@ function App() {
     if (poppedOut.includes("viewer")) focusPanelWindow("viewer");
     return true;
   };
-  const { notices, overlay: noticeOverlay } = useChatNotices({ threadId, refreshKey, items: [...state.olderItems, ...state.items], turnInFlight: state.turnInFlight }, draftCards, state.saveOffer, {
+  const { notices, overlay: noticeOverlay } = useChatNotices({ threadId, refreshKey, items: log, turnInFlight: state.turnInFlight }, draftCards, state.saveOffer, {
     saveDraft: (entry) => saveWorkflowDraft(entry),
     reviewDraft: reviewWorkflowDraft,
     saveAsWorkflow: startWorkflowDraft,
@@ -847,7 +850,7 @@ function App() {
     }
     if (panel === "viewer" && viewerFile) {
       return <ViewerAdopted.Provider value={opened.adopt}>
-        <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={viewerKey} generated={generated} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
+        <ViewerPanel key={`${threadId}:${viewerFile}`} path={viewerFile} {...viewerProps} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
       </ViewerAdopted.Provider>;
     }
     if (panel === "browser") {

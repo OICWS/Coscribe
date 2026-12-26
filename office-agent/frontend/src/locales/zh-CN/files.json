@@ -117,5 +117,22 @@
   "copied": "已复制",
   "copy": "复制",
   "prevPicture": "上一张图片",
-  "nextPicture": "下一张图片"
+  "nextPicture": "下一张图片",
+  "saveLastScope": "上次保存 · 之后对文件的改动未检查",
+  "saveLast": "上次保存",
+  "saveLastFile": "文件上次保存",
+  "saveSaved": "已保存",
+  "saveCopy": "已另存副本",
+  "saveCopyLoss": "副本未保留 · {list}",
+  "saveRelatedOnly": "只有相关改动",
+  "saveNoChanges": "没有报告改动",
+  "saveNewErrors": {
+    "one": "新的公式错误 · {list}",
+    "other": "新的公式错误 · {list}"
+  },
+  "saveNotVerifiedList": "未验证 · {list}",
+  "saveNotVerified": "未验证",
+  "saveFileChanged": "文件已更改",
+  "saveUnconfirmed": "保存未确认",
+  "saveRefused": "保存被拒绝"
 }

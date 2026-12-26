@@ -18,6 +18,7 @@ import type { PlanPanelAction } from "./planState";
 import type { DraftStep } from "./planTaskDraft";
 import type { ProgressItem } from "./workflowProgress";
 
+import type { saveReceipt } from "./saveNotice";
 import type { LiveDoc } from "./docDrafts";
 
 export type PanelWindowState =
@@ -35,7 +36,7 @@ export type PanelWindowState =
     }
   | { panel: "browser"; threadId: string }
   | { panel: "background"; threadId: string; refreshKey: number; focusTaskId: string | null }
-  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; generated?: import("./draftPages").GeneratedDeck; at?: FilePlace }
+  | { panel: "viewer"; threadId: string; path: string | null; refreshKey: string; draft?: LiveDoc; generated?: import("./draftPages").GeneratedDeck; at?: FilePlace; receipt: ReturnType<typeof saveReceipt> }
   | {
       panel: "plan";
       threadId: string;
@@ -72,51 +73,8 @@ export function canOpenPanelWindows(): boolean {
   return isElectron() && typeof window.coscribeDesktop.openPanelWindow === "function";
 }
 
-async function openPanelWindow(request: {
-  panel: PanelId;
-  title: string;
-  threadId: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}): Promise<void> {
-  await window.coscribeDesktop.openPanelWindow?.(request);
-}
-
 export function focusPanelWindow(panel: PanelId): void {
   void window.coscribeDesktop?.focusPanelWindow?.(panel);
-}
-
-async function listPanelWindows(): Promise<PanelId[]> {
-  if (!canOpenPanelWindows()) return [];
-  const panels = (await window.coscribeDesktop.listPanelWindows?.()) ?? [];
-  return panels.filter((p): p is PanelId => PANEL_IDS.includes(p as PanelId) && p !== "memory");
-}
-
-function sendPanelWindowState(state: PanelWindowState): void {
-  window.coscribeDesktop?.sendPanelWindowState?.(state.panel, state);
-}
-
-function onPanelWindowAction(callback: (panel: PanelId, action: PanelWindowAction) => void): () => void {
-  if (!canOpenPanelWindows()) return () => {};
-  return (
-    window.coscribeDesktop.onPanelWindowAction?.((payload) => {
-      const { panel, action } = payload as { panel: PanelId; action: PanelWindowAction };
-      callback(panel, action);
-    }) ?? (() => {})
-  );
-}
-
-/** `dock`: closed by "Return to the main window", else by its close button. */
-function onPanelWindowClosed(callback: (panel: PanelId, dock: boolean) => void): () => void {
-  if (!canOpenPanelWindows()) return () => {};
-  return (
-    window.coscribeDesktop.onPanelWindowClosed?.((payload) => {
-      const { panel, dock } = payload as { panel: PanelId; dock: boolean };
-      callback(panel, dock);
-    }) ?? (() => {})
-  );
 }
 
 export function onPanelWindowState(callback: (state: PanelWindowState) => void): () => void {
@@ -142,13 +100,7 @@ export function setTitleBarHeight(height: number): void {
 /** The main window's side: which panels are in windows of their own, and
  * keeping each one's data current there. `states` is what each panel
  * would show now; the handlers' latest versions are used. */
-export function usePanelWindows({
-  states,
-  titles,
-  threadId,
-  onAction,
-  onClosed,
-}: {
+export function usePanelWindows({ states, titles, threadId, onAction, onClosed }: {
   states: Record<Exclude<PanelId, "memory">, PanelWindowState>;
   titles: Record<PanelId, string>;
   threadId: string;
@@ -161,16 +113,25 @@ export function usePanelWindows({
   const sent = useRef(new Map<PanelId, string>());
 
   useEffect(() => {
-    void listPanelWindows().then((panels) => setPoppedOut((current) => [...new Set([...current, ...panels])]));
-    const stopAction = onPanelWindowAction((_panel, action) => handlers.current.onAction(action));
-    const stopClosed = onPanelWindowClosed((panel, dock) => {
+    if (!canOpenPanelWindows()) return;
+    const desktop = window.coscribeDesktop;
+    void desktop.listPanelWindows?.().then((ids) => {
+      const panels = ids.filter((p): p is PanelId => PANEL_IDS.includes(p as PanelId) && p !== "memory");
+      setPoppedOut((current) => [...new Set([...current, ...panels])]);
+    });
+    const stopAction = desktop.onPanelWindowAction?.((payload) => {
+      handlers.current.onAction((payload as { action: PanelWindowAction }).action);
+    });
+    const stopClosed = desktop.onPanelWindowClosed?.((payload) => {
+      // Only "Return to the main window" requests docking on close.
+      const { panel, dock } = payload as { panel: PanelId; dock: boolean };
       sent.current.delete(panel);
       setPoppedOut((current) => current.filter((p) => p !== panel));
       handlers.current.onClosed(panel, dock);
     });
     return () => {
-      stopAction();
-      stopClosed();
+      stopAction?.();
+      stopClosed?.();
     };
   }, []);
 
@@ -180,7 +141,7 @@ export function usePanelWindows({
       const json = JSON.stringify(states[panel]);
       if (sent.current.get(panel) === json) continue;
       sent.current.set(panel, json);
-      sendPanelWindowState(states[panel]);
+      window.coscribeDesktop?.sendPanelWindowState?.(panel, states[panel]);
     }
   });
 
@@ -189,7 +150,7 @@ export function usePanelWindows({
       if (STAYS_IN_MAIN_WINDOW.includes(panel)) return;
       sent.current.delete(panel);
       setPoppedOut((current) => (current.includes(panel) ? current : [...current, panel]));
-      void openPanelWindow({
+      void window.coscribeDesktop?.openPanelWindow?.({
         panel,
         title: titles[panel],
         threadId,

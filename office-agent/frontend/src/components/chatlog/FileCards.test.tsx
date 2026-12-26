@@ -37,6 +37,113 @@ const render = (items: ToolOrApprovalItem[]) =>
   );
 
 describe("the files at the end of a reply", () => {
+  it.each([
+    ["EditSpreadsheet", "table.xlsx", "Sales!A1 value"],
+    ["EditDocumentReview", "report.docx", "revision ins 10"],
+  ])("shows only the last save of the delivered %s file", (tool, path, field) => {
+    const handoff = call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    const receipt = { requested: [field], allowed_consequences: [], collateral: [] };
+    const clean = call(tool, { path }, JSON.stringify({ path, receipt }));
+    const other = call(tool, { path: `copy/${path}` }, { receipt: { ...receipt, requested: ["wrong"] } });
+    const html = render([clean, other, call("CheckDocument", { path }, "ok"), handoff]);
+    expect(html).toContain(`Saved · ${field}`);
+    expect(html).not.toContain("wrong");
+    expect(html).not.toContain("Not verified");
+
+    const partial = call(tool, { path }, { path, receipt: { ...receipt, unverified: ["Layout"] } });
+    const warning = render([clean, partial, handoff]);
+    expect(warning).toContain(`Saved · ${field}`);
+    expect(warning).toContain("Not verified · Layout");
+
+    const script = call("RunNode", {}, { receipt: { outcome: "unverified", unverified: [path] } });
+    const unchecked = render([clean, script, handoff]);
+    expect(unchecked).toContain("Not verified");
+    expect(unchecked).not.toContain("Saved ·");
+
+    const pending = call("RunPython", { path }, { error: "Publication unknown", receipt: { outcome: "pending" } });
+    const unknown = render([clean, pending, handoff]);
+    expect(unknown).toContain("Save unconfirmed");
+    expect(unknown).not.toContain("Saved ·");
+    expect(unknown).not.toContain("Save refused");
+
+    const refused = call("RunPython", { path }, { receipt: { ...receipt, outcome: "refused" } });
+    const failure = render([clean, refused, handoff]);
+    expect(failure).toContain("Save refused");
+    expect(failure).not.toContain("Saved ·");
+    expect(failure).not.toContain(field);
+  });
+
+  it("warns about new formula errors on saved Excel copies without claiming they were refused", () => {
+    const path = "office-summary.xlsx";
+    const handoff = call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    const saved = (field: string, newErrors: string[], unverified: string[] = []) => render([
+      call("WriteCells", { path }, { path, receipt: { requested: [field], new_errors: newErrors, unverified } }),
+      handoff,
+    ]);
+    const title = "Sheet!C1 value";
+    expect(saved(title, [])).not.toContain("New formula error");
+    expect(saved(title, ["Sheet!B1 #NAME?"])).toContain("New formula error · Sheet!B1 #NAME?");
+    const precedent = saved("Sheet!A1 value", ["Sheet!B1 #DIV/0!"]);
+    expect(precedent).toContain("Saved · Sheet!A1 value");
+    expect(precedent).toContain("New formula error · Sheet!B1 #DIV/0!");
+    expect(precedent).not.toContain("Save refused");
+    const partial = saved(title, ["Sheet!B1 #NAME?"], ["Calculation coverage"]);
+    expect(partial).toContain("New formula error · Sheet!B1 #NAME?");
+    expect(partial).toContain("Not verified · Calculation coverage");
+    const card = document.createElement("div");
+    card.innerHTML = partial;
+    const lines = [...card.querySelectorAll('[role="status"] > span')].map((span) => span.textContent);
+    expect(lines).toEqual([`Saved · ${title}`, "New formula error · Sheet!B1 #NAME?", "Not verified · Calculation coverage"]);
+  });
+
+  it.each(["Edit", "MultiEdit"])("uses the last %s Word write, including a refusal without a result path", (tool) => {
+    const path = "out/report.docx";
+    const handoff = call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    const prior = call("WriteDocument", { path }, { path, receipt: { requested: ["old"] } });
+    const edit = { old_text: "a", new_text: "b" };
+    const args = { path: "out\\report.docx", ...(tool === "Edit" ? edit : { edits: [edit] }) };
+    const saved = call(tool, args, { path, receipt: { requested: ["body paragraph 2"] } });
+    expect(render([prior, saved, handoff])).toContain("Saved · body paragraph 2");
+    const refused = { ...call(tool, args, "Version changed"), isError: true };
+    const html = render([saved, refused, handoff]);
+    expect(html).toContain("Save refused");
+    expect(html).not.toContain("Saved ·");
+  });
+
+  it("keeps copy losses, formula errors and unverified fields separate on the delivered copy", () => {
+    const path = "Rates.xlsx";
+    const copy = "Rates (coscribe 2).xlsx";
+    const receipt = {
+      requested: ["cell Data!A1"], collateral: ["extension Data!validation"], new_errors: ["Data!B1 #DIV/0!"],
+      unverified: ["Layout"], source_sha256: "1".repeat(64), output_sha256: "2".repeat(64),
+    };
+    const edit = call("WriteCells", { path }, JSON.stringify({
+      path: copy, saved_as_copy: true, receipt, lost_in_copy: ["Data validation"],
+      lost_if_saved_over_original: ["Data validation", "Sparklines"], retained_in_copy: ["Sparklines"],
+    }));
+    const delivered = (name: string) => render([edit, call("SendUserFile", { paths: [name] }, { sent: [{ path: name }] })]);
+    for (const name of [path, "Rates (coscribe).xlsx"]) expect(delivered(name)).not.toContain('role="status"');
+    const fragment = document.createElement("div");
+    fragment.innerHTML = delivered(copy);
+    const lines = Array.from(fragment.querySelectorAll('[role="status"] > span'), (span) => span.textContent);
+    expect(lines).toEqual([
+      "Saved a copy · cell Data!A1", "New formula error · Data!B1 #DIV/0!",
+      "Not verified · Layout", "Missing from copy · Data validation",
+    ]);
+    expect(fragment.textContent).not.toContain("Save refused");
+    expect(fragment.textContent).not.toContain("Sparklines");
+  });
+
+  it("attaches a guarded copy's receipt only to the returned workbook", () => {
+    const path = "book.xlsx";
+    const copy = "out/book.xlsx";
+    const result = { path: copy, receipt: { requested: ["A1"], collateral: [], allowed_consequences: [] } };
+    const edit = call("WriteCells", { path }, result);
+    const deliver = (path: string) => call("SendUserFile", { paths: [path] }, { sent: [{ path }] });
+    expect(render([edit, deliver(path)])).not.toContain("Saved ·");
+    expect(render([edit, deliver(copy)])).toContain("Saved · A1");
+  });
+
   it("shows the files handed over as the result, in their order, in place of the ones it touched", () => {
     const html = render([
       call("Write", { path: "draft.html" }, "ok"),

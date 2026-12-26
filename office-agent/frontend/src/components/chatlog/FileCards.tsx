@@ -1,5 +1,8 @@
 import { chat } from "../../lib/chatCopy";
 import { useContext, useEffect, useState } from "react";
+import { SaveNoticeLine } from "../SaveNoticeLine";
+import { documentNotice } from "../../lib/saveNotice";
+import { filesCopy } from "../../lib/filesCopy";
 import { KINDS } from "../../lib/artifacts";
 import { baseName, kindName, kindOfFile, madeFiles } from "../../lib/fileMentions";
 import { ChevronRightIcon } from "../icons";
@@ -39,7 +42,7 @@ export function FileCards({ items, pending = false, building = [] }: {
     <div className="mt-2 flex flex-col gap-2" aria-label={sent.length > 0 ? chat("result") : undefined} role={sent.length > 0 ? "group" : undefined}>
       {sent.length > 0 && <p className="text-xs font-medium text-[var(--muted)]">{chat("result")}</p>}
       {paths.map((path) => (
-        <FileCard key={path} path={path} view={view} calls={items.length} sent={sent.length > 0} building={pending} />
+        <FileCard key={path} path={path} view={view} calls={items} sent={sent.length > 0} building={pending} />
       ))}
     </div>
   );
@@ -52,12 +55,12 @@ export function FileCards({ items, pending = false, building = [] }: {
 function FileCard({ path, view, calls, sent, building }: {
   path: string;
   view: (path: string) => boolean;
-  calls: number;
+  calls: ToolOrApprovalItem[];
   sent: boolean;
   building: boolean;
 }) {
   const threadId = useContext(ThreadIdContext);
-  const shown = useShownFile(threadId, path, calls);
+  const shown = useShownFile(threadId, path, calls.length);
   // A click before the server has said whether this Markdown file is a Doc waits for its answer.
   const [clicked, setClicked] = useState(false);
   const open = (inApp: boolean) => (inApp ? openMentioned(view, threadId, path) : void openThreadFile(threadId, path, false));
@@ -90,6 +93,7 @@ function FileCard({ path, view, calls, sent, building }: {
         <span className="block truncate text-xs text-[var(--muted)]">
           {type} · {building ? chat("building") : name.slice(stem.length)}
         </span>
+        {!building && <SaveNoticeLine label={filesCopy("saveLastFile")} notice={documentNotice(calls, path)} />}
       </span>
       <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--muted)]" />
     </button>

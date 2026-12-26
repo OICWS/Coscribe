@@ -117,5 +117,22 @@
   "copied": "Copied",
   "copy": "Copy",
   "prevPicture": "Previous picture",
-  "nextPicture": "Next picture"
+  "nextPicture": "Next picture",
+  "saveLastScope": "Last save · later file changes not checked",
+  "saveLast": "Last save",
+  "saveLastFile": "Last file save",
+  "saveSaved": "Saved",
+  "saveCopy": "Saved a copy",
+  "saveCopyLoss": "Missing from copy · {list}",
+  "saveRelatedOnly": "Related changes only",
+  "saveNoChanges": "No changes reported",
+  "saveNewErrors": {
+    "one": "New formula error · {list}",
+    "other": "New formula errors · {list}"
+  },
+  "saveNotVerifiedList": "Not verified · {list}",
+  "saveNotVerified": "Not verified",
+  "saveFileChanged": "File changed",
+  "saveUnconfirmed": "Save unconfirmed",
+  "saveRefused": "Save refused"
 }

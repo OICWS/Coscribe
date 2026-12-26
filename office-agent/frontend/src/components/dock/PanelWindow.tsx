@@ -181,6 +181,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
           threadId={state.threadId}
           path={state.path}
           at={state.at}
+          receipt={state.receipt}
           draft={state.draft} generated={state.generated}
           refreshKey={state.refreshKey}
         />
