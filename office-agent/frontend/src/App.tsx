@@ -74,6 +74,7 @@ import {
   patchScheduledTask,
   type WorkflowDraftResult,
 } from "./lib/rest";
+import { changesBackgroundTasks } from "./lib/backgroundTasks";
 import { useRunningBackgroundTasks } from "./lib/useRunningBackgroundTasks";
 import { useInvestigationHandoff } from "./lib/useInvestigationHandoff";
 import { useThreadList } from "./lib/useThreadList";
@@ -311,15 +312,12 @@ function App() {
           renameThreadLocally(threadId, event.title);
           return;
         }
-        if (event.type === "subagents_changed" || event.type === "background_tasks_changed") {
-          setSubAgentsTick((tick) => tick + 1);
-          return;
-        }
+        if (changesBackgroundTasks(event)) setSubAgentsTick((tick) => tick + 1);
+        if (event.type === "subagents_changed" || event.type === "background_tasks_changed") return;
         if (event.type === "approval_required" && event.subagent_id) {
           // Its approval card lives in the Background tasks panel.
           setSubAgentFocus({ threadId, taskId: event.subagent_id });
           setPanelOpen("background", true);
-          setSubAgentsTick((tick) => tick + 1);
           return;
         }
         if (event.type !== "workflow_step") {
@@ -408,7 +406,7 @@ function App() {
   const selectedTask = scheduledTasks.find((t) => t.trigger_id === selectedTaskId) ?? null;
   // Browser and Background tasks belong to a conversation, not the Scheduled pages.
   const inConversation = navMode === "create" && !onHome && !artifactsOpen && pageView !== "sessions";
-  const subAgents = useRunningBackgroundTasks(threadId, subAgentsTick, inConversation);
+  const subAgents = useRunningBackgroundTasks(threadId, subAgentsTick, inConversation, state.turnInFlight);
 
   findAvailable.current = inConversation;
   menuHandler.current = (command) => {
@@ -749,6 +747,7 @@ function App() {
       else if (action.type === "sendComment") onSendComment(action.text, action.link);
       else if (action.type === "planComments" || action.type === "planSteps") plans.onPanelAction(action);
       else if (action.type === "stopAgent") onStop();
+      else if (action.type === "tasksCleared") setSubAgentsTick((tick) => tick + 1);
       else onApprove(action.id, action.approved, action.scope);
     },
     onClosed: (panel, dock) => {
@@ -860,7 +859,7 @@ function App() {
     if (panel === "memory" && state.workspaceRoot) return <WorkspaceMemoryPanel key={memory.scope} threadId={threadId} workspaceName={memory.name} folder={state.workspaceRoot} scope={memory.scope} closeRef={memory.closeRef} initialFile={memory.dialog?.file} initialRevision={memory.dialog?.revision} referenceKey={memory.key} onReferenceHandled={memory.clearReference} canDraft={!composerHasDraft} onDraft={text => setPendingComposerDraft({ text })} onClose={closeMemory} />;
     if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
-    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} />;
+    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} onCleared={() => setSubAgentsTick((tick) => tick + 1)} />;
   };
 
   // The page's title: the conversation's name, or where in Scheduled this is.
@@ -956,7 +955,7 @@ function App() {
                   {composer}
                 </div>
               ) : navMode === "create" ? (
-                <SteerActionsContext.Provider value={{ ...steers.actions, composerHasDraft }}><QuestionActionsContext.Provider value={cardActions}><ViewFile.Provider value={viewFile}><OpenDesignSystem.Provider value={(id) => showSettings("design-systems", id)}><OpenConnector.Provider value={(name) => showSettings("connectors", name)}><DetachScript.Provider value={onDetachScript}><BackgroundTasks.Provider value={{ statuses: subAgents.statuses, open: (taskId) => { setSubAgentFocus({ threadId, taskId }); setPanelOpen("background", true); } }}>
+                <SteerActionsContext.Provider value={{ ...steers.actions, composerHasDraft }}><QuestionActionsContext.Provider value={cardActions}><ViewFile.Provider value={viewFile}><OpenDesignSystem.Provider value={(id) => showSettings("design-systems", id)}><OpenConnector.Provider value={(name) => showSettings("connectors", name)}><DetachScript.Provider value={onDetachScript}><BackgroundTasks.Provider value={{ statuses: subAgents.statuses, runs: subAgents.runs, open: (taskId) => { setSubAgentFocus({ threadId, taskId }); setPanelOpen("background", true); } }}>
                   <ChatLog
                     items={state.items}
                     turnInFlight={state.turnInFlight}
