@@ -709,3 +709,107 @@ def test_a_new_sheet_takes_numbers_that_are_free(path: Path) -> None:
     assert re.search(r'name="New" sheetId="10"', book)
     ids = re.findall(r'Id="([^"]+)"', parts["xl/_rels/workbook.xml.rels"].decode())
     assert len(ids) == len(set(ids))
+
+
+def test_index_endpoint_includes_the_gap_and_all_selector_dependencies() -> None:
+    book = Workbook()
+    sheet = book.active
+    book.create_sheet("Inputs")
+    sheet["F3"] = "=Inputs!A1+1"
+    sheet["D1"] = "=SUM($C$4:INDEX($A$6:$B$8,F3,G3))"
+    sheet["D2"] = "=D1*3"
+    total = {("Sheet", 1, 4), ("Sheet", 2, 4)}
+    for row, column in [(4, 3), (4, 1), (5, 2), (8, 3), (8, 1), (3, 6), (3, 7)]:
+        assert affected.reached(book, [("Sheet", row, column)], []) == total
+    assert affected.reached(book, [("Inputs", 1, 1)], []) == total | {("Sheet", 3, 6)}
+    assert affected.reached(book, [], [("Sheet", 1, 4)]) == total
+    assert not affected.reached(book, [("Sheet", 3, 8), ("Sheet", 9, 1)], [])
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        'SUM(A1:INDEX(A1:A9,INDIRECT("F3")))',
+        "SUM(A1:INDEX(A1:A9,RANDBETWEEN(1,9)))",
+        "SUM(A1:INDEX(Missing,3))",
+        "SUM(A1:INDEX(Archive!A1:A9,3))",
+        "SUM(A1:INDEX(A1:A9,3):D9)",
+        "SUM(A1:INDEX((A1:A9,B1:B9),3))",
+    ],
+)
+def test_uncertain_index_inputs_still_count_as_affected(formula: str) -> None:
+    book = Workbook()
+    book.create_sheet("Archive")
+    book.active["D1"] = "=" + formula
+    assert affected.reached(book, [("Sheet", 3, 8)], []) == {("Sheet", 1, 4)}
+
+
+@pytest.mark.usefixtures("no_rebuild")
+def test_a_kept_index_sum_still_feeds_real_results_and_errors(path: Path) -> None:
+    _put(
+        path,
+        _cell("D1", "<f>SUM(B1:INDEX(B1:B2,1))</f><v>2</v>"),
+        _cell("E1", "<f>D1+C1</f><v>5</v>"),
+        _cell("D2", "<f>SUM(B1:INDEX(B1:B2,1))=2</f><v>1</v>", "b"),
+        _cell("E2", '<f>IF(D2,"yes","no")</f><v>yes</v>', "str"),
+    )
+    assert _write(path, "C1", 8)["receipt"]["allowed_consequences"] == ["recalculated Sales!E1"]
+    assert load_workbook(path, data_only=True)["Sales"]["E1"].value == 10
+    result = _write(path, "C1", "text")
+    assert result["receipt"]["new_errors"] == ["Sales!E1 #VALUE!"]
+    assert result["recalc"]["error_locations"] == {"#VALUE!": ["Sales!E1"]}
+    sheet = load_workbook(path, data_only=True)["Sales"]
+    assert sheet["D1"].value == 2 and sheet["E1"].value == "#VALUE!"
+    assert sheet["D2"].value is True and sheet["E2"].value == "yes"
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_iferror_cannot_prove_an_index_result_even_when_the_number_matches(
+    path: Path, named: bool
+) -> None:
+    if named:
+        _name(path, "Sales!$B$1:INDEX(Sales!$B$1:$B$2,1)")
+    source = "N" if named else "B1:INDEX(B1:B2,1)"
+    _put(path, _cell("D1", f"<f>IFERROR(SUM({source}),2)</f><v>2</v>"))
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified at Sales!D1"):
+        _write(path, "B1", 8)
+    assert path.read_bytes() == original
+
+
+def test_an_index_example_in_text_does_not_block_a_real_edit(path: Path) -> None:
+    result = _write(path, "D2", '=B2&"A1:INDEX(B1:B2,1)"')
+    assert result["recalc"]["status"] == "success"
+    assert load_workbook(path, data_only=True)["Sales"]["D2"].value == "5A1:INDEX(B1:B2,1)"
+
+
+@pytest.mark.parametrize(
+    ("formula", "calculation"),
+    [
+        ('SUMIF(A1:A3,"OPEN",B1)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ('SUMIF(A1:A3,"OPEN",B1:B2)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ('SUMIF(A1:A3,"OPEN",B1:B3)', 'SUMIF(A1:A3,"OPEN",B1:B3)'),
+        ("SUMIF(A1,1,B1)", "SUMIF(A1:A1,1,B1:B1)"),
+        ("SUMIF(A1:B3,IF(C1,1,2),'New York'!$D$5)", "SUMIF(A1:B3,IF(C1,1,2),'New York'!D5:E7)"),
+        ('SUMIF(A1:A3,"a,b",(B1))', 'SUMIF(A1:A3,"a,b",(B1:B3))'),
+        ('"SUMIF(A1:A3,1,B1)"', '"SUMIF(A1:A3,1,B1)"'),
+        ("SUMIF(A1:A3,1)", "SUMIF(A1:A3,1)"),
+        ("SUMIF(A1:A3,1,B1048576)", None),
+        ("SUMIF(A1:B1,1,XFD1)", None),
+        ("SUMIF(A:A,1,B1)", None),
+        ("SUMIF(Unknown,1,B1)", None),
+        ("SUMIF(A1:A3,1,INDEX(B1:B3,1))", None),
+        ("SUMIF(A1:A3,1,B1)+SUM(A1:INDEX(A1:A3,2))", None),
+    ],
+)
+def test_sumif_expands_only_the_calculation_copy(formula: str, calculation: str | None) -> None:
+    book = Workbook()
+    book.create_sheet("New York")
+    references = affected.References(book)
+    assert references.calculation_text(formula, ("Sheet", 1, 4)) == calculation
+
+
+def test_a_name_cannot_hide_a_short_sumif_from_verification() -> None:
+    book = Workbook()
+    book.defined_names["Total"] = DefinedName("Total", attr_text="SUMIF(Sheet!A1:A3,1,Sheet!B1)")
+    assert affected.References(book).calculation_text("Total+1", ("Sheet", 1, 4)) is None
