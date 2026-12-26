@@ -2003,6 +2003,18 @@
             "title": "Edits",
             "type": "array"
           },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[0-9a-f]{64}|unknown)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
