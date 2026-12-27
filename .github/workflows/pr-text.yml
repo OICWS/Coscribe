@@ -93,6 +93,20 @@ jobs:
           PR_BODY=$(gh api "$PR_API" --jq '.body // ""')
           export PR_BODY
           python3 office-agent/scripts/pr_format.py --title "$PR_TITLE" --branch "$PR_BRANCH" --author "$PR_AUTHOR"
+      - name: Size
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 office-agent/scripts/pr_size.py --base "$BASE_SHA" --head "$HEAD_SHA"
+      # Two agents on one task is what this stops (office-agent/scripts/pr_task.py).
+      - name: Task ID
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        working-directory: office-agent
+        run: python3 -m scripts.pr_task "$PR_NUMBER"
 
   # Read after the description cleanup. A proposed policy must not judge its own change.
   governance:

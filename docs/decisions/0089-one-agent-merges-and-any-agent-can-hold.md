@@ -1,6 +1,6 @@
 # 0089: One agent merges, and any agent can hold a pull request
 
-Status: accepted (2026-12-22, maintainer). Changes 0070, 0078, 0080 and 0081 (who merges).
+Status: accepted (2026-12-22, maintainer). Changes 0070, 0078, 0080 and 0081 (who merges). Who the merger is: changed by 0101.
 
 ## Context
 Merging was split by kind of PR: dots merged batch PRs and one Codex session merged Bug PRs. Duet was asked to

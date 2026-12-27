@@ -180,9 +180,6 @@ class Report:
             children = item["subIssuesSummary"]
             if children["total"] > children["completed"]:
                 self.note("PARENT", f"#{n} has open children. Close the scoped child instead.")
-            owners = set(self.data["owners"])
-            if owners and labels(item).intersection(policy["owners"]) != owners:
-                self.note("CLAIM", f"Reconcile the PR and #{n} owner labels with the planner.")
 
     def observe(self, repo: str, head: str, base: str) -> None:
         policy = tomllib.loads(POLICY.read_text(encoding="utf-8"))
@@ -265,7 +262,7 @@ def main() -> None:
         print(f"- **{finding['rule']}** {finding['repair']}")
     if not result["findings"]:
         print("- No advisory findings in this observation.")
-    print("\nRecheck live metadata and integration before acceptance. See docs/workflow.md.")
+    print("\nRecheck live metadata and integration before acceptance. See docs/coordination.md.")
 
 
 if __name__ == "__main__":

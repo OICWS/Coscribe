@@ -77,6 +77,16 @@ class _FakeModel(BaseChatModel):
         return "fake-review-work-model"
 
 
+class _VisualReviewer(_FakeModel):
+    model_name: str = "gpt-5.4"
+    openai_api_base: str = "https://api.openai.com/v1"
+
+
+class _TextReviewer(_FakeModel):
+    model_name: str = "deepseek-v4-pro"
+    openai_api_base: str = "https://api.deepseek.com/v1"
+
+
 def _last_human_message(messages: list[BaseMessage]) -> HumanMessage:
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
@@ -126,11 +136,67 @@ def test_review_work_plain_text_content_without_preview_name(tmp_path: Path) -> 
     assert "summary" in sent
 
 
+def test_text_review_cannot_clear_a_requested_layout_check(tmp_path: Path) -> None:
+    import json
+
+    from langchain_core.messages import ToolMessage
+    from PIL import Image
+
+    from coscribe.runtime_lg.review_report import last_review_found_no_errors
+
+    buffer = BytesIO()
+    Image.new("RGB", (48, 32), "white").save(buffer, format="PNG")
+    name = _preview(tmp_path, buffer.getvalue())
+    reply = '{"summary":"Amounts agree.","findings":[]}'
+    model = _TextReviewer(responses=[AIMessage(content=reply)])
+    result = _review(model, tmp_path)("Check the deck", "Totals", "slides.pptx", name)
+
+    assert isinstance(_last_human_message(model.calls[0]).content, str)
+    assert result["checked"] == ["the file"]
+    assert result["not_checked"]["layout"]
+    assert result["summary"] == "Amounts agree." and result["findings"] == []
+    assert "next" not in result
+    history = [
+        _review_call("check", "slides.pptx"),
+        ToolMessage(json.dumps(result), name="ReviewWork", tool_call_id="check"),
+    ]
+    assert not last_review_found_no_errors(history, "slides.pptx")
+
+
+def test_prose_review_keeps_the_finding_and_discloses_the_missing_layout(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    model = _TextReviewer(responses=[AIMessage(content="The total is wrong.")])
+    name = _preview(tmp_path, b"preview")
+    with patch.object(_thumbnail._Preview, "read", return_value=b"preview") as read:
+        result = _review(model, tmp_path)("Check the deck", "Totals", preview_name=name)
+    read.assert_not_called()
+    assert isinstance(_last_human_message(model.calls[0]).content, str)
+    assert "Layout not checked" in result and "The total is wrong." in result
+
+
+def test_skipped_layout_preserves_a_structured_error(tmp_path: Path) -> None:
+    reply = '{"findings":[{"severity":"error","where":{"page":2},"problem":"Wrong date"}]}'
+    model = _TextReviewer(responses=[AIMessage(content=reply)])
+    result = _review(model, tmp_path)("Check dates", "Draft", preview_name="page.png")
+    assert result["findings"] == [
+        {"severity": "error", "where": {"page": 2}, "problem": "Wrong date"}
+    ]
+    assert result["not_checked"]["layout"] and "next" not in result
+
+
+def test_text_review_without_a_requested_preview_can_still_finish(tmp_path: Path) -> None:
+    model = _TextReviewer(responses=[AIMessage(content='{"findings":[]}')])
+    result = _review(model, tmp_path)("Check the wording", "Draft", preview_name=" , ")
+    assert result["checked"] == ["the summary"]
+    assert result["not_checked"] == {} and result["next"] == NO_ERRORS_NEXT
+
+
 def test_review_work_builds_multimodal_content_when_preview_exists(tmp_path: Path) -> None:
     image_bytes = b"\x89PNG\r\n\x1a\nfake png bytes for this test"
     name = _preview(tmp_path, image_bytes)
 
-    model = _FakeModel(responses=[AIMessage(content="ok")])
+    model = _VisualReviewer(responses=[AIMessage(content="ok")])
     review_work = _review(model, tmp_path)
 
     review_work(original_request="req", summary_of_work="summary", preview_name=name)
@@ -152,7 +218,7 @@ def test_review_work_accepts_comma_separated_preview_names_for_a_multi_slide_dec
     first = _preview(tmp_path, slide1)
     second = _preview(tmp_path, slide2)
 
-    model = _FakeModel(responses=[AIMessage(content="ok")])
+    model = _VisualReviewer(responses=[AIMessage(content="ok")])
     review_work = _review(model, tmp_path)
 
     review_work(
@@ -175,11 +241,14 @@ def test_review_work_accepts_comma_separated_preview_names_for_a_multi_slide_dec
 
 
 def test_review_work_falls_back_to_text_only_when_preview_file_missing(tmp_path: Path) -> None:
-    model = _FakeModel(responses=[AIMessage(content="ok")])
+    model = _VisualReviewer(responses=[AIMessage(content="ok")])
     review_work = _review(model, tmp_path)
 
     # No file actually written at tmp_path/previews/missing.png.
-    review_work(original_request="req", summary_of_work="summary", preview_name="missing.png")
+    result = review_work(
+        original_request="req", summary_of_work="summary", preview_name="missing.png"
+    )
+    assert "Layout not checked" in result and "unavailable" in result
 
     sent = _last_human_message(model.calls[0]).content
     assert isinstance(sent, str)
@@ -204,7 +273,7 @@ def test_review_work_downscales_a_preview_past_the_max_dimension(tmp_path: Path)
     original_bytes = buffer.getvalue()
     name = _preview(tmp_path, original_bytes)
 
-    model = _FakeModel(responses=[AIMessage(content="ok")])
+    model = _VisualReviewer(responses=[AIMessage(content="ok")])
     review_work = _review(model, tmp_path)
 
     review_work(original_request="req", summary_of_work="summary", preview_name=name)
@@ -230,7 +299,7 @@ def test_review_work_leaves_a_small_preview_untouched(tmp_path: Path) -> None:
     original_bytes = buffer.getvalue()
     name = _preview(tmp_path, original_bytes)
 
-    model = _FakeModel(responses=[AIMessage(content="ok")])
+    model = _VisualReviewer(responses=[AIMessage(content="ok")])
     review_work = _review(model, tmp_path)
 
     review_work(original_request="req", summary_of_work="summary", preview_name=name)
@@ -579,11 +648,12 @@ def test_a_review_with_no_findings_is_an_empty_list_and_a_prose_review_stays_tex
 def test_a_review_names_what_the_reviewer_was_given(tmp_path: Path) -> None:
     name = _preview(tmp_path, b"\x89PNG\r\n\x1a\nfake png bytes for this test")
     reply = '{"summary": "Fine.", "findings": []}'
-    review_work = _review(_FakeModel(responses=[AIMessage(content=reply)]), tmp_path)
+    review_work = _review(_VisualReviewer(responses=[AIMessage(content=reply)]), tmp_path)
 
     result = review_work(original_request="req", summary_of_work="summary", preview_name=name)
 
     assert isinstance(result, dict) and result["checked"] == ["the previews"]
+    assert result["not_checked"] == {} and result["next"] == NO_ERRORS_NEXT
 
 
 def test_a_review_with_only_warnings_says_not_to_rebuild(tmp_path: Path) -> None:
@@ -644,7 +714,7 @@ def test_a_file_is_reviewed_again_only_after_a_review_that_found_an_error(
 def test_review_requires_the_whole_batch_before_opening_any_picture(tmp_path: Path) -> None:
     from unittest.mock import patch
 
-    model = _FakeModel(responses=[AIMessage(content="ok")])
+    model = _VisualReviewer(responses=[AIMessage(content="ok")])
     first = _preview(tmp_path, b"synthetic")
     other = WorkspaceScope(tmp_path / "second")
     source = other.root / "slide.pptx"

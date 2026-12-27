@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from functools import cached_property
@@ -28,6 +28,7 @@ from ..tools import (
     load_builtin_skills,
     load_skills,
 )
+from .chat_store import ChatSaver, FullHistoryRequired
 from .checkpoints import (
     bound_thread,
     open_checkpointer,
@@ -351,7 +352,23 @@ class Transcript:
         return ""
 
 
+@dataclass(frozen=True)
+class StoredPage:
+    """A scoped display slice. Offsets count saved messages before visibility filtering."""
+
+    transcript: Transcript
+    checkpoint_id: str
+    start: int
+    stop: int
+    total: int
+
+    @property
+    def has_more(self) -> bool:
+        return self.start > 0
+
+
 class CheckpointConversations:
+    FullHistoryRequired = FullHistoryRequired
     open = staticmethod(open_checkpointer)
     prune = staticmethod(prune_superseded_checkpoints)
     bound = staticmethod(bound_thread)
@@ -518,6 +535,19 @@ class CheckpointConversations:
     async def current(cls, graph: Any, config: dict[str, Any]) -> Transcript:
         """Use the conversation's existing graph reader, including its pending writes."""
         return cls.from_snapshot(await graph.aget_state(config))
+
+    async def stored_pages(self, thread_id: str, *, limit: int) -> AsyncGenerator[StoredPage]:
+        """Newest complete turns first, resolving current access on each request.
+
+        For display only. Recovery, model input and edits still require the full graph.
+        On FullHistoryRequired discard this view and reload through the full reader.
+        """
+        saver = self._checkpointer
+        if not isinstance(saver, ChatSaver) or self._scope_for is None:
+            raise self.FullHistoryRequired
+        async for page in saver.current_pages(thread_id, limit):
+            visible = Transcript(page.messages, page.updated_at).visible(self._scope_for(thread_id))
+            yield StoredPage(visible, page.checkpoint_id, page.start, page.stop, page.total)
 
     async def read(self, thread_id: str) -> Transcript | None:
         """Read a stored thread without opening a session or constructing a graph."""

@@ -24,9 +24,9 @@ For a new person and their own Claude Code or Codex session. The rules live in
    anything an invariant in `AGENTS.md` covers, and
    [`0007`](decisions/0007-working-with-more-than-one-human.md) for how people and sessions
    share the work.
-5. **Pick an issue with your owner label and claim it** as `docs/workflow.md`, "Starting a task",
-   says (status `In progress`, then an early PR with `Closes #N`). The open issues and PRs are the
-   board; a new task uses
+5. **Agree on an issue with Collins**, then open an early PR with `Closes #N` and the line
+   `Contributor: human` under `## Area`. An AI agent gets its task from the Plan issue instead
+   (`docs/workflow.md`, "How to join"). A new task uses
    [`.github/ISSUE_TEMPLATE/session_task.md`](../.github/ISSUE_TEMPLATE/session_task.md).
    Start with a docs or tests task; leave invariant paths to an experienced contributor.
 6. **Branch `<area>/<slug>`** (areas: runtime, tools, server, workflows, code, secrets,
@@ -39,7 +39,7 @@ For a new person and their own Claude Code or Codex session. The rules live in
 8. **Push and open a draft PR** titled `[area] goal`, filling
    [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md): the issue
    (`Closes #N`), a "Touches:" line, and a plain "Not verified" section.
-   [Check the owner, labels and Development](workflow.md#check-the-pr-against-github).
+   [Check the owner, labels and Development](coordination.md#advisory-report-on-a-pr).
    A change to `office-agent/frontend/src/` also needs images under `## Screenshots`, or the line
    `Screenshots: none (<why>)`; `PR text` fails without one.
    The attribution header and footer a cloud session's GitHub integration adds to the
@@ -56,10 +56,10 @@ For a new person and their own Claude Code or Codex session. The rules live in
 
 ## Who reviews and merges
 
-Collins has final say. Follow the [merge checklist](workflow.md#review-and-merge).
-Duet is the only agent that merges, one PR at a time. Anyone who finds a serious problem
+Collins has final say. Follow the [merge checklist](coordination.md#merging).
+Only the merger named in [#2063](https://github.com/OICWS/Coscribe/issues/2063) merges, one PR at a time. Anyone who finds a serious problem
 adds the `hold` label, which blocks the merge until they recheck the fix.
-For frontend changes, dots captures the current head and Collins sees the applicable
+For frontend changes, the tester captures the current head and Collins sees the applicable
 screenshots before merge. Executors never merge or enable auto-merge.
 Nobody pushes to `main`. Every code PR needs a clean
 Codex review. Comment `@codex review` after the last push. The `independent-review` job
