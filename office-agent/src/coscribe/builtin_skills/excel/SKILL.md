@@ -14,7 +14,9 @@ description: How to build or change an Excel workbook with WriteCells and EditSp
 
 ## Edit an existing table
 
-With the rows and Layout from Read, **call WriteCells next**. For a simple edit the
+If Read only lists sheets, read the needed cells with `Read(path, sheet, cell_range)`
+(up to 1,000 cells per call). Saved formula results may be unverified or missing.
+With the rows and available Layout from Read, **call WriteCells next**. For a simple edit the
 remaining calls are WriteCells, CheckDocument, SendUserFile. Use these signatures
 directly for deferred tools, e.g.
 `UseTool(name="WriteCells", arguments={"path": ..., "blocks": [...]})`.
