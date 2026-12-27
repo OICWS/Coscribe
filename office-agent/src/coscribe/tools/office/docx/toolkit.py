@@ -7,13 +7,12 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_docx import (
-    MAX_DOCX_BYTES,
     MAX_PARAGRAPHS,
     DocumentSnapshot,
     EditResult,
     ParagraphReplacement,
     edit_copy,
-    inspect_document,
+    inspect_file,
 )
 from coscribe_docx.package import Package
 from coscribe_ooxml import assert_wml_valid, upright_picture
@@ -112,11 +111,7 @@ def inspect_docx(
     toolkit: DocxToolkit, /, path: str, *, offset: int = 0, limit: int = MAX_PARAGRAPHS
 ) -> DocumentSnapshot:
     """Exact edit anchors under the same read scope as the document views."""
-    file = toolkit._check_readable(path)
-    if file.suffix.lower() != ".docx":
-        raise ValueError("Choose a .docx document.")
-    with file.open("rb") as source:
-        return inspect_document(source.read(MAX_DOCX_BYTES + 1), offset=offset, limit=limit)
+    return inspect_file(toolkit._check_readable(path), offset=offset, limit=limit)
 
 
 def edit_docx_copy(

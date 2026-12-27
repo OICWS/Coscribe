@@ -27,7 +27,11 @@ _FIELDS = {W + tag for tag in ("fldChar", "instrText", "fldSimple", "sdt")}
 _REVISIONS = {W + tag for tag in ("ins", "del", "moveFrom", "moveTo", "rPrChange", "pPrChange")}
 
 
-class StaleRevision(ValueError):
+class EditRefused(ValueError):
+    """A refusal that hosts can display without exposing file contents or parser details."""
+
+
+class StaleRevision(EditRefused):
     """The source or target no longer matches the inspection."""
 
 
@@ -48,7 +52,7 @@ class EditResult:
 
 def _requests(operations: Sequence[ParagraphReplacement]) -> dict[int, ParagraphReplacement]:
     if not 1 <= len(operations) <= MAX_PARAGRAPHS:
-        raise ValueError(f"Supply 1 to {MAX_PARAGRAPHS} paragraph replacements.")
+        raise EditRefused(f"Supply 1 to {MAX_PARAGRAPHS} paragraph replacements.")
     requests: dict[int, ParagraphReplacement] = {}
     old_size = new_size = 0
     for op in operations:
@@ -57,21 +61,23 @@ def _requests(operations: Sequence[ParagraphReplacement]) -> dict[int, Paragraph
             or type(op.paragraph) is not int
             or op.paragraph < 1
         ):
-            raise ValueError("Expected a one-based paragraph number.")
+            raise EditRefused("Expected a one-based paragraph number.")
         if op.paragraph in requests:
-            raise ValueError(f"Duplicate target for paragraph {op.paragraph}.")
+            raise EditRefused(f"Duplicate target for paragraph {op.paragraph}.")
         if not isinstance(op.old_text, str) or not isinstance(op.new_text, str):
-            raise ValueError(f"Expected strings for paragraph {op.paragraph}.")
+            raise EditRefused(f"Expected strings for paragraph {op.paragraph}.")
         if not op.old_text:
-            raise ValueError(f"Paragraph {op.paragraph} needs non-empty original text.")
+            raise EditRefused(f"Paragraph {op.paragraph} needs non-empty original text.")
         if op.old_text == op.new_text:
-            raise ValueError(f"No change requested for paragraph {op.paragraph}.")
+            raise EditRefused(f"No change requested for paragraph {op.paragraph}.")
         old_size += len(op.old_text)
         new_size += len(op.new_text)
         if max(old_size, new_size) > MAX_TEXT:
-            raise ValueError(f"Original and replacement text are limited to {MAX_TEXT} characters.")
+            raise EditRefused(
+                f"Original and replacement text are limited to {MAX_TEXT} characters."
+            )
         if "\r" in op.new_text:
-            raise ValueError("Use a newline for an in-paragraph line break.")
+            raise EditRefused("Use a newline for an in-paragraph line break.")
         requests[op.paragraph] = op
     return requests
 
@@ -83,14 +89,14 @@ def _bind(package: Package, requests: dict[int, ParagraphReplacement]) -> dict[i
         if op is None:
             continue
         if item.reason:
-            raise ValueError(f"Paragraph {item.paragraph} is read-only. {item.reason}")
+            raise EditRefused(f"Paragraph {item.paragraph} is read-only. {item.reason}")
         if item.text != op.old_text:
             raise StaleRevision(f"Original text does not match paragraph {item.paragraph}.")
         found[item.paragraph] = element
         if len(found) == len(requests):
             break
     if missing := requests.keys() - found.keys():
-        raise ValueError(f"Missing or hidden paragraph {min(missing)}.")
+        raise EditRefused(f"Missing or hidden paragraph {min(missing)}.")
     return found
 
 
@@ -109,7 +115,7 @@ def _changes(paragraph: ParagraphText, op: ParagraphReplacement) -> Iterator[Cha
     inserted = new[first : len(new) - last]
     # Bound the work for repeated characters after trimming the unchanged ends.
     if len(removed) * len(inserted) > 1_000_000:
-        raise ValueError(f"Paragraph {op.paragraph} needs a smaller text change.")
+        raise EditRefused(f"Paragraph {op.paragraph} needs a smaller text change.")
     for tag, i, j, k, end in SequenceMatcher(None, removed, inserted, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
@@ -117,7 +123,7 @@ def _changes(paragraph: ParagraphText, op: ParagraphReplacement) -> Iterator[Cha
         gone = paragraph.characters[start:stop]
         for char in gone:
             if char.element.tag == W + "br" and char.element.get(W + "type") in ("column", "page"):
-                raise ValueError(
+                raise EditRefused(
                     f"Cannot change a page or column break in paragraph {op.paragraph}."
                 )
         added = inserted[k:end]
@@ -132,7 +138,7 @@ def _changes(paragraph: ParagraphText, op: ParagraphReplacement) -> Iterator[Cha
                     at = stop_at
                 continue
             if len({(run.getparent(), _look(run)) for run in runs}) != 1:
-                raise ValueError(f"Ambiguous formatting across runs in paragraph {op.paragraph}.")
+                raise EditRefused(f"Ambiguous formatting across runs in paragraph {op.paragraph}.")
         yield Change(start, stop, added, start > 0)
 
 
@@ -141,7 +147,7 @@ def _replace(document: Any, element: Any, op: ParagraphReplacement) -> Plan:
 
     paragraph = read_paragraph(element)
     if paragraph.text != op.old_text or any(obj.shown for obj in paragraph.objects):
-        raise ValueError(f"Paragraph {op.paragraph} contains unsupported non-text content.")
+        raise EditRefused(f"Paragraph {op.paragraph} contains unsupported non-text content.")
     spaces = {t: t.get(_SPACE) for t in element.iter(W + "t")}
     plan = Plan(paragraph, tracked=False)
     write(document, paragraph, list(_changes(paragraph, op)), plan)
@@ -183,19 +189,19 @@ def edit_document(
     requests = _requests(operations)
     package, refusal = inspect_package(data)
     if refusal:
-        raise ValueError(refusal)
+        raise EditRefused(refusal)
     targets = _bind(package, requests)
     document = package.document
     into = fields_into(document)
     plans = {}
     for index, element in targets.items():
         if element in into or next(element.iter(*_FIELDS), None) is not None:
-            raise ValueError(f"Paragraph {index} contains a field or content control.")
+            raise EditRefused(f"Paragraph {index} contains a field or content control.")
         if (
             any(e.tag in _REVISIONS for e in element.iterancestors())
             or next(element.iter(*_REVISIONS), None) is not None
         ):
-            raise ValueError(f"Paragraph {index} contains pending revisions.")
+            raise EditRefused(f"Paragraph {index} contains pending revisions.")
         plans[element] = _replace(document, element, requests[index])
     # Preserve processing instructions and comments outside the document element too.
     body = serialized(document.getroottree())
@@ -205,7 +211,7 @@ def edit_document(
     written = _check_parts(data, candidate, package.main)
     saved, refusal = inspect_package(candidate)
     if refusal:
-        raise ValueError(refusal)
+        raise EditRefused(refusal)
     before, after = compare_fields(data, candidate)
     receipt = checked_receipt(before, after, selected, set(), planned)
     if written != body:

@@ -9,6 +9,7 @@ from zipfile import ZipFile
 
 import pytest
 from coscribe_docx import (
+    EditRefused,
     ParagraphReplacement,
     StaleRevision,
     Target,
@@ -18,6 +19,7 @@ from coscribe_docx import (
     editing,
     file_edit,
     inspect_document,
+    inspect_file,
 )
 from coscribe_docx.package import Package, W
 from test_word_inspection import _TREE, _p, _word
@@ -44,7 +46,8 @@ def test_only_the_addressed_repetition_and_nested_cell_change(tmp_path: Path) ->
         arch.writestr("customXml/item8.xml", b"<untouched/>")
     data = original.getvalue()
     source.write_bytes(data)
-    page = inspect_document(data)
+    page = inspect_file(source)
+    assert page == inspect_document(data)
     ops = [
         ParagraphReplacement(8, "Draft", "Final"),
         ParagraphReplacement(6, "Inner", "R&D <2026>"),
@@ -146,6 +149,9 @@ def test_unsupported_or_unbound_paragraph_has_a_reason(
     [
         '<w:documentProtection w:edit="readOnly" w:enforcement="on"/>',
         "<w:writeProtection/>",
+        '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        '<mc:Fallback><w:documentProtection w:enforcement="1"/></mc:Fallback>'
+        "</mc:AlternateContent>",
         "<w:trackRevisions/>",
     ],
 )
@@ -153,11 +159,33 @@ def test_read_only_packages_never_publish(tmp_path: Path, settings: str) -> None
     data = _word(_p("Old"), settings=settings)
     source = tmp_path / "source.docx"
     source.write_bytes(data)
-    with pytest.raises(ValueError, match="protected|tracked changes"):
+    with pytest.raises(EditRefused, match="protected|tracked changes"):
         edit_copy(
             source, tmp_path / "out.docx", _revision(data), [ParagraphReplacement(1, "Old", "New")]
         )
     assert list(tmp_path.iterdir()) == [source] and source.read_bytes() == data
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "application/vnd.openxmlformats-package.digital-signature-xmlsignature+xml",
+        "application/vnd.ms-office.vbaProject",
+    ],
+)
+def test_signed_and_macro_parts_do_not_rely_on_the_filename(kind: str) -> None:
+    parts = _parts(_word(_p("Old")))
+    part = f'<Override PartName="/custom/item9.bin" ContentType="{kind}"/>'
+    parts["[Content_Types].xml"] = parts["[Content_Types].xml"].replace(
+        b"</Types>", part.encode() + b"</Types>"
+    )
+    parts["custom/item9.bin"] = b"private content"
+    data = BytesIO()
+    with ZipFile(data, "w") as z:
+        for name, content in parts.items():
+            z.writestr(name, content)
+    with pytest.raises(EditRefused, match="Signed or macro-enabled"):
+        _edit(data.getvalue(), ParagraphReplacement(1, "Old", "New"))
 
 
 def test_wrong_version_duplicate_targets_and_late_failure_leave_no_copy(tmp_path: Path) -> None:

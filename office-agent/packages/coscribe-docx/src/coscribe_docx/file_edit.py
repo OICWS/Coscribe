@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, mkstemp
 
 from .editing import EditResult, ParagraphReplacement, StaleRevision, edit_document
-from .inspection import MAX_DOCX_BYTES
+from .inspection import MAX_DOCX_BYTES, MAX_PARAGRAPHS, DocumentSnapshot, inspect_document
 
 Publisher = Callable[[Path, Path, Path, str, str], None]
 
@@ -20,6 +20,13 @@ def _read(path: Path) -> bytes:
     if len(data) > MAX_DOCX_BYTES:
         raise ValueError("The Word file exceeds 64 MiB.")
     return data
+
+
+def inspect_file(source: Path, *, offset: int = 0, limit: int = MAX_PARAGRAPHS) -> DocumentSnapshot:
+    """Inspect only the bounded bytes that a copy operation could consume."""
+    if source.suffix.lower() != ".docx":
+        raise ValueError("Choose a .docx document.")
+    return inspect_document(_read(source), offset=offset, limit=limit)
 
 
 def _check_source(source: Path, revision: str) -> None:
