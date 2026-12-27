@@ -60,13 +60,19 @@ def _check_relationships(package: Package) -> None:
 
 
 def _refusal(package: Package, names: set[str]) -> str | None:
-    if any(n.startswith("_xmlsignatures/") or n.endswith("vbaproject.bin") for n in names):
+    # Signatures and embedded code can use custom part names.
+    if any(n.startswith("_xmlsignatures/") or n.endswith("vbaproject.bin") for n in names) or any(
+        marker in node.get("ContentType", "").casefold()
+        for node in package.xml("[Content_Types].xml")
+        for marker in ("digital-signature", "vbaproject")
+    ):
         return "Signed or macro-enabled Word files are read-only."
     for part, _ in package.types("settings"):
         settings = package.xml(part)
         if settings is None or settings.tag != W + "settings":
             return "The linked Word settings are missing or invalid."
-        for node in settings:
+        # A compatibility choice may wrap the setting Word actually applies.
+        for node in settings.iter():
             if node.tag == W + "writeProtection" or (
                 node.tag == W + "documentProtection" and node.get(W + "enforcement") not in _OFF
             ):

@@ -24,12 +24,12 @@ from coscribe_docx.package import (
     Package,
     W,
 )
+from coscribe_docx_tracks._constants import unused_ids
+from coscribe_docx_tracks.spans import line_breaks, own_runs, paragraph_items
+from coscribe_docx_tracks.tracks import _norm, _span
 from lxml import etree
 
 from ..._known_fields import refuse_unknown_fields
-from ..._native_docx_tracks._constants import unused_ids
-from ..._native_docx_tracks.spans import line_breaks, own_runs, paragraph_items
-from ..._native_docx_tracks.tracks import _norm, _span
 from ._tracked import MARK, TEXT, Revision, other_changes, place, revisions, settle
 
 _COMMENT_MARKS = {f"{W}commentRangeStart", f"{W}commentRangeEnd"}
