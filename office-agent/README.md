@@ -1307,25 +1307,22 @@ current one and the most recently picked, in this browser) and the rest under
 
 ## Secrets storage
 
-Every secret Coscribe itself writes -- built-in provider API keys (`.env`),
-custom providers' `api_key` (`providers.json`, above), and MCP server
-`env`/header values including a connected GitHub token (`mcp.json`, see
-[MCP servers](#mcp-servers)) -- goes through the same two-layer hardening:
+Coscribe writes credential files with owner-only permissions (`0o600`).
+The `keyring` package gives Coscribe access to macOS Keychain, Windows
+Credential Locker or a Linux Secret Service or KWallet daemon.
 
-1. The file itself is always written with owner-only permissions (`0o600`),
-   regardless of the layer below.
-2. If a working OS keychain is available (macOS Keychain, Windows
-   Credential Locker, or a Linux Secret Service/kwallet daemon, via the
-   `keyring` package), the actual secret *value* lives there instead --
-   the file on disk holds only a small reference, not the real key.
-   If no keychain backend is available (common on a headless Linux
-   server/container -- no Secret Service running), storage falls back to
-   the permission-hardened plaintext file above; nothing fails, saving a
-   key/token always works either way.
+When you add or change a built-in provider API key or proxy password in
+Settings, Coscribe verifies the new value in the operating system's keychain
+before saving a reference in `.env`. If the keychain is unavailable, Settings
+refuses the change. Coscribe still reads existing plaintext values and leaves
+them in place when you change other settings.
 
-This degrades the same way the office-program features do elsewhere in
-this project: best effort, never the reason an operation fails. One real
-tradeoff worth knowing: a keychain-backed secret doesn't travel with a
+Custom provider keys in `providers.json` and the `env` and header values for
+[MCP servers](#mcp-servers) in `mcp.json`, including a connected GitHub token,
+use the keychain when available. They can still fall back to plaintext in
+the owner-only file.
+
+A keychain-backed secret doesn't travel with a
 copied `.env`/`state_dir` the way a plaintext one does -- if you move
 Coscribe's config to a different machine (or the keychain becomes
 unavailable for any other reason) and it can't read a secret back, it
