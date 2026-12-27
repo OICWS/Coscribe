@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from coscribe_xlsx.parts import rels_path
+from .parts import rels_path
 
 _PKG = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _TYPES = "{http://schemas.openxmlformats.org/package/2006/content-types}"

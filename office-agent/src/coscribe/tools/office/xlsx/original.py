@@ -14,11 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from coscribe_xlsx import chart_places
+from coscribe_xlsx.affected import Cell, Reached, References, Unsupported
+from coscribe_xlsx.chart_caches import refresh
+from coscribe_xlsx.package_parts import declare, free_part, links_of, part_xml, relate
 from coscribe_xlsx.parts import NAMESPACE, REL_ID, rels_path, resolve_part, sheet_parts
-
-from .affected import Cell, Reached, References, Unsupported
-from .chart_caches import refresh
-from .package_parts import declare, free_part, links_of, part_xml, relate
 
 logger = logging.getLogger(__name__)
 
