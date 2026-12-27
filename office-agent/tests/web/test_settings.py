@@ -1972,3 +1972,127 @@ def test_reenter_provider_key_still_requires_verified_storage_and_publication(
         prepare_env()
         assert all(os.environ[k] == v for k, v in keys.items())
         assert os.environ["COSCRIBE_THEME"] == "dark"
+
+
+def test_paid_web_search_setting_is_effective_validated_and_persisted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = "COSCRIBE_PAID_WEB_SEARCH_ENABLED"
+    monkeypatch.delenv(key, raising=False)
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".env"
+    path.write_text("COSCRIBE_USER_NAME=Neighbor\n", encoding="utf-8")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.get("/api/config").json()[key] == "true"
+        saved = client.post("/api/config", json={"updates": {key: "false"}})
+        assert saved.json() == {"restart_required": False, "rejected": {}}
+        assert client.get("/api/config").json()[key] == "false"
+        assert dotenv_values(path)[key] == "false"
+        before = path.read_bytes()
+        for invalid in ("", "yes", "0", "TRUE"):
+            rejected = client.post("/api/config", json={"updates": {key: invalid}}).json()
+            assert key in rejected["rejected"]
+            assert client.get("/api/config").json()[key] == "false"
+            assert path.read_bytes() == before
+        restored = client.post("/api/config", json={"updates": {key: "true"}})
+        assert restored.json() == {"restart_required": False, "rejected": {}}
+        assert client.get("/api/config").json()[key] == "true"
+        assert dotenv_values(path)[key] == "true"
+        assert dotenv_values(path)["COSCRIBE_USER_NAME"] == "Neighbor"
+
+
+def test_paid_web_search_config_get_reports_effective_environment_value(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = "COSCRIBE_PAID_WEB_SEARCH_ENABLED"
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text(f"{key}=true\n", encoding="utf-8")
+    monkeypatch.setenv(key, "false")
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.get("/api/config").json()[key] == "false"
+
+
+@pytest.mark.parametrize("location", ["first-save", "app-data", "project"])
+@pytest.mark.parametrize("inherited", ["true", "false"])
+def test_paid_web_search_choice_survives_other_saves_and_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str, inherited: str
+) -> None:
+    from coscribe.config import Settings
+
+    key = "COSCRIBE_PAID_WEB_SEARCH_ENABLED"
+    monkeypatch.chdir(tmp_path)
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("COSCRIBE_APP_DATA_DIR", str(data))
+    monkeypatch.setenv(key, inherited)
+    project, fallback = tmp_path / ".env", data / ".env"
+    active = fallback if location == "app-data" else project
+    other = project if active == fallback else fallback
+    if location == "project":
+        fallback.write_text("COSCRIBE_THEME=light\n", encoding="utf-8")
+    if location != "first-save":
+        active.write_text("COSCRIBE_USER_NAME=Neighbor\n", encoding="utf-8")
+        assert prepare_env().resolve() == active
+    saved = "false" if inherited == "true" else "true"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.get("/api/config").json()[key] == inherited
+        result = client.post("/api/config", json={"updates": {key: saved}})
+        assert result.json() == {"restart_required": False, "rejected": {}}
+        assert client.get("/api/config").json()[key] == saved
+        assert dotenv_values(active)[key] == saved
+        for mode in ("system", "none"):
+            response = client.put("/api/settings/proxy", json={"mode": mode})
+            assert response.status_code == 200 and response.json()["restart_required"]
+            assert client.get("/api/config").json()[key] == saved
+        theme = client.post("/api/config", json={"updates": {"COSCRIBE_THEME": "dark"}})
+        assert not theme.json()["rejected"]
+        assert client.get("/api/config").json()[key] == saved
+
+    monkeypatch.setenv(key, inherited)
+    assert prepare_env().resolve() == active
+    assert Settings().paid_web_search_enabled is (saved == "true")
+    values = dotenv_values(active)
+    assert values[key] == saved and values["COSCRIBE_THEME"] == "dark"
+    assert values["COSCRIBE_PROXY_MODE"] == "none" and values["NO_PROXY"] == "*"
+    if location != "first-save":
+        assert values["COSCRIBE_USER_NAME"] == "Neighbor"
+    if location == "project":
+        assert other.read_text(encoding="utf-8") == "COSCRIBE_THEME=light\n"
+    else:
+        assert not other.exists()
+
+
+@pytest.mark.parametrize("app_data", [True, False], ids=["app-data", "first-save"])
+def test_rejected_settings_updates_keep_the_paid_web_search_opt_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, app_data: bool
+) -> None:
+    from coscribe.config import Settings
+
+    key = "COSCRIBE_PAID_WEB_SEARCH_ENABLED"
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(key, "true")
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setenv("COSCRIBE_APP_DATA_DIR", str(data))
+    path = (data if app_data else tmp_path) / ".env"
+    if app_data:
+        path.write_text("COSCRIBE_USER_NAME=Neighbor\n", encoding="utf-8")
+
+    def refuse(*args: object) -> None:
+        raise OSError("save unavailable")
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        updates = {key: "false", "COSCRIBE_THEME": "dark"}
+        assert not client.post("/api/config", json={"updates": updates}).json()["rejected"]
+        previous = path.read_bytes()
+        with monkeypatch.context() as fault:
+            fault.setattr(state_files, "replace_with_retry", refuse)
+            assert client.put("/api/settings/proxy", json={"mode": "none"}).status_code == 422
+            result = client.post("/api/config", json={"updates": {key: "true"}})
+            assert result.status_code == 200 and key in result.json()["rejected"]
+            assert result.json()["restart_required"] is False
+        assert client.get("/api/config").json()[key] == "false"
+        assert path.read_bytes() == previous
+    assert prepare_env().resolve() == path
+    assert Settings().paid_web_search_enabled is False
+    assert dotenv_values(path)["COSCRIBE_THEME"] == "dark"
