@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 from weakref import WeakKeyDictionary
 
+from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.tools import BaseTool
 
 from ..code_runtime import code_service
@@ -511,6 +512,25 @@ class AgentAssembly:
 
     def _current_plan(self) -> ContextSnapshot:
         return self._plans[type(self._host).lg_agent.peek(self._host)]
+
+    async def check_switch_window(self, graph: Any, model: Any) -> None:
+        """A switch can overlap a turn. Leave any rewrite to the locked /compact command."""
+
+        def window(plan: ContextSnapshot, model: Any) -> int:
+            profile = getattr(model, "profile", None)
+            limit = profile.get("max_input_tokens") if isinstance(profile, Mapping) else None
+            return min(plan.window, limit) if type(limit) is int and limit > 0 else plan.window
+
+        target = window(self._plans[graph], model)
+        if target >= window(self._current_plan(), self._host.model):
+            return
+        transcript = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        size = await asyncio.to_thread(count_tokens_approximately, transcript.messages)
+        if size >= target:
+            raise ValueError(
+                "The conversation is too large for this model. Your model and history are "
+                "unchanged. Run /compact on the current model first or choose a larger window."
+            )
 
     def compact_limits(self, window: int | None = None) -> tuple[int, int, int | None]:
         """The graph and its panel use the same cap, including after a model change."""
