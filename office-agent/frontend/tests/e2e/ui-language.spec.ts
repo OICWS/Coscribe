@@ -53,16 +53,29 @@ for (const zh of [false, true]) {
       await page.getByRole("button", { name: "展开查看器" }).click();
     }
     const menu = page.locator('button[aria-haspopup="menu"]').filter({ hasText: name });
+    const nav = page.locator('[data-tour="sidebar"]');
+    await expect(nav).toBeVisible();
+    await expect.poll(async () => {
+      const [side, title] = await Promise.all([nav.boundingBox(), menu.boundingBox()]);
+      return side && title && title.x >= side.x + side.width + 4;
+    }).toBe(true);
     const label = zh ? "撤回我的修改" : "Undo my edits";
     const dialog = page.getByRole("dialog", { name: zh ? "撤回我的修改？" : "Undo my edits?" });
     const open = async () => {
       await expect(page.getByRole("button", { name: zh ? "撤销" : "Undo", exact: true })).toBeEnabled();
       await menu.click();
       await expect(page.getByRole("menu")).toBeVisible();
-      await expect(page.getByRole("menuitem", { name: label, exact: true })).toBeEnabled();
-      await page.getByRole("menuitem", { name: label, exact: true }).click();
-      await expect(dialog).toContainText(zh ? "Coscribe 上次保存" : "since Coscribe last saved");
+      const action = page.getByRole("menuitem", { name: label, exact: true });
+      await expect(action).toBeEnabled();
+      await expect(action.locator("svg")).toBeVisible();
+      await action.click();
+      await expect(dialog).toHaveAccessibleDescription(zh ? /Coscribe 上次保存.*重做/ : /Coscribe last saved.*Redo/);
+      await expect(dialog.getByRole("button", { name: zh ? "取消" : "Cancel" })).toBeFocused();
     };
+    await open();
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+    expect(await read()).toEqual(edited);
     await open();
     await dialog.getByRole("button", { name: zh ? "取消" : "Cancel" }).click();
     expect(await read()).toEqual(edited);

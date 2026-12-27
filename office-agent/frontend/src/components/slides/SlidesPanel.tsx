@@ -1,7 +1,8 @@
-import { copy } from "./copy";
+import { SlideDeckIcon } from "./slideIcons";
+import { COLLAPSED_CLUSTER_WIDTH, DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { pictureInput } from "./slidePictures";
 import { PreviewHover } from "./SlideGuides";
-import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Building, NotBuilt } from "./Building";
 import {
   saveBlob,
@@ -21,7 +22,7 @@ import { NativeSlideEditor, type NativeControls } from "./NativeSlideEditor";
 import { SlideRecovery, slideWriter } from "./SlideRecovery";
 import { SlideEditor } from "./SlideEditor";
 import { SlideInsertBar } from "./SlideInsertBar";
-import { ConfirmDialog } from "../ConfirmDialog";
+import { UndoSlideEditsDialog } from "./UndoSlideEditsDialog";
 import { NewSlideDialog } from "./NewSlideDialog";
 import { useSlideArranging } from "./useSlideArranging";
 import { useSlideDeck } from "./useSlideDeck";
@@ -426,9 +427,24 @@ function PanelTop({
 }) {
   const { commenting, toggleCommenting: onToggleComments } = ui;
   const dock = useDockPanel();
+  const header = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Only the web app overlays its navigation button on a panel that
+    // occupies the top-left corner. Desktop has a separate title bar.
+    const node = header.current;
+    if (!node || !dock.id || DRAWS_TITLE_BAR) return;
+    const { left, top } = node.getBoundingClientRect();
+    const inset = top < 48 ? COLLAPSED_CLUSTER_WIDTH + 4 - left : 0;
+    node.style.paddingInlineStart = inset > 12 ? `${inset}px` : "";
+  }, [dock.id, dock.boundsKey]);
   return (
-    <div className="@container flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
-      <PanelTitleButton title={title} path={path} onMenu={(anchor) => onMenu("title", anchor)} />
+    <div ref={header} className="@container flex h-12 shrink-0 items-center gap-2 px-3" {...dock.headerProps}>
+      <PanelTitleButton
+        title={title}
+        path={path}
+        icon={<SlideDeckIcon className="mr-1 size-[18px] shrink-0 text-[var(--accent-ink)]" />}
+        onMenu={(anchor) => onMenu("title", anchor)}
+      />
       {paused && <span role="status" className="shrink-0 text-xs text-[var(--muted)]">AI is working</span>}
       {history && <SlideHistoryButtons {...history} />}
       <div className="flex-1" />
@@ -689,10 +705,7 @@ function SlidesOverlays({
         />
       )}
       {discardFor && discardFor === actions.history.version && (
-        <ConfirmDialog
-          title={copy("undoMyEditsTitle")}
-          description={copy("undoMyEditsDescription")}
-          confirmLabel={copy("discardMyEdits")}
+        <UndoSlideEditsDialog
           onCancel={() => setDiscardFor(null)}
           onConfirm={() => {
             setDiscardFor(null);
