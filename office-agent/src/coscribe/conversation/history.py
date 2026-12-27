@@ -38,14 +38,8 @@ if TYPE_CHECKING:
     from ..config import Settings
     from .approvals import ApprovalDecider
 
-# Shared between _handle_compact (which writes it as the first message of
-# a fresh epoch) and send_history (which checks for it, below) -- lets
-# send_history answer "might this thread have older history to page
-# through" with an O(1) check on just the current checkpoint's own first
-# message, instead of load_older_messages' own full backward walk (real,
-# live-reported bug this avoids: the frontend used to offer "load older
-# messages" unconditionally on *every* thread, including a brand new one
-# with nothing to load).
+# The summary at the start of a compacted epoch signals that archived turns may
+# exist. Other threads can skip the backward walk through earlier checkpoints.
 _COMPACT_NOTE_PREFIX = "[Earlier conversation compacted to save context.]"
 
 
@@ -420,13 +414,8 @@ class ConversationHistory:
             return []
         self._history_boundary_config = older.cursor
         self._history_known_message_ids = older.known
-        # has_more is a hint to keep offering "load older", not a real
-        # lookahead -- true whenever this call itself found a batch, even
-        # on the very last one (confirming there's truly nothing earlier
-        # would mean walking one epoch further just to check, every time).
-        # An empty result is the one unambiguous "nothing left" signal;
-        # the frontend is expected to stop offering it only then, not on
-        # has_more alone.
+        # For archived epochs, a nonempty batch keeps has_more true. Waiting for an
+        # empty batch avoids walking an extra checkpoint chain on every request.
         return CheckpointConversations.visible_messages(older.messages, self._host.history_scope())
 
     async def _older_epoch(
