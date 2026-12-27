@@ -15,7 +15,7 @@ test("long tool summaries wrap without making the conversation scroll sideways",
     server.onMessage((message) => {
       const event = JSON.parse(String(message));
       if (event.type === "history") event.entries = [
-        { kind: "user", text: "Read the exported report." },
+        { kind: "user", text: "Read the exported report.", message_id: "tool-width-user-1" },
         { kind: "tool", tool_name: "read_file", arguments: { path }, result: "Report contents", is_error: false },
       ];
       socket.send(JSON.stringify(event));
