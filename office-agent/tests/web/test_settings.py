@@ -27,6 +27,7 @@ from coscribe.conversation import session as conversation_session
 from coscribe.runtime import prepare_env
 from coscribe.runtime import secrets as secrets_module
 from coscribe.runtime.secrets import service_name
+from coscribe.web import app as web_app
 from coscribe.web.routes.settings import providers as settings_provider_routes
 from coscribe.web.routes.settings import proxy as settings_proxy_routes
 
@@ -35,6 +36,7 @@ from .helpers import (
     _client_lg,
     _install_fake_keyring,
     _receive_until,
+    _settings,
 )
 
 
@@ -615,6 +617,52 @@ def test_get_providers_prefers_the_per_provider_default_model_when_set(
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
         providers = client.get("/api/providers").json()
         assert providers["gemini"]["default_model"] == "gemini-2.5-pro"
+
+
+@pytest.mark.parametrize("source", ["app-data", "project"])
+def test_builtin_provider_display_and_model_list_after_reload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    vault = _install_fake_keyring(monkeypatch)
+    fallback = tmp_path / "app-data" / ".env"
+    fallback.parent.mkdir()
+    fallback.write_text("COSCRIBE_DEFAULT_MODEL=gemini:other\n", encoding="utf-8")
+    project = tmp_path / ".env"
+    if source == "project":
+        project.touch()
+    selected = project if source == "project" else fallback
+    key = "GEMINI_API_KEY"
+    monkeypatch.delenv(key, raising=False)
+    value = "fixture-only"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        saved = client.post(
+            "/api/providers",
+            json={"name": "gemini", "api_key": value, "default_model": "chosen"},
+        )
+        assert not saved.json()["rejected"] and value not in saved.text
+
+    marker = dotenv_values(selected)[key]
+    assert marker and marker.startswith(secrets_module.ENV_KEYRING_PREFIX)
+    for path in {fallback, selected}:
+        assert value not in path.read_text(encoding="utf-8")
+    before = dict(vault.store)
+    monkeypatch.delenv(key)
+    monkeypatch.delenv("COSCRIBE_GEMINI_DEFAULT_MODEL", raising=False)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert os.environ[key] == value
+        config = client.get("/api/config")
+        assert config.json()[key]["set"] and value not in config.text
+        response = client.get("/api/providers")
+        assert response.is_success and value not in response.text
+        providers = response.json()
+        models = web_app._configured_models(_settings(tmp_path))
+        assert (list(providers), models) == (["gemini"], ["gemini:chosen"])
+        assert providers["gemini"]["default_model"] == "chosen"
+        assert providers["gemini"]["masked_key"] == "********only"
+        assert [row["id"] for row in providers["gemini"]["models"]] == ["chosen"]
+    assert project.exists() == (source == "project")
+    assert vault.store == before
 
 
 def test_post_provider_persists_an_absolute_path_not_a_cwd_relative_one(
