@@ -119,9 +119,13 @@ dashboard and answers in the conversation or writes an Office file. The tools st
 the model's list; a refused call tells the model why.
 
 Resume a conversation with `coscribe --thread <thread-id>`. To back up chat
-history, close Coscribe and copy the entire `chats/` folder in the state
-directory. Keep `runtime_lg_checkpoints.sqlite` and the per-thread `.jsonl`
-message files together ([decision 0096](../docs/decisions/0096-chat-messages.md)).
+history, fully quit Coscribe using **Quit** (**退出** in Chinese) in the desktop
+tray if the desktop app is running; closing the window can leave it running.
+Stop any other Coscribe CLI or web-server processes using the same state
+directory. Once all of these processes, including the desktop backend, have
+stopped, copy the entire `chats/` folder in the state directory. Keep
+`runtime_lg_checkpoints.sqlite` and the per-thread `.jsonl` message files
+together ([decision 0096](../docs/decisions/0096-chat-messages.md)).
 
 For multi-step requests, the Coordinator can plan and track progress with
 `TaskCreate`/`TaskUpdate`/`TaskList`. Each thread's task list is saved separately

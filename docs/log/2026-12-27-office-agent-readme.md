@@ -6,7 +6,8 @@ for chat history and described older behaviour when reopening or editing work.
 ## Shipped
 
 - Documented how to back up the chat database and message files together
-  with Coscribe closed ([decision 0096](../decisions/0096-chat-messages.md)).
+  after all Coscribe processes using that state directory have stopped
+  ([decision 0096](../decisions/0096-chat-messages.md)).
 - Explained when a thread restores its model and effort and when it tries the default.
 - Distinguished the live context ring from the open breakdown and explained
   when compaction refreshes it.
