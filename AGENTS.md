@@ -17,7 +17,8 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | How to make a change: tests, code comments, commits, branches, PR text, checks, cloud sessions | `office-agent/CLAUDE.md` |
 | Frontend rules (build, components, screenshots) | `office-agent/frontend/AGENTS.md` |
 | Running an evaluation (it costs money) | `office-agent/evals/AGENTS.md` |
-| Roles, claiming a task, scope and stopping, review, answering review findings, merge, issue and comment rules | `docs/workflow.md` |
+| How to join, your role and task, scope and stopping, review, comments | `docs/workflow.md` |
+| Planning, assigning tasks, daily report, merging | `docs/coordination.md` |
 | What to do on a schedule | The recurring maintenance issue #2064 |
 | What is open, the order of work and the project's direction | `docs/plan.md` and the Plan issue it names |
 | Why the system is shaped as it is | `ARCHITECTURE.md`, `docs/decisions/` (index in its `README.md`) |
@@ -96,13 +97,13 @@ a "Generated with" line, even where your session adds one by default.
 
 ## Working with other sessions
 
-- **GitHub is the shared memory.** No session can read another's chat: an issue body says what
-  a task is now, its PR says how it was done. Read `docs/workflow.md` before you claim a task,
-  before you open a PR and when the plan looks wrong.
-- Read [the current roles and temporary rules](https://github.com/OICWS/Coscribe/issues/2063) before
-  you start: who does what now, and rules with an end date.
+- **Before any work, follow "How to join" in `docs/workflow.md`**: find your role in
+  [Current roles and temporary rules](https://github.com/OICWS/Coscribe/issues/2063) and your task in the Plan issue. Without an
+  assigned task, don't start: say so and stop.
+- **GitHub is the shared memory.** No session can read another's chat: the Plan issue or the task's
+  issue says what a task is now, its PR says how it was done.
 - Check `git log origin/main` and the open PRs before you start. Never push to `main`, and
-  never merge a PR: only Duet does. Stop a bad one with the `hold` label (`docs/workflow.md`,
+  never merge a PR: only the merger does. Stop a bad one with the `hold` label (`docs/workflow.md`,
   "Review and merge").
 - Keep a change in one area. Record what you notice outside it in the PR's "Follow-ups" or
   `docs/plan.md` instead of fixing it in passing. Stop when the issue's done-when holds.

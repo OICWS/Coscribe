@@ -286,7 +286,7 @@ Test quota, expiry, discard, revocation and restart before enabling durable ackn
 Use the [entry point map and reproduction checks](document-entry-points.md) to choose tests.
 The component owners below describe responsibilities in the code; who does the work is set by
 the roles in `docs/workflow.md`. Review and merge follow
-[the repository workflow](workflow.md). Design acceptance delivers no writer migration.
+[the repository workflow](coordination.md#merging). Design acceptance delivers no writer migration.
 
 | Order and owner | Deliverable | Evidence before expansion |
 | --- | --- | --- |

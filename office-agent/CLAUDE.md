@@ -147,9 +147,8 @@ Nothing is pushed to `main` directly.
   same part, tell the maintainer instead of racing.
 - One area per PR, about 600 changed lines at most (generated catalogs and
   icons excepted). Land partial work behind an unused code path ("part 1:
-  nothing applies it yet") by default. Under `docs/workflow.md` rule 8, Codex may
-  stack on its own declared prerequisite in that batch, including an explicitly named
-  carry-over. Merge the prerequisite first, then sync, retarget and recheck on `main`.
+  nothing applies it yet") by default. Under `docs/workflow.md`, "Starting a task", an executor may
+  stack on its own open PR from the same batch. Merge the prerequisite first, then sync, retarget and recheck on `main`.
 - The description names the documents the change was checked against: `docs/doc-map.toml` maps
   each living document to the code it describes, and for each one whose code changed the PR
   edits the document or adds `Docs checked: <path> (<why it still holds>)`. The `docs-checked`
@@ -157,7 +156,8 @@ Nothing is pushed to `main` directly.
 - The `PR text` check fails a title that is not `[area] goal`, a branch that is not `<area>/<slug>`
   (areas as above) and a description missing a section of the template that every PR fills in, or
   an `## Issue` with no `Closes #N`, `Part of #N` or `none: <why>` (`scripts/pr_format.py`;
-  Dependabot is exempt).
+  Dependabot is exempt). It also fails a PR without a task ID, or with one that an older open PR
+  has (`scripts/pr_task.py`).
 - A change to `office-agent/frontend/src/` (not its tests) shows screenshots under `## Screenshots`
   in the description (before and after, light and dark where colours changed), or says
   `Screenshots: none (<why>)`; the `PR text` check fails without one (`scripts/screenshots.py`).
@@ -173,7 +173,7 @@ Nothing is pushed to `main` directly.
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
-- **Never push to `main`.** Only the merger named in `docs/workflow.md` merges an accepted PR
+- **Never push to `main`.** Only the merger (`docs/coordination.md`) merges an accepted PR
   or turns on its auto-merge after reading the diff (decisions 0085 and 0089).
 - **`main` is red:** nothing merges except the fix. If the cause is the last
   merged PR and no fix PR is open within 15 minutes, open a `git revert` PR.
