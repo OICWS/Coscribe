@@ -628,6 +628,57 @@ def test_replacement_retires_the_old_reference_only_after_publication(
     assert store.delete("K") and not keychain.store
 
 
+@pytest.mark.parametrize("publish", [True, False])
+def test_a_reader_can_finish_using_its_reference_during_replacement(
+    publish: bool, tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    reader, writer = SecretStore(tmp_path), SecretStore(tmp_path)
+    writer.save("K", "original-sentinel", ["old.example"])
+    original = dict(keychain.store)
+    read = reader._read
+    selected, resume = Event(), Event()
+
+    def pause_after_read() -> dict[str, dict[str, object]]:
+        data = read()
+        selected.set()
+        assert resume.wait(10)
+        return data
+
+    def fail(data: dict[str, dict[str, object]]) -> None:
+        raise OSError("no room")
+
+    monkeypatch.setattr(reader, "_read", pause_after_read)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(reader.resolve, "K")
+        try:
+            assert selected.wait(10)
+            assert writer.hosts_of("K") == ["old.example"]
+            # A free writer finishes first. If the reader holds the lock, let it finish first.
+            if store_module._LOCK.acquire(blocking=False):
+                store_module._LOCK.release()
+            else:
+                resume.set()
+            if publish:
+                writer.save("K", "replacement-sentinel", ["new.example"])
+            else:
+                monkeypatch.setattr(writer, "_write", fail)
+                with pytest.raises(OSError, match="no room"):
+                    writer.save("K", "replacement-sentinel", ["new.example"])
+        finally:
+            resume.set()
+        assert pending.result() == "original-sentinel"
+
+    assert writer.resolve("K") == ("replacement-sentinel" if publish else "original-sentinel")
+    assert writer.hosts_of("K") == (["new.example"] if publish else ["old.example"])
+    if publish:
+        assert list(keychain.store.values()) == ["replacement-sentinel"]
+    else:
+        assert keychain.store == original
+
+
 def test_unavailable_keychain_preserves_value_and_allows_host_only_changes(
     tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -39,7 +39,8 @@ MAX_VARIABLES = 100
 MAX_VARIABLE_VALUE = 4096
 MAX_USERNAME = 256
 
-_LOCK = threading.Lock()
+# A save can itself trigger a lookup of the still-published secret.
+_LOCK = threading.RLock()
 
 
 class SecretError(ValueError):
@@ -214,16 +215,18 @@ class SecretStore:
     def resolve(self, name: str) -> str:
         """The value, for coscribe's own use at request time. Raises
         SecretError, naming the secret, when it can't be read back."""
-        entry = self._read().get(name)
-        if entry is None:
-            raise SecretError(f"There is no secret named {name}.")
-        try:
-            value = _secrets.resolve_secret(entry.get("ref"))
-        except RuntimeError as exc:
-            raise SecretError(
-                f"The secret {name} can't be read from the keychain ({exc}). "
-                "Enter it again in Settings > Secrets."
-            ) from exc
+        # A replacement must not retire this reference between selection and lookup.
+        with _LOCK:
+            entry = self._read().get(name)
+            if entry is None:
+                raise SecretError(f"There is no secret named {name}.")
+            try:
+                value = _secrets.resolve_secret(entry.get("ref"))
+            except RuntimeError as exc:
+                raise SecretError(
+                    f"The secret {name} can't be read from the keychain ({exc}). "
+                    "Enter it again in Settings > Secrets."
+                ) from exc
         if value is None:
             raise SecretError(f"The secret {name} has no value. Enter it again in Settings.")
         return value
