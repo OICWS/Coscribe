@@ -4,8 +4,8 @@ after the connection that started it went away."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from typing import Any, Protocol
 
@@ -15,6 +15,7 @@ from ..runtime_lg import (
     AutoApproveReason,
     CheckpointConversations,
     ExecPolicy,
+    SilentSocket,
     chat_turn,
 )
 from ..tool_titles import current_tool_name
@@ -249,6 +250,29 @@ class ApprovalResumer:
             decision, _ = host._load_exec_policy().decide(request["args"].get("script", ""))
             return decision != "prompt"
         return False
+
+    @asynccontextmanager
+    async def input_turn(self, socket: EventSink) -> AsyncIterator[bool]:
+        """Only a wake must yield to a parked interrupt. Keep the lock through admission."""
+        host = self._host
+        admit = getattr(socket, "admit_wake", None) if isinstance(socket, SilentSocket) else None
+        if admit is None:
+            async with host._turn_lock:
+                yield True
+            return
+
+        async def ready() -> bool:
+            pauses = await chat_turn.chat_pauses(host.lg_agent, host.config)
+            return not pauses and bool(admit(True))
+
+        if not await host._turn_lock.try_acquire_if(ready):
+            admit(False)
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            host._turn_lock.release()
 
     async def resolve_pending_approvals(
         self, websocket: EventSink, *, pending_turn: list[Any] | None = None

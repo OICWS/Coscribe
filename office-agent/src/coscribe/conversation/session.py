@@ -461,7 +461,7 @@ class ChatSessionLG(PermissionModes):
         self._steers = [note for note in self._steers if note.id != key]
         if text is not None:
             self._steers.append(QueuedSteer.capture(key, text, images))
-            if not self._turn_lock.locked():
+            if not self._turn_lock.active:
                 asyncio.get_running_loop().create_task(self._send_unread_steers())
             request_detach(self.thread_id, None, asyncio.get_running_loop(), "steer")
 
@@ -481,7 +481,7 @@ class ChatSessionLG(PermissionModes):
             asyncio.get_running_loop().create_task(self._send_unread_steers())
 
     async def _send_unread_steers(self) -> None:
-        if not self._steers or self._turn_lock.locked():
+        if not self._steers or self._turn_lock.active:
             return
         steers, self._steers = self._steers, []
         text = "\n\n".join(note.text for note in steers)
@@ -559,14 +559,15 @@ class ChatSessionLG(PermissionModes):
             and not self._current_turn_task.cancelling()
         ):
             self._current_turn_task.cancel()
-        return self._turn_lock.locked()
+        return self._turn_lock.active
 
     async def stop_and_wait(self, timeout: float = 15.0) -> None:
         """Stops the running turn and waits for it to end: one ending after its conversation was
         deleted would write a checkpoint and bring the conversation back."""
-        if self._turn_lock.locked():
+        if self._turn_lock.active:
             self._turn_streamer.keep_stopped_work = False
             self.request_stop()
+        if self._turn_lock.locked():
             await self._turn_lock.wait_released(timeout)
 
     def abandon_orphaned_turn(self, websocket: Any) -> None:
@@ -748,7 +749,7 @@ class ChatSessionLG(PermissionModes):
         if with_turn:
             # A tab opening mid-turn (a scheduled run, or a switch back) shows it running, with Stop
             # and its time so far; after a Stop that found no turn, that none runs. Not in a turn.
-            state["turn_in_flight"] = self._turn_lock.locked()
+            state["turn_in_flight"] = self._turn_lock.active
             if self._turn_lock.turn_started_at is not None:
                 state["turn_started_at"] = self._turn_lock.turn_started_at
         await websocket.send_json(state)
@@ -1015,12 +1016,14 @@ class ChatSessionLG(PermissionModes):
             return
         if await self._checkpoint_upkeep.refuses_turn(websocket):
             return
-        meta = ThreadMetaStore(self.settings.state_dir)
-        if meta.get(self.thread_id)["archived"]:
-            # Talking to an archived conversation brings it back.
-            meta.update(self.thread_id, archived=False)
+        meta = None
         try:
-            async with self._turn_lock:
+            async with self._approval_resumer.input_turn(websocket) as admitted:
+                if not admitted:
+                    return
+                meta = ThreadMetaStore(self.settings.state_dir)
+                if meta.get(self.thread_id)["archived"]:
+                    meta.update(self.thread_id, archived=False)
                 self._current_turn_task = asyncio.current_task()
                 if open_file is not None and await reject_stale_file(self, open_file, websocket):
                     return
@@ -1038,14 +1041,11 @@ class ChatSessionLG(PermissionModes):
                     saved=saved,
                 )
         finally:
-            self.turn_running = False
-            # Worth a look in the sidebar unless someone had the
-            # conversation open when it ended (a stop counts as ended).
-            ThreadMetaStore(self.settings.state_dir).mark_finished(
-                self.thread_id, watched=self._live_websocket is not None
-            )
-            # Messages that came in during the turn, or waited on the cap.
-            self.schedule_inbox_delivery()
+            if meta is not None:
+                self.turn_running = False
+                # Unwatched turns, including stopped ones, stay visible in the sidebar.
+                meta.mark_finished(self.thread_id, watched=self._live_websocket is not None)
+                self.schedule_inbox_delivery()
 
     @recorded_turn
     async def _handle_user_message_locked(
