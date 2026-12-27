@@ -454,10 +454,37 @@ def convert_element(
         report.errors.append(f"{label} is not supported")
         return None
     try:
-        return converter(elem, ctx)
+        result = converter(elem, ctx)
+        if result and tag == "text" and elem.get("data-shared-script") == "1":
+            _share_script(result, elem, ctx)
+        return result
     except Exception as e:  # one bad element must not hide the rest of the page
         report.errors.append(f"{label}: {e}")
         return None
+
+
+def _share_script(result: ShapeResult, elem: ET.Element, ctx: ConvertContext) -> None:
+    """A style selection in a single run shares its original language and faces.
+
+    Detect the script on the whole text as the emitter did before the split.
+    Otherwise formatting "Q3" in "Q3 经营分析" would also change the spelling
+    language and the East Asian typeface of those two characters.
+    """
+    if any(span.tag != _SVG_TSPAN or span.get("font-family") for span in elem):
+        raise ValueError("shared script requires inline spans in one font family")
+    words = "".join(elem.itertext())
+    language = utils.detect_text_lang(words, ctx.primary_language)
+    family = utils._get_attr(elem, "font-family", ctx) or ""
+    fonts = utils.resolve_text_run_fonts(
+        words, utils.parse_font_family(family, ctx.primary_language)
+    )
+    tree = etree.fromstring(f"<p:wrap {NSDECL}>{result.xml}</p:wrap>")
+    for run in tree.iter(f"{{{_NS['a']}}}rPr"):
+        run.set("lang", language)
+        ea = run.find(f"{{{_NS['a']}}}ea")
+        if ea is not None:
+            ea.set("typeface", fonts["ea"])
+    result.xml = "".join(etree.tostring(child, encoding="unicode") for child in tree)
 
 
 def _convert_group(elem: ET.Element, ctx: ConvertContext, report: PageReport) -> ShapeResult | None:

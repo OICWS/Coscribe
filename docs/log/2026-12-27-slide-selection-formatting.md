@@ -1,0 +1,22 @@
+# Keep selected words and their formatting in the SVG page (shipped)
+
+A formatting selection can split one run into several. Converting the
+page to an HTML section for that edit loses the named groups (#2083).
+
+## Shipped
+
+- The page editor can save bold, italic, underline and colour selections
+  as spans of the original SVG text. It checks the words and the style of
+  each character, the measured text frame and the untouched neighbours.
+- Splitting a mixed Chinese and Latin run keeps its proofing language and
+  East Asian font. A subsequent selection can split it again.
+- The tests include two selections, grouped Q3 figures and an unexpected
+  compiler change between planning and publication.
+
+## Not verified
+
+- Office: inspect the selected text and group movement in Windows PowerPoint.
+
+## Follow-ups
+
+- #2083 covers changes to the size of a text box's type, charts and other edits.
