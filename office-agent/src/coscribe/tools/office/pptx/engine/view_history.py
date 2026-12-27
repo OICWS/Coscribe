@@ -39,7 +39,8 @@ def deck_history(deck: Path) -> dict[str, Any]:
 
 
 def _target(log: dict[str, Any], direction: int, discard: bool) -> int:
-    states, at = log["states"], log["at"]
+    states = log["states"]
+    at: int = log["at"]
     if at < 0:
         raise ValueError("nothing to undo" if direction < 0 else "nothing to redo")
     if discard:
