@@ -1,7 +1,6 @@
 """Chat on /ws/{thread_id}. Requests such as saved and legacy edits can share a type.
 
-Define events here using stdlib types supported by scripts/gen_wire_ts.py.
-tests/wire_check.py checks chat payloads. Browser panel and desktop protocols are separate.
+Use stdlib types supported by scripts/gen_wire_ts.py. tests/wire_check.py checks chat payloads.
 """
 
 from typing import Any, Literal, NotRequired, TypedDict, get_args, get_type_hints
@@ -124,18 +123,18 @@ HistoryEntry = UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry
 
 class HistoryEvent(TypedDict):
     type: Literal["history"]
-    # Binds destructive requests to one replay on one connection.
     view_id: NotRequired[str]
+    # Only active pages have a cursor. Older compacted epochs stay read-only.
+    page_cursor: NotRequired[str]
     entries: list[HistoryEntry]
-    # A compaction note means an older epoch may exist.
     has_older: bool
     older_entries: NotRequired[list[HistoryEntry]]
 
 
 class OlderMessagesEvent(TypedDict):
-    """One compacted epoch. Only an empty batch proves there is no earlier one."""
-
     type: Literal["older_messages"]
+    page_cursor: NotRequired[str]
+    next_cursor: NotRequired[str]
     entries: list[HistoryEntry]
     has_more: bool
 
@@ -751,6 +750,7 @@ class AddFolderOut(TypedDict):
 
 class LoadOlderMessagesOut(TypedDict):
     type: Literal["load_older_messages"]
+    page_cursor: NotRequired[str]
 
 
 class SteerOut(TypedDict):

@@ -681,6 +681,11 @@ def test_text_inequality_preserves_other_predicates(tmp_path: Path) -> None:
         '"<>2.5"',
         '"<>1E3"',
         '"<>2025-02-01"',
+        '"<>2025-02-01T10:00:00Z"',
+        '"<>2/1/2025 10:00 PM"',
+        '"<>2.5%"',
+        '"<>1.2E+3"',
+        '"<>Q1-20*"',
         '"<>Sk~*"',
         '"<>Sk*"',
         '"<>S?ip"',
@@ -799,25 +804,50 @@ def test_ifs_shape_check_requires_static_rectangles() -> None:
         assert _conditions(book, "Sheet", formula) == formula
 
 
+def test_recalculate_code_exclusions_and_real_dates(tmp_path: Path) -> None:
+    path = tmp_path / "codes.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for i, label in enumerate(["Q1-2026", "A1-2", "v1.2", "Rev 3.1", "1/2 pack", "版本2.3"], 1):
+        sheet.append([label, 10, f'=SUMIF(A{i}:A7,"<>{label}",B{i}:B7)'])
+    sheet.append([123, 3])
+    sheet["D1"], sheet["D2"] = date(2025, 2, 1), date(2025, 2, 2)
+    sheet["E1"] = '=COUNTIF(D1:D2,"<>2025-02-01")'
+    sheet["E2"] = '=COUNTIF(D1:D2,"<>2/1/2025")'
+    sheet["E3"] = '=COUNTIF(B1:B7,"<>10.0")'
+    sheet["E4"] = '=COUNTIF(A1:A6,"<>Q1-20*")'
+    sheet["E5"] = '=SUMIF(A1:A7,"<>"&A1,B1:B7)'
+    book.save(path)
+    tools = {t.__name__: t for t in build_spreadsheet_tools(tmp_path)}
+    tools["RecalculateSpreadsheet"](path=path.name)
+    saved = load_workbook(path, data_only=True).active
+    assert [c.value for c in saved["C"][:6]] == [53, 43, 33, 23, 13, 3]
+    assert [c.value for c in saved["E"][:5]] == [1, 1, 1, 5, 53]
+
+
 @pytest.mark.parametrize("cached", [True, False])
-def test_text_exclusion_all_aggregates_save_and_reopen(tmp_path: Path, cached: bool) -> None:
+@pytest.mark.parametrize(("label", "codes"), [("Skip", (7, 8)), ("INV-2026-001", (1002, 1004))])
+def test_text_exclusion_all_aggregates_save_and_reopen(
+    tmp_path: Path, cached: bool, label: str, codes: tuple[int, int]
+) -> None:
     from coscribe.tools.files import build_file_tools
 
     path = tmp_path / "ledger.xlsx"
     book = Workbook()
     sheet = book.active
     sheet.append(["Group", "Amount"])
-    for row in [("Skip", 1), (7, 2), ("Keep", 4), (8, 10)]:
+    for row in [(label, 1), (codes[0], 2), ("Keep", 4), (codes[1], 10)]:
         sheet.append(row)
+    criterion = f'"<>{label}"'
     formulas = [
-        '=AVERAGEIF(A2:A5,"<>Skip",B2:B5)',
-        '=AVERAGEIFS(B2:B5,A2:A5,"<>Skip")',
-        '=_xlfn.MAXIFS(B2:B5,A2:A5,"<>Skip")',
-        '=_xlfn.MINIFS(B2:B5,A2:A5,"<>Skip")',
-        '=SUMIF(A2:A5,"<>Skip",B2:B5)',
-        '=SUMIFS(B2:B5,A2:A5,"<>Skip")',
-        '=COUNTIF(A2:A5,"<>Skip")',
-        '=COUNTIFS(A2:A5,"<>Skip")',
+        f'=AVERAGEIF(A2:A5,{criterion},B2:B5)',
+        f'=AVERAGEIFS(B2:B5,A2:A5,{criterion})',
+        f'=_xlfn.MAXIFS(B2:B5,A2:A5,{criterion})',
+        f'=_xlfn.MINIFS(B2:B5,A2:A5,{criterion})',
+        f'=SUMIF(A2:A5,{criterion},B2:B5)',
+        f'=SUMIFS(B2:B5,A2:A5,{criterion})',
+        f'=COUNTIF(A2:A5,{criterion})',
+        f'=COUNTIFS(A2:A5,{criterion})',
         "=D1*3",
         "=D2+D3-D4",
         "=SUM(B2:B5)",

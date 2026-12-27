@@ -99,47 +99,30 @@ export function ChatLog({
 
   const messageActions = useMessageActions(items, turnInFlight, onEditMessage, onRewindMessage);
   const onScroll = useFollowEnd(scrollRef, endRef, items, items[items.length - 1]?.kind === "user");
-  // Revealing older history above never moves the viewport (see the scroll-anchoring effect
-  // below, which handles that case on its own terms).
-
-  // Keeps whatever the user was already looking at pinned in place when
-  // a new batch of older messages is prepended above it -- without this,
-  // the browser's own default scroll-anchoring is inconsistent across a
-  // prepend this large (a whole turn's worth of new DOM nodes above the
-  // current scrollTop), and the viewport visibly jumps. Captures height
-  // *before* the prepend (in onLoadOlder's own caller, App.tsx, via the
-  // ref read here at layout time -- scrollHeight already reflects the
-  // old, pre-prepend DOM on this effect's first run for a given
-  // olderItems change) and restores the equivalent scrollTop after.
-  const prevOlderScrollHeight = useRef<number | null>(null);
+  // Keep a real row in place across a prepend, even if the window was resized
+  // since the previous batch. A fresh replay removes that row and its anchor.
+  const anchor = useRef<{ row: Element; offset: number } | null>(null);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
-    if (prevOlderScrollHeight.current !== null) {
-      el.scrollTop += el.scrollHeight - prevOlderScrollHeight.current;
+    const saved = anchor.current;
+    if (!el || !saved || olderStatus === "loading") return;
+    anchor.current = null;
+    if (el.contains(saved.row)) {
+      const offset = saved.row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+      el.scrollTop += offset - saved.offset;
     }
-    prevOlderScrollHeight.current = el.scrollHeight;
-  }, [olderItems]);
+  }, [items, olderItems, olderStatus]);
 
-  // Auto-loads on scroll-up instead of a manual button -- a ref (not
-  // onLoadOlder in the dependency array) holds the latest callback so
-  // this effect only re-subscribes when olderStatus itself actually
-  // changes, not on every unrelated parent re-render (App.tsx's
-  // onLoadOlderMessages is a fresh closure each render); without that,
-  // a render happening to land while still "idle" and still scrolled
-  // near the top would fire a duplicate load before the first one's own
-  // "loading" status had a chance to propagate back down and stop it.
-  // Checks once immediately on entering "idle" (not just on a scroll
-  // event) so a thread short enough that its content doesn't even fill
-  // the viewport -- already effectively "at the top" -- still loads
-  // without requiring an actual scroll gesture first.
   const onLoadOlderRef = useRef(onLoadOlder);
   onLoadOlderRef.current = onLoadOlder;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el || olderStatus !== "idle") return;
     const checkAndLoad = () => {
-      if (el.scrollTop < SCROLL_LOAD_OLDER_THRESHOLD_PX) onLoadOlderRef.current();
+      if (anchor.current || el.scrollTop >= SCROLL_LOAD_OLDER_THRESHOLD_PX) return;
+      const row = el.firstElementChild?.firstElementChild;
+      if (row) anchor.current = { row, offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop };
+      onLoadOlderRef.current();
     };
     checkAndLoad();
     el.addEventListener("scroll", checkAndLoad);
@@ -153,7 +136,7 @@ export function ChatLog({
 
   return (
     <ChatContexts connectorTools={connectorTools} folderActions={folderActions ?? null} cards={cards} items={items} olderItems={olderItems}>
-    <div data-testid="chat-log" className="flex-1 overflow-y-auto" ref={scrollRef} onScroll={onScroll}>
+    <div data-testid="chat-log" className={olderStatus === "none" ? "flex-1 overflow-y-auto" : "flex-1 overflow-y-auto [overflow-anchor:none]"} ref={scrollRef} onScroll={onScroll}>
       <div className="mx-auto flex w-full max-w-[880px] flex-col gap-3 px-4 py-4">
         {olderStatus === "loading" && (
           <p className="self-center text-xs text-[var(--muted)]">{chat("earlier")}</p>

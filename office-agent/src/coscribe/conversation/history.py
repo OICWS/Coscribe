@@ -40,14 +40,8 @@ if TYPE_CHECKING:
     from ..config import Settings
     from .approvals import ApprovalDecider
 
-# Shared between _handle_compact (which writes it as the first message of
-# a fresh epoch) and send_history (which checks for it, below) -- lets
-# send_history answer "might this thread have older history to page
-# through" with an O(1) check on just the current checkpoint's own first
-# message, instead of load_older_messages' own full backward walk (real,
-# live-reported bug this avoids: the frontend used to offer "load older
-# messages" unconditionally on *every* thread, including a brand new one
-# with nothing to load).
+# The summary at the start of a compacted epoch signals that archived turns may
+# exist. Other threads can skip the backward walk through earlier checkpoints.
 _COMPACT_NOTE_PREFIX = "[Earlier conversation compacted to save context.]"
 
 
@@ -187,6 +181,10 @@ class _Epoch(NamedTuple):
     known: set[str]
 
 
+def _fingerprint(entry: dict[str, Any]) -> bytes:
+    return hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).digest()
+
+
 class _View(NamedTuple):
     checkpoint: str | None
     ids: tuple[str, ...]
@@ -201,9 +199,7 @@ class _View(NamedTuple):
             (page.cursor or {}).get("configurable", {}).get("checkpoint_id"),
             tuple(m.id for m in page.transcript.messages),
             tuple(e.get("message_id") for e in users),
-            tuple(
-                hashlib.sha256(json.dumps(user, sort_keys=True).encode()).digest() for user in users
-            ),
+            tuple(_fingerprint(user) for user in users),
         )
 
 
@@ -211,6 +207,44 @@ class _Target(NamedTuple):
     view: _View
     key: str
     ordinal: int
+
+
+_PAGE_SIZE = 40
+
+
+class _Display:
+    """One socket's active epoch. Keep proof of the authorized replay, never its text."""
+
+    def __init__(self, host: HistoryHost, view: _View, entries: list[dict[str, Any]]) -> None:
+        self.view = view
+        self.next_cursor = ""
+        self.hidden = set(view.users)
+        self.remaining = [_fingerprint(e) for e in entries]
+        source = CheckpointConversations(host.checkpointer, lambda _: host.history_scope())
+        self.pages = source.stored_pages(host.thread_id, limit=_PAGE_SIZE)
+
+    async def take(self) -> list[dict[str, Any]]:
+        page = await anext(self.pages, None)
+        if page is None or page.checkpoint_id != self.view.checkpoint:
+            raise CheckpointConversations.FullHistoryRequired
+        entries = page.transcript.entries
+        # Only one-to-one text rows qualify. Recheck the scoped entries against the
+        # full identity proof before making any previously unloaded user editable.
+        if not entries or len(entries) != len(page.transcript.messages):
+            raise CheckpointConversations.FullHistoryRequired
+        for message, entry in zip(page.transcript.messages, entries, strict=True):
+            if entry["kind"] == "user":
+                if message.id not in self.hidden:
+                    raise CheckpointConversations.FullHistoryRequired
+                entry["message_id"] = message.id
+                self.hidden.remove(message.id)
+        if self.remaining[-len(entries) :] != [_fingerprint(e) for e in entries]:
+            raise CheckpointConversations.FullHistoryRequired
+        del self.remaining[-len(entries) :]
+        if bool(self.remaining) != page.has_more or bool(self.hidden) != page.has_more:
+            raise CheckpointConversations.FullHistoryRequired
+        self.next_cursor = uuid.uuid4().hex if page.has_more else ""
+        return entries
 
 
 class ConversationHistory:
@@ -223,6 +257,7 @@ class ConversationHistory:
         self._view: _View | None = None
         self._view_id: str | None = None
         self._requests: set[str] = set()
+        self._display: _Display | None = None
 
     def use_message_ids(self, enable: bool) -> None:
         self._view_id = uuid.uuid4().hex if enable else None
@@ -230,20 +265,41 @@ class ConversationHistory:
     def title_path(self) -> Path:
         return thread_file(self._host.settings.state_dir, self._host.thread_id, ".title")
 
-    async def send_history(self, websocket: EventSink) -> None:
-        """One-shot replay of this thread's checkpointed messages, sent
-        once right after send_state on every fresh WS connection (see
-        app.py's ws_endpoint) -- fixes a real, live-reported bug: the
-        chat log was otherwise only ever built up from live events during
-        the *current* connection, so switching to (or reconnecting to) an
-        existing thread showed a blank pane even though the model still
-        remembered the whole conversation. See serialize_history_for_ws_lg
-        for the entry shape and what's deliberately not perfectly handled
-        (a /compact'd thread's synthetic summary message).
+    async def _first_page(self, replay: dict[str, Any], view: _View, messages: list[Any]) -> None:
+        # A plan, tool result, attachment or compacted epoch can supply controls
+        # elsewhere in the tab. Keep its existing complete replay.
+        entries = replay["entries"]
+        if (
+            not view.checkpoint
+            or not view.users
+            or not all(view.users)
+            or len(entries) <= _PAGE_SIZE
+            or len(entries) != len(messages)
+            or entries[-1]["kind"] != "agent"
+            or any(
+                m.type not in ("human", "ai")
+                or getattr(m, "tool_calls", None)
+                or m.response_metadata.get("coscribe_open_file")
+                for m in messages
+            )
+            or any(
+                e["kind"] not in ("user", "agent")
+                or e.keys() - {"kind", "text", "sent_at", "message_id"}
+                for e in entries
+            )
+        ):
+            return
+        display = _Display(self._host, view, entries)
+        latest = await display.take()
+        if self._view is not view or self._host._turn_lock.locked():
+            raise CheckpointConversations.FullHistoryRequired
+        if display.next_cursor:
+            self._display = display
+            replay.update(entries=latest, has_older=True, page_cursor=display.next_cursor)
 
-        A brand-new thread has no checkpointed messages yet, so this is a
-        harmless no-op "history" event with an empty list -- no special
-        casing needed for the new-thread path."""
+    async def send_history(self, websocket: EventSink, *, paged: bool = False) -> None:
+        """Keep the full graph proof for identity and approvals even on a paged connection."""
+        self._display = None
         page = await chat_turn.history_page(self._host.lg_agent, self._host.config)
         raw = page.transcript
         scope = self._host.history_scope()
@@ -257,11 +313,7 @@ class ConversationHistory:
         )
         self._history_boundary_config = None
         self._history_known_message_ids = None
-        # O(1) proxy for "does load_older_messages have anything to find"
-        # -- a real full-history walk (that method's own, correct way to
-        # know for sure) is too expensive to do unconditionally on every
-        # connect; see _COMPACT_NOTE_PREFIX's own comment for why this
-        # check is safe and accurate in practice.
+        # Only a summary can precede an archived epoch.
         first_message = messages[0] if messages else None
         has_older = _is_compaction_summary(first_message)
         entries = serialize_history_for_ws_lg(
@@ -281,6 +333,21 @@ class ConversationHistory:
             self._view = _View.capture(page, entries)
         if older_entries is not None:
             replay["older_entries"] = older_entries
+        elif (
+            paged
+            and self._view
+            and not page.paused
+            and not self._host._turn_lock.locked()
+            and not self._host._approvals.open_prompts
+            and prompt is None
+            and show_pending
+        ):
+            try:
+                await self._first_page(replay, self._view, raw.messages)
+            except CheckpointConversations.FullHistoryRequired:
+                # The head or grants may have changed during the asynchronous read.
+                await self.send_history(websocket)
+                return
         await websocket.send_json(replay)
         # The replay replaces what the tab shows; a turn still waiting on a
         # question or approval (a run's, an investigation's) asks this tab too.
@@ -292,7 +359,35 @@ class ConversationHistory:
                 continue
             await websocket.send_json(event)
 
-    async def load_older_messages(self, websocket: EventSink) -> None:
+    async def load_older_messages(
+        self, websocket: EventSink, page_cursor: str | None = None
+    ) -> None:
+        display = self._display
+        if display is not None or page_cursor is not None:
+            if not display or not page_cursor or page_cursor != display.next_cursor:
+                return
+            try:
+                entries = await display.take()
+                if display.view is not self._view:
+                    raise CheckpointConversations.FullHistoryRequired
+            except CheckpointConversations.FullHistoryRequired:
+                if self._display is display:
+                    await self.send_history(websocket)
+                return
+            if self._display is not display:
+                return
+            batch: dict[str, Any] = {
+                "type": "older_messages",
+                "entries": entries,
+                "page_cursor": page_cursor,
+                "has_more": bool(display.next_cursor),
+            }
+            if display.next_cursor:
+                batch["next_cursor"] = display.next_cursor
+            else:
+                self._display = None
+            await websocket.send_json(batch)
+            return
         older = await self._take_older_messages()
         await websocket.send_json(
             {
@@ -321,13 +416,8 @@ class ConversationHistory:
             return []
         self._history_boundary_config = older.cursor
         self._history_known_message_ids = older.known
-        # has_more is a hint to keep offering "load older", not a real
-        # lookahead -- true whenever this call itself found a batch, even
-        # on the very last one (confirming there's truly nothing earlier
-        # would mean walking one epoch further just to check, every time).
-        # An empty result is the one unambiguous "nothing left" signal;
-        # the frontend is expected to stop offering it only then, not on
-        # has_more alone.
+        # For archived epochs, a nonempty batch keeps has_more true. Waiting for an
+        # empty batch avoids walking an extra checkpoint chain on every request.
         return CheckpointConversations.visible_messages(older.messages, self._host.history_scope())
 
     async def _older_epoch(
@@ -468,6 +558,7 @@ class ConversationHistory:
             return
         await chat_turn.remove_history(self._host.lg_agent, self._host.config)
         self._view = None
+        self._display = None
         self._host.reset_context_usage()
         await websocket.send_json({"type": "cleared"})
 
@@ -598,6 +689,7 @@ class ConversationHistory:
             or frame.get("view_id") != self._view_id
             or not isinstance(key, str)
             or not key
+            or (self._display is not None and key in self._display.hidden)
             or view.users.count(key) != 1
         ):
             return None
@@ -684,6 +776,8 @@ class ConversationHistory:
                 if self._view_id is not None:
                     reply.update(message_id=target.key, view_id=self._view_id)
                 await websocket.send_json(reply)
+                if self._display:
+                    await self.send_history(websocket)
 
     async def fork_into(self, thread_id: str) -> str | None:
         """Copies this conversation into the empty thread `thread_id`. Only the current context
