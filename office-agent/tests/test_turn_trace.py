@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 from coscribe.conversation import turn_record
 from coscribe.conversation.turn_record import TurnRecorder, turns_path
@@ -32,7 +32,9 @@ def test_a_turn_is_one_line_with_its_calls_tokens_and_tools(tmp_path: Path) -> N
     recorder.model_call()
     recorder.tool("Read", is_error=False, result="the file's text")
     recorder.tool("Read", is_error=True, result="No such file: plan.docx")
-    recorder.usage({"input_tokens": 150, "output_tokens": 5})
+    recorder.usage(
+        {"input_tokens": 150, "output_tokens": 5, "input_token_details": {"cache_read": 0}}
+    )
     recorder.model_call()
     recorder.finish(stopped=False)
 
@@ -53,14 +55,55 @@ def test_a_turn_is_one_line_with_its_calls_tokens_and_tools(tmp_path: Path) -> N
     assert line["started"].endswith("+00:00")
 
 
-def test_a_provider_that_reports_no_usage_adds_no_tokens(tmp_path: Path) -> None:
+def test_missing_usage_is_unknown_even_when_another_call_reported_it(tmp_path: Path) -> None:
     recorder = _recorder(tmp_path)
     recorder.usage(None)
     recorder.model_call()
     recorder.finish(stopped=False)
     [line] = _lines(tmp_path)
     assert line["model_calls"] == 1
-    assert line["input_tokens"] == 0
+    assert line["outcome"] == "completed"
+    assert (line["input_tokens"], line["cached_tokens"], line["output_tokens"]) == (None,) * 3
+
+    recorder = _recorder(tmp_path)
+    recorder.usage(
+        {"input_tokens": 9, "output_tokens": 3, "input_token_details": {"cache_read": 4}}
+    )
+    recorder.model_call()
+    recorder.usage({"input_tokens": 6, "output_tokens": 0})
+    recorder.model_call()
+    recorder.finish(stopped=False)
+    line = _lines(tmp_path)[-1]
+    assert (line["input_tokens"], line["cached_tokens"], line["output_tokens"]) == (15, None, 3)
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+def test_usage_in_the_model_update_is_counted_once(tmp_path: Path, streamed: bool) -> None:
+    recorder = _recorder(tmp_path)
+    usage = {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10}
+    if streamed:
+        recorder.count("messages", (AIMessageChunk(content="a"), {}))
+        recorder.count("messages", (AIMessageChunk(content="b", usage_metadata=usage), {}))
+    reply = AIMessage(content="ab", usage_metadata=usage)
+    recorder.count("updates", {"model": {"messages": [reply]}})
+    recorder.finish(stopped=False)
+    [line] = _lines(tmp_path)
+    assert (line["model_calls"], line["input_tokens"], line["output_tokens"]) == (1, 8, 2)
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_unfinished_chunks_keep_reported_usage_without_claiming_success(
+    tmp_path: Path, stopped: bool
+) -> None:
+    recorder = _recorder(tmp_path)
+    for amount in (2, 3):
+        usage = {"input_tokens": 0, "output_tokens": amount, "total_tokens": amount}
+        recorder.count("messages", (AIMessageChunk(content="partial", usage_metadata=usage), {}))
+    recorder.finish(stopped=stopped)
+    [line] = _lines(tmp_path)
+    assert line["outcome"] == ("stopped" if stopped else "error")
+    assert line["error"] == (None if stopped else "EOFError")
+    assert (line["model_calls"], line["input_tokens"], line["output_tokens"]) == (1, 0, 5)
 
 
 def test_a_successful_result_is_never_written(tmp_path: Path) -> None:
