@@ -35,15 +35,15 @@ Use Python 3.11.5 or later and [uv](https://docs.astral.sh/uv/). One installatio
 includes Excel and PDF reading, PowerPoint creation, checking and editing, and Dashboard
 validation and offline export, plus local comparison of Excel, PowerPoint, Word and PDF edits.
 
-The adapter pins all five engines to its own version. Install 0.2.0 from PyPI and
+The adapter pins all five engines to its own version. Install 0.2.1 from PyPI and
 check the command.
 
 ```sh
-uv tool install coscribe-mcp==0.2.0
+uv tool install coscribe-mcp==0.2.1
 coscribe-mcp --help
 ```
 
-For a single run, use `uvx coscribe-mcp@0.2.0 --root /path/to/shared-documents`.
+For a single run, use `uvx coscribe-mcp@0.2.1 --root /path/to/shared-documents`.
 
 The server is also listed in the official
 [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=coscribe) as
@@ -191,6 +191,9 @@ and a program's own bookkeeping, so a clean receipt does not prove the files are
 Bookkeeping means values every save writes again, such as revision IDs, page and word
 counts and calculation chains. This holds from 0.2.1: 0.2.0 compares a list of known fields,
 so its clean receipt can miss a change.
+
+A PowerPoint `text` or `cell` target covers the text together with its size, color and other
+formatting. If only the words should change, look at the formatting yourself.
 
 For a PDF, use `{"page": 2, "field": "content"}` for marks such as a footer,
 `{"page": 2, "field": "annotations"}` for annotations and links, `{"field_name": "customer"}`
