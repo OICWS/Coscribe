@@ -736,6 +736,14 @@ DuckDuckGo's own anti-bot response (an HTTP 202 with no real results)
 returning an empty search for a live query -- switching to `"auto"`
 means one engine's soft block no longer empties the whole search.
 
+Optionally, `WebSearch` can ask You.com first. Set
+`COSCRIBE_WEB_SEARCH_BACKEND=youcom` in the environment or `.env`. If
+`YDC_API_KEY` is set too, the search uses You.com's Search API with that
+key; otherwise it uses You.com's keyless MCP endpoint, with no key. If
+You.com fails or finds nothing, the search continues with the free engines
+and the model provider fallback as usual, and an error names both. Without
+the setting, nothing changes and You.com is never contacted.
+
 ## The browser (desktop app)
 
 In the desktop app, Coscribe has its own browser: the **Browser panel**

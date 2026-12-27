@@ -9,7 +9,8 @@ waiting for one of several texts in `_browser_forms.py`; dragging and the AI's o
 page as a picture, a click by position and the text by a label in `_browser_look.py`),
 `WebSearch` and `WebFetch` (`websearch.py`; the free engines asked at once under one
 deadline, and what a failed search says, in `_search.py`; the fallback through the person's
-model provider's own search and fetch API in `_provider_search.py`), `HttpRequest` with secret substitution
+model provider's own search and fetch API in `_provider_search.py`; the optional
+You.com search, off unless `COSCRIBE_WEB_SEARCH_BACKEND=youcom`, in `_youcom_search.py`), `HttpRequest` with secret substitution
 (`http_request.py`) and licensed image search and download (`images.py`,
 `_licensed_image_search.py`). Does not own the browser panel or its routes (`web/`), the proxy
 setting (`runtime/proxy.py`) or secret storage (`runtime/`).

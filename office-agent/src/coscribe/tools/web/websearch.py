@@ -24,6 +24,7 @@ from ...runtime import NetworkGuard, configured_proxy, tool_metadata, without_cr
 from . import _search
 from ._network import online_only, request_hooks
 from ._provider_search import CustomProviders, ProviderSearchError, provider_search
+from ._youcom_search import YouComSearchError, youcom_enabled, youcom_search
 
 DEFAULT_MAX_RESULTS = 5
 _SEARCH_RETRY_SECONDS = 1.5
@@ -46,9 +47,25 @@ def web_search(query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[dict[
 def _web_search(
     query: str, max_results: int, custom_providers: CustomProviders | None
 ) -> list[dict[str, str]]:
+    youcom_failure: YouComSearchError | None = None
+    if youcom_enabled():
+        try:
+            found = youcom_search(query, max_results)
+        except YouComSearchError as failure:
+            youcom_failure = failure
+        else:
+            if found:
+                return found
+            youcom_failure = YouComSearchError("You.com found nothing.")
     try:
         results = _free_search(query, max_results)
-    except (_search.SearchUnreachableError, _search.SearchEmptyError) as exc:
+    except (_search.SearchUnreachableError, _search.SearchEmptyError) as engine_failure:
+        # The engines' own error, so the provider fallback below reads the same as before.
+        exc: _search.SearchUnreachableError | _search.SearchEmptyError = engine_failure
+        if youcom_failure is not None:
+            exc = type(engine_failure)(
+                f"Searching through You.com failed: {youcom_failure} {engine_failure}"
+            )
         # Looked up only now: the settings and the keychain aren't read while the engines answer.
         try:
             provider = provider_search(custom_providers)
@@ -58,7 +75,21 @@ def _web_search(
             if isinstance(exc, _search.SearchEmptyError):
                 # Engines turn a query away now and then and answer it moments later.
                 time.sleep(_SEARCH_RETRY_SECONDS)
-                results = _free_search(query, max_results)
+                try:
+                    results = _free_search(query, max_results)
+                except (
+                    _search.SearchUnreachableError,
+                    _search.SearchEmptyError,
+                ) as retry_failure:
+                    if youcom_failure is None:
+                        raise
+                    # The retry's own error would otherwise drop You.com's.
+                    raise type(retry_failure)(
+                        f"Searching through You.com failed: {youcom_failure} {retry_failure}"
+                    ) from retry_failure
+            elif youcom_failure is not None:
+                # The bare raise below would re-raise the engines' own error and drop You.com's.
+                raise exc from engine_failure
             else:
                 raise
         else:
