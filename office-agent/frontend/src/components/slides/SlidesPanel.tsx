@@ -1,4 +1,6 @@
-import { SlideDeckIcon } from "./slideIcons";
+import { copy } from "./copy";
+import { RedoIcon } from "../icons";
+import { RestoreEditsIcon, SlideDeckIcon } from "./slideIcons";
 import { COLLAPSED_CLUSTER_WIDTH, DRAWS_TITLE_BAR } from "../../lib/titleBar";
 import { pictureInput } from "./slidePictures";
 import { PreviewHover } from "./SlideGuides";
@@ -22,7 +24,7 @@ import { NativeSlideEditor, type NativeControls } from "./NativeSlideEditor";
 import { SlideRecovery, slideWriter } from "./SlideRecovery";
 import { SlideEditor } from "./SlideEditor";
 import { SlideInsertBar } from "./SlideInsertBar";
-import { UndoSlideEditsDialog } from "./UndoSlideEditsDialog";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { NewSlideDialog } from "./NewSlideDialog";
 import { useSlideArranging } from "./useSlideArranging";
 import { useSlideDeck } from "./useSlideDeck";
@@ -705,7 +707,17 @@ function SlidesOverlays({
         />
       )}
       {discardFor && discardFor === actions.history.version && (
-        <UndoSlideEditsDialog
+        <ConfirmDialog
+          title={copy("undoMyEditsTitle")}
+          description={copy("undoMyEditsDescription")}
+          cancelLabel={copy("cancelUndoMyEdits")}
+          confirmLabel={copy("discardMyEdits")}
+          tone="neutral"
+          details={{
+            icon: <RestoreEditsIcon className="size-5" />,
+            closeLabel: copy("close"),
+            hint: <><RedoIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{copy("redoMyEditsHint")}</>,
+          }}
           onCancel={() => setDiscardFor(null)}
           onConfirm={() => {
             setDiscardFor(null);

@@ -11,7 +11,9 @@ used to switch to English in a Chinese session.
   save and explains how to bring the edits back.
 - The file menu and confirmation share a history icon. The web viewer
   leaves room for the navigation toggle in the upper left. The dialog
-  focuses Cancel, supports Escape and separates Redo from the main action.
+  uses the shared ConfirmDialog with optional details. It focuses Cancel,
+  supports Escape and separates Redo from the main action. Existing
+  confirmations keep their previous appearance and actions.
 - Two browser tests move a card, cancel the dialog, undo the edits and redo.
   They check the saved source at each step. Before and after screenshots
   in both languages and colour schemes are under docs/log/screenshots.
