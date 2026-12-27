@@ -26,6 +26,78 @@ class ProviderSearchError(RuntimeError):
     """The provider's search or fetch failed; the message says which and why."""
 
 
+def _search_json(name: str, url: str, api_key: str, body: dict[str, Any]) -> dict[str, Any]:
+    # The error response or transport exception can echo sensitive request data. Give the
+    # model the status and a diagnosis, never the untrusted answer or proxy credentials.
+    try:
+        with httpx.Client(
+            proxy=configured_proxy(url), timeout=_TIMEOUT, follow_redirects=False
+        ) as client:
+            response = client.post(url, json=body, headers={"Authorization": f"Bearer {api_key}"})
+    except httpx.TimeoutException:
+        raise ProviderSearchError(f"{name} search timed out.") from None
+    except (httpx.HTTPError, ValueError):
+        raise ProviderSearchError(f"{name} couldn't be reached.") from None
+    reasons = {
+        401: "didn't accept the API key",
+        402: "account has no balance left",
+        403: "refused the search",
+        429: "rate limit was reached",
+    }
+    if response.status_code in reasons:
+        raise ProviderSearchError(f"{name} {reasons[response.status_code]}.")
+    if response.status_code != 200:
+        raise ProviderSearchError(f"{name} search answered HTTP {response.status_code}.")
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise ProviderSearchError(f"{name} answered with something that isn't a result.")
+    return data
+
+
+def _results(
+    name: str,
+    data: dict[str, Any],
+    field_name: str,
+    url_field: str,
+    snippet_field: str,
+    api_key: str,
+) -> list[dict[str, str]]:
+    items = data.get(field_name)
+    if not isinstance(items, list):
+        raise ProviderSearchError(f"{name} answered with something that isn't a result.")
+    found = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        url = item.get(url_field)
+        if not isinstance(url, str) or (api_key and api_key in url):
+            continue
+        try:
+            parts = urlsplit(url)
+            if (
+                parts.scheme not in ("http", "https")
+                or not parts.hostname
+                or parts.username is not None
+            ):
+                continue
+        except ValueError:
+            continue
+        result = {
+            "title": str(item.get("title") or ""),
+            "url": url,
+            "snippet": str(item.get(snippet_field) or item.get("summary") or ""),
+        }
+        if api_key:
+            result = {key: value.replace(api_key, "[redacted]") for key, value in result.items()}
+        found.append(result)
+    if items and not found:
+        raise ProviderSearchError(f"{name} returned no usable search results.")
+    return found
+
+
 @dataclass(frozen=True)
 class DeepSeekSearch:
     """DeepSeek's search API: `{query, count}` in, `results` of title, url and snippet out."""
@@ -69,22 +141,13 @@ class DeepSeekSearch:
         return data
 
     def search(self, query: str, max_results: int) -> list[dict[str, str]]:
-        data = self._post(
-            self.search_path,
+        data = _search_json(
+            self.name,
+            f"{self.origin}{self.search_path}",
+            self.api_key,
             {"query": query[:_MAX_QUERY_CHARS], "count": max(1, min(max_results, 50))},
         )
-        items = data.get("results") or []
-        if not isinstance(items, list):
-            raise ProviderSearchError(f"{self.name} answered with something that isn't a result.")
-        return [
-            {
-                "title": str(item.get("title") or ""),
-                "url": str(item.get("url") or ""),
-                "snippet": str(item.get("snippet") or item.get("summary") or ""),
-            }
-            for item in items
-            if isinstance(item, dict)
-        ]
+        return _results(self.name, data, "results", "url", "snippet", self.api_key)
 
     def fetch(self, url: str) -> tuple[str, str]:
         """(title, the page as markdown)."""
