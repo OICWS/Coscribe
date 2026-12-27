@@ -30,7 +30,7 @@ from ..._known_fields import refuse_unknown_fields
 from ..._native_docx_tracks._constants import unused_ids
 from ..._native_docx_tracks.spans import line_breaks, own_runs, paragraph_items
 from ..._native_docx_tracks.tracks import _norm, _span
-from ._tracked import TEXT, Revision, other_changes, place, revisions, settle
+from ._tracked import MARK, TEXT, Revision, other_changes, place, revisions, settle
 
 _COMMENT_MARKS = {f"{W}commentRangeStart", f"{W}commentRangeEnd"}
 _TEXT_CAP = 400
@@ -99,6 +99,15 @@ def _listed(revision: Revision, under: str) -> dict[str, object]:
     }
 
 
+def _inserted_in(change: Revision) -> tuple[Any, str] | None:
+    """The paragraph and author shared by an inserted end and its text."""
+    if change.kind == "insert":
+        paragraph = next(change.element.iterancestors(f"{W}p"), None)
+        if paragraph is not None:
+            return paragraph, change.author
+    return None
+
+
 def read_review(data: bytes) -> dict[str, Any]:
     pkg = Package(data)
     changes: list[dict[str, object]] = []
@@ -109,11 +118,19 @@ def read_review(data: bytes) -> dict[str, Any]:
     for _, root in pkg.stories():
         open_ranges: set[str] = set()
         heading = ""
+        end: tuple[Any, str] | None = None
         for el in root.iter():
             if el.tag == f"{W}p" and _is_heading(el):
                 heading = _text(el)
             elif el in listed:
-                changes.append(_listed(listed[el], heading))
+                change = listed[el]
+                # Word stores the end in the paragraph properties, before the text.
+                # List the inserted text first so rejecting it leaves no join to make.
+                if end is not None and change.of == TEXT and _inserted_in(change) == end:
+                    changes.insert(-1, _listed(change, heading))
+                else:
+                    changes.append(_listed(change, heading))
+                    end = _inserted_in(change) if change.of == MARK else None
             elif el.tag == f"{W}commentRangeStart":
                 open_ranges.add(el.get(f"{W}id", ""))
             elif el.tag == f"{W}commentRangeEnd":
@@ -140,7 +157,8 @@ def read_review(data: bytes) -> dict[str, Any]:
             "replies": [],
         }
         items.append(item)
-        if thread.get("root", para_id) == para_id:
+        # Classic comments lack paragraph IDs. An empty key would link unrelated comments.
+        if para_id and thread.get("root", para_id) == para_id:
             by_para[para_id] = item
     first = []
     for comment, item in zip(comments, items, strict=True):

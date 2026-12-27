@@ -75,6 +75,8 @@
   "about_docs": "文档旁边的版本、评论和图片。删除文档时会一起删除。",
   "name_chat_database": "对话",
   "about_chat_database": "所有对话的消息。删除对话后，空出的空间会留给新对话使用。",
+  "name_workspace_memory": "工作区记忆",
+  "about_workspace_memory": "各工作区的初始目标、自动记忆设置和记忆文件确认记录。",
   "name_web_pictures": "网页截图",
   "about_web_pictures": "Coscribe 在浏览器里看到的画面，会显示在对话和运行记录里。",
   "name_keys": "密钥和登录信息",

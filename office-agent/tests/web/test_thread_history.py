@@ -24,6 +24,7 @@ from .helpers import (
     _client_lg,
     _receive_until,
     _tool_call,
+    _turn_event,
     _unstamped,
 )
 
@@ -82,6 +83,12 @@ def test_stop_mid_tool_closes_the_orphaned_tool_call_instead_of_breaking_the_thr
                 ws.receive_json()  # state
                 ws.receive_json()  # history
                 ws.send_json({"type": "user_message", "text": "search the manual"})
+                # The tool's start signal only has meaning once the app announces this call.
+                assert _turn_event(ws) == {
+                    "type": "tool_started",
+                    "tool_name": "Grep",
+                    "arguments": {"query": "Error code"},
+                }
                 assert started.wait(timeout=5), "tool never started"
                 ws.send_json({"type": "stop"})
                 stopped = _receive_until(ws, "agent_message")[-1]

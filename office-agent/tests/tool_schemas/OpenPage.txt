@@ -1,0 +1,6 @@
+OpenPage
+found through ToolSearch
+READ | browser
+parameters: desktop_layout?:boolean|null, tab_id?:integer|string, url:string
+parameter schema: 692 chars, sha256 f8802c854a
+description: 128 chars, sha256 8e77670970

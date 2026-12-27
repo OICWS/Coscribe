@@ -89,3 +89,9 @@ it("keeps the existing read path for ordinary callers and no child targets for f
   expect(request.mock.calls[0][0]).toBe("/api/threads/chat/slides/0/parts?path=deck");
   expect((await read()).groups).toBeNull();
 });
+
+it("leaves the drawing's background outside the icons available for ordinary editing", async () => {
+  vi.stubGlobal("fetch", async () => Response.json(page));
+  const { groups } = await read();
+  expect(groups!.hit(0, 70, 80)).toBeNull();
+});

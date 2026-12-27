@@ -196,6 +196,7 @@ class CellPatch:
         _refuse_bound_cells(self.workbook, self.values, self.old_formulas)
         self.references = References(self.workbook)
         self.texts = {cell: text for cell, text, _ in formulas(self.workbook)}
+        self.expanded: dict[Cell, str] = {}
         refuse_waiting_formulas(self.entries, self.added, self.texts, self.values)
         stale = {
             cell
@@ -376,7 +377,15 @@ class CellPatch:
                 if cell in self.affected:
                     # A shared formula stands in full only in its first cell.
                     formula.attrib.clear()
-                    formula.text = self.texts[cell]
+                    # A split shared formula needs its original text on disk. Only
+                    # the calculation copy needs the full sum range of a SUMIF.
+                    text = self.texts[cell]
+                    calculation = self.references.calculation_text(text, cell)
+                    if calculation is not None and calculation != text:
+                        self.expanded[cell] = text
+                        formula.text = calculation
+                    else:
+                        formula.text = text
                 else:
                     node.remove(formula)
             changed[self.parts[sheet]] = etree.tostring(root, encoding="UTF-8")

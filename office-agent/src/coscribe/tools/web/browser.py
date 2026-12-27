@@ -670,7 +670,9 @@ def _page_tools(
         browser, as the page's own scripts would, and return its value
         (awaited if it's a promise). For reading what a snapshot doesn't
         show or doing what clicks can't; prefer the other browser tools
-        when they can do the job.
+        when they can do the job. Return bounded text (at most 5,000 characters);
+        for longer read-only results, return numbered portions or a specific field.
+        Do not repeat scripts that may have changed the page just to see their output.
 
         Args:
             tab_id: runtime tab id or saved name; 0 uses the automation-selected page
@@ -684,7 +686,12 @@ def _page_tools(
         if len(value) > _EVALUATE_CHARS:
             value = (
                 f"{value[:_EVALUATE_CHARS]}\n[... {len(value) - _EVALUATE_CHARS} more "
-                "characters -- return less, e.g. a slice or a count]"
+                "characters of the returned value omitted. If it was a read-only expression "
+                "and the page is unchanged, return the next part of that same text, e.g. "
+                "Array.from(document.body.innerText).slice(5000, 10000).join('') "
+                "for body text. For objects, slice Array.from(JSON.stringify(value)) "
+                "or return selected fields. Do not rerun a script with possible side effects "
+                "to recover its output; inspect the resulting page instead.]"
             )
         return with_tab(value, result)
 

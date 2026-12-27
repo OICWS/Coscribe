@@ -64,6 +64,37 @@ it("keeps the recorded duration fixed while another task keeps running", async (
   }
 });
 
+// The server sends no event for it, and the chat's own lines show these tasks too.
+it("says that the finished tasks were cleared", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const done: BackgroundScriptTask = {
+    task_id: "done", thread_id: "thread", language: "python", description: "Done", status: "succeeded",
+    started_at: "2026-12-07T08:00:00Z", finished_at: "2026-12-07T08:01:00Z", exit_code: 0, pid: null, note: null,
+  };
+  vi.spyOn(rest, "getSubAgentTasks").mockResolvedValue([]);
+  const list = vi.spyOn(rest, "getBackgroundScripts").mockResolvedValue([done]);
+  vi.spyOn(rest, "clearFinishedSubAgents").mockResolvedValue({ removed: 0 });
+  vi.spyOn(rest, "clearFinishedBackgroundScripts").mockImplementation(async () => {
+    list.mockResolvedValue([]);
+    return { removed: 1 };
+  });
+  const cleared = vi.fn();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(
+      <BackgroundTasksPanel threadId="thread" refreshKey={0} focusTaskId={null} onApprove={() => {}} onCleared={cleared} />,
+    ));
+    expect(cleared).not.toHaveBeenCalled();
+    await act(async () => container.querySelector<HTMLElement>('[aria-label="Clear finished"]')!.click());
+    expect(cleared).toHaveBeenCalledOnce();
+  } finally {
+    act(() => root.unmount());
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
+});
+
 // Bug 384: the card said "Searching the web" until the whole task ended.
 it("names a search only while the search has no result", async () => {
   const search = { tool_name: "WebSearch", arguments: { query: "Mount Everest" } };

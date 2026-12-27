@@ -18,6 +18,7 @@ import os
 from collections import Counter
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,9 @@ MAX_BRIEF_CHARS = 900
 _SKIP = frozenset({".git", ".coscribe", ".venv", "venv", "node_modules", "__pycache__", ".idea"})
 _MAX_ENTRIES = 400
 _EXAMPLES = 8
+# Only the work is shared. Each conversation still supplies its own folders, and a task
+# can only be awaited on its own loop. Match the on-disk store and its exact folder key.
+_IN_FLIGHT: dict[tuple[asyncio.AbstractEventLoop, Path, str], asyncio.Task[str]] = {}
 
 
 def _children(folder: Path) -> list[os.DirEntry[str]]:
@@ -115,6 +119,27 @@ class FolderBriefs:
     def get(self, folder: Path) -> dict[str, str] | None:
         return self._all().get(str(folder))
 
+    def start(self, folder: Path, side_model: Callable[[], Any]) -> asyncio.Task[str]:
+        loop = asyncio.get_running_loop()
+        key = loop, self._path, str(folder)
+        running = _IN_FLIGHT.get(key)
+        if running is not None and not running.done():
+            return running
+
+        async def write() -> str:
+            return await write_brief(side_model(), folder, self)
+
+        def finished(task: asyncio.Task[str]) -> None:
+            # A new "Read again" can arrive before this callback runs.
+            if _IN_FLIGHT.get(key) is task:
+                del _IN_FLIGHT[key]
+            _log_failure(task)
+
+        task = loop.create_task(write())
+        _IN_FLIGHT[key] = task
+        task.add_done_callback(finished)
+        return task
+
     def save(self, folder: Path, brief: str, signature: str) -> None:
         data = self._all(changing=True)
         data[str(folder)] = {
@@ -161,12 +186,12 @@ class FolderBriefKeeper:
             return False
         return kept is None or kept.get("signature") != signature
 
-    async def _write(self, folder: Path) -> str:
-        try:
-            return await write_brief(self._side_model(), folder, self._briefs)
-        except Exception:
+    def _finished(self, folder: Path, task: asyncio.Task[str]) -> None:
+        if self._writing.get(folder) is not task:
+            return
+        del self._writing[folder]
+        if not task.cancelled() and task.exception() is not None:
             self._failed[folder] = top_signature(folder)
-            raise
 
     def refresh(self, folders: Sequence[Path], *, again: bool = False) -> list[asyncio.Task[str]]:
         """Starts the briefs to write, in the background; a failure only leaves one unwritten.
@@ -181,8 +206,8 @@ class FolderBriefKeeper:
                 continue
             if not again and not self._stale(folder):
                 continue
-            task = asyncio.get_running_loop().create_task(self._write(folder))
-            task.add_done_callback(_log_failure)
+            task = self._briefs.start(folder, self._side_model)
+            task.add_done_callback(partial(self._finished, folder))
             self._writing[folder] = task
             started.append(task)
         return started
@@ -191,7 +216,8 @@ class FolderBriefKeeper:
         """The person asked for the brief again."""
         for task in self.refresh([folder], again=True):
             with contextlib.suppress(Exception):
-                await task
+                # Closing one panel must not cancel another conversation's brief.
+                await asyncio.shield(task)
         return self.shown([folder])[0]
 
     def shown(self, folders: Sequence[Path]) -> list[dict[str, Any]]:

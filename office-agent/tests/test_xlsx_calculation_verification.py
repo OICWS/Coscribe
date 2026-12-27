@@ -468,3 +468,332 @@ def test_name_errors_outside_the_saved_unchanged_formula_guard(
     else:
         assert result["receipt"]["new_errors"] == ["Sheet!B1 #NAME?"]
     assert load_workbook(path, data_only=True).active["B1"].value == "#NAME?"
+
+
+def _criteria_book(path: Path, *, short: bool = True, cached: bool = True) -> None:
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Skip", 1, "<>Skip"])
+    sheet.append(["7", 2, "Skip"])
+    sheet.append(["Keep", 4])
+    sheet["D1"] = '=SUMIF(A1:A3,"<>Skip",B1:B3)'
+    sheet["D2"] = '=SUMIFS(B1:B3,A1:A3,"<>sKiP")'
+    sheet["D3"] = '=COUNTIF(A1:A3,"<>Skip")'
+    sheet["D4"] = '=COUNTIFS(A1:A3,"<>Skip")'
+    sheet["D5"] = "=D1*10+D3"
+    sheet["D6"] = "=SUMIF(A1:A3,C1,B1:B3)"
+    sheet["D7"] = '=COUNTIFS(A1:A3,"<>"&C2)'
+    sheet["D8"] = '=SUMIFS(B1:B3,A1:A3,"<>Skip",B1:B3,">0")'
+    sheet["D9"] = '=COUNTIFS(B1:B3,">0",A1:A3,"<>Skip")'
+    if short:
+        sheet["D10"] = '=SUMIF(A1:A3,"<>Skip",B1)'
+        sheet["D11"] = '=SUMIF(A1:A3,"<>Skip",B1:B2)'
+    sheet["G1"] = "before"
+    book.create_sheet("Archive")["A1"] = "=3*19"
+    book.save(path)
+    results = [6, 6, 2, 2, 62, 6, 2, 6, 2] + ([6, 6] if short else [])
+    _seed(path, {f"D{i}": v for i, v in enumerate(results, 1)} if cached else {}, {"A1": 57})
+
+
+@pytest.mark.parametrize("value", [7, 0, -1.25, True, False, None, "=3+4", '=""', "=1/0"])
+def test_text_inequality_save_and_reopen(tmp_path: Path, value: Any) -> None:
+    from coscribe.tools.files import build_file_tools
+
+    path = tmp_path / "ledger.xlsx"
+    _criteria_book(path)
+    before = [c.value for c in load_workbook(path).active["D"]]
+    with ZipFile(path) as archive:
+        original = {
+            n: archive.read(n) for n in archive.namelist() if n != "xl/worksheets/sheet1.xml"
+        }
+    tools = {
+        t.__name__: t
+        for t in build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    }
+    tools["Read"](path=path.name, sheet="Sheet")
+    report = tools["WriteCells"](
+        path=path.name, blocks=[{"sheet": "Sheet", "at": "A2", "rows": [[value]]}], overwrite=True
+    )
+    assert report["receipt"]["collateral"] == []
+    assert report["recalc"]["total_errors"] == int(value == "=1/0")
+    assert [c.value for c in load_workbook(path).active["D"]] == before
+    assert [c.value for c in load_workbook(path, data_only=True).active["D"]] == [
+        6,
+        6,
+        2,
+        2,
+        62,
+        6,
+        2,
+        6,
+        2,
+        6,
+        6,
+    ]
+    with ZipFile(path) as archive:
+        assert {
+            n: archive.read(n) for n in archive.namelist() if n != "xl/worksheets/sheet1.xml"
+        } == original
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_text_inequality_amount_and_missing_cache(tmp_path: Path, cached: bool) -> None:
+    path = tmp_path / "ledger.xlsx"
+    _criteria_book(path, cached=cached)
+    _write(path, "Sheet", "A2", [7, 12])
+    assert [c.value for c in load_workbook(path, data_only=True).active["D"]] == [
+        16,
+        16,
+        2,
+        2,
+        162,
+        16,
+        2,
+        16,
+        2,
+        16,
+        16,
+    ]
+    _write(path, "Sheet", "G1", ["after"])
+    assert load_workbook(path, data_only=True).active["D5"].value == 162
+    _write(path, "Sheet", "B2", ["=1/0"])
+    assert load_workbook(path, data_only=True).active["D1"].value == "#DIV/0!"
+
+
+def test_text_inequality_recalculation_and_unexpanded_guard(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.xlsx"
+    recalc = next(
+        t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "RecalculateSpreadsheet"
+    )
+    for short in (False, True):
+        _criteria_book(path, short=short)
+        book = load_workbook(path)
+        book.active["A2"] = 7
+        book.save(path)
+        if short:
+            before = path.read_bytes()
+            with pytest.raises(ValueError, match="unverified.*D10"):
+                recalc(path=path.name)
+            assert path.read_bytes() == before
+        else:
+            assert recalc(path=path.name)["status"] == "success"
+            assert [c.value for c in load_workbook(path, data_only=True).active["D"]] == [
+                6,
+                6,
+                2,
+                2,
+                62,
+                6,
+                2,
+                6,
+                2,
+            ]
+
+
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_text_inequality_full_rebuild(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.xlsx"
+    _criteria_book(path, short=False)
+    _write(path, "Sheet", "A2", [7])
+    assert load_workbook(path, data_only=True).active["D5"].value == 62
+
+
+def test_text_inequality_numeric_and_wildcard_controls(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    for i in range(1, 4):
+        book.active.append([i, i * 10])
+    book.save(path)
+    _write(
+        path,
+        "Sheet",
+        "D1",
+        [
+            '=SUMIF(A1:A3,"<>x",B1:B3)',
+            '=COUNTIFS(A1:A3,"<>x")',
+            '=SUMIF(A1:A3,"<>x")',
+            '=COUNTIF(A1:A3,"<>")',
+            '=SUMIF(A1:A3,"<>2",B1:B3)',
+            '=COUNTIF(A1:A3,"<>*")',
+            '=IFERROR(COUNTIF(A1:A3,"<>x"),0)*2',
+        ],
+    )
+    assert [c.value for c in load_workbook(path, data_only=True).active[1][3:]] == [
+        60,
+        3,
+        6,
+        3,
+        40,
+        3,
+        6,
+    ]
+
+
+def test_text_inequality_filters_amounts_without_coercion(tmp_path: Path) -> None:
+    path = tmp_path / "mixed.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for r in [["SKIP", "#DIV/0!"], [1, True], [2, "8"], [3, None], [4, 19]]:
+        sheet.append(r)
+    book.save(path)
+    _write(
+        path,
+        "Sheet",
+        "D1",
+        [
+            '=SUMIF($A$1:$A$5,"<>Skip",$B$1:$B$5)',
+            '=SUMIFS(B1:B5,A1:A5,"<>Skip",B1:B5,">0")',
+            '=COUNTIFS(A1:A5,"<>Skip",B1:B5,">0")',
+            '=COUNTIF(A1:A5,"<>Skip")+COUNTIF(A1:A5,"<>Other")',
+        ],
+    )
+    assert [c.value for c in load_workbook(path, data_only=True).active[1][3:]] == [19, 19, 1, 9]
+
+
+def test_text_inequality_unsafe_combination_protects_dependents(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for row in [["Skip", "Yes"], ["7", "Yes"], ["Keep", "Yes"]]:
+        sheet.append(row)
+    sheet["D1"] = '=IFERROR(COUNTIFS(A1:A3,"<>Skip",B1:B3,"Y*"),0)'
+    sheet["E1"] = "=D1*10"
+    book.save(path)
+    _seed(path, {"D1": 2, "E1": 20})
+    _write(path, "Sheet", "G1", ["after"])
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified.*D1.*E1"):
+        _write(path, "Sheet", "A2", [7])
+    assert path.read_bytes() == before
+    _write(path, "Sheet", "A2", ["Skip"])
+    assert load_workbook(path, data_only=True).active["E1"].value == 10
+
+
+def test_text_inequality_preserves_other_predicates(tmp_path: Path) -> None:
+    from coscribe.tools.office.xlsx.calc_limits import _conditions
+
+    book = Workbook()
+    book.active["A1"] = 7
+    for criterion in (
+        '"<>TRUE"',
+        '"<>false"',
+        '"<>#N/A"',
+        '"<>2.5"',
+        '"<>1E3"',
+        '"<>2025-02-01"',
+        '"<>Sk~*"',
+        '"<>Sk*"',
+        '"<>S?ip"',
+        '"<>"',
+        '">0"',
+        "7",
+        "C1",
+        'IF(1,"x","y")',
+    ):
+        text = f"SUMIF(A1:A3,{criterion},B1:B3)"
+        assert _conditions(book, "Sheet", text) == text
+    quoted = '="COUNTIF(A1:A3,""<>Skip"")"'
+    assert _conditions(book, "Sheet", quoted[1:]) == quoted[1:]
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_unequal_ifs_ranges_save_excel_errors_and_keep_short_sumif(
+    tmp_path: Path, cached: bool
+) -> None:
+    from coscribe.tools.files import build_file_tools
+
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for amount in (1, 2, 4):
+        sheet.append(["Keep", amount])
+    formulas = [
+        '=SUMIF(A1:A3,"Keep",B1:B2)',
+        '=SUMIFS(B1:B2,A1:A3,"Keep")',
+        '=COUNTIFS(A1:A3,"Keep",B1:B2,">0")',
+        '=SUMIFS(B1:B3,A1:A3,"Keep",B1:B2,">0")',
+        '=SUMIF(A1:A3,"Keep",B1)',
+        '=SUMIFS(B1:B3,A1:A3,"Keep")',
+        '=COUNTIFS(A1:A3,"Keep",B1:B3,">0")',
+        "=E1*5",
+        '=IFERROR(COUNTIFS(A1:A3,"Keep",B1:B2,">0"),I1)',
+    ]
+    for col, formula in enumerate(formulas, 4):
+        sheet.cell(1, col, formula)
+    book.create_sheet("Archive")["A1"] = "=3*19"
+    book.save(path)
+    errors = ["#VALUE!"] * 3
+    initial = [7, *errors, 7, 7, 3, "#VALUE!", 7]
+    caches = {f"{col}1": v for col, v in zip("DEFGHIJKL", initial, strict=True)}
+    _seed(path, caches if cached else {}, {"A1": 57})
+    with ZipFile(path) as archive:
+        original = {
+            n: archive.read(n) for n in archive.namelist() if n != "xl/worksheets/sheet1.xml"
+        }
+    tools = {
+        t.__name__: t
+        for t in build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    }
+    tools["Read"](path=path.name, sheet="Sheet")
+    result = tools["WriteCells"](
+        path=path.name, blocks=[{"sheet": "Sheet", "at": "B2", "rows": [[12]]}], overwrite=True
+    )
+    assert result["receipt"]["collateral"] == []
+    assert [c.value for c in load_workbook(path).active[1][3:]] == formulas
+    saved = load_workbook(path, data_only=True)
+    assert [c.value for c in saved.active[1][3:]] == [17, *errors, 17, 17, 3, "#VALUE!", 17]
+    assert all(saved.active[cell].data_type == "e" for cell in ("E1", "F1", "G1", "K1"))
+    assert result["recalc"]["total_errors"] == (0 if cached else 4)
+    with ZipFile(path) as archive:
+        assert {
+            n: archive.read(n) for n in archive.namelist() if n != "xl/worksheets/sheet1.xml"
+        } == original
+
+
+@pytest.mark.parametrize("recalculate", [False, True])
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_ifs_range_dimensions_on_rebuild_and_recalculation(
+    tmp_path: Path, recalculate: bool
+) -> None:
+    path = tmp_path / "totals.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for value, amount in [("Skip", 1), (7, 2), ("Keep", 4)]:
+        sheet.append([value, amount])
+    sheet["D1"] = '=SUMIFS(B1:B3,A1:A3,"<>Skip",B1:B2,">0")'
+    sheet["D2"] = '=COUNTIFS(A1:A3,"<>Skip",B1:B2,">0")'
+    sheet["D3"] = '=SUMIFS(B1:B3,A1:A3,"<>Skip",B1:B3,">0")'
+    sheet["D4"] = '=COUNTIFS(A1:A3,"<>Skip",B1:B3,">0")'
+    sheet["D5"] = "=IFERROR(sUmIfS($B$1:$B$3,'Other sheet'!A1:C1,1),42)"
+    book.create_sheet("Other sheet").append([1, 1, 1])
+    book.save(path)
+    if recalculate:
+        recalc = next(
+            t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "RecalculateSpreadsheet"
+        )
+        recalc(path=path.name)
+    else:
+        _write(path, "Sheet", "A2", [8])
+    assert [c.value for c in load_workbook(path, data_only=True).active["D"]] == [
+        "#VALUE!",
+        "#VALUE!",
+        6,
+        2,
+        42,
+    ]
+
+
+def test_ifs_shape_check_requires_static_rectangles() -> None:
+    from coscribe.tools.office.xlsx.calc_limits import _conditions
+
+    book = Workbook()
+    for formula in (
+        "SUMIFS(B1:B3,OFFSET(A1,0,0,3),1)",
+        "SUMIFS(,A1:A2,1,B1:B3,2)",
+        "COUNTIFS(A1:A3,1,Inputs,2)",
+        "SUMIFS(B1:B3,Missing!A1:A2,1)",
+        "SUMIFS(A1:B3,D2:E4,1)",
+        "COUNTIFS(A1:A3,1)",
+        '"SUMIFS(A1:A2,B1:B3,1)"',
+    ):
+        assert _conditions(book, "Sheet", formula) == formula

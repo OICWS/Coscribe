@@ -14,7 +14,7 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
-from .helpers import _client_lg, _receive_until
+from .helpers import _client_lg, _receive_until, _turn_event
 
 
 class TalksThenHangs(BaseChatModel):
@@ -59,12 +59,14 @@ def test_a_stopped_reply_stays_in_the_history_and_the_next_turn_hears_of_the_sto
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started = threading.Event()
+    kept = "Here is the long report, part one."
     model = TalksThenHangs(started=started, seen=[])
     with _client_lg(tmp_path, monkeypatch, model) as client:
         with client.websocket_connect("/ws/t_keep") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
             ws.send_json({"type": "user_message", "text": "write the long report"})
+            assert _turn_event(ws) == {"type": "agent_delta", "text": kept}
             assert started.wait(timeout=5)
             ws.send_json({"type": "stop"})
             stopped = _receive_until(ws, "agent_message")[-1]
@@ -74,7 +76,6 @@ def test_a_stopped_reply_stays_in_the_history_and_the_next_turn_hears_of_the_sto
             ws.send_json({"type": "user_message", "text": "make it shorter"})
             _receive_until(ws, "agent_message")
 
-    kept = "Here is the long report, part one."
     assert stopped["text"] == f"{kept}\n\n[stopped]"
     assert history["entries"][-1] == {"kind": "agent", "text": f"{kept}\n\n[stopped]"}
     [sent] = model.seen

@@ -24,6 +24,7 @@ from typing import Literal, TypedDict
 
 from ._office_bins import run_killable
 from ._office_com import installed_office
+from ._office_layout import write_layout
 
 _VERSION = re.compile(r"LibreOffice (\d+(?:\.\d+)+)")
 # A first start builds a user profile, which takes a while on a slow disk.
@@ -232,20 +233,32 @@ def convert_with_libreoffice(
         return None
     launcher = found[0]
     profile = run_profile(state_dir)
-    with _RUN_LOCK:
-        try:
-            made = _convert(
-                launcher,
-                source,
-                target.parent,
-                profile,
-                to_format,
-                timeout,
-                page,
-                include_hidden_slides,
-            )
-        except (subprocess.CalledProcessError, OSError, subprocess.TimeoutExpired, TimeoutError):
-            raise ValueError("LibreOffice could not convert this file.") from None
-    if made != target:
-        os.replace(made, target)
+
+    def render() -> None:
+        with _RUN_LOCK:
+            try:
+                made = _convert(
+                    launcher,
+                    source,
+                    target.parent,
+                    profile,
+                    to_format,
+                    timeout,
+                    page,
+                    include_hidden_slides,
+                )
+            except (
+                subprocess.CalledProcessError,
+                OSError,
+                subprocess.TimeoutExpired,
+                TimeoutError,
+            ):
+                raise ValueError("LibreOffice could not convert this file.") from None
+        if made != target:
+            os.replace(made, target)
+
+    if to_format == "pdf" and page is None and not include_hidden_slides:
+        write_layout(source, target, render, "LibreOffice", launcher, profile)
+    else:
+        render()
     return "LibreOffice"

@@ -33,6 +33,25 @@ def route(scope: str, tests: list[str]) -> str:
     raise ValueError("Inconsistent CI scope and selection")
 
 
+def require_complete(env: dict[str, str]) -> None:
+    """Skipped jobs are green in Actions. The ordinary entry must account for every prerequisite."""
+    event = env["GITHUB_EVENT_NAME"]
+    if event not in {"pull_request", "push", "schedule"}:
+        raise ValueError("The shared prefix caller has its own three trusted jobs")
+    long = ["CHECK", "REPORT"]
+    if event == "pull_request":
+        long.append("DIFF")
+    required = {
+        ("docs", "docs", "skipped"): ["DOCS"],
+        ("selected", "short", "skipped"): ["CHECK", "CHANGED"],
+        ("selected", "long", "success"): long,
+        ("full", "long", "success"): long,
+    }
+    key = (env["SCOPE"], env["MODE"], env["SHARDS"])
+    if key not in required or any(env[k] != "success" for k in ["CHECKS", *required[key]]):
+        raise ValueError(f"Incomplete Linux run {key}. Re-run all jobs.")
+
+
 def timings(history: Path, counts: Counter[str]) -> dict[str, float]:
     # The existing Windows nightly is a proxy. An absent or broken report cannot change scope.
     modules = {p[:-3].replace("/", "."): p for p in counts}
@@ -108,6 +127,21 @@ class Collection:
         self.nodes = [item.nodeid for item in session.items]
 
 
+def check_inventory(plan: dict[str, Any]) -> None:
+    nodes, groups = plan["nodes"], plan["groups"]
+    files = {node.partition("::")[0] for node in nodes}
+    selected = os.environ["COSCRIBE_TESTS"].split()
+    if len(nodes) != len(set(nodes)) or not nodes:
+        raise ValueError("Missing or duplicate pytest node IDs")
+    if len(groups) != len(SHARDS) or not all(groups) or Counter(sum(groups, [])) != Counter(files):
+        raise ValueError("Expected three exact, nonempty file partitions")
+    if selected:
+        if Counter(selected) != Counter(files):
+            raise ValueError("Selection and collection differ")
+    elif not REQUIRED <= files:
+        raise ValueError("Missing mandatory full-suite files")
+
+
 def make_plan(folder: Path, history: Path) -> None:
     import pytest
 
@@ -117,13 +151,12 @@ def make_plan(folder: Path, history: Path) -> None:
     if code:
         raise SystemExit(code)
     groups = split(collected.nodes, history)
-    if tests and sorted(sum(groups, [])) != sorted(tests):
-        raise ValueError("Selection and collection differ")
     shutil.copytree(STATIC, folder / "static")
     plan = folder / "plan.json"
     manifest = dict(
         identity=identity(), assets=assets(STATIC), nodes=collected.nodes, groups=groups
     )
+    check_inventory(manifest)
     plan.write_text(json.dumps(manifest), encoding="utf-8")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
         print(f"plan={digest(plan)}", file=output)
@@ -133,19 +166,44 @@ def make_plan(folder: Path, history: Path) -> None:
                 print(f"openxml={i}", file=output)
 
 
+def read_json(path: Path) -> dict[str, Any]:
+    def distinct(rows: list[tuple[str, Any]]) -> dict[str, Any]:
+        if len(rows) != len(dict(rows)):
+            raise ValueError(f"Duplicate key in {path.name}")
+        return dict(rows)
+
+    return json.loads(path.read_bytes(), object_pairs_hook=distinct)
+
+
 def read_plan(folder: Path) -> dict[str, Any]:
     path = folder / "plan.json"
     if digest(path) != os.environ["PLAN"]:
         raise ValueError("Wrong plan digest")
-    plan: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    plan = read_json(path)
     if plan["identity"] != identity() or plan["assets"] != assets(folder / "static"):
         raise ValueError("Stale attempt or invalid frontend build. Re-run all jobs.")
+    check_inventory(plan)
     return plan
 
 
 class Outcomes:
     def __init__(self) -> None:
         self.nodes: dict[str, str] = {}
+        self.collections: dict[str, list[str]] = {}
+
+    def pytest_xdist_node_collection_finished(self, node: Any, ids: list[str]) -> None:
+        worker = node.gateway.id
+        if worker in self.collections:
+            raise ValueError("Repeated worker collection")
+        self.collections[worker] = ids
+
+    def check_workers(self) -> None:
+        # Controller reports alone cannot distinguish an incomplete worker collection.
+        if set(self.collections) != {f"gw{i}" for i in range(4)} or any(
+            ids != self.collections["gw0"] or Counter(ids) != Counter(self.nodes.keys())
+            for ids in self.collections.values()
+        ):
+            raise ValueError("Inconsistent worker discovery")
 
     def pytest_runtest_logreport(self, report: Any) -> None:
         # xdist sends the controller setup skips as well as calls. A rerun isn't a second test.
@@ -184,6 +242,7 @@ def run(folder: Path, index: int, result: Path) -> None:
     code = pytest.main([*flags, *files], plugins=[outcomes])
     if code:
         raise SystemExit(code)
+    outcomes.check_workers()
     validate(plan, index, outcomes.nodes)
     result.mkdir()
     data = Path(".coverage").rename(result / "coverage.data")
@@ -203,11 +262,16 @@ def combine(root: Path) -> None:
     combined = CoverageData()
     combined.erase()
     all_nodes: list[str] = []
+    inventory = None
     for i in SHARDS:
         folder = root / (prefix + str(i))
         data = folder / "coverage.data"
-        result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
-        if (result["plan"], result["shard"], result["coverage"]) != (
+        result = read_json(folder / "result.json")
+        if type(result["shard"]) is not int or (
+            result["plan"],
+            result["shard"],
+            result["coverage"],
+        ) != (
             os.environ["PLAN"],
             i,
             digest(data),
@@ -221,6 +285,10 @@ def combine(root: Path) -> None:
         sources = raw.measured_files()
         if not raw.has_arcs() or not any(raw.arcs(p) for p in sources):
             raise ValueError(f"No branch data on shard {i}")
+        if inventory is None:
+            inventory = sources
+        if inventory != sources or raw.measured_contexts() != {""}:
+            raise ValueError("Different measured files or coverage contexts")
         source = Path("src/coscribe").resolve()
         if any(
             not Path(p).is_file() or not Path(p).resolve().is_relative_to(source) for p in sources
@@ -234,6 +302,11 @@ def combine(root: Path) -> None:
 
 
 if __name__ == "__main__":
+    if os.environ["GITHUB_EVENT_NAME"] not in {"pull_request", "push", "schedule"}:
+        raise ValueError("The prefix must keep its trusted serial command")
+    if sys.argv[1:] == ["gate"]:
+        require_complete(dict(os.environ))
+        raise SystemExit(0)
     mode = route(os.environ["SCOPE"], os.environ["COSCRIBE_TESTS"].split())
     temp = Path(os.environ["RUNNER_TEMP"])
     if sys.argv[1] == "route":

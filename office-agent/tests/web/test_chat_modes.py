@@ -682,8 +682,10 @@ def test_a_new_conversation_starts_in_the_default_mode_lg(
     with _client_lg(tmp_path, monkeypatch, fake_model, default_permission_mode="auto") as client:
         with client.websocket_connect("/ws/t_default_auto") as ws:
             chat = ws.receive_json()
+            assert ws.receive_json() == {"type": "history", "entries": [], "has_older": False}
         with client.websocket_connect("/ws/scheduled-trig_x-run1") as ws:
             run = ws.receive_json()
+            assert ws.receive_json() == {"type": "history", "entries": [], "has_older": False}
 
     assert (chat["plan_mode"], chat["accept_edits"], chat["auto_mode"]) == (False, False, True)
     assert (run["plan_mode"], run["accept_edits"], run["auto_mode"]) == (False, False, False)

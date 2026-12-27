@@ -24,6 +24,10 @@ test("the saved app language and live changes reach native UI through the preloa
   const event = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
   require.cache[require.resolve("electron")] = { exports: {
     app, ipcMain, BrowserWindow, nativeTheme: { shouldUseDarkColors: false },
+    screen: {
+      getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+      getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }),
+    },
     contextBridge: { exposeInMainWorld(name, api) { if (name === "coscribeDesktop") bridge = api; } },
     ipcRenderer: { send(channel, value) { ipcMain.emit(channel, event, value); } },
     Menu: {

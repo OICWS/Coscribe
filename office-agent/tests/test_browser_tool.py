@@ -259,6 +259,10 @@ def test_evaluate_returns_the_value_clipped() -> None:
     host = _FakeHost({"evaluate": {"value": "x" * 6000}})
     out = _tools(host)["RunPageScript"]("'x'.repeat(6000)")
     assert out.startswith("x" * 5000 + "\n[... 1000 more characters")
+    assert "Array.from" in out and "5000, 10000" in out
+    assert "Do not rerun" in out
+    assert len(host.calls) == 1
+
 
 
 def test_evaluate_runs_only_with_approval() -> None:

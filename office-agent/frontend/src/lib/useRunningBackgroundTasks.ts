@@ -1,7 +1,7 @@
 import { formatNumber } from "./i18n";
 import { navCopy } from "./navigationCopy";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type BackgroundEntry, isEntryActive, loadBackgroundEntries } from "./backgroundTasks";
+import { type BackgroundEntry, backgroundRuns, isEntryActive, loadBackgroundEntries } from "./backgroundTasks";
 
 // A backstop: the server says when the list changes.
 const POLL_MS = 10000;
@@ -10,7 +10,7 @@ const POLL_MS = 10000;
  * those wait on the user -- for the badge on the Background tasks button, which
  * must show it with the panel closed. Re-read when the server says the list
  * changed (`tick`), and every few seconds while any is running. */
-export function useRunningBackgroundTasks(threadId: string, tick: number, enabled: boolean) {
+export function useRunningBackgroundTasks(threadId: string, tick: number, enabled: boolean, turnInFlight: boolean) {
   // Keyed by thread, so another conversation's count is never shown under
   // this one while its own is on the way.
   const [read, setRead] = useState<{ threadId: string; tasks: BackgroundEntry[] }>({ threadId, tasks: [] });
@@ -39,11 +39,12 @@ export function useRunningBackgroundTasks(threadId: string, tick: number, enable
   }, [threadId, tick, enabled, anyActive]);
 
   const statuses = useMemo(() => Object.fromEntries(tasks.map((entry) => [entry.task.task_id, entry.task.status])), [tasks]);
+  const runs = useMemo(() => backgroundRuns(tasks, turnInFlight), [tasks, turnInFlight]);
 
   const running = enabled ? active.length : 0;
   const waiting = enabled ? active.filter((t) => t.task.status === "needs_approval").length : 0;
   const title = running === 0 ? navCopy("background") : navCopy(waiting ? "pending" : "running", {
     running: formatNumber(running), waiting: formatNumber(waiting),
   });
-  return { statuses, running, waiting, title };
+  return { statuses, runs, running, waiting, title };
 }

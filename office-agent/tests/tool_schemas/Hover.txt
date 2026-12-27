@@ -1,0 +1,6 @@
+Hover
+found through ToolSearch
+READ | browser
+parameters: ref:string, tab_id?:integer|string, timeout?:number
+parameter schema: 476 chars, sha256 173b63d9f0
+description: 96 chars, sha256 a736c39496

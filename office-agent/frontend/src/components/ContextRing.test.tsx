@@ -53,9 +53,9 @@ afterEach(async () => {
   setLocale("en");
 });
 
-const render = (threadId = "a", totalTokens = 0, estimated = false) => act(async () => root.render(
+const render = (threadId = "a", totalTokens = 0, estimated = false, onMemoryFile?: (file: string, revision?: string) => void) => act(async () => root.render(
   <ContextRing threadId={threadId} totalTokens={totalTokens} contextWindow={400_000} estimated={estimated}
-    cacheStats={{ cacheReadTokens: 10, inputTokens: 20, hitRate: 0.5 }} />,
+    cacheStats={{ cacheReadTokens: 10, inputTokens: 20, hitRate: 0.5 }} onMemoryFile={onMemoryFile} />,
 ));
 const dialog = () => document.querySelector('[role="dialog"]');
 const click = (selector: string) => act(async () => {
@@ -98,6 +98,53 @@ it.each([false, true])("separates free space only when memory files are loaded (
   expect(free.previousElementSibling?.textContent).toContain("Memory files");
   if (loaded) expect(free.classList.contains("mt-2")).toBe(true);
   else expect(free.className).toBe(free.previousElementSibling?.className);
+});
+
+it("keeps the open breakdown and menu focus as usage changes, then reads fresh totals on reopen", async () => {
+  let total = 20_000;
+  request.mockImplementation(async () => Response.json({ ...snapshot, total_tokens: total }));
+  await render("a", total);
+  await click(ring);
+  await click('[role="dialog"] button:not([aria-haspopup])');
+  const group = dialog()!.querySelector("details[open]");
+  expect(group?.textContent).toContain("Presentations");
+  dialog()!.scrollTop = 120;
+
+  for (const next of [20_000, 28_000, 36_000]) {
+    total = next;
+    await render("a", total);
+    expect(dialog()!.querySelector("details[open]")).toBe(group);
+    expect(dialog()!.scrollTop).toBe(120);
+  }
+  await click(menu);
+  const option = document.activeElement;
+  expect(option?.getAttribute("role")).toBe("menuitemradio");
+  total = 44_000;
+  await render("a", total);
+  expect(document.activeElement).toBe(option);
+  expect(document.querySelector(ring)?.getAttribute("aria-label")).toContain("11%");
+  expect(dialog()?.textContent).toContain("20K / 400K");
+  expect(request).toHaveBeenCalledTimes(1);
+
+  await click(ring);
+  expect(dialog()).toBeNull();
+  await click(ring);
+  expect(dialog()?.textContent).toContain("44K / 400K");
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a load failure visible across usage changes and retries on reopen", async () => {
+  request.mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json(snapshot));
+  await render("a", 20_000);
+  await click(ring);
+  await render("a", 28_000);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(dialog()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn't load breakdown");
+  await click(ring);
+  await click(ring);
+  expect(dialog()?.textContent).toContain("96.4K / 400K");
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("refreshes an open panel when compaction replaces a measurement and the next reply confirms it", async () => {
@@ -187,4 +234,25 @@ it("reports a read failure in the current language without stale totals", async 
   await click(ring);
   expect(dialog()?.textContent).toContain("暂时无法查看容量明细");
   expect(dialog()?.textContent).not.toContain("400K");
+});
+
+it("keeps a reference explicitly unavailable until its conversation scope is ready", async () => {
+  const ref = { name: "Reference.md", file: "Reference.md", revision: "r1", tokens: 10 };
+  request.mockResolvedValueOnce(Response.json({ ...snapshot, groups: [{ key: "memory_files", deferred: false, items: [ref] }] }));
+  await render();
+  await click(ring);
+  await act(async () => { (dialog()!.querySelector("details") as HTMLDetailsElement).open = true; });
+  const reference = () => [...dialog()!.querySelectorAll("button")].find(b => b.textContent === ref.name)!;
+  expect(reference().disabled).toBe(true);
+  expect(dialog()?.textContent).toContain("Wait for this workspace to reconnect");
+  await act(async () => reference().click());
+  expect(dialog()).not.toBeNull();
+  const open = vi.fn();
+  await render("a", 0, false, open);
+  expect(reference().disabled).toBe(false);
+  expect(open).not.toHaveBeenCalled();
+  await act(async () => reference().click());
+  expect(open).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledWith(ref.file, ref.revision);
+  expect(dialog()).toBeNull();
 });

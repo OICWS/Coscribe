@@ -1,6 +1,6 @@
-import { chat } from "../lib/chatCopy";
+import { chat } from "../../lib/chatCopy";
 import { useState } from "react";
-import { ChevronRightIcon, TerminalIcon } from "./icons";
+import { ChevronRightIcon, TerminalIcon } from "../icons";
 
 // Mirror conversation/subagents.py's background_report and conversation/monitor.py's updates.
 export const BACKGROUND_REPORT_PREFIX = "[Background task finished]";

@@ -1,7 +1,10 @@
 """The advisory job tests each prefix of the requested squash merges on the recorded base."""
 
 import json
+import os
+import runpy
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +13,9 @@ import yaml
 
 from scripts import merge_candidate as job
 
+from . import test_prefix_ci
+
+prefix_checkout = test_prefix_ci.checkout
 WORKFLOWS = Path(__file__).parents[2] / ".github/workflows"
 FRONTEND = "office-agent/frontend/src/App.tsx"
 
@@ -99,6 +105,136 @@ def test_browser_tests_run_for_what_they_cover_and_for_what_cannot_be_listed(
     assert job.needs_e2e(7, changed) is needed
 
 
+def test_full_prefix_is_opt_in_and_never_replaces_the_selected_checks() -> None:
+    caller, callee = _load("merge-candidate.yml"), _load("candidate.yml")
+    dispatch = caller["on"]["workflow_dispatch"]["inputs"]
+    assert set(dispatch) == {"pulls", "separately", "full_prefix"}
+    for name in ("separately", "full_prefix"):
+        assert dispatch[name]["type"] == "boolean" and dispatch[name]["default"] is False
+    inputs = callee["on"]["workflow_call"]["inputs"]
+    assert inputs["full_prefix"] == {"type": "boolean", "default": False}
+    assert inputs["plan"] == {"type": "string", "default": ""}
+
+    assert set(caller["jobs"]) == {"plan", "candidate"}
+    plan, candidate = caller["jobs"]["plan"], caller["jobs"]["candidate"]
+    assert plan["steps"][-1]["if"] == "inputs.full_prefix"
+    assert plan["outputs"]["batch"] == "${{ steps.plan.outputs.batch }}"
+    assert plan["outputs"]["plans"] == "${{ steps.prefixes.outputs.plans }}"
+    assert candidate["needs"] == "plan" and "if" not in candidate
+    assert candidate["uses"] == "./.github/workflows/candidate.yml"
+    assert candidate["strategy"] == {
+        "fail-fast": False,
+        "matrix": {"include": "${{ fromJSON(needs.plan.outputs.batch) }}"},
+    }
+    assert candidate["with"] == {
+        "through": "${{ matrix.through }}",
+        "heads": "${{ matrix.heads }}",
+        "e2e": "${{ matrix.e2e }}",
+        "report": "${{ matrix.report }}",
+        "full_prefix": "${{ inputs.full_prefix }}",
+        "plan": (
+            "${{ inputs.full_prefix && fromJSON(needs.plan.outputs.plans)[matrix.through] || '' }}"
+        ),
+    }
+
+    jobs = callee["jobs"]
+    assert set(jobs) == {"linux", "windows", "e2e", "full", "report"}
+    assert all(
+        "if" not in jobs[name] and "needs" not in jobs[name] for name in ("linux", "windows")
+    )
+    assert jobs["linux"]["timeout-minutes"] == 30 and jobs["report"]["timeout-minutes"] == 5
+    assert jobs["e2e"]["if"] == "inputs.e2e" and "needs" not in jobs["e2e"]
+    assert all(
+        set(jobs[name].get("permissions", callee["permissions"]).values()) == {"read"}
+        for name in ("linux", "windows", "e2e")
+    )
+    pins = {"through": "${{ inputs.through }}", "heads": "${{ inputs.heads }}"}
+    for name in ("windows", "e2e"):
+        assert jobs[name]["uses"] == f"./.github/workflows/{name}.yml"
+        assert jobs[name]["with"] == pins
+    assert jobs["full"] == {
+        "if": "inputs.full_prefix",
+        "uses": "./.github/workflows/office-agent-ci.yml",
+        "permissions": {"actions": "read", "contents": "read", "pull-requests": "read"},
+        "with": {**pins, "plan": "${{ inputs.plan }}"},
+    }
+    assert jobs["report"]["needs"] == ["linux", "windows", "e2e", "full"]
+    assert jobs["report"]["permissions"] == {"statuses": "write"}
+    # Guard both the root dispatch and its forwarded flag. An omitted plan or
+    # any non-success result must reach the existing reporter as a failure.
+    env = jobs["report"]["steps"][0]["env"]
+    assert " ".join(env["LINUX"].split()) == (
+        "${{ (inputs.full_prefix || github.event.inputs.full_prefix == 'true') "
+        "&& (!inputs.full_prefix || !inputs.plan || needs.full.result != 'success') "
+        "&& 'failure' || needs.linux.result }}"
+    )
+    assert env["WINDOWS"] == "${{ needs.windows.result }}"
+    assert env["E2E"] == "${{ needs.e2e.result }}" and env["E2E_NEEDED"] == "${{ inputs.e2e }}"
+
+
+def test_dispatch_only_emits_complete_ordered_main_plans(
+    prefix_checkout: tuple[str, str, list[str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Run the workflow's actual Python on local refs. Stub only the PR API."""
+    base, heads, plans = prefix_checkout
+    step = _load("merge-candidate.yml")["jobs"]["plan"]["steps"][-1]
+    assert step["id"] == "prefixes" and step["env"]["BATCH"] == "${{ steps.plan.outputs.batch }}"
+    command, source = step["run"].split("\n", 1)
+    assert command == """python3 -I -B - >> "$GITHUB_OUTPUT" <<'PY'"""
+    script = tmp_path / "plan.py"
+    script.write_text(source.removesuffix("PY\n"), encoding="utf-8")
+    pins = dict(pair.split(":") for pair in heads.split())
+    batch = [
+        {"through": n, "heads": " ".join(heads.split()[:i]), "report": pins[n]}
+        for i, n in enumerate(pins, 1)
+    ]
+    original = subprocess.check_output
+
+    def local(args: list[str], **kwargs: Any) -> bytes | str:
+        if args[0] != "gh":
+            return original(args, **kwargs)
+        n = args[-1].rsplit("/", 1)[1]
+        assert args == ["gh", "api", f"repos/OICWS/Coscribe/pulls/{n}"]
+        head = {"sha": pins[n], "repo": {"full_name": "OICWS/Coscribe"}}
+        return json.dumps(
+            {"number": int(n), "state": "open", "base": {"ref": "main"}, "head": head}
+        ).encode()
+
+    monkeypatch.setattr(subprocess, "check_output", local)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setenv("BATCH", json.dumps(batch))
+    runpy.run_path(str(script))
+    key, _, output = capsys.readouterr().out.partition("=")
+    assert key == "plans" and json.loads(output) == dict(zip(pins, plans, strict=True))
+
+    for key, value in (
+        ("GITHUB_RUN_ATTEMPT", "2"),
+        ("GITHUB_WORKFLOW_REF", "other"),
+        ("GITHUB_WORKFLOW_SHA", "0" * 40),
+        ("BATCH", json.dumps(batch[1:])),
+        ("BATCH", json.dumps(batch[::-1])),
+        ("BATCH", json.dumps([dict(batch[0], heads=heads), batch[1]])),
+        ("BATCH", json.dumps([dict(batch[0], report=base), batch[1]])),
+    ):
+        with monkeypatch.context() as m, pytest.raises(ValueError):
+            m.setenv(key, value)
+            runpy.run_path(str(script))
+    event = Path(os.environ["GITHUB_EVENT_PATH"])
+    inputs = json.loads(event.read_bytes())["inputs"]
+    for change in (dict(separately="false"), dict(full_prefix="false"), dict(pulls="1 9")):
+        event.write_text(json.dumps({"inputs": {**inputs, **change}}), encoding="utf-8")
+        with pytest.raises(ValueError):
+            runpy.run_path(str(script))
+    event.write_text(json.dumps({"inputs": inputs}), encoding="utf-8")
+    pins["1"] = base
+    with pytest.raises(ValueError, match="changed"):
+        runpy.run_path(str(script))
+    assert capsys.readouterr().out == ""
+
+
 def test_pull_request_code_never_runs_with_a_token_that_can_write() -> None:
     caller = _load("merge-candidate.yml")
     assert list(caller["on"]) == ["workflow_dispatch"]
@@ -141,6 +277,10 @@ def _report(tmp_path: Path, **results: str) -> tuple[int, str]:
         ("true", "success", "success", "failure", False),
         ("false", "success", "skipped", "skipped", False),
         ("false", "failure", "success", "skipped", False),
+        ("false", "", "success", "skipped", False),
+        ("false", "skipped", "success", "skipped", False),
+        ("false", "cancelled", "success", "skipped", False),
+        ("false", "unknown", "success", "skipped", False),
         ("false", "success", "cancelled", "skipped", False),
     ],
 )

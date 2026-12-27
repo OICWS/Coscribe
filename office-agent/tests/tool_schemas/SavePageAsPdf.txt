@@ -1,0 +1,6 @@
+SavePageAsPdf
+found through ToolSearch
+WRITE_LOCAL | browser
+parameters: landscape?:boolean, path:string, tab_id?:integer|string
+parameter schema: 426 chars, sha256 2eb2aa2df3
+description: 67 chars, sha256 016cd16b68

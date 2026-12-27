@@ -14,6 +14,10 @@ name: Merge candidate
         description: Test after each PR instead of once for the group, to find the one that breaks it
         type: boolean
         default: false
+      full_prefix:
+        description: Also run the full Linux checks on every prefix (requires separately)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,9 +34,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       batch: ${{ steps.plan.outputs.batch }}
+      plans: ${{ steps.prefixes.outputs.plans }}
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: ${{ inputs.full_prefix && '0' || '1' }}
           persist-credentials: false
       - id: plan
         env:
@@ -40,6 +46,62 @@ jobs:
           PULLS: ${{ inputs.pulls }}
           SEPARATELY: ${{ inputs.separately }}
         run: python3 -I office-agent/scripts/merge_candidate.py plan "$PULLS" "$SEPARATELY" >> "$GITHUB_OUTPUT"
+      # Pin the entire chain on trusted main before any runner checks out a prefix.
+      # Keep the ordinary selected matrix and its E2E decisions intact.
+      - id: prefixes
+        if: inputs.full_prefix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BATCH: ${{ steps.plan.outputs.batch }}
+          GIT_AUTHOR_NAME: Candidate
+          GIT_AUTHOR_EMAIL: candidate@example.invalid
+          GIT_COMMITTER_NAME: Candidate
+          GIT_COMMITTER_EMAIL: candidate@example.invalid
+        run: |
+          python3 -I -B - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("office-agent").resolve()))
+          from scripts import merge_candidate, prefix_ci as ci
+
+          env = os.environ
+          base = env["GITHUB_SHA"]
+          dispatch = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_bytes())["inputs"]
+          ci.require(
+              env["GITHUB_REPOSITORY"] == ci.REPO
+              and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+              and env["GITHUB_REF"] == "refs/heads/main"
+              and env["GITHUB_WORKFLOW_REF"] == ci.CALLER
+              and env["GITHUB_WORKFLOW_SHA"] == base
+              and env["GITHUB_RUN_ATTEMPT"] == "1"
+              and ci.git("rev-parse", "HEAD") == base
+              and dispatch["full_prefix"] == dispatch["separately"] == "true",
+              "Full checks require a fresh, separate-prefix dispatch on main",
+          )
+          batch = json.loads(env["BATCH"])
+          heads = batch[-1]["heads"]
+          numbers = ci.ordered(heads)
+          ci.require(numbers == dispatch["pulls"].split() and len(numbers) <= 10, "batch order or size")
+          for n, entry in zip(numbers, heads.split(), strict=True):
+              pr = json.loads(subprocess.check_output(["gh", "api", f"repos/{ci.REPO}/pulls/{n}"]))
+              ci.require(
+                  pr["number"] == int(n) and pr["state"] == "open" and pr["base"]["ref"] == "main"
+                  and pr["head"]["repo"]["full_name"] == ci.REPO
+                  and entry == f'{n}:{pr["head"]["sha"]}',
+                  f"#{n} changed or is not a same-repository pull request",
+              )
+          merge_candidate.fetch_heads(heads)
+          _, plans = ci.plans(base, heads, env["GITHUB_RUN_ID"])
+          for row, plan in zip(batch, plans, strict=True):
+              pinned = json.loads(plan)
+              ci.require(
+                  row["through"] == pinned["through"] and row["heads"] == pinned["heads"]
+                  and row["report"] == pinned["heads"].split(":")[-1],
+                  "candidate and prefix disagree",
+              )
+          ci.check_live(base, heads)
+          print("plans=" + ci.encode(dict(zip(numbers, plans, strict=True))))
+          PY
 
   candidate:
     needs: plan
@@ -60,3 +122,5 @@ jobs:
       heads: ${{ matrix.heads }}
       e2e: ${{ matrix.e2e }}
       report: ${{ matrix.report }}
+      full_prefix: ${{ inputs.full_prefix }}
+      plan: ${{ inputs.full_prefix && fromJSON(needs.plan.outputs.plans)[matrix.through] || '' }}

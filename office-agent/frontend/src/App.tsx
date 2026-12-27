@@ -6,6 +6,7 @@ import { ChatLog } from "./components/ChatLog";
 import { Composer, type ComposerSendPayload } from "./components/Composer";
 import { ContextRing } from "./components/ContextRing";
 import { EnvironmentPicker } from "./components/EnvironmentPicker";
+import { useMemoryDock, WorkspaceMemoryPanel, WorkspaceRuleScope } from "./components/environment";
 import { ModePill } from "./components/ModePill";
 import { isElectron, onBrowserAgent, onShowShortcuts } from "./lib/electron";
 import { useAppearance } from "./lib/appearance";
@@ -31,6 +32,7 @@ import { ConversationConnection } from "./components/ConversationConnection";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { BackgroundTasksPanel } from "./components/BackgroundTasksPanel";
 import { SideChatPanel } from "./components/SideChatPanel";
+import { saveReceipt } from "./lib/saveNotice";
 import { ViewerPanel } from "./components/ViewerPanel";
 import { PlanPanel } from "./components/PlanPanel";
 import { FilesPanel } from "./components/files";
@@ -73,6 +75,7 @@ import {
   patchScheduledTask,
   type WorkflowDraftResult,
 } from "./lib/rest";
+import { changesBackgroundTasks } from "./lib/backgroundTasks";
 import { useRunningBackgroundTasks } from "./lib/useRunningBackgroundTasks";
 import { useInvestigationHandoff } from "./lib/useInvestigationHandoff";
 import { useThreadList } from "./lib/useThreadList";
@@ -310,15 +313,12 @@ function App() {
           renameThreadLocally(threadId, event.title);
           return;
         }
-        if (event.type === "subagents_changed" || event.type === "background_tasks_changed") {
-          setSubAgentsTick((tick) => tick + 1);
-          return;
-        }
+        if (changesBackgroundTasks(event)) setSubAgentsTick((tick) => tick + 1);
+        if (event.type === "subagents_changed" || event.type === "background_tasks_changed") return;
         if (event.type === "approval_required" && event.subagent_id) {
           // Its approval card lives in the Background tasks panel.
           setSubAgentFocus({ threadId, taskId: event.subagent_id });
           setPanelOpen("background", true);
-          setSubAgentsTick((tick) => tick + 1);
           return;
         }
         if (event.type !== "workflow_step") {
@@ -407,7 +407,7 @@ function App() {
   const selectedTask = scheduledTasks.find((t) => t.trigger_id === selectedTaskId) ?? null;
   // Browser and Background tasks belong to a conversation, not the Scheduled pages.
   const inConversation = navMode === "create" && !onHome && !artifactsOpen && pageView !== "sessions";
-  const subAgents = useRunningBackgroundTasks(threadId, subAgentsTick, inConversation);
+  const subAgents = useRunningBackgroundTasks(threadId, subAgentsTick, inConversation, state.turnInFlight);
 
   findAvailable.current = inConversation;
   menuHandler.current = (command) => {
@@ -707,7 +707,10 @@ function App() {
     setPendingComposerDraft({ text: "/skill-creator " });
   };
 
+  const memory = useMemoryDock(threadId, state.environment, state.workspaceRoot, state.historyReceived && navMode === "create" && !artifactsOpen && pageView !== "sessions" && !isScheduledTaskThread, openPanels.includes("memory"), () => setPanelOpen("memory", true));
+  const closeMemory = () => { memory.setDialog(null); setPanelOpen("memory", false); };
   const closePanel = (panel: PanelId) => {
+    if (panel === "memory" && memory.requestClose()) return;
     if (panel === "task") {
       chooseTaskPanel(false);
       return;
@@ -716,11 +719,13 @@ function App() {
     if (panel === "background") setSubAgentFocus(null);
   };
   const refreshKey = `${state.turnTick}:${finishedToolCalls}`;
-  const generated = state.turnInFlight ? liveDeck(state.items, viewerFiles[threadId]) : undefined;
-  const viewerKey = `${refreshKey}:${opened.opening}`;
+  const log = [...state.olderItems, ...state.items];
+  const receipt = state.historyReceived && viewerFile ? saveReceipt(log, viewerFile) : null;
+  const generated = state.turnInFlight ? liveDeck(state.items, viewerFile) : undefined;
+  const viewerProps = { threadId, refreshKey: `${refreshKey}:${opened.opening}`, generated, draft: state.docDrafts[viewerFile ?? ""], at: placeIn(viewerFile ?? ""), receipt };
   const workflowSteps = threadWorkflow && threadRun ? workflowProgress(threadWorkflow, threadRun) : null;
   const refreshSignal = `${refreshKey}:${threadRun?.steps.length ?? 0}:${threadRun?.status ?? ""}`;
-  const delivery = deliveryEvidence([...state.olderItems, ...state.items], state.workspaceRoot);
+  const delivery = deliveryEvidence(log, state.workspaceRoot);
   const taskProps = { threadId, title: sessionLabel, task: threadTask, run: threadRun, workflowSteps, refreshSignal, delivery };
   const focusTaskId = subAgentFocus?.threadId === threadId ? subAgentFocus.taskId : null;
   const backgroundProps = { threadId, refreshKey: subAgentsTick, focusTaskId };
@@ -729,7 +734,7 @@ function App() {
       task: { panel: "task", ...taskProps, busy: state.turnInFlight, canSaveAsWorkflow: !threadTask },
       browser: { panel: "browser", threadId },
       background: { panel: "background", ...backgroundProps },
-      viewer: { panel: "viewer", threadId, path: viewerFiles[threadId] ?? null, refreshKey: viewerKey, generated, draft: state.docDrafts[viewerFiles[threadId] ?? ""], at: placeIn(viewerFiles[threadId] ?? "") },
+      viewer: { panel: "viewer", path: viewerFile ?? null, ...viewerProps },
       plan: { panel: "plan", threadId, ...plans.panelState, busy: state.turnInFlight },
       files: { panel: "files", threadId, refreshKey: refreshSignal },
       side: { panel: "side", threadId },
@@ -745,6 +750,7 @@ function App() {
       else if (action.type === "sendComment") onSendComment(action.text, action.link);
       else if (action.type === "planComments" || action.type === "planSteps") plans.onPanelAction(action);
       else if (action.type === "stopAgent") onStop();
+      else if (action.type === "tasksCleared") setSubAgentsTick((tick) => tick + 1);
       else onApprove(action.id, action.approved, action.scope);
     },
     onClosed: (panel, dock) => {
@@ -764,7 +770,7 @@ function App() {
     if (poppedOut.includes("viewer")) focusPanelWindow("viewer");
     return true;
   };
-  const { notices, overlay: noticeOverlay } = useChatNotices({ threadId, refreshKey, items: [...state.olderItems, ...state.items], turnInFlight: state.turnInFlight }, draftCards, state.saveOffer, {
+  const { notices, overlay: noticeOverlay } = useChatNotices({ threadId, refreshKey, items: log, turnInFlight: state.turnInFlight }, draftCards, state.saveOffer, {
     saveDraft: (entry) => saveWorkflowDraft(entry),
     reviewDraft: reviewWorkflowDraft,
     saveAsWorkflow: startWorkflowDraft,
@@ -795,14 +801,13 @@ function App() {
           />
         )
       }
-      environmentPicker={
-        <EnvironmentPicker current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />
-      }
+      environmentPicker={<EnvironmentPicker key={threadId}
+          current={state.environment} update={state.workspaceUpdate} folder={state.workspaceRoot} disabled={state.turnInFlight} onPick={onSetEnvironment} />}
       modelPicker={<ModelPicker currentModel={state.model} onSwitch={onSwitchModel} />}
       effortPicker={<EffortPicker effort={state.effort} runsAs={state.effortRunsAs} levels={state.effortLevels} onChange={onSetEffort} />}
       usageRing={
         conversationView === "simple" ? null : (
-          <ContextRing key={`${threadId}:${state.model}`}
+          <ContextRing key={JSON.stringify([memory.scope, state.model])} onMemoryFile={memory.canOpen && !state.workspaceUpdate ? memory.openReference : undefined}
             threadId={threadId}
             totalTokens={state.totalTokens}
             contextWindow={state.contextWindow}
@@ -828,7 +833,7 @@ function App() {
   );
 
   const panelOpen = (panel: PanelId) =>
-    panel === "task" ? taskPanelShown : panel === "viewer" ? Boolean(viewerFile) : openPanels.includes(panel);
+    panel === "task" ? taskPanelShown : panel === "viewer" ? Boolean(viewerFile) : (panel !== "memory" || memory.canOpen) && openPanels.includes(panel);
   const visiblePanels = PANEL_IDS.filter((panel) => panelOpen(panel) && !poppedOut.includes(panel));
   const renderPanel = (panel: PanelId) => {
     if (panel === "task") {
@@ -845,7 +850,7 @@ function App() {
     }
     if (panel === "viewer" && viewerFile) {
       return <ViewerAdopted.Provider value={opened.adopt}>
-        <ViewerPanel key={`${threadId}:${viewerFile}`} threadId={threadId} path={viewerFile} at={placeIn(viewerFile)} refreshKey={viewerKey} generated={generated} draft={state.docDrafts[viewerFile]} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
+        <ViewerPanel key={`${threadId}:${viewerFile}`} path={viewerFile} {...viewerProps} busy={state.turnInFlight} items={state.items} onSendComment={onSendComment} onFileChanged={(changed) => (changed ? viewFile(changed) : closePanel("viewer"))} />
       </ViewerAdopted.Provider>;
     }
     if (panel === "browser") {
@@ -854,9 +859,10 @@ function App() {
     if (panel === "files") return <ViewerAdopted.Provider value={opened.renewPreview}>
       <FilesPanel threadId={threadId} refreshKey={refreshSignal} onView={viewFile} onPreview={opened.preview} />
     </ViewerAdopted.Provider>;
+    if (panel === "memory" && state.workspaceRoot) return <WorkspaceMemoryPanel key={memory.scope} threadId={threadId} workspaceName={memory.name} folder={state.workspaceRoot} scope={memory.scope} closeRef={memory.closeRef} initialFile={memory.dialog?.file} initialRevision={memory.dialog?.revision} referenceKey={memory.key} onReferenceHandled={memory.clearReference} canDraft={!composerHasDraft} onDraft={text => setPendingComposerDraft({ text })} onClose={closeMemory} />;
     if (panel === "side") return <SideChatPanel key={threadId} threadId={threadId} />;
     if (panel === "plan") return <PlanPanel {...plans.panelProps} busy={state.turnInFlight} />;
-    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} />;
+    return <BackgroundTasksPanel key={threadId} {...backgroundProps} onApprove={onApprove} onCleared={() => setSubAgentsTick((tick) => tick + 1)} />;
   };
 
   // The page's title: the conversation's name, or where in Scheduled this is.
@@ -880,14 +886,15 @@ function App() {
     );
 
   const togglePanelOrWindow = (panel: Exclude<PanelId, "task">) => {
-    if (poppedOut.includes(panel)) focusPanelWindow(panel);
+    if (panel === "memory" && panelOpen(panel)) closePanel(panel);
+    else if (poppedOut.includes(panel)) focusPanelWindow(panel);
     else togglePanel(panel);
   };
   const panelToggles = (
     <PanelToggles
       open={(panel) => panelOpen(panel) || poppedOut.includes(panel)}
       onToggle={(panel) => (panel === "task" ? toggleTaskPanel() : togglePanelOrWindow(panel))}
-      inConversation={inConversation}
+      inConversation={inConversation} inWorkspace={memory.canOpen}
       onStartScreen={navMode === "create" && onHome && !artifactsOpen && pageView !== "sessions"}
       pinned={pinnedItems}
       onPinnedChange={setPinnedItems}
@@ -900,12 +907,12 @@ function App() {
   );
 
   return (
-    <ThreadIdContext.Provider value={threadId}>
+    <ThreadIdContext.Provider value={threadId}><WorkspaceRuleScope value={{ threadId, environment: state.environment, folder: state.workspaceRoot, ready: memory.canOpen && !state.workspaceUpdate }}>
     <div className="relative flex h-full flex-col">
       {DRAWS_TITLE_BAR && <TitleBar navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} />}
       <div className="relative flex min-h-0 flex-1">
         <PanelDock
-          visible={inConversation ? visiblePanels : []}
+          visible={inConversation ? visiblePanels : visiblePanels.filter(panel => panel === "memory")}
           titles={PANEL_TITLES}
           render={renderPanel}
           onClose={closePanel}
@@ -951,7 +958,7 @@ function App() {
                   {composer}
                 </div>
               ) : navMode === "create" ? (
-                <SteerActionsContext.Provider value={{ ...steers.actions, composerHasDraft }}><QuestionActionsContext.Provider value={cardActions}><ViewFile.Provider value={viewFile}><OpenDesignSystem.Provider value={(id) => showSettings("design-systems", id)}><OpenConnector.Provider value={(name) => showSettings("connectors", name)}><DetachScript.Provider value={onDetachScript}><BackgroundTasks.Provider value={{ statuses: subAgents.statuses, open: (taskId) => { setSubAgentFocus({ threadId, taskId }); setPanelOpen("background", true); } }}>
+                <SteerActionsContext.Provider value={{ ...steers.actions, composerHasDraft }}><QuestionActionsContext.Provider value={cardActions}><ViewFile.Provider value={viewFile}><OpenDesignSystem.Provider value={(id) => showSettings("design-systems", id)}><OpenConnector.Provider value={(name) => showSettings("connectors", name)}><DetachScript.Provider value={onDetachScript}><BackgroundTasks.Provider value={{ statuses: subAgents.statuses, runs: subAgents.runs, open: (taskId) => { setSubAgentFocus({ threadId, taskId }); setPanelOpen("background", true); } }}>
                   <ChatLog
                     items={state.items}
                     turnInFlight={state.turnInFlight}
@@ -1069,7 +1076,7 @@ function App() {
         onNewScheduledTask={createTaskWithCoscribe}
       />
     </div>
-    </ThreadIdContext.Provider>
+    </WorkspaceRuleScope></ThreadIdContext.Provider>
   );
 }
 

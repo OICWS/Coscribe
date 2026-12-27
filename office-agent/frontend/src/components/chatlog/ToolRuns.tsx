@@ -1,12 +1,13 @@
 import { chat } from "../../lib/chatCopy";
 import { useContext, useState, type ReactNode } from "react";
-import { blockedWriteOf, groupHasPendingApproval, isCommand, isRunning, summarizeGroupParts, summarizeItemParts, type ToolRunGroup } from "../../lib/transcriptGrouping";
+import { blockedWriteOf, groupHasPendingApproval, isCommand, isRunning, summarizeGroupParts, summarizeItemParts, withRuns, type GroupHeaderParts, type ToolRunGroup } from "../../lib/transcriptGrouping";
 import { type LogItem } from "../../state/reducer";
 import { type PptxShapeCapture } from "../PptxShapeOverlay";
 import { BlockedFolderCard } from "../BlockedFolderCard";
 import { type ToolOrApprovalItem } from "./types";
 import { pptxOverlayTargetOf, inSentence } from "./helpers";
-import { ConnectorTools } from "./contexts";
+import { BackgroundTasks, ConnectorTools } from "./contexts";
+import { BackgroundOutput } from "./BackgroundOutput";
 import { SummaryLabel, Disclosure } from "./SummaryLabel";
 import { ToolPreview } from "./ToolPreview";
 import { ApprovalPreview } from "./ApprovalPreview";
@@ -27,7 +28,7 @@ import type { ApprovalScope } from "../../types/session";
  * disclosure. `group.id` is stable across that change, so the open state
  * survives the approval resolving. */
 export function ToolRunGroupView({
-  group,
+  group: recorded,
   live,
   onApprove,
   onPptxShapePicked,
@@ -49,6 +50,7 @@ export function ToolRunGroupView({
       return next;
     });
   const connectorTools = useContext(ConnectorTools);
+  const group = { ...recorded, items: withRuns(recorded.items, useContext(BackgroundTasks).runs) };
   const threadId = useContext(ThreadIdContext);
 
   if (groupHasPendingApproval(group)) {
@@ -64,24 +66,7 @@ export function ToolRunGroupView({
   const header = summarizeGroupParts(group.items, live, connectorTools);
   const single = group.items.length === 1 ? group.items[0] : null;
   const detail = single && callDetail(single, threadId, onPptxShapePicked);
-  const label = (
-    <span className="min-w-0">
-      {header.shown.map((parts, index) => (
-        <span key={index}>
-          {index > 0 && chat("listSeparator")}
-          <SummaryLabel parts={inSentence(parts, index)} />
-        </span>
-      ))}
-      {header.more > 0 && chat(header.shown.length > 0 ? "plusActions" : "moreActions", { count: header.more })}
-      {header.active && (
-        <>
-          {header.shown.length > 0 && chat("listSeparator")}
-          <SummaryLabel parts={inSentence(header.active, header.shown.length)} />
-        </>
-      )}
-      {header.active && <CommandTime item={group.items[group.items.length - 1]} />}
-    </span>
-  );
+  const label = <GroupLabel header={header} last={group.items[group.items.length - 1]} />;
   const labelClass = "max-w-full text-left text-[var(--muted)] [overflow-wrap:anywhere]";
   return (
     <div className="w-full text-sm">
@@ -124,6 +109,28 @@ export function ToolRunGroupView({
         </div>
       )}
     </div>
+  );
+}
+
+/** A run's headline: a clause for each kind of work, then the call still running with its time. */
+function GroupLabel({ header, last }: { header: GroupHeaderParts; last: ToolOrApprovalItem }) {
+  return (
+    <span className="min-w-0">
+      {header.shown.map((parts, index) => (
+        <span key={index}>
+          {index > 0 && chat("listSeparator")}
+          <SummaryLabel parts={inSentence(parts, index)} />
+        </span>
+      ))}
+      {header.more > 0 && chat(header.shown.length > 0 ? "plusActions" : "moreActions", { count: header.more })}
+      {header.active && (
+        <>
+          {header.shown.length > 0 && chat("listSeparator")}
+          <SummaryLabel parts={inSentence(header.active, header.shown.length)} />
+        </>
+      )}
+      {header.active && <CommandTime item={last} />}
+    </span>
   );
 }
 
@@ -184,6 +191,7 @@ function ToolStepRow({
 /** What an opened call shows, or null when its title says it all. A decided edit keeps the
  * before and after pictures it was decided on. */
 function callDetail(item: ToolOrApprovalItem, threadId: string, onPptxShapePicked: (capture: PptxShapeCapture) => void): ReactNode {
+  if (item.background) return <BackgroundOutput run={item.background} />;
   const block = cardBlock(item, threadId);
   const previews = item.kind === "approval" && (item.beforePreview || item.afterPreview) ? item : null;
   if (!block && !previews) return null;

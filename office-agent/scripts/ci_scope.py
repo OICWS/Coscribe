@@ -61,6 +61,7 @@ ALWAYS = (
     "tests/test_ratchet.py",
     "tests/test_selection_audit.py",
     "tests/test_soffice_profile_guard.py",
+    "tests/test_storage_places.py",
 )
 
 # The import roots a path can belong to, as (directory under office-agent/, module prefix).

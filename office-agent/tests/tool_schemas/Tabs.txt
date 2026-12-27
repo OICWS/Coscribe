@@ -1,0 +1,6 @@
+Tabs
+found through ToolSearch
+READ | browser
+parameters: action?:string, keep?:array|null, name?:string, source_tab?:integer|string, tab_id?:integer|string, tab_ids?:array|null, url?:string
+parameter schema: 1337 chars, sha256 60408b8c00
+description: 350 chars, sha256 4eefa287fd

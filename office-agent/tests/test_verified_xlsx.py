@@ -430,3 +430,262 @@ def test_delete_preceding_sheet_keeps_local_name_binding(tmp_path: Path) -> None
     saved = load_workbook(path)
     assert saved.sheetnames == ["Sales"]
     assert saved["Sales"].defined_names["Rate"].attr_text == "Sales!$F$2"
+
+
+def _ledger(path: Path, total: str = "=SUM(B4:INDEX(B4:B8,F3))") -> dict[str, Any]:
+    from xlsxwriter import Workbook as CachedBook
+
+    with CachedBook(path) as book:
+        sheet = book.add_worksheet("Ledger")
+        money = book.add_format({"num_format": "#,##0.00"})
+        sheet.write_row("A3", ["Synthetic item", "Amount"])
+        sheet.write_column("A4", [f"Item {i}" for i in range(4, 9)])
+        sheet.write_column("B4", [12, 16, 25, 39, 48], money)
+        sheet.write("F3", 3)
+        sheet.write("H3", "Old synthetic label")
+        sheet.set_column("D:D", 18)
+        sheet.set_column("H:H", 28)
+        sheet.write_formula("D1", total, money, 53)
+        sheet.write_formula("D2", "=D1*3", money, 159)
+        sheet.write_formula("G1", "=2+3", money, 5)
+        other = book.add_worksheet("Reference")
+        other.hide()
+        other.write_row("A1", ["Synthetic unaffected neighbor", 9])
+        other.write_formula("C1", "=B1*2", None, 18)
+    return _read_ledger(path)
+
+
+def _read_ledger(path: Path) -> dict[str, Any]:
+    from coscribe.tools.files import build_file_tools
+
+    registry = build_file_tools(path.parent, office_tools=build_spreadsheet_tools(path.parent))
+    tools = {tool.__name__: tool for tool in registry}
+    assert "Old synthetic label" in tools["Read"](path=path.name, sheet="Ledger")
+    return tools
+
+
+def _update(tools: dict[str, Any], path: Path, at: str, value: Any) -> dict[str, Any]:
+    return tools["WriteCells"](
+        path=path.name,
+        blocks=[{"sheet": "Ledger", "at": at, "rows": [[value]]}],
+        overwrite=True,
+    )
+
+
+@pytest.mark.parametrize("total", ["=SUM(B4:INDEX(B4:B8,F3))", "=SUM(B4:B6)"])
+def test_label_edit_keeps_native_total_and_dependent_through_public_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total: str
+) -> None:
+    from xml.etree import ElementTree
+
+    from coscribe.tools.office.xlsx.guard import WorkbookEdit
+
+    path = tmp_path / "ledger.xlsx"
+    tools = _ledger(path, total)
+    with ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    staged = []
+    verify = WorkbookEdit.verify
+
+    def observe(edit: WorkbookEdit, candidate: Path, *args: Any, **kwargs: Any) -> None:
+        verify(edit, candidate, *args, **kwargs)
+        staged.append(candidate.read_bytes())
+
+    monkeypatch.setattr(WorkbookEdit, "verify", observe)
+    result = _update(tools, path, "H3", "New synthetic label")
+    assert staged == [path.read_bytes()]
+    assert not result["saved_as_copy"]
+    assert result["receipt"] == {
+        "requested": ["cell Ledger!H3"],
+        "allowed_consequences": [],
+        "collateral": [],
+    }
+    assert result["recalc"]["total_errors"] == 0
+    assert "unchanged" not in result["recalc"]
+    sheet = "xl/worksheets/sheet1.xml"
+    with ZipFile(path) as saved:
+        assert saved.namelist() == list(parts)
+        assert {name for name in parts if saved.read(name) != parts[name]} == {sheet}
+        root = ElementTree.fromstring(saved.read(sheet))
+        for address, formula, value in [("D1", total[1:], "53"), ("D2", "D1*3", "159")]:
+            node = root.find(f".//{{*}}c[@r='{address}']")
+            assert node is not None and node.get("t", "n") == "n"
+            assert (node.findtext("{*}f"), node.findtext("{*}v")) == (formula, value)
+    formulas = load_workbook(path)["Ledger"]
+    assert [formulas[a].value for a in ("D1", "D2", "H3")] == [
+        total,
+        "=D1*3",
+        "New synthetic label",
+    ]
+    assert formulas["D1"].number_format == "#,##0.00"
+    values = load_workbook(path, data_only=True)
+    assert [values["Ledger"][a].value for a in ("D1", "D2", "G1")] == [53, 159, 5]
+    assert values["Reference"].sheet_state == "hidden" and values["Reference"]["C1"].value == 18
+
+
+def test_label_edit_still_lists_the_original_add_in_cache(tmp_path: Path) -> None:
+    from xlsxwriter import Workbook as CachedBook
+
+    path = tmp_path / "custom.xlsx"
+    with CachedBook(path) as book:
+        sheet = book.add_worksheet("Ledger")
+        sheet.write("A1", 2)
+        sheet.write_formula("B1", "=ZZTESTFAKE(A1)", None, 2)
+        sheet.write("C1", "Old synthetic label")
+    result = _update(_read_ledger(path), path, "C1", "New synthetic label")
+    assert result["recalc"]["unchanged"] == ["Ledger!B1"]
+    assert result["recalc"]["total_errors"] == 0
+    assert load_workbook(path)["Ledger"]["B1"].value == "=ZZTESTFAKE(A1)"
+    assert load_workbook(path, data_only=True)["Ledger"]["B1"].value == 2
+
+
+@pytest.mark.parametrize(
+    ("at", "value"),
+    [
+        ("B5", 27),
+        ("F3", 2),
+        ("H3", {"v": "Revised", "note": "Needs the rebuild"}),
+        ("recalculate", None),
+    ],
+)
+def test_unverified_index_endpoint_cannot_replace_a_file_or_copy(
+    tmp_path: Path, at: str, value: Any
+) -> None:
+    path = tmp_path / "ledger.xlsx"
+    tools = _ledger(path)
+    (tmp_path / "ledger (coscribe).xlsx").write_bytes(path.read_bytes())
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="unverified at Ledger!D1"):
+        if at == "recalculate":
+            tools["RecalculateSpreadsheet"](path=path.name)
+        else:
+            _update(tools, path, at, value)
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+def test_replacing_the_total_can_still_introduce_a_real_error(tmp_path: Path) -> None:
+    path = tmp_path / "ledger.xlsx"
+    tools = _ledger(path)
+    result = _update(tools, path, "D1", "=1/0")
+    assert result["receipt"]["new_errors"] == ["Ledger!D1 #DIV/0!", "Ledger!D2 #DIV/0!"]
+    assert load_workbook(path)["Ledger"]["D1"].value == "=1/0"
+    values = load_workbook(path, data_only=True)["Ledger"]
+    assert values["D1"].value == values["D2"].value == "#DIV/0!"
+
+
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_rebuilding_a_guarded_copy_cannot_lose_an_index_cache(tmp_path: Path) -> None:
+    from .test_xlsx_blocks import _with_sparklines
+
+    source = tmp_path / "ledger.xlsx"
+    _ledger(source)
+    path = _with_sparklines(source)
+    tools = _read_ledger(path)
+    (tmp_path / "sparkline (coscribe).xlsx").write_bytes(source.read_bytes())
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="unverified at Ledger!D1"):
+        _update(tools, path, "H3", "Revised")
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+_SINGLE_START = 'SUMIF(A4:A8,"OPEN",B4)'
+
+
+def _orders(path: Path, total: str = _SINGLE_START) -> dict[str, Any]:
+    from xlsxwriter import Workbook as CachedBook
+
+    with CachedBook(path) as book:
+        sheet = book.add_worksheet("Ledger")
+        sheet.write_column("A4", ["OPEN", "CLOSED", "OPEN", "OPEN", "OPEN"])
+        sheet.write_column("B4", [10, 19, 16, 41, 20])
+        sheet.write_formula("D1", "=" + total, None, 87)
+        sheet.write_formula("D2", "=D1*5", None, 435)
+        sheet.write("H3", "Old synthetic label")
+        sheet.set_column("H:H", 28)
+        other = book.add_worksheet("Archive")
+        other.hide()
+        other.write_formula("C1", "=9*2", None, 18)
+    return _read_ledger(path)
+
+
+@pytest.mark.parametrize(
+    ("total", "at", "value", "expected"),
+    [
+        (_SINGLE_START, "B7", 61, 107),
+        (_SINGLE_START, "B5", 39, 87),
+        (_SINGLE_START, "B8", 43.75, 110.75),
+        (_SINGLE_START, "A5", "OPEN", 106),
+        (_SINGLE_START, "H3", "New synthetic label", 87),
+        ('SUMIF(A4:A8,"OPEN",B4:B8)', "B7", 61, 107),
+        ('SUMIF(A4:A8,"OPEN",B4:B5)', "B7", 61, 107),
+        ('IFERROR(sumif($A$4:$A$8, "OPEN", $B$4),87)', "B7", 61, 107),
+    ],
+)
+def test_sumif_from_one_cell_updates_through_public_save(
+    tmp_path: Path, total: str, at: str, value: Any, expected: float
+) -> None:
+    from xml.etree import ElementTree
+
+    path = tmp_path / "orders.xlsx"
+    tools = _orders(path, total)
+    with ZipFile(path) as source:
+        parts = {name: source.read(name) for name in source.namelist()}
+    result = _update(tools, path, at, value)
+    assert not result["saved_as_copy"] and result["recalc"]["total_errors"] == 0
+    assert result["receipt"] == {
+        "requested": [f"cell Ledger!{at}"],
+        "allowed_consequences": (
+            ["recalculated Ledger!D1", "recalculated Ledger!D2"] if expected != 87 else []
+        ),
+        "collateral": [],
+    }
+    sheet = "xl/worksheets/sheet1.xml"
+    with ZipFile(path) as saved:
+        assert saved.namelist() == list(parts)
+        assert {name for name in parts if saved.read(name) != parts[name]} == {sheet}
+        xml = ElementTree.fromstring(saved.read(sheet))
+        for cell, text, number in [("D1", total, expected), ("D2", "D1*5", expected * 5)]:
+            node = xml.find(f".//{{*}}c[@r='{cell}']")
+            assert node is not None and node.get("t", "n") == "n"
+            assert node.findtext("{*}f") == text
+            assert float(node.findtext("{*}v") or "nan") == number
+    values = load_workbook(path, data_only=True)
+    assert [values["Ledger"][a].value for a in (at, "D1", "D2")] == [value, expected, expected * 5]
+    assert values["Archive"].sheet_state == "hidden" and values["Archive"]["C1"].value == 18
+
+
+@pytest.mark.parametrize("action", ["recalculate", "rebuild", "guarded copy"])
+def test_unexpanded_sumif_cannot_publish_an_error_or_its_iferror_default(
+    tmp_path: Path, action: str
+) -> None:
+    from .test_xlsx_blocks import _with_sparklines
+
+    path = tmp_path / "orders.xlsx"
+    tools = _orders(path, f"IFERROR({_SINGLE_START},87)" if action == "rebuild" else _SINGLE_START)
+    if action == "guarded copy":
+        path = _with_sparklines(path)
+        tools = _read_ledger(path)
+    path.with_name(f"{path.stem} (coscribe).xlsx").write_bytes(path.read_bytes())
+    before = {p.name: p.read_bytes() for p in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="unverified at Ledger!D1"):
+        if action == "recalculate":
+            tools["RecalculateSpreadsheet"](path=path.name)
+        else:
+            _update(tools, path, "B7", {"v": 61, "note": "Needs the rebuild"})
+    assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+def test_recalculation_still_accepts_a_complete_sum_range(tmp_path: Path) -> None:
+    path = tmp_path / "orders.xlsx"
+    tools = _orders(path, 'SUMIF(A4:A8,"OPEN",B4:B8)')
+    assert tools["RecalculateSpreadsheet"](path=path.name)["total_errors"] == 0
+    assert load_workbook(path, data_only=True)["Ledger"]["D2"].value == 435
+
+
+def test_unverified_sumif_start_cannot_hide_in_iferror(tmp_path: Path) -> None:
+    path = tmp_path / "orders.xlsx"
+    tools = _orders(path, 'IFERROR(SUMIF(A4:A8,"OPEN",INDEX(B4:B8,1)),87)')
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified at Ledger!D1"):
+        _update(tools, path, "B7", 61)
+    assert path.read_bytes() == before

@@ -75,6 +75,8 @@
   "about_docs": "Versions, comments and pictures beside your Docs. They go when you delete the Doc.",
   "name_chat_database": "Conversations",
   "about_chat_database": "The messages of every conversation. Deleting conversations makes room for new ones.",
+  "name_workspace_memory": "Workspace memory",
+  "about_workspace_memory": "Goals, auto memory settings and note approval records for each workspace.",
   "name_web_pictures": "Web page pictures",
   "about_web_pictures": "What Coscribe saw in the browser, shown in conversations and runs.",
   "name_keys": "Keys and sign-ins",

@@ -34,8 +34,8 @@ _REFERENCE = re.compile(
 _HIDDEN_ROW = re.compile(rb"""<(?:\w+:)?row\s[^>]*\bhidden=["'](?:1|true)""")
 _UNCHECKED = (
     "The built-in calculator could not verify these formulas (an unknown function, an array "
-    "formula that changes its size, a total over rows hidden by a filter and by hand, or a "
-    "workbook set to precision as displayed)."
+    "formula that changes its size, a conditional total or count, a total over rows hidden "
+    "by a filter and by hand, or a workbook set to precision as displayed)."
 )
 NO_PREDICTIONS = "Do not report cached values or predict results for these cells."
 
@@ -339,6 +339,7 @@ def evaluate(
         totals = limits.rewritten_totals()
         if totals and original is not None and _totals_disagree(original):
             limits.unsure.update(totals)
+        limits.rewrite_conditions(totals, (f for group in cells.values() for _, _, _, f in group))
         changed = _parts_with(path, totals, limits)
         with _engine_readable(path, changed) as readable:
             model = ironcalc.load_from_xlsx(str(readable), "en", "UTC")

@@ -4,8 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLocale } from "../../lib/i18n";
 import { SlideEditor } from "./SlideEditor";
+import { getSlideDeck } from "../../lib/slides";
 import { SlideRecovery } from "./SlideRecovery";
 import { useSlideDraft } from "./useSlideDraft";
+import { useEditedSlide } from "./useEditedSlide";
 
 // What the reported deck held: the section spells the text in a way typing does not write back.
 const TEXT = '<p id="word" style="left:160px;top:140px;width:900px;height:120px;font-size:32px">Source <strong>rich</strong> original<br/></p>';
@@ -184,4 +186,101 @@ it.each([
   } finally {
     setLocale("en");
   }
+});
+
+it.each(["other", "same", "picture", "unknown", "grant", "race", "legacy", "unproved", "late-picture"])(
+  "rechecks the draft's page and applies only the observed revision (%s)", async (change) => {
+    const fingerprint = "a".repeat(64);
+    const version = ["picture", "legacy", "unproved"].includes(change) ? "v1" : "v2";
+    const draft = { id: "d", sequence: 2, version: "v1", fingerprint: change === "legacy" ? undefined : change === "unproved" ? "unknown" : fingerprint,
+      edits: [{ index: 0, text: SOURCE }] };
+    const page = { name: "01.html", version, kind: "section" as const, notes: "", transition: null, background: null, elements: [],
+      draftFingerprint: change === "unknown" ? undefined : ["same", "picture"].includes(change) ? "b".repeat(64) : fingerprint };
+    const deck = { title: "deck", folder: "pages", changed: false, slides: [page], draftReadOnly: change === "grant" };
+    const writes: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.includes("/drafts?")) return Response.json([draft]);
+      if (url.includes("/parts?")) return Response.json({ version, source: SOURCE, draftFingerprint: change === "late-picture" ? "b".repeat(64) : fingerprint });
+      const body = JSON.parse(String(init?.body));
+      if (url.endsWith("/source")) {
+        writes.push(body.version);
+        return change === "race" ? Response.json({ error: "Changed" }, { status: 409 }) : Response.json({});
+      }
+      writes.push("clear " + body.sequence);
+      return Response.json({ accepted: true });
+    });
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    const refresh = vi.fn();
+    await act(async () => root.render(<SlideRecovery thread="t" path="deck.pptx" deck={deck} clearNotice={() => {}} refresh={refresh} />));
+    const apply = Array.from(host.querySelectorAll("button")).find(button => button.textContent === "Apply draft");
+    expect(!!apply).toBe(["other", "race", "legacy", "late-picture"].includes(change));
+    if (apply) await act(async () => apply.click());
+    expect(writes).toEqual(!apply || change === "late-picture" ? [] : change === "race" ? [version] : [version, "clear 2"]);
+    expect(!!host.querySelector("section")).toBe(!apply || change === "race" || change === "late-picture");
+  },
+);
+
+it.each(["b".repeat(64), undefined])("keeps the parts proof even if preview A returns at the same version (%s)", async (proof) => {
+  const writes: { fingerprint: string }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.body) {
+      writes.push(JSON.parse(String(init.body)));
+      return Response.json({ accepted: true });
+    }
+    if (url.includes("/parts?")) return Response.json({
+      version: "v1", kind: "section", source: SOURCE, draftFingerprint: proof,
+      parts: [{ kind: "text", box: null, picture: null }, { kind: "drawing", box: null, picture: null }],
+    });
+    return Response.json({ slides: [{ version: "v1", draftFingerprint: "a".repeat(64) }] });
+  });
+  const first = await getSlideDeck("t", "deck.pptx");
+  await open();
+  await getSlideDeck("t", "deck.pptx");
+  await doubleClick(300, 200);
+  await type("p", "Draft text");
+  expect(writes[0].fingerprint).toBe(proof ?? "unknown");
+  expect(writes[0].fingerprint).not.toBe(first.slides[0].draftFingerprint);
+});
+
+it.each(["same", "changed"])("binds drafts after a position save to the new revision with %s pictures", async (pictures) => {
+  const first = "a".repeat(64);
+  const next = "b".repeat(64);
+  let reads = 0;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.includes("/parts?")) {
+      reads++;
+      return Response.json({ source: SOURCE, kind: "section", version: "v1", parts: [],
+        draftFingerprint: first, draftPictures: "same" });
+    }
+    const body = JSON.parse(String(init?.body));
+    if (url.endsWith("/drafts")) {
+      drafts.push(body);
+      return Response.json({ accepted: true });
+    }
+    saves.push(body);
+    return saves.length === 1
+      ? Response.json({ version: "v2", draftFingerprint: next, draftPictures: pictures, problems: [] })
+      : Response.json({ error: "Disk full" }, { status: 503 });
+  });
+  let editor!: ReturnType<typeof useEditedSlide>;
+  const nothing = () => {};
+  const counts = { current: { made: 0, saved: 0 } };
+  function Panel() {
+    editor = useEditedSlide("t", "deck.pptx", 0, "1", "v1", null, nothing, nothing, counts);
+    return null;
+  }
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () => root.render(<Panel />));
+  await act(async () => editor.change(([word]) => { word.setAttribute("style", word.getAttribute("style")!.replace("160px", "161px")); }, false));
+  expect(counts.current.saved).toBe(1);
+  expect(saves[0].source).toContain("161px");
+  const expected = { version: "v2", fingerprint: pictures === "same" ? next : "unknown" };
+  await act(async () => editor.record("typing"));
+  expect(drafts.at(-1)).toMatchObject(expected);
+  await act(async () => editor.change(([word]) => { word.textContent = "pending"; }, false));
+  expect(drafts.at(-1)).toMatchObject(expected);
+  expect(reads).toBe(1);
+  expect(saves[1].version).toBe("v2");
 });

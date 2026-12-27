@@ -4,6 +4,7 @@ A test that ran the app would only see what it happened to do, so the names are 
 code: what is joined to the state folder, and the per-conversation suffixes of `thread_file`."""
 
 import ast
+import os
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,7 +13,6 @@ import pytest
 
 from coscribe.web.storage import PLACES, place_of
 
-SOURCE = Path(__file__).parents[1] / "src" / "coscribe"
 # `state_dir`, `self._state_dir`, `settings.state_dir`, `Path(state_dir)`, `state.resolve()`.
 _STATE = re.compile(r"(Path\()?([\w.]+\.)?_?state(_dir)?\)?(\.(resolve|absolute|expanduser)\(\))*")
 
@@ -66,8 +66,13 @@ def names_in_state(source: str, shared: dict[str, str]) -> Iterator[str]:
             yield _text(found, names) or f"unread: {ast.unparse(node)}"
 
 
-def _all_names() -> dict[str, set[str]]:
-    files = {p: p.read_text(encoding="utf-8") for p in SOURCE.rglob("*.py")}
+def _all_names(project: Path) -> dict[str, set[str]]:
+    # mutmut writes every alternative into mutants/src, even on its clean run (empty marker).
+    # Scan the runner's original copy for writes, but keep testing the imported classifier.
+    if project.name == "mutants" and "MUTANT_UNDER_TEST" in os.environ:
+        project = project.parent
+    source = project / "src" / "coscribe"
+    files = {p: p.read_text(encoding="utf-8") for p in source.rglob("*.py")}
     shared: dict[str, str] = {}
     for text in files.values():
         shared.update({k: v for k, v in _texts(ast.parse(text)).items() if k.isupper()})
@@ -79,7 +84,7 @@ def _all_names() -> dict[str, set[str]]:
 
 
 def test_every_name_the_code_writes_in_the_state_folder_has_a_place() -> None:
-    found = _all_names()
+    found = _all_names(Path(__file__).parents[1])
 
     unlisted = {n: f for n, f in found.items() if place_of(n) == "other"}
 
@@ -90,6 +95,22 @@ def test_every_name_the_code_writes_in_the_state_folder_has_a_place() -> None:
     )
     assert {"t1.tasks.json", "t1.title", "isolation-test-x", "command-sandbox"} <= set(found)
     assert len(found) > 45
+
+
+def test_mutmut_scans_candidate_writes_even_when_they_look_generated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    generated = tmp_path / "mutants"
+    for root, name in ((tmp_path, "XXartifacts.jsonXX"), (generated, "generated-only")):
+        writer = root / "src" / "coscribe" / "writer.py"
+        writer.parent.mkdir(parents=True)
+        writer.write_text(f'path = state_dir / "{name}"', encoding="utf-8")
+
+    monkeypatch.delenv("MUTANT_UNDER_TEST", raising=False)
+    assert _all_names(generated) == {"generated-only": {"writer.py"}}
+    for marker in ("stats", "", "coscribe.web.storage.x_place_of__mutmut_1"):
+        monkeypatch.setenv("MUTANT_UNDER_TEST", marker)
+        assert _all_names(generated) == {"XXartifacts.jsonXX": {"writer.py"}}
 
 
 @pytest.mark.parametrize(

@@ -5,6 +5,7 @@ import type { SteerActions } from "../../lib/steerNotes";
 import type { CardAnswers, CardState } from "../../lib/questionCards";
 import type { QuestionSpec } from "../../types/wire";
 import type { FilePlace } from "../../lib/viewers";
+import type { BackgroundRun } from "../../lib/backgroundTasks";
 
 export const NO_CONNECTOR_TOOLS: ReadonlySet<string> = new Set();
 
@@ -32,9 +33,15 @@ export const MessageActionsContext = createContext<MessageActions | null>(null);
 export const ThreadFiles = createContext<ReadonlyMap<string, string>>(new Map());
 export const FileCheckRevision = createContext(0);
 
-/** The state of this conversation's background tasks by task_id, and how to open one in its panel. */
-export const BackgroundTasks = createContext<{ statuses: Readonly<Record<string, string>>; open: (taskId: string) => void }>({
+/** This conversation's background tasks by task_id (`runs`: its scripts and commands), and how to
+ * open one in its panel. */
+export const BackgroundTasks = createContext<{
+  statuses: Readonly<Record<string, string>>;
+  runs: Readonly<Record<string, BackgroundRun>>;
+  open: (taskId: string) => void;
+}>({
   statuses: {},
+  runs: {},
   open: () => {},
 });
 

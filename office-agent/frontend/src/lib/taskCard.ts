@@ -50,15 +50,15 @@ function taskOf(value: unknown): ProgressItem | null {
 
 const BACKGROUND_STARTERS: readonly string[] = ["RunScriptInBackground", "RunCommandInBackground"];
 
-/** The background task a call started: one of the starters, or a script that moved to the
- * background (at its time limit, or because the person wrote mid-turn). Not known until the
- * call's result is in; an approved call carries its result on the approval item. */
 /** Whether an Agent call asked to run in the background; the backend's bool also takes "true". */
 export function runsInBackground(args: Record<string, unknown>): boolean {
   return args.run_in_background === true || args.run_in_background === "true";
 }
 
-function startedTaskId(item: ToolOrApprovalItem): string | null {
+/** The background task a call started: one of the starters, or a script that moved to the
+ * background (at its time limit, or because the person wrote mid-turn). Not known until the
+ * call's result is in; an approved call carries its result on the approval item. */
+export function startedTaskId(item: ToolOrApprovalItem): string | null {
   const record = recordOf(item.result);
   const backgroundAgent = item.toolName === "Agent" && runsInBackground(item.arguments);
   const started = BACKGROUND_STARTERS.includes(item.toolName) || backgroundAgent || record?.status === "running_in_background";

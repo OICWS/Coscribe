@@ -23,7 +23,8 @@ describe("CheckDocument's findings in the chat", () => {
     );
     expect(html).toMatch(/<button[^>]*>Data!B4<\/button>/);
     expect(html).toMatch(/<span class="mr-1\.5 font-medium">Formulas<\/span>/);
-    expect(html).toContain("2 findings, 1 to fix");
+    // The names of the checks that ran are the checker's own, not words for a reader.
+    expect(html).toContain(">2 findings, 1 to fix</p>");
   });
 
   it("lists a check that did not run, so it never reads as a pass", () => {

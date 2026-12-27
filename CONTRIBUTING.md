@@ -36,9 +36,11 @@ See [`README.md`](README.md). Then check your setup works:
    mutant of a changed function the tests did not notice, add a check or say in the
    description why it can't matter.
 4. **Run the checks:** `cd office-agent && bash scripts/check.sh --fast` before
-   pushing; CI runs `bash scripts/check.sh` (frontend `tsc -b` and build, oxlint,
-   ruff, mypy, pytest), on a pull request with only the tests its change can reach
-   (decision 0059) and on `main` with all of them. A change to the UI, the server, conversations,
+   pushing, along with the tests for what you touched. CI runs `bash scripts/check.sh`
+   (frontend build and tests, linters, type checks, pytest) for code changes, with a selected
+   or full suite on pull requests (decision 0059). Documentation-only pull requests and
+   documentation-only pushes to `main` run the documentation checks instead. Other pushes
+   to `main` and nightly CI run the full suite. A change to the UI, the server, conversations,
    workflows or the Office tools also runs the Playwright specs (`E2E`) against a stub model once,
    right before it merges. Touching
    the UI also means looking at it in the running app, not only compiling it, and showing

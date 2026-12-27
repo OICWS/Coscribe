@@ -115,6 +115,26 @@ async def _describe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, thread: str = "snapshot"
 ) -> tuple[dict[str, str], str]:
     """The snapshot's files by name, and the totals a failure reports."""
+    monkeypatch.delenv("COSCRIBE_BROWSER_HOST_TOKEN", raising=False)
+    files, totals = await _describe_session(tmp_path / "web", monkeypatch, thread)
+    monkeypatch.setenv("COSCRIBE_BROWSER_HOST_TOKEN", "snapshot-only")
+    desktop, desktop_totals = await _describe_session(tmp_path / "desktop", monkeypatch, thread)
+
+    # The desktop appends browser instructions. Keep the default prompt snapshot,
+    # and require every shared tool to have the same schema in both installations.
+    for name in files.keys() - {PROMPT_FILE}:
+        assert desktop[name] == files[name], name
+    browser = desktop.keys() - files.keys()
+    assert {"ReadPageText.txt", "RunPageScript.txt"} <= browser
+    for name in browser:
+        assert desktop[name].splitlines()[2].endswith(" | browser"), name
+        files[name] = desktop[name]
+    return files, f"web: {totals}; desktop: {desktop_totals}"
+
+
+async def _describe_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, thread: str
+) -> tuple[dict[str, str], str]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     model = _BindingModel(responses=[AIMessage(content="ok")])
     session = _session(tmp_path, monkeypatch, model, thread, tmp_path / "folder")

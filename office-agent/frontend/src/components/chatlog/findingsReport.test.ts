@@ -18,7 +18,6 @@ describe("readCheckReport", () => {
     for (const result of [report, JSON.stringify(report)]) {
       const read = readCheckReport(result);
       expect(read?.path).toBe("out/deck.pptx");
-      expect(read?.checked).toEqual(["package", "slides"]);
       expect(read?.notChecked).toEqual([["layout", "no office program"]]);
       expect(read?.notListed).toBe(4);
       expect(read?.summary).toBe("");

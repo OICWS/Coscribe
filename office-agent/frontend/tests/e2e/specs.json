@@ -50,6 +50,7 @@
     "titlebar",
     "tool-rows",
     "toolbar",
+    "ui-language",
     "unified-previews",
     "workflow-agent",
     "workflow-approvals",
@@ -64,6 +65,7 @@
     "workflow-run-canvas",
     "workflow-tasks-and-versions",
     "workflow-webhook-trigger",
+    "workspace-memory",
     "xlsx-preview"
   ],
   "left_out": {

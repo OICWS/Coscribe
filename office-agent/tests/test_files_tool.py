@@ -608,6 +608,10 @@ def test_delete_file_rejects_a_directory(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="only removes a single file") as error:
         tools["DeleteFile"](path="adir")
     assert "RunPython" not in str(error.value)
+    assert "Recycle Bin" in str(error.value)
+    assert "cannot delete folders" in str(error.value)
+    assert "Do not retry with a script or command" in str(error.value)
+    assert "File Explorer" in str(error.value)
     assert note.read_bytes() == b"keep"
 
 

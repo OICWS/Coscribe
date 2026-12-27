@@ -106,6 +106,26 @@ def test_the_sizes_are_what_the_disk_holds(client: Any, app_folder: Path) -> Non
     assert everything == on_disk
 
 
+def test_workspace_memory_is_counted_once_and_cannot_be_cleared(
+    client: Any, app_folder: Path
+) -> None:
+    memory = app_folder / "state" / "workspace-memory"
+    record = _write(memory / "workspace.json", 17)
+    _write(app_folder / "workspace" / ".coscribe" / "memory" / "MEMORY.md", 29)
+    _write(app_folder / "state" / "unrecognized", 3)
+
+    listed = {p["id"]: p for p in client.get("/api/storage").json()["places"]}
+
+    assert listed["workspace_memory"]["group"] == "shown"
+    assert listed["workspace_memory"]["folder"] is None
+    measured = _size(client, "workspace_memory")
+    assert (measured["size"], measured["files"]) == (17, 1)
+    assert _size(client, "other")["size"] == 3
+    refused = _clear(client, "workspace_memory")
+    assert (refused.status_code, refused.json()) == (400, {"error": "not_clearable"})
+    assert record.stat().st_size == 17
+
+
 def test_a_missing_folder_is_empty_not_an_error(client: Any) -> None:
     listed = {p["id"]: p for p in client.get("/api/storage").json()["places"]}
 
@@ -115,6 +135,27 @@ def test_a_missing_folder_is_empty_not_an_error(client: Any) -> None:
     }  # fmt: skip
     assert _clear(client, "script_output").json() == {"freed": 0, "files": 0, "left": 0}
     assert client.post("/api/storage/libreoffice/open").status_code == 404
+
+
+def test_a_shared_parent_is_not_offered_for_memory_uploads_or_docs(
+    client: Any, app_folder: Path
+) -> None:
+    state, workspace = app_folder / "state", app_folder / "workspace"
+    _write(state / "unrecognized", 1)
+    # A file in place of a directory must not offer a way to open its parent.
+    _write(state / "workspace-memory", 1)
+    _write(workspace / ".coscribe" / "uploads", 1)
+    entries = []
+    for name in ("plan", "notes"):
+        _write(workspace / f"{name}.doc" / "versions" / "1.md", 1)
+        entries.append({"location": str(workspace / f"{name}.md")})
+    (state / "artifacts.json").write_text(json.dumps(entries), encoding="utf-8")
+
+    listed = {p["id"]: p for p in client.get("/api/storage").json()["places"]}
+
+    assert listed["other"]["folder"] == str(state)
+    for place in ("workspace_memory", "uploads", "docs"):
+        assert listed[place]["exists"] and listed[place]["folder"] is None
 
 
 def test_a_folder_that_cannot_be_read_says_so(
@@ -142,6 +183,15 @@ def _link(path: Path, target: Path) -> None:
         path.symlink_to(target, target_is_directory=True)
     except OSError:
         pytest.skip("this account may not make links")
+
+
+def test_workspace_memory_never_follows_a_link(client: Any, app_folder: Path) -> None:
+    outside = _write(app_folder / "workspace" / "mine" / "note.json", 11)
+    _link(app_folder / "state" / "workspace-memory", outside.parent)
+
+    measured = _size(client, "workspace_memory")
+    assert (measured["size"], measured["files"], measured["linked"]) == (0, 0, True)
+    assert client.post("/api/storage/workspace_memory/open").status_code == 404
 
 
 def test_a_link_is_never_counted_or_followed_by_a_clear(client: Any, app_folder: Path) -> None:

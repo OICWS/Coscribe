@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -54,24 +52,23 @@ def test_timings_only_change_ownership_and_missing_history_uses_node_counts(tmp_
 
 def test_the_required_job_rejects_incomplete_runs() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_bytes())["jobs"]
-    job = jobs["test"]
-    assert job["if"] == "always()" and job["needs"] == ["checks", "shard"]
-    assert jobs["shard"]["strategy"] == {"matrix": {"number": [0, 1, 2]}, "fail-fast": False}
-    assert jobs["shard"]["needs"] == "checks"
-    assert "python scripts/pr_gates.py coverage" in job["steps"][-2]["run"]
-    assert "python -m coverage report" in job["steps"][-3]["run"]
-
-    gate = job["steps"][-1]
-    assert gate["if"] == "always()" and gate["shell"] == "python"
+    # Keep the existing shared caller and receipts intact during the offline trial.
+    assert set(jobs) == {"test", "pdf-without-langgraph", "desktop"}
+    commands = [step.get("run", "") for step in jobs["test"]["steps"]]
+    assert "bash scripts/check.sh" in commands
+    assert any("python scripts/pr_gates.py coverage" in cmd for cmd in commands)
 
     def green(**changes: str) -> bool:
         statuses = "REPORT DIFF CHECKS CHECK DOCS CHANGED SHARDS".split()
-        env = dict(os.environ, GITHUB_EVENT_NAME="pull_request", SCOPE="full", MODE="long")
+        env = dict(GITHUB_EVENT_NAME="pull_request", SCOPE="full", MODE="long")
         env.update(dict.fromkeys(statuses, "success"))
-        return (
-            subprocess.run([sys.executable, "-c", gate["run"]], env=env | changes).returncode == 0
-        )
+        try:
+            linux.require_complete(env | changes)
+        except ValueError:
+            return False
+        return True
 
+    assert not green(GITHUB_EVENT_NAME="workflow_dispatch")
     short = dict(SCOPE="selected", MODE="short", SHARDS="skipped")
     docs = dict(SCOPE="docs", MODE="docs", SHARDS="skipped")
     assert green() and green(SCOPE="selected") and green(**short) and green(**docs)
@@ -115,7 +112,7 @@ def test_only_this_attempts_complete_raw_branch_data_can_pass(
     static.mkdir(parents=True)
     (static / "index.html").write_text("page", encoding="utf-8")
     (static / "app.js").write_text("app", encoding="utf-8")
-    nodes = [f"tests/test_{n}.py::case" for n in linux.SHARDS]
+    nodes = [f"{name}::case" for name in sorted(linux.REQUIRED)]
     plan = dict(
         identity=linux.identity(),
         assets=linux.assets(static),
@@ -136,7 +133,7 @@ def test_only_this_attempts_complete_raw_branch_data_can_pass(
             plan=linux.digest(manifest),
             shard=i,
             coverage=linux.digest(data),
-            nodes={node: "passed" if i else "skipped"},
+            nodes={node: "passed"},
         )
         record = part / "result.json"
         record.write_text(json.dumps(receipt), encoding="utf-8")
@@ -173,3 +170,46 @@ def test_only_this_attempts_complete_raw_branch_data_can_pass(
     (static / "app.js").write_text("altered", encoding="utf-8")
     with pytest.raises(ValueError, match="frontend"):
         linux.read_plan(folder)
+
+
+def test_plan_cannot_omit_required_files_or_assign_one_twice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("COSCRIBE_TESTS", "")
+    files = sorted(linux.REQUIRED)
+    ids = [f"{f}::case" for f in files]
+    groups = [[f] for f in files]
+    linux.check_inventory(dict(nodes=ids, groups=groups))
+    for nodes, partitions in (
+        (ids + ids[:1], groups),
+        (ids, groups + groups[:1]),
+        (ids, [files[:2], files[1:2], files[2:]]),
+        (ids[1:], [[], *groups[1:]]),
+        (["other.py::case", *ids[1:]], [["other.py"], *groups[1:]]),
+    ):
+        with pytest.raises(ValueError):
+            linux.check_inventory(dict(nodes=nodes, groups=partitions))
+    monkeypatch.setenv("COSCRIBE_TESTS", " ".join(files + ["tests/test_other.py"]))
+    with pytest.raises(ValueError, match="Selection"):
+        linux.check_inventory(dict(nodes=ids, groups=groups))
+
+
+def test_all_four_workers_must_collect_the_exact_tests() -> None:
+    seen = linux.Outcomes()
+    seen.nodes = {"one": "passed", "two": "skipped"}
+    seen.collections = {f"gw{i}": list(seen.nodes) for i in range(4)}
+    seen.check_workers()
+    for changed in ([], ["two", "one"], ["one"], ["one", "two", "two"]):
+        seen.collections["gw3"] = changed
+        with pytest.raises(ValueError, match="worker"):
+            seen.check_workers()
+    del seen.collections["gw3"]
+    with pytest.raises(ValueError, match="worker"):
+        seen.check_workers()
+
+
+def test_receipts_reject_duplicate_keys(tmp_path: Path) -> None:
+    data = tmp_path / "receipt.json"
+    data.write_text('{"nodes": {"case": "failed", "case": "passed"}}', encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate"):
+        linux.read_json(data)

@@ -130,6 +130,52 @@ function download(wc, name, state = 'completed') {
   assert.equal(panel.allTabs('a').length, 1, 'navigation reuses the current page');
   assert.equal(panel.activeTab('a').id, source.id);
 
+  // Run the exact function injected into the page against a synthetic DOM, through
+  // the desktop queue. No site, provider or user data is involved.
+  const vm = require('node:vm');
+  const headline = 'Label (synthetic)';
+  const blockText = headline + ' ' + '中'.repeat(1980) + '🙂' + '尾'.repeat(7);
+  const pageText = 'a'.repeat(19999) + '🙂' + 'b'.repeat(20000) + 'end';
+  const body = { innerText: pageText };
+  const parent = { innerText: blockText, parentElement: body, getClientRects: () => [1] };
+  const fixture = { document: { body, createTreeWalker: () => {
+    let done = false;
+    return { nextNode: () => done ? null : (done = true, { textContent: headline, parentElement: parent }) };
+  } }, NodeFilter: { SHOW_TEXT: 4 }, getComputedStyle: () => ({ display: 'block' }) };
+  const cdp = cdpMock.cdpFor(source.view.webContents);
+  cdp.agent = async (_frame, action, args, fn) =>
+    vm.runInNewContext('(' + fn.toString() + ')(action, args)', { ...fixture, action, args });
+  for (const [near, expected, limit] of [['', pageText, 20000], [headline, blockText, 2000]]) {
+    let start = 0, collected = '';
+    for (;;) {
+      const part = await call('read_text', { near, start, tab_id: source.id, timeout: 1 });
+      assert.equal(part.start, start);
+      assert.equal(part.total_chars, expected.length);
+      assert.ok(part.text.length <= limit);
+      assert.equal(part.end - part.start, part.text.length);
+      assert.doesNotMatch(part.text, /[\uD800-\uDBFF]$|^[\uDC00-\uDFFF]/, 'no broken surrogate boundary');
+      collected += part.text;
+      if (part.end === part.total_chars) break;
+      assert.ok(part.end > start);
+      start = part.end;
+    }
+    assert.equal(collected, expected);
+  }
+  const end = await call('read_text', { start: pageText.length + 1, tab_id: source.id });
+  assert.equal(end.text, '');
+  assert.equal(end.start, pageText.length);
+  const deniedOffset = await request('read_text', { start: -1, tab_id: source.id }).result;
+  assert.equal(deniedOffset.ok, false);
+  const exact = 'x'.repeat(20000);
+  body.innerText = exact;
+  const atLimit = await call('read_text', { tab_id: source.id });
+  assert.equal(atLimit.end, atLimit.total_chars);
+  assert.equal(atLimit.text, exact);
+  body.innerText = '短文本';
+  const short = await call('read_text', { tab_id: source.id });
+  assert.equal(short.text, '短文本');
+  assert.equal(short.total_chars, 3);
+
   onEvaluate = wc => { wc.open({ url: 'https://login.example/' }); return 'opened'; };
   const opened = await call('evaluate', { expression: 'open' });
   const popup = panel.allTabs('a').find(t => t.id !== source.id);

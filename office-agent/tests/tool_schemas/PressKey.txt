@@ -1,0 +1,6 @@
+PressKey
+found through ToolSearch
+EXTERNAL | browser
+parameters: key:string, tab_id?:integer|string
+parameter schema: 285 chars, sha256 a5558e0f78
+description: 190 chars, sha256 e0daab20a0

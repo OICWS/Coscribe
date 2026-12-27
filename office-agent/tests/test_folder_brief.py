@@ -115,6 +115,61 @@ async def test_brief_is_written_again_when_the_top_changes(tmp_path: Path) -> No
     assert len(model.calls) == 2
 
 
+async def test_two_conversations_ask_once_for_their_shared_folder(tmp_path: Path) -> None:
+    shared = _folder(tmp_path)
+    private = _folder(tmp_path / "other")
+    first_model, second_model = _Model(), _Model("Other project.")
+    first, second = _keeper(tmp_path, first_model), _keeper(tmp_path, second_model)
+
+    assert first.shown([shared])[0]["writing"]
+    assert second.context("Folders", [shared, private]) == "Folders"
+    assert all(row["writing"] for row in second.shown([shared, private]))
+    await asyncio.gather(*first.refresh([shared]), *second.refresh([shared, private]))
+
+    assert len(first_model.calls) == len(second_model.calls) == 1
+    assert [row["brief"] for row in second.shown([shared, private])] == [
+        "Monthly sales reports.",
+        "Other project.",
+    ]
+    assert first.shown([shared]) == second.shown([shared])
+    assert "Other project" not in first.context("Folders", [shared])
+    assert first.context("No folders", []) == "No folders"
+    assert first.refresh([shared]) == second.refresh([shared, private]) == []
+
+
+async def test_same_folder_in_separate_state_directories_is_independent(tmp_path: Path) -> None:
+    root = _folder(tmp_path)
+    first = _keeper(tmp_path, _Model("First."))
+    second = _keeper(tmp_path / "other", _Model("Second."))
+    await asyncio.gather(*first.refresh([root]), *second.refresh([root]))
+    assert first.shown([root])[0]["brief"] == "First."
+    assert second.shown([root])[0]["brief"] == "Second."
+
+
+async def test_cancelled_reread_leaves_the_shared_brief_running(tmp_path: Path) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class _Held(_Model):
+        async def ainvoke(self, messages: list[Any], config: Any = None) -> AIMessage:
+            started.set()
+            await release.wait()
+            return await super().ainvoke(messages, config)
+
+    root = _folder(tmp_path)
+    model = _Held()
+    first, second = _keeper(tmp_path, model), _keeper(tmp_path, model)
+    request = asyncio.create_task(first.reread(root))
+    await asyncio.wait_for(started.wait(), timeout=10)
+    pending = second.refresh([root])
+    request.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await request
+    release.set()
+    await asyncio.gather(*pending)
+    assert second.shown([root])[0]["brief"] == "Monthly sales reports."
+    assert len(model.calls) == 1
+
+
 async def test_empty_folder_gets_no_brief_and_no_call(tmp_path: Path) -> None:
     (tmp_path / "empty").mkdir()
     model = _Model()
@@ -139,14 +194,20 @@ async def test_turned_off_only_read_again_writes(tmp_path: Path) -> None:
 async def test_a_failed_call_leaves_the_folder_without_a_brief(tmp_path: Path) -> None:
     class _Failing(_Model):
         async def ainvoke(self, messages: list[Any], config: Any = None) -> AIMessage:
+            self.calls.append(messages)
             raise RuntimeError("no key")
 
     root = _folder(tmp_path)
-    keeper = _keeper(tmp_path, _Failing())
-    shown = await keeper.reread(root)
+    model = _Failing()
+    keeper, other = _keeper(tmp_path, model), _keeper(tmp_path, model)
+    shown, joined = await asyncio.gather(keeper.reread(root), other.reread(root))
+    assert joined == shown and len(model.calls) == 1
     assert shown["brief"] == "" and shown["written_at"] is None
     # Not tried again each time the panel asks, only once the folder changes or on "Read again".
     assert shown["writing"] is False and keeper.refresh([root]) == []
+    assert other.refresh([root]) == []
+    await other.reread(root)
+    assert len(model.calls) == 2
     (root / "new").mkdir()
     assert len(keeper.refresh([root])) == 1
 

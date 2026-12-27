@@ -2,12 +2,14 @@ import { chat } from "./chatCopy";
 import type { LogItem } from "../state/reducer";
 import { isAnswerCall, isAskCall, type AskCardEntry } from "./questionCards";
 import type { Workflow } from "../types/workflow";
-import { recordOf, taskCardPlaces, type TaskCardEntry } from "./taskCard";
+import type { BackgroundRun } from "./backgroundTasks";
+import { recordOf, startedTaskId, taskCardPlaces, type TaskCardEntry } from "./taskCard";
 import { basename, listNames, toolCallTitle } from "./toolCallTitles";
 import { originalToolId } from "./toolLabels";
 import { baseForm, presentTense, toInfinitive } from "./toolVerbs";
 
-type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }>;
+/** A call, with how the script or command it left in the background is doing (`withRuns`). */
+export type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }> & { background?: BackgroundRun };
 type UserItem = Extract<LogItem, { kind: "user" }>;
 type AgentItem = Extract<LogItem, { kind: "agent" }>;
 
@@ -371,6 +373,25 @@ function commandProblem(item: ToolOrApprovalItem): "commandTimedOut" | "commandE
   return typeof ended?.exit_code === "number" && ended.exit_code !== 0 ? "commandError" : null;
 }
 
+/** `items`, those that left a script or command in the background carrying how it is doing now. */
+export function withRuns(items: ToolOrApprovalItem[], runs: Readonly<Record<string, BackgroundRun>>): ToolOrApprovalItem[] {
+  return items.map((item) => {
+    const background = runs[startedTaskId(item) ?? ""];
+    return background ? { ...item, background } : item;
+  });
+}
+
+const FAILED_RUNS = new Set<BackgroundRun["status"]>(["failed", "timed_out"]);
+
+/** The words for a task the call left in the background. Its record can be cleared, and then all
+ * that is known of a script is that it was moved there. */
+function backgroundWords(item: ToolOrApprovalItem): Pick<SummaryParts, "verb" | "failed"> | null {
+  const run = item.background;
+  if (!run) return isCommand(item.toolName) && startedTaskId(item) ? { verb: chat("bg_moved") } : null;
+  const state = chat(`bg_${run.status}`);
+  return { verb: run.unread ? chat("bgUnread", { state }) : state, ...(FAILED_RUNS.has(run.status) && { failed: true }) };
+}
+
 /** A call counts as running while a live turn hasn't returned its result;
  * a denied or still-pending approval never ran. */
 export function isRunning(item: ToolOrApprovalItem, live: boolean): boolean {
@@ -394,6 +415,8 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
     const verb = chat("failedAction", { verb: toInfinitive(title.verb) }).replace(/(\w)失败$/, "$1 失败");
     return { ...title, verb, failed: true };
   }
+  const left = backgroundWords(item);
+  if (left) return { ...title, ...left };
   const problem = commandProblem(item);
   if (problem) return { ...title, verb: chat(problem), failed: true };
   if (item.kind === "approval" && item.status === "pending") return { ...title, verb: baseForm(title.verb) };
@@ -503,10 +526,20 @@ function filePathsArg(args: ArgRecord): string[] {
   return Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string" && p !== "") : [];
 }
 
-type SummaryCategory = Category | "failedView" | "refused";
+type SummaryCategory = Category | "failedView" | "refused" | "background";
+
+function backgroundClause(items: ToolOrApprovalItem[]): SummaryParts {
+  const runs = items.flatMap((item) => item.background ?? []);
+  const running = runs.filter((run) => run.status === "running").length;
+  const failedCount = runs.filter((run) => FAILED_RUNS.has(run.status)).length;
+  const state = chat(running > 0 ? "bgCountRunning" : "bgCount", { count: runs.length, running });
+  const unread = running === 0 && runs.some((run) => run.unread);
+  return { verb: unread ? chat("bgUnread", { state }) : state, object: null, ...(failedCount > 0 && { failedCount }) };
+}
 
 function categoryClause(category: Exclude<SummaryCategory, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
   if (items.length === 1) return partsFor(items[0], isRunning(items[0], live));
+  if (category === "background") return backgroundClause(items);
   if (category === "refused") return { verb: chat("refusedActions", { count: items.length }), object: null };
   if (category === "failedView") {
     const names = viewedNames(items.flatMap(item => filePathsArg(item.arguments)));
@@ -581,7 +614,7 @@ export function summarizeGroupParts(
   for (const item of items) {
     // An action the person refused never happened, so it is never counted with those that did.
     // Separate failed attempts before deduplicating paths so a successful retry cannot hide one.
-    const category = isRefused(item) ? "refused" : failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
+    const category = isRefused(item) ? "refused" : item.background ? "background" : failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
     const bucket = byCategory.get(category);
     if (bucket) bucket.push(item);
     else byCategory.set(category, [item]);

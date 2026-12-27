@@ -63,6 +63,11 @@ def test_docs_only_changes_run_the_slice_checks(path: str) -> None:
         ["office-agent/tests/conftest.py"],
         ["office-agent/tests/web/conftest.py"],
         [".github/workflows/office-agent-ci.yml"],
+        [
+            ".github/workflows/office-agent-ci.yml",
+            "office-agent/scripts/prefix_ci.py",
+            "docs/log/2026-12-26-prefix-ci.md",
+        ],
         [".github/workflows/windows.yml"],
         ["office-agent/scripts/check.sh"],
         # Split, so this file does not name it.
@@ -101,6 +106,11 @@ TREE = {
     "packages/coscribe-pdf/tests/test_sheet.py": "from coscribe_pdf import read_pages\n",
     "packages/coscribe-mcp/src/coscribe_mcp/server.py": "import coscribe_pdf\n",
     "src/coscribe/reader.py": "from coscribe_pdf import read_pages\n",
+    "src/coscribe/state_writer.py": (
+        'def save(state_dir):\n    (state_dir / "fresh-state").mkdir()\n'
+    ),
+    "src/coscribe/web/__init__.py": "",
+    "src/coscribe/web/storage.py": "def place_of(name): ...\n",
     "tests/test_reader.py": "import coscribe.reader\n",
     "tests/test_direct.py": "from coscribe_pdf.text import read_pages\n",
     "tests/test_server.py": 'COMMAND = ["-m", "coscribe_mcp.server"]\n',
@@ -117,6 +127,12 @@ TREE = {
     "tests/test_gone.py": "from coscribe.removed import thing\n",
     "tests/test_wired.py": "from coscribe.wired import other\n",
     "tests/test_doc_references.py": "",
+    "tests/test_state_writer.py": "from coscribe.state_writer import save\n",
+    "tests/test_storage_places.py": (
+        "from pathlib import Path\n"
+        "from coscribe.web.storage import place_of\n"
+        'SOURCES = Path("src/coscribe").rglob("*.py")\n'
+    ),
     "tests/test_slice.py": "",
 }
 
@@ -204,6 +220,15 @@ def test_a_file_outside_python_is_found_by_its_name_or_runs_everything(graph: An
 def test_the_tests_that_read_the_whole_tree_always_run(graph: Any) -> None:
     tests = graph.select(["office-agent/src/coscribe/wired/other.py"])
     assert "tests/test_doc_references.py" in tests
+
+
+def test_a_state_writer_runs_the_storage_inventory(graph: Any) -> None:
+    scope, tests = ci_scope.plan(["office-agent/src/coscribe/state_writer.py"], graph)
+    assert scope == "selected"
+    assert {"tests/test_state_writer.py", "tests/test_storage_places.py"} <= set(tests)
+    scope, tests = ci_scope.plan(["docs/plan.md"], graph)
+    assert scope == "docs"
+    assert "tests/test_storage_places.py" not in tests
 
 
 @pytest.mark.parametrize("path", ["tests/test_sheet.py", "scripts/slice.py"])

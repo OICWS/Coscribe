@@ -457,6 +457,18 @@ def _stub_script_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(isolation, "venv_runtime", lambda venv_dir: list(runtime))
 
 
+def _turn_event(ws: Any) -> dict[str, Any]:
+    # A failed turn may send only an error and leave the socket open for the next prompt.
+    # Waiting for tasks_changed after that would strand the entire pytest worker.
+    async def receive() -> dict[str, Any]:
+        async with asyncio.timeout(30):
+            return await asyncio.to_thread(ws.receive_json)
+
+    event: dict[str, Any] = ws.portal.call(receive)
+    assert event["type"] != "error", event
+    return event
+
+
 def _run_turn(client: Any, thread_id: str, text: str, accept_edits: bool = True) -> None:
     with client.websocket_connect(f"/ws/{thread_id}") as ws:
         ws.receive_json()  # state
@@ -466,7 +478,7 @@ def _run_turn(client: Any, thread_id: str, text: str, accept_edits: bool = True)
             _receive_until(ws, "state")
         ws.send_json({"type": "user_message", "text": text})
         while True:
-            message = ws.receive_json()
+            message = _turn_event(ws)
             if message["type"] == "tasks_changed":
                 return
             # Accept Edits still asks before running code; approve those too.

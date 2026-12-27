@@ -273,6 +273,7 @@ function SlideEditing({
       path={path}
       index={ui.index}
       pageVersion={slide.version ?? ""}
+      svgSize={slide.kind === "page" ? slide.pageSize ?? "" : null}
       zoom={zoom}
       refreshKey={refreshKey}
       firstPoint={ui.editing.point}
