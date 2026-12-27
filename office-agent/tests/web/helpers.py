@@ -323,6 +323,7 @@ class _FakeKeyring:
 def _install_fake_keyring(monkeypatch: pytest.MonkeyPatch) -> _FakeKeyring:
     fake = _FakeKeyring()
     monkeypatch.setattr(secrets_module, "keyring", fake)
+    monkeypatch.setattr(secrets_module, "keychain_backend_usable", lambda: True)
     return fake
 
 

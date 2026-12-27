@@ -27,6 +27,9 @@ still reach into `session` for private helpers and to patch it; do not copy that
 ## Invariants
 - For a new document handoff, keep the draft's original revision and owner. See the
   [document lifecycle](../../../../docs/document-lifecycle.md) for private and shared state.
+- `SearchAccount` in `thread_meta.py` holds the selected model's connection in memory only.
+  Confirm it after opening the model or completing a switch. Invalidate the old turn before
+  reloading providers. A saved alias alone cannot authorize a paid search.
 - Only `coscribe.web` knows about HTTP: this package never imports FastAPI, Starlette or uvicorn
   (import contract, `lint-imports`); it talks to whoever is connected through `EventSink`.
 - `wire.py` is stdlib only, and the chat socket's payloads match it: `tests/wire_check.py`
@@ -39,7 +42,7 @@ still reach into `session` for private helpers and to patch it; do not copy that
   `runtime_lg` (layers contract, `lint-imports`).
 
 ## Tests
-`tests/test_approval_decisions.py`, `tests/test_static_gate.py`, `tests/test_provenance.py`, `tests/test_capability_guard.py`, `tests/web/test_chat.py` and its `test_chat_<topic>.py`
+`tests/web/test_chat_websearch.py`, `tests/test_approval_decisions.py`, `tests/test_static_gate.py`, `tests/test_provenance.py`, `tests/test_capability_guard.py`, `tests/web/test_chat.py` and its `test_chat_<topic>.py`
 siblings (questions, stop, modes, history, hooks, policy, events, task drafts, messaging, trace),
 `tests/web/test_prompt_injection.py`, `tests/web/test_threads.py` and its `test_thread_<topic>.py` siblings (approval preview, history,
 uploads, folders, activity, files),

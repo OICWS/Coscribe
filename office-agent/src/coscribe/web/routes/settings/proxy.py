@@ -1,18 +1,14 @@
-"""Settings › General › Proxy (issue #666): System, Manual or No proxy, saved in `.env` as the proxy
-variables every start already loads. The password goes into the keychain through the same helper
-as the provider keys (with no keychain, into the owner-only `.env`, as theirs do) and is never
-sent back."""
+"""Proxy settings take effect on restart. A saved password stays in the system keychain."""
 
 from __future__ import annotations
 
 import asyncio
 import sys
 import urllib.request
-from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from dotenv import dotenv_values, set_key, unset_key
+from dotenv import dotenv_values
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
@@ -21,13 +17,13 @@ from ....runtime import (
     DEFAULT_BYPASS,
     PROXY_ENV_VARS,
     PROXY_MODES,
+    EnvSaveError,
     ProxyError,
     ProxySetting,
     configured_proxy,
-    env_delete_secret_if_ref,
+    dotenv_path,
+    edit_env,
     env_resolve_secret_for_display,
-    env_value_for_storage,
-    harden_file_permissions,
     keychain_available,
     load_custom_providers,
     parse_address,
@@ -55,7 +51,7 @@ _FALLBACK_TARGET = "https://pypi.org/simple/"
 
 
 def _env_values() -> dict[str, str | None]:
-    return dict(dotenv_values(".env"))
+    return dict(dotenv_values(dotenv_path()))
 
 
 def _saved_mode(values: dict[str, str | None]) -> str:
@@ -140,28 +136,47 @@ def _test_target(settings: Settings) -> str:
     return custom.get(provider, {}).get("base_url") or _FALLBACK_TARGET
 
 
-def _write(setting: ProxySetting, values: dict[str, str | None]) -> None:
-    # Rewritten below, so the keychain entry of the address saved before goes first.
-    env_delete_secret_if_ref(values.get("HTTPS_PROXY"))
-    set_key(".env", MODE_ENV, setting.mode)
-    if setting.mode == "manual":
-        set_key(".env", ADDRESS_ENV, setting.address)
-        set_key(".env", BYPASS_ENV, setting.bypass)
-        if setting.username:
-            set_key(".env", USERNAME_ENV, setting.username)
-        elif USERNAME_ENV in values:
-            unset_key(".env", USERNAME_ENV)
-    url = proxy_url(setting)
-    if setting.password:
-        url = env_value_for_storage(_KEYCHAIN_REF, url)
-    for name, value in proxy_env(setting, url).items():
-        set_key(".env", name, value)
-    if setting.mode == "system" and _saved_mode(values) != "system":
-        # What Manual or No proxy wrote; a proxy written into .env by hand under System stays.
-        for name in PROXY_ENV_VARS:
-            if name in values:
-                unset_key(".env", name)
-    harden_file_permissions(Path(".env"))
+def _write(payload: ProxyUpdate) -> None:
+    with edit_env() as update:
+        values = update.resolved_values()
+        setting = _setting(payload, values)
+        changes = update.changes
+        if setting.mode != values.get(MODE_ENV):
+            changes[MODE_ENV] = setting.mode
+        if setting.mode == "system":
+            # Leave variables set by hand under System alone.
+            if _saved_mode(values) != "system":
+                changes.update(dict.fromkeys(PROXY_ENV_VARS))
+            return
+
+        url = proxy_url(setting)
+        if setting.mode == "manual":
+            # Leave unchanged expressions in place instead of copying expanded values to disk.
+            for key, value in (
+                (ADDRESS_ENV, setting.address),
+                (BYPASS_ENV, setting.bypass),
+                (USERNAME_ENV, setting.username),
+            ):
+                if value != (values.get(key) or ""):
+                    changes[key] = value or None
+            same = (
+                _saved_mode(values) == "manual"
+                and setting.address == values.get(ADDRESS_ENV)
+                and setting.username == (values.get(USERNAME_ENV) or "")
+            )
+            # Reuse the original bindings in place, including legacy plaintext. Omission
+            # must not clear a stored password just because the vault is currently locked.
+            if same and values.get("HTTPS_PROXY") and (
+                payload.password is None
+                or (setting.password and _saved_password(values) == setting.password)
+            ):
+                for key, value in proxy_env(setting, "").items():
+                    if key.upper() not in {"HTTP_PROXY", "HTTPS_PROXY"}:
+                        changes[key] = value
+                return
+            if setting.password:
+                url = update.stage(_KEYCHAIN_REF, url)
+        changes.update(proxy_env(setting, url))
 
 
 def router(state: AppState) -> APIRouter:
@@ -172,12 +187,15 @@ def router(state: AppState) -> APIRouter:
         return _current(_env_values())
 
     async def put_proxy(payload: ProxyUpdate) -> Any:
-        values = _env_values()
         try:
-            setting = _setting(payload, values)
+            _write(payload)
         except ProxyError as exc:
             return JSONResponse({"error": str(exc)}, status_code=422)
-        _write(setting, values)
+        except EnvSaveError:
+            return JSONResponse(
+                {"error": "Could not save the proxy. Check the settings file and keychain."},
+                status_code=422,
+            )
         return {**_current(_env_values()), "restart_required": True}
 
     async def test_proxy(payload: ProxyUpdate) -> Any:

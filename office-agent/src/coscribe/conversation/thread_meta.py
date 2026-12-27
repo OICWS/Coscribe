@@ -7,10 +7,12 @@ desktop app starts a new one each launch."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager, suppress
+from contextvars import ContextVar
 from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol
@@ -280,3 +282,53 @@ def opening_model(session: _Opening) -> tuple[Any, Any]:
         logger.warning("Opening without the default model (%s)", type(exc).__name__)
         session._model_string = ""
         return session._conversation_model("", session._effort)
+
+
+# Workers can outlive a cancelled turn. Only an opaque marker travels in their context.
+_turn: ContextVar[object | None] = ContextVar("search_turn", default=None)
+_Account = tuple[str, Mapping[str, Mapping[str, str]]]
+
+
+class SearchAccount:
+    """In memory only. The saved model name alone cannot identify a billable connection."""
+
+    def __init__(self) -> None:
+        self._switch = asyncio.Lock()
+        self._built: tuple[object, _Account] | None = None
+        self._active: tuple[object, _Account] | None = None
+        self._turn: object | None = None
+
+    @asynccontextmanager
+    async def switching(self) -> AsyncIterator[None]:
+        # A second tab can switch while the first is waiting to send state. Do not let
+        # one attempt publish another's connection or a failed reload replace a key.
+        async with self._switch:
+            self._active = self._built = self._turn = None
+            try:
+                yield
+            finally:
+                self._built = None
+
+    def built(self, model: object, name: str, providers: Mapping[str, Mapping[str, str]]) -> None:
+        # Keep only the connection passed to the resolver, never re-read a mutable alias.
+        self._active = self._turn = None
+        prefix = name.partition(":")[0]
+        config = providers.get(prefix)
+        self._built = (model, (name, {prefix: dict(config)})) if config else None
+
+    def confirm(self, model: object) -> None:
+        built, self._built = self._built, None
+        self._active = built if built is not None and built[0] is model else None
+
+    def turn(self, started: bool) -> None:
+        self._turn = object() if started and self._active is not None else None
+        _turn.set(self._turn)
+
+    def current(self, model: object, name: str) -> _Account | None:
+        active, turn = self._active, self._turn
+        if active is None or turn is None or _turn.get() is not turn:
+            return None
+        built_model, account = active
+        if built_model is not model or account[0] != name:
+            return None
+        return account if self._active is active and self._turn is turn else None

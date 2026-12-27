@@ -595,6 +595,18 @@ def _custom_providers(settings: Settings) -> dict[str, dict[str, str]]:
     return load_custom_providers(path) if path is not None else {}
 
 
+_SearchAccount = Callable[[], tuple[str, Mapping[str, Mapping[str, str]]] | None]
+
+
+def _web_tools(
+    settings: Settings, network: NetworkGuard, account: _SearchAccount | None,
+) -> list[Callable[..., object]]:
+    return build_websearch_tools(
+        network, partial(_custom_providers, settings),
+        current_model=account, paid_search_enabled=lambda: settings.paid_web_search_enabled,
+    )
+
+
 def build_coordinator_agent(
     settings: Settings,
     thread_id: str,
@@ -604,6 +616,7 @@ def build_coordinator_agent(
     conversation_source: ConversationSource | None = None,
     script_env: Callable[[], Mapping[str, str]] | None = None,
     on_move: Callable[[Path, Path], None] | None = None,
+    search_account: _SearchAccount | None = None,
 ) -> Agent:
     """skill_names=None (the default) splices every skill found -- built-in
     plus the user-local settings.skills_dir -- exactly like before this
@@ -678,7 +691,7 @@ def build_coordinator_agent(
         + build_design_system_tools(settings.state_dir, root, extra_readable)
         + build_selfwake_tools(thread_id, settings.state_dir)
         + build_scheduled_task_tools(settings.state_dir, thread_id)
-        + build_websearch_tools(network, partial(_custom_providers, settings))
+        + _web_tools(settings, network, search_account)
         + build_script_tools(
             root, settings.state_dir, extra_writable=extra_writable, extra_readable=extra_readable,
             session_env=session_env, detachable=detachable, revisions=revisions,

@@ -61,6 +61,7 @@ class _AlwaysFailingKeyring:
 def fake_keyring(monkeypatch: pytest.MonkeyPatch) -> _FakeKeyring:
     fake = _FakeKeyring()
     monkeypatch.setattr(secrets, "keyring", fake)
+    monkeypatch.setattr(secrets, "keychain_backend_usable", lambda: True)
     return fake
 
 
@@ -238,13 +239,12 @@ def test_env_value_for_storage_and_display_round_trip(fake_keyring: _FakeKeyring
     assert secrets.env_resolve_secret_for_display(stored) == "sk-ant-real"
 
 
-def test_env_value_for_storage_is_plaintext_when_keyring_unavailable(
+def test_env_value_for_storage_refuses_when_keyring_unavailable(
     failing_keyring: _AlwaysFailingKeyring,
 ) -> None:
-    stored = secrets.env_value_for_storage("builtin-provider:ANTHROPIC_API_KEY", "sk-ant-real")
-
-    assert stored == "sk-ant-real"
-    assert secrets.env_resolve_secret_for_display(stored) == "sk-ant-real"
+    with pytest.raises(secrets.EnvSaveError):
+        secrets.env_value_for_storage("builtin-provider:ANTHROPIC_API_KEY", "sk-ant-real")
+    assert secrets.env_resolve_secret_for_display("sk-ant-real") == "sk-ant-real"
 
 
 def test_env_resolve_secret_for_display_passthrough_for_non_sentinel() -> None:
@@ -287,7 +287,9 @@ def test_resolve_env_keyring_refs_keeps_an_empty_secret_empty(
     monkeypatch.setenv("OPTIONAL_KEY", stored)
 
     assert stored.startswith(secrets.ENV_KEYRING_PREFIX)
-    assert fake_keyring.store == {(secrets.service_name(), "builtin-provider:OPTIONAL_KEY"): ""}
+    ref = stored.removeprefix(secrets.ENV_KEYRING_PREFIX)
+    assert ref.startswith("builtin-provider:OPTIONAL_KEY:")
+    assert fake_keyring.store == {(secrets.service_name(), ref): ""}
 
     secrets.resolve_env_keyring_refs()
 
@@ -313,3 +315,53 @@ def test_harden_file_permissions_swallows_errors_for_a_missing_file(tmp_path: Pa
     missing = tmp_path / "does-not-exist.json"
     assert secrets.harden_file_permissions(missing) is None
     assert not missing.exists()
+
+
+@pytest.mark.parametrize("outcome", ["published", "uncertain"])
+def test_env_error_keeps_both_usable_entries(
+    tmp_path: Path, fake_keyring: _FakeKeyring, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".env"
+    key = "GEMINI_API_KEY"
+    with secrets.edit_env() as update:
+        update.provider(key, "original")
+    old = update.changes[key]
+    write = secrets.write_state_text
+
+    def fail_after_write(path: Path, text: str, *, private: bool) -> None:
+        write(path, text, private=private)
+        if outcome == "uncertain":
+            monkeypatch.setattr(secrets, "read_bytes_with_retry", unavailable)
+        raise OSError("fixture")
+
+    def unavailable(path: Path) -> bytes:
+        raise OSError("fixture")
+
+    monkeypatch.setattr(secrets, "write_state_text", fail_after_write)
+    with pytest.raises(secrets.EnvSaveError):
+        with secrets.edit_env() as replacement:
+            replacement.provider(key, "replacement")
+    marker = replacement.changes[key]
+    assert marker and marker != old and marker in path.read_text(encoding="utf-8")
+    assert secrets.env_resolve_secret_for_display(old) == "original"
+    assert secrets.env_resolve_secret_for_display(marker) == "replacement"
+    assert fake_keyring.deleted == []
+
+
+def test_env_preserves_unrelated_text_and_rejects_stale_edits(
+    tmp_path: Path, fake_keyring: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".env"
+    raw = b"# note\r\nOTHER='two\r\nlines'\r\nNAME=${OTHER}\r\n"
+    path.write_bytes(raw)
+    with secrets.edit_env() as update:
+        update.changes["COSCRIBE_USER_NAME"] = "O'Brien"
+    assert path.read_bytes().startswith(raw)
+    with pytest.raises(secrets.EnvSaveError):
+        with secrets.edit_env() as edit:
+            assert edit.values["COSCRIBE_USER_NAME"] == "O'Brien"
+            edit.provider("OPENAI_API_KEY", "new-key")
+            path.write_bytes(raw)
+    assert path.read_bytes() == raw and not fake_keyring.store

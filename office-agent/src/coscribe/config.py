@@ -232,6 +232,10 @@ class Settings(BaseSettings):
     conversation (`Agent` with `run_in_background`). Off, the argument stays in the schema (the
     tool list is cached by the provider) and a call with it answers that it is turned off."""
 
+    paid_web_search_enabled: bool = True
+    """Use a supported conversation model provider's own paid WebSearch before free engines.
+    This does not change the separately existing WebFetch fallback."""
+
     archive_inactive_days: int | None = None
     """Conversations idle for this many days are archived when the sidebar lists them; None
     never archives. A conversation that is open in the server, so one with a turn or background
