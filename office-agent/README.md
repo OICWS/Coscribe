@@ -730,23 +730,21 @@ pattern) to the conversation as they come, and `TaskStop` stops one.
 
 ## Web search
 
-`WebSearch(query, max_results=5)` queries the live web through the
-`ddgs` package (no API key required) -- for grounding (current events,
-facts to verify, anything beyond training data), not document retrieval.
-It's a separate thing from `Grep`, which only ever
-looks at files already in the workspace; use `WebSearch` when the answer
-genuinely isn't something already on disk or already known. Returns a
-list of `{"title", "url", "snippet"}` per result. Low risk, no approval
-required -- it only reads from the public web, no side effects.
+Use `WebSearch(query, max_results=5)` for current public information and `Grep` for workspace
+files. Each result has a title, URL and snippet. Search terms leave the workspace, so keep
+private information out of the query. The conversation's network and approval rules still apply.
 
-Uses `ddgs`'s own `"auto"` backend mode -- queries several free,
-no-API-key engines (DuckDuckGo, Brave, Google, Mojeek, Startpage,
-Wikipedia, Yahoo, Yandex) and returns whichever results come back, rather
-than being pinned to one. This isn't just theoretical resilience: an
-earlier version pinned to DuckDuckGo alone, and a real user hit
-DuckDuckGo's own anti-bot response (an HTTP 202 with no real results)
-returning an empty search for a live query -- switching to `"auto"`
-means one engine's soft block no longer empties the whole search.
+In **Settings → Providers → Web search**, paid search is on by default. For a supported direct
+connection, the account for the model selected in this chat pays for the search.
+[DeepSeek](https://api-docs.deepseek.com/guides/search.md) charges US$0.75 per 1,000 successful
+searches. Empty results and failures are free.
+[Z.AI international](https://docs.z.ai/guides/overview/pricing.md) charges US$0.01 per search.
+
+Turn this setting off to use free engines. Coscribe also asks the free engines when it cannot
+verify the selected account, the provider cannot search, or the search fails or returns no
+usable results. It never tries another paid account. The switch affects WebSearch only.
+`WebFetch` can still use its separate [billable DeepSeek fallback](https://api-docs.deepseek.com/guides/fetch/)
+to read an unreachable page when the conversation has no site list.
 
 ## The browser (desktop app)
 
@@ -1486,7 +1484,8 @@ The **+** button next to the message box opens three things:
   JSON, defaulting to `./mcp.json` if you haven't set one. Same
   restart-required caveat as the settings panel: MCP connections are only
   ever made once at process startup.
-- **Providers settings tab** -- laid out like Connectors: "Yours" lists the
+- **Providers settings tab** includes the [Web search](#web-search) prices and switch.
+  The provider list is laid out like Connectors. "Yours" lists the
   providers you added (logo, default model, masked key) and "Discover" the
   presets (`web/provider_catalog.py`), with search; each opens its own page
   with where to get a key and the form that adds it, saves a change (a new

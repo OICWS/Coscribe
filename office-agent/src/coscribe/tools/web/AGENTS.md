@@ -8,8 +8,8 @@ waiting for one of several texts in `_browser_forms.py`; dragging and the AI's o
 `_browser_moves.py`; a table or list to a CSV and the page to a PDF in `_browser_data.py`; the
 page as a picture, a click by position and the text by a label in `_browser_look.py`),
 `WebSearch` and `WebFetch` (`websearch.py`; the free engines asked at once under one
-deadline, and what a failed search says, in `_search.py`; the fallback through the person's
-model provider's own search and fetch API in `_provider_search.py`), `HttpRequest` with secret substitution
+deadline, and what a failed search says, in `_search.py`; the selected chat provider's search API
+and the separate WebFetch fallback in `_provider_search.py`), `HttpRequest` with secret substitution
 (`http_request.py`) and licensed image search and download (`images.py`,
 `_licensed_image_search.py`). Does not own the browser panel or its routes (`web/`), the proxy
 setting (`runtime/proxy.py`) or secret storage (`runtime/`).
@@ -35,10 +35,12 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 - A search or page read that can't connect fails within seconds and says why (no proxy, a proxy
   that reaches nothing, a site the network blocks); a search that reached no engine is not
   retried, and its verdict is reused for 30 s per proxy (`_search.py`).
-- The free engines come first; a provider whose search `runtime.models` lists is asked only when
-  they fail, and for a page that can't be reached directly only in a conversation without a site
-  list, since the provider follows redirects where they can't be checked. Its key never appears
-  in a result or an error.
+- WebSearch checks the live paid-search switch before consulting the selected account. Only
+  a verified direct account for this chat turn can pay. Never try another paid account or
+  truncate the query. Unbound calls, failures and empty results use the free engines.
+  Keep credentials out of results and errors.
+- WebFetch retains its separate provider fallback only for an unreachable page in a
+  conversation without a site list, since the provider follows redirects outside the guard.
 - A conversation's network setting (`runtime.NetworkGuard`, Edit workspace > Sites) is checked
   at each call, and on every request of `WebFetch`, `DownloadImage` and `HttpRequest`, so a
   redirect can't leave the allowed domains; the browser's steps are checked by the desktop app
@@ -47,7 +49,7 @@ setting (`runtime/proxy.py`) or secret storage (`runtime/`).
 
 ## Tests
 `tests/test_browser_tool.py`, `tests/test_browser_data_tool.py`, `tests/test_browser_look_tool.py`,
-`tests/test_websearch_tool.py`, `tests/test_http_request.py`, `tests/test_saved_logins.py`,
+`tests/test_websearch_tool.py`, `tests/test_paid_websearch.py`, `tests/web/test_chat_websearch.py`, `tests/test_http_request.py`, `tests/test_saved_logins.py`,
 `tests/test_images_tool.py`, `tests/test_licensed_image_search.py`, `tests/test_proxy.py`, `tests/test_network_access.py`.
 
 ## Verify by hand

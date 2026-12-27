@@ -320,10 +320,11 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 
 ### Built in where an integration would be worse
 
-- **Web search** (`ddgs`): asks the free engines at once and fails within
-  seconds, saying why; where none answers and the person's model provider has
-  a search API of its own (`runtime/models/web_search.json`), it searches
-  there. Used for grounding, not retrieval.
+- **Web search** checks the current network rules and the live paid-search setting.
+  When enabled, it tries the selected model's eligible direct search API
+  (`runtime/models/web_search.json`). Only a confirmed account for the originating turn
+  can pay. Unbound tools, ineligible connections, errors and empty results use the free
+  engines (`ddgs`). WebFetch retains its separate page-reading fallback.
 - **Images**: DuckDuckGo image search, whose rights the user is told to check,
   and a search of licensed photo libraries for pictures that may be used.
 - **Browser** (desktop only): tabs in an Electron `WebContentsView` driven
