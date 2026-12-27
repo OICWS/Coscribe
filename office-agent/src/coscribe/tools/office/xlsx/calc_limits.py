@@ -284,12 +284,19 @@ def _text_comparison(criterion: str | None) -> bool:
     if not criterion or not criterion.startswith("<>"):
         return False
     value = criterion[2:]
+    # A date-like fragment inside a product code is still text. Keep the
+    # calculator's predicate for numeric punctuation, exponents and clocks
+    # only when the whole operand fits, including an ISO time or AM/PM.
+    if re.search(r"[0-9][./-][0-9]", value) and re.fullmatch(
+        r"[\d\W]+(?:E[+-]?\d+%?|T\d\d?:\d\d[\d:.,+-]*Z?|[AP]M)?", value.strip(), re.I
+    ):
+        return False
     # Numbers, dates, booleans, Excel errors, wildcards and bare <> have
     # separate predicates. Only ordinary literal text needs an equality test.
     return bool(
         value
         and not _NUMBER.fullmatch(value)
-        and not re.search(r"[*?~]|^[#]|[0-9][./-][0-9]", value)
+        and not re.search(r"[*?~]|^[#]", value)
         and value.casefold() not in ("true", "false")
     )
 
