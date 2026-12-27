@@ -336,7 +336,7 @@ def _make_lifespan(
 
 def _configured_models(settings: Settings) -> list[str]:
     """Model membership only. The settings view separately resolves keys for display."""
-    env = dotenv_values(".env")
+    env = dotenv_values(_dotenv_path())
     models = {
         provider["key"]: builtin_models(provider, env)[0]
         for provider in BUILTIN_PROVIDERS
@@ -350,7 +350,7 @@ def _configured_models(settings: Settings) -> list[str]:
 
 
 def _providers_info(settings: Settings) -> dict[str, Any]:
-    env_values = dotenv_values(".env")
+    env_values = dotenv_values(_dotenv_path())
     result: dict[str, Any] = {}
     for provider in BUILTIN_PROVIDERS:
         api_key = env_resolve_secret_for_display(env_values.get(provider["api_key_env"])) or ""

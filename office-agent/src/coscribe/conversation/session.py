@@ -82,7 +82,7 @@ from .skill_save import SkillSave
 from .subagents import _MAX_REPORT_TURNS_IN_ROW as _MAX_REPORT_TURNS_IN_ROW
 from .subagents import SubAgentApprovalChannel, SubAgentReporter
 from .suggestions import offer_next_prompt
-from .thread_meta import ThreadMetaStore, ThreadModelStore, opening_model
+from .thread_meta import SearchAccount, ThreadMetaStore, ThreadModelStore, opening_model
 from .turn_lock import TurnLock
 from .turn_stream import TurnStreamer, recorded_turn
 from .turn_text import (
@@ -223,6 +223,7 @@ class ChatSessionLG(PermissionModes):
         # would start a concurrent turn on the same agent and checkpointed thread, racing on
         # shared state (_pending_tool_args, _stop_requested). resolve_approval/request_stop
         # stay outside it: they must reach the turn in flight, not queue behind it.
+        self._search_account = SearchAccount()
         self._turn_lock = TurnLock(self._turn_lock_changed)
         # Notes stay queued until the next model step can take them.
         self._steers: list[QueuedSteer] = []
@@ -245,9 +246,7 @@ class ChatSessionLG(PermissionModes):
             skill.slug: skill for skill in load_builtin_skills() + load_skills(settings.skills_dir)
         }
 
-        # Kept for switch_model, which rebuilds the tool list (Agent/ReviewWork
-        # are bound to a model) and the compiled graph against a *new* model, reusing
-        # everything else unchanged (checkpointer/thread_id, base tools, instructions).
+        # Model switches rebuild the graph and model-specific tools, reusing base tools.
         self._custom_providers = custom_providers
         self._base_tools: list[Callable[..., Any] | BaseTool] = list(agent.tools)
         # Kept separate from self._base_tools: refresh_extra_tools replaces this list
@@ -263,6 +262,7 @@ class ChatSessionLG(PermissionModes):
         self.compact_percent: int | None = meta.get("compact_percent")
         self.model, self._effort_fit = opening_model(self)
         self._subagents = SubAgentReporter(self)
+        self._search_account.confirm(self.model)
         lg_tools = self._build_lg_tools(self.model)
         # The approval set is independent of extra middleware interrupts
         # (which _build_lg_agent below may widen to include every tool, if
@@ -315,10 +315,12 @@ class ChatSessionLG(PermissionModes):
 
     def _conversation_model(self, model_string: str, effort: str) -> tuple[Any, _EffortFit]:
         """The model at `effort`, and (the level it runs as, the levels it offers)."""
-        chat_model = resolve_chat_model(model_string, self._session_providers)
+        providers = self._session_providers
+        chat_model = resolve_chat_model(model_string, providers)
         model, runs_as, levels = for_conversation(
             chat_model, self.thread_id, effort, model_string, self._custom_providers
         )
+        self._search_account.built(model, model_string, providers)
         return model, (runs_as, levels)
 
     def _build_lg_tools(self, model: Any) -> list[Callable[..., Any] | BaseTool]:
@@ -470,6 +472,7 @@ class ChatSessionLG(PermissionModes):
         return await deliver_steers(self._live_websocket or self._turn_websocket, steers)
 
     def _turn_lock_changed(self, active: bool) -> None:
+        self._search_account.turn(active)
         BROWSER_HOST.set_active(self.thread_id, active)
         if not active:
             self._checkpoint_upkeep.after_turn()
@@ -598,22 +601,14 @@ class ChatSessionLG(PermissionModes):
     async def switch_model(
         self, model: str, websocket: EventSink, effort: str | None = None
     ) -> None:
-        """Change this thread's model, its effort level, or both, from the next request on.
-        create_agent() bakes the model into a compiled graph, so the graph is rebuilt around the
-        new model object; the same checkpointer and thread keep the history, which is safe even
-        mid-approval (the interrupt set comes from tool names and hooks, which a switch does not
-        change). A failure (an unknown provider, an SDK that validates eagerly, an unknown effort
-        level) leaves everything as it was.
+        """Rebuild the graph for the new model, keeping the thread and pending approvals."""
+        async with self._search_account.switching():
+            await self._switch_model(model, websocket, effort)
 
-        The custom providers are re-read from disk: the session's copy is a startup snapshot,
-        and a provider added in Settings since must be usable without reopening the thread."""
+    async def _switch_model(self, model: str, websocket: EventSink, effort: str | None) -> None:
         if ":" not in model:
-            await websocket.send_json(
-                {
-                    "type": "error",
-                    "message": f'model must be a "provider:model" string, got {model!r}',
-                }
-            )
+            message = f'model must be a "provider:model" string, got {model!r}'
+            await websocket.send_json({"type": "error", "message": message})
             return
         previous = (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit)
         self._context_window = None
@@ -630,6 +625,7 @@ class ChatSessionLG(PermissionModes):
             ThreadModelStore(self.settings.state_dir).set(self.thread_id, model, effort)
             if previous[2] != model:
                 self.reset_context_usage()
+            self._search_account.confirm(new_model)
         except Exception as exc:  # noqa: BLE001 -- a bad/misconfigured provider must not corrupt session state
             (self.model, self.lg_agent, self._model_string, self._effort, self._effort_fit) = (
                 previous
@@ -674,6 +670,7 @@ class ChatSessionLG(PermissionModes):
             conversation_source=CheckpointConversations(self._checkpointer, self._query_scope),
             script_env=self._assembly.script_env,
             on_move=self._assembly.on_move,
+            search_account=lambda: self._search_account.current(self.model, self.model_string),
         )
         return self._assembly.held_to_capabilities(agent)
 

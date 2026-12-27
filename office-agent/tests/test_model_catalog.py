@@ -181,3 +181,14 @@ def test_the_web_search_source_check_names_what_a_source_stopped_saying() -> Non
         "- `b`: couldn't read https://b.example/doc (404)",
     ]
     assert check.findings({"a": table["a"] | {"expect": ["$0.75"]}}, fetch) == []
+    with_price = {"a": table["a"] | {"expect": ["$0.75"], "price_source": "https://price.example",
+                                     "price_expect": ["$0.01"]}}
+    assert check.findings(with_price, fetch) == [
+        "- `a`: couldn't read https://price.example (404)",
+    ]
+    separate = {"a": {"source": "https://a.example/doc", "expect": ["/v1/tools/search"],
+                      "fetch_source": "https://fetch.example", "fetch": "/v1/tools/fetch"}}
+    pages["https://fetch.example"] = "Moved"
+    assert check.findings(separate, fetch) == [
+        "- `a`: https://fetch.example no longer says `/v1/tools/fetch`",
+    ]

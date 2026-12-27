@@ -7,11 +7,29 @@
       "fetch": "/v1/tools/fetch",
       "price": "$0.75 per 1,000 successful requests; empty results and failures are free",
       "source": "https://api-docs.deepseek.com/guides/search.md",
-      "checked": "2026-11-26",
+      "checked": "2026-12-26",
       "expect": [
         "/v1/tools/search",
-        "/v1/tools/fetch",
-        "| Search API | Per 1,000 successful requests | $0.75 |"
+        "| Search API (text and image search) | Per 1,000 successful requests | $0.75 |"
+      ],
+      "fetch_source": "https://api-docs.deepseek.com/guides/fetch/"
+    },
+    "zai": {
+      "kind": "search_api",
+      "search": "/api/paas/v4/web_search",
+      "price": "$0.01 per use",
+      "source": "https://docs.z.ai/api-reference/tools/web-search.md",
+      "checked": "2026-12-26",
+      "expect": [
+        "https://api.z.ai/api",
+        "/paas/v4/web_search",
+        "search-prime",
+        "search_result"
+      ],
+      "price_source": "https://docs.z.ai/guides/overview/pricing.md",
+      "price_expect": [
+        "Web Search",
+        "\\$0.01 / use"
       ]
     }
   }

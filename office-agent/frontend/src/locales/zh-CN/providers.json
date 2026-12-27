@@ -1,4 +1,13 @@
 {
+  "paidSearchTitle": "网页搜索",
+  "paidSearchSwitch": "使用当前对话模型提供商的付费搜索",
+  "paidSearchDescription": "默认开启。直连下列服务商时，优先用当前对话所选模型的账号付费搜索，只发送搜索词。关闭后，或付费搜索不可用、没有结果时，改用免费搜索引擎。",
+  "paidSearchDeepSeekPrice": "DeepSeek 每 1,000 次成功搜索收取 0.75 美元。没有结果或搜索失败时不收费。",
+  "paidSearchZaiPrice": "Z.AI（国际站）每次搜索收取 0.01 美元。",
+  "paidSearchFetchNote": "此开关只影响搜索（WebSearch）。读取网页（WebFetch）仍可能使用原有的 DeepSeek 付费备用接口，费用另计。",
+  "paidSearchChecking": "正在确认付费搜索设置…",
+  "paidSearchUnknown": "无法确认付费搜索是否开启。",
+  "paidSearchRetry": "重新确认",
   "gateway": "例如 my-gateway",
   "removeHint": "将移除“{name}”及已保存的密钥。重新添加之前，使用该服务的对话和自动流程将无法继续。",
   "confirm": "移除 AI 服务商？",

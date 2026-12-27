@@ -4,9 +4,8 @@ from Grep (which search *local* workspace content) and
 not a RAG/document-retrieval system: this queries the open web directly
 through a search engine, no local index or embedding store involved.
 
-Uses the standalone ``ddgs`` package's free, no-key engines, each asked on its own and all at
-once (`_search.py`), rather than its "auto" mode, which asks them two at a time and waits out each
-unreachable one's timeout in turn.
+When enabled, try the current chat account's direct search API first. The free engines in
+``ddgs`` are asked together (`_search.py`) when the account is ineligible or has no answer.
 """
 
 from __future__ import annotations
@@ -23,7 +22,13 @@ import httpx
 from ...runtime import NetworkGuard, configured_proxy, tool_metadata, without_credentials
 from . import _search
 from ._network import online_only, request_hooks
-from ._provider_search import CustomProviders, ProviderSearchError, provider_search
+from ._provider_search import (
+    CurrentModel,
+    CustomProviders,
+    ProviderSearchError,
+    current_provider_search,
+    provider_search,
+)
 
 DEFAULT_MAX_RESULTS = 5
 _SEARCH_RETRY_SECONDS = 1.5
@@ -40,39 +45,44 @@ def web_search(query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[dict[
         query: what to search for
         max_results: how many results to return (default 5)
     """
-    return _web_search(query, max_results, None)
+    return _web_search(query, max_results, None, None)
 
 
 def _web_search(
-    query: str, max_results: int, custom_providers: CustomProviders | None
+    query: str, max_results: int, current_model: CurrentModel | None,
+    paid_search_enabled: Callable[[], bool] | None,
 ) -> list[dict[str, str]]:
+    if not query.strip() or max_results < 1:
+        raise ValueError("Search needs a nonempty query and at least one result.")
+    failure = ""
+    try:
+        # A caller without the actual conversation model or visible setting cannot start
+        # charging an account. The setting is checked before even consulting the key.
+        if paid_search_enabled is not None and paid_search_enabled() is True:
+            provider = current_provider_search(current_model)
+            if provider is not None:
+                found = provider.search(query, max_results)
+                if found:
+                    return found[:max_results]
+                failure = f"{provider.name} found nothing."
+    except ProviderSearchError as exc:
+        failure = str(exc)
+    except (OSError, ValueError, RuntimeError):
+        failure = "Coscribe couldn't read the paid search setting."
     try:
         results = _free_search(query, max_results)
-    except (_search.SearchUnreachableError, _search.SearchEmptyError) as exc:
-        # Looked up only now: the settings and the keychain aren't read while the engines answer.
-        try:
-            provider = provider_search(custom_providers)
-        except ProviderSearchError as failure:
-            raise type(exc)(f"{exc} {failure}") from failure
-        if provider is None:
-            if isinstance(exc, _search.SearchEmptyError) and not exc.refused:
-                # Engines turn a query away now and then and answer it moments later.
-                time.sleep(_SEARCH_RETRY_SECONDS)
-                results = _free_search(query, max_results)
-            else:
-                raise
-        else:
-            # A query the engines turned away goes to the provider at once: Collins's rule is the
-            # provider whenever the free engines fail, and a retry would cost the person seconds.
-            try:
-                found = provider.search(query, max_results)
-            except ProviderSearchError as failure:
-                raise type(exc)(
-                    f"{exc} Searching through {provider.name} failed too: {failure}"
-                ) from failure
-            if not found:
-                raise type(exc)(f"{exc} {provider.name} found nothing either.") from exc
-            return found[:max_results]
+    except _search.SearchUnreachableError as exc:
+        if failure:
+            raise _search.SearchUnreachableError(f"{failure} {exc}") from exc
+        raise
+    except _search.SearchEmptyError as exc:
+        if failure:
+            raise _search.SearchEmptyError(f"{failure} {exc}", refused=exc.refused) from exc
+        if exc.refused:
+            raise
+        # A brief empty response can clear up. A refusal has its own cooldown.
+        time.sleep(_SEARCH_RETRY_SECONDS)
+        results = _free_search(query, max_results)
     return [
         {
             "title": str(result.get("title", "")),
@@ -214,15 +224,17 @@ def _fetch_directly(url: str, network: NetworkGuard | None) -> tuple[str, str, s
 
 
 def build_websearch_tools(
-    network: NetworkGuard | None = None, custom_providers: CustomProviders | None = None
+    network: NetworkGuard | None = None, custom_providers: CustomProviders | None = None,
+    *, current_model: CurrentModel | None = None,
+    paid_search_enabled: Callable[[], bool] | None = None,
 ) -> list[Callable[..., Any]]:
     """`network`: the conversation's setting, checked at each call and at each redirect.
-    `custom_providers`: the person's model providers; one with a search of its own is asked when
-    the free engines fail, and for a page that can't be reached directly."""
+    `current_model` and `paid_search_enabled` select the actual model's paid search first,
+    when enabled. `custom_providers` retains the separate existing WebFetch fallback."""
 
     @functools.wraps(web_search)
     def web_search_with(query: str, max_results: int = DEFAULT_MAX_RESULTS) -> list[dict[str, str]]:
-        return _web_search(query, max_results, custom_providers)
+        return _web_search(query, max_results, current_model, paid_search_enabled)
 
     @functools.wraps(read_web_page)
     def read_web_page_within(

@@ -1,8 +1,8 @@
 # runtime: the pieces every layer shares (secrets, hooks, tool metadata, provider config)
 
 ## Purpose
-Owns where secret values live (`secrets.py`: the OS keychain behind `keyring` with a plain-file
-fallback for provider keys; `secret_store.py`: the global Settings > Secrets, the per-session
+Owns where secret values live (`secrets.py`: the OS keychain behind `keyring` and publication of
+credential-bearing `.env` settings, `secret_store.py`: the global Settings > Secrets, the per-session
 choice of which may be used, and the `redactor` that blanks a value in output), lifecycle hooks
 (`hooks.py`), the risk metadata every tool carries and the agent definition (`types.py`), custom
 provider files (`provider_config.py`), named environments and each chat’s applied settings (`environments.py`, `workspace_revision.py`), a conversation's network setting (`network_access.py`), the proxy setting (`proxy.py`), the `/compact` prompt
@@ -12,8 +12,8 @@ approval, tool or route: those are `runtime_lg`, `tools` and `web`.
 ## Public interface
 `ToolMetadata.claim_effect` reserves an approved non-read call in `effects.py`. Only the owner records completion. `ToolMetadata.delete_effects` clears one deleted chat, and `ToolMetadata.recorded_replies` reads the replies still held.
 Secrets: `store_secret`, `resolve_secret`, `delete_secret`, `harden_file_permissions`,
-`env_value_for_storage`, `env_resolve_secret_for_display`, `env_delete_secret_if_ref`,
-`resolve_env_keyring_refs`; the secret store: `SecretStore`, `SessionEnvironments`, `SecretError`,
+`env_resolve_secret_for_display`, `resolve_env_keyring_refs`, `EnvSaveError`, `edit_env`.
+The secret store includes `SecretStore`, `SessionEnvironments`, `SecretError`,
 `KeychainUnavailable`, `keychain_available`, `MIN_VALUE`, `host_allowed`, `placeholders_in`,
 `substitute`, `redactor` (and `SecretStore.blank_also` for keys kept elsewhere). Environments: `Environments`, `EnvironmentRefused`, `DEFAULT_ENVIRONMENT`. Network: `NetworkAccess`, `NetworkGuard`, `NetworkError`. Hooks: `empty_hooks_config`, `load_hooks_config`,
 `run_hook`. Types: `Agent`, `ToolMetadata`, `tool_metadata`, `get_tool_metadata`, `current_agent` (which agent a tool call runs for; set by the sub-agent runner, and to `SAVED_STEP` for a saved workflow's tool step); `ToolMetadata.observed_revision` lets the guard query the reader’s last snapshot without seeing the mutable store. `ToolMetadata.standing_note` is a note a tool's result carries that compaction and the clearing of old results put back. Other:
@@ -36,10 +36,10 @@ assignment only after the session can use it.
 - Only `runtime.secrets` imports the keychain (import contract "Only runtime.secrets talks to
   the OS keychain", checked by `lint-imports`).
 - `runtime` never imports LangChain, LangGraph, FastAPI, Starlette or uvicorn (import contracts).
-- A secret's value is stored in the keychain and nowhere else; a machine with no keychain
-  refuses to save one (`tests/test_secret_store.py`). Provider and connector keys and the proxy
-  password may fall back to a plaintext file with owner-only permissions (`tests/test_secrets.py`). The promise is only
-  that the model cannot see a value, not that code that digs cannot find it.
+- Global secrets, new or changed built-in provider keys and proxy passwords require a working
+  keychain. Preserve legacy values in place. Removing a binding from one `.env` must leave any
+  shared record intact. Only discard staging known to be unpublished. Custom provider and connector
+  keys still allow an owner-only file fallback (`tests/test_secrets.py`, `tests/test_secret_store.py`).
 - `redactor` blanks a stored value (and its common encodings) out of text, best effort
   (`tests/test_secret_redaction_properties.py`), and so every key handed to `SecretStore.blank_also`: a
   connector's credentials (env and header values whose name or shape says so, and a password
@@ -57,4 +57,4 @@ The Windows Credential Manager: save a secret in Settings > Secrets, find the en
 the app and use it; a hook command that runs under the Windows shell.
 
 ## Reviewed
-2026-10-13 (first card).
+2026-12-27 (credential storage for built-in providers and the proxy).
