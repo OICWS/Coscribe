@@ -59,6 +59,34 @@ def _is_strict(root: Any) -> bool:
     return any(uri == strict for uri in root.nsmap.values() for strict, _ in _STRICT)
 
 
+def part_path(source: str, target: str) -> str:
+    return posixpath.normpath(posixpath.join("/", posixpath.dirname(source), target)).lstrip("/")
+
+
+def checked_link(root: Any, kind: str) -> str:
+    """One internal main document, and at most one internal settings part."""
+    links = [
+        link for link in (root if root is not None else ()) if link.get("Type") == f"{LINKS}/{kind}"
+    ]
+    if kind == "settings" and root is None:
+        return ""
+    if (
+        root is None
+        or root.tag != f"{{{_REL_NS}}}Relationships"
+        or len(links) > 1
+        or (kind == "officeDocument" and not links)
+        or any(
+            link.tag != f"{{{_REL_NS}}}Relationship"
+            or not link.get("Target")
+            or link.get("TargetMode", "Internal") != "Internal"
+            for link in links
+        )
+    ):
+        what = "document" if kind == "officeDocument" else "settings"
+        raise ValueError(f"Missing or ambiguous Word {what} relationship.")
+    return str(links[0].get("Target")) if links else ""
+
+
 class Package:
     """The .docx zip as named parts, with the XML ones parsed on demand. Without `body`, only the
     headers, footers and notes are read: a long body takes many times its size in memory."""
@@ -100,8 +128,7 @@ class Package:
         rels = self.xml(posixpath.join(folder, "_rels", f"{name}.rels"))
         for rel in rels if rels is not None else ():
             if rel.get("Type") in kinds and rel.get("TargetMode") != "External":
-                target = posixpath.join("/", folder, rel.get("Target", ""))
-                yield posixpath.normpath(target).lstrip("/")
+                yield part_path(source, rel.get("Target", ""))
 
     def types(self, kind: str) -> Iterator[tuple[str, str]]:
         """Each part the document links to as this kind, with the content type it is given."""

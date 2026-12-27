@@ -166,7 +166,9 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
     gaps = []
     ids = _identities(before)
     saved = _identities(after)
-    counts = Counter(saved.values())
+    # Hexadecimal IDs differing only in case still identify the same paragraph.
+    old_counts = Counter(v.upper() for v in ids.values() if v is not None)
+    counts = Counter(v.upper() for v in saved.values() if v is not None)
     by_id: dict[str, list[str]] = defaultdict(list)
     by_text: dict[str, list[str]] = defaultdict(list)
     targets = tuple(targets)
@@ -192,7 +194,10 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
         if (
             index not in saved
             or saved[index] != identity
-            or (identity is not None and (len(by_id[identity]) != 1 or counts[identity] != 1))
+            or (
+                identity is not None
+                and (old_counts[identity.upper()] != 1 or counts[identity.upper()] != 1)
+            )
             or (identity is None and before["body structure"] != after["body structure"])
         ):
             gaps.append(f"Unverified paragraph identity at target {number}")

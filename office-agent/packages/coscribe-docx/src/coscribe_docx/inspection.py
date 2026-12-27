@@ -14,7 +14,7 @@ from typing import Any
 from zipfile import BadZipFile, ZipFile
 
 from .comparison import anchor_parts
-from .package import _CT_NS, _REL_NS, LINKS, W14, Package, W
+from .package import _CT_NS, W14, Package, W, checked_link
 from .walk import paragraph_places
 
 MAX_DOCX_BYTES = 64 * 1024 * 1024
@@ -45,29 +45,8 @@ class DocumentSnapshot:
 def _check_relationships(package: Package) -> None:
     # Package can recover a missing main link for reading. An anchor must
     # agree with the one document and settings part Word will open.
-    for path, kind in (("_rels/.rels", "officeDocument"), (package.rels, "settings")):
-        root = package.xml(path)
-        links = [
-            link
-            for link in (root if root is not None else ())
-            if link.get("Type") == f"{LINKS}/{kind}"
-        ]
-        if kind == "settings" and root is None:
-            continue
-        if (
-            root is None
-            or root.tag != f"{{{_REL_NS}}}Relationships"
-            or len(links) > 1
-            or (kind == "officeDocument" and not links)
-            or any(
-                link.tag != f"{{{_REL_NS}}}Relationship"
-                or not link.get("Target")
-                or link.get("TargetMode", "Internal") != "Internal"
-                for link in links
-            )
-        ):
-            what = "document" if kind == "officeDocument" else "settings"
-            raise ValueError(f"Missing or ambiguous Word {what} relationship.")
+    checked_link(package.xml("_rels/.rels"), "officeDocument")
+    checked_link(package.xml(package.rels), "settings")
     types = package.xml("[Content_Types].xml")
     declarations = [
         entry.get("ContentType")

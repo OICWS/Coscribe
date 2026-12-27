@@ -5,7 +5,14 @@ from io import BytesIO
 from zipfile import ZipFile
 
 import pytest
-from coscribe_docx import MAX_PARAGRAPHS, ParagraphLocation, Target, compare, inspect_document
+from coscribe_docx import (
+    MAX_PARAGRAPHS,
+    ParagraphLocation,
+    Target,
+    compare,
+    inspect_document,
+    snapshot,
+)
 from coscribe_docx.package import LINKS, W14_NS, W_NS
 
 _REL = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -43,7 +50,8 @@ def _word(body: str, *, settings: str = "", main: str = "document.xml") -> bytes
         )
         z.writestr(
             f"word/_rels/{main}.rels",
-            f'<Relationships xmlns="{_REL}"><Relationship Id="r2" Type="{LINKS}/settings" '
+            f'<Relationships xmlns="{_REL}"><!--settings-->'
+            f'<Relationship Id="r2" Type="{LINKS}/settings" '
             'Target="options.xml"/></Relationships>',
         )
         z.writestr("word/options.xml", f'<w:settings xmlns:w="{W_NS}">{settings}</w:settings>')
@@ -116,6 +124,48 @@ def test_a_discretionary_hyphen_cannot_disambiguate_otherwise_identical_text() -
     assert first.text == second.text == "AB"
     result = compare(source, source, [Target(anchor=first.text)])
     assert result.unverified == ["Missing or ambiguous paragraph at target 1"]
+
+
+@pytest.mark.parametrize("decoy", [False, True])
+def test_comparison_follows_the_same_main_relationship_as_inspection(decoy: bool) -> None:
+    def file(first: str, second: str) -> bytes:
+        data = BytesIO(_word(_p(first, "00000001") + _p(second), main="chapter.xml"))
+        if decoy:
+            with ZipFile(data, "a") as package:
+                package.writestr(
+                    "word/document.xml",
+                    package.read("word/chapter.xml").replace(first.encode(), b"Decoy"),
+                )
+        return data.getvalue()
+
+    source = file("First", "Second")
+    edited = file("Changed", "Second")
+    first = inspect_document(source).paragraphs[0]
+    assert first.text == "First" and first.reason is None
+    for target in (Target(anchor=first.text), Target(paragraph_id=first.paragraph_id)):
+        report = compare(source, edited, [target])
+        assert report.requested == ["paragraph 1 text"]
+        assert report.collateral == report.unverified == []
+    assert snapshot(source) == snapshot(source, "word/chapter.xml")
+    result = compare(source, file("Changed", "Other"), [Target(anchor=first.text)])
+    assert "paragraph 2" in result.collateral
+
+
+def test_a_redirected_main_part_cannot_inherit_the_inspected_scope() -> None:
+    source = _word(_p("Original"))
+    changed = _word(_p("Replacement"), main="chapter.xml")
+    target = Target(anchor=inspect_document(source).paragraphs[0].text)
+    with pytest.raises(ValueError, match="document relationship"):
+        compare(source, changed, [target])
+
+
+@pytest.mark.parametrize("second", ["0000000A", "0000000a"])
+def test_hex_ids_must_be_unique_in_both_files(second: str) -> None:
+    target = Target(paragraph_id="0000000A")
+    original = _word(_p("First", "0000000A") + _p("Second", "0000000B"))
+    duplicate = _word(_p("New", "0000000A") + _p("Second", second))
+    assert compare(original, duplicate, [target]).unverified
+    assert compare(duplicate, duplicate, [target]).unverified
 
 
 def test_never_return_partial_anchors_or_an_unbounded_page() -> None:
