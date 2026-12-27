@@ -38,6 +38,31 @@ def deck_history(deck: Path) -> dict[str, Any]:
     return actions(read_log(folder))
 
 
+def _target(log: dict[str, Any], direction: int, discard: bool) -> int:
+    states, at = log["states"], log["at"]
+    if at < 0:
+        raise ValueError("nothing to undo" if direction < 0 else "nothing to redo")
+    if discard:
+        target = at
+        while target > 0 and states[target].get("by") == "you":
+            target -= 1
+        if states[target].get("by") != "coscribe":
+            raise IncompleteHistory("no recorded Coscribe version")
+        if target == at:
+            raise ValueError("you have not changed anything since Coscribe's last version")
+        return target
+    if direction > 0 and "redo_through" in states[at]:
+        for index in range(at + 1, len(states)):
+            if states[index].get("by") != "you":
+                break
+            if states[index]["dir"] == states[at]["redo_through"]:
+                return index
+        raise IncompleteHistory("missing end of discarded edits")
+    if not 0 <= at + direction < len(states):
+        raise ValueError("nothing to undo" if direction < 0 else "nothing to redo")
+    return at + direction
+
+
 def step_history(
     deck: Path,
     direction: int,
@@ -52,17 +77,7 @@ def step_history(
     folder = _folder(deck)
     with file_lock(deck), revision(deck, folder, version, template_pages=True) as (work, candidate):
         log = read_log(work)
-        states = log["states"]
-        if discard:
-            target = log["at"]
-            while target > 0 and states[target].get("by") == "you":
-                target -= 1
-            if log["at"] < 0 or target == log["at"]:
-                raise ValueError("you have not changed anything since Coscribe's last version")
-        else:
-            target = log["at"] + direction
-        if log["at"] < 0 or not 0 <= target < len(states):
-            raise ValueError("nothing to undo" if direction < 0 else "nothing to redo")
+        target = _target(log, direction, discard)
         pages = page_files(work, (".svg", ".html"))
         manifest = read_manifest(work / MANIFEST)
         entries = manifest["pages"]
@@ -72,7 +87,7 @@ def step_history(
             for page, entry in zip(pages, entries, strict=True)
         ):
             raise DeckChangedError("Source edits have not been built")
-        state = states[target]
+        state = log["states"][target]
         restore_state(work, folder / HISTORY / state["dir"], pages)
         restored = page_files(work, (".svg", ".html"))
         if state_digest(work, restored) != state.get("digest"):
@@ -93,7 +108,7 @@ def step_history(
         # Reinstating old ZIP timestamps can also change a chart workbook's bytes.
         # restore_archive independently requires the exact recorded archive digest.
         restore_archive(work, candidate, state)
-        set_position(work, target)
+        set_position(work, target, discard=discard)
     return {**deck_history(deck), "receipt": receipt}
 
 

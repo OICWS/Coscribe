@@ -4,6 +4,7 @@ the previous ones back and builds the deck, a change after an undo drops what wa
 from __future__ import annotations
 
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -65,3 +66,68 @@ def test_coscribes_build_is_one_step_and_a_new_change_drops_the_undone_ones(
     assert (folder / "02-cards.svg").read_text(encoding="utf-8") == CARDS
     _save(deck, tmp_path, "push")
     assert deck_history(deck) == {"undo": "you", "redo": None}
+
+
+def _rename(deck: Path, title: str) -> None:
+    slide = slide_parts(deck, 0, deck.parent, bind_objects=True)
+    old = ET.fromstring(slide["source"]).findtext('./*[@id="title"]')
+    assert old
+    save_slide(
+        deck,
+        0,
+        source=slide["source"].replace(old, title),
+        version=slide["version"],
+        resource_root=deck.parent,
+        removed_ids=[],
+    )
+
+
+def test_discard_after_fifty_five_edits_keeps_last_build_and_redoes_them_together(
+    tmp_path: Path,
+) -> None:
+    deck = _deck(tmp_path)
+    folder = tmp_path / "pages"
+    page = folder / "01-cover.svg"
+    _rename(deck, "试改")
+    delivered = COVER.replace("第三季度经营回顾", "年终汇报第1版")
+    page.write_text(delivered, encoding="utf-8")
+    assert build_deck(folder, deck, resource_root=tmp_path, replace_changes=True).ok
+    before = deck.read_bytes()
+    for number in range(55):
+        _rename(deck, f"业务回顾第{number}稿")
+    after = page.read_bytes()
+    assert "第54稿" in after.decode()
+    assert len([p for p in (folder / ".history").iterdir() if p.is_dir()]) == 50
+    step_history(deck, -1, resource_root=tmp_path, discard=True)
+    assert page.read_text(encoding="utf-8") == delivered
+    assert deck.read_bytes() == before
+    assert deck_history(deck)["redo"] == "you"
+    step_history(deck, 1, resource_root=tmp_path)
+    assert page.read_bytes() == after
+    step_history(deck, -1, resource_root=tmp_path)
+    assert "第53稿" in page.read_text(encoding="utf-8")
+
+
+def test_redo_after_discard_stops_at_the_edit_visible_when_discarding(tmp_path: Path) -> None:
+    deck = _deck(tmp_path)
+    for name in ("经营回顾", "经营计划", "经营预测"):
+        _rename(deck, name)
+    step_history(deck, -1, resource_root=tmp_path)
+    step_history(deck, -1, resource_root=tmp_path, discard=True)
+    step_history(deck, 1, resource_root=tmp_path)
+    assert "经营计划" in slide_parts(deck, 0, tmp_path)["source"]
+    step_history(deck, 1, resource_root=tmp_path)
+    assert "经营预测" in slide_parts(deck, 0, tmp_path)["source"]
+
+
+def test_discard_refuses_a_legacy_history_with_no_coscribe_state(tmp_path: Path) -> None:
+    from coscribe.tools.office.pptx.engine.view_history import IncompleteHistory
+
+    deck = _deck(tmp_path)
+    _rename(deck, "销售计划")
+    log = tmp_path / "pages/.history/states.json"
+    log.write_text(log.read_text(encoding="utf-8").replace('"coscribe"', '"you"'), "utf-8")
+    before = deck.read_bytes(), log.read_bytes()
+    with pytest.raises(IncompleteHistory):
+        step_history(deck, -1, resource_root=tmp_path, discard=True)
+    assert (deck.read_bytes(), log.read_bytes()) == before
