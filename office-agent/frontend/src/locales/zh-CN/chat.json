@@ -522,6 +522,8 @@
   "viewError": "无法查看",
   "imageErrors": "无法查看 {count} 张图片",
   "tryWrite": "尝试写入",
+  "unknownOutcome": "结果未知 · {verb}",
+  "unknownOutcomes": "{count} 项操作的结果未知",
   "completedAction": "已{verb}",
   "ongoing": "正在{verb}",
   "refused": "未允许{verb}",

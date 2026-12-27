@@ -395,8 +395,19 @@ function backgroundWords(item: ToolOrApprovalItem): Pick<SummaryParts, "verb" | 
 /** A call counts as running while a live turn hasn't returned its result;
  * a denied or still-pending approval never ran. */
 export function isRunning(item: ToolOrApprovalItem, live: boolean): boolean {
-  if (!live || item.result !== undefined || item.isError !== undefined) return false;
-  return item.kind === "tool" || item.status === "approved";
+  return live && awaitingResult(item);
+}
+
+function awaitingResult(item: ToolOrApprovalItem): boolean {
+  return item.result === undefined && item.isError === undefined && (item.kind === "tool" || item.status === "approved");
+}
+
+// Stop can end a turn without a tool_result. On replay runtime_lg/tool_calls.py fills
+// that gap with ORPHANED_TOOL_CALL_NOTE, marked as an ordinary non-error result.
+function unknownOutcome(item: ToolOrApprovalItem, live: boolean): boolean {
+  if (awaitingResult(item)) return !live;
+  return item.kind === "tool" && item.startedAt === undefined && item.isError === false
+    && item.result === "Stopped before this tool finished -- it produced no result.";
 }
 
 const isRefused = (item: ToolOrApprovalItem) => item.kind === "approval" && item.status === "denied";
@@ -420,6 +431,7 @@ function partsFor(item: ToolOrApprovalItem, running = false): SummaryParts {
   const problem = commandProblem(item);
   if (problem) return { ...title, verb: chat(problem), failed: true };
   if (item.kind === "approval" && item.status === "pending") return { ...title, verb: baseForm(title.verb) };
+  if (unknownOutcome(item, running)) return { ...title, verb: chat("unknownOutcome", { verb: baseForm(title.verb) }) };
   return { ...title, verb: chat("completedAction", { verb: title.verb }) };
 }
 
@@ -526,7 +538,7 @@ function filePathsArg(args: ArgRecord): string[] {
   return Array.isArray(args.paths) ? args.paths.filter((p): p is string => typeof p === "string" && p !== "") : [];
 }
 
-type SummaryCategory = Category | "failedView" | "refused" | "background";
+type SummaryCategory = Category | "unknown" | "failedView" | "refused" | "background";
 
 function backgroundClause(items: ToolOrApprovalItem[]): SummaryParts {
   const runs = items.flatMap((item) => item.background ?? []);
@@ -540,6 +552,7 @@ function backgroundClause(items: ToolOrApprovalItem[]): SummaryParts {
 function categoryClause(category: Exclude<SummaryCategory, "other">, items: ToolOrApprovalItem[], live: boolean): SummaryParts {
   if (items.length === 1) return partsFor(items[0], isRunning(items[0], live));
   if (category === "background") return backgroundClause(items);
+  if (category === "unknown") return { verb: chat("unknownOutcomes", { count: items.length }), object: null };
   if (category === "refused") return { verb: chat("refusedActions", { count: items.length }), object: null };
   if (category === "failedView") {
     const names = viewedNames(items.flatMap(item => filePathsArg(item.arguments)));
@@ -614,7 +627,8 @@ export function summarizeGroupParts(
   for (const item of items) {
     // An action the person refused never happened, so it is never counted with those that did.
     // Separate failed attempts before deduplicating paths so a successful retry cannot hide one.
-    const category = isRefused(item) ? "refused" : item.background ? "background" : failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
+    const category = isRefused(item) ? "refused" : item.background ? "background"
+      : unknownOutcome(item, live) ? "unknown" : failedImageView(item) ? "failedView" : categoryOf(item.toolName, connectorTools);
     const bucket = byCategory.get(category);
     if (bucket) bucket.push(item);
     else byCategory.set(category, [item]);

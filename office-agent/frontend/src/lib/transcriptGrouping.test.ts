@@ -421,6 +421,10 @@ describe("currentWorkflowDrafts", () => {
   });
 });
 
+function completed(name: string, args: Record<string, unknown> = {}) {
+  return tool(name, { arguments: args, result: "ok", isError: false });
+}
+
 describe("summarizeItem for the file tools", () => {
   it("reports the outcome of a write in both approval and tool rows", () => {
     const file = { arguments: { path: "out/report.docx" } };
@@ -447,40 +451,40 @@ describe("summarizeItem for the file tools", () => {
   });
 
   it("reads as one human line", () => {
-    expect(summarizeItem(tool("Read", { arguments: { path: "notes/plan.md" } }))).toBe("Read plan.md");
-    expect(summarizeItem(tool("WriteDocument", { arguments: { path: "out/report.docx" } }))).toBe("Wrote report.docx");
-    expect(summarizeItem(tool("Glob", { arguments: { path: "docs/notes" } }))).toBe("Listed notes");
+    expect(summarizeItem(completed("Read", { path: "notes/plan.md" }))).toBe("Read plan.md");
+    expect(summarizeItem(completed("WriteDocument", { path: "out/report.docx" }))).toBe("Wrote report.docx");
+    expect(summarizeItem(completed("Glob", { path: "docs/notes" }))).toBe("Listed notes");
   });
 
   it("quotes a desktop notification's message", () => {
-    expect(summarizeItem(tool("PushNotification", { arguments: { message: "The deck is ready." } }))).toBe("Sent a notification: The deck is ready.");
-    expect(summarizeItem(tool("CheckAgent"))).toBe("Checked on a sub-agent");
-    expect(summarizeItem(tool("Monitor", { arguments: { task_id: "ab12" } }))).toBe("Watched the output of a background task");
+    expect(summarizeItem(completed("PushNotification", { message: "The deck is ready." }))).toBe("Sent a notification: The deck is ready.");
+    expect(summarizeItem(completed("CheckAgent"))).toBe("Checked on a sub-agent");
+    expect(summarizeItem(completed("Monitor", { task_id: "ab12" }))).toBe("Watched the output of a background task");
   });
 
   it("keeps the PowerPoint tools' own wording under their new ids", () => {
-    const deck = { arguments: { path: "deck.pptx" } };
-    expect(summarizeItem(tool("SetSlideBackground", deck))).toBe("Set a slide background in deck.pptx");
-    expect(summarizeItem(tool("AddTextBackdrop", deck))).toBe("Added a text backdrop to deck.pptx");
-    expect(summarizeItem(tool("AddSlideChart", deck))).toBe("Added a chart to deck.pptx");
-    expect(summarizeItem(tool("AddSlideImage", deck))).toBe("Added an image to deck.pptx");
+    const deck = { path: "deck.pptx" };
+    expect(summarizeItem(completed("SetSlideBackground", deck))).toBe("Set a slide background in deck.pptx");
+    expect(summarizeItem(completed("AddTextBackdrop", deck))).toBe("Added a text backdrop to deck.pptx");
+    expect(summarizeItem(completed("AddSlideChart", deck))).toBe("Added a chart to deck.pptx");
+    expect(summarizeItem(completed("AddSlideImage", deck))).toBe("Added an image to deck.pptx");
   });
 
   it("says the model turned plan mode on", () => {
-    expect(summarizeItem(tool("EnterPlanMode"))).toBe("Turned plan mode on");
+    expect(summarizeItem(completed("EnterPlanMode"))).toBe("Turned plan mode on");
   });
 
   it("distinguishes finding names from searching text, documents and the web", () => {
     const arguments_ = { query: "renewal" };
-    expect(summarizeItem(tool("Glob", { arguments: { pattern: "*.docx" } }))).toBe("Found files matching *.docx");
-    expect(summarizeItem(tool("Grep", { arguments: arguments_ }))).toBe("Searched files: renewal");
-    expect(summarizeItem(tool("WebSearch", { arguments: arguments_ }))).toBe("Searched the web: renewal");
+    expect(summarizeItem(completed("Glob", { pattern: "*.docx" }))).toBe("Found files matching *.docx");
+    expect(summarizeItem(completed("Grep", arguments_))).toBe("Searched files: renewal");
+    expect(summarizeItem(completed("WebSearch", arguments_))).toBe("Searched the web: renewal");
     expect(activityOf(tool("Grep", { arguments: arguments_ }))).toBe("Searching");
     expect(activityOf(tool("Glob"))).toBe("Reading");
     expect(activityOf(tool("Read"))).toBe("Reading");
     expect(activityOf(tool("Write"))).toBe("Writing");
     expect(activityOf(tool("MultiEdit"))).toBe("Editing");
-    expect(summarizeItem(tool("DeleteFile", { arguments: { path: "old.txt" } }))).toBe("Deleted old.txt");
+    expect(summarizeItem(completed("DeleteFile", { path: "old.txt" }))).toBe("Deleted old.txt");
   });
 
   it("reads a Word tool's kind from its PascalCase id", () => {
@@ -493,8 +497,8 @@ describe("summarizeItem for the file tools", () => {
   });
 
   it("lists the workspace itself without a name", () => {
-    expect(summarizeItem(tool("Glob", { arguments: { path: "." } }))).toBe("Listed files");
-    expect(summarizeItem(tool("Glob"))).toBe("Listed files");
+    expect(summarizeItem(completed("Glob", { path: "." }))).toBe("Listed files");
+    expect(summarizeItem(completed("Glob"))).toBe("Listed files");
   });
 });
 
@@ -503,8 +507,8 @@ describe("looking at pictures", () => {
 
   it("names the picture or page one call showed", () => {
     expect(summarizeItem(view("scans/page1.png"))).toBe("Viewed page1.png");
-    expect(summarizeItem(tool("ViewPage", { arguments: { path: "site/index.html" } }))).toBe("Viewed index.html");
-    expect(summarizeItem(tool("ViewImage"))).toBe("Viewed an image");
+    expect(summarizeItem(completed("ViewPage", { path: "site/index.html" }))).toBe("Viewed index.html");
+    expect(summarizeItem(completed("ViewImage"))).toBe("Viewed an image");
   });
 
   it("counts successful images separately from failed attempts and an active retry", () => {
@@ -581,7 +585,7 @@ it("distinguishes pending, denied, failed and completed writes without translati
     expect(summarizeItem(approval("Write", "pending", file))).toBe("写入 report.docx");
     expect(summarizeItem(approval("Write", "denied", file))).toBe("未允许写入 report.docx");
     expect(summarizeItem(tool("Write", { ...file, isError: true }))).toBe("写入失败 report.docx");
-    expect(summarizeItem(tool("Write", file))).toBe("已写入 report.docx");
+    expect(summarizeItem(completed("Write", file.arguments))).toBe("已写入 report.docx");
   } finally {
     setLocale("en");
   }
