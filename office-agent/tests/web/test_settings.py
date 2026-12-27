@@ -1835,3 +1835,92 @@ def test_proxy_and_provider_rejected_publication_preserves_prior_bindings(
         prepare_env()
         assert os.environ["GEMINI_API_KEY"] == "saved-key"
         assert os.environ["HTTPS_PROXY"] == "http://test:saved@proxy.example:8080"
+
+
+@pytest.mark.parametrize("route", ["/api/providers", "/api/config"])
+@pytest.mark.parametrize("lookup", ["missing", "unreadable"])
+def test_reenter_provider_key_when_the_previous_entry_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str, lookup: str
+) -> None:
+    vault = _install_fake_keyring(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".env"
+    path.write_text("COSCRIBE_THEME=dark\n", encoding="utf-8")
+    key = "GEMINI_API_KEY"
+    provider = {"name": "gemini", "default_model": "m-1"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        initial = client.post("/api/providers", json={**provider, "api_key": "first-provider"})
+        assert not initial.json()["rejected"]
+        old = dict(vault.store)
+        read = vault.get_password
+
+        def unavailable(service: str, ref: str) -> str | None:
+            if (service, ref) in old:
+                if lookup == "missing":
+                    return None
+                raise keyring.errors.KeyringError("fixture unavailable")
+            return read(service, ref)
+
+        monkeypatch.setattr(vault, "get_password", unavailable)
+        before = path.read_bytes()
+        kept = client.post("/api/providers", json={**provider, "api_key": ""})
+        assert not kept.json()["rejected"] and path.read_bytes() == before and vault.store == old
+        new = "replacement-provider"
+        payload = (
+            {**provider, "api_key": new} if route == "/api/providers" else {"updates": {key: new}}
+        )
+        result = client.post(route, json=payload)
+        assert not result.json()["rejected"]
+        assert new not in result.text and new not in path.read_text(encoding="utf-8")
+        assert old.items() <= vault.store.items() and len(vault.store) == len(old) + 1
+        assert os.environ[key] == new
+        monkeypatch.delenv(key)
+        prepare_env()
+        assert os.environ[key] == new and os.environ["COSCRIBE_THEME"] == "dark"
+        committed = path.read_bytes()
+        assert not client.post(route, json=payload).json()["rejected"]
+        assert path.read_bytes() == committed and len(vault.store) == len(old) + 1
+
+
+@pytest.mark.parametrize("failure", ["readback", "publication"])
+def test_reenter_provider_key_still_requires_verified_storage_and_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    vault = _install_fake_keyring(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".env"
+    path.write_text("COSCRIBE_THEME=dark\n", encoding="utf-8")
+    keys = {"GEMINI_API_KEY": "first-provider", "OPENAI_API_KEY": "other-provider"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert not client.post("/api/config", json={"updates": keys}).json()["rejected"]
+        before, old = path.read_bytes(), dict(vault.store)
+        read = vault.get_password
+        checked: list[str] = []
+
+        def check_fresh(service: str, ref: str) -> str | None:
+            if (service, ref) in old:
+                return None
+            value = read(service, ref)
+            if value is not None:
+                checked.append(ref)
+                if failure == "readback" and len(checked) == 2:
+                    raise keyring.errors.KeyringError(value)
+            return value
+
+        def refuse(*args: object) -> None:
+            raise OSError("fixture")
+
+        with monkeypatch.context() as fault:
+            fault.setattr(vault, "get_password", check_fresh)
+            if failure == "publication":
+                fault.setattr(state_files, "replace_with_retry", refuse)
+            request = {key: "changed-" + value for key, value in keys.items()}
+            request["COSCRIBE_THEME"] = "light"
+            result = client.post("/api/config", json={"updates": request})
+            assert set(result.json()["rejected"]) == set(request)
+            assert len(set(checked)) == 2 and "changed-" not in result.text
+        assert path.read_bytes() == before and vault.store == old
+        assert all(os.environ[k] == v for k, v in keys.items())
+        prepare_env()
+        assert all(os.environ[k] == v for k, v in keys.items())
+        assert os.environ["COSCRIBE_THEME"] == "dark"

@@ -238,7 +238,14 @@ class EnvUpdate:
             raise EnvSaveError("The provider key cannot be used in the environment.")
         if not value:
             self.changes[key] = ""
-        elif env_resolve_secret_for_display(self.values.get(key)) != value:
+            return
+        try:
+            previous = env_resolve_secret_for_display(self.values.get(key))
+        except RuntimeError:
+            # An unreadable entry cannot confirm equality. An explicit replacement
+            # can still be verified in a fresh slot without disturbing the old one.
+            previous = None
+        if previous != value:
             self.changes[key] = self.stage(f"builtin-provider:{key}", value)
 
     def render(self) -> str:
