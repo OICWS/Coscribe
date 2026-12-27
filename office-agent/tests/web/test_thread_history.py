@@ -282,18 +282,28 @@ def test_edit_message_truncates_history_and_regenerates_from_the_edit(
         ]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        with client.websocket_connect("/ws/t_edit1") as ws:
+        with client.websocket_connect("/ws/t_edit1?identity=1") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
             ws.send_json({"type": "user_message", "text": "hello"})
             _receive_until(ws, "tasks_changed")
-            ws.send_json({"type": "user_message", "text": "how are you"})
-            _receive_until(ws, "tasks_changed")
+            ws.send_json({"type": "user_message", "text": "how are you", "request_id": "select"})
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            target = {"view_id": saved["view_id"], "message_id": saved["message_id"]}
 
-            # index 1 -- the latest user turn -- edited. That turn onward
+            # Edit the latest user turn. That turn onward
             # ("how are you", "nice to hear") is discarded, and the edited
             # text runs as a fresh turn; the earlier turn is untouched.
-            ws.send_json({"type": "edit_message", "index": 1, "text": "how are you, edited"})
+            ws.send_json(
+                {
+                    "type": "edit_message",
+                    **target,
+                    "request_id": "edit",
+                    "text": "how are you, edited",
+                }
+            )
             messages = _receive_until(ws, "tasks_changed")
 
         # Reconnecting re-reads straight from the checkpointer -- proves

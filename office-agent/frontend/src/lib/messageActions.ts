@@ -6,10 +6,42 @@ import type { ComposerDraft } from "./steerNotes";
 import { WAITING_ON_PERSON } from "./sessionSignals";
 import { originalToolId } from "./toolLabels";
 
+export type UserRow = Extract<LogItem, { kind: "user" }>;
+
+interface UserIdentity {
+  turnIndex: number;
+  messageId?: string;
+  requestId?: string;
+}
+
+function validKey(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value === value.trim();
+}
+
+/** The selected row must still belong to the current view. Its render key is local to the tab. */
+export function editableMessageId(rows: readonly UserIdentity[], row: UserIdentity): string | null {
+  if (row.turnIndex < 0 || row.requestId !== undefined || !validKey(row.messageId)) return null;
+  const matches = rows.filter(item => item.messageId === row.messageId);
+  return matches.length === 1 && matches[0] === row ? row.messageId : null;
+}
+
+/** An old socket's receipt must never bind a new row, even for identical text. */
+export function bindSavedMessage<T extends UserIdentity>(
+  rows: readonly T[], connection: string, origin: string, requestId: string, messageId: string,
+): (Omit<T, "requestId" | "messageId"> & UserIdentity)[] | null {
+  if (!validKey(connection) || connection !== origin || !validKey(requestId) || !validKey(messageId)) return null;
+  const matches = rows.filter(row => row.requestId === requestId);
+  if (matches.length !== 1 || rows.some(row => row.messageId === messageId)) return null;
+  const pending = matches[0];
+  if (pending.turnIndex < 0 || pending.messageId !== undefined) return null;
+  const { requestId: _requestId, messageId: _messageId, ...rest } = pending;
+  return rows.map(row => row === pending ? { ...rest, messageId } : row);
+}
+
 /** What a sent message's own Rewind and Edit do, and whether they can run now. */
 export interface MessageActions {
-  rewind: (turnIndex: number, draft: ComposerDraft) => void;
-  edit: (turnIndex: number, text: string) => void;
+  rewind: (row: UserRow, draft: ComposerDraft) => void;
+  edit: (row: UserRow, text: string) => void;
   /** Why neither can run now, or null when both can. The server refuses both mid-turn and while
    * an approval or a question waits, since either would race the history it truncates. */
   blocked: string | null;

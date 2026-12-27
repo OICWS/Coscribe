@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from dotenv import dotenv_values
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ...conversation import ChatSessionLG, question_answer
@@ -36,14 +37,46 @@ async def _model_ready(session: ChatSessionLG, websocket: WebSocket, default_mod
     return False
 
 
-async def _start_turn(
-    session: ChatSessionLG, websocket: WebSocket, data: dict[str, Any], state: AppState
+def _unverified_message() -> str:
+    # The old UI displays the socket error verbatim. Read the same saved
+    # appearance setting as /api/config, including changes since launch.
+    try:
+        if dotenv_values(".env").get("COSCRIBE_UI_LANGUAGE") == "zh-CN":
+            return "无法确认你选择的消息。请刷新页面或更新 Coscribe，然后重新选择消息。"
+    except (OSError, UnicodeError):
+        pass
+    return "Refresh or update Coscribe, then select the message again to edit or rewind."
+
+
+async def _message(
+    session: ChatSessionLG,
+    websocket: WebSocket,
+    data: dict[str, Any],
+    state: AppState,
+    history: Any,
 ) -> None:
-    if not await _model_ready(session, websocket, state.settings.default_model):
+    # This tab's history stays bound to the original socket even when another
+    # connection becomes the newest watcher during a connector wait.
+    fresh = data["type"] == "user_message"
+    target = None if fresh else history.target(data)
+    if not fresh and target is None:
+        # Refuse before preparing a provider, connector or destructive turn.
+        await websocket.send_json({"type": "error", "message": _unverified_message()})
+        await history.send_history(websocket)
         return
-    await state.wait_for_session_start(session.thread_id)
-    # Awaited: a folder connector the person no longer accepts leaves first.
-    await state.prepare_workspace_connectors(session)
+    if data["type"] != "rewind_message":
+        if not await _model_ready(session, websocket, state.settings.default_model):
+            return
+        await state.wait_for_session_start(session.thread_id)
+        await state.prepare_workspace_connectors(session)
+    if not fresh:
+        # The rerun may need an approval only the receive loop can deliver.
+        asyncio.create_task(history.change_message(target, data, websocket))
+        return
+    if not history.accept_request(data):
+        await websocket.send_json({"type": "error", "message": "Invalid message request."})
+        await history.send_history(websocket)
+        return
     asyncio.create_task(
         session.handle_user_message(
             data["text"],
@@ -52,21 +85,7 @@ async def _start_turn(
             artifact=data.get("artifact"),
             design_system=data.get("design_system"),
             open_file=data.get("open_file"),
-        )
-    )
-
-
-async def _edit_message(
-    session: ChatSessionLG, websocket: WebSocket, data: dict[str, Any], state: AppState
-) -> None:
-    if not await _model_ready(session, websocket, state.settings.default_model):
-        return
-    await state.wait_for_session_start(session.thread_id)
-    await state.prepare_workspace_connectors(session)
-    # The rerun can wait for an approval that only the receive loop can deliver.
-    asyncio.create_task(
-        session.handle_edit_message(
-            data["index"], data["text"], session.via(websocket), data.get("images")
+            saved=history.receipt(websocket, data.get("request_id")),
         )
     )
 
@@ -168,6 +187,7 @@ def router(state: AppState) -> APIRouter:
         # or a reload overwrites it with the newest connection: resync is a best-effort nudge,
         # and the newest tab is the one worth nudging.
         history = session.watch(websocket)
+        history.use_message_ids(websocket.query_params.get("identity") == "1")
         meta_store.mark_seen(thread_id)
         # Written while the person types their first message, so it can carry the brief.
         session._assembly.folder_briefs.refresh(session._assembly.folders())
@@ -187,13 +207,8 @@ def router(state: AppState) -> APIRouter:
             while True:
                 data = await websocket.receive_json()
                 message_type = data.get("type")
-                if message_type == "user_message":
-                    await _start_turn(session, websocket, data, state)
-                elif message_type == "edit_message":
-                    await _edit_message(session, websocket, data, state)
-                elif message_type == "rewind_message":
-                    # Only waits for the turn lock; a task like every other change here.
-                    asyncio.create_task(session.handle_rewind_message(data["index"], websocket))
+                if message_type in ("user_message", "edit_message", "rewind_message"):
+                    await _message(session, websocket, data, state, history)
                 elif message_type == "approval_response":
                     approved, scope = bool(data.get("approved")), data.get("scope")
                     session.resolve_approval(data["id"], approved, scope, data.get("reply"))

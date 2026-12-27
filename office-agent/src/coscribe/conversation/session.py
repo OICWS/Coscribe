@@ -75,7 +75,7 @@ from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
 from .edit_preview import build_document_edit_preview
 from .events import EventSink, QueuedSteer, TurnSocket, deliver_steers, keeps_running
-from .history import CheckpointUpkeep, ConversationHistory
+from .history import CheckpointUpkeep, ConversationHistory, Saved
 from .prompts import INIT_PROMPT
 from .reconfigure import SessionReconfigurer
 from .skill_save import SkillSave
@@ -100,6 +100,11 @@ from .user_edits import user_edits_note
 from .workflow_drafting import WorkflowDrafting
 
 logger = logging.getLogger(__name__)
+
+
+async def _confirm(turn: chat_turn.ChatInput, saved: Saved | None, *, failed: bool = False) -> None:
+    if saved is not None:
+        await saved(turn.message.id, failed=failed)
 
 
 # Tests construct the channel by this name.
@@ -461,7 +466,7 @@ class ChatSessionLG(PermissionModes):
         self._steers = [note for note in self._steers if note.id != key]
         if text is not None:
             self._steers.append(QueuedSteer.capture(key, text, images))
-            if not self._turn_lock.locked():
+            if not self._turn_lock.active:
                 asyncio.get_running_loop().create_task(self._send_unread_steers())
             request_detach(self.thread_id, None, asyncio.get_running_loop(), "steer")
 
@@ -481,7 +486,7 @@ class ChatSessionLG(PermissionModes):
             asyncio.get_running_loop().create_task(self._send_unread_steers())
 
     async def _send_unread_steers(self) -> None:
-        if not self._steers or self._turn_lock.locked():
+        if not self._steers or self._turn_lock.active:
             return
         steers, self._steers = self._steers, []
         text = "\n\n".join(note.text for note in steers)
@@ -559,14 +564,15 @@ class ChatSessionLG(PermissionModes):
             and not self._current_turn_task.cancelling()
         ):
             self._current_turn_task.cancel()
-        return self._turn_lock.locked()
+        return self._turn_lock.active
 
     async def stop_and_wait(self, timeout: float = 15.0) -> None:
         """Stops the running turn and waits for it to end: one ending after its conversation was
         deleted would write a checkpoint and bring the conversation back."""
-        if self._turn_lock.locked():
+        if self._turn_lock.active:
             self._turn_streamer.keep_stopped_work = False
             self.request_stop()
+        if self._turn_lock.locked():
             await self._turn_lock.wait_released(timeout)
 
     def abandon_orphaned_turn(self, websocket: Any) -> None:
@@ -748,7 +754,7 @@ class ChatSessionLG(PermissionModes):
         if with_turn:
             # A tab opening mid-turn (a scheduled run, or a switch back) shows it running, with Stop
             # and its time so far; after a Stop that found no turn, that none runs. Not in a turn.
-            state["turn_in_flight"] = self._turn_lock.locked()
+            state["turn_in_flight"] = self._turn_lock.active
             if self._turn_lock.turn_started_at is not None:
                 state["turn_started_at"] = self._turn_lock.turn_started_at
         await websocket.send_json(state)
@@ -983,18 +989,6 @@ class ChatSessionLG(PermissionModes):
     async def _current_messages(self) -> list[Any]:
         return await self._history._current_messages()
 
-    async def handle_edit_message(
-        self,
-        index: int,
-        text: str,
-        websocket: EventSink,
-        images: list[str] | None = None,
-    ) -> None:
-        await self._history.handle_edit_message(index, text, websocket, images=images)
-
-    async def handle_rewind_message(self, index: int, websocket: EventSink) -> None:
-        await self._history.handle_rewind_message(index, websocket)
-
     @cached_property
     def _skill_save(self) -> SkillSave:
         return SkillSave(self)
@@ -1013,6 +1007,7 @@ class ChatSessionLG(PermissionModes):
         artifact: str | None = None,
         design_system: str | None = None,
         open_file: dict[str, str] | None = None,
+        saved: Saved | None = None,
     ) -> None:
         if self.is_workflow_run():
             await websocket.send_json(
@@ -1026,12 +1021,14 @@ class ChatSessionLG(PermissionModes):
             return
         if await self._checkpoint_upkeep.refuses_turn(websocket):
             return
-        meta = ThreadMetaStore(self.settings.state_dir)
-        if meta.get(self.thread_id)["archived"]:
-            # Talking to an archived conversation brings it back.
-            meta.update(self.thread_id, archived=False)
+        meta = None
         try:
-            async with self._turn_lock:
+            async with self._approval_resumer.input_turn(websocket) as admitted:
+                if not admitted:
+                    return
+                meta = ThreadMetaStore(self.settings.state_dir)
+                if meta.get(self.thread_id)["archived"]:
+                    meta.update(self.thread_id, archived=False)
                 self._current_turn_task = asyncio.current_task()
                 if open_file is not None and await reject_stale_file(self, open_file, websocket):
                     return
@@ -1046,16 +1043,14 @@ class ChatSessionLG(PermissionModes):
                     artifact=artifact,
                     design_system=design_system_for_start(self, artifact, design_system),
                     open_file=open_file,
+                    saved=saved,
                 )
         finally:
-            self.turn_running = False
-            # Worth a look in the sidebar unless someone had the
-            # conversation open when it ended (a stop counts as ended).
-            ThreadMetaStore(self.settings.state_dir).mark_finished(
-                self.thread_id, watched=self._live_websocket is not None
-            )
-            # Messages that came in during the turn, or waited on the cap.
-            self.schedule_inbox_delivery()
+            if meta is not None:
+                self.turn_running = False
+                # Unwatched turns, including stopped ones, stay visible in the sidebar.
+                meta.mark_finished(self.thread_id, watched=self._live_websocket is not None)
+                self.schedule_inbox_delivery()
 
     @recorded_turn
     async def _handle_user_message_locked(
@@ -1068,6 +1063,7 @@ class ChatSessionLG(PermissionModes):
         artifact: str | None = None,
         design_system: dict[str, Any] | None = None,
         open_file: dict[str, str] | None = None,
+        saved: Saved | None = None,
     ) -> None:
         self._stop_requested = False
         try:
@@ -1083,7 +1079,7 @@ class ChatSessionLG(PermissionModes):
                 await self._turn_streamer.send_cancelled(websocket, before_stream=True)
             raise
         try:
-            await self._run_model_turn(text, websocket, turn_input)
+            await self._run_model_turn(text, websocket, turn_input, saved)
         finally:
             self._assembly.memory_turn = None
 
@@ -1203,7 +1199,7 @@ class ChatSessionLG(PermissionModes):
         return turn_input
 
     async def _run_model_turn(
-        self, text: str, websocket: EventSink, turn_input: chat_turn.ChatInput
+        self, text: str, websocket: EventSink, turn_input: chat_turn.ChatInput, saved: Saved | None
     ) -> None:
         retried_after_grpc_metadata_overflow = False
         reply_text = ""  # narrowing hint only -- always reassigned before use, see the loop below
@@ -1220,7 +1216,15 @@ class ChatSessionLG(PermissionModes):
                         reply_text = resolved_text
                 break
             except asyncio.CancelledError:
-                await self._turn_streamer.send_cancelled(websocket, before_stream=False)
+                if saved is None:
+                    await self._turn_streamer.send_cancelled(websocket, before_stream=False)
+                else:
+                    # Verify the final stopped checkpoint before announcing completion.
+                    with contextlib.suppress(Exception):
+                        shown = await self._turn_streamer.stopped()
+                        await websocket.send_json({"type": "agent_message", "text": shown})
+                        await saved(turn_input.message.id)
+                        await websocket.send_json({"type": "tasks_changed"})
                 return
             except Exception as exc:  # noqa: BLE001 -- surface any provider/tool error to the client
                 is_grpc_metadata_overflow = _GRPC_METADATA_OVERFLOW_SIGNATURE in str(exc)
@@ -1238,10 +1242,8 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                # A tab that dropped mid-turn closed the socket, so this send fails too; left to
-                # propagate it only logs "Task exception was never retrieved" (the turn lock
-                # releases either way) and there is no one to tell.
-                with contextlib.suppress(Exception):
+                await _confirm(turn_input, saved, failed=True)
+                with contextlib.suppress(Exception):  # The tab may have closed mid-turn.
                     await websocket.send_json(failed_turn_event(exc))
                 return
 
@@ -1253,6 +1255,7 @@ class ChatSessionLG(PermissionModes):
                 if memory := self._assembly.memory_turn:
                     await asyncio.to_thread(memory.capture)
         await websocket.send_json({"type": "agent_message", "text": shown})
+        await _confirm(turn_input, saved)
         # self._last_usage_metadata is set by _stream_turn (see its
         # docstring) -- None if the model never populated usage_metadata at
         # all, in which case the event is omitted entirely rather than
