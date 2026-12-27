@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { FetchRetry } from "./FetchRetry";
 import { DiscoverGrid } from "./providers/DiscoverGrid";
 import { ProviderPage, type ProviderForm, type ProviderStatus } from "./providers/ProviderPage";
+import { PaidSearchSection } from "./providers/PaidSearchSection";
 import { ProvidersHeader, type ProvidersView } from "./providers/ProvidersHeader";
 import { YoursList, type ProviderRow } from "./providers/YoursList";
 import { findEntry, formProblem, providerConnection } from "./providers/catalog";
@@ -116,6 +117,7 @@ export function ProvidersTab({ active }: { active: boolean }) {
   });
   return (
     <div className="flex flex-col gap-5">
+      <PaidSearchSection />
       <ProvidersHeader view={view} onView={setView} search={search} onSearch={setSearch} onAddCustom={() => open("custom")} />
       <FetchRetry status={loadStatus} error={loadError} onRetry={refresh} />
       {loadStatus === "success" && view === "yours" && (

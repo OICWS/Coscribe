@@ -53,6 +53,7 @@ COSCRIBE_ENV_VARS = [
     "COSCRIBE_CODE_MODULE_ENABLED",
     "COSCRIBE_PROMPT_SUGGESTIONS",
     "COSCRIBE_BACKGROUND_AGENTS",
+    "COSCRIBE_PAID_WEB_SEARCH_ENABLED",
     "COSCRIBE_ARCHIVE_INACTIVE_DAYS",
     "COSCRIBE_WEBHOOK_PORT",
 ]
@@ -86,6 +87,7 @@ LIVE_SETTINGS = {
     "COSCRIBE_CODE_MODULE_ENABLED": "code_module_enabled",
     "COSCRIBE_PROMPT_SUGGESTIONS": "prompt_suggestions",
     "COSCRIBE_BACKGROUND_AGENTS": "background_agents",
+    "COSCRIBE_PAID_WEB_SEARCH_ENABLED": "paid_web_search_enabled",
     "COSCRIBE_ARCHIVE_INACTIVE_DAYS": "archive_inactive_days",
     "COSCRIBE_EXTRA_READABLE_DIRS": "extra_readable_dirs",
     "COSCRIBE_EXTRA_WRITABLE_DIRS": "extra_writable_dirs",
@@ -169,6 +171,7 @@ _BOOLEAN_CODE_KEYS = {
     "COSCRIBE_CODE_MODULE_ENABLED",
     "COSCRIBE_PROMPT_SUGGESTIONS",
     "COSCRIBE_BACKGROUND_AGENTS",
+    "COSCRIBE_PAID_WEB_SEARCH_ENABLED",
 }
 
 
@@ -247,6 +250,7 @@ def router(state: AppState) -> APIRouter:
             result[key] = values.get(key) or None
         for key in APPEARANCE_ENV_VARS:
             result[key] = _appearance_value(key, values.get(key) or "") or None
+        result["COSCRIBE_PAID_WEB_SEARCH_ENABLED"] = str(settings.paid_web_search_enabled).lower()
         return result
 
     @router.post("/api/config")
