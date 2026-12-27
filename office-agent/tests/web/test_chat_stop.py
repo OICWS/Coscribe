@@ -325,16 +325,21 @@ def test_a_turn_does_not_start_on_a_nearly_full_disk(
         responses=[AIMessage(content="first"), AIMessage(content="never")]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        with client.websocket_connect("/ws/t_full_disk") as ws:
+        with client.websocket_connect("/ws/t_full_disk?identity=1") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
-            ws.send_json({"type": "user_message", "text": "hello"})
-            _receive_until(ws, "tasks_changed")
+            ws.send_json({"type": "user_message", "text": "hello", "request_id": "select"})
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            target = {"view_id": saved["view_id"], "message_id": saved["message_id"]}
             monkeypatch.setattr(checkpoint_store, "free_space", lambda path: 300 * 1024 * 1024)
             ws.send_json({"type": "user_message", "text": "again"})
             error = ws.receive_json()
             # Editing an earlier message starts a turn too.
-            ws.send_json({"type": "edit_message", "index": 0, "text": "hello, edited"})
+            ws.send_json(
+                {"type": "edit_message", **target, "request_id": "edit", "text": "hello, edited"}
+            )
             # The page already shows the edit, so the stored history comes back first.
             restored = ws.receive_json()
             edit_error = ws.receive_json()

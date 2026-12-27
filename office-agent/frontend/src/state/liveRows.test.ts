@@ -98,3 +98,41 @@ describe("a history that arrives after the running turn's events", () => {
     expect(rows(run(loaded, history(asked, saved)))).toEqual(["Make a deck", "BuildPresentation:built"]);
   });
 });
+
+describe("persisted identity on this connection", () => {
+  const replay: ChatAction = {
+    type: "history", view_id: "current", has_older: true,
+    entries: [{ kind: "user", text: "repeat", message_id: "first" }, { kind: "agent", text: "ok" }],
+    older_entries: [{ kind: "user", text: "repeat" }],
+  };
+  const pending = run(initialChatState, replay, { type: "local_user_message", text: "repeat", instant: false, requestId: "send" });
+  const ack = { type: "message_saved", request_id: "send", view_id: "current", message_id: "second" } as const;
+
+  it("rejects stale, ambiguous, replayed or unmatched receipts and preserves render keys", () => {
+    for (const invalid of [{ ...ack, message_id: "first" }, { ...ack, view_id: "expired" }, { ...ack, request_id: "other" }]) {
+      expect(run(pending, invalid)).toBe(pending);
+    }
+    const saved = run(pending, ack);
+    expect(saved.items.at(-1)).toMatchObject({ messageId: "second", id: pending.items.at(-1)?.id });
+    expect(run(saved, ack)).toBe(saved);
+    const stale = run(pending, { type: "local_connection_reset" });
+    expect(run(stale, ack)).toBe(stale);
+    expect(run(stale, { ...replay, view_id: "new" }, ack).items).toHaveLength(2);
+  });
+
+  it("uses the current identity even when local ordinal hints are stale", () => {
+    const saved = run(pending, ack);
+    const edit = { type: "local_edit_message", messageId: "second", viewId: "current", turnIndex: 0, requestId: "edit", text: "changed" } as const;
+    const edited = run(saved, edit);
+    expect(edited.items.slice(0, 2)).toEqual(saved.items.slice(0, 2));
+    expect(edited.items[2]).toMatchObject({ text: "changed", turnIndex: 1, requestId: "edit" });
+    expect(edited.olderItems).toBe(saved.olderItems);
+    expect(run(saved, { ...edit, viewId: "old" })).toBe(saved);
+    expect(run(saved, { ...edit, messageId: "missing" })).toBe(saved);
+    expect(run(saved, { type: "local_rewind_message", turnIndex: 0 })).toBe(saved);
+    const fresh = run(edited, { ...ack, request_id: "edit", message_id: "replacement" });
+    const undo = { type: "local_rewind_message", messageId: "replacement", viewId: "current", turnIndex: 0 } as const;
+    expect(run(fresh, undo).items).toEqual(saved.items.slice(0, 2));
+    expect(run(fresh, { ...undo, messageId: "second" })).toBe(fresh);
+  });
+});

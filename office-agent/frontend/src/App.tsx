@@ -1,3 +1,4 @@
+import { editableMessageId, type UserRow } from "./lib/messageActions";
 import { navCopy } from "./lib/navigationCopy";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ThreadIdContext } from "./components/threadContext";
@@ -216,7 +217,6 @@ function App() {
     setThreads((prev) => prev?.map((t) => (t.thread_id === id ? { ...t, preview: title } : t)) ?? prev);
   }, []);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
-  const pendingLocalSendsRef = useRef<(() => void)[]>([]);
 
   // Global "?" to open the shortcuts help, same "ignore while typing"
   // guard ModelPicker's own number-key handler uses -- otherwise typing a
@@ -285,7 +285,6 @@ function App() {
       setWorkflowDraft(null);
       setFocusStepId(null);
       if (id === threadIdRef.current) return;
-      pendingLocalSendsRef.current = [];
       dispatch({ type: "local_switch_thread" });
       setThreadId(id);
     };
@@ -306,7 +305,7 @@ function App() {
       if (status !== "open") dispatch({ type: "local_connection_reset" });
     };
     const socket = connect(
-      threadId,
+      `${threadId}?identity=1`,
       (event) => {
         if (event.type === "thread_titled") {
           renameThreadLocally(threadId, event.title);
@@ -346,23 +345,6 @@ function App() {
     socketRef.current = socket;
     return () => socket.close();
   }, [threadId, renameThreadLocally, connectionAttempt]);
-
-  // Flushes pendingLocalSendsRef the moment this connection's history is
-  // in -- runs after the render that applied it, so each queued thunk's
-  // own dispatch lands on top of the now-correct base state instead of
-  // racing to get there first.
-  useEffect(() => {
-    if (!state.historyReceived || pendingLocalSendsRef.current.length === 0) return;
-    const queued = pendingLocalSendsRef.current;
-    pendingLocalSendsRef.current = [];
-    for (const run of queued) run();
-  }, [state.historyReceived]);
-
-  // History replaces the transcript, so the optimistic bubble must land after it.
-  const runOrQueueSend = (run: () => void) => {
-    if (state.historyReceived) run();
-    else pendingLocalSendsRef.current.push(run);
-  };
 
   // A new conversation's summary and title become available after its first turn.
   useEffect(() => {
@@ -628,18 +610,14 @@ function App() {
     const open_file = payload.isInstant ? undefined : opened.file;
     // A typed message leaves the card open and the turn waiting on it; dismissing it lets the message run.
     if (pendingQuestion) onAnswerQuestion(pendingQuestion.id, null);
-    runOrQueueSend(() => {
-      socket.send({ type: "user_message", text: payload.outgoingText, images: payload.images, open_file, ...artifactStart.take(payload.displayText) });
-      dispatch({
-        type: "local_user_message",
-        text: payload.displayText,
-        instant: payload.isInstant,
-        images: payload.images,
-        files: payload.files,
-        openFile: open_file,
-      });
-      if (payload.outgoingText.trim().toLowerCase() === "/compact") dispatch({ type: "local_compact_started", startedAt: Date.now() });
+    // A send and its optimistic row belong to this already-received replay.
+    const requestId = crypto.randomUUID();
+    socket.send({ type: "user_message", request_id: requestId, text: payload.outgoingText, images: payload.images, open_file, ...artifactStart.take(payload.displayText) });
+    dispatch({
+      type: "local_user_message", requestId, text: payload.displayText, instant: payload.isInstant,
+      images: payload.images, files: payload.files, openFile: open_file,
     });
+    if (payload.outgoingText.trim().toLowerCase() === "/compact") dispatch({ type: "local_compact_started", startedAt: Date.now() });
   };
 
   const onSendComment = useCommentSender(threadId, state.items, state.turnInFlight, (text) => onSend({ displayText: text, outgoingText: text, isInstant: false }));
@@ -647,17 +625,29 @@ function App() {
   const steers = useSteerNotes(state, dispatch, (message) => socketRef.current?.send(message), setPendingComposerDraft, onSend);
   const { steer: onSteer, stop: onStop, stopping } = steers;
 
-  const onEditMessage = (turnIndex: number, text: string) => {
-    dispatch({ type: "local_edit_message", turnIndex, text });
-    socketRef.current?.send({ type: "edit_message", index: turnIndex, text });
+  const target = (row: UserRow) => {
+    const socket = socketRef.current;
+    if (!socket?.canSend() || !state.historyReceived || !state.viewId || state.turnInFlight) return;
+    const messageId = editableMessageId(state.items.filter(item => item.kind === "user"), row);
+    if (messageId) return { socket, messageId, viewId: state.viewId };
   };
 
-  /** Undo, not regenerate: the question goes back to the composer instead of being sent again,
-   * so no turn runs, unlike edit. */
-  const onRewindMessage = (turnIndex: number, draft: ComposerDraft) => {
-    dispatch({ type: "local_rewind_message", turnIndex });
+  const onEditMessage = (row: UserRow, text: string) => {
+    const selected = target(row);
+    if (!selected) return;
+    const { socket, messageId, viewId } = selected;
+    const requestId = crypto.randomUUID();
+    socket.send({ type: "edit_message", view_id: viewId, message_id: messageId, request_id: requestId, text });
+    dispatch({ type: "local_edit_message", messageId, viewId, requestId, turnIndex: row.turnIndex, text });
+  };
+
+  const onRewindMessage = (row: UserRow, draft: ComposerDraft) => {
+    const selected = target(row);
+    if (!selected) return;
+    const { socket, messageId, viewId } = selected;
+    socket.send({ type: "rewind_message", view_id: viewId, message_id: messageId });
+    dispatch({ type: "local_rewind_message", messageId, viewId, turnIndex: row.turnIndex });
     setPendingComposerDraft(draft);
-    socketRef.current?.send({ type: "rewind_message", index: turnIndex });
   };
 
   const onLocalError = (message: string) => dispatch({ type: "local_error", message });

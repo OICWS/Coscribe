@@ -75,7 +75,7 @@ from .approval_resume import ApprovalResumer
 from .approvals import ApprovalDecider, can_resolve_approvals
 from .edit_preview import build_document_edit_preview
 from .events import EventSink, QueuedSteer, TurnSocket, deliver_steers, keeps_running
-from .history import CheckpointUpkeep, ConversationHistory
+from .history import CheckpointUpkeep, ConversationHistory, Saved
 from .prompts import INIT_PROMPT
 from .reconfigure import SessionReconfigurer
 from .skill_save import SkillSave
@@ -983,18 +983,6 @@ class ChatSessionLG(PermissionModes):
     async def _current_messages(self) -> list[Any]:
         return await self._history._current_messages()
 
-    async def handle_edit_message(
-        self,
-        index: int,
-        text: str,
-        websocket: EventSink,
-        images: list[str] | None = None,
-    ) -> None:
-        await self._history.handle_edit_message(index, text, websocket, images=images)
-
-    async def handle_rewind_message(self, index: int, websocket: EventSink) -> None:
-        await self._history.handle_rewind_message(index, websocket)
-
     @cached_property
     def _skill_save(self) -> SkillSave:
         return SkillSave(self)
@@ -1013,6 +1001,7 @@ class ChatSessionLG(PermissionModes):
         artifact: str | None = None,
         design_system: str | None = None,
         open_file: dict[str, str] | None = None,
+        saved: Saved | None = None,
     ) -> None:
         if self.is_workflow_run():
             await websocket.send_json(
@@ -1046,6 +1035,7 @@ class ChatSessionLG(PermissionModes):
                     artifact=artifact,
                     design_system=design_system_for_start(self, artifact, design_system),
                     open_file=open_file,
+                    saved=saved,
                 )
         finally:
             self.turn_running = False
@@ -1068,6 +1058,7 @@ class ChatSessionLG(PermissionModes):
         artifact: str | None = None,
         design_system: dict[str, Any] | None = None,
         open_file: dict[str, str] | None = None,
+        saved: Saved | None = None,
     ) -> None:
         self._stop_requested = False
         try:
@@ -1083,7 +1074,7 @@ class ChatSessionLG(PermissionModes):
                 await self._turn_streamer.send_cancelled(websocket, before_stream=True)
             raise
         try:
-            await self._run_model_turn(text, websocket, turn_input)
+            await self._run_model_turn(text, websocket, turn_input, saved)
         finally:
             self._assembly.memory_turn = None
 
@@ -1203,7 +1194,7 @@ class ChatSessionLG(PermissionModes):
         return turn_input
 
     async def _run_model_turn(
-        self, text: str, websocket: EventSink, turn_input: chat_turn.ChatInput
+        self, text: str, websocket: EventSink, turn_input: chat_turn.ChatInput, saved: Saved | None
     ) -> None:
         retried_after_grpc_metadata_overflow = False
         reply_text = ""  # narrowing hint only -- always reassigned before use, see the loop below
@@ -1253,6 +1244,8 @@ class ChatSessionLG(PermissionModes):
                 if memory := self._assembly.memory_turn:
                     await asyncio.to_thread(memory.capture)
         await websocket.send_json({"type": "agent_message", "text": shown})
+        if saved is not None:
+            await saved(turn_input.message.id)
         # self._last_usage_metadata is set by _stream_turn (see its
         # docstring) -- None if the model never populated usage_metadata at
         # all, in which case the event is omitted entirely rather than

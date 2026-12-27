@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
@@ -68,6 +69,20 @@ class ChatInput:
     open_file: Mapping[str, Any] | None = None
     memory: tuple[tuple[str, int, str], ...] = ()
     memory_scope: tuple[str, int] | None = None
+
+    @cached_property
+    def message(self) -> HumanMessage:
+        """Keep the generated identity through a retry and the originating tab's receipt."""
+        return HumanMessage(
+            self.content,
+            additional_kwargs={"notice": self.notice, "sent_at": self.sent_at},
+            response_metadata={
+                "coscribe_root": str(self.root.resolve()),
+                **({"coscribe_memory": self.memory} if self.memory else {}),
+                **({"coscribe_memory_scope": self.memory_scope} if self.memory_scope else {}),
+                **({"coscribe_open_file": self.open_file} if self.open_file else {}),
+            },
+        )
 
 
 @dataclass(frozen=True)
@@ -145,6 +160,15 @@ class HistoryPage:
 
 async def history_page(agent: Any, config: dict[str, Any]) -> HistoryPage:
     return HistoryPage.read(await agent.aget_state(config))
+
+
+async def committed_history(saver: Any, config: dict[str, Any]) -> HistoryPage | None:
+    """An input in an unfinished graph update alone cannot authorize an edit."""
+    saved = await saver.aget_tuple(config)
+    if saved is None:
+        return None
+    messages = saved.checkpoint["channel_values"].get("messages", [])
+    return HistoryPage(Transcript(messages), bool(saved.pending_writes), saved.config)
 
 
 async def previous_page(
@@ -348,21 +372,7 @@ class ChatPass:
         request = self.request
         if isinstance(request, ChatInput):
             await close_orphaned_tool_calls(self.agent, self.config)
-            message = HumanMessage(
-                request.content,
-                additional_kwargs={"notice": request.notice, "sent_at": request.sent_at},
-                response_metadata={
-                    "coscribe_root": str(request.root.resolve()),
-                    **({"coscribe_memory": request.memory} if request.memory else {}),
-                    **(
-                        {"coscribe_memory_scope": request.memory_scope}
-                        if request.memory_scope
-                        else {}
-                    ),
-                    **({"coscribe_open_file": request.open_file} if request.open_file else {}),
-                },
-            )
-            data: Any = {"messages": [message]}
+            data: Any = {"messages": [request.message]}
         else:
             data = Command(resume=request.decisions)
         config = {"run_id": self.attempt, **self.config}
