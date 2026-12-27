@@ -522,6 +522,8 @@
   "viewError": "Couldn’t view",
   "imageErrors": "Couldn’t view {count} images",
   "tryWrite": "Tried to write",
+  "unknownOutcome": "Outcome unknown · {verb}",
+  "unknownOutcomes": "Outcome unknown for {count} actions",
   "completedAction": "{verb}",
   "ongoing": "{verb}",
   "refused": "Not allowed to {verb}",
