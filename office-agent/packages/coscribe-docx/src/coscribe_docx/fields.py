@@ -9,7 +9,9 @@ from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
-from .remainder import remainder, same_xml
+from .package import _parse as parse_part
+from .package import checked_link, part_path
+from .remainder import entries, remainder, same_xml
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
@@ -69,11 +71,10 @@ def _rels(source: str) -> str:
 def _relationships(
     package: ZipFile, source: str
 ) -> Iterator[tuple[str, dict[str, str], str | None]]:
-    base, rels = posixpath.dirname(source), _rels(source)
-    for rel in _parse(package.read(rels)) if rels in package.namelist() else ():
+    for rel in entries(package, _rels(source)):
         path = None
         if rel.get("TargetMode") != "External":
-            path = posixpath.normpath(posixpath.join(base, rel.get("Target"))).lstrip("/")
+            path = part_path(source, rel.get("Target"))
         yield rel.get("Id"), dict(rel.attrib), path
 
 
@@ -154,17 +155,30 @@ def _read(package: ZipFile, main: str) -> tuple[Fields, dict[str, bytes], set[st
     return fields, _related(package, main, fields, seen), seen, root
 
 
-def snapshot(data: bytes, main: str = "word/document.xml") -> tuple[Fields, dict[str, bytes]]:
+def _main(package: ZipFile) -> str | None:
+    if "_rels/.rels" not in package.namelist():
+        return None
+    target = checked_link(parse_part(package.read("_rels/.rels")), "officeDocument")
+    return part_path("", target)
+
+
+def snapshot(data: bytes, main: str | None = None) -> tuple[Fields, dict[str, bytes]]:
     """Read body and related fields, retaining shared definitions for lazy comparison."""
     with ZipFile(BytesIO(data)) as package:
-        return _read(package, main)[:2]
+        return _read(package, main or _main(package) or "word/document.xml")[:2]
 
 
 def compare_fields(
-    original: bytes, candidate: bytes, main: str = "word/document.xml"
+    original: bytes, candidate: bytes, main: str | None = None
 ) -> tuple[Fields, Fields]:
     """Read both packages. A part whose bytes are the same in both has no field of its own."""
     with ZipFile(BytesIO(original)) as old, ZipFile(BytesIO(candidate)) as new:
+        if main is None:
+            linked = _main(old)
+            if linked != _main(new):
+                raise ValueError("The Word document relationship changed.")
+            # Legacy body-only comparisons can omit both package relationships.
+            main = linked or "word/document.xml"
         before, shared, seen, root = _read(old, main)
         after, saved, seen_after, new_root = _read(new, main)
         left, right = remainder(old, new, main, seen | seen_after, (root, new_root))

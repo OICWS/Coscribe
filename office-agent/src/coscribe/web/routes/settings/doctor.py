@@ -18,7 +18,7 @@ from langchain_core.messages import HumanMessage
 from ....config import Settings
 from ....conversation import find_browser
 from ....runtime import load_custom_providers
-from ....runtime_lg import resolve_chat_model
+from ....runtime_lg import for_conversation, resolve_chat_model
 from ....tools import (
     find_pythons,
     isolation_status,
@@ -64,7 +64,9 @@ async def check_model(settings: Settings) -> Check:
     path = settings.providers_config_path
     custom = load_custom_providers(path) if path is not None else {}
     try:
-        model = resolve_chat_model(model_id, custom)
+        model, _, _ = for_conversation(
+            resolve_chat_model(model_id, custom), None, settings.default_effort, model_id, custom
+        )
         await asyncio.wait_for(
             model.ainvoke([HumanMessage("Reply with the word OK.")]), _MODEL_SECONDS
         )

@@ -819,6 +819,7 @@ def test_a_missing_default_provider_does_not_block_chat_or_settings(
             assert ws.receive_json()["type"] == "error"
             ws.send_json({"type": "edit_message", "index": 0, "text": "wait for the provider"})
             assert ws.receive_json()["type"] == "error"
+            assert ws.receive_json()["type"] == "history"
             assert fake_model.i == 0
 
             added = client.post(

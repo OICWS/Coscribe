@@ -1,3 +1,4 @@
+import { bindSavedMessage, editableMessageId } from "../lib/messageActions";
 import { planStatusOf, savedDraftOf } from "./replayedAnswers";
 import { formatNumber } from "../lib/i18n";
 import { receiveState } from "./receiveState";
@@ -19,10 +20,9 @@ export { TASK_DRAFT_SAVED_PREFIX } from "./replayedAnswers";
 export type LogItem =
   | FolderAccessItem
   | PackageInstallItem
-  // turnIndex: 0-based among the "user" items only, the index EditMessageOut expects (the backend
-  // counts its checkpointed HumanMessages the same way). Set at creation, so later items can't move it.
+  // turnIndex orders local rows. Only messageId names the saved input across replays.
   // sentAt: ISO time it was sent; absent for a message from before the server recorded it.
-  | { id: string; kind: "user"; text: string; turnIndex: number; openFile?: OpenFile; images?: string[]; files?: string[]; sentAt?: string }
+  | { id: string; kind: "user"; messageId?: string; requestId?: string; text: string; turnIndex: number; openFile?: OpenFile; images?: string[]; files?: string[]; sentAt?: string }
   /** A note added while a reply was being worked on (steerItems.ts). */
   | SteerItem
   // doneAt: reply completion time, absent on older history.
@@ -164,40 +164,14 @@ export interface ChatState {
    * "something may have changed server-side, refetch if you care"
    * signal for REST-backed views (thread list, scheduled tasks). */
   turnTick: number;
-  /** True once this connection's own "history" event has been applied.
-   * Gates App.tsx's queued local sends (see pendingLocalSendsRef there):
-   * a user_message dispatched optimistically *before* "history" arrives
-   * gets wiped right back out the moment "history" lands, since that
-   * case below replaces `items` wholesale -- a send fired the instant
-   * the page paints routinely beats a real history round trip. Reset to
-   * false by App.tsx on every reconnect (a fresh connection gets its own
-   * fresh history event to wait for), not by this reducer, since the
-   * reducer has no notion of "a new connection started." */
+  /** Wait for this connection's replay before appending an optimistic input. */
   historyReceived: boolean;
-  /** Ids of the rows shown when this connection began: its history replaces them (liveRows.ts). */
+  viewId?: string;
+  /** The replay replaces these rows, retaining newer live events. */
   earlier: ReadonlySet<string>;
-  /** Earlier, pre-/compact messages revealed via "load older messages" --
-   * kept separate from `items` (not prepended into it) since these are
-   * read-only replay (no turnIndex an edit could target -- see LogItem's
-   * own "user" variant comment) and load in from the *opposite* end of
-   * the log a live event ever appends to. Each successful load prepends
-   * a whole earlier epoch's worth at once (see wire.ts's
-   * OlderMessagesEvent), so this only ever grows further back in time,
-   * never forward. */
+  /** Earlier compacted epochs are prepended here and always read-only. */
   olderItems: LogItem[];
-  /** "none" until the connect-time "history" event says has_older is
-   * true (or a real /compact happens mid-connection) -- the scroll-
-   * triggered auto-load in ChatLog.tsx never fires while this is "none",
-   * which is what keeps it from doing anything on a brand-new thread
-   * with nothing to page through (real, live-reported bug: it used to
-   * offer to load more unconditionally on every thread). "loading"
-   * while a request is in flight (guards against a second scroll-
-   * triggered request piling on before the first resolves); "no_more"
-   * once a load returned zero entries -- the auto-load stops trying
-   * past that point. "idle" covers both "has_older is true but never
-   * tried yet" and "tried, got something, could try again" -- see
-   * OlderMessagesEvent's own has_more comment for why those two don't
-   * need to be told apart client-side. */
+  /** Only an idle cursor may request another epoch. An empty result ends the search. */
   olderStatus: "none" | "idle" | "loading" | "no_more";
 }
 
@@ -241,14 +215,14 @@ export const initialChatState: ChatState = {
 /** Actions from this tab, not the wire (the bubble on send, an approval shown before the server
  * answers), handled here because they change the same state. */
 export type LocalAction =
-  | { type: "local_user_message"; text: string; instant: boolean; openFile?: OpenFile; images?: string[]; files?: string[] }
+  | { type: "local_user_message"; requestId?: string; text: string; instant: boolean; openFile?: OpenFile; images?: string[]; files?: string[] }
   | { type: "local_compact_started"; startedAt: number }
   | ({ type: "local_steer" } & NewSteer)
   | { type: "local_steers_withdrawn"; ids: string[] }
   | { type: "local_suggestion_dismissed" }
   | { type: "local_save_offer_dismissed" }
-  | { type: "local_edit_message"; turnIndex: number; text: string }
-  | { type: "local_rewind_message"; turnIndex: number }
+  | { type: "local_edit_message"; messageId?: string; viewId?: string; requestId?: string; turnIndex: number; text: string }
+  | { type: "local_rewind_message"; messageId?: string; viewId?: string; turnIndex: number }
   | { type: "local_approval_resolved"; id: string; approved: boolean; reply?: string }
   | { type: "local_question_answered"; id: string; answers: (string | null)[] | null; reply?: string }
   | { type: "local_plan_answered"; id: string; status: "auto" | "manual" | "revise" | "reject"; tasks?: ProgressItem[] }
@@ -298,7 +272,7 @@ export function historyToItems(entries: HistoryEntry[]): LogItem[] {
   let lastPlan = "";
   return entries.map((entry): LogItem => {
     if (entry.kind === "user") {
-      return { id: genId(), kind: "user", text: entry.text, turnIndex: userTurnIndex++, images: entry.images, files: entry.files, openFile: entry.open_file, sentAt: entry.sent_at };
+      return { id: genId(), kind: "user", messageId: entry.message_id, text: entry.text, turnIndex: userTurnIndex++, images: entry.images, files: entry.files, openFile: entry.open_file, sentAt: entry.sent_at };
     }
     if (entry.kind === "agent") {
       return { id: genId(), kind: "agent", text: entry.text, streaming: false, doneAt: entry.sent_at };
@@ -382,6 +356,16 @@ function withToolResult(state: ChatState, action: Extract<ChatAction, { type: "t
   return { ...state, items, workflowTest };
 }
 
+function selectedRow(state: ChatState, action: Extract<LocalAction, { type: "local_edit_message" | "local_rewind_message" }>): number {
+  if (!state.viewId && action.viewId === undefined && action.messageId === undefined) {
+    return state.items.findIndex(item => item.kind === "user" && item.turnIndex === action.turnIndex);
+  }
+  if (!state.viewId || state.viewId !== action.viewId || !state.historyReceived) return -1;
+  const users = state.items.filter(item => item.kind === "user");
+  const row = users.find(item => item.messageId === action.messageId);
+  return row && editableMessageId(users, row) ? state.items.indexOf(row) : -1;
+}
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   if (isFolderAccessEvent(action)) return reduceFolderAccess(state, action);
   if (isPackageInstallEvent(action)) return reducePackageInstall(state, action);
@@ -389,7 +373,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "local_connection_reset":
       // The server's paging cursor lives on the session, so a new connection starts it over:
       // keeping olderItems would show a stale "no_more" or reveal a batch twice.
-      return { ...state, docDrafts: {}, historyReceived: false, olderItems: [], olderStatus: "none", earlier: new Set(state.items.map((item) => item.id)),
+      return { ...state, docDrafts: {}, historyReceived: false, viewId: undefined, olderItems: [], olderStatus: "none", earlier: new Set(state.items.map((item) => item.id)),
         compaction: state.compaction?.status === "running" ? null : state.compaction };
 
     case "local_switch_thread":
@@ -429,6 +413,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           {
             id: genId(),
             kind: "user",
+            requestId: action.requestId,
             text: action.text,
             turnIndex: state.retainedUserTurns + countUserItems(state.items),
             images: action.images,
@@ -438,33 +423,27 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ],
       };
 
-    case "local_edit_message": {
-      // Optimistically truncates the log at (and including) the edited
-      // turn, then appends the new text as a fresh "user" item with the
-      // same turnIndex -- mirrors what the backend does to its own
-      // checkpointed history (see EditMessageOut's docstring in wire.ts),
-      // so the two stay in sync without waiting for a round trip. If the
-      // original file is stale, the server replays the intact history.
-      const cutIndex = state.items.findIndex((item) => item.kind === "user" && item.turnIndex === action.turnIndex);
-      const original = state.items[cutIndex];
-      // An edit changes the words only: the pictures and the open file stay (the server keeps them too).
-      const binding = original?.kind === "user" ? { ...(original.images ? { images: original.images } : {}), ...(original.openFile ? { openFile: original.openFile } : {}) } : {};
-      const kept = cutIndex === -1 ? state.items : state.items.slice(0, cutIndex);
-      return {
-        ...state,
-        turnInFlight: true,
-        error: null,
-        items: [...kept, { id: genId(), kind: "user", ...splitText(action.text), ...binding, turnIndex: action.turnIndex, sentAt: new Date().toISOString() }],
-      };
+    case "message_saved": {
+      if (!state.historyReceived || !state.viewId) return state;
+      const users = state.items.filter(item => item.kind === "user");
+      const saved = bindSavedMessage(users, state.viewId, action.view_id, action.request_id, action.message_id);
+      if (!saved) return state;
+      let i = 0;
+      return { ...state, items: state.items.map(item => item.kind === "user" ? saved[i++] : item) };
     }
 
-    case "local_rewind_message": {
-      // Unlike local_edit_message, appends nothing back -- rewind is a
-      // pure undo. The turn's own question text goes to the composer
-      // instead (App.tsx's onRewindMessage, via setPendingComposerText),
-      // not back into the log, and no turn is running afterward.
-      const cutIndex = state.items.findIndex((item) => item.kind === "user" && item.turnIndex === action.turnIndex);
-      return cutIndex === -1 ? state : { ...state, items: state.items.slice(0, cutIndex) };
+    case "local_rewind_message":
+    case "local_edit_message": {
+      const cut = selectedRow(state, action);
+      if (cut < 0 && (state.viewId || action.viewId || action.messageId)) return state;
+      const kept = cut < 0 ? state.items : state.items.slice(0, cut);
+      if (action.type === "local_rewind_message") return cut < 0 ? state : { ...state, items: kept };
+      // An edit keeps the original pictures and verified viewer binding until replay.
+      const original = state.items[cut];
+      const binding = original?.kind === "user" ? { images: original.images, openFile: original.openFile, turnIndex: original.turnIndex } : { turnIndex: action.turnIndex };
+      return { ...state, turnInFlight: true, error: null, items: [...kept, {
+        id: genId(), kind: "user", requestId: action.requestId, ...splitText(action.text), ...binding, sentAt: new Date().toISOString(),
+      }] };
     }
 
     case "local_approval_resolved":
@@ -522,6 +501,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         workflowTest: null,
         historyReceived: true,
+        viewId: action.view_id,
         retainedUserTurns: 0,
         olderStatus: action.has_older ? "idle" : "none",
         olderItems: historyToItems(action.older_entries ?? []).map(item => item.kind === "user" ? { ...item, turnIndex: -1 } : item),
@@ -697,9 +677,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       };
 
     case "rewound":
-      // No-op: local_rewind_message already truncated items optimistically
-      // (see App.tsx's onRewindMessage) -- this is just the server's own
-      // confirmation that the checkpointed history actually matches.
+      // The optimistic rewind already removed the suffix.
       return state;
 
     case "skill_saved":

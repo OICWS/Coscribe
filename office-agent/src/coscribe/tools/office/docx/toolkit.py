@@ -6,6 +6,7 @@ from itertools import count
 from pathlib import Path
 from typing import Any
 
+from coscribe_docx import MAX_DOCX_BYTES, MAX_PARAGRAPHS, DocumentSnapshot, inspect_document
 from coscribe_docx.package import Package
 from coscribe_ooxml import assert_wml_valid, upright_picture
 
@@ -95,6 +96,18 @@ def docx_from_doc(body: DocBody) -> bytes:
     out = io.BytesIO()
     document.save(out)
     return out.getvalue()
+
+
+@locked_by_path
+def inspect_docx(
+    toolkit: DocxToolkit, /, path: str, *, offset: int = 0, limit: int = MAX_PARAGRAPHS
+) -> DocumentSnapshot:
+    """Exact edit anchors under the same read scope as the document views."""
+    file = toolkit._check_readable(path)
+    if file.suffix.lower() != ".docx":
+        raise ValueError("Choose a .docx document.")
+    with file.open("rb") as source:
+        return inspect_document(source.read(MAX_DOCX_BYTES + 1), offset=offset, limit=limit)
 
 
 class DocxToolkit(WorkspaceToolkit):

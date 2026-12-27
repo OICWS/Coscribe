@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import posixpath
 import re
+from collections.abc import Iterator
 from typing import Any
 from zipfile import ZipFile
 
@@ -115,21 +116,26 @@ def _part(kind: str, name: str, data: bytes, fields: dict[str, Any]) -> None:
         fields[name] = _content(root)
 
 
+def entries(package: ZipFile, name: str) -> Iterator[Any]:
+    """Package metadata can have XML comments between the links or declarations."""
+    if name in package.namelist():
+        yield from _parse(package.read(name)).iterchildren("*")
+
+
 def _kinds(package: ZipFile, main: str) -> dict[str, str]:
     """The parts whose children have names of their own, by the relationship that says so."""
     found = {}
-    names = set(package.namelist())
     base = posixpath.dirname(main)
     own = posixpath.join(base, "_rels", posixpath.basename(main) + ".rels")
     for rels, folder in (("_rels/.rels", ""), (own, base)):
-        for rel in _parse(package.read(rels)) if rels in names else ():
+        for rel in entries(package, rels):
             path = posixpath.normpath(posixpath.join(folder, rel.get("Target", ""))).lstrip("/")
             found[path] = rel.get("Type", "").rpartition("/")[2]
     return found
 
 
 def _types(package: ZipFile) -> dict[str, str | None]:
-    root = _parse(package.read(_TYPES)) if _TYPES in package.namelist() else ()
+    root = list(entries(package, _TYPES))
     default = {n.get("Extension", "").lower(): n.get("ContentType") for n in root}
     named = {n.get("PartName", "").lstrip("/"): n.get("ContentType") for n in root}
     return {
@@ -149,7 +155,7 @@ def _linked(package: ZipFile) -> set[str]:
         if rels not in names or rels in found:
             continue
         found.add(rels)
-        for rel in _parse(package.read(rels)):
+        for rel in entries(package, rels):
             if rel.get("TargetMode") == "External":
                 continue
             target = posixpath.join("/", folder, rel.get("Target", ""))

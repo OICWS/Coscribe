@@ -88,5 +88,5 @@ async def test_a_stalled_stream_ends_the_turn_without_the_library_message() -> N
 
     socket = _Socket()
     host = SimpleNamespace(_stream_turn=stalled)
-    await ChatSessionLG._run_model_turn(host, "make a deck", socket, None)  # type: ignore[arg-type]
+    await ChatSessionLG._run_model_turn(host, "make a deck", socket, None, saved=None)  # type: ignore[arg-type]
     assert socket.sent == [{"type": "error", "message": ""}]
