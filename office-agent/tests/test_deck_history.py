@@ -131,3 +131,38 @@ def test_discard_refuses_a_legacy_history_with_no_coscribe_state(tmp_path: Path)
     with pytest.raises(IncompleteHistory):
         step_history(deck, -1, resource_root=tmp_path, discard=True)
     assert (deck.read_bytes(), log.read_bytes()) == before
+
+
+def test_redo_after_discard_retains_the_chart_workbook_dates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+    from unittest.mock import Mock
+
+    # The revenue chart from the recorded Chinese Q3 deck. A rebuild writes
+    # fresh core properties in each embedded workbook, even on unedited slides.
+    chart = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">
+<g id="month-chart" data-pptx-replace-with="chart"><metadata type="application/json">
+{"x": 64, "y": 190, "width": 620, "height": 400, "type": "column",
+ "categories": ["7 月", "8 月", "9 月"],
+ "series": [{"name": "销售额（万元）", "values": [547.7, 476.1, 533.3],
+             "point_colors": ["#94A3B8", "#B4342C", "#2B6CB0"]}],
+ "data_labels": {"number_format": "0.0"}, "font_size": 18,
+ "style": {"colors": ["#94A3B8"], "text_color": "#374151", "grid_color": "#E5E7EB"}}
+</metadata></g></svg>"""
+    folder = tmp_path / "pages"
+    folder.mkdir()
+    (folder / "01-cover.svg").write_text(COVER, encoding="utf-8")
+    (folder / "02-chart.svg").write_text(chart, encoding="utf-8")
+    deck = tmp_path / "deck.pptx"
+    assert build_deck(folder, deck, resource_root=tmp_path).ok
+    before = deck.read_bytes()
+    _rename(deck, "经营情况")
+    latest = deck.read_bytes()
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = datetime(2007, 10, 10, tzinfo=UTC)
+    monkeypatch.setattr("xlsxwriter.core.datetime", clock)
+    step_history(deck, -1, discard=True, resource_root=tmp_path)
+    assert deck.read_bytes() == before
+    step_history(deck, 1, resource_root=tmp_path)
+    assert deck.read_bytes() == latest

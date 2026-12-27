@@ -12,6 +12,8 @@ user edit and reported success. Redo only brought back one edit (#2083).
   undo. Further single edits can still be undone individually within the window.
 - The redo destination belongs to the deck revision. The existing history
   digest, picture, package and publication checks apply to both operations.
+- Discard records the last generated SVG archive's timestamps too. Redo
+  restores the exact ZIP and embedded chart workbook dates after validation.
 
 ## Not verified
 

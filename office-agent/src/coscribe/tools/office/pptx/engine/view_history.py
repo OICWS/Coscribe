@@ -17,6 +17,7 @@ from .history import (
     HISTORY,
     actions,
     read_log,
+    remember_archive,
     restore_archive,
     restore_state,
     set_position,
@@ -64,6 +65,20 @@ def _target(log: dict[str, Any], direction: int, discard: bool) -> int:
     return at + direction
 
 
+def _remember_discarded(work: Path, deck: Path, pages: list[Path], log: dict[str, Any]) -> None:
+    # An SVG edit captures the preceding archive. The final edit has no
+    # successor to do that for it before the user discards the entire run.
+    current = log["states"][log["at"]]
+    if (
+        "zip_digest" not in current
+        and "zip_times" not in current
+        and not current.get("template")
+        and all(page.suffix == ".svg" for page in pages)
+        and current.get("digest") == state_digest(work, pages)
+    ):
+        remember_archive(work, deck)
+
+
 def step_history(
     deck: Path,
     direction: int,
@@ -88,6 +103,8 @@ def step_history(
             for page, entry in zip(pages, entries, strict=True)
         ):
             raise DeckChangedError("Source edits have not been built")
+        if discard:
+            _remember_discarded(work, deck, pages, log)
         state = log["states"][target]
         restore_state(work, folder / HISTORY / state["dir"], pages)
         restored = page_files(work, (".svg", ".html"))
