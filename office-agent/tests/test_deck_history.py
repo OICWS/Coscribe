@@ -133,8 +133,9 @@ def test_discard_refuses_a_legacy_history_with_no_coscribe_state(tmp_path: Path)
     assert (deck.read_bytes(), log.read_bytes()) == before
 
 
-def test_redo_after_discard_retains_the_chart_workbook_dates(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("discard", [True, False])
+def test_redo_retains_the_chart_workbook_dates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discard: bool
 ) -> None:
     from datetime import UTC, datetime
     from unittest.mock import Mock
@@ -162,7 +163,7 @@ def test_redo_after_discard_retains_the_chart_workbook_dates(
     clock = Mock(wraps=datetime)
     clock.now.return_value = datetime(2007, 10, 10, tzinfo=UTC)
     monkeypatch.setattr("xlsxwriter.core.datetime", clock)
-    step_history(deck, -1, discard=True, resource_root=tmp_path)
+    step_history(deck, -1, discard=discard, resource_root=tmp_path)
     assert deck.read_bytes() == before
     step_history(deck, 1, resource_root=tmp_path)
     assert deck.read_bytes() == latest

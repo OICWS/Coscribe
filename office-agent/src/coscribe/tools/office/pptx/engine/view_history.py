@@ -65,9 +65,9 @@ def _target(log: dict[str, Any], direction: int, discard: bool) -> int:
     return at + direction
 
 
-def _remember_discarded(work: Path, deck: Path, pages: list[Path], log: dict[str, Any]) -> None:
+def _remember_for_redo(work: Path, deck: Path, pages: list[Path], log: dict[str, Any]) -> None:
     # An SVG edit captures the preceding archive. The final edit has no
-    # successor to do that for it before the user discards the entire run.
+    # successor to do that for it before a single undo or a full discard.
     current = log["states"][log["at"]]
     if (
         "zip_digest" not in current
@@ -103,8 +103,8 @@ def step_history(
             for page, entry in zip(pages, entries, strict=True)
         ):
             raise DeckChangedError("Source edits have not been built")
-        if discard:
-            _remember_discarded(work, deck, pages, log)
+        if discard or direction < 0:
+            _remember_for_redo(work, deck, pages, log)
         state = log["states"][target]
         restore_state(work, folder / HISTORY / state["dir"], pages)
         restored = page_files(work, (".svg", ".html"))
