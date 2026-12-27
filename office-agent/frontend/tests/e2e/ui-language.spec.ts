@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { freshThreadPath } from "./helpers";
+import { WORKSPACE, dragOnSlide, freshDeckName, openSectionDeck, partsOf, settled } from "./slides-helpers";
 
 async function setLanguage(request: APIRequestContext, language: "en" | "zh-CN") {
   const result = await request.post("/api/config", { data: { updates: { COSCRIBE_UI_LANGUAGE: language } } });
@@ -31,3 +32,46 @@ test("the main window opens in Chinese and keeps navigation in Chinese", async (
   await button("对话").click();
   await expect(button("新建对话")).toBeVisible();
 });
+
+for (const zh of [false, true]) {
+  test(`undo my slide edits in ${zh ? "Chinese" : "English"}`, async ({ page, request }) => {
+    test.skip(!WORKSPACE, "COSCRIBE_E2E_WORKSPACE names the server's workspace folder");
+    const name = freshDeckName();
+    await openSectionDeck(page, name);
+    const read = async () => (await partsOf(page, name, 0))?.source;
+    const before = await read();
+    await dragOnSlide(page, [1350, 185], [1450, 235]);
+    await settled(page);
+    const edited = await read();
+    expect(edited).toBeTruthy();
+    expect(edited).not.toEqual(before);
+    if (zh) {
+      await setLanguage(request, "zh-CN");
+      await page.reload();
+      await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+      await page.getByRole("button", { name: `${name}.pptx 已读取` }).click();
+      await page.getByRole("button", { name: "展开查看器" }).click();
+    }
+    const menu = page.locator('button[aria-haspopup="menu"]').filter({ hasText: name });
+    const label = zh ? "撤回我的修改" : "Undo my edits";
+    const dialog = page.getByRole("dialog", { name: zh ? "撤回我的修改？" : "Undo my edits?" });
+    const open = async () => {
+      await expect(page.getByRole("button", { name: zh ? "撤销" : "Undo", exact: true })).toBeEnabled();
+      await menu.click();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: label, exact: true })).toBeEnabled();
+      await page.getByRole("menuitem", { name: label, exact: true }).click();
+      await expect(dialog).toContainText(zh ? "Coscribe 上次保存" : "since Coscribe last saved");
+    };
+    await open();
+    await dialog.getByRole("button", { name: zh ? "取消" : "Cancel" }).click();
+    expect(await read()).toEqual(edited);
+    await open();
+    await dialog.getByRole("button", { name: label }).click();
+    await expect.poll(read).toEqual(before);
+    const notice = page.getByRole("status", { name: zh ? "幻灯片保存状态" : "Slide save" });
+    await expect(notice).toContainText(zh ? "已撤回你的修改" : "Your edits were undone");
+    await page.getByRole("button", { name: zh ? "重做" : "Redo", exact: true }).click();
+    await expect.poll(read).toEqual(edited);
+  });
+}

@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { pictureInput } from "./slidePictures";
 import { PreviewHover } from "./SlideGuides";
 import { useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -689,9 +690,9 @@ function SlidesOverlays({
       )}
       {discardFor && discardFor === actions.history.version && (
         <ConfirmDialog
-          title="Discard my edits?"
-          description="Every change you made since Coscribe's last version of this presentation is taken back."
-          confirmLabel="Discard"
+          title={copy("undoMyEditsTitle")}
+          description={copy("undoMyEditsDescription")}
+          confirmLabel={copy("discardMyEdits")}
           onCancel={() => setDiscardFor(null)}
           onConfirm={() => {
             setDiscardFor(null);
