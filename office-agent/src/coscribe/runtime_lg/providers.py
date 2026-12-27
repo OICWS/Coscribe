@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -95,11 +96,41 @@ def resolve_chat_model(
         # remaining budget on one 429 before the process gave up."
         return ChatGoogleGenerativeAI(model=model_name, max_retries=2)
     if provider_key == "openai":
-        from langchain_openai import ChatOpenAI
-
-        return ChatOpenAI(model=model_name, stream_chunk_timeout=NO_CHUNK_TIMEOUT)
+        return _openai_chat_model(model_name)
 
     raise ValueError(f"Unsupported provider {provider_key!r}.")
+
+
+def _openai_chat_model(model_name: str) -> Any:
+    from langchain_openai import ChatOpenAI as BaseChatOpenAI
+
+    class ChatOpenAI(BaseChatOpenAI):
+        def _reasoning_tools(self, payload: dict[str, Any]) -> bool:
+            # LangChain chooses the streaming endpoint before building the payload, when
+            # effort can still be on the conversation's model rather than in the kwargs.
+            return (
+                self.use_responses_api is None
+                and self.model_name.startswith(("gpt-5.5", "gpt-5.6"))
+                and bool(payload.get("tools"))
+                and payload.get("reasoning_effort", self.reasoning_effort) not in (None, "none")
+            )
+
+        def _use_responses_api(self, payload: dict[str, Any]) -> bool:
+            return super()._use_responses_api(payload) or self._reasoning_tools(payload)
+
+        def _get_request_payload(self, input_: Any, **kwargs: Any) -> dict[str, Any]:
+            if self._reasoning_tools(kwargs):
+                kwargs.setdefault("store", False)
+            payload = super()._get_request_payload(input_, **kwargs)
+            # A model_copy for review or workflow drafting bypasses constructor validation.
+            if self.model_name.startswith("gpt-6-luna") and payload.get("temperature") == 0:
+                del payload["temperature"]
+            return payload
+
+    # An environment override can point even the built-in provider at a compatible gateway.
+    gateway = os.getenv("OPENAI_API_BASE") or os.getenv("OPENAI_BASE_URL")
+    adapter = BaseChatOpenAI if gateway else ChatOpenAI
+    return adapter(model=model_name, stream_chunk_timeout=NO_CHUNK_TIMEOUT)
 
 
 def _anthropic_chat_model(model_name: str) -> Any:
@@ -271,19 +302,22 @@ def with_prompt_cache_key(model: Any, key: str) -> Any:
 
 def for_conversation(
     model: Any,
-    thread_id: str,
+    thread_id: str | None,
     effort: str,
     model_string: str = "",
     custom_providers: dict[str, Any] | None = None,
 ) -> tuple[Any, str | None, tuple[str, ...] | None]:
     """`model` as one conversation runs it: at its effort level, with that conversation's
-    prompt-cache key; also the level it runs as and the levels it offers (None both when it
-    takes none). `model_string` and `custom_providers` find it in the bundled catalog."""
+    prompt-cache key. A connection check passes None for the thread. Also return the effective
+    level and those offered (None for both when the model takes none). `model_string` and
+    `custom_providers` find it in the bundled catalog."""
     from .effort import catalog_levels, with_effort
 
     catalog = catalog_levels(model_string, custom_providers or {}) if model_string else None
     model, runs_as, levels = with_effort(model, effort, catalog)
-    return with_prompt_cache_key(model, thread_id), runs_as, levels
+    if thread_id is not None:
+        model = with_prompt_cache_key(model, thread_id)
+    return model, runs_as, levels
 
 
 def keeps_tool_list_fixed(model: str, custom_providers: dict[str, dict[str, str]]) -> bool:
