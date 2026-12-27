@@ -902,3 +902,46 @@ def test_a_pending_approval_still_blocks_rewinding_a_saved_message(
             events = _receive_until(ws, "tasks_changed")
             assert [e["text"] for e in events if e["type"] == "agent_message"] == ["denied"]
         assert model.i == 3 and not (tmp_path / "workspace" / "sample.txt").exists()
+
+
+def test_scroll_reveals_editable_turns_without_changing_the_model_context(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = FakeToolCallingChatModel(responses=[AIMessage(f"Answer {i}") for i in range(22)])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/pages?identity=1") as ws:
+            _receive_until(ws, "history")
+            for i in range(21):
+                ws.send_json({"type": "user_message", "text": f"Question {i}"})
+                _receive_until(ws, "tasks_changed")
+        with client.websocket_connect("/ws/pages?identity=1") as ws:
+            full = _receive_until(ws, "history")[-1]["entries"]
+        path = "/ws/pages?identity=1&pages=1"
+        with client.websocket_connect(path) as ws:
+            latest = _receive_until(ws, "history")[-1]
+            assert latest["entries"] == full[2:] and latest["has_older"]
+            assert "Question 0" in client.get("/api/threads/pages/export").text
+            ws.send_json({"type": "load_older_messages", "page_cursor": latest["page_cursor"]})
+            older = _receive_until(ws, "older_messages")[-1]
+            assert older["page_cursor"] == latest["page_cursor"] and not older["has_more"]
+            assert older["entries"] + latest["entries"] == full
+            assert len(model.received) == 21
+            ws.send_json({"type": "user_message", "text": "next", "request_id": "last"})
+            _receive_until(ws, "tasks_changed")
+            assert [m.id for m in model.received[-1] if m.type == "human"][:-1] == [
+                row["message_id"] for row in full if row["kind"] == "user"
+            ]
+        with client.websocket_connect(path) as ws:
+            replay = _receive_until(ws, "history")[-1]
+            assert replay["page_cursor"] != latest["page_cursor"]
+            ws.send_json({"type": "load_older_messages", "page_cursor": replay["page_cursor"]})
+            earlier = _receive_until(ws, "older_messages")[-1]["entries"]
+            assert earlier == full[:4]
+            key = earlier[2]["message_id"]
+            ws.send_json(
+                {"type": "rewind_message", "message_id": key, "view_id": replay["view_id"]}
+            )
+            assert _receive_until(ws, "rewound")[-1]["message_id"] == key
+        with client.websocket_connect(path) as ws:
+            assert _receive_until(ws, "history")[-1]["entries"] == full[:2]
+        assert len(model.received) == 22

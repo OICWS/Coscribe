@@ -136,3 +136,24 @@ describe("persisted identity on this connection", () => {
     expect(run(fresh, { ...undo, messageId: "second" })).toBe(fresh);
   });
 });
+
+it("prepends active rows once, retaining their saved IDs and the displayed row", () => {
+  const page = run(initialChatState, { type: "history", view_id: "view", has_older: true, page_cursor: "a",
+    entries: [{ kind: "user", text: "same", message_id: "last" }] });
+  const batch: ChatAction = { type: "older_messages", page_cursor: "a", next_cursor: "b", has_more: true,
+    entries: [{ kind: "user", text: "same", message_id: "first" }] };
+  const loaded = run(page, { type: "local_request_older_messages" }, batch);
+  expect(loaded.items).toMatchObject([{ turnIndex: 0, messageId: "first" }, { turnIndex: 1, messageId: "last", id: page.items[0].id }]);
+  expect(loaded.olderItems).toEqual([]);
+  expect(run(loaded, batch)).toBe(loaded);
+  expect(loaded.pageCursor).toBe("b");
+  const fresh = run(loaded, { type: "local_connection_reset" });
+  expect(fresh.pageCursor).toBeUndefined();
+  expect(run(fresh, { ...batch, page_cursor: "b" })).toBe(fresh);
+  const done = run(loaded, { type: "older_messages", page_cursor: "b", has_more: false,
+    entries: [{ kind: "user", message_id: "start", text: "before" }] });
+  expect(done.pageCursor).toBeUndefined();
+  expect(done.olderStatus).toBe("no_more");
+  expect(run(done, { type: "local_rewind_message", messageId: "first", viewId: "view", turnIndex: 1 }).items)
+    .toMatchObject([{ messageId: "start", turnIndex: 0 }]);
+});

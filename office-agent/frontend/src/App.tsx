@@ -305,7 +305,7 @@ function App() {
       if (status !== "open") dispatch({ type: "local_connection_reset" });
     };
     const socket = connect(
-      `${threadId}?identity=1`,
+      `${threadId}?identity=1&pages=1`,
       (event) => {
         if (event.type === "thread_titled") {
           renameThreadLocally(threadId, event.title);
@@ -673,15 +673,11 @@ function App() {
   const onSetEffort = (effort: Effort) =>
     socketRef.current?.send({ type: "switch_model", model: state.model, effort });
 
-  // Guarded by olderStatus in the reducer (a second call while one's
-  // already "loading" is a no-op there) -- ChatLog.tsx also only offers
-  // this while status is "idle", but a fast double scroll-to-top could
-  // still fire this twice before the first dispatch re-renders, so the
-  // reducer's own guard is the real one, this is just the send-request
-  // half of it.
   const onLoadOlderMessages = () => {
+    const socket = socketRef.current;
+    if (state.olderStatus !== "idle" || !socket?.canSend()) return;
     dispatch({ type: "local_request_older_messages" });
-    socketRef.current?.send({ type: "load_older_messages" });
+    socket.send({ type: "load_older_messages", page_cursor: state.pageCursor });
   };
 
   const onSetEnvironment = (environment: string, revision?: string) => socketRef.current?.send({ type: "set_environment", environment, revision });
@@ -909,7 +905,7 @@ function App() {
           leftInset={navPinned ? NAV_RAIL_EXPANDED_WIDTH : 0}
           chat={
             <div className="relative flex h-full min-w-0 flex-1 flex-col">
-              {inConversation && findKey !== null && <FindInPage focusKey={findKey} onClose={() => setFindKey(null)} />}
+              {inConversation && findKey !== null && <FindInPage partial={!!state.pageCursor} focusKey={findKey} onClose={() => setFindKey(null)} />}
               {!DRAWS_TITLE_BAR && (
                 <PageHeader navPinned={navPinned} title={pageTitle} toggles={panelToggles} onSettings={() => setSettingsOpen(true)} onShortcuts={() => setShortcutsOpen(true)} />
               )}
@@ -971,7 +967,7 @@ function App() {
                     }}
                     onPptxShapePicked={onPptxShapePicked}
                     olderItems={state.olderItems}
-                    olderStatus={state.olderStatus}
+                    olderStatus={state.pageCursor && state.turnInFlight ? "none" : state.olderStatus}
                     onLoadOlder={onLoadOlderMessages} loading={!state.historyReceived}
                   />
                   {/* Aligned with the chat column (ChatLog's wrapper and Composer's root), not the window. */}
