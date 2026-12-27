@@ -2,8 +2,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setLocale } from "../lib/i18n";
-import type { ContextBreakdown } from "../types/session";
+import { setLocale } from "../../lib/i18n";
+import type { ContextBreakdown } from "../../types/session";
 import { ContextRing } from "./ContextRing";
 
 // The sessions feature loads appearance preferences. jsdom has no media queries.
@@ -49,12 +49,13 @@ afterEach(async () => {
   document.body.replaceChildren();
   if (scroll) Object.defineProperty(Element.prototype, "scrollIntoView", scroll);
   else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   setLocale("en");
 });
 
-const render = (threadId = "a", totalTokens = 0, estimated = false, onMemoryFile?: (file: string, revision?: string) => void) => act(async () => root.render(
-  <ContextRing threadId={threadId} totalTokens={totalTokens} contextWindow={400_000} estimated={estimated}
+const render = (threadId = "a", totalTokens = 0, estimated = false, onMemoryFile?: (file: string, revision?: string) => void, turnInFlight = false) => act(async () => root.render(
+  <ContextRing threadId={threadId} totalTokens={totalTokens} contextWindow={400_000} estimated={estimated} turnInFlight={turnInFlight}
     cacheStats={{ cacheReadTokens: 10, inputTokens: 20, hitRate: 0.5 }} onMemoryFile={onMemoryFile} />,
 ));
 const dialog = () => document.querySelector('[role="dialog"]');
@@ -255,4 +256,111 @@ it("keeps a reference explicitly unavailable until its conversation scope is rea
   expect(open).toHaveBeenCalledOnce();
   expect(open).toHaveBeenCalledWith(ref.file, ref.revision);
   expect(dialog()).toBeNull();
+});
+
+const label = () => document.querySelector(ring)?.getAttribute("aria-label");
+const offset = () => document.querySelector(`${ring} circle:last-child`)?.getAttribute("stroke-dashoffset");
+const advance = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+
+it("coalesces active ring samples at a fixed cadence and never polls for usage", async () => {
+  vi.useFakeTimers();
+  await render("a", 20_000);
+  await render("a", 40_000, false, undefined, true);
+  expect(label()).toContain("10%");
+  const leading = offset();
+  await advance(100);
+  await render("a", 80_000, false, undefined, true);
+  expect(label()).toContain("10%");
+  expect(offset()).toBe(leading);
+  await advance(100);
+  await render("a", 100_000, false, undefined, true);
+  await advance(199);
+  expect(label()).toContain("10%");
+  await advance(1);
+  expect(label()).toContain("25%");
+  expect(offset()).not.toBe(leading);
+  await render("a", 120_000, false, undefined, true);
+  await advance(399);
+  expect(label()).toContain("25%");
+  await advance(1);
+  expect(label()).toContain("30%");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("flushes the final sample and never publishes pending usage from an old conversation", async () => {
+  vi.useFakeTimers();
+  await render("a", 40_000, false, undefined, true);
+  await render("a", 80_000, false, undefined, true);
+  // The initial active sample is already visible; a later one starts the coalescing window.
+  await render("a", 100_000, false, undefined, true);
+  expect(label()).toContain("20%");
+  await render("a", 120_000);
+  expect(label()).toContain("30%");
+  await advance(1_000);
+  expect(label()).toContain("30%");
+  await render("a", 160_000, false, undefined, true);
+  await render("a", 200_000, false, undefined, true);
+  expect(label()).toContain("40%");
+  await render("b", 80_000, false, undefined, true);
+  expect(label()).toContain("20%");
+  await advance(1_000);
+  expect(label()).toContain("20%");
+  await render("b", 100_000, false, undefined, true);
+  await render("b", 120_000, false, undefined, true);
+  await act(async () => root.render(null));
+  expect(vi.getTimerCount()).toBe(0);
+  expect(document.querySelector(ring)).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("shows the newest real usage when opening the panel and keeps reading and menu focus during a burst", async () => {
+  vi.useFakeTimers();
+  let total = 40_000;
+  request.mockImplementation(async () => Response.json({ ...snapshot, total_tokens: total }));
+  await render("a", 20_000);
+  await render("a", total, false, undefined, true);
+  total = 80_000;
+  await render("a", total, false, undefined, true);
+  expect(label()).toContain("10%");
+  await click(ring);
+  expect(label()).toContain("20%");
+  expect(dialog()?.textContent).toContain("80K / 400K");
+  expect(request).toHaveBeenCalledTimes(1);
+  await click('[role="dialog"] button:not([aria-haspopup])');
+  const group = dialog()!.querySelector("details[open]");
+  dialog()!.scrollTop = 120;
+  await click(menu);
+  const option = document.activeElement;
+  total = 120_000;
+  await render("a", total, false, undefined, true);
+  await advance(400);
+  expect(label()).toContain("30%");
+  expect(dialog()!.querySelector("details[open]")).toBe(group);
+  expect(dialog()!.scrollTop).toBe(120);
+  expect(document.activeElement).toBe(option);
+  total = 160_000;
+  await render("a", total);
+  expect(label()).toContain("40%");
+  expect(dialog()?.textContent).toContain("80K / 400K");
+  expect(request).toHaveBeenCalledTimes(1);
+  await click(ring);
+  await click(ring);
+  expect(dialog()?.textContent).toContain("160K / 400K");
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("shows active compaction estimates and a confirmed measurement without delay", async () => {
+  vi.useFakeTimers();
+  await render("a", 20_000);
+  await render("a", 40_000, false, undefined, true);
+  await render("a", 80_000, false, undefined, true);
+  expect(label()).toContain("10%");
+  await render("a", 20_000, true, undefined, true);
+  expect(label()).toContain("≈ 5%");
+  await render("a", 32_000, false, undefined, true);
+  expect(label()).toContain("8%");
+  expect(label()).not.toContain("≈");
+  await advance(1_000);
+  expect(label()).toContain("8%");
+  expect(request).not.toHaveBeenCalled();
 });
