@@ -7,8 +7,10 @@ Your host can receive the inspected text.
 ## Set up
 
 1. [Build the six local packages and configure Coscribe MCP](../../office-agent/packages/coscribe-mcp/README.md#install-and-configure)
-   from this checkout. The published 0.2.0 lacks the Word tools. Point the
-   local stdio server at a dedicated project folder that supports hard links.
+   from this checkout. Use the checkout install command with `--reinstall`.
+   An older engine can share the same version and lack the Word tools.
+   Point the local stdio server at a dedicated project folder that supports
+   hard links.
 2. Add this repository as a marketplace and install the guide in your client.
 
    **Claude Code**
