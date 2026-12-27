@@ -37,7 +37,7 @@ class SheetReading:
     cells: list[CellReading]
 
 
-def _bounds(area: str) -> tuple[int, int, int, int]:
+def cell_bounds(area: str) -> tuple[int, int, int, int]:
     from openpyxl.utils.cell import range_boundaries
 
     if not re.fullmatch(rf"{_CELL}(?::{_CELL})?", area):
@@ -58,7 +58,7 @@ def _bounds(area: str) -> tuple[int, int, int, int]:
     return left, top, right, bottom
 
 
-def _value(value: object) -> Value:
+def reading_value(value: object) -> Value:
     if isinstance(value, (date, time)):
         return value.isoformat()
     if isinstance(value, timedelta):
@@ -107,7 +107,7 @@ def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -
     if (area is None) != (sheet is None):
         raise SheetReadError("Supply both sheet and range, or omit both to list worksheets.")
     if area is not None:
-        left, top, right, bottom = _bounds(area)
+        left, top, right, bottom = cell_bounds(area)
     with closing(open_workbook(BytesIO(data), read_only=True, keep_links=False)) as book:
         names = [ws.title for ws in book.worksheets]
         if sheet is None:
@@ -134,7 +134,7 @@ def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -
                     item.cache_status = "missing"
                     formulas[item.address] = item
                 else:
-                    item.value = _value(cell.value)
+                    item.value = reading_value(cell.value)
     if formulas:
         empty_text: dict[int, dict[int, CellReading]] = {}
         # Use the same bytes for both passes, even if a file changes during the read.
@@ -146,7 +146,7 @@ def read_sheet(data: bytes, sheet: str | None = None, area: str | None = None) -
                 for cell in row_cells:
                     if cell.value is not None and cell.coordinate in formulas:
                         item = formulas[cell.coordinate]
-                        item.cached_value = _value(cell.value)
+                        item.cached_value = reading_value(cell.value)
                         item.cache_status = "unverified"
                     elif cell.data_type == "str" and cell.coordinate in formulas:
                         item = formulas[cell.coordinate]

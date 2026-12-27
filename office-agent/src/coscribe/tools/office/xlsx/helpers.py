@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from coscribe_xlsx import value_text
@@ -100,21 +101,34 @@ def _coerce_cell(value: str) -> Any:
     return value
 
 
-def _render_cell(cell: Any) -> str:
-    value = cell.value
-    if value is None:
-        return ""
-    if isinstance(value, float) and value.is_integer():
-        return str(int(value))
-    return value_text(value, cell.data_type == "f")
-
-
-def _render_sheet_table(sheet: Worksheet | Chartsheet) -> str:
+def _render_sheet_table(
+    sheet: Worksheet | Chartsheet,
+    saved_value: Callable[[Any], Any],
+    limit: int,
+) -> str | None:
     if not hasattr(sheet, "iter_rows"):
         return "(A chart sheet: it shows a chart and has no cells.)"
     lines = []
+    length = 0
     for row in sheet.iter_rows():
-        lines.append(table_row(_render_cell(cell) for cell in row))
+        cells = []
+        raw = 0
+        for cell in row:
+            value = saved_value(cell)
+            text = (
+                str(int(value))
+                if isinstance(value, float) and value.is_integer()
+                else value_text(value)
+            )
+            raw += len(text) + 3
+            if length + raw > limit:
+                return None
+            cells.append(text)
+        line = table_row(cells)
+        length += len(line) + 1
+        if length > limit:
+            return None
+        lines.append(line)
     return "\n".join(lines)
 
 

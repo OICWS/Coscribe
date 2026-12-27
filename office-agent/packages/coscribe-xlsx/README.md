@@ -47,3 +47,8 @@ for cell in read_sheet(data, "Sales", "B2:C2").cells:
 Read up to 1,000 cells and 160,000 characters of cell content per call.
 Dates and times use ISO format. A formula's cache is either missing or
 unverified. The reader does not recalculate the workbook.
+
+The app may use `open_workbook(..., formula_caches=...)` when it also needs
+workbook layout: the formula workbook and saved values are decoded from one
+worksheet XML pass. The cache status is still missing or unverified. This
+option requires a full, formula-bearing workbook (not read-only/data-only).

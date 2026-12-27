@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import re
 from types import FunctionType
-from typing import Any
+from typing import Any, Literal
 
 from .schema_order import write_in_schema_order
+
+FormulaCaches = dict[str, dict[tuple[int, int], tuple[Any, Literal["missing", "unverified"]]]]
 
 _ESCAPED = re.compile(r"_x([0-9A-Fa-f]{4})_")
 _LOOKS_ESCAPED = re.compile(r"_(?=x[0-9A-Fa-f]{4}_)")
@@ -62,6 +64,7 @@ def open_workbook(
     data_only: bool = False,
     keep_vba: bool = False,
     keep_links: bool = True,
+    formula_caches: FormulaCaches | None = None,
 ) -> Any:
     """`openpyxl.load_workbook` without three mistakes. It drops every `x005F_` from the shared
     texts, which makes another identifier of one that holds those characters. And it drops a
@@ -71,10 +74,44 @@ def open_workbook(
     openpyxl's rich texts drop those characters too."""
     from openpyxl.cell.text import Text
     from openpyxl.reader import excel
+    from openpyxl.worksheet._reader import FORMULA_TAG, VALUE_TAG
     from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
     from openpyxl.xml.functions import iterparse
 
     class SheetReader(excel.WorksheetReader):  # type: ignore[name-defined,misc]
+        def __init__(self, ws: Any, *args: Any) -> None:
+            super().__init__(ws, *args)
+            if formula_caches is None:
+                return
+            parser = self.parser
+            parse = parser.parse_cell
+            saved = formula_caches.setdefault(ws.title, {})
+
+            def both(element: Any) -> Any:
+                column = parser.col_counter
+                cell = parse(element)
+                if element.find(FORMULA_TAG) is not None:
+                    # Decode the saved result from the very same XML element with the
+                    # original parser (including its number/date and shared-string rules).
+                    # The second decode must not advance an omitted cell coordinate.
+                    parser.col_counter = column
+                    parser.data_only = True
+                    try:
+                        cached = parse(element)["value"]
+                    finally:
+                        parser.data_only = False
+                        parser.col_counter = cell["column"]
+                    if cached is None and element.get("t") == "str":
+                        if element.find(VALUE_TAG) is not None:
+                            cached = ""
+                    saved[cell["row"], cell["column"]] = (
+                        cached,
+                        "missing" if cached is None else "unverified",
+                    )
+                return cell
+
+            parser.parse_cell = both
+
         def bind_hyperlinks(self) -> None:
             # openpyxl puts a link's address into an empty cell, and nothing tells it from a text
             # afterwards.
@@ -120,6 +157,8 @@ def open_workbook(
                     sheets[int(at)].defined_names[name.name] = name
             self.parser.defined_names.definedName = read
 
+    if formula_caches is not None and (read_only or data_only):
+        raise ValueError("Formula caches require a full workbook with formulas.")
     reader = Reader(
         source,
         read_only=read_only,
