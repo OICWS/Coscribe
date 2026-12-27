@@ -4,7 +4,6 @@ import { ThreadIdContext } from "./components/threadContext";
 import { HomeGreeting, InvestigationHandoff } from "./components/EmptyState";
 import { ChatLog } from "./components/ChatLog";
 import { Composer, type ComposerSendPayload } from "./components/Composer";
-import { ContextRing } from "./components/ContextRing";
 import { EnvironmentPicker } from "./components/EnvironmentPicker";
 import { useMemoryDock, WorkspaceMemoryPanel, WorkspaceRuleScope } from "./components/environment";
 import { ModePill } from "./components/ModePill";
@@ -58,7 +57,7 @@ import { forkAndOpen } from "./lib/forkThread";
 import { useDoctor } from "./components/DoctorCard";
 import { useOnboarding } from "./components/onboarding";
 import { ArtifactsPage } from "./components/artifacts";
-import { SessionsPage } from "./components/sessions";
+import { ContextRing, SessionsPage } from "./components/sessions";
 import { useSteerNotes, type ComposerDraft } from "./lib/steerNotes";
 import { BackgroundTasks, DetachScript, OpenConnector, OpenDesignSystem, QuestionActionsContext, questionActions, SteerActionsContext, ViewFile } from "./components/chatlog/index";
 import { canOpenPanelWindows, focusPanelWindow, usePanelWindows } from "./lib/panelWindows";
@@ -810,7 +809,7 @@ function App() {
           <ContextRing key={JSON.stringify([memory.scope, state.model])} onMemoryFile={memory.canOpen && !state.workspaceUpdate ? memory.openReference : undefined}
             threadId={threadId}
             totalTokens={state.totalTokens}
-            contextWindow={state.contextWindow}
+            contextWindow={state.contextWindow} turnInFlight={state.turnInFlight}
             cacheStats={state.cacheStats} estimated={state.usageEstimated}
           />
         )

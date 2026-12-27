@@ -1300,3 +1300,108 @@ def test_fonts_joined_pies_and_scatters_follow_the_workbook_schema(tmp_path: Pat
         assert names == sorted(names, key=order.index)
     assert plots["ofPieChart"][0] == "ofPieType"
     assert plots["scatterChart"][0] == "scatterStyle"
+
+
+@pytest.mark.parametrize("operation", ["Read", "WriteCells"])
+def test_concurrent_plain_read_cannot_take_another_workbooks_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, current_thread
+
+    from openpyxl.reader.excel import ExcelReader
+    from openpyxl.worksheet.table import Table
+
+    from coscribe.tools import build_file_tools, build_spreadsheet_tools
+
+    plain = _table(tmp_path / "plain.xlsx")
+    # Renaming a real table heading follows the checked rebuild path.
+    book = load_workbook(plain)
+    book["Data"].add_table(Table(displayName="Purchases", ref="A1:B4"))
+    book.save(plain)
+    spark = _with_sparklines(plain)
+    originals = {p: p.read_bytes() for p in (plain, spark)}
+    tools = {
+        t.__name__: t
+        for t in build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    }
+    read = tools["Read"]
+    assert "Sparkline Group extension" in read(path=spark.name, sheet="Data")
+    owner = current_thread()
+    started, inside, parsed, finished = Event(), Event(), Event(), Event()
+    parse = ExcelReader.read
+
+    def overlapping(reader: ExcelReader) -> None:
+        # Both ordinary parsers must be active when openpyxl encounters the extension.
+        # Complete the plain read before the first parser returns, without faking a warning.
+        if reader.data_only or finished.is_set():
+            parse(reader)
+        elif current_thread() is owner:
+            started.set()
+            assert inside.wait(10)
+            try:
+                parse(reader)
+            finally:
+                parsed.set()
+            assert finished.wait(10)
+        else:
+            inside.set()
+            assert parsed.wait(10)
+            parse(reader)
+
+    def read_plain() -> str:
+        assert started.wait(10)
+        try:
+            return read(path=plain.name, sheet="Data")
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(ExcelReader, "read", overlapping)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        other = pool.submit(read_plain)
+        if operation == "Read":
+            assert "Sparkline Group extension" in read(path=spark.name, sheet="Data")
+        else:
+            result = tools["WriteCells"](
+                path=spark.name,
+                blocks=[{"sheet": "Data", "at": "B1", "rows": [["Outlay"]]}],
+                overwrite=True,
+            )
+            assert result["saved_as_copy"]
+            output = tmp_path / result["path"]
+            with zipfile.ZipFile(output) as z:
+                sheet = etree.fromstring(z.read("xl/worksheets/sheet1.xml"))
+            (group,) = sheet.findall("./{*}extLst/{*}ext/{*}sparklineGroups//{*}sparkline")
+            assert (group.findtext("{*}f"), group.findtext("{*}sqref")) == ("Data!B2:B4", "C2")
+            assert result["retained_in_copy"] == ["Sparkline Group extension"]
+            assert result["lost_in_copy"] == result["receipt"]["collateral"] == []
+            assert "Outlay" in read(path=output.name, sheet="Data")
+        assert "Sparkline Group extension" not in other.result()
+    assert {p: p.read_bytes() for p in originals} == originals
+
+
+def test_warning_capture_restores_outer_and_unrelated_handlers(tmp_path: Path) -> None:
+    import warnings
+    from concurrent.futures import ThreadPoolExecutor
+
+    from coscribe_xlsx import open_workbook
+
+    from coscribe.tools.office.xlsx.guard import load_watching, watch_drops
+
+    spark = _with_sparklines(_table(tmp_path / "data.xlsx"))
+    broken = tmp_path / "broken.xlsx"
+    broken.write_bytes(b"not a ZIP")
+    with warnings.catch_warnings(record=True) as outside:
+        warnings.simplefilter("always")
+        handler, filters = warnings.showwarning, warnings.filters
+        with watch_drops() as outer:
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(open_workbook, spark, data_only=True).result()
+            with pytest.raises(zipfile.BadZipFile):
+                load_watching(broken)
+            assert load_watching(spark)[1] == ["Sparkline Group extension"]
+            assert not outer
+            open_workbook(spark)
+        assert outer == {"Sparkline Group extension"}
+        assert warnings.showwarning is handler and warnings.filters is filters
+        assert sum("Sparkline Group extension" in str(w.message) for w in outside) == 1

@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import hashlib
 import re
+import sys
 import warnings
 import zipfile
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from io import BytesIO
 from pathlib import Path
+from threading import Lock, get_ident
 from typing import Any
 from uuid import uuid4
 
@@ -97,6 +101,63 @@ def inventory(path: Path) -> Counter[str]:
     return counts
 
 
+# On Python without context-aware warnings, overlapping catch_warnings(record=True)
+# contexts replace each other's sink. Share one temporary hook, never a workbook or
+# a warning list. The lock protects only hook lifetime, not ZIP parsing or tool calls.
+_watch_lock = Lock()
+_watchers: dict[int, set[str]] = {}
+_hooks = ExitStack()
+
+
+def _record_drop(dropped: set[str], message: str) -> None:
+    if "will be removed" in message:
+        dropped.add(message.split(" is not supported")[0])
+
+
+def _route_warnings() -> None:
+    previous = warnings.showwarning
+
+    def showwarning(message: Warning | str, *args: Any, **kwargs: Any) -> None:
+        dropped = _watchers.get(get_ident())
+        if dropped is None:
+            previous(message, *args, **kwargs)
+        else:
+            _record_drop(dropped, str(message))
+
+    _hooks.enter_context(warnings.catch_warnings())
+    warnings.filterwarnings("always", module=r"openpyxl(?:\.|$)")
+    warnings.showwarning = showwarning
+
+
+@contextmanager
+def watch_drops() -> Iterator[set[str]]:
+    """Collect openpyxl's loss warnings for just this synchronous parser invocation."""
+    dropped: set[str] = set()
+    if getattr(sys.flags, "context_aware_warnings", False):
+        with warnings.catch_warnings(record=True, action="always") as caught:
+            yield dropped
+        for warning in caught:
+            _record_drop(dropped, str(warning.message))
+        return
+
+    thread = get_ident()
+    with _watch_lock:
+        if not _watchers:
+            _route_warnings()
+        outer = _watchers.get(thread)
+        _watchers[thread] = dropped
+    try:
+        yield dropped
+    finally:
+        with _watch_lock:
+            if outer is not None:
+                _watchers[thread] = outer
+            else:
+                del _watchers[thread]
+            if not _watchers:
+                _hooks.close()
+
+
 def load_watching(path: Path) -> tuple[Any, list[str]]:
     """The workbook, and the features openpyxl says it will drop when it saves."""
     from coscribe_xlsx import open_workbook
@@ -104,18 +165,10 @@ def load_watching(path: Path) -> tuple[Any, list[str]]:
     from .chart_labels import install_chart_readers
 
     install_chart_readers()
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
+    with watch_drops() as dropped:
         workbook = open_workbook(str(path), keep_vba=path.suffix.lower() == ".xlsm")
-    dropped = sorted(
-        {
-            str(w.message).split(" is not supported")[0]
-            for w in caught
-            if "will be removed" in str(w.message)
-        }
-    )
     _keep_properties(path, workbook)
-    return workbook, dropped
+    return workbook, sorted(dropped)
 
 
 def _keep_properties(path: Path, workbook: Any) -> None:

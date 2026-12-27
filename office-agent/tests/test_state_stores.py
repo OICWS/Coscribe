@@ -22,7 +22,7 @@ from coscribe.conversation.connector_offer import OfferLog
 from coscribe.conversation.folder_brief import FolderBriefs
 from coscribe.conversation.thread_meta import ThreadMetaStore
 from coscribe.conversation.workspace_folder import WorkspaceTrust
-from coscribe.runtime import Environments, secret_store, secrets
+from coscribe.runtime import Environments, secret_store
 from coscribe.runtime.secret_store import SecretStore
 from coscribe.runtime_lg.mcp_oauth import _Storage
 from coscribe.runtime_lg.workflow_agent import _Answers
@@ -54,10 +54,11 @@ def _artifact(root: Path, name: str) -> None:
 
 
 def _secret(root: Path, name: str) -> None:
+    from .web.helpers import _install_fake_keyring
+
     with pytest.MonkeyPatch.context() as patch:
-        # No keychain on the test machine.
+        _install_fake_keyring(patch)
         patch.setattr(secret_store, "keychain_available", lambda: True)
-        patch.setattr(secrets, "store_secret", lambda ref, _value: {"keyring_ref": ref})
         SecretStore(root).save(name.upper() * 3, "a long value", ["example.com"])
 
 

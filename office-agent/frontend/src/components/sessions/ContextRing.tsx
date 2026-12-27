@@ -1,14 +1,16 @@
-import { formatNumber } from "../lib/i18n";
-import { chat } from "../lib/chatCopy";
+import { formatNumber } from "../../lib/i18n";
+import { chat } from "../../lib/chatCopy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ContextBreakdownPanel } from "./sessions";
+import { ContextBreakdownPanel } from "./ContextBreakdownPanel";
 
 interface ContextRingProps {
   threadId: string;
   onMemoryFile?: (file: string, revision?: string) => void;
   totalTokens: number;
   contextWindow: number;
+  /** Only the live conversation marks the ring as busy; standalone rings stay current. */
+  turnInFlight?: boolean;
   /** The total was worked out after a compaction, not reported by the provider. */
   estimated?: boolean;
   /** null when the provider hasn't reported prompt-cache stats yet this
@@ -19,6 +21,64 @@ interface ContextRingProps {
 
 const RADIUS = 9;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+// Consecutive tool responses can report usage a few times in one glance.
+const ACTIVE_SAMPLE_MS = 400;
+
+type RingSample = { threadId: string; totalTokens: number; contextWindow: number; estimated: boolean };
+
+function sameSample(a: RingSample, b: RingSample) {
+  return a.threadId === b.threadId && a.totalTokens === b.totalTokens &&
+    a.contextWindow === b.contextWindow && a.estimated === b.estimated;
+}
+
+/** Keep the ring legible during a burst without asking the server for any new samples.
+ * The detail panel still receives the real props, not the ring's presentation sample. */
+function useRingSample(
+  threadId: string, totalTokens: number, contextWindow: number, estimated: boolean, turnInFlight: boolean, open: boolean,
+) {
+  const current = { threadId, totalTokens, contextWindow, estimated };
+  const [shown, setShown] = useState(current);
+  const last = useRef({ sample: current, at: -Infinity });
+  const wasOpen = useRef(open);
+
+  useLayoutEffect(() => {
+    const next = { threadId, totalTokens, contextWindow, estimated };
+    const previous = last.current.sample;
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
+    const publish = () => {
+      if (sameSample(last.current.sample, next)) return;
+      last.current = { sample: next, at: performance.now() };
+      setShown(next);
+    };
+
+    if (!turnInFlight) {
+      publish();
+      // The first usage of the next turn should be visible immediately.
+      last.current.at = -Infinity;
+      return;
+    }
+    if (opening || estimated || estimated !== previous.estimated ||
+        threadId !== previous.threadId || contextWindow !== previous.contextWindow) {
+      publish();
+      return;
+    }
+    if (sameSample(previous, next)) return;
+    const delay = Math.max(0, ACTIVE_SAMPLE_MS - (performance.now() - last.current.at));
+    if (!delay) {
+      publish();
+      return;
+    }
+    // Replace only the pending value, not its deadline. The cleanup also prevents a
+    // queued sample from appearing after a turn ends, a conversation changes, or unmount.
+    const timer = setTimeout(publish, delay);
+    return () => clearTimeout(timer);
+  }, [threadId, totalTokens, contextWindow, estimated, turnInFlight, open]);
+
+  // Never show an old conversation, estimate or idle value, even before layout effects run.
+  return !turnInFlight || estimated || estimated !== shown.estimated ||
+    threadId !== shown.threadId || contextWindow !== shown.contextWindow ? current : shown;
+}
 
 function ringUsage(totalTokens: number, contextWindow: number) {
   const fraction = Math.min(1, totalTokens / contextWindow);
@@ -36,8 +96,9 @@ function panelPosition(anchor: DOMRect, panel: DOMRect) {
 }
 
 /** Viewport-bound usage details, independent of the conversation panel's clipping. */
-export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, estimated = false, onMemoryFile }: ContextRingProps) {
+export function ContextRing({ threadId, totalTokens, contextWindow, turnInFlight = false, cacheStats, estimated = false, onMemoryFile }: ContextRingProps) {
   const [open, setOpen] = useState(false);
+  const sample = useRingSample(threadId, totalTokens, contextWindow, estimated, turnInFlight, open);
   const button = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -78,7 +139,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
   }, [open]);
 
   if (!contextWindow) return null;
-  const { used, offset } = ringUsage(totalTokens, contextWindow);
+  const { used, offset } = ringUsage(sample.totalTokens, sample.contextWindow);
 
   return (
     // mr-2.5 puts the ring's centre under the Send button's, which sits inside
@@ -90,7 +151,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
         ref={button}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={chat("hint", { percent: estimated ? "≈ " + used : used })}
+        aria-label={chat("hint", { percent: sample.estimated ? "≈ " + used : used })}
         className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
         onClick={() => setOpen(!open)}
       >
@@ -103,7 +164,7 @@ export function ContextRing({ threadId, totalTokens, contextWindow, cacheStats, 
             fill="none"
             stroke="var(--accent)"
             strokeWidth="3"
-            strokeLinecap={totalTokens ? "round" : "butt"}
+            strokeLinecap={sample.totalTokens ? "round" : "butt"}
             strokeDasharray={CIRCUMFERENCE}
             strokeDashoffset={offset}
           />

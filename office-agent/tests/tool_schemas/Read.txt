@@ -1,6 +1,6 @@
 Read
 bound to the model
 READ | filesystem
-parameters: end_page?:integer, head?:integer, path:string, sheet?:string, slide?:integer, start_line?:integer, start_page?:integer, tail?:integer, view?:string
-parameter schema: 481 chars, sha256 f47f0de00e
-description: 1334 chars, sha256 8dbf4c6992
+parameters: cell_range?:string, end_page?:integer, head?:integer, path:string, sheet?:string, slide?:integer, start_line?:integer, start_page?:integer, tail?:integer, view?:string
+parameter schema: 530 chars, sha256 e9550c586f
+description: 1443 chars, sha256 98480457ad

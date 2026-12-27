@@ -16,7 +16,7 @@ window.matchMedia ??= (query) => ({
 });
 const { PlanCard } = await import("./PlanCard");
 const { EffortPicker } = await import("./EffortPicker");
-const { ContextRing } = await import("./ContextRing");
+const { ContextRing } = await import("./sessions");
 
 function render(content: ReactNode) {
   const container = document.createElement("div");
