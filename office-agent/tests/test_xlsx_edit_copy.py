@@ -25,6 +25,27 @@ from .openxml import excel
 CHANGE = CellReplacement("Q1 Sales", "B2", 10, 11)
 
 
+@pytest.mark.parametrize("held", ["source.xlsx", "copy.xlsx"])
+def test_copy_requires_both_file_reservations(tmp_path: Path, held: str) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from coscribe.tools._document_commit import ReservationBusy, reserve_files
+
+    source = tmp_path / "source.xlsx"
+    excel.sales_book(source)
+    original = source.read_bytes()
+    app = SpreadsheetToolkit(tmp_path)
+    revision = inspect_xlsx(app, source.name).revision
+    with ThreadPoolExecutor(max_workers=1) as pool, reserve_files(tmp_path / held):
+        attempt = pool.submit(edit_xlsx_copy, app, source.name, "copy.xlsx", revision, [CHANGE])
+        with pytest.raises(ReservationBusy):
+            attempt.result(timeout=10)
+    assert source.read_bytes() == original and not (tmp_path / "copy.xlsx").exists()
+    result = edit_xlsx_copy(app, source.name, "copy.xlsx", revision, [CHANGE])
+    assert (tmp_path / "copy.xlsx").read_bytes() == result.data
+    assert source.read_bytes() == original
+
+
 def test_a_full_batch_recalculates_each_row_and_the_total_once(tmp_path: Path) -> None:
     from xlsxwriter import Workbook
 
