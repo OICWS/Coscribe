@@ -1,7 +1,9 @@
-"""Public Word package comparison. Editing and publication belong to the caller."""
+"""Inspect, compare and edit verified copies of existing Word packages."""
 
 from .comparison import Comparison, Target, compare, differences
+from .editing import EditRefused, EditResult, ParagraphReplacement, StaleRevision, edit_document
 from .fields import Fields, body_fields, compare_fields, snapshot
+from .file_edit import edit_copy, inspect_file
 from .inspection import (
     MAX_DOCX_BYTES,
     MAX_PARAGRAPHS,
@@ -38,17 +40,24 @@ __all__ = [
     "Character",
     "Comparison",
     "DocumentSnapshot",
+    "EditRefused",
+    "EditResult",
     "Fields",
     "Object",
     "ParagraphLocation",
+    "ParagraphReplacement",
     "ParagraphText",
+    "StaleRevision",
     "Target",
     "body_fields",
     "compare",
     "compare_fields",
     "differences",
+    "edit_copy",
+    "edit_document",
     "fields_into",
     "inspect_document",
+    "inspect_file",
     "read_paragraph",
     "shown_text",
     "snapshot",

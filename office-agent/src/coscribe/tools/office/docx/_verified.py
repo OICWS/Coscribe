@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-from copy import deepcopy
 from functools import cached_property, partial
 from io import BytesIO
 from pathlib import Path
@@ -11,16 +10,17 @@ from typing import Any, NamedTuple
 from uuid import uuid4
 from zipfile import ZipFile
 
-from coscribe_docx import Fields, body_fields, compare_fields, differences, unlinked, untyped
+from coscribe_docx import Fields, body_fields, compare_fields, differences, untyped
+from coscribe_docx.locate import locate_paragraph, locate_replacement
 from coscribe_docx.package import COMMENTS, Package
+from coscribe_docx.verification import check_paragraphs, checked_receipt, paragraph_scope
+from coscribe_docx_tracks._constants import W
+from coscribe_docx_tracks.spans import Plan
 from coscribe_ooxml import assert_wml_valid
 from lxml import etree
 
 from ....runtime import current_agent
 from ..._document_commit import CommitFiles, SingleFileCommit
-from ..._native_docx_tracks._constants import W14, W
-from ..._native_docx_tracks.spans import Plan
-from ._locate import _locate_paragraph, _locate_replacement
 from ._named_styles import ADDED, list_definitions
 from ._tracked import Revision, own_text, revisions
 from ._xml import _TrackedDocxHost
@@ -271,6 +271,9 @@ class WordEdit(SingleFileCommit):
         data = stage.read_bytes()
         self.checked = hashlib.sha256(data).digest()
         main = str(self.document.part.partname).lstrip("/")
+        return {"receipt": self._receipt(data, main)}
+
+    def _receipt(self, data: bytes, main: str) -> dict[str, list[str]]:
         before, after = compare_fields(self.original, data, main)
         if self.revisions:
             before.update(self.revisions)
@@ -284,31 +287,15 @@ class WordEdit(SingleFileCommit):
                         after[part] = saved.read(part)
                     self.planned[part] = value
         requested, generated = self.scope(before, after)
-        report = differences(before, after, requested, generated)
-        # python-docx writes only parts something links to, as Word does.
-        leftover = [key for key in report.collateral if unlinked(key)]
-        collateral = set(report.collateral) - set(leftover)
-        # Check intended values too. A serializer can alter a selected field or omit it.
-        if not self.design:
-            missing = object()
-            collateral.update(
-                k
-                for k in requested | generated
-                if k not in self.definitions
-                and self.planned.get(k, missing) != after.get(k, missing)
-            )
-        if collateral:
-            raise ValueError(
-                "Word save refused, collateral changes to " + ", ".join(sorted(collateral)[:12])
-            )
-        receipt = {
-            "requested": report.requested,
-            "allowed_consequences": report.allowed,
-            "collateral": [],
-        }
-        if leftover:
-            receipt["not_kept"] = leftover
-        return {"receipt": receipt}
+        return checked_receipt(
+            before,
+            after,
+            requested,
+            generated,
+            None if self.design else self.planned,
+            definitions=self.definitions,
+            report_unlinked=True,
+        )
 
     def scope(self, before: Fields, after: Fields) -> tuple[set[str], set[str]]:
         if self.design:
@@ -352,44 +339,22 @@ class ParagraphEdit(WordEdit):
     ) -> tuple[_TrackedDocxHost, str]:
         host = _TrackedDocxHost(self.document)
         root = self.document.element
-        locate = _locate_replacement if self.action == "ReplaceDocumentText" else _locate_paragraph
+        locate = locate_replacement if self.action == "ReplaceDocumentText" else locate_paragraph
         para_id = locate(root, find, before, after, ignore_case=ignore_case)
         host.plans = self.plans
         return host, para_id
 
-    def prepare(self, inputs: dict[str, BytesIO], stage: Path) -> dict[str, Any]:
-        result = super().prepare(inputs, stage)
-        # The comparison of the file lets a named paragraph change in any way.
-        main = str(self.document.part.partname).lstrip("/")
-        parser = etree.XMLParser(resolve_entities=False)
-        original, saved = (
-            list(etree.fromstring(ZipFile(source).read(main), parser=parser).iter(W + "p"))
-            for source in (BytesIO(self.original), stage)
+    def _receipt(self, data: bytes, main: str) -> dict[str, list[str]]:
+        result = super()._receipt(data, main)
+        check_paragraphs(
+            self.original,
+            data,
+            main,
+            self.document.element,
+            self.plans,
+            generated_ids=True,
         )
-        for old, new in zip(original, saved, strict=True):
-            if old.get(W14 + "paraId") is None:
-                # Every paragraph gets an id before an edit, also those of a text box in this one.
-                new.attrib.pop(W14 + "paraId", None)
-        # From the last to the first, so a text box comes before the paragraph it is anchored in.
-        for i, element in reversed([*enumerate(self.document.element.iter(W + "p"))]):
-            plan = self.plans.get(element)
-            if not plan:
-                continue
-            if wrong := plan.check(original[i], saved[i]):
-                raise ValueError(f"Word save refused in paragraph {i + 1}: {wrong}")
-            # This change is right, so for the paragraph around it the text box is as it was.
-            saved[i][:] = [deepcopy(child) for child in original[i]]
         return result
 
     def scope(self, before: Fields, after: Fields) -> tuple[set[str], set[str]]:
-        selected = {
-            f"paragraph {i}"
-            for i, p in enumerate(self.document.element.iter(W + "p"), 1)
-            if p in self.plans
-        }
-        generated = {
-            key
-            for key, value in self.planned.items()
-            if key.startswith("paragraph ID ") and before.get(key) is None and value
-        }
-        return selected, generated
+        return paragraph_scope(self.document.element, self.plans, before, self.planned)

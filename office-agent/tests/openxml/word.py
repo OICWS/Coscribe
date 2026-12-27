@@ -58,6 +58,34 @@ def clean(folder: Path) -> None:
     document.save(str(folder / NAME))
 
 
+def paragraph_copy(source: Path) -> Path:
+    """Exercise the unregistered copy API alongside the app's in-place tools."""
+    from coscribe_docx import ParagraphReplacement
+
+    from coscribe.tools.office.docx import edit_docx_copy, inspect_docx
+
+    toolkit = DocxToolkit(source.parent)
+    snapshot = inspect_docx(toolkit, source.name)
+    [body] = [
+        item for item in snapshot.paragraphs if item.text == "The first field was cut in July."
+    ]
+    [cell] = [item for item in snapshot.paragraphs if item.text == "South"]
+    output = source.with_name("harvest.docx")
+    edit_docx_copy(
+        toolkit,
+        source.name,
+        output.name,
+        snapshot.revision,
+        [
+            ParagraphReplacement(
+                body.paragraph, "The first field was cut in July.", "Harvest:\tJune\n2026"
+            ),
+            ParagraphReplacement(cell.paragraph, "South", "South & East"),
+        ],
+    )
+    return output
+
+
 def _paragraphs(path: Path) -> list[str]:
     """Body paragraphs of several words that stand in the document once."""
     texts = [paragraph.text for paragraph in Document(str(path)).paragraphs]
