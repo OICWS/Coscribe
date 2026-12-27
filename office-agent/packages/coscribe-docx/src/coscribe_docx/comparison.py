@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
@@ -65,15 +65,23 @@ def _separate_text(node: Any, words: list[str]) -> Any:
     return tag, attrs, value, tuple(_separate_text(child, words) for child in children)
 
 
-def _shown(node: Any, inside: str = "") -> str:
-    """A paragraph's text with its tabs and line breaks, which part the words around them."""
-    tag, _, value, children = node
+def anchor_parts(node: Any, inside: str = "") -> Iterator[str]:
+    """The same anchor from a live XML paragraph or its verification field."""
+    if isinstance(node, tuple):
+        tag, _, value, children = node
+    else:
+        tag, value, children = node.tag, node.text, node
+        # The field map has already separated inner text boxes and properties.
+        if inside and tag in (W + "p", W + "pPr", W + "sectPr"):
+            return
     if tag == W + "t":
-        return value or ""
-    if inside == W + "r" and tag in SYMBOLS:
+        yield value or ""
+    elif inside == W + "r" and tag in SYMBOLS:
         # A soft hyphen shows only where a line happens to end.
-        return SYMBOLS[tag].strip("\u00ad")
-    return "".join(_shown(child, tag) for child in children)
+        yield SYMBOLS[tag].strip("\u00ad")
+    else:
+        for child in children:
+            yield from anchor_parts(child, tag)
 
 
 _WRAPPERS = {
@@ -158,7 +166,9 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
     gaps = []
     ids = _identities(before)
     saved = _identities(after)
-    counts = Counter(saved.values())
+    # Hexadecimal IDs differing only in case still identify the same paragraph.
+    old_counts = Counter(v.upper() for v in ids.values() if v is not None)
+    counts = Counter(v.upper() for v in saved.values() if v is not None)
     by_id: dict[str, list[str]] = defaultdict(list)
     by_text: dict[str, list[str]] = defaultdict(list)
     targets = tuple(targets)
@@ -167,7 +177,7 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
         if identity is not None:
             by_id[identity].append(i)
         if need_text:
-            by_text[_shown(before[f"paragraph {i}"])].append(i)
+            by_text["".join(anchor_parts(before[f"paragraph {i}"]))].append(i)
 
     bound: set[str] = set()
     for number, target in enumerate(targets, 1):
@@ -184,7 +194,10 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
         if (
             index not in saved
             or saved[index] != identity
-            or (identity is not None and (len(by_id[identity]) != 1 or counts[identity] != 1))
+            or (
+                identity is not None
+                and (old_counts[identity.upper()] != 1 or counts[identity.upper()] != 1)
+            )
             or (identity is None and before["body structure"] != after["body structure"])
         ):
             gaps.append(f"Unverified paragraph identity at target {number}")

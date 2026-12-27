@@ -143,7 +143,7 @@ def _number(properties: Any, name: str) -> int:
     return int(node.get(W + "val", "0")) if node is not None else 0
 
 
-def _cells(row: Any, first: bool) -> Iterator[Cell]:
+def _cells(row: Any, first: bool, *, descend: bool = True) -> Iterator[Cell]:
     column = 1 + _number(row.find(W + "trPr"), "gridBefore")
     for cell in _held(row, {W + "tc"}):
         look = cell.find(W + "tcPr")
@@ -151,7 +151,7 @@ def _cells(row: Any, first: bool) -> Iterator[Cell]:
         goes_on = [m.tag for m in merges if m.get(W + "val", "continue") == "continue"]
         # Word shows nothing of the cells that a merged one covers.
         if not goes_on or (first and goes_on == [W + "vMerge"]):
-            yield Cell(cell, column, list(blocks(cell)))
+            yield Cell(cell, column, list(blocks(cell)) if descend else [])
         column += max(1, _number(look, "gridSpan"))
 
 
@@ -164,6 +164,25 @@ def blocks(story: Any) -> Iterator[Block]:
             yield Table(element, [list(_cells(row, not at)) for at, row in enumerate(rows)])
         else:
             yield Unread(element, ELSEWHERE[element.tag])
+
+
+def paragraph_places(story: Any, path: str = "") -> Iterator[tuple[str, Any]]:
+    """Addresses without materializing a whole table to return its first few cells."""
+    paragraph = table = 0
+    for child in _held(story, {W + "p", W + "tbl"}):
+        if child.tag == W + "p":
+            paragraph += 1
+            place = f"{path}paragraph {paragraph}"
+            yield place, child
+            for number, box in enumerate(_boxes(child), 1):
+                if next(box.iterancestors(W + "del", W + "moveFrom"), None) is None:
+                    yield from paragraph_places(box, f"{place}, text box {number}, ")
+        else:
+            table += 1
+            for number, row in enumerate(_held(child, {W + "tr"}), 1):
+                for cell in _cells(row, number == 1, descend=False):
+                    at = f"{path}table {table}, row {number}, column {cell.column}, "
+                    yield from paragraph_places(cell.element, at)
 
 
 def inner_texts(at: Place, story: Iterable[Block], way: str = "") -> Iterator[Text]:

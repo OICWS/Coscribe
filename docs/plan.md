@@ -25,7 +25,7 @@ order, owners, budgets and stop rules; [workflow.md](workflow.md) owns how work 
   Collins. GitHub's MCP directory listing and per-user authorization for writable HTTP still need work.
 - Plugin direction (#1261): Dashboard's [live check passed](https://github.com/OICWS/Coscribe/issues/1261#issuecomment-7775749469)
   and PPTX Editing [phase 1 shipped](log/2026-12-17-pptx-editing-plugin.md); its live fidelity/advantage
-  comparison against Anthropic's PPTX skill gates phase 2. Word/Excel proposals only (P); Design/Doc need the app.
+  comparison against Anthropic's PPTX skill gates phase 2. P covers verified Word and Excel edits in shared engines and local plugins. Design and Doc need the app.
 
 ## Remaining engineering and verification
 
