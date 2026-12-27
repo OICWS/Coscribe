@@ -47,7 +47,7 @@ import html
 import logging
 import os
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
 from typing import Any, overload
@@ -432,6 +432,23 @@ async def _state_unreadable(connection: HTTPConnection, error: Exception) -> JSO
     return JSONResponse({"error": str(error)}, status_code=503)
 
 
+async def _initial_session(
+    thread_id: str, files: ThreadFiles, build: Callable[[str, list[Path]], Awaitable[ChatSessionLG]]
+) -> ChatSessionLG:
+    initial = files.resolve_folders(thread_id)
+    session = await build(thread_id, initial)
+    # A first choice updates only published sessions. Recheck after each build
+    # before registering a session with tools tied to its original folders.
+    while (
+        not initial
+        and not thread_id.startswith(SCHEDULED_THREAD_PREFIX)
+        and session.environment == DEFAULT_ENVIRONMENT
+        and (current := files.resolve_folders(thread_id)) != session.folders
+    ):
+        session = await build(thread_id, current)
+    return session
+
+
 def create_app_lg(settings: Settings | None = None) -> FastAPI:
     # Each provider SDK's own os.getenv() call needs unprefixed keys in the real process
     # environment, which Settings' own env_file parsing doesn't provide. Same dotenv_path() the
@@ -452,13 +469,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings(_env_file=dotenv_path)  # type: ignore[call-arg]
 
     hooks_config, custom_providers = _startup_configuration(settings)
-    # Only used for its get_context_window() heuristic (see session.py) --
-    # the old runtime's LLMClient.complete()/complete_stream() are never
-    # called from this app, resolve_chat_model's LangChain models are. Kept
-    # live-updated via register_custom_provider/deregister_custom_provider
-    # in add_provider/remove_provider below (same calls web/app.py's client
-    # already gets), even though the *chat* model for a new session is
-    # resolved fresh from disk instead -- see _get_session below.
+    # Only context estimates use this client. Each new session loads its providers from disk.
     context_window_client = LLMClient(custom_providers=custom_providers, live_context=False)
 
     settings.state_dir.mkdir(parents=True, exist_ok=True)
@@ -493,18 +504,11 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     thread_files = ThreadFiles(settings)
 
     def _skills_by_name() -> dict[str, SkillInfo]:
-        # Re-scanned on every call rather than kept: an upload adds to settings.skills_dir while
-        # the server runs, and GET /api/skills and the select_skills check must see it. Skill
-        # folders are few and cheap to stat.
+        # An uploaded skill must be available to both the listing and the next session.
         return {s.name: s for s in load_builtin_skills() + load_skills(settings.skills_dir)}
 
     # The initial scan creates the skills directory before /api/browse-dirs can list it.
     _skills_by_name()
-
-    def _enabled_skills() -> set[str]:
-        # One global on/off per skill (Settings > Skills), read fresh so a
-        # toggle applies to the next session without a restart.
-        return enabled_skill_names(settings.skills_dir, settings.state_dir)
 
     # A socket and a panel can open the same thread together. A deletion also waits
     # for its build so a late result cannot restore a session we just removed.
@@ -522,7 +526,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
             extra_tools=tools,
             checkpointer=checkpointer_holder["checkpointer"],
             hooks_config=hooks_config,
-            enabled_skill_names=_enabled_skills(),
+            enabled_skill_names=enabled_skill_names(settings.skills_dir, settings.state_dir),
             workspace_root=folders[0] if folders else settings.workspace_root,
             workspace_explicit=bool(folders),
             query_scope=thread_files.query_scope,
@@ -542,17 +546,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
     async def _get_session(thread_id: str) -> ChatSessionLG:
         async with session_locks.setdefault(thread_id, asyncio.Lock()):
             if thread_id not in sessions:
-                initial = thread_files.resolve_folders(thread_id)
-                session = await _open_session(thread_id, initial)
-                # The first choice moves only registered sessions. Recheck after each build
-                # so only the session with the right tools takes callbacks on the server loop.
-                while (
-                    not initial
-                    and not thread_id.startswith(SCHEDULED_THREAD_PREFIX)
-                    and session.environment == DEFAULT_ENVIRONMENT
-                    and (current := thread_files.resolve_folders(thread_id)) != session.folders
-                ):
-                    session = await _open_session(thread_id, current)
+                session = await _initial_session(thread_id, thread_files, _open_session)
                 sessions[thread_id] = session
                 session.activate_listeners()
                 session_starts.start(thread_id, scheduler.track_background)

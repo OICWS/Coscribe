@@ -262,6 +262,7 @@ class ChatSessionLG(PermissionModes):
         meta = ThreadMetaStore(settings.state_dir).get(thread_id)
         self.compact_percent: int | None = meta.get("compact_percent")
         self.model, self._effort_fit = opening_model(self)
+        self._subagents = SubAgentReporter(self)
         lg_tools = self._build_lg_tools(self.model)
         # The approval set is independent of extra middleware interrupts
         # (which _build_lg_agent below may widen to include every tool, if
@@ -326,10 +327,6 @@ class ChatSessionLG(PermissionModes):
     @cached_property
     def _assembly(self) -> AgentAssembly:
         return AgentAssembly(self)
-
-    @cached_property
-    def _subagents(self) -> SubAgentReporter:
-        return SubAgentReporter(self)
 
     def _subagent_host(self, model: Any) -> SubAgentHost:
         return self._subagents._subagent_host(model)
