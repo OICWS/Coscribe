@@ -243,9 +243,8 @@ def _saved_key(entry: dict[str, Any]) -> str:
         return ""
 
 
-async def _test_provider(
-    payload: ProviderTestRequest, providers_config_path: Path | None
-) -> ProviderTestResult:
+async def _test_provider(payload: ProviderTestRequest, settings: Settings) -> ProviderTestResult:
+    providers_config_path = settings.providers_config_path
     name = payload.name.strip()
     if _builtin_provider(name) is not None:
         return ProviderTestResult(error="Select a custom provider to run this test.")
@@ -276,7 +275,8 @@ async def _test_provider(
     }
     if payload.api_format is not None:
         config["api_format"] = payload.api_format
-    return ProviderTestResult(error=await check_provider_connection(config, model))
+    error = await check_provider_connection(config, model, settings.default_effort)
+    return ProviderTestResult(error=error)
 
 
 def _models_target(
@@ -464,7 +464,7 @@ def router(state: AppState) -> APIRouter:
     router.post("/api/providers/models")(get_provider_models)
 
     async def run_provider_test(payload: ProviderTestRequest) -> ProviderTestResult:
-        return await _test_provider(payload, settings.providers_config_path)
+        return await _test_provider(payload, settings)
 
     router.post("/api/providers/test")(run_provider_test)
 
