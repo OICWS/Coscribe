@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from langchain.agents.middleware import AgentMiddleware, after_model, hook_config
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool
 
 from ..runtime import get_tool_metadata
@@ -163,6 +163,18 @@ def _end_notes(
     return notes
 
 
+# These notices are app-authored English messages, not a request to switch reply language.
+_REPLY_LANGUAGE = (
+    "Follow the user's latest explicit instruction about the language of your reply. "
+    "Otherwise keep replying in the language of the conversation with the user. "
+    "The language of this automatic check or its files does not determine your reply language."
+)
+
+
+def _completion_notice(notes: Sequence[str]) -> HumanMessage:
+    return plan_check_message("\n\n".join([*notes, _REPLY_LANGUAGE]))
+
+
 def _turn_end(
     open_tasks: Callable[[], str] | None,
     writers: set[str],
@@ -187,7 +199,7 @@ def _turn_end(
             if asked or not _silent(turn):
                 return None
             return {"messages": [AIMessage(content=_stopped_note(messages, turn, resolve_file))]}
-        return {"messages": [plan_check_message("\n\n".join(notes))], "jump_to": "model"}
+        return {"messages": [_completion_notice(notes)], "jump_to": "model"}
 
     return turn_end_check
 
@@ -225,7 +237,7 @@ class _EndsTurnMiddleware(AgentMiddleware):
             return None
         notes = _end_notes(messages, _this_turn(messages), *self._checks)
         if notes:
-            return {"messages": [plan_check_message("\n\n".join(notes))]}
+            return {"messages": [_completion_notice(notes)]}
         return {"jump_to": "end"}
 
     @hook_config(can_jump_to=["end"])
