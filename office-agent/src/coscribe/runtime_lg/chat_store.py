@@ -12,7 +12,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, closing, contextmanager
 from copy import deepcopy
@@ -358,6 +358,33 @@ class ChatSaver(BoundedSqliteSaver):
     log: MessageLog
     reader: sqlite3.Connection
     reads: ThreadPoolExecutor
+    _prunes: set[asyncio.Task[None]] | None = None
+
+    def start_prune(
+        self, prune: Callable[[], Coroutine[Any, Any, None]]
+    ) -> asyncio.Task[None] | None:
+        # A turn can release its lock after shutdown has stopped accepting work.
+        if self._prunes is None:
+            return None
+        task = asyncio.create_task(prune())
+        self._prunes.add(task)
+        task.add_done_callback(self._prunes.discard)
+        return task
+
+    @staticmethod
+    @asynccontextmanager
+    async def stop_startup_trim(trim: asyncio.Task[int] | None) -> AsyncIterator[None]:
+        """Cancel the store-wide trim now and join it after the host stops scheduling work."""
+        if trim is None:
+            yield
+            return
+        trim.cancel()
+        try:
+            yield
+        finally:
+            (result,) = await asyncio.gather(trim, return_exceptions=True)
+            if isinstance(result, Exception):
+                logger.warning("Startup trim failed", exc_info=result)
 
     def _write(self, config: Any, cp: Any, metadata: Any, drop: str | None) -> Any:
         c = config["configurable"]
@@ -567,4 +594,17 @@ async def open_chat_store(state_dir: Path) -> AsyncIterator[ChatSaver]:
             ThreadPoolExecutor(max_workers=1) as reads,
         ):
             saver.reader, saver.reads = reader, reads
-            yield saver
+            # A short-lived wake session can disappear before its last prune finishes.
+            prunes: set[asyncio.Task[None]] = set()
+            saver._prunes = prunes
+            try:
+                yield saver
+            finally:
+                saver._prunes = None
+                if prunes:
+                    pending = asyncio.gather(*prunes, return_exceptions=True)
+                    try:
+                        await asyncio.shield(pending)
+                    except asyncio.CancelledError:
+                        await pending
+                        raise

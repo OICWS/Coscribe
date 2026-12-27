@@ -119,6 +119,15 @@ async def _make_get_session(
 async def test_past_due_timer_wake_resumes_its_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pruned: list[str] = []
+    prune = CheckpointConversations.prune
+
+    async def observe(saver: Any, thread_id: str) -> int:
+        count = await prune(saver, thread_id)
+        pruned.append(thread_id)
+        return count
+
+    monkeypatch.setattr(CheckpointConversations, "prune", staticmethod(observe))
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="good morning!")])
     async with CheckpointConversations.open(tmp_path) as checkpointer:
@@ -144,6 +153,7 @@ async def test_past_due_timer_wake_resumes_its_thread(
     assert resolved is not None
     assert resolved.status == "woken"
     assert resolved.woken_at is not None
+    assert pruned == ["thread-1"]
 
 
 async def test_future_timer_wake_stays_pending(
