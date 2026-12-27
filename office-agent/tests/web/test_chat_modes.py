@@ -29,6 +29,7 @@ from .helpers import (
     FakeToolCallingChatModel,
     _client_lg,
     _flagged,
+    _install_fake_keyring,
     _move_call,
     _receive_until,
     _settings,
@@ -758,6 +759,7 @@ def test_a_page_opening_mid_turn_is_told_when_the_turn_started(
 def test_a_conversation_opened_before_any_provider_takes_the_first_one_added(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _install_fake_keyring(monkeypatch)
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.chdir(tmp_path)

@@ -334,8 +334,11 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   description, not one-off refs; where a page names nothing (a canvas, a
   chart) the AI looks at it as a picture and clicks by position. Downloads
   land in the workspace.
-- **Secrets**: provider keys, connector tokens and `mcp.json` values go to
-  the OS keychain when there is one (a `chmod 0600` file otherwise). *Global
+- **Secrets**. New and changed built-in provider keys and proxy passwords use
+  fresh verified OS keychain entries. Each `.env` keeps its own references.
+  Existing values stay readable and removing a binding preserves shared entries.
+  Custom provider keys, connector tokens and `mcp.json` values use the keychain
+  when available and an owner-only file otherwise. *Global
   secrets* a user gives a conversation are keychain-only and are used through
   `HttpRequest` placeholders, bound to hosts; the model cannot see a value
   ([decision 0003](docs/decisions/0003-secrets-promise.md)). A secret with a

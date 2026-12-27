@@ -7,17 +7,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, get_args
 
-from dotenv import dotenv_values, set_key
+from dotenv import dotenv_values
 from fastapi import (
     APIRouter,
 )
 
-from ....config import PermissionMode
+from ....config import PermissionMode, Settings
 from ....runtime import (
     Environments,
+    EnvSaveError,
+    dotenv_path,
+    edit_env,
     env_resolve_secret_for_display,
-    env_value_for_storage,
-    harden_file_permissions,
 )
 from ...provider_catalog import (
     PROVIDER_DEFAULT_MODEL_ENV_VARS,
@@ -207,6 +208,23 @@ def _drop_from_workspaces(state: AppState, before: set[str]) -> None:
         Environments(state.settings.state_dir).drop_folders(removed)
 
 
+def _save_settings(settings: Settings, applied: dict[str, str]) -> None:
+    if not applied:
+        return
+    with edit_env() as update:
+        for key, value in applied.items():
+            if key in PROVIDER_KEY_ENV_VARS:
+                update.provider(key, value)
+            else:
+                update.changes[key] = value
+    # The SDKs and live sessions must see only committed settings.
+    for key, value in applied.items():
+        if key in PROVIDER_KEY_ENV_VARS:
+            os.environ[key] = value
+        elif key in LIVE_SETTINGS:
+            setattr(settings, LIVE_SETTINGS[key], _live_value(key, value))
+
+
 def router(state: AppState) -> APIRouter:
     router = APIRouter()
     settings = state.settings
@@ -218,7 +236,7 @@ def router(state: AppState) -> APIRouter:
 
     @router.get("/api/config")
     async def get_config() -> dict[str, Any]:
-        values = dotenv_values(".env")
+        values = dotenv_values(dotenv_path())
         result: dict[str, Any] = {}
         for key in PROVIDER_KEY_ENV_VARS:
             value = env_resolve_secret_for_display(values.get(key) or None)
@@ -241,7 +259,7 @@ def router(state: AppState) -> APIRouter:
             | set(APPEARANCE_ENV_VARS)
         )
         rejected: dict[str, str] = {}
-        applied: set[str] = set()
+        applied: dict[str, str] = {}
         folders_before = _allowed_folders(settings)
         for key, value in payload.updates.items():
             if key not in allowed:
@@ -276,29 +294,17 @@ def router(state: AppState) -> APIRouter:
                     'must be a bare model id, e.g. "claude-opus-5" -- no "provider:" prefix'
                 )
                 continue
-            if key in PROVIDER_KEY_ENV_VARS:
-                set_key(".env", key, env_value_for_storage(f"builtin-provider:{key}", value))
-                harden_file_permissions(Path(".env"))
-                # Mirror the real value into the process environment too,
-                # same reason web/app.py's update_config does -- each
-                # provider SDK's own constructor reads straight from
-                # os.environ, and a plain .env-file write (possibly now a
-                # keyring-ref sentinel) is invisible to this already-running
-                # process until a restart. Nothing caches the key:
-                # resolve_chat_model (runtime_lg/providers.py) builds a fresh chat
-                # model on every call, and so does the context-window lookup.
-                os.environ[key] = value
-            else:
-                set_key(".env", key, value)
-                if key in LIVE_SETTINGS:
-                    # Read afresh whenever a session starts, so the running
-                    # server can take the new value without a restart.
-                    setattr(settings, LIVE_SETTINGS[key], _live_value(key, value))
-            applied.add(key)
+            applied[key] = value
+        try:
+            _save_settings(settings, applied)
+        except EnvSaveError:
+            reason = "Could not save settings. Check the settings file and keychain."
+            rejected.update(dict.fromkeys(applied, reason))
+            return {"restart_required": False, "rejected": rejected}
         _drop_from_workspaces(state, folders_before)
         # Update each session only after the new limits are recorded. Its live folder list
         # must drop a removed folder even while its agent waits for a response.
-        if applied & _FOLDER_KEYS:
+        if applied.keys() & _FOLDER_KEYS:
             for session in list(state.sessions.values()):
                 session.allowed_folders_changed()
         restart_required = any(

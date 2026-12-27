@@ -22,7 +22,9 @@ from langchain_core.messages import (
 )
 from langchain_core.messages.ai import UsageMetadata
 
+from coscribe import state_files
 from coscribe.conversation import session as conversation_session
+from coscribe.runtime import prepare_env
 from coscribe.runtime import secrets as secrets_module
 from coscribe.runtime.secrets import service_name
 from coscribe.web.routes.settings import providers as settings_provider_routes
@@ -186,6 +188,7 @@ def test_post_config_updates_env_and_rejects_bad_values(
     # asserting the exact value written is only meaningful starting from a
     # known-clean slate.
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    _install_fake_keyring(monkeypatch)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
     fake_model = FakeToolCallingChatModel(responses=[])
@@ -207,7 +210,8 @@ def test_post_config_updates_env_and_rejects_bad_values(
     }
     # A machine with a working keychain stores a reference, not the value.
     stored = dotenv_values(tmp_path / ".env")["GEMINI_API_KEY"]
-    assert stored in ("sk-newkey", "__coscribe_keyring__:builtin-provider:GEMINI_API_KEY")
+    assert stored and stored.startswith("__coscribe_keyring__:builtin-provider:GEMINI_API_KEY:")
+    assert secrets_module.env_resolve_secret_for_display(stored) == "sk-newkey"
     assert os.environ["GEMINI_API_KEY"] == "sk-newkey"
 
 
@@ -363,6 +367,7 @@ def test_post_provider_with_a_blank_key_keeps_the_saved_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Changing only a provider's default model must not need its key typed again."""
+    _install_fake_keyring(monkeypatch)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -436,6 +441,7 @@ def test_a_provider_saves_its_models_and_keeps_them_when_none_are_sent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The model picker offers a provider's models and nothing else."""
+    _install_fake_keyring(monkeypatch)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
@@ -713,9 +719,9 @@ def test_post_provider_builtin_key_stored_via_keyring_when_available(
         providers = client.get("/api/providers").json()
         assert providers["gemini"]["masked_key"].endswith("eal")
 
-    assert (
-        fake_keyring.store[(service_name(), "builtin-provider:GEMINI_API_KEY")] == "sk-gemini-real"
-    )
+    ref = env_value.removeprefix(secrets_module.ENV_KEYRING_PREFIX)
+    assert ref.startswith("builtin-provider:GEMINI_API_KEY:")
+    assert fake_keyring.store[(service_name(), ref)] == "sk-gemini-real"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
@@ -723,6 +729,7 @@ def test_provider_files_get_owner_only_permissions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    _install_fake_keyring(monkeypatch)
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("", encoding="utf-8")
     os.chmod(tmp_path / ".env", 0o644)
@@ -1160,9 +1167,12 @@ def test_a_manual_proxy_keeps_its_password_in_the_keychain_and_never_sends_it_ba
     assert saved["address"] == "http://proxy.corp:8080" and saved["username"] == "alice"
     assert "hunter2" not in fetched and "hunter2" not in config
     assert "hunter2" not in (tmp_path / ".env").read_text(encoding="utf-8")
-    assert env["HTTPS_PROXY"] == env["http_proxy"] == "__coscribe_keyring__:setting:proxy"
+    marker = env["HTTPS_PROXY"]
+    assert marker and marker.startswith("__coscribe_keyring__:setting:proxy:")
+    assert marker == env["http_proxy"] == env["https_proxy"] == env["HTTP_PROXY"]
     assert env["NO_PROXY"] == "localhost,.corp,127.0.0.1,::1" and env["ALL_PROXY"] == ""
-    assert kept[(service_name(), "setting:proxy")] == "http://alice:hunter2@proxy.corp:8080"
+    ref = marker.removeprefix(secrets_module.ENV_KEYRING_PREFIX)
+    assert kept == {(service_name(), ref): "http://alice:hunter2@proxy.corp:8080"}
 
     # What the next start makes of it.
     # The app-data folder stays set, as it does for the server: it picks the keychain service.
@@ -1210,13 +1220,15 @@ def test_switching_back_to_system_removes_what_manual_wrote(
             "/api/settings/proxy",
             json={"mode": "manual", "address": "proxy:8080", "username": "a", "password": "b"},
         )
+        previous = dict(fake_keyring.store)
+        assert len(previous) == 1
         client.put("/api/settings/proxy", json={"mode": "system"})
 
     env = dotenv_values(tmp_path / ".env")
     assert env["COSCRIBE_PROXY_MODE"] == "system"
     assert not any(name.upper().endswith("_PROXY") for name in env)
     assert env["COSCRIBE_DEFAULT_MODEL"] == "fake:model"
-    assert (service_name(), "setting:proxy") not in fake_keyring.store
+    assert fake_keyring.store == previous
 
 
 def test_no_proxy_overrides_the_proxy_variables(
@@ -1658,3 +1670,168 @@ def test_a_custom_providers_extra_headers_are_checked_saved_and_sent(
     assert request.headers["x-team"] == "finance"
     assert len(request.headers["x-opencode-session"]) == 32
     assert request.headers["authorization"] == "Bearer sk-go"
+
+
+def test_independent_project_and_fallback_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vault = _install_fake_keyring(monkeypatch)
+    app = tmp_path / "app-data"
+    app.mkdir()
+    project = tmp_path / "project"
+    project.mkdir()
+    fallback = app / ".env"
+    local = project / ".env"
+    fallback.write_text("COSCRIBE_THEME=dark\n", encoding="utf-8")
+    manual = {"mode": "manual", "address": "proxy.example:8080", "username": "test"}
+    key = "GEMINI_API_KEY"
+    monkeypatch.chdir(tmp_path)
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.put("/api/settings/proxy", json={**manual, "password": "first"}).json()[
+            "password_set"
+        ]
+        assert not client.post("/api/config", json={"updates": {key: "first-provider"}}).json()[
+            "rejected"
+        ]
+    assert not (tmp_path / ".env").exists()
+    original = fallback.read_bytes()
+    old = dict(vault.store)
+    for shared in (False, True):
+        local.write_bytes(original if shared else b"COSCRIBE_THEME=light\n")
+        monkeypatch.chdir(project)
+        with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+            saved = client.put("/api/settings/proxy", json={**manual, "password": "second"})
+            assert saved.json()["password_set"]
+            result = client.post(
+                "/api/providers",
+                json={"name": "gemini", "api_key": "second-provider", "default_model": "m-1"},
+            )
+            assert not result.json()["rejected"]
+            assert "second" not in local.read_text(encoding="utf-8")
+            prepare_env()
+            assert os.environ[key] == "second-provider"
+            assert os.environ["HTTPS_PROXY"] == "http://test:second@proxy.example:8080"
+            before = dict(vault.store)
+            assert client.delete("/api/providers/gemini").status_code == 200
+            assert client.put("/api/settings/proxy", json={"mode": "system"}).status_code == 200
+            assert not dotenv_values(local)[key] and "HTTPS_PROXY" not in dotenv_values(local)
+            assert vault.store == before
+        monkeypatch.chdir(tmp_path)
+        assert fallback.read_bytes() == original
+        assert old.items() <= vault.store.items()
+        prepare_env()
+        assert os.environ[key] == "first-provider"
+        assert os.environ["HTTPS_PROXY"] == "http://test:first@proxy.example:8080"
+
+
+@pytest.mark.parametrize("failure", ["unavailable", "late", "noop", "publish"])
+def test_grouped_settings_failure_keeps_file_vault_and_live_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    vault = _install_fake_keyring(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / ".env"
+    path.write_text("COSCRIBE_THEME=dark\n", encoding="utf-8")
+    keys = {"GEMINI_API_KEY": "first-provider", "OPENAI_API_KEY": "other-provider"}
+    updates = {key: "changed-" + value for key, value in keys.items()}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert not client.post("/api/config", json={"updates": keys}).json()["rejected"]
+        before = path.read_bytes()
+        old = dict(vault.store)
+        if failure == "unavailable":
+            monkeypatch.setattr(secrets_module, "keychain_backend_usable", lambda: False)
+        elif failure == "publish":
+            def refuse(*args: object) -> None:
+                raise OSError("fixture")
+
+            monkeypatch.setattr(state_files, "replace_with_retry", refuse)
+        else:
+            store = vault.set_password
+
+            def set_key(service: str, ref: str, value: str) -> None:
+                if value == updates["OPENAI_API_KEY"]:
+                    if failure == "noop":
+                        return
+                    store(service, ref, value)
+                    raise keyring.errors.PasswordSetError(value)
+                store(service, ref, value)
+
+            monkeypatch.setattr(vault, "set_password", set_key)
+        request = {**updates, "COSCRIBE_THEME": "light"}
+        result = client.post("/api/config", json={"updates": request})
+        assert set(result.json()["rejected"]) == set(request)
+        assert "changed-" not in result.text
+        assert path.read_bytes() == before
+        assert vault.store == old
+        assert all(os.environ[k] == v for k, v in keys.items())
+        prepare_env()
+        assert all(os.environ[k] == v for k, v in keys.items())
+        assert os.environ["COSCRIBE_THEME"] == "dark"
+
+
+def test_editing_other_settings_keeps_legacy_credentials_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    vault = _install_fake_keyring(monkeypatch)
+    monkeypatch.setattr(secrets_module, "keychain_backend_usable", lambda: False)
+    path = tmp_path / ".env"
+    original = (
+        "GEMINI_API_KEY='legacy-key'\n"
+        "COSCRIBE_PROXY_MODE=manual\n"
+        "COSCRIBE_PROXY_ADDRESS=http://proxy.example:8080\n"
+        "COSCRIBE_PROXY_USERNAME=test\n"
+        "HTTPS_PROXY=http://test:legacy-pass@proxy.example:8080\n"
+    )
+    path.write_text(original, encoding="utf-8")
+    manual = {"mode": "manual", "address": "proxy.example:8080", "username": "test"}
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        request = {"GEMINI_API_KEY": "legacy-key", "COSCRIBE_THEME": "dark"}
+        assert not client.post("/api/config", json={"updates": request}).json()["rejected"]
+        for password in (None, "legacy-pass"):
+            saved = client.put(
+                "/api/settings/proxy", json={**manual, "password": password, "bypass": ".corp"}
+            )
+            assert saved.json()["password_set"] and "legacy-pass" not in saved.text
+        assert dotenv_values(path)["COSCRIBE_THEME"] == "dark"
+        assert dotenv_values(path)["COSCRIBE_PROXY_BYPASS"] == ".corp"
+        assert path.read_text(encoding="utf-8").startswith(original)
+        assert path.read_text(encoding="utf-8").count("legacy-pass") == 1
+        before = path.read_bytes()
+        refused = client.put("/api/settings/proxy", json={**manual, "password": "other"})
+        assert refused.status_code == 422 and "other" not in refused.text
+        assert path.read_bytes() == before and not vault.store
+
+
+def test_proxy_and_provider_rejected_publication_preserves_prior_bindings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    vault = _install_fake_keyring(monkeypatch)
+    path = tmp_path / ".env"
+    path.write_text("COSCRIBE_THEME=dark\n", encoding="utf-8")
+    manual = {"mode": "manual", "address": "proxy.example:8080", "username": "test"}
+    builtin = {"name": "gemini", "default_model": "m-1"}
+
+    def refuse(*args: object) -> None:
+        raise OSError("fixture")
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        assert client.put("/api/settings/proxy", json={**manual, "password": "saved"}).is_success
+        provider = client.post("/api/providers", json={**builtin, "api_key": "saved-key"})
+        assert not provider.json()["rejected"]
+        before, old = path.read_bytes(), dict(vault.store)
+        monkeypatch.setattr(state_files, "replace_with_retry", refuse)
+        assert client.put(
+            "/api/settings/proxy", json={**manual, "password": "other"}
+        ).status_code == 422
+        assert client.put("/api/settings/proxy", json={"mode": "none"}).status_code == 422
+        changed = {"name": "gemini", "api_key": "other-key", "default_model": "m-2"}
+        result = client.post("/api/providers", json=changed)
+        assert set(result.json()["rejected"]) == {"gemini"}
+        assert client.delete("/api/providers/gemini").status_code == 503
+        assert os.environ["GEMINI_API_KEY"] == "saved-key"
+        assert path.read_bytes() == before and vault.store == old
+        prepare_env()
+        assert os.environ["GEMINI_API_KEY"] == "saved-key"
+        assert os.environ["HTTPS_PROXY"] == "http://test:saved@proxy.example:8080"
