@@ -797,3 +797,232 @@ def test_ifs_shape_check_requires_static_rectangles() -> None:
         '"SUMIFS(A1:A2,B1:B3,1)"',
     ):
         assert _conditions(book, "Sheet", formula) == formula
+
+
+@pytest.mark.parametrize("cached", [True, False])
+def test_text_exclusion_all_aggregates_save_and_reopen(tmp_path: Path, cached: bool) -> None:
+    from coscribe.tools.files import build_file_tools
+
+    path = tmp_path / "ledger.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Group", "Amount"])
+    for row in [("Skip", 1), (7, 2), ("Keep", 4), (8, 10)]:
+        sheet.append(row)
+    formulas = [
+        '=AVERAGEIF(A2:A5,"<>Skip",B2:B5)',
+        '=AVERAGEIFS(B2:B5,A2:A5,"<>Skip")',
+        '=_xlfn.MAXIFS(B2:B5,A2:A5,"<>Skip")',
+        '=_xlfn.MINIFS(B2:B5,A2:A5,"<>Skip")',
+        '=SUMIF(A2:A5,"<>Skip",B2:B5)',
+        '=SUMIFS(B2:B5,A2:A5,"<>Skip")',
+        '=COUNTIF(A2:A5,"<>Skip")',
+        '=COUNTIFS(A2:A5,"<>Skip")',
+        "=D1*3",
+        "=D2+D3-D4",
+        "=SUM(B2:B5)",
+    ]
+    for i, formula in enumerate(formulas, 1):
+        sheet[f"D{i}"] = formula
+    book.create_sheet("Archive")["A1"] = "=3*19"
+    book.save(path)
+    before = [16 / 3, 16 / 3, 10, 2, 16, 16, 3, 3, 16, 16 / 3 + 8, 17]
+    caches = {f"D{i}": ("n", str(v)) for i, v in enumerate(before, 1)}
+    _seed(path, caches if cached else {}, {"A1": 57})
+    with ZipFile(path) as z:
+        unchanged = {n: z.read(n) for n in z.namelist() if n != "xl/worksheets/sheet1.xml"}
+    tools = {
+        t.__name__: t
+        for t in build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    }
+    tools["Read"](path=path.name, sheet="Sheet")
+    report = tools["WriteCells"](
+        path=path.name, blocks=[{"sheet": "Sheet", "at": "B3", "rows": [[3]]}], overwrite=True
+    )
+    assert report["receipt"]["requested"] == ["cell Sheet!B3"]
+    assert report["receipt"]["collateral"] == []
+    assert report["recalc"]["total_errors"] == 0
+    saved = load_workbook(path, data_only=True)
+    assert saved.active["B3"].value == 3
+    assert [c.value for c in saved.active["D"]] == pytest.approx(
+        [17 / 3, 17 / 3, 10, 3, 17, 17, 3, 3, 17, 17 / 3 + 7, 18]
+    )
+    assert [c.value for c in load_workbook(path).active["D"]] == formulas
+    with ZipFile(path) as z:
+        assert {n: z.read(n) for n in z.namelist() if n != "xl/worksheets/sheet1.xml"} == unchanged
+
+
+@pytest.mark.parametrize(
+    ("amounts", "expected"),
+    [
+        ([-3, -4, -8], [-5, -5, -3, -8]),
+        ([None, "8", 0], [0, 0, 0, 0]),
+        ([None, "8", None], ["#DIV/0!", "#DIV/0!", 0, 0]),
+        (["=1/0", 2, 4], ["#DIV/0!"] * 4),
+    ],
+)
+def test_text_exclusion_only_matching_numbers_count(
+    tmp_path: Path, amounts: list[Any], expected: list[Any]
+) -> None:
+    path = tmp_path / "amounts.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["SKIP", "=1/0", "<>skip"])
+    for i, amount in enumerate(amounts):
+        sheet.append([i, amount])
+    book.save(path)
+    _write(
+        path,
+        "Sheet",
+        "D1",
+        [
+            "=AVERAGEIF(A1:A4,C1,B1:B4)",
+            '=AVERAGEIFS(B1:B4,A1:A4,"<>"&A1)',
+            '=MAXIFS(B1:B4,A1:A4,"<>Skip")',
+            '=MINIFS(B1:B4,A1:A4,"<>Skip")',
+        ],
+    )
+    assert [c.value for c in load_workbook(path, data_only=True).active[1][3:]] == expected
+    assert load_workbook(path).active["F1"].value == '=_xlfn.MAXIFS(B1:B4,A1:A4,"<>Skip")'
+
+
+@pytest.mark.parametrize("recalculate", [True, False])
+@pytest.mark.usefixtures("workbook_rebuild")
+def test_text_exclusion_rebuild_and_recalculate(tmp_path: Path, recalculate: bool) -> None:
+    path = tmp_path / "filters.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for row in [("Skip", 1, "Y"), (7, 3, "yes"), ("Keep", 4, "No"), (8, 11, "Yes")]:
+        sheet.append(row)
+    sheet["D1"] = '=AVERAGEIF(A1:A4,"<>Skip")'
+    sheet["D2"] = '=AVERAGEIF(A1:A4,"<>Skip",B1)'
+    sheet["D3"] = '=AVERAGEIFS(B1:B4,A1:A4,"<>Skip",C1:C4,"Yes")'
+    sheet["D4"] = '=_xlfn.MAXIFS(B1:B4,B1:B4,"<10",A1:A4,"<>Skip")'
+    sheet["D5"] = '=_xlfn.MINIFS(B1:B4,A1:A4,"<>Skip",A1:A4,"<>Keep")'
+    sheet["D6"] = '=IFERROR(AVERAGEIFS(B2,A2,"<>Skip",B2,">30"),55)'
+    sheet["D7"] = '=_xlfn.MINIFS(B2,A2,"<>Skip",B2,">30")'
+    sheet["D8"] = '=_xlfn.MAXIFS(B1:B2,A1:A4,"<>Skip")'
+    sheet["D9"] = '=AVERAGEIF(A1:A4,"<>"&G1,B1:B4)'
+    book.save(path)
+    if recalculate:
+        recalc = next(
+            t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "RecalculateSpreadsheet"
+        )
+        recalc(path=path.name)
+    else:
+        _write(path, "Sheet", "B2", [3])
+    assert [c.value for c in load_workbook(path, data_only=True).active["D"]] == [
+        7.5,
+        6,
+        7,
+        4,
+        3,
+        55,
+        0,
+        "#VALUE!",
+        4.75,
+    ]
+
+
+@pytest.mark.parametrize("criterion", ['"<>"&LOWER("Skip")', "C1"])
+def test_text_exclusion_unverified_formula_cannot_publish(tmp_path: Path, criterion: str) -> None:
+    path = tmp_path / "unknown.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Skip", 11, '="<>"&LOWER(C2)'])
+    sheet.append([7, 5, "Skip"])
+    sheet["D1"] = f"=AVERAGEIF(A1:A2,{criterion},B1:B2)"
+    sheet["D2"] = "=IFERROR(D1,0)*10"
+    book.save(path)
+    _seed(path, {"C1": ("str", "<>skip"), "D1": 5, "D2": 50})
+    _write(path, "Sheet", "G1", ["note"])
+    assert load_workbook(path, data_only=True).active["D2"].value == 50
+    if criterion == "C1":
+        # C1 keeps its known text until the edit reaches its input.
+        _write(path, "Sheet", "B2", [12])
+        assert load_workbook(path, data_only=True).active["D2"].value == 120
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match="unverified.*D1.*D2"):
+        _write(path, "Sheet", "B2", [13, "Other"])
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        '=AVERAGEIF(A2:A5,"<>Skip",B2)',
+        '=AVERAGEIFS(B2:B5,A2:A5,"<>Skip")',
+        '=_xlfn.MAXIFS(B2:B5,A2:A5,"<>Skip")',
+        '=_xlfn.MINIFS(B2:B5,A2:A5,"<>Skip")',
+    ],
+)
+@pytest.mark.parametrize("amount", [True, "=FALSE()"])
+def test_boolean_amount_cannot_publish_a_conditional_number(
+    tmp_path: Path, formula: str, amount: Any
+) -> None:
+    from coscribe.tools.files import build_file_tools
+
+    path = tmp_path / "amounts.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["Group", "Amount"])
+    for row in [("Skip", 1), (7, 2), ("Keep", 4), (8, 7)]:
+        sheet.append(row)
+    sheet["D1"], sheet["D2"] = formula, "=IFERROR(D1,0)*10"
+    book.create_sheet("Archive")["A1"] = "=3*19"
+    book.save(path)
+    _seed(path, {}, {"A1": 57})
+    original = path.read_bytes()
+    tools = {
+        t.__name__: t
+        for t in build_file_tools(tmp_path, office_tools=build_spreadsheet_tools(tmp_path))
+    }
+    tools["Read"](path=path.name, sheet="Sheet")
+    with pytest.raises(ValueError, match="unverified.*Sheet!D1.*Sheet!D2"):
+        tools["WriteCells"](
+            path=path.name,
+            blocks=[{"sheet": "Sheet", "at": "B3", "rows": [[amount]]}],
+            overwrite=True,
+        )
+    assert path.read_bytes() == original
+
+
+def test_excluded_boolean_amounts_and_boolean_conditions_still_save(tmp_path: Path) -> None:
+    path = tmp_path / "filtered.xlsx"
+    book = Workbook()
+    sheet = book.active
+    for row in [("Skip", "=TRUE()", 1), (True, 2, 2), (False, 8, 3), (7, 12, 4)]:
+        sheet.append(row)
+    sheet["D1"] = '=AVERAGEIF(A1:A4,"<>Skip",B1:B4)'
+    sheet["D2"] = '=_xlfn.MAXIFS(B1:B4,A1:A4,"<>Skip")'
+    sheet["D3"] = '=_xlfn.MINIFS(B1:B4,A1:A4,"<>Skip")'
+    sheet["D4"] = '=AVERAGEIFS(B1:B4,A1:A4,"<>Other",C1:C4,">1")'
+    sheet["D5"] = '=SUMIF(A1:A4,"<>Other",B1:B4)'
+    sheet["D6"] = '=SUMIFS(B1:B4,A1:A4,"<>Other")'
+    book.save(path)
+    assert _write(path, "Sheet", "B2", [4])["recalc"]["total_errors"] == 0
+    assert [c.value for c in load_workbook(path, data_only=True).active["D"]] == [
+        8,
+        12,
+        4,
+        8,
+        24,
+        24,
+    ]
+
+
+def test_boolean_amount_is_checked_after_calculation_on_another_sheet(tmp_path: Path) -> None:
+    path = tmp_path / "recalculate.xlsx"
+    book = Workbook()
+    data = book.create_sheet("Raw data")
+    data.append(["Skip", 1])
+    data.append([7, "=A2>0"])
+    book.active["D1"] = "=AVERAGEIF('Raw data'!A1:A2,\"<>Skip\",'Raw data'!B1)"
+    book.save(path)
+    original = path.read_bytes()
+    recalc = next(
+        t for t in build_spreadsheet_tools(tmp_path) if t.__name__ == "RecalculateSpreadsheet"
+    )
+    with pytest.raises(ValueError, match="unverified.*Sheet!D1"):
+        recalc(path=path.name)
+    assert path.read_bytes() == original
