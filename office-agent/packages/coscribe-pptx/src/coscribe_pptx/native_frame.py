@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from lxml import etree
@@ -10,6 +11,8 @@ from pptx.oxml.simpletypes import ST_Coordinate, ST_PositiveCoordinate
 
 from .xmlns import A_NS, P_NS
 
+_position: Callable[[int], None] = ST_Coordinate.validate
+_length: Callable[[int], None] = ST_PositiveCoordinate.validate
 _A = f"{{{A_NS}}}"
 _P = f"{{{P_NS}}}"
 EDGES = {"move": ("left", "top"), "resize": ("width", "height")}
@@ -54,11 +57,11 @@ def actions(shape: Any) -> list[str]:
         (offset,) = frame.findall(_A + "off")
         (extent,) = frame.findall(_A + "ext")
         for key in ("x", "y"):
-            ST_Coordinate.validate(int(offset.attrib[key]))
+            _position(int(offset.attrib[key]))
         for key in ("cx", "cy"):
             if int(extent.attrib[key]) <= 0:
                 return []
-            ST_PositiveCoordinate.validate(int(extent.attrib[key]))
+            _length(int(extent.attrib[key]))
     except (KeyError, ValueError):
         return []
     allowed = []
@@ -83,14 +86,14 @@ def apply(shape: Any, action: str, value: str) -> None:
     first, second = (pair[k] for k in keys)
     frame = _transform(shape)
     if action == "move":
-        ST_Coordinate.validate(first)
-        ST_Coordinate.validate(second)
+        _position(first)
+        _position(second)
         node = frame.find(_A + "off")
         node.set("x", str(first))
         node.set("y", str(second))
         return
-    ST_PositiveCoordinate.validate(first)
-    ST_PositiveCoordinate.validate(second)
+    _length(first)
+    _length(second)
     if min(first, second) <= 0:
         raise ValueError("A shape needs positive dimensions")
     node = frame.find(_A + "ext")
