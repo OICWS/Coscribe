@@ -369,7 +369,7 @@ def redactor(state_dir: str | Path) -> Callable[[str], str]:
             return text
         for form in _redaction_forms(directory):
             if form in text:
-                text = text.replace(form, _REDACTION_MARK)
+                text = str.replace(text, form, _REDACTION_MARK)
         return text
 
     return redact
