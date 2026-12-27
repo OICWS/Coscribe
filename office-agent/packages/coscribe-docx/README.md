@@ -28,7 +28,8 @@ and the paragraph for refusals.
 
 A text target selects a paragraph by original ID or by an exact, unique original
 anchor such as `Target(anchor="Quarterly report")`. An anchor spells a tab as `\t`, a line
-break as `\n` and Word's own hyphen as `\u2011`. An empty scope protects the
+break, page break or column break as `\n` and Word's nonbreaking hyphen as
+`\u2011`. A discretionary soft hyphen element adds no character to the anchor. An empty scope protects the
 whole package. The report lists unchanged targets separately. Run markup,
 paragraph formatting, section bindings, referenced headers and footers, styles
 and numbering stay protected. A changed or ambiguous identity cannot grant scope.

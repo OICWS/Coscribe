@@ -13,8 +13,9 @@ from itertools import islice
 from typing import Any
 from zipfile import BadZipFile, ZipFile
 
+from .comparison import anchor_parts
 from .package import _CT_NS, _REL_NS, LINKS, W14, Package, W
-from .walk import paragraph_line, paragraph_places
+from .walk import paragraph_places
 
 MAX_DOCX_BYTES = 64 * 1024 * 1024
 MAX_PARAGRAPHS = 100
@@ -117,6 +118,18 @@ def inspect_package(data: bytes) -> tuple[Package, str | None]:
         raise ValueError("Cannot read this Word package. Check for damage or encryption.") from exc
 
 
+def _anchor(element: Any) -> str | None:
+    # Stop before joining a long paragraph or making a per-character edit map.
+    words = []
+    remaining = MAX_TEXT
+    for word in anchor_parts(element):
+        remaining -= len(word)
+        if remaining < 0:
+            return None
+        words.append(word)
+    return "".join(words)
+
+
 def locations(package: Package, offset: int = 0) -> Iterator[tuple[Any, ParagraphLocation]]:
     # The walk omits e.g. the continuation of a merged cell. Those paragraphs still
     # occupy a position in the comparison, even on a later page of the inspection.
@@ -133,7 +146,7 @@ def locations(package: Package, offset: int = 0) -> Iterator[tuple[Any, Paragrap
             reason = "Ambiguous Word paragraph ID."
         elif next(element.iterancestors(W + "sdt"), None) is not None:
             reason = "This paragraph belongs to a content control."
-        text = paragraph_line(element, MAX_TEXT)
+        text = _anchor(element)
         if text is None:
             reason = f"Paragraph exceeds {MAX_TEXT} characters. No partial anchor returned."
         yield element, ParagraphLocation(indexes[element], place, identity, text, reason)

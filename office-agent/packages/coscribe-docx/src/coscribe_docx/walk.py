@@ -185,15 +185,6 @@ def paragraph_places(story: Any, path: str = "") -> Iterator[tuple[str, Any]]:
                     yield from paragraph_places(cell.element, at)
 
 
-def paragraph_line(element: Any, limit: int) -> str | None:
-    """Keep a very long text node out of the per-character map."""
-    own = (t for t in element.iter(W + "t") if next(t.iterancestors(W + "p")) is element)
-    if sum(len(t.text or "") for t in own) > limit:
-        return None
-    line = _line(read_paragraph(element))
-    return line if len(line) <= limit else None
-
-
 def inner_texts(at: Place, story: Iterable[Block], way: str = "") -> Iterator[Text]:
     for text in texts(story):
         steps = [f"{key} {value}" for key, value in text.place.items() if key != "inside"]

@@ -87,6 +87,37 @@ def test_native_indexes_survive_paging_and_merged_cells() -> None:
     assert report.collateral == ["paragraph 8"]
 
 
+@pytest.mark.parametrize(
+    ("markup", "separator", "other"),
+    [
+        ('<w:br w:type="page"/>', "\n", ""),
+        ('<w:br w:type="column"/>', "\n", ""),
+        ("<w:softHyphen/>", "", "\u00ad"),
+        ("<w:noBreakHyphen/>", "\u2011", "-"),
+        ("<w:cr/>", "\n", ""),
+        ("<w:tab/>", "\t", " "),
+    ],
+)
+def test_an_inspected_anchor_selects_the_same_paragraph_in_comparison(
+    markup: str, separator: str, other: str
+) -> None:
+    source = _word(_p(f"A</w:t>{markup}<w:t>B") + _p(f"A{other}B"))
+    copy = _word(_p(f"A</w:t>{markup}<w:t>C") + _p(f"A{other}B"))
+    first, distractor = inspect_document(source).paragraphs
+    report = compare(source, copy, [Target(anchor=first.text)])
+    assert report.requested == ["paragraph 1 text"]
+    assert report.collateral == report.unverified == report.unchanged == []
+    assert first.text == f"A{separator}B" and distractor.text == f"A{other}B"
+
+
+def test_a_discretionary_hyphen_cannot_disambiguate_otherwise_identical_text() -> None:
+    source = _word(_p("A</w:t><w:softHyphen/><w:t>B") + _p("AB"))
+    first, second = inspect_document(source).paragraphs
+    assert first.text == second.text == "AB"
+    result = compare(source, source, [Target(anchor=first.text)])
+    assert result.unverified == ["Missing or ambiguous paragraph at target 1"]
+
+
 def test_never_return_partial_anchors_or_an_unbounded_page() -> None:
     data = _word(_p("x") * (MAX_PARAGRAPHS + 1))
     assert len(inspect_document(data).paragraphs) == MAX_PARAGRAPHS
@@ -169,19 +200,19 @@ def test_no_edit_anchor_for_a_mismatched_type_or_ambiguous_link(
 def test_inspecting_one_page_does_not_expand_the_entire_table(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from coscribe_docx import walk
+    from coscribe_docx import inspection
 
     row = f"<w:tr><w:tc>{_p('cell')}</w:tc></w:tr>"
     data = _word(f"<w:tbl>{row * 500}</w:tbl>")
-    read = walk.read_paragraph
+    read = inspection.anchor_parts
     seen = []
 
     def count(element):
         seen.append(element)
         return read(element)
 
-    monkeypatch.setattr(walk, "read_paragraph", count)
+    monkeypatch.setattr(inspection, "anchor_parts", count)
     page = inspect_document(data, offset=450, limit=2)
     assert [p.paragraph for p in page.paragraphs] == [451, 452]
     assert page.next_offset == 452
-    assert len(seen) <= 3
+    assert len(seen) == 3
