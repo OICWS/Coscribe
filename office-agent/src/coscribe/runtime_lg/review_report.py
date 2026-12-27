@@ -39,7 +39,13 @@ NO_ERRORS_NEXT = (
 
 
 def review_report(
-    reply: str, file_path: str, read_file: bool, saw_previews: bool, had_evidence: bool
+    reply: str,
+    file_path: str,
+    read_file: bool,
+    saw_previews: bool,
+    had_evidence: bool,
+    *,
+    layout_issue: str = "",
 ) -> dict[str, Any] | None:
     """The reviewer's JSON reply as a report, or None for any reply that is not that object alone
     with every finding readable: the caller then passes the text on, so no part of a review (prose
@@ -63,7 +69,9 @@ def review_report(
     }
     if isinstance(body.get("summary"), str) and body["summary"].strip():
         report["summary"] = body["summary"].strip()
-    if not any(finding and finding["severity"] == "error" for finding in findings):
+    if layout_issue:
+        report["not_checked"]["layout"] = layout_issue
+    elif not any(finding and finding["severity"] == "error" for finding in findings):
         report["next"] = NO_ERRORS_NEXT
     return report
 
