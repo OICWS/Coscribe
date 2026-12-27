@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 from coscribe.conversation import turn_record
 from coscribe.conversation.turn_record import TurnRecorder, turns_path
+from coscribe.runtime_lg import chat_turn
 
 
 def _recorder(tmp_path: Path) -> TurnRecorder:
@@ -104,6 +105,32 @@ def test_unfinished_chunks_keep_reported_usage_without_claiming_success(
     assert line["outcome"] == ("stopped" if stopped else "error")
     assert line["error"] == (None if stopped else "EOFError")
     assert (line["model_calls"], line["input_tokens"], line["output_tokens"]) == (1, 0, 5)
+
+
+def test_stop_counts_a_second_request_started_before_the_first_update(tmp_path: Path) -> None:
+    recorder = _recorder(tmp_path)
+    recorder.count(chat_turn.MODEL_START, "first")
+    recorder.count(chat_turn.MODEL_START, "second")
+    usage = {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10}
+    reply = AIMessage(content="first reply", usage_metadata=usage)
+    recorder.count("updates", {"model": {"messages": [reply]}})
+    recorder.finish(stopped=True)
+
+    [line] = _lines(tmp_path)
+    assert (line["outcome"], line["model_calls"]) == ("stopped", 2)
+    assert (line["input_tokens"], line["cached_tokens"], line["output_tokens"]) == (None,) * 3
+
+
+def test_tool_only_turn_in_a_new_state_directory_has_no_model_usage(tmp_path: Path) -> None:
+    state = tmp_path / "new" / "state"
+    recorder = _recorder(state)
+    recorder.tool("Read", is_error=False)
+    recorder.finish(stopped=False)
+
+    [line] = _lines(state)
+    assert line["tools"] == {"Read": {"calls": 1, "errors": 0}}
+    assert line["model_calls"] == 0
+    assert (line["input_tokens"], line["cached_tokens"], line["output_tokens"]) == (None,) * 3
 
 
 def test_a_successful_result_is_never_written(tmp_path: Path) -> None:
