@@ -345,3 +345,47 @@ def test_a_lost_setting_stops_the_save(report: Path, monkeypatch: pytest.MonkeyP
     with pytest.raises(ValueError, match="collateral changes to setting zoom"):
         _call(report, "ReplaceDocumentText", find="Keep this", replace="Keep that")
     assert report.read_bytes() == original
+
+
+def test_a_table_of_contents_may_start_before_its_first_entry() -> None:
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls
+
+    from coscribe.tools.office.docx._xml import _toc_result_paragraphs, _toc_starts
+
+    body = parse_xml(
+        f'<w:body {nsdecls("w")}><w:p><w:r><w:fldChar w:fldCharType="begin"/>'
+        '<w:instrText> TOC </w:instrText><w:fldChar w:fldCharType="separate"/></w:r></w:p>'
+        '<w:p><w:r><w:t>Budget</w:t><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+        "<w:p><w:r><w:t>Budget</w:t></w:r></w:p></w:body>"
+    )
+    assert _toc_starts(body) == {body[0]}
+    assert _toc_result_paragraphs(body) == {body[1]}
+
+
+@pytest.mark.parametrize("initial", ["w14 wp14", "wp14"])
+def test_generated_ids_avoid_old_and_new_ids_and_preserve_extension_prefixes(
+    monkeypatch: pytest.MonkeyPatch, initial: str
+) -> None:
+    from coscribe.tools.office.docx import _xml
+
+    doc = Document()
+    doc.add_paragraph("Existing")._p.set(qn("w14:paraId"), "0000000a")
+    doc.add_paragraph("First")
+    doc.add_paragraph("Second")
+    ignorable = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Ignorable"
+    doc.element.set(ignorable, initial)
+    numbers = iter([10, 11, 11, 12])
+
+    def candidate(low: int, high: int) -> int:
+        assert (low, high) == (1, 0x7FFFFFFF)
+        return next(numbers)
+
+    monkeypatch.setattr(_xml.random, "randint", candidate)
+    _xml._ensure_para_ids(doc.element)
+    assert [p._p.get(qn("w14:paraId")) for p in doc.paragraphs] == [
+        "0000000a",
+        "0000000B",
+        "0000000C",
+    ]
+    assert doc.element.get(ignorable) == (initial if "w14" in initial.split() else "wp14 w14")

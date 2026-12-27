@@ -71,6 +71,7 @@ for pkg in (
     "coscribe",
     "coscribe_pptx",
     "coscribe_ooxml",
+    "coscribe_docx_tracks",
     "coscribe_dashboard",
     "mcp",
     "ddgs",
@@ -134,6 +135,7 @@ for pkg in (
 datas += collect_data_files("coscribe")
 datas += collect_data_files("coscribe_pptx")
 datas += collect_data_files("coscribe_ooxml")
+datas += collect_data_files("coscribe_docx_tracks")
 datas += collect_data_files("coscribe_dashboard")
 
 a = Analysis(

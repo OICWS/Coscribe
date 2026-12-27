@@ -9,9 +9,11 @@ from datetime import UTC, datetime
 from itertools import count
 from typing import Any
 
-from ..._native_docx_tracks import _constants as _tracks_constants
-from ..._native_docx_tracks.spans import Plan
-from ..._native_docx_tracks.tracks import TracksMixin
+from coscribe_docx.locate import toc_paragraphs
+from coscribe_docx_tracks import _constants as _tracks_constants
+from coscribe_docx_tracks.spans import Plan
+from coscribe_docx_tracks.tracks import TracksMixin
+
 from ..markdown_blocks import Block, parse_inline_spans
 from ..table_layout import _numeric_columns, _table_layout
 from ._named_styles import body_style, table_grid
@@ -340,7 +342,7 @@ def _fill_toc(document: Any, toc_paragraph: Any, headings: list[tuple[int, str]]
 
 def _toc_starts(body: Any) -> set[Any]:
     """The paragraphs a contents list begins in."""
-    return _toc_paragraphs(body)[0]
+    return toc_paragraphs(body)[0]
 
 
 def _toc_result_paragraphs(body: Any) -> set[Any]:
@@ -348,44 +350,7 @@ def _toc_result_paragraphs(body: Any) -> set[Any]:
     repeats each heading's text, so a lookup of a heading by its text must
     not count these copies. The set holds the elements themselves, not their
     ``id()``: lxml reuses a proxy only while something references it."""
-    return _toc_paragraphs(body)[1]
-
-
-def _toc_paragraphs(body: Any) -> tuple[set[Any], set[Any]]:
-    from docx.oxml.ns import qn
-
-    fld_char, instr_text, simple = qn("w:fldChar"), qn("w:instrText"), qn("w:fldSimple")
-    # One entry per open field: [the paragraph it begins in, its instruction, past its separator].
-    fields: list[list[Any]] = []
-    starts: set[Any] = set()
-    inside: set[Any] = set()
-
-    def is_toc(instruction: str) -> bool:
-        # Any other field can name a bookmark such as STOCK.
-        return (instruction.split() or [""])[0].upper() == "TOC"
-
-    for element in body.iter(fld_char, instr_text, simple, qn("w:t"), qn("w:delText")):
-        paragraph = next(element.iterancestors(qn("w:p")), None)
-        if element.tag == fld_char:
-            kind = element.get(qn("w:fldCharType"))
-            if kind == "begin":
-                fields.append([paragraph, "", False])
-            elif kind == "separate" and fields:
-                fields[-1][2] = True
-            elif kind == "end" and fields:
-                fields.pop()
-        elif element.tag == instr_text:
-            if fields and not fields[-1][2]:
-                fields[-1][1] += element.text or ""
-                if is_toc(fields[-1][1]):
-                    starts.add(fields[-1][0])
-        elif element.tag == simple:
-            if is_toc(element.get(qn("w:instr"), "")):
-                starts.add(paragraph)
-                inside.add(paragraph)
-        elif paragraph is not None and any(past and is_toc(said) for _, said, past in fields):
-            inside.add(paragraph)
-    return starts - {None}, inside - {None}
+    return toc_paragraphs(body)[1]
 
 
 def _apply_page_setup(document: Any, page_size: str, orientation: str) -> None:
@@ -588,7 +553,7 @@ def _declare_w14(document_element: Any) -> None:
 
 def _ensure_para_ids(document_element: Any) -> None:
     """Assign a ``w14:paraId`` to every ``<w:p>`` that doesn't already have
-    one. ``_native_docx_tracks.tracks.TracksMixin``'s whole paragraph-lookup
+    one. ``coscribe_docx_tracks.tracks.TracksMixin``'s whole paragraph-lookup
     contract is keyed on this attribute -- real Word always sets it, but
     ``python-docx`` never does, so a freshly-written or freshly-edited
     document needs it backfilled before any tracked-change tool can address
