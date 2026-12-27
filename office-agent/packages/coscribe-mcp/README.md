@@ -53,14 +53,15 @@ The server is also listed in the official
 `io.github.OICWS/coscribe-mcp`.
 
 For unreleased tools, including DOCX Editing, build the six packages from
-the same checkout. Start in the repository root with an empty `dist` directory
-and install the adapter from those files. The published 0.2.0 lacks these tools.
+the same checkout. Start in the repository root with an empty `dist` directory.
+Use `--reinstall` to replace older engines that have the same version number.
+Otherwise the adapter can fail to start when it imports a new function.
 
 ```sh
 for p in coscribe-pdf coscribe-pptx coscribe-dashboard coscribe-docx coscribe-xlsx coscribe-mcp; do
   uv build office-agent/packages/$p --out-dir dist
 done
-uv tool install dist/coscribe_mcp-*-py3-none-any.whl --find-links dist
+uv tool install --reinstall dist/coscribe_mcp-*-py3-none-any.whl --find-links dist
 ```
 
 Maintainers publish new versions with the `MCP release` workflow; the steps are in
