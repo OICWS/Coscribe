@@ -20,9 +20,15 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.types import Command, interrupt
 
-from coscribe.runtime_lg import answer_every_tool_call, chat_store, checkpoint_store
+from coscribe.runtime_lg import (
+    CheckpointConversations,
+    answer_every_tool_call,
+    chat_store,
+    checkpoint_store,
+)
 from coscribe.runtime_lg.chat_store import open_chat_store
 from coscribe.state_files import UnreadableChat
+from coscribe.tools import WorkspaceScope
 
 
 def config(thread="t", ns=""):
@@ -43,6 +49,120 @@ def lines(folder):
     return [
         json.loads(x) for x in next((folder / "chats").glob("*.jsonl")).read_bytes().splitlines()
     ]
+
+
+async def test_stored_pages_read_exact_windows_on_reopen(tmp_path):
+    history = [
+        cls("same", id=f"{role}{i}")
+        for i in range(1000)
+        for role, cls in [("q", HumanMessage), ("a", AIMessage)]
+    ]
+    async with open_chat_store(tmp_path) as saver:
+        saved = await put(saver, history)
+    async with open_chat_store(tmp_path) as saver:
+        scope = WorkspaceScope(tmp_path)
+        source = CheckpointConversations(saver, lambda _: scope)
+        pages = source.stored_pages("t", limit=40)
+        with patch.object(chat_store, "_read", wraps=chat_store._read) as read:
+            for stop in (2000, 1960):
+                page = await anext(pages)
+                assert [c.args[2][0] for c in read.call_args_list] == list(
+                    range(stop, stop - 40, -1)
+                )
+                read.reset_mock()
+                assert page.checkpoint_id == saved["configurable"]["checkpoint_id"]
+                assert (page.start, page.stop, page.total) == (stop - 40, stop, 2000)
+                assert page.has_more and page.transcript.updated_at
+                assert [m.id for m in page.transcript.messages] == [
+                    m.id for m in history[stop - 40 : stop]
+                ]
+                assert not saver.reader.in_transaction and not saver.lock.locked()
+        await pages.aclose()
+        assert [m.id for m in await messages(saver)] == [m.id for m in history]
+
+
+async def test_stored_offsets_follow_logical_order_and_refresh_scope_per_page(tmp_path):
+    scope = WorkspaceScope(tmp_path)
+    scopes = iter([scope, None, scope])
+    summary = HumanMessage(
+        "summary",
+        id="s",
+        additional_kwargs={"lc_source": "summarization"},
+        response_metadata={"coscribe_summary_inputs": []},
+    )
+    steer = HumanMessage("note", id="n", additional_kwargs={"coscribe_steer": True})
+    earlier = [HumanMessage("same", id="1"), AIMessage("reply", id="2")]
+    latest = [HumanMessage("same", id="3"), steer, AIMessage("reply", id="4")]
+    async with open_chat_store(tmp_path) as saver:
+        await put(saver, [*earlier, *latest])
+        latest[0] = HumanMessage("edited", id="3")
+        await put(saver, [summary, *earlier, *latest])
+        source = CheckpointConversations(saver, lambda _: next(scopes))
+        pages = [p async for p in source.stored_pages("t", limit=2)]
+        assert [(p.start, p.stop, p.total) for p in pages] == [(3, 6, 6), (1, 3, 6), (0, 1, 6)]
+        assert not pages[-1].has_more
+        assert [p.transcript.messages for p in pages] == [latest, [], [summary]]
+        assert await messages(saver) == [summary, *earlier, *latest]
+
+
+@pytest.mark.parametrize("change", ["append", "replace", "recreate", "pending"])
+async def test_stored_pages_require_the_same_current_checkpoint(tmp_path, change):
+    async with open_chat_store(tmp_path) as saver, open_chat_store(tmp_path) as other:
+        saved = await put(saver, [HumanMessage("a", id="a"), HumanMessage("b", id="b")])
+        source = CheckpointConversations(saver, lambda _: WorkspaceScope(tmp_path))
+        pages = source.stored_pages("t", limit=1)
+        assert (await anext(pages)).has_more
+        if change == "pending":
+            await other.aput_writes(saved, [("messages", [HumanMessage("update", id="a")])], "task")
+        elif change == "append":
+            await put(other, [*(await messages(other)), HumanMessage("c", id="c")])
+        else:
+            cp = (await other.aget_tuple(saved)).checkpoint
+            if change == "recreate":
+                await other.adelete_thread("t")
+            else:
+                cp["channel_values"]["messages"][0] = HumanMessage("edit", id="a")
+            await other.aput(config(), cp, {"step": 3}, {})
+        with patch.object(chat_store, "_read", wraps=chat_store._read) as read:
+            with pytest.raises(CheckpointConversations.FullHistoryRequired):
+                await anext(pages)
+            read.assert_not_called()
+        assert not saver.reader.in_transaction
+        if change == "pending":
+            assert (await saver.aget_tuple(saved)).pending_writes == [
+                ("task", "messages", [HumanMessage("update", id="a")])
+            ]
+
+
+async def test_display_distinguishes_no_snapshot_from_an_indexed_empty_epoch(tmp_path):
+    async with open_chat_store(tmp_path) as saver:
+        source = CheckpointConversations(saver, lambda _: WorkspaceScope(tmp_path))
+        with pytest.raises(CheckpointConversations.FullHistoryRequired):
+            await anext(source.stored_pages("t", limit=2))
+        with pytest.raises(ValueError):
+            await anext(source.stored_pages("t", limit=True))
+        await put(saver, [])
+        await put(saver, [HumanMessage("nested")], config("t", "child"))
+        with pytest.raises(CheckpointConversations.FullHistoryRequired):
+            await anext(CheckpointConversations(saver).stored_pages("t", limit=2))
+        [page] = [p async for p in source.stored_pages("t", limit=2)]
+        assert (page.start, page.stop, page.total) == (0, 0, 0)
+        assert page.transcript.messages == [] and not page.has_more
+
+
+async def test_inline_legacy_checkpoint_still_requires_the_full_reader(tmp_path):
+    folder = tmp_path / "chats"
+    folder.mkdir()
+    database = folder / "runtime_lg_checkpoints.sqlite"
+    original = [HumanMessage("older", id="1"), AIMessage("answer", id="2")]
+    async with AsyncSqliteSaver.from_conn_string(str(database)) as old:
+        await put(old, original)
+    async with open_chat_store(tmp_path) as saver:
+        source = CheckpointConversations(saver, lambda _: WorkspaceScope(tmp_path))
+        with pytest.raises(CheckpointConversations.FullHistoryRequired):
+            await anext(source.stored_pages("t", limit=1))
+        assert await messages(saver) == original
+        assert not list(folder.glob("*.jsonl"))
 
 
 async def test_page_reads_only_its_own_indexed_lines_on_reopen(tmp_path, monkeypatch):
@@ -619,7 +739,6 @@ async def test_an_oversized_chat_is_not_cached(tmp_path):
 
 
 async def test_list_conversations_skips_only_the_unreadable_transcript(tmp_path):
-    from coscribe.runtime_lg import CheckpointConversations
     from coscribe.tools import build_conversation_tools
 
     async with open_chat_store(tmp_path) as saver:
@@ -665,7 +784,11 @@ async def test_parallel_result_survives_restart_and_approval(tmp_path):
         graph = agent(saver)
         page = await anext(chat_store.message_pages(saver, cfg, limit=1))
         assert page.pending_writes and page.messages == await messages(saver, cfg)
+        source = CheckpointConversations(saver, lambda _: WorkspaceScope(tmp_path))
+        with pytest.raises(CheckpointConversations.FullHistoryRequired):
+            await anext(source.stored_pages("scheduled-job", limit=1))
         restored = await graph.aget_state(cfg)
+        assert restored.next == waiting.next
         assert restored.interrupts == waiting.interrupts
         assert restored.values == waiting.values
         result = await graph.ainvoke(Command(resume="yes"), cfg)
