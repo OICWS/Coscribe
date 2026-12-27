@@ -195,6 +195,19 @@ def test_the_list_of_known_faults_only_gets_shorter() -> None:
     assert len(_known()) == limit, "lower the budget with the list"
 
 
+def test_a_word_copy_preserves_the_schema_of_the_body_and_table(tmp_path: Path) -> None:
+    assets = tmp_path / "assets"
+    _assets(assets)
+    word.clean(assets)
+    source = assets / word.NAME
+    original = source.read_bytes()
+    copy = word.paragraph_copy(source)
+
+    assert source.read_bytes() == original
+    assert copy.read_bytes() != original
+    assert not any(validate([source, copy]))
+
+
 def test_a_doc_exported_to_word_follows_the_schema(tmp_path: Path) -> None:
     path = tmp_path / "doc.docx"
     path.write_bytes(docx_from_doc(doc_body(DOC)))

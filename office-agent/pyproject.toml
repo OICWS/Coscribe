@@ -186,6 +186,8 @@ coscribe-web = "coscribe.web.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/coscribe"]
+# The DOCX wheel supplies the portable Word run editor to every host.
+exclude = ["/src/coscribe/tools/_native_docx_tracks/"]
 
 # The office engines Coscribe shares with its standalone packages live in packages/ (decision
 # 0069). The app uses them from this checkout, so it and the packages cannot drift; the MCP
@@ -290,14 +292,14 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_packages = ["coscribe", "coscribe_ooxml", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+root_packages = ["coscribe", "coscribe_ooxml", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx", "coscribe_docx_tracks"]
 include_external_packages = true
 
 # Decision 0069: an office engine stands on its own, so the app and every adapter share it.
 [[tool.importlinter.contracts]]
 name = "Office engines import neither the app nor a transport"
 type = "forbidden"
-source_modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+source_modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx", "coscribe_docx_tracks"]
 forbidden_modules = [
     "coscribe", "evals", "coscribe_mcp", "mcp", "fastapi", "starlette", "uvicorn",
     "langchain", "langchain_core", "langgraph",
@@ -308,6 +310,11 @@ broken_contract_guidance = "An engine in packages/ is installed without the app 
 name = "Office engines are independent of one another"
 type = "independence"
 modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+
+[[tool.importlinter.contracts]]
+name = "Word run editing is independent of the other engines"
+type = "independence"
+modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx_tracks"]
 
 [[tool.importlinter.contracts]]
 name = "The app does not import the MCP adapter"
@@ -399,7 +406,7 @@ allowed_importers = ["coscribe_pptx"]
 [[tool.importlinter.contracts]]
 name = "OOXML validation stands alone"
 type = "forbidden"
-source_modules = ["coscribe_ooxml"]
+source_modules = ["coscribe_ooxml", "coscribe_docx_tracks._ooxml"]
 forbidden_modules = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
 
 # BEGIN generated from components.toml (python office-agent/scripts/gen_components.py)

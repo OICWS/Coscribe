@@ -622,10 +622,14 @@ version = "0.2.1"
 source = { editable = "packages/coscribe-docx" }
 dependencies = [
     { name = "lxml" },
+    { name = "pillow" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "lxml" }]
+requires-dist = [
+    { name = "lxml" },
+    { name = "pillow", specifier = ">=10.0.0" },
+]
 
 [[package]]
 name = "coscribe-mcp"

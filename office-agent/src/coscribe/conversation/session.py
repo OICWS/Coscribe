@@ -623,8 +623,8 @@ class ChatSessionLG(PermissionModes):
                 self._custom_providers = load_custom_providers(self.settings.providers_config_path)
             effort = effort or self._effort
             new_model, fit = self._conversation_model(model, effort)
-            lg_tools = self._build_lg_tools(new_model)
-            new_lg_agent = self._build_lg_agent(new_model, model, lg_tools)
+            new_lg_agent = self._build_lg_agent(new_model, model, self._build_lg_tools(new_model))
+            await self._assembly.check_switch_window(new_lg_agent, new_model)
             self.model, self.lg_agent, self._model_string = new_model, new_lg_agent, model
             self._effort, self._effort_fit = effort, fit
             await self.send_state(websocket)
