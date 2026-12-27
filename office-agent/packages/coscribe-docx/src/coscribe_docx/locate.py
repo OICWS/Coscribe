@@ -4,11 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from coscribe_docx import fields_into, read_paragraph
+from coscribe_docx_tracks._constants import W14, W, _find_para
+from coscribe_docx_tracks.tracks import _find_in_norm, _is_fixed, _norm, _resolve, _span
 
-from ..._native_docx_tracks._constants import W14, W, _find_para
-from ..._native_docx_tracks.tracks import _find_in_norm, _is_fixed, _norm, _resolve, _span
-from ._xml import _toc_result_paragraphs
+from .text_map import fields_into, read_paragraph
 
 
 def _left_out(document_element: Any, needle: str) -> str:
@@ -33,7 +32,7 @@ def _editable(matches: list[tuple[Any, bool]]) -> list[Any]:
     return [m for m, fixed in matches if not fixed] or [m for m, _ in matches]
 
 
-def _locate_replacement(
+def locate_replacement(
     document_element: Any,
     find: str,
     context_before: str,
@@ -47,7 +46,7 @@ def _locate_replacement(
         raise ValueError("find text is empty")
     before = _norm(context_before, ignore_case=ignore_case)[0]
     after = _norm(context_after, ignore_case=ignore_case)[0]
-    toc_entries = _toc_result_paragraphs(document_element)
+    toc_entries = toc_paragraphs(document_element)[1]
     into = fields_into(document_element)
     plain: list[tuple[Any, bool]] = []
     contextual: list[tuple[Any, bool]] = []
@@ -84,7 +83,7 @@ def _locate_replacement(
     return para_id
 
 
-def _locate_paragraph(
+def locate_paragraph(
     document_element: Any,
     find: str,
     context_before: str,
@@ -107,7 +106,7 @@ def _locate_paragraph(
     located: list[tuple[str, bool]] = []
     in_context: set[bool] = set()
     ambiguous_within: list[str] = []
-    toc_entries = _toc_result_paragraphs(document_element)
+    toc_entries = toc_paragraphs(document_element)[1]
     into = fields_into(document_element)
     for paragraph in document_element.iter(f"{W}p"):
         if paragraph in toc_entries:
@@ -149,3 +148,39 @@ def _locate_paragraph(
             "provide context_before or context_after to disambiguate"
         )
     return matches[0]
+
+
+def toc_paragraphs(body: Any) -> tuple[set[Any], set[Any]]:
+    """The start and result paragraphs of contents lists, which repeat headings."""
+    fld_char, instr_text, simple = W + "fldChar", W + "instrText", W + "fldSimple"
+    # One entry per open field: [the paragraph it begins in, its instruction, past its separator].
+    fields: list[list[Any]] = []
+    starts: set[Any] = set()
+    inside: set[Any] = set()
+
+    def is_toc(instruction: str) -> bool:
+        # Any other field can name a bookmark such as STOCK.
+        return (instruction.split() or [""])[0].upper() == "TOC"
+
+    for element in body.iter(fld_char, instr_text, simple, W + "t", W + "delText"):
+        paragraph = next(element.iterancestors(W + "p"), None)
+        if element.tag == fld_char:
+            kind = element.get(W + "fldCharType")
+            if kind == "begin":
+                fields.append([paragraph, "", False])
+            elif kind == "separate" and fields:
+                fields[-1][2] = True
+            elif kind == "end" and fields:
+                fields.pop()
+        elif element.tag == instr_text:
+            if fields and not fields[-1][2]:
+                fields[-1][1] += element.text or ""
+                if is_toc(fields[-1][1]):
+                    starts.add(fields[-1][0])
+        elif element.tag == simple:
+            if is_toc(element.get(W + "instr", "")):
+                starts.add(paragraph)
+                inside.add(paragraph)
+        elif paragraph is not None and any(past and is_toc(said) for _, said, past in fields):
+            inside.add(paragraph)
+    return starts - {None}, inside - {None}

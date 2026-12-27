@@ -3,7 +3,7 @@
 ## Purpose
 Owns the Word tools and their toolkit: reading a document as markdown, writing one from the
 shared markdown subset, structure edits (headings, tables, styles, TOC; `_structure.py`,
-`_style.py`; the styles asked for by name in a document that lacks them, `_named_styles.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`; the places of a form with the addresses a read shows, `_form.py`, and the answers written into them, `_fill.py`), tracked-change edits, the review tools (`_review.py`), every tracked change and settling it (`_tracked.py`), the file's parts found by their links (`coscribe_docx.package`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`_edit_text.py`), the paragraph a tracked-change edit names (`_locate.py`), a file embedded as an
+`_style.py`; the styles asked for by name in a document that lacks them, `_named_styles.py`; joining a table shown in two pieces, `_tables.py`; what the markdown cannot show, named after it, `_unshown.py`; the places of a form with the addresses a read shows, `_form.py`, and the answers written into them, `_fill.py`), tracked-change edits, the review tools (`_review.py`), every tracked change and settling it (`_tracked.py`), the file's parts found by their links (`coscribe_docx.package`), the plain in-paragraph replacements Edit and MultiEdit make in a Word file (`coscribe_docx.text_edits`), the paragraph a tracked-change edit names (`coscribe_docx.locate`), a file embedded as an
 icon that opens it (`_embed.py`, with the OLE Package in `_ole.py` and the icon in `_icon.py`), Word's
 own gallery designs inserted by the installed Word (`_designs.py`, decision 0068),
 and the raw XML helpers (`_xml.py`). The tool wrappers (names, parameters, docstrings the model sees) are in `tools.py`, the
@@ -11,17 +11,17 @@ implementation in `toolkit.py`; a changed signature also changes the tool's file
 layout (`tools/office/`), or an editor for a Word file: the app has none (decision 0027).
 
 ## Public interface
-`DocxToolkit`, `build_docx_tools`, `inspect_docx` for bounded paragraph anchors, `docx_from_doc`, a Word file made from a Doc's parsed blocks (`office/doc_body.py`) for an export, `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument, and `changes_outside_the_body`, the tracked changes by header, footer and note part, and `REVISION_KINDS`, the names of every tracked-change element; the Word preview uses both. Import them from `coscribe.tools.office.docx`; the coordinator
+`DocxToolkit`, `build_docx_tools`, `inspect_docx` for bounded paragraph anchors, `edit_docx_copy` for verified replacements in a new file, `docx_from_doc`, a Word file made from a Doc's parsed blocks (`office/doc_body.py`) for an export, `review_findings`, the tracked changes and open comments left in a finished file, for CheckDocument, and `changes_outside_the_body`, the tracked changes by header, footer and note part, and `REVISION_KINDS`, the names of every tracked-change element; the Word preview uses both. Import them from `coscribe.tools.office.docx`; the coordinator
 reaches them through `coscribe.tools.office.document_tools`.
 
 ## Depends on
 `coscribe.runtime`, `coscribe.tools._document_commit`, `coscribe.tools._chart_data`, `coscribe.tools._docx_chart`, `coscribe.tools._edit_every_format`,
-`coscribe.tools._file_locks`, `coscribe.tools._known_fields`, `coscribe.tools._revisions`, `coscribe.tools._native_docx_tracks`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_ooxml`,
+`coscribe.tools._file_locks`, `coscribe.tools._known_fields`, `coscribe.tools._revisions`, `coscribe.tools._office_com`, `coscribe_docx`, `coscribe_docx_tracks`, `coscribe_ooxml`,
 `coscribe.tools._output_truncation`, `coscribe.tools._page_check`, `coscribe.tools._thumbnail`, `coscribe.tools.office.doc_body`, `coscribe.tools.office.markdown_blocks`,
 `coscribe.tools.office.table_layout`, `coscribe.tools.office.toolkit`.
 
 ## Invariants
-- `inspect_docx` uses `coscribe_docx.inspect_document` under the read scope and path lock.
+- `inspect_docx` holds a read lock under the workspace scope. `edit_docx_copy` reserves both paths and calls `coscribe_docx.edit_copy` with the exclusive app publisher. Neither registers a tool.
 - `WriteDocument` binds its destination and optional template before rendering. On
   replacement, `WholeFileWrite` verifies the complete package and reports the prior part count.
 - For paragraph, structure, media, design and review edits, `_verified.py` uses
@@ -31,8 +31,8 @@ reaches them through `coscribe.tools.office.document_tools`.
   header and footer bindings outside gallery targets, shared styles and numbering definitions.
 - Every edit of text inside a paragraph (insert, delete, replace, Edit, MultiEdit, a comment on
   words) finds its place with `coscribe_docx.read_paragraph` (given `fields_into`) and changes it through
-  `_native_docx_tracks/spans.py`. Never join `w:t` texts to search a paragraph: that hides tabs,
-  breaks and fields. `ParagraphEdit` compares the saved paragraph with the text the request asks
+  `coscribe_docx_tracks.spans`. Never join `w:t` texts to search a paragraph: that hides tabs,
+  breaks and fields. `ParagraphEdit` uses `coscribe_docx.verification` to compare the saved paragraph with the text the request asks
   for and with everything beside it, and for a tracked edit rejects it on a copy to see the original come back.
 - A Doc's export writes its parsed blocks (`_doc_body.py`: callout frames, native charts, list start numbers, task boxes); it does not read markdown, and `WriteDocument` does not run it.
 - A write is validated against the ECMA-376 schema before the file is touched, so a bad edit

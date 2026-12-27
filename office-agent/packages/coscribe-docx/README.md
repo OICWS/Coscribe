@@ -1,7 +1,10 @@
 # coscribe-docx
 
-Inspect and compare Word packages in memory with Python 3.11.5 or later and lxml.
-No Office process, app, transport or writer is required.
+Inspect existing Word documents, edit verified copies and compare packages
+with Python 3.11.5 or later. The wheel includes the run editor and Word schema.
+It needs lxml and Pillow and runs without the app, an Office process or MCP.
+
+## Inspect and compare
 
 ```python
 from coscribe_docx import Target, compare, inspect_document
@@ -44,7 +47,48 @@ IDs, proofing state and the counts Word writes on each save are not compared.
 `untyped` tells these fields from the others, and `unlinked` finds leftover parts that nothing
 in the document points to. A bookmark that lost one of its ends is a `split bookmark`.
 
-`read_paragraph` maps a paragraph: every character a reader sees, the element and offset that
+## Edit a new copy
+
+Use the paragraph number returned by inspection, even for repeated text or
+a cell inside a nested table. Send the complete original text of the
+paragraph and the complete replacement.
+
+```python
+from pathlib import Path
+from coscribe_docx import ParagraphReplacement, edit_copy, inspect_document
+
+source = Path("quote.docx")
+page = inspect_document(source.read_bytes())
+item = page.paragraphs[0]
+if page.reason or item.reason or item.text != "Estimate £120":
+    raise ValueError("Inspect the estimate before editing it.")
+change = ParagraphReplacement(item.paragraph, item.text, "Estimate £125")
+result = edit_copy(source, Path("quote-revised.docx"), page.revision, [change])
+print(result.revision, result.changed_members, result.receipt)
+```
+
+Every target in the batch must exist in the inspected revision. The writer
+rejects duplicate targets, empty original text and unchanged requests. A
+batch holds up to 100 replacements, with 32,000 characters each for the
+combined originals and the combined replacements. The trimmed difference
+must fit the bounded character comparison. Use a smaller edit if it does not.
+
+The copy keeps other package parts byte for byte. The writer reads the
+saved text and run formatting back, compares the package against the plan
+and validates the Word XML. It checks the source again before exclusive
+publication. A stale revision requires a new inspection. A protected file,
+pending revision in the target, field, control or ambiguous formatting
+can prevent an edit. The destination must be a fresh `.docx` name. A
+refusal never authorizes replacing the source.
+
+`edit_document` performs the same checks on bytes and returns the candidate
+in `result.data`. A path-based caller should use `edit_copy` for the source
+recheck and exclusive write. The app supplies its own file reservations and
+publisher under the current grants.
+
+## Shared Word code
+
+`read_paragraph` maps each character a reader sees, the element and offset that
 hold it, and what stands between the characters. The app places and checks its text edits with it.
 `fields_into` finds the paragraphs that a field from an earlier paragraph reaches (a long quote,
 a bibliography).
@@ -53,3 +97,14 @@ The app and preservation scorer use `compare_fields` for the two field maps.
 Shared definitions are expanded only when the corresponding part differs.
 The app uses `body_fields` to capture its plan and `differences` with that bound
 scope. Only the writer can check the planned values and publish a file.
+
+The app's existing Edit and MultiEdit use `coscribe_docx.text_edits`.
+The same package locates tracked edits and checks saved runs, including
+what accepting or rejecting a revision would leave behind. The app owns
+review identity, previews, file history and publication.
+
+Build this package from the workspace or its source distribution. The build
+hook includes the existing vendored run editor as `coscribe_docx_tracks`
+with its license and notice, and the schema validator with its schema notice.
+The app wheel excludes the original vendor directory. No installed engine
+imports the app or another format engine.
