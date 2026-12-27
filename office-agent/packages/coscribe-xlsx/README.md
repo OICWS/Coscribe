@@ -55,7 +55,9 @@ assert saved.revision == result.revision and saved.cells[0].value == 16
   the formulas from the proposed inputs without trusting saved precedents.
   It accepts numeric arithmetic (`+`, `-`, `*`, `/`, parentheses), A1 references
   across sheets, and single-range `SUM`, `AVERAGE`, `MIN`, `MAX` and `COUNT`
-  over numeric or blank cells when the stored results agree exactly. Unsupported
+  over numeric or blank cells when the stored results agree exactly. Numeric
+  inputs, intermediate results and caches must stay within Excel's number range.
+  Ambiguous XML numbers such as `1_1` are refused. Unsupported
   formulas anywhere in the workbook, including dynamic and conditional expressions,
   or stale unrelated results cause a refusal.
 - Chart values must have a single row or column of direct references, with

@@ -9,7 +9,7 @@ from typing import Any
 from .affected import Cell, address
 from .calculation_proof import Calculation, region
 from .compare import Fields
-from .inspection import input_at, same_value
+from .inspection import input_at, same_value, stored_number
 from .opening import stored_text
 from .package import EditRefused, Source, xml
 from .parts import NAMESPACE as S
@@ -31,6 +31,15 @@ def _one(parent: Any, tag: str) -> Any:
     if len(nodes) != 1:
         raise EditRefused("Missing or ambiguous value or cache in the Excel copy.")
     return nodes[0]
+
+
+def _matches_number(text: str | None, expected: Any) -> bool:
+    if type(expected) not in (int, float, Decimal):
+        return False
+    try:
+        return stored_number(text) == Decimal(str(expected))
+    except EditRefused:
+        return False
 
 
 def _input(node: Any, value: Value) -> bool:
@@ -56,7 +65,7 @@ def _input(node: Any, value: Value) -> bool:
         return False
     if isinstance(value, bool):
         return kind == "b" and str(raw.text) == str(int(value))
-    return kind == "n" and Decimal(raw.text) == Decimal(str(value))
+    return kind == "n" and _matches_number(raw.text, value)
 
 
 def _result(node: Any, expected: Decimal) -> bool:
@@ -65,8 +74,7 @@ def _result(node: Any, expected: Decimal) -> bool:
         node.get("t", "n") == "n"
         and not cached.attrib
         and len(cached) == 0
-        and bool(cached.text)
-        and Decimal(cached.text) == expected
+        and _matches_number(cached.text, expected)
     )
 
 
@@ -118,7 +126,7 @@ def _matches(value: Any, point: Any, numeric: bool) -> bool:
     if point is None:
         return value is None
     if numeric:
-        return type(value) in (int, float, Decimal) and Decimal(point.text) == Decimal(str(value))
+        return _matches_number(point.text, value)
     return isinstance(value, str) and point.text == value
 
 
@@ -139,6 +147,10 @@ def _chart(before: bytes, after: bytes, plan: Calculation, saved: Source) -> boo
             if value is None:
                 read = saved.workbook[cell[0]]._cells.get(cell[1:])
                 value = None if read is None else read.value
+                if type(value) in (int, float):
+                    node = saved.cells[cell[0]][address(cell)]
+                    if not _matches_number(node.findtext(S + "v"), value):
+                        raise EditRefused(f"Chart source unverified at {cell[0]}!{address(cell)}.")
             if not _matches(value, point, numeric):
                 raise EditRefused(f"Chart value unverified at {cell[0]}!{address(cell)}.")
             if cell in plan.affected or cell in plan.inputs:

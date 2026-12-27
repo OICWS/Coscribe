@@ -481,13 +481,19 @@ def test_stale_precedent_cannot_certify_a_new_total(native: bytes) -> None:
     ("part", "action", "reason"),
     [
         (GRID, _cache("B2", "12"), "saved input"),
+        (GRID, _cache("B2", "1_1"), "saved input"),
+        (GRID, _cache("B2", "١١"), "saved input"),
         (GRID, _cache("C3", "7"), "Collateral"),
         (GRID, _cache("D2", "120"), "formula cache"),
+        (GRID, _cache("D2", "1_32"), "formula cache"),
+        (GRID, _cache("D2", "١٣٢"), "formula cache"),
         (SECOND, _cache("A2", "622"), "formula cache"),
         (GRID, _formula("D2", "B2*C2+0"), "Collateral"),
         (GRID, lambda s: _cell(s, "B2").set("s", "0"), "Collateral"),
         (GRID, lambda s: s.find(S + "sheetData")[1].set("hidden", "1"), "Collateral"),
         (CHART, lambda c: setattr(next(c.iter(C + "v")), "text", "120"), "Chart value"),
+        (CHART, lambda c: setattr(next(c.iter(C + "v")), "text", "1_32"), "Chart value"),
+        (CHART, lambda c: setattr(next(c.iter(C + "v")), "text", "١٣٢"), "Chart value"),
         (CHART, lambda c: next(c.iter(C + "barDir")).set("val", "bar"), "Collateral"),
         (BOOK, lambda b: b.find(S + "calcPr").set("calcId", "99"), "Collateral"),
         (SECOND, lambda s: s.set("badAttribute", "PRIVATE"), "edited Excel copy"),
@@ -649,6 +655,8 @@ def test_unverified_excel_extensions_are_refused_in_the_original(
         ("AVERAGE(B2:B3)", 15.5),
         ("((B2+3)*2-1)/3", 9),
         ("-B2 + 4*2", -3),
+        ("(B2-11)*1E-200", 0),
+        ("(B2-10)*1E-307", 1e-307),
     ],
 )
 def test_arithmetic_and_numeric_ranges_are_checked_against_inputs(
@@ -659,6 +667,49 @@ def test_arithmetic_and_numeric_ranges_are_checked_against_inputs(
     observed = open_workbook(BytesIO(result.data), data_only=True)
     assert observed[SHEET]["D4"].value == expected
     assert observed["Board"]["A2"].value == expected + 2
+
+
+@pytest.mark.parametrize(
+    ("value", "expression", "old"),
+    [
+        (2e-110, "B4*1E-200", "0"),
+        (-2e-110, "B4*1E-200", "0"),
+        (2e-110, "B4*1E-200+1", "1"),
+        (2e110, "B4*1E200", "0"),
+    ],
+)
+def test_out_of_range_calculations_are_refused_even_when_the_cache_matches(
+    native: bytes, value: float, expression: str, old: str
+) -> None:
+    data = _change(native, SECOND, _formula("A2", f"'Q1 Sales'!{expression}"))
+    data = _change(data, SECOND, _cache("A2", old))
+    with pytest.raises(EditRefused, match="Formula unverified at Board!A2.*Excel's range"):
+        _edit(data, CellReplacement(SHEET, "B4", None, value))
+
+
+def test_ambiguous_stored_numbers_are_not_anchors_or_precedents(native: bytes) -> None:
+    # Python accepts separators here, but another spreadsheet reader stops at the first one.
+    data = _change(native, GRID, _cache("C2", "1_2"))
+    (cell,) = inspect_workbook(data, SHEET, "C2").cells
+    assert cell.reason and "number" in cell.reason
+    with pytest.raises(EditRefused, match="Q1 Sales!C2.*number"):
+        _edit(data, CellReplacement(SHEET, "C2", 12, 14))
+    with pytest.raises(EditRefused, match="Formula unverified at Q1 Sales!D2.*number"):
+        _edit(data)
+
+
+def test_chart_source_is_checked_before_the_reader_can_normalize_it(native: bytes) -> None:
+    def numbers(grid: Any) -> None:
+        for at, text in [("F2", "120"), ("F3", "5_00")]:
+            _cell(grid, at).set("t", "n")
+            _cache(at, text)(grid)
+
+    def series(chart: Any) -> None:
+        next(chart.iter(C + "f")).text = "'Q1 Sales'!$F$2:$F$3"
+
+    data = _change(_change(native, GRID, numbers), CHART, series)
+    with pytest.raises(EditRefused, match="Chart.*Q1 Sales!F3"):
+        _edit(data, CellReplacement(SHEET, "F2", 120, 121))
 
 
 def test_missing_affected_results_are_filled_but_an_unrelated_one_is_not(

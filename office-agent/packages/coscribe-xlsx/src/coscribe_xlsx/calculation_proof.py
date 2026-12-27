@@ -8,13 +8,13 @@ Walk the original formulas from the proposed inputs instead, without reading a s
 from __future__ import annotations
 
 import operator
-import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 
 from .affected import Cell, address
 from .blocks import split_cell
+from .inspection import checked_number, stored_number
 from .package import EditRefused, Source
 from .parts import NAMESPACE as S
 from .reading import Value
@@ -22,7 +22,6 @@ from .references import split_sheet_ref
 
 _ARITHMETIC = {"+": operator.add, "-": operator.sub, "*": operator.mul, "/": operator.truediv}
 _PRECEDENCE = {"+": 1, "-": 1, "*": 2, "/": 2}
-_NUMERIC = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
 
 
 def region(text: str, default: str, source: Source, *, limit: int = 100_000) -> Iterator[Cell]:
@@ -43,10 +42,11 @@ def region(text: str, default: str, source: Source, *, limit: int = 100_000) -> 
 def _aggregate(name: str, values: list[Decimal]) -> Decimal:
     if name == "COUNT":
         return Decimal(len(values))
-    if name == "SUM":
-        return sum(values, Decimal(0))
-    if name == "AVERAGE" and values:
-        return sum(values, Decimal(0)) / len(values)
+    if name == "SUM" or (name == "AVERAGE" and values):
+        total = Decimal(0)
+        for value in values:
+            total = checked_number(total + value)
+        return total if name == "SUM" else checked_number(total / len(values))
     if name in ("MAX", "MIN"):
         return (max if name == "MAX" else min)(values, default=Decimal(0))
     raise EditRefused("Unsupported formula function or empty average.")
@@ -68,12 +68,8 @@ def _calculate(text: str, read: Callable[[str], list[Decimal | None]]) -> Decima
             result = expression()
             if tokens.pop().value == ")":
                 return result
-        if (
-            token.type == "OPERAND"
-            and token.subtype == "NUMBER"
-            and _NUMERIC.fullmatch(token.value)
-        ):
-            return Decimal(token.value)
+        if token.type == "OPERAND" and token.subtype == "NUMBER":
+            return stored_number(token.value)
         if token.type == "OPERAND" and token.subtype == "RANGE":
             (value,) = read(token.value)
             return value or Decimal(0)
@@ -90,12 +86,12 @@ def _calculate(text: str, read: Callable[[str], list[Decimal | None]]) -> Decima
         result = atom()
         while tokens and (priority := _PRECEDENCE.get(tokens[-1].value, 0)) >= minimum:
             op = tokens.pop().value
-            result = _ARITHMETIC[op](result, expression(priority + 1))
+            result = checked_number(_ARITHMETIC[op](result, expression(priority + 1)))
         return result
 
     value = expression()
-    if tokens or not value.is_finite() or abs(value) > Decimal("9.99999999999999e307"):
-        raise EditRefused("Unrecognized expression or non-finite formula result.")
+    if tokens:
+        raise EditRefused("Unrecognized numeric expression.")
     return value
 
 
@@ -126,7 +122,7 @@ class Calculation:
             if node.get("t", "n") != "n":
                 raise EditRefused("A formula reads a non-numeric cell.")
             text = node.findtext(S + "v")
-            return Decimal(text) if text else None
+            return stored_number(text) if text else None
         if cell in self._visiting or len(self._visiting) >= 100:
             raise EditRefused("Circular or deeply nested formula dependencies.")
         self._visiting.add(cell)

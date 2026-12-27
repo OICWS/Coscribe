@@ -23,6 +23,8 @@ The app and isolated wheel produced 35 byte-identical copy pairs with equal
 receipts and 21 matching refusals. Microsoft Open XML SDK reported no
 errors across the 19 originals and 70 copies. Tests injected changes to
 inputs, neighbours, formulas, caches, styles, worksheet settings and charts.
+They also checked results too small for Excel to retain and numbers that
+Python and LibreOffice Calc read differently despite passing the SDK.
 Four more input and output pairs passed the SDK with an inherited workbook
 content type, Excel's extended input validation, both features or neither.
 The copy API refuses unverified worksheet extensions, including sparklines

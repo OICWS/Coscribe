@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from typing import Any
 
@@ -17,6 +17,9 @@ from .scope import WITH_CELL
 
 MAX_REPLACEMENTS = 100
 MAX_TEXT = 160_000
+_MIN_NONZERO = Decimal("2.2250738585072014e-308")
+_MAX_NUMBER = Decimal("9.99999999999999e307")
+_NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,25 @@ class WorkbookSnapshot:
     cells: tuple[InputCell, ...]
 
 
+def checked_number(number: Decimal) -> Decimal:
+    # Both a calculator and a schema-valid cache can carry a subnormal
+    # number that Excel cannot retain as a nonzero value.
+    if not number.is_finite() or (number and not _MIN_NONZERO <= number.copy_abs() <= _MAX_NUMBER):
+        raise EditRefused("Expected a finite number in Excel's range.")
+    return number
+
+
+def stored_number(text: str | None) -> Decimal:
+    # Decimal, int and float accept separators and non-ASCII digits. A reader
+    # that stops at the first separator can show 1 for the same XML as 11.
+    if text and _NUMBER.fullmatch(text):
+        try:
+            return checked_number(Decimal(text))
+        except InvalidOperation:
+            pass
+    raise EditRefused("Unsupported number in the Excel XML.")
+
+
 def check_value(value: Value) -> None:
     """Keep JSON booleans, numbers, literal text and blanks distinct, including on readback."""
     if value is None or type(value) is bool:
@@ -52,12 +74,7 @@ def check_value(value: Value) -> None:
         raise EditRefused("Use a literal string, number, boolean or null.")
     if type(value) is int and _inexact(value):
         raise EditRefused("Excel cannot store this integer exactly. Use text for an identifier.")
-    number = Decimal(str(value))
-    if not number.is_finite() or (
-        number
-        and not Decimal("2.2250738585072014e-308") <= abs(number) <= Decimal("9.99999999999999e307")
-    ):
-        raise EditRefused("Expected a finite number in Excel's range.")
+    number = checked_number(Decimal(str(value)))
     if len(number.normalize().as_tuple().digits) > 15:
         raise EditRefused("Excel keeps 15 significant digits. Use text for an identifier.")
 
@@ -102,10 +119,6 @@ def _reason(ws: Any, cell: Any, node: Any, fields: Fields) -> str | None:
         len(node[0][0]) or set(node[0][0].attrib) - {"{http://www.w3.org/XML/1998/namespace}space"}
     ):
         return "This input has extra content inside its text."
-    if cell.data_type == "n" and cell.value is not None:
-        raw = node.findtext(S + "v")
-        if raw is None or Decimal(raw) != Decimal(str(cell.value)):
-            return "This number cannot be read back exactly."
     for table in ws.tables.values():
         left, top, right, bottom = range_boundaries(table.ref)
         if left <= cell.column <= right and top <= cell.row <= bottom:
@@ -116,6 +129,9 @@ def _reason(ws: Any, cell: Any, node: Any, fields: Fields) -> str | None:
             if table.tableColumns[cell.column - left].calculatedColumnFormula is not None:
                 return "Calculated table columns are not inputs."
     try:
+        if cell.data_type == "n" and cell.value is not None:
+            if stored_number(node.findtext(S + "v")) != Decimal(str(cell.value)):
+                return "This number cannot be read back exactly."
         check_value(reading_value(cell.value))
     except (EditRefused, SheetReadError) as error:
         return str(error)
