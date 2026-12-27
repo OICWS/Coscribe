@@ -33,6 +33,7 @@ from coscribe.runtime import tool_metadata
 from coscribe.runtime_lg.agent import build_langgraph_agent
 from coscribe.runtime_lg.messages import (
     is_plan_check,
+    language_note,
     plan_check_message,
     serialize_history_for_ws_lg,
     starts_a_turn,
@@ -114,6 +115,179 @@ def test_a_turn_that_ends_with_open_tasks_gets_its_plan_back_once() -> None:
     assert "2: Write the memo" in notes[0].content
     assert "2: Write the memo" in model.seen[2][-1].content
     assert result["messages"][-1].content == "Still done."
+
+
+# The check is an application message, not a new user request. Assert what the
+# real graph sends to its model, rather than scripting a model to choose a language.
+_REPLY_LANGUAGE = (
+    "Follow the user's latest explicit instruction about the language of your reply. "
+    "Otherwise keep replying in the language of the conversation with the user. "
+    "The language of this automatic check or its files does not determine your reply language."
+)
+
+
+def _assert_reply_language(model: _Model, result: Any, count: int = 1) -> None:
+    notes = [m for m in result["messages"] if is_plan_check(m)]
+    assert len(notes) == count
+    assert all(not starts_a_turn(m) and m.additional_kwargs["notice"] for m in notes)
+    sent = [messages[-1].content for messages in model.seen if is_plan_check(messages[-1])]
+    assert sent == [m.content for m in notes]
+    assert all(isinstance(note, str) and note.endswith("\n\n" + _REPLY_LANGUAGE) for note in sent)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "请完成并核对这项工作。",
+        "この資料をまとめて確認してください。",
+        "자료를 확인하고 마무리해 주세요.",
+        "Please finish and verify this work.",
+        "Por favor, termina y revisa el trabajo.",
+        "好",
+        "请完成这项工作，并用英语回复。",
+    ],
+)
+def test_completion_check_preserves_reply_language(text: str) -> None:
+    model = _Model(
+        responses=[
+            _call("c1", "TaskUpdate", task_id="1", status="completed"),
+            AIMessage(content="Work done."),
+            AIMessage(content="Verified."),
+        ]
+    )
+    previous = (
+        [HumanMessage(content="请用中文回答。"), AIMessage(content="好的。")]
+        if text == "好"
+        else []
+    )
+    original = HumanMessage(content=language_note(text) + text)
+    agent = build_langgraph_agent(
+        model, [task_update], "be helpful", checkpointer=InMemorySaver(), open_tasks=lambda: _OPEN
+    )
+    result = agent.invoke(
+        {"messages": [*previous, original]}, config={"configurable": {"thread_id": "t"}}
+    )
+    assert model.i == 3 and result["messages"][-1].content == "Verified."
+    assert any(m.content == original.content and starts_a_turn(m) for m in model.seen[-1])
+    assert all(any(m.content == old.content for m in model.seen[-1]) for old in previous)
+    _assert_reply_language(model, result)
+
+
+async def test_completion_check_respects_latest_explicit_reply_language_steer() -> None:
+    text = "请先核对所有单元格、公式、标题、图表和数字。"
+    steer = "Please answer in English."
+    model = _Model(
+        responses=[
+            _call("c1", "TaskUpdate", task_id="1", status="completed"),
+            AIMessage(content="已完成。"),
+            AIMessage(content="Verified."),
+        ]
+    )
+    count = 0
+
+    async def take_steers() -> list[tuple[str, list[str], str]]:
+        nonlocal count
+        count += 1
+        return [(steer, [], "2026-12-27T00:00:00Z")] if count == 2 else []
+
+    agent = build_langgraph_agent(
+        model,
+        [task_update],
+        "be helpful",
+        checkpointer=InMemorySaver(),
+        open_tasks=lambda: _OPEN,
+        take_steers=take_steers,
+    )
+    result = await agent.ainvoke(
+        {"messages": [HumanMessage(content=language_note(text) + text)]},
+        config={"configurable": {"thread_id": "t"}},
+    )
+    assert model.i == 3
+    assert any(steer in str(m.content) and not starts_a_turn(m) for m in model.seen[-1])
+    assert result["messages"][-1].content == "Verified."
+    _assert_reply_language(model, result)
+
+
+def test_completion_check_before_a_turn_ending_tool_preserves_reply_language() -> None:
+    from coscribe.tools import build_interaction_tools
+
+    text = "请完成并核对这项工作。"
+    model = _Model(
+        responses=[
+            _call("c1", "TaskUpdate", task_id="1", status="completed"),
+            _call("c2", "React", emoji="👍"),
+            AIMessage(content="已核对。"),
+        ]
+    )
+    result = _run(
+        model,
+        [task_update, *build_interaction_tools()],
+        open_tasks=lambda: _OPEN,
+        text=language_note(text) + text,
+    )
+    assert model.i == 3
+    assert [m.name for m in result["messages"] if isinstance(m, ToolMessage)] == [
+        "TaskUpdate",
+        "React",
+    ]
+    _assert_reply_language(model, result)
+
+
+def test_completion_check_does_not_treat_the_file_language_as_the_reply_language(
+    tmp_path: Path,
+) -> None:
+    requested = (
+        "请生成备忘录；添加英文标题 Annual Summary；写清北区名称 North；"
+        "增加收入项目 Revenue；增加成本项目 Cost；列出合计项目 Total；"
+        "标明复核状态 Reviewed；文件内容请用英语。"
+    )
+    paragraphs = ["Annual Summary", "North", "Revenue", "Cost", "Total", "Reviewed"]
+    saved: list[bytes] = []
+
+    def write_memo(path: str) -> str:
+        """Write the synthetic memo."""
+        doc = Document()
+        for line in paragraphs:
+            doc.add_paragraph(line)
+        target = tmp_path / path
+        doc.save(target)
+        saved.append(target.read_bytes())
+        return json.dumps({"files_written": [path]})
+
+    write_memo.__name__ = "WriteMemo"
+    model = _Model(
+        responses=[
+            _call("c1", "WriteMemo", path="memo.docx"),
+            AIMessage(content="文件已写好。"),
+            AIMessage(content="已核对。"),
+        ]
+    )
+    result = _run(
+        model,
+        [write_memo],
+        text=language_note(requested) + requested,
+        resolve_file=lambda name: tmp_path / name,
+    )
+    assert model.i == 3
+    note = str(model.seen[-1][-1].content)
+    assert f"<request>\n{requested}\n</request>" in note
+    assert '<file path="memo.docx">\n' + "\n".join(paragraphs) + "\n</file>" in note
+    assert saved == [(tmp_path / "memo.docx").read_bytes()]
+    assert [p.text for p in Document(tmp_path / "memo.docx").paragraphs] == paragraphs
+    _assert_reply_language(model, result)
+
+
+def test_completion_check_without_work_left_does_not_add_a_language_reminder_call() -> None:
+    text = "请完成这项工作。"
+    model = _Model(
+        responses=[
+            _call("c1", "TaskUpdate", task_id="1", status="completed"),
+            AIMessage(content="已完成。"),
+        ]
+    )
+    result = _run(model, [task_update], open_tasks=lambda: "", text=language_note(text) + text)
+    assert model.i == 2 and result["messages"][-1].content == "已完成。"
+    assert not any(is_plan_check(m) for m in result["messages"])
 
 
 def test_a_turn_with_no_open_tasks_ends_when_the_model_stops() -> None:
@@ -327,7 +501,9 @@ def test_a_turn_that_stays_silent_is_asked_twice_and_then_names_what_it_saved(
     first, second = (m.content for m in messages if is_plan_check(m))
     # The copy is what gets opened, not the workbook it stands beside.
     assert first.startswith(EMPTY_END) and "- stock (coscribe).xlsx: " in first
-    assert "- stock.xlsx: " not in first and second == EMPTY_AGAIN
+    assert "- stock.xlsx: " not in first
+    assert second == EMPTY_AGAIN + "\n\n" + _REPLY_LANGUAGE
+    _assert_reply_language(model, result, count=2)
     assert model.i == 7
     assert isinstance(messages[-1], AIMessage) and said in str(messages[-1].content)
 
