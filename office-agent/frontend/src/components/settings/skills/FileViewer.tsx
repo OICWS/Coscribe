@@ -1,6 +1,6 @@
 import { sk } from "../../../lib/skillsCopy";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import type { SkillFileContentResult } from "../../../types/settings";
+import type { SkillFileContentResult } from "../../../types/plugins";
 import { CodeIcon, EyeIcon } from "../../icons";
 import { PREVIEWABLE, extension, withoutFrontmatter } from "./helpers";
 

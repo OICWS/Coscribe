@@ -33,7 +33,7 @@
   "settingsHint": "Everything Coscribe can use is set up here. Let's look inside.",
   "workspaces": "Workspaces",
   "workspaceHint": "The folders Coscribe works in, and what it may do in each one without asking.",
-  "plugins": "Connectors",
+  "plugins": "Plugins",
   "pluginsHint": "Connect your mail, calendar, cloud drives and other apps, so Coscribe can read and act on them.",
   "providers": "Providers: add a model",
   "providersHint": "Start here. Pick a provider such as DeepSeek or OpenAI, paste its API key and choose the models to use. The key stays on this computer.",

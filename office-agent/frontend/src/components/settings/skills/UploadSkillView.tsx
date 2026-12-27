@@ -1,6 +1,6 @@
 import { sk } from "../../../lib/skillsCopy";
 import { useRef, useState } from "react";
-import { uploadSkill } from "../../../lib/rest";
+import { uploadSkill } from "../../../lib/pluginRest";
 import { ArrowLeftIcon, UploadIcon } from "../../icons";
 
 /** Settings > Skills > Add > Upload skill (no security-scan UI: we don't

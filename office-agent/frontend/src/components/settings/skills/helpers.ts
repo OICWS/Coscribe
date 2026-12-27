@@ -1,20 +1,10 @@
+import { sk } from "../../../lib/skillsCopy";
 import { formatDate } from "../../../lib/i18n";
-import type { sk } from "../../../lib/skillsCopy";
-import type { InstalledPluginInfo, SkillInfo } from "../../../types/settings";
+import type { InstalledPluginInfo, SkillInfo, SkillPlugin } from "../../../types/plugins";
 
-export const SOURCE_BYLINE: Record<SkillInfo["source"], Parameters<typeof sk>[0]> = {
-  custom: "byYou",
-  anthropic: "byAnthropic",
-  github: "bySource",
-  builtin: "builtin",
-};
-
-export const SECTIONS: { source: SkillInfo["source"]; title: Parameters<typeof sk>[0] }[] = [
-  { source: "custom", title: "custom" },
-  { source: "anthropic", title: "anthropic" },
-  { source: "github", title: "sources" },
-  { source: "builtin", title: "builtins" },
-];
+export function isInstalled(plugin: SkillPlugin) {
+  return plugin.installed ?? (plugin.skills.length > 0 && plugin.added === plugin.skills.length);
+}
 
 // Plain text worth showing in the file viewer; anything else (HTML, fonts,
 // images) is listed but not opened.
@@ -75,7 +65,19 @@ export type ListEntry =
   | { kind: "skill"; skill: SkillInfo }
   | { kind: "plugin"; info: InstalledPluginInfo; skills: SkillInfo[]; source: SkillInfo["source"]; enabled: boolean; updated: string };
 
-export function listEntries(skills: SkillInfo[]): ListEntry[] {
+function pluginKey(info: InstalledPluginInfo, source: SkillInfo["source"]) {
+  return info.source_id ? JSON.stringify(["package", info.source_id]) : JSON.stringify([source, info.name]);
+}
+
+export function skillKey(skill: SkillInfo) {
+  return JSON.stringify([skill.source, skill.source_id, skill.name]);
+}
+
+export function entryKey(entry: ListEntry) {
+  return entry.kind === "plugin" ? pluginKey(entry.info, entry.source) : skillKey(entry.skill);
+}
+
+export function listEntries(skills: SkillInfo[], packages: InstalledPluginInfo[] = []): ListEntry[] {
   const entries: ListEntry[] = [];
   const plugins = new Map<string, Extract<ListEntry, { kind: "plugin" }>>();
   for (const skill of skills) {
@@ -83,10 +85,11 @@ export function listEntries(skills: SkillInfo[]): ListEntry[] {
       entries.push({ kind: "skill", skill });
       continue;
     }
-    let entry = plugins.get(skill.plugin_info.name);
+    const key = pluginKey(skill.plugin_info, skill.source);
+    let entry = plugins.get(key);
     if (!entry) {
       entry = { kind: "plugin", info: skill.plugin_info, skills: [], source: skill.source, enabled: false, updated: skill.updated };
-      plugins.set(skill.plugin_info.name, entry);
+      plugins.set(key, entry);
       entries.push(entry);
     }
     entry.skills.push(skill);
@@ -94,10 +97,57 @@ export function listEntries(skills: SkillInfo[]): ListEntry[] {
     entry.enabled ||= skill.enabled;
     if (skill.updated > entry.updated) entry.updated = skill.updated;
   }
+  for (const info of packages) {
+    const source = info.source ?? (info.origin === "builtin" ? "builtin" : info.source_repo ? "github" : "custom");
+    const key = pluginKey(info, source);
+    const existing = plugins.get(key);
+    if (existing) {
+      existing.info = info;
+      continue;
+    }
+    entries.push({ kind: "plugin", info, skills: [], source, enabled: false, updated: info.updated ?? "" });
+  }
   return entries;
 }
 
 export function entryMatches(query: string, entry: ListEntry): boolean {
-  if (entry.kind === "skill") return matches(query, entry.skill.name, entry.skill.description);
-  return matches(query, entry.info.name, entry.info.description, ...entry.skills.map((s) => s.name));
+  const skills = entry.kind === "skill" ? [entry.skill] : entry.skills;
+  return skills.some((s) => matches(query, s.name, s.description, s.source_id ?? "", s.source_repo ?? "")) ||
+    (entry.kind === "plugin" && matches(query, entry.info.name, entry.info.description, entry.info.author,
+      entry.info.source_id ?? "", entry.info.source_repo ?? "", ...(entry.info.components ?? []).map((item) => item.name)));
+}
+
+export type PluginFilter = "all" | "connectors" | "skills";
+
+export function inFilter(entry: ListEntry, filter: PluginFilter) {
+  if (filter === "all") return true;
+  if (entry.kind === "skill") return filter === "skills";
+  if (filter === "skills") return entry.skills.length > 0;
+  return hasConnector(entry.info);
+}
+
+export function hasConnector(info: Pick<InstalledPluginInfo, "components" | "requirements">) {
+  return info.components?.some((item) => item.kind === "mcp" || item.kind === "connector") ||
+    info.requirements?.some((item) => item === "mcp" || item === "app" || item === "connectors");
+}
+
+export function isSelected(skill: SkillInfo) {
+  return !skill.conflict || skill.selected === true;
+}
+
+export function canToggle(entry: ListEntry) {
+  return entry.kind === "skill" ? isSelected(entry.skill) : entry.skills.length > 0 && entry.skills.every(isSelected);
+}
+
+export function isBuiltin(entry: ListEntry) {
+  return entry.kind === "skill" ? entry.skill.source === "builtin" : entry.source === "builtin" || entry.info.origin === "builtin";
+}
+
+export function originLabel(skill: SkillInfo | InstalledPluginInfo) {
+  if (skill.origin) return sk(`origin_${skill.origin}`);
+  return sk(skill.source === "builtin" ? "origin_builtin" : skill.source === "anthropic" ? "origin_official" : "origin_custom");
+}
+
+export function skillSource(skill: SkillInfo | InstalledPluginInfo) {
+  return [originLabel(skill), skill.source_repo || skill.source_id].filter(Boolean).join(" · ");
 }

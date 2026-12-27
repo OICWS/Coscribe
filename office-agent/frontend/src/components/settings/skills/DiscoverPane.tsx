@@ -1,13 +1,14 @@
 import { sk } from "../../../lib/skillsCopy";
 import { useEffect, useState, type ReactNode } from "react";
-import { getPluginSources, getSkillPlugins, removePluginSource, type PluginSourceRow } from "../../../lib/rest";
-import type { SkillPlugin } from "../../../types/settings";
-import { matches } from "./helpers";
+import { getPluginSources, getSkillPlugins, removePluginSource, type PluginSourceRow } from "../../../lib/pluginRest";
+import type { SkillPlugin } from "../../../types/plugins";
+import { ListSkeleton } from "../../Skeleton";
+import { hasConnector, matches, type PluginFilter } from "./helpers";
 import { AddSourceForm } from "./AddSourceForm";
 import { PluginCard } from "./PluginCard";
 
 /** Discover: Coscribe's own catalog, then the plugins of each source the person added. */
-export function DiscoverPane({ search, onOpen }: { search: string; onOpen: (id: string) => void }) {
+export function DiscoverPane({ search, filter, onOpen }: { filter: PluginFilter; search: string; onOpen: (id: string) => void }) {
   const [catalog, setCatalog] = useState<SkillPlugin[] | null>(null);
   const [sources, setSources] = useState<PluginSourceRow[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -40,14 +41,16 @@ export function DiscoverPane({ search, onOpen }: { search: string; onOpen: (id: 
       </p>
     );
   }
-  if (catalog === null) return <p className="text-sm text-[var(--muted)]">{sk("loading")}</p>;
+  if (catalog === null) return <ListSkeleton label={sk("loading")} />;
 
-  const visible = catalog.filter((e) => matches(search, e.title, e.description, ...e.skills));
+  const visible = catalog.filter((e) => (filter === "all" || (filter === "connectors" ? hasConnector(e) : e.skills.length > 0)) &&
+    matches(search, e.title, e.description, e.repo, e.author, ...e.skills, ...(e.components ?? []).map((c) => c.name)));
+  const curated = visible.filter((p) => p.source === null);
   const grid = (plugins: SkillPlugin[]) =>
     plugins.length === 0 ? (
       <p className="py-3 text-sm text-[var(--muted)]">{search.trim() ? sk("noPackages", { name: search.trim() }) : sk("emptySource")}</p>
     ) : (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 @xl:grid-cols-2">
         {plugins.map((plugin) => (
           <PluginCard key={plugin.id} plugin={plugin} onOpen={() => onOpen(plugin.id)} />
         ))}
@@ -56,23 +59,24 @@ export function DiscoverPane({ search, onOpen }: { search: string; onOpen: (id: 
 
   return (
     <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-2">
-        {grid(visible.filter((p) => p.source === null))}
+      {(curated.length > 0 || filter !== "connectors") && <section className="flex flex-col gap-2">
+        <h3 className="text-[17px] font-medium">{sk("catalog")}</h3>
+        {grid(curated)}
         <p className="text-xs text-[var(--muted)]">
           {sk("license")}
         </p>
-      </section>
+      </section>}
       {removeError && (
         <p role="alert" className="text-sm text-[var(--danger)]">
           {removeError}
         </p>
       )}
-      {sources.map((source) => (
+      {sources.filter((source) => filter !== "connectors" || visible.some((p) => p.source === source.repo)).map((source) => (
         <SourceSection key={source.repo} source={source} onRemove={() => removeSource(source.repo)}>
           {grid(visible.filter((p) => p.source === source.repo))}
         </SourceSection>
       ))}
-      <AddSourceForm onAdded={load} />
+      {filter !== "connectors" && <AddSourceForm onAdded={load} />}
     </div>
   );
 }
@@ -88,8 +92,14 @@ function SourceSection({ source, onRemove, children }: { source: PluginSourceRow
       </div>
       <p className="text-xs text-[var(--muted)]">
         {sk("warning")}
-        {source.elsewhere > 0 && sk("elsewhere", { count: source.elsewhere })}
+        {!source.unsupported?.length && source.elsewhere > 0 && sk("elsewhere", { count: source.elsewhere })}
       </p>
+      {source.unsupported?.map((item, index) => (
+        <div key={index} className="rounded-lg bg-[var(--card-bg)] p-3 text-sm">
+          <p className="font-medium">{item.name}</p>
+          <p className="text-[var(--muted)]">{sk(`unsupported_${item.reason}`)} {item.requirements.join(", ")}</p>
+        </div>
+      ))}
       {children}
     </section>
   );

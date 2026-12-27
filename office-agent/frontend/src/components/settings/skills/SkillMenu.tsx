@@ -1,6 +1,6 @@
 import { sk } from "../../../lib/skillsCopy";
 import { useRef, useState } from "react";
-import { exportSkill } from "../../../lib/rest";
+import { exportSkill } from "../../../lib/pluginRest";
 import { saveBlob } from "../../../lib/slides";
 import { useClickOutside } from "../../../lib/useClickOutside";
 import { MoreIcon } from "../../icons";
@@ -11,6 +11,7 @@ export function SkillMenu({
   enabled,
   removable,
   plugin = false,
+  sourceId,
   onToggle,
   onRemove,
 }: {
@@ -19,7 +20,8 @@ export function SkillMenu({
   removable: boolean;
   /** `label` names a plugin, and Export takes its whole folder. */
   plugin?: boolean;
-  onToggle: () => void;
+  sourceId?: string;
+  onToggle?: () => void;
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -43,7 +45,7 @@ export function SkillMenu({
           role="menu"
           className="absolute right-0 top-full z-20 mt-1 min-w-36 rounded-[10px] border border-[var(--border)] bg-[var(--panel-bg)] py-1 shadow-[var(--shadow)]"
         >
-          <button
+          {onToggle && <button
             type="button"
             role="menuitem"
             className={item}
@@ -53,14 +55,14 @@ export function SkillMenu({
             }}
           >
             {enabled ? sk("disable") : sk("enable")}
-          </button>
+          </button>}
           <button
             type="button"
             role="menuitem"
             className={item}
             onClick={() => {
               setOpen(false);
-              exportSkill(label, plugin)
+              exportSkill(label, plugin, sourceId)
                 .then(({ blob, name }) => saveBlob(blob, name))
                 .catch((error: unknown) => console.error(sk("exportError"), error));
             }}

@@ -1,81 +1,63 @@
+import { useState } from "react";
 import { sk } from "../../../lib/skillsCopy";
-import { ArrowLeftIcon } from "../../icons";
+import type { SkillInfo } from "../../../types/plugins";
 import { ToggleSwitch } from "../../ToggleSwitch";
-import { SOURCE_BYLINE, shortDate, type ListEntry } from "./helpers";
+import { skillSource, canToggle, isBuiltin, shortDate, tabClass, type ListEntry } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
+import { PluginHeader, Requirements } from "./PluginHeader";
+import { ComponentGroups } from "./ComponentGroups";
+import { PackageContents } from "./PackageContents";
 
 type PluginEntry = Extract<ListEntry, { kind: "plugin" }>;
 
-/** An added plugin: what it is, and its skills, each opening its own page. */
-export function InstalledPluginView({
-  entry,
-  onBack,
-  onOpenSkill,
-  onToggle,
-  onRemove,
-}: {
+export function InstalledPluginView({ entry, onBack, onOpenSkill, onToggle, onRemove }: {
   entry: PluginEntry;
   onBack: () => void;
-  onOpenSkill: (name: string) => void;
+  onOpenSkill: (skill: SkillInfo) => void;
   onToggle: () => void;
   onRemove: () => void;
 }) {
   const { info, skills } = entry;
-  const byline = info.author ? sk("author", { name: info.author }) : sk(SOURCE_BYLINE[entry.source]).replace(/^./, (c) => c.toUpperCase());
+  const editable = canToggle(entry);
+  const [files, setFiles] = useState(false);
   return (
-    <div className="flex flex-col gap-5">
-      <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-        <ArrowLeftIcon className="h-4 w-4" /> {sk("yourSkills")}
-      </button>
-      <div className="flex items-center gap-4">
-        <SkillBadge large />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-lg font-semibold">{info.name}</div>
-          <div className="text-sm text-[var(--muted)]">
-            {byline}
-            {info.version && <> &middot; v{info.version}</>} {sk("updated")} {shortDate(entry.updated)}
+    <div className="@container flex flex-col gap-5">
+      <PluginHeader name={info.name} source={skillSource(info)} onBack={onBack} icon={<SkillBadge large />}>
+        {editable && <ToggleSwitch on={entry.enabled} onClick={onToggle} label={entry.enabled ? sk("disable") : sk("enable")} />}
+        <SkillMenu label={info.name} enabled={entry.enabled} removable={!isBuiltin(entry)} plugin sourceId={info.source_id}
+          onToggle={editable ? onToggle : undefined} onRemove={onRemove} />
+      </PluginHeader>
+      <div className="flex flex-wrap border-b border-[var(--border)]">
+        <button type="button" className={tabClass(!files)} aria-pressed={!files} onClick={() => setFiles(false)}>{sk("overview")}</button>
+        {info.source_id && <button type="button" className={tabClass(files)} aria-pressed={files} onClick={() => setFiles(true)}>{sk("contents")}</button>}
+      </div>
+      {files && info.source_id ? <PackageContents name={info.name} sourceId={info.source_id} /> : (
+        <div className="grid grid-cols-1 gap-6 @2xl:grid-cols-[minmax(0,1fr)_12rem]">
+          <div className="flex min-w-0 flex-col gap-5 text-sm leading-relaxed [overflow-wrap:anywhere]">
+            {info.description && <p className="text-[15px]">{info.description}</p>}
+            {!editable && skills.length > 0 && <p>{sk("conflictHint")}</p>}
+            <ComponentGroups items={info.components} skills={skills} onSkill={onOpenSkill} />
+            {info.tools.length > 0 && <p>{sk("builtInTools", { count: info.tools.length, tools: info.tools.join(", ") })}</p>}
+            {info.unused.length > 0 && <p className="text-[var(--muted)]">{sk("unused", { items: info.unused.join(", ") })}</p>}
           </div>
+          <aside className="flex min-w-0 flex-col gap-4 text-sm [overflow-wrap:anywhere]">
+            <div>
+              <h3 className="mb-1 font-semibold">{sk("about")}</h3>
+              {info.author && <p>{sk("author", { name: info.author })}</p>}
+              {info.version && <p>{sk("version", { name: info.version })}</p>}
+              {info.license && <p>{sk("licenseName", { name: info.license })}</p>}
+              {entry.updated && <p>{shortDate(entry.updated)}</p>}
+              <p className="text-[var(--muted)]">{info.source_id}</p>
+            </div>
+            <div>
+              <h3 className="mb-1 font-semibold">{sk("permissions")}</h3>
+              <p className="leading-relaxed text-[var(--muted)]">{sk(skills.length ? "skillAccess" : "declaration")}</p>
+            </div>
+            <Requirements items={info.requirements} />
+          </aside>
         </div>
-        <ToggleSwitch on={entry.enabled} onClick={onToggle} label={entry.enabled ? sk("disable") : sk("enable")} />
-        <SkillMenu label={info.name} enabled={entry.enabled} removable={entry.source !== "builtin"} plugin onToggle={onToggle} onRemove={onRemove} />
-      </div>
-      {info.description && <p className="text-[15px] leading-relaxed">{info.description}</p>}
-      <div>
-        <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-          {sk("skills")} <span className="rounded-full bg-[var(--card-bg)] px-2 py-0.5 text-xs tabular-nums text-[var(--muted)]">{skills.length}</span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {skills.map((skill) => (
-            <button
-              key={skill.name}
-              type="button"
-              title={skill.description}
-              className={`rounded-full border border-[var(--border)] px-3 py-1 text-[13px] hover:bg-[var(--card-bg)] ${
-                skill.enabled ? "" : "text-[var(--muted)] line-through"
-              }`}
-              onClick={() => onOpenSkill(skill.name)}
-            >
-              {skill.name}
-            </button>
-          ))}
-        </div>
-      </div>
-      {info.tools.length > 0 && (
-        <p className="text-sm text-[var(--muted)]">
-          {sk("builtInTools", { count: info.tools.length, tools: info.tools.join(", ") })}
-        </p>
-      )}
-      {info.unused.length > 0 && (
-        <p className="text-sm text-[var(--muted)]">
-          {sk("unused", { items: formatList(info.unused) })}
-        </p>
       )}
     </div>
   );
-}
-
-function formatList(items: string[]): string {
-  if (items.length <= 1) return items.join("");
-  return sk("list", { name: items.slice(0, -1).join(", "), detail: items[items.length - 1] });
 }

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 test("Discover lists hosted connectors with their icons, and a page shows tools and who makes it", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Plugins", exact: true }).click();
   await page.getByText("Connectors", { exact: true }).first().click();
 
   // Yours holds only what was added.

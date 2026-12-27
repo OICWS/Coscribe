@@ -1,37 +1,43 @@
 import { sk } from "../../../lib/skillsCopy";
-import { useEffect, useMemo, useState } from "react";
-import { getSkillFileContent, getSkillFiles, getTools } from "../../../lib/rest";
-import type { SkillInfo } from "../../../types/settings";
-import { ArrowLeftIcon } from "../../icons";
+import { useEffect, useState } from "react";
+import { getTools } from "../../../lib/rest";
+import { getSkillFileContent, getSkillFiles } from "../../../lib/pluginRest";
+import type { SkillInfo } from "../../../types/plugins";
+import { ListSkeleton } from "../../Skeleton";
+import { primaryButtonClass } from "../SettingRow";
+import { PluginHeader } from "./PluginHeader";
 import { ToggleSwitch } from "../../ToggleSwitch";
-import { SOURCE_BYLINE, PREVIEWABLE, extension, shortDate, buildFileTree, tabClass } from "./helpers";
+import { skillSource, isSelected, PREVIEWABLE, extension, shortDate, tabClass } from "./helpers";
 import { SkillBadge } from "./badges";
 import { SkillMenu } from "./SkillMenu";
-import { FileTreeView } from "./FileTree";
-import { FileViewer } from "./FileViewer";
+import { ContentBrowser } from "./PackageContents";
 
 export function SkillDetailView({
   skill,
   backLabel,
   onBack,
+  onSelect,
   onToggle,
   onRemove,
 }: {
   skill: SkillInfo;
   backLabel: string;
   onBack: () => void;
+  onSelect: () => void;
   onToggle: () => void;
   onRemove: () => void;
 }) {
-  const [tab, setTab] = useState<"overview" | "contents">("contents");
+  const [tab, setTab] = useState<"overview" | "contents">("overview");
   const [files, setFiles] = useState<string[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [mentionedTools, setMentionedTools] = useState<string[]>([]);
 
+  const activeSource = isSelected(skill);
+  const inspectable = activeSource || !!skill.source_id;
   useEffect(() => {
+    if (!inspectable) return;
     let cancelled = false;
-    getSkillFiles(skill.name)
+    getSkillFiles(skill.name, skill.source_id)
       .then((result) => {
         if (cancelled) return;
         setFiles(result.files);
@@ -41,14 +47,14 @@ export function SkillDetailView({
     return () => {
       cancelled = true;
     };
-  }, [skill.name]);
+  }, [skill.name, skill.source_id, inspectable]);
 
   // Which of coscribe's tools the skill names, from its text files only.
   useEffect(() => {
-    if (tab !== "overview" || !files) return;
+    if (!inspectable || tab !== "overview" || !files) return;
     let cancelled = false;
     const textFiles = files.filter((path) => PREVIEWABLE.has(extension(path))).slice(0, 40);
-    Promise.all([getTools(), ...textFiles.map((path) => getSkillFileContent(skill.name, path))])
+    Promise.all([getTools(), ...textFiles.map((path) => getSkillFileContent(skill.name, path, skill.source_id))])
       .then(([tools, ...contents]) => {
         if (cancelled) return;
         const text = contents.map((c) => ("content" in c ? c.content : "")).join("\n");
@@ -58,40 +64,41 @@ export function SkillDetailView({
     return () => {
       cancelled = true;
     };
-  }, [tab, files, skill.name]);
+  }, [tab, files, skill.name, skill.source_id, inspectable]);
 
-  const tree = useMemo(() => buildFileTree(files ?? []), [files]);
   const removable = skill.source !== "builtin" && !skill.plugin;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-5">
-      <button type="button" className="flex w-fit items-center gap-2 text-[15px] text-[var(--fg)] hover:opacity-70" onClick={onBack}>
-        <ArrowLeftIcon className="h-4 w-4" /> {backLabel}
-      </button>
-      <div className="flex items-center gap-4">
-        <SkillBadge large />
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-lg font-semibold">{skill.name}</div>
-          <div className="text-sm text-[var(--muted)]">
-            {skill.plugin ? sk("part", { name: skill.plugin }) : sk(SOURCE_BYLINE[skill.source]).replace(/^./, (c) => c.toUpperCase())} {sk("updated")}{" "}
-            {shortDate(skill.updated)}
+    <div className="@container flex h-full min-h-0 flex-col gap-5">
+      <PluginHeader name={skill.name} onBack={onBack} backLabel={backLabel} icon={<SkillBadge large />}
+        source={skillSource(skill)}>
+        {activeSource && <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? sk("disable") : sk("enable")} />}
+        {activeSource && removable && <SkillMenu label={skill.name} sourceId={skill.source_id} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
+      </PluginHeader>
+      {skill.conflict && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[var(--card-bg)] p-4 text-sm">
+          <div className="min-w-0 flex-1 basis-44">
+            <p className="font-medium">{activeSource ? sk("selected") : sk("conflictHint")}</p>
+            <p className="break-all text-[var(--muted)]">{skill.source_id}</p>
           </div>
+          {!activeSource && skill.source_id && <button type="button" className={primaryButtonClass} onClick={onSelect}>{sk("selectSource")}</button>}
         </div>
-        <ToggleSwitch on={skill.enabled} onClick={onToggle} label={skill.enabled ? sk("disable") : sk("enable")} />
-        {removable && <SkillMenu label={skill.name} enabled={skill.enabled} removable onToggle={onToggle} onRemove={onRemove} />}
-      </div>
-      <div className="flex border-b border-[var(--border)]">
+      )}
+      <div className="flex flex-wrap border-b border-[var(--border)]">
         <button type="button" className={tabClass(tab === "overview")} onClick={() => setTab("overview")}>
           {sk("overview")}
         </button>
-        <button type="button" className={tabClass(tab === "contents")} onClick={() => setTab("contents")}>
+        {inspectable && <button type="button" className={tabClass(tab === "contents")} onClick={() => setTab("contents")}>
           {sk("contents")}{files ? <span className="text-[var(--muted)]"> &middot; {files.length}</span> : null}
-        </button>
+        </button>}
       </div>
 
       {tab === "overview" ? (
         <div className="flex flex-col gap-4">
           <p className="text-[15px] leading-relaxed">{skill.description}</p>
+          <p className="text-sm text-[var(--muted)]">
+            {skill.plugin ? sk("part", { name: skill.plugin }) : sk("kind_skill")} {sk("updated")} {shortDate(skill.updated)}
+          </p>
           {skill.source === "anthropic" && (
             <p className="text-sm text-[var(--muted)]">
               {sk("licenseInfo")}
@@ -111,33 +118,10 @@ export function SkillDetailView({
           )}
         </div>
       ) : files === null ? (
-        <p className="py-6 text-center text-sm text-[var(--muted)]">{sk("loading")}</p>
+        <ListSkeleton label={sk("loading")} />
       ) : (
-        <div className="flex min-h-[420px] flex-1 overflow-hidden rounded-xl border border-[var(--border)]">
-          <div className="w-60 shrink-0 overflow-y-auto border-r border-[var(--border)] bg-[var(--card-bg)]/40 p-2">
-            <FileTreeView
-              node={tree}
-              prefix=""
-              depth={0}
-              selectedPath={selected}
-              collapsed={collapsed}
-              onToggleDir={(path) =>
-                setCollapsed((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(path)) next.delete(path);
-                  else next.add(path);
-                  return next;
-                })
-              }
-              onSelectFile={setSelected}
-            />
-          </div>
-          {selected ? (
-            <FileViewer source={skill.name} path={selected} load={(path) => getSkillFileContent(skill.name, path)} />
-          ) : (
-            <p className="p-5 text-sm text-[var(--muted)]">{sk("noFiles")}</p>
-          )}
-        </div>
+        <ContentBrowser files={files} source={skill.source_id ?? skill.name} selected={selected} onSelect={setSelected}
+          load={(path) => getSkillFileContent(skill.name, path, skill.source_id)} />
       )}
     </div>
   );
