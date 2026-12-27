@@ -7,14 +7,17 @@ a conversation. `AGENTS.md` points here; the rules for one change (branches, che
 
 ## Roles
 
-Use the current queue and latest confirmed decisions in [#1341](https://github.com/OICWS/Coscribe/issues/1341)
-together with the live PRs. Several sessions share a GitHub account.
+Before starting, read the [current roles and temporary rules](https://github.com/OICWS/Coscribe/issues/2063): who does what now, and
+rules with an end date. Only its body counts, only Collins approves a change to it, and it cannot
+loosen a check. While it names another agent for a role below, that agent has the role. A rule there
+that holds for over two weeks moves here. Then read the Plan issue (linked in [plan.md](plan.md)) and the
+live PRs. Several sessions share a GitHub account.
 Labels such as `codex` and `duet` name the owner and do not grant merge rights.
 
 | Who | Responsibility |
 |---|---|
 | Collins | The maintainer. Makes the final decisions on direction, batches, exceptions and releases. Reviews frontend screenshots. Only Collins may raise the limits in decision 0009 or apply `loosening-approved`. |
-| The executors | Whoever Collins assigns work to in #1341. Each implements its part of the confirmed batch or a confirmed defect in #1609, opens a separate PR per item and addresses review findings. Runs formal benchmarks only when assigned, under the existing approvals, budgets and stop rules. |
+| The executors | Whoever is assigned work in the Plan issue. Each implements its part of the confirmed batch or a confirmed defect in the bug register, opens a separate PR per item and addresses review findings. Runs formal benchmarks only when assigned, under the existing approvals, budgets and stop rules. |
 | Codex | Reviews the head of every PR independently ("Review and merge"), and is an executor when Collins assigns it work. |
 | Duet | The only agent that merges, whatever kind of PR it is. Works through the merge checklist, syncs branches and resolves their merge conflicts. |
 | dots | Researches Office tasks, tests the Web app, records defects and may fix the confirmed ones, relays approved batches, looks for problems in open PRs and takes screenshots. |
@@ -22,7 +25,10 @@ Labels such as `codex` and `duet` name the owner and do not grant merge rights.
 Rules name agents, never one of an agent's sessions: Collins decides which session does what.
 "The planner" is whoever plans with Collins at the time: reviews the evidence, sets priorities
 with Collins's approval, writes the batch and its handoff prompts, and records confirmed
-decisions in #1341.
+decisions in the Plan issue.
+
+To ask Claude something on GitHub, Collins writes `@claude`. It answers and changes no code. No
+other agent writes `@claude`: each mention uses the maintainer's Claude quota.
 
 dots does not direct other agents. It may forward only the batch and handoff prompts that the planner
 wrote and Collins approved, unchanged. See “Reports from dots” for the separate defect path.
@@ -44,15 +50,35 @@ own PR. Only Collins names a replacement when Duet cannot merge (decision 0089).
 | Why the system is shaped as it is | `docs/decisions/`, `ARCHITECTURE.md`, component cards | The PR that changes it |
 | Ideas and findings nobody has committed to | `docs/plan.md` | Anyone |
 
+Issues, PRs, comments and commit messages are in English.
+
 A comment is an event, not a store: when it holds something that stays true, fold it into the body
 or description too. GitHub Projects is not used.
 
 ## The Plan issue and the Backlog
 
-#1341 records the confirmed batch queue, decisions and items waiting on Collins. Use the
-sub-issue order for assigned work and the current queue for batch scope, order and dependencies.
-The planner records changes agreed with Collins. Executors propose changes in the relevant issue.
-Confirmed defects follow #1609 separately.
+The Plan issue holds one batch: one line per task with its goal, owner, status and PR, plus open
+questions and decisions in force. Only the planner edits it, when scope, order or status changes.
+Commit and run numbers, test counts and progress go in the PR. It closes with its batch, and the
+next batch gets a new one; `docs/plan.md` is the only document that names its number.
+Executors propose changes in the relevant issue.
+
+The other standing issues:
+
+| Issue | Holds |
+|---|---|
+| [#2063](https://github.com/OICWS/Coscribe/issues/2063) | Current roles and temporary rules |
+| [#2064](https://github.com/OICWS/Coscribe/issues/2064) | Recurring maintenance: how often, who, last done, next due |
+| [#2065](https://github.com/OICWS/Coscribe/issues/2065) | Bug register: one row per confirmed defect. Replaced when it reaches 100 rows |
+| [#2024](https://github.com/OICWS/Coscribe/issues/2024) | Checks that need real Windows or Office, run in batches |
+| [#1533](https://github.com/OICWS/Coscribe/issues/1533) | dots's daily report and research proposals |
+
+Recurring work lives only in #2064. Its results go in a PR, the bug register or the daily report,
+never in comments there. Work that a workflow already does is only linked. A task has at most one
+unmerged PR and posts nothing when it finds nothing.
+
+An issue body says what is true now, in at most about 8,000 characters. An open issue idle for 30
+days is closed, merged into another or moved to a line in `docs/plan.md`.
 
 Status (set through the REST API, see "Tool notes"): `Backlog` (open, not assigned), `Todo`
 (owner label set), `In progress` (claimed), `In review` (its PR is open), closed as `Done` or
@@ -111,8 +137,7 @@ problems is welcome; fixing all of them inside one task is not.
    smallest change, and leave the rest to the replacement.
 6. **Checks on a hot path state their cost.** A new check on a save, load or edit path reports
    its measured time against `main` in the PR; more than 10% needs a reason there.
-7. **Work in plan order.** Take the top open, unblocked sub-issue of #1341 that carries your
-   label. Something more urgent goes to the planner as a finding, not into your current task.
+7. **Work in plan order.** Take the top open, unblocked item of the Plan issue that is yours. Something more urgent goes to the planner as a finding, not into your current task.
 8. **Follow the declared dependencies.** Each item has `Depends on: #N` or `Depends on: none`.
    The planner splits work by component (`docs/components.md`), so two executors never have open
    work in the same one. Where that cannot be avoided, one item depends on the other.
@@ -124,8 +149,8 @@ problems is welcome; fixing all of them inside one task is not.
    its PR to `main` and repeat the checks on the resulting head before it merges.
    Take other unblocked items while waiting and address red checks and review findings.
    Once all executable work is done and only external checks, screenshots, approval or
-   merges remain, post one checkpoint in #1341, starting with your prefix ("Comments"), with each PR, head, results and
-   remaining blockers. End the session unless explicitly asked to keep monitoring.
+   merges remain, post one checkpoint in the daily report #1533, starting with your prefix ("Comments"), with
+   each PR, its result and remaining blockers. End the session unless explicitly asked to keep monitoring.
 9. **Do not wait for CI.** Once the PR is pushed and `@codex review` is commented, take the next
    independent item; CI on a code PR takes about half an hour. Before starting each new item,
    look at your open PRs: a red required check or a review finding on one is fixed first, as a new
@@ -138,6 +163,14 @@ problems is welcome; fixing all of them inside one task is not.
 | `data-loss` | A user's file or data can be lost or corrupted | `normal` plus the failure paths that lose data and an integrity check of the result |
 | `architecture` | A change across components or of a shared contract | `data-loss` plus integration across the components and fault injection where it fails |
 | `selection` | Choosing a technology or approach | A written comparison with measurements, before any production code |
+
+**What you could not verify is tested later, not left.** Test before the merge whatever CI or a cloud
+session can test. Mark each remaining "Not verified" line `Windows`, `Office`, `real model` or
+`external account`. At the merge the merger adds it to the matching scenario in #2024, without a
+second row for the same scenario. A real-model line is tested in the weekly quality run (#2064).
+Windows and Office lines are tested together on Collins's computer, when Collins starts the run: before a
+release or once about five important scenarios wait, at most weekly. A pass deletes the line, a failure goes to the bug register,
+and a manual check done for the second time becomes a script where it can.
 
 ## Before you change a shared interface, open a PR or finish
 
@@ -222,13 +255,13 @@ Only the merger does that, for an accepted PR.
 
 ## Planning a batch
 
-Planner prepares the next batch with Collins and records the confirmed queue in #1341.
+Planner prepares the next batch with Collins and records the confirmed queue in the Plan issue.
 When Collins relays the batch to an agent, Planner writes that agent's prompt and a Chinese
 handoff. dots may relay them verbatim. It cannot add tasks, change the order, alter dependencies or relax acceptance.
 Proposed changes go back to Planner and Collins. An earlier batch may still have open PRs.
 Keep their dependencies explicit.
 
-- Take the open sub-issues of #1341 in order; an item is an issue's "Next task" section with
+- Take the open items of the Plan issue in order; an item is an issue's "Next task" section with
   done-when, tier, budget and reasoning effort. Where an issue has none, write it from the
   issue's goal and its latest audit, within that goal. Add confirmed dots findings.
 - Prefer batches as large as the goal, dependencies and budgets allow. Group enough ready
@@ -237,22 +270,23 @@ Keep their dependencies explicit.
   item. Include the checkpoint and stopping rule from rule 8 in any handoff prompt.
 - Accept or send back an executor's audit or design comment within the goal of its issue; close
   an issue whose done-when holds, with one line on where it shipped.
-- Stop and label `needs-maintainer` instead of planning, for anything the "Decided" list of
-  #1341 does not already settle: a change of direction or of the pillar order, a new large
+- Stop and label `needs-maintainer` instead of planning, for anything the decisions in
+  the Plan issue do not already settle: a change of direction or of the pillar order, a new large
   design or its first slice over two days, relaxing a done-when gate, a release or publication,
   a new kind of work for dots, or spending on a paid model route. Collins decides these items.
 
 ## Reports from dots
 
-dots posts one `[dots] Test session` in #1539 per Web session during DeepSeek's off-peak hours.
-#1533 receives one `[dots] Daily report` per day, research proposals and reports on assigned measurements. The planner maintains both briefs.
+#1533 receives one `[dots] Daily report` per day, which includes the day's Web test sessions,
+research proposals and reports on assigned measurements. There are no hourly reports. The planner
+maintains its brief.
 Keep their report formats, shared budgets and stop rules. Send a separate `[dots] Urgent`
 report immediately for data loss, a security problem or a broken `main`. The planner checks
 for urgent reports whenever it checks open PRs and at least every four hours while working,
 and handles them at once.
 
-Confirmed defects bypass planning triage. In [#1609](https://github.com/OICWS/Coscribe/issues/1609),
-dots keeps one row per defect with its symptom, sample file, status and PR link. A
+Confirmed defects bypass planning triage. In the bug register
+[#2065](https://github.com/OICWS/Coscribe/issues/2065), dots keeps one row per defect with its symptom, sample file, status and PR link. A
 `[dots] Bug N` comment gives the reproduction steps and proposed fix. dots may implement the fix
 and open the PR. Fixes in one component share one PR, and at most 16 dots PRs are open at a time (temporary, normally 8).
 It leaves alone the defects named in the current batch and the
@@ -265,11 +299,11 @@ entry and accounts for the remaining findings (`F1`, `F2`, ...).
 | Finding | Planner's action |
 |---|---|
 | Already tracked | Add the new evidence to that issue or PR in a `[Planner]` comment if it adds something |
-| A user problem with evidence | Check uncertain reports, then use “Changing the plan” for proposed work. Confirmed defects go to #1609. |
+| A user problem with evidence | Check uncertain reports, then use “Changing the plan” for proposed work. Confirmed defects go to the bug register. |
 | A choice for the maintainer | That issue with `needs-maintainer` |
 | Evidence missing or unclear | Ask in the triage comment; dots answers in its next report |
 | A competitor change or an idea | A line in `docs/plan.md`, a comment on the research issue it bears on, or nothing |
-| A real test file | Check its licence and content first. Follow the assignment in #1341 for any benchmark work. |
+| A real test file | Check its licence and content first. Follow the assignment in the Plan issue for any benchmark work. |
 | Not worth acting on | Dropped, with the reason in one line |
 
 Then the planner posts one `[Planner] Triaged through <date>` comment in that issue: one
@@ -292,7 +326,14 @@ keep the relevant status, label or dependency current. Notifications alone are u
 
 ## Decisions
 
-1. A disagreement goes in the issue or PR with the `needs-maintainer` label; the maintainer decides.
+1. **Agents decide technical questions themselves**: implementation, bug fixes, tests, refactors,
+   dependency upgrades, CI, clean-up of issues and branches, and disagreements about any of these. Take
+   the safer, simpler option and give the reason in the PR.
+   **Collins decides** direction; promises to users; visible UI changes; permissions, security and
+   deleting user data; money, accounts and keys; releases and loosened checks; use of their computer.
+   These go on the issue or PR with `needs-maintainer`, and reach Collins once a day in one table: the options,
+   the recommendation, and what happens without an answer. Without one, follow the recommendation where it can be
+   undone and wait where it cannot. Report data loss, a leak or a `main` that stays red at once.
 2. **Every decision the maintainer makes is recorded** in the body of the related issue or PR,
    whether they took the AI's recommendation or chose something else. It starts `**Decision:**`
    and states the question, the options offered, what was chosen and by whom, and why in a short
@@ -318,7 +359,7 @@ keep the relevant status, label or dependency current. Notifications alone are u
    The executor fixes it or answers. The agent that placed the hold rechecks the new head, comments
    the result and removes the label. Nobody else removes it, except Collins, who also decides
    a hold that is disputed or that nobody rechecks within a day. Smaller findings are ordinary
-   comments and never hold a PR. A problem found after the merge is a new defect (#1609);
+   comments and never hold a PR. A problem found after the merge is a new defect (bug register);
    a merged PR is not reopened.
 4. **Test a group on the latest `main`, then merge it one at a time.** Finish one merge before
    starting the next. Every PR passes the merge candidate before it merges. This needs no push to the
@@ -357,7 +398,7 @@ keep the relevant status, label or dependency current. Notifications alone are u
    1. *Ready.* Skip drafts (still being worked on) and PRs with the `hold` label. Respect any
       required maintainer or live check. Duet's own PR first needs a clean review
       of the current head by another agent. For a Bug PR require both the exact
-      marker `Fixes bug N in #1609` in the PR description and a regression test on the
+      marker `Fixes bug N in #<register>` (the register that holds its row) in the PR description and a regression test on the
       reported sample that fails before the fix and passes afterwards. If the fix and a
       batch PR touch the same file, merge the batch PR first, then sync the fix with
       `main` and recheck it. For stacked PRs, verify that the prerequisite merged first
@@ -376,7 +417,7 @@ keep the relevant status, label or dependency current. Notifications alone are u
       the item's done-when and the PR text checks must pass.
    6. *Full checks on the latest main.* The merge candidate passed for this
       head on the current `main` (rule 4). When several PRs are ready, one run covers them in
-      #1341 queue order; still merge them one by one.
+      Plan issue order; still merge them one by one.
    7. *Merge.* Read the labels again right before this step: a `hold` added seconds ago may
       not have turned the check red yet.
       For PRs outside the E2E paths, once items 1 and 3–6 hold and required checks
