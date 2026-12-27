@@ -69,6 +69,7 @@ from ..code_runtime import (
 from ..config import Settings
 from ..conversation import ArtifactRegistry, ChatSessionLG, ThreadMetaStore
 from ..runtime import (
+    DEFAULT_ENVIRONMENT,
     LLMClient,
     ToolMetadata,
     empty_hooks_config,
@@ -93,6 +94,7 @@ from ..runtime_lg import (
 from ..state_files import StateUnreadable, UnreadableChat
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import (
+    SCHEDULED_THREAD_PREFIX,
     SkillInfo,
     enabled_skill_names,
     load_builtin_skills,
@@ -496,15 +498,7 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
         # folders are few and cheap to stat.
         return {s.name: s for s in load_builtin_skills() + load_skills(settings.skills_dir)}
 
-    # load_skills(settings.skills_dir) above creates the directory as a
-    # side effect (see skills.py's _scan_skills_dir) -- that used to
-    # happen for free the moment the old eager `skills_by_name = {...}`
-    # snapshot was built at startup. Now that the scan is lazy (only on
-    # an actual GET/WS call), nothing guarantees it exists yet -- e.g.
-    # /api/browse-dirs listing settings.workspace_root right after
-    # startup, before any skills endpoint has ever been hit, wouldn't
-    # see it. One throwaway call here keeps that startup-time side
-    # effect intact without bringing back the staleness bug.
+    # The initial scan creates the skills directory before /api/browse-dirs can list it.
     _skills_by_name()
 
     def _enabled_skills() -> set[str]:
@@ -537,17 +531,30 @@ def create_app_lg(settings: Settings | None = None) -> FastAPI:
             connector_directory=connector_directory,
             notify=agent_notifier(background_events, thread_files.title_sidecar_path),
             loop=loop,
+            defer_listeners=True,
         )
+
+    async def _open_session(thread_id: str, folders: list[Path]) -> ChatSessionLG:
+        tools = connectors.session_extra_tools(folders[0] if folders else settings.workspace_root)
+        loop = asyncio.get_running_loop()
+        return await run_in_threadpool(_build_session, thread_id, folders, tools, loop)
 
     async def _get_session(thread_id: str) -> ChatSessionLG:
         async with session_locks.setdefault(thread_id, asyncio.Lock()):
             if thread_id not in sessions:
-                folders = thread_files.resolve_folders(thread_id)
-                root = folders[0] if folders else settings.workspace_root
-                tools = connectors.session_extra_tools(Path(root))
-                sessions[thread_id] = await run_in_threadpool(
-                    _build_session, thread_id, folders, tools, asyncio.get_running_loop()
-                )
+                initial = thread_files.resolve_folders(thread_id)
+                session = await _open_session(thread_id, initial)
+                # The first choice moves only registered sessions. Recheck after each build
+                # so only the session with the right tools takes callbacks on the server loop.
+                while (
+                    not initial
+                    and not thread_id.startswith(SCHEDULED_THREAD_PREFIX)
+                    and session.environment == DEFAULT_ENVIRONMENT
+                    and (current := thread_files.resolve_folders(thread_id)) != session.folders
+                ):
+                    session = await _open_session(thread_id, current)
+                sessions[thread_id] = session
+                session.activate_listeners()
                 session_starts.start(thread_id, scheduler.track_background)
             return sessions[thread_id]
 
