@@ -1,7 +1,7 @@
 # 0071: GitHub is the shared memory between sessions
 
 Status: proposed (2026-12-12, at the maintainer's request). Changes 0070:
-`docs/workflow.md` rules on status comments and task-card difficulty.
+`docs/workflow.md` rules on status comments and task-card difficulty. Claiming a task: changed by 0101.
 
 ## Context
 Work is done by cloud Claude and Codex sessions that cannot read each other's chats and end after
