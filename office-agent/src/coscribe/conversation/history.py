@@ -57,10 +57,11 @@ def _is_compaction_summary(message: Any) -> bool:
 
 
 close_orphaned_tool_calls = chat_turn.close_orphaned_tool_calls
-Saved = Callable[[str | None], Awaitable[None]]
-
-
 logger = logging.getLogger(__name__)
+
+
+class Saved(Protocol):
+    async def __call__(self, message_id: str | None, *, failed: bool = False) -> None: ...
 
 
 class CheckpointUpkeep:
@@ -517,7 +518,7 @@ class ConversationHistory:
             # Old tabs cannot correlate a receipt or prove which message they selected.
             return None
 
-        async def acknowledge(message_id: str | None) -> None:
+        async def acknowledge(message_id: str | None, *, failed: bool) -> None:
             page = await chat_turn.committed_history(self._host.checkpointer, self._host.config)
             if not page or not message_id or view_id != self._view_id:
                 return
@@ -529,6 +530,12 @@ class ConversationHistory:
             # can change what is on screen even when the new input is unambiguous.
             expected = before.content[:cut] if before else ()
             matches = current.users[-1:] == (message_id,) and current.content[:-1] == expected
+            if matches and failed and page.paused and not self._host._approvals.open_prompts:
+                # A failed model task leaves pending writes too. The turn still holds the
+                # lock. Reconnect's repair skips interrupts and creates a new checkpoint,
+                # so verify the saved input again before binding the view to it.
+                if await close_orphaned_tool_calls(self._host.lg_agent, self._host.config):
+                    return await acknowledge(message_id, failed=False)
             if matches:
                 self._view = current
             if not request_id:
@@ -551,9 +558,9 @@ class ConversationHistory:
                 if displaced:
                     await websocket.send_json({"type": "tasks_changed"})
 
-        async def saved(message_id: str | None) -> None:
+        async def saved(message_id: str | None, *, failed: bool = False) -> None:
             try:
-                await acknowledge(message_id)
+                await acknowledge(message_id, failed=failed)
             except Exception:  # A lost receipt must not hide the reply.
                 logger.warning("Could not verify the saved input", exc_info=True)
 

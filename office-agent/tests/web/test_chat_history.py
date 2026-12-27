@@ -824,3 +824,81 @@ def test_reconnected_ordinal_cannot_edit_or_rewind_a_replacement(
             assert entries[0]["message_id"] == receipt["message_id"]
             assert [e["text"] for e in entries] == ["replacement", "two", "continue", "three"]
         assert len(model.received) == 3
+
+
+@pytest.mark.parametrize("edit", [False, True])
+def test_failed_reply_still_allows_changing_its_saved_input_on_the_same_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: bool
+) -> None:
+    class FailsOnce(FakeToolCallingChatModel):
+        failed: bool = False
+
+        def _stream(self, *args, **kwargs):
+            if self.i == 1 and not self.failed:
+                self.failed = True
+                raise ValueError("Synthetic provider error")
+            yield from super()._stream(*args, **kwargs)
+
+    model = FailsOnce(responses=[AIMessage("first reply"), AIMessage("edited reply")])
+    path = "/ws/failed-reply?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            view = _receive_until(ws, "history")[-1]["view_id"]
+            keys = []
+            for request, end in (("first", "tasks_changed"), ("second", "error")):
+                ws.send_json({"type": "user_message", "text": "same", "request_id": request})
+                events = _receive_until(ws, end)
+                [saved] = [event for event in events if event["type"] == "message_saved"]
+                assert saved["view_id"] == view and saved["request_id"] == request
+                keys.append(saved["message_id"])
+            assert model.failed and keys[0] != keys[1]
+            target = {"message_id": keys[1], "view_id": view}
+            if edit:
+                ws.send_json(
+                    {"type": "edit_message", "text": "new", "request_id": "edit", **target}
+                )
+                while (event := ws.receive_json())["type"] != "message_saved":
+                    assert event["type"] != "error"
+                assert event["request_id"] == "edit" and event["message_id"] not in keys
+                keys[1] = event["message_id"]
+                _receive_until(ws, "tasks_changed")
+            else:
+                ws.send_json({"type": "rewind_message", **target})
+                assert ws.receive_json() == {"type": "rewound", "index": 1, **target}
+                keys.pop()
+        with client.websocket_connect(path) as ws:
+            entries = _receive_until(ws, "history")[-1]["entries"]
+            assert [e["message_id"] for e in entries if e["kind"] == "user"] == keys
+            assert [e["text"] for e in entries] == ["same", "first reply"] + (
+                ["new", "edited reply"] if edit else []
+            )
+        assert model.i == (2 if edit else 1)
+
+
+def test_a_pending_approval_still_blocks_rewinding_a_saved_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .helpers import _tool_call
+
+    call = _tool_call("waiting", "Write", {"path": "sample.txt", "content": "draft"})
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage("first reply"), AIMessage("", tool_calls=[call]), AIMessage("denied")]
+    )
+    path = "/ws/approval-before-rewind?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            view = _receive_until(ws, "history")[-1]["view_id"]
+            ws.send_json({"type": "user_message", "text": "first", "request_id": "one"})
+            events = _receive_until(ws, "tasks_changed")
+            [key] = [e["message_id"] for e in events if e["type"] == "message_saved"]
+            ws.send_json({"type": "user_message", "text": "write", "request_id": "two"})
+            pending = _receive_until(ws, "approval_required")[-1]
+            ws.send_json({"type": "rewind_message", "message_id": key, "view_id": view})
+            assert ws.receive_json()["type"] == "error"
+            replay = _receive_until(ws, "history")[-1]
+            assert replay["entries"][0]["message_id"] == key
+            assert _receive_until(ws, "approval_required")[-1]["id"] == pending["id"]
+            ws.send_json({"type": "approval_response", "id": pending["id"], "approved": False})
+            events = _receive_until(ws, "tasks_changed")
+            assert [e["text"] for e in events if e["type"] == "agent_message"] == ["denied"]
+        assert model.i == 3 and not (tmp_path / "workspace" / "sample.txt").exists()

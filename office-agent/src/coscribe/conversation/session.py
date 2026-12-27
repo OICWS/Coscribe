@@ -102,9 +102,9 @@ from .workflow_drafting import WorkflowDrafting
 logger = logging.getLogger(__name__)
 
 
-async def _acknowledge_input(turn_input: chat_turn.ChatInput, saved: Saved | None) -> None:
+async def _confirm(turn: chat_turn.ChatInput, saved: Saved | None, *, failed: bool = False) -> None:
     if saved is not None:
-        await saved(turn_input.message.id)
+        await saved(turn.message.id, failed=failed)
 
 
 # Tests construct the channel by this name.
@@ -1242,7 +1242,7 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                await _acknowledge_input(turn_input, saved)
+                await _confirm(turn_input, saved, failed=True)
                 with contextlib.suppress(Exception):  # The tab may have closed mid-turn.
                     await websocket.send_json(failed_turn_event(exc))
                 return
@@ -1255,7 +1255,7 @@ class ChatSessionLG(PermissionModes):
                 if memory := self._assembly.memory_turn:
                     await asyncio.to_thread(memory.capture)
         await websocket.send_json({"type": "agent_message", "text": shown})
-        await _acknowledge_input(turn_input, saved)
+        await _confirm(turn_input, saved)
         # self._last_usage_metadata is set by _stream_turn (see its
         # docstring) -- None if the model never populated usage_metadata at
         # all, in which case the event is omitted entirely rather than
