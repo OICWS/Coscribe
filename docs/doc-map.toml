@@ -111,6 +111,7 @@ covers = [
 path = "docs/workflow.md"
 covers = [
   "office-agent/scripts/pr_task.py",
+  "office-agent/scripts/pr_size.py",
   ".github/PULL_REQUEST_TEMPLATE.md",
   ".github/workflows/pr-text.yml",
   "office-agent/scripts/pr_governance.py",

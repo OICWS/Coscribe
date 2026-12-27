@@ -19,7 +19,8 @@ It holds one batch of at most about 25 tasks, one row each:
   `49-1a` and `49-1b`.
 - A row has one owner, or none while it waits. Never two. No executor assigns
   itself, and no label or issue status claims a task.
-- Split work by component (`docs/components.md`), so two owners never change the same files. Where
+- Split work by component (`docs/components.md`), so two owners never change the same files. A task that needs more
+  than about 600 changed lines, or has two topics, becomes two rows. Where
   that cannot be avoided, one row depends on the other.
 - Above the table: the batch's goal, open questions and decisions in force. Commit and run numbers,
   test counts and progress go in the PR.
@@ -109,6 +110,8 @@ Linux and Windows run once, in the merge candidate (decision 0092).
    as the `full-checks` status. Group up to 10 ready PRs that are small and don't touch the same
    files, and at most 5 when one is large or risky. A new run cancels the one before it. If the group fails and the log does not name the PR at fault, add `-f separately=true`: that
    tests after each PR in turn. Leave out the PR that fails and dispatch the rest again.
+   Adding `-f full_prefix=true` to that also runs the full Linux checks after each PR, which a selected run can
+   miss. It is optional and slow: use it when a batch changes CI or test selection.
 
    Before the first merge compare `gh api repos/{owner}/{repo}/commits/main --jq .sha`
    with the recorded base. The run's summary lists `main`'s tree after each merge. Before

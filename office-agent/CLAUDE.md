@@ -146,7 +146,7 @@ Nothing is pushed to `main` directly.
   `frontend/src/types/*.ts`), look at the open PRs; if someone is changing the
   same part, tell the maintainer instead of racing.
 - One area per PR, about 600 changed lines at most (generated catalogs and
-  icons excepted). Land partial work behind an unused code path ("part 1:
+  icons excepted). `PR text` warns above that (`scripts/pr_size.py`): split it or say why not. Land partial work behind an unused code path ("part 1:
   nothing applies it yet") by default. Under `docs/workflow.md`, "Starting a task", an executor may
   stack on its own open PR from the same batch. Merge the prerequisite first, then sync, retarget and recheck on `main`.
 - The description names the documents the change was checked against: `docs/doc-map.toml` maps

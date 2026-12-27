@@ -9,6 +9,8 @@ about who merges, and nothing stopped two agents from taking one task (decision 
 - Rules name roles. Who has them is only in #2063.
 - `scripts/pr_task.py`, a step of `PR text`: a pull request names its task's ID, and two open ones never
   share one. It only reports for now.
+- `scripts/pr_size.py` warns about a pull request over about 600 changed lines. An independent check of recent
+  merges found three of 2,000 to 3,300 lines, and the largest had an unnoticed side effect.
 - The advisory report no longer compares owner labels on issues (`CLAIM`).
 
 ## Not verified
