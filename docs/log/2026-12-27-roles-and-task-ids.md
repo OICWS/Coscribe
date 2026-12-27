@@ -12,7 +12,9 @@ about who merges, and nothing stopped two agents from taking one task (decision 
 - The advisory report no longer compares owner labels on issues (`CLAIM`).
 
 ## Not verified
-- real model: the text was tried with two vendors (Claude and DeepSeek), each with and without a task. All four
+- real model: the text was tried with two vendors (Claude and DeepSeek), each with and without a task. All
+  four named role, task, files, stop rule and merger correctly, and the two without a task did not start.
+  None carried a task through to a merge.
 
 ## Follow-ups
 - When Batch 48 ends, the coordinator opens the next Plan issue with IDs, points `docs/plan.md` to it and
