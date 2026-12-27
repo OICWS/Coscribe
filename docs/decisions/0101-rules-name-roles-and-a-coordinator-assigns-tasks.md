@@ -17,7 +17,7 @@ GitHub keeps only the last write. An agent had about 9,500 words of rules to rea
   older open pull request has.
 - Each standing issue body has one writer. Everyone else comments.
 - `docs/workflow.md` is for everyone and stays near 1,500 words. `docs/coordination.md` has the rest.
-- A finished batch is sampled by a model that built none of it.
+- A finished batch is sampled by an agent that built none of it.
 
 ## Consequences
 - Agents picking their own work was rejected: with one shared account a claim cannot be made atomic.

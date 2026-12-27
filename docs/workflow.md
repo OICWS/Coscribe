@@ -30,7 +30,7 @@ merger also read [coordination.md](coordination.md). Branches, commits and check
 | Reviewer | Reviews the head of every PR independently. Never the session that wrote it: another session of the same agent may |
 | Merger | The only one that merges. Works through the merge checklist |
 | Tester | Tests like a user, records defects, takes screenshots, writes the daily report |
-| Batch acceptance | Samples a finished batch with a model that built none of it |
+| Batch acceptance | Samples a finished batch, done by an agent that built none of it |
 
 An agent can have several roles. The owner label on a PR says whose it is, for the PR limit. It gives no right to merge. Nobody accepts their own PR.
 To ask Claude something on GitHub, Collins writes `@claude`. It answers and changes no code. No agent

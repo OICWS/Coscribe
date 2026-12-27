@@ -42,7 +42,7 @@ coordinator assigns, splits and reorders rows within that goal, and never relaxe
 - Stop and label `needs-maintainer` for anything the decisions in the Plan issue do not
   settle: a change of direction or of the pillar order, a new large design or its first slice over two days,
   relaxing a done-when gate, a release or publication, or spending on a paid model route.
-- **When the batch ends**, batch acceptance samples it: a model that built none of it takes some of the
+- **When the batch ends**, batch acceptance samples it: an agent that built none of it takes some of the
   rows and checks their done-when on `main`. What fails goes to the bug register before the issue closes.
 
 ## Issues
