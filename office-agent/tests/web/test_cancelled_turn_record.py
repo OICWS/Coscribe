@@ -11,7 +11,9 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk
 
+from coscribe.conversation import session
 from coscribe.conversation.turn_record import turns_path
+from coscribe.runtime_lg import resolve_chat_model
 
 from .helpers import (
     FakeToolCallingChatModel,
@@ -151,7 +153,10 @@ def _check_reopen(root: Path, patch: pytest.MonkeyPatch, row: dict[str, Any]) ->
     control = FakeToolCallingChatModel(responses=[AIMessage(content="next", usage_metadata=zero)])
     with _client_lg(root, patch, control) as client:
         with client.websocket_connect("/ws/receipt") as ws:
-            _receive_until(ws, "history")
+            history = _receive_until(ws, "history")[-1]
+            if row["outcome"] == "error":
+                assert "fragment" not in json.dumps(history)
+                assert "receipt.txt" not in json.dumps(history)
             endpoint = "/api/threads/receipt/failed-turns"
             [entry] = client.get(endpoint).json()["turns"]
             saved = client.post(endpoint + "/export", json={"started": row["started"]})
@@ -168,3 +173,125 @@ def _check_reopen(root: Path, patch: pytest.MonkeyPatch, row: dict[str, Any]) ->
     assert len(control.received) == new["model_calls"] == 1
     assert new["outcome"] == "completed"
     assert tuple(new[key] for key in _FIELDS) == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("ending", "outcome"),
+    [
+        ("eof", "error"),
+        ("cut-tool", "error"),
+        ("break", "error"),
+        ("stop-before", "stopped"),
+        ("stop-after", "stopped"),
+        ("done", "completed"),
+        ("finish", "completed"),
+        ("tool", "completed"),
+    ],
+)
+def test_custom_chat_stream_at_the_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str, outcome: str
+) -> None:
+    import httpx2 as sdk_httpx
+
+    sample = tmp_path / "workspace" / "receipt.txt"
+    sample.parent.mkdir()
+    sample.write_bytes(b"private content")
+    config = tmp_path / "providers.json"
+    provider = {"base_url": "https://synthetic.invalid/v1", "api_key": "synthetic"}
+    config.write_text(json.dumps({"providers": {"gateway": provider}}), encoding="utf-8")
+    started = threading.Event()
+    responses: list[sdk_httpx.Response] = []
+
+    def frame(**fields: Any) -> bytes:
+        return f"data: {json.dumps(fields)}\n\n".encode()
+
+    class Body(sdk_httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            started.set()
+            if ending == "stop-before":
+                await asyncio.Event().wait()
+            tool = ending in {"tool", "cut-tool"} and len(responses) == 1
+            call = {
+                "index": 0,
+                "id": "c1",
+                "type": "function",
+                "function": {"name": "Read", "arguments": '{"path":"receipt.txt"}'},
+            }
+            delta = {"tool_calls": [call]} if tool else {"content": "fragment"}
+            yield frame(choices=[{"index": 0, "delta": delta}])
+            if ending == "stop-after":
+                await asyncio.Event().wait()
+            if ending == "break":
+                raise sdk_httpx.ReadError("synthetic break")
+            if ending == "done":
+                yield b"data: [DO"
+                yield b"NE]\r\n\r\n"
+            if ending in {"finish", "tool"}:
+                reason = "tool_calls" if tool else "stop"
+                yield frame(choices=[{"index": 0, "delta": {}, "finish_reason": reason}])
+                yield frame(
+                    choices=[],
+                    usage={
+                        "prompt_tokens": 11,
+                        "completion_tokens": 4,
+                        "total_tokens": 15,
+                        "prompt_tokens_details": {"cached_tokens": 3},
+                    },
+                )
+
+    def respond(request: sdk_httpx.Request) -> sdk_httpx.Response:
+        assert str(request.url) == "https://synthetic.invalid/v1/chat/completions"
+        assert json.loads(request.content)["stream_options"] == {"include_usage": True}
+        response = sdk_httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=Body()
+        )
+        responses.append(response)
+        return response
+
+    transport = sdk_httpx.MockTransport(respond)
+    monkeypatch.setattr(sdk_httpx.AsyncClient, "_transport_for_url", lambda *_: transport)
+    with _client_lg(
+        tmp_path,
+        monkeypatch,
+        FakeToolCallingChatModel(responses=[]),
+        default_model="gateway:synthetic",
+        providers_config_path=config,
+    ) as client:
+        # The fixture normally substitutes a scripted model for every saved connection.
+        monkeypatch.setattr(session, "resolve_chat_model", resolve_chat_model)
+        with client.websocket_connect("/ws/receipt") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "synthetic prompt"})
+            if outcome == "stopped":
+                assert started.wait(timeout=10)
+                if ending == "stop-after":
+                    assert _receive_until(ws, "agent_delta")[-1]["text"] == "fragment"
+                ws.send_json({"type": "stop"})
+            events = []
+            while not events or events[-1]["type"] not in {"error", "tasks_changed"}:
+                events.append(ws.receive_json())
+            client.portal.call(_settle)
+
+    row = json.loads(turns_path(tmp_path / "state").read_text(encoding="utf-8"))
+    count = 2 if ending == "tool" else 1
+    assert row["outcome"] == outcome
+    assert row["model_calls"] == len(responses) == count
+    assert all(response.is_closed for response in responses)
+    assert row["tools"] == ({"Read": {"calls": 1, "errors": 0}} if ending == "tool" else {})
+    assert sample.read_bytes() == b"private content"
+    expected = (11 * count, 3 * count, 4 * count) if ending in {"finish", "tool"} else (None,) * 3
+    assert tuple(row[key] for key in _FIELDS) == expected
+    replies = [e["text"] for e in events if e["type"] == "agent_message"]
+    if outcome == "error":
+        assert not replies and events[-1]["type"] == "error"
+        assert row["error"] == (
+            "OpenAIConnectionError" if ending == "break" else "IncompleteStreamError"
+        )
+    elif outcome == "stopped":
+        assert "[stopped]" in replies[0] and row["error"] is None
+    else:
+        assert replies == ["fragment"]
+    if ending in {"eof", "break", "done", "finish"}:
+        assert any(e["type"] == "agent_delta" and e["text"] == "fragment" for e in events)
+    if outcome != "completed":
+        _check_reopen(tmp_path, monkeypatch, row)

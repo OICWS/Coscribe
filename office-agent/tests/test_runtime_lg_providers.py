@@ -91,3 +91,61 @@ def test_every_api_format_takes_the_headers(api_format: str) -> None:
     }
     model = resolve_chat_model("gw:m", providers_for_session({"gw": config}, "s1"))
     assert model.default_headers == {"X-Route": provider_session_id("s1")}
+
+
+async def test_custom_chat_terminal_evidence_is_per_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    import httpx2 as sdk_httpx
+    from langchain_core.exceptions import IncompleteStreamError
+
+    delta = {"content": "literal [DONE]", "reasoning_content": "check"}
+    fragment = {"choices": [{"index": 0, "delta": delta}]}
+    finish = {"choices": [{"delta": {}, "finish_reason": "stop"}]}
+    usage = {
+        "choices": [],
+        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+    }
+
+    def frame(value: object) -> str:
+        return f"data: {json.dumps(value)}\n\n"
+
+    endings = iter(
+        [
+            frame(finish) + frame(usage) + "data: [DONE]\n\n",
+            frame(usage),
+            frame({"choices": [{"index": 1, "delta": {}, "finish_reason": "stop"}]}),
+            frame({"choices": [{"index": 0, "delta": {}, "finish_reason": " "}]}),
+            "data: [DONE]truncated\n\n",
+            frame(finish),
+        ]
+    )
+
+    def respond(request: sdk_httpx.Request) -> sdk_httpx.Response:
+        assert request.headers["x-route"] == "test"
+        assert json.loads(request.content)["stream_options"] == {"include_usage": True}
+        return sdk_httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, text=frame(fragment) + next(endings)
+        )
+
+    transport = sdk_httpx.MockTransport(respond)
+    monkeypatch.setattr(sdk_httpx.AsyncClient, "_transport_for_url", lambda *_: transport)
+    config = {
+        "base_url": "https://api.deepseek.com/v1",
+        "api_key": "synthetic",
+        "header:X-Route": "test",
+        "api_format": "chat_completions",
+    }
+    model = resolve_chat_model("custom:synthetic", {"custom": config})
+    chunks = [chunk async for chunk in model.astream("hi")]
+    assert chunks[0].additional_kwargs["reasoning_content"] == "check"
+    assert [c.usage_metadata["total_tokens"] for c in chunks if c.usage_metadata] == [0]
+    for _ in range(4):
+        with pytest.raises(IncompleteStreamError):
+            async for _chunk in model.astream("hi"):
+                pass
+    chunks = [chunk async for chunk in model.astream("hi")]
+    assert chunks[0].content == "literal [DONE]"
+    assert all(c.usage_metadata is None for c in chunks)

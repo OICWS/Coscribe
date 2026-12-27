@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any
 
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
@@ -148,7 +149,7 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
             stream_chunk_timeout=NO_CHUNK_TIMEOUT,
         )
     model_class = _deepseek_chat_model_class() if _is_deepseek(config["base_url"]) else ChatOpenAI
-    return model_class(
+    model = model_class(
         model=model_name,
         base_url=config["base_url"],
         api_key=SecretStr(config["api_key"]),
@@ -166,6 +167,51 @@ def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:
         default_headers=headers,
         stream_chunk_timeout=NO_CHUNK_TIMEOUT,
     )
+    _check_chat_streams(model.async_client)
+    return model
+
+
+def _check_chat_streams(completions: Any) -> None:
+    """A compatible server may send only [DONE]. The SDK consumes it before
+    LangChain sees the chunks, making a dropped connection look identical."""
+    from langchain_core.exceptions import IncompleteStreamError
+    from openai import AsyncStream
+    from openai._streaming import ServerSentEvent
+    from openai.types.chat import ChatCompletionChunk
+
+    class ChatStream(AsyncStream[ChatCompletionChunk]):
+        _done = False
+
+        async def _iter_events(self) -> AsyncIterator[ServerSentEvent]:
+            async for event in super()._iter_events():
+                if event.data.rstrip() == "[DONE]":
+                    self._done = True
+                yield event
+
+        async def __stream__(self) -> AsyncIterator[ChatCompletionChunk]:
+            finished = False
+            async for chunk in super().__stream__():
+                if chunk.choices:
+                    choice = chunk.choices[0]
+                    reason = choice.finish_reason
+                    if choice.index in (0, None) and isinstance(reason, str) and reason.strip():
+                        finished = True
+                yield chunk
+            # Usage can follow the finish reason. Check only normal exhaustion
+            # so Stop and transport errors propagate through the SDK unchanged.
+            if not finished and not self._done:
+                raise IncompleteStreamError()
+
+    # The generated completions resource supplies stream_cls itself. Only
+    # this model's async resource needs the guard, never the shared HTTP pool.
+    post = completions._post
+
+    async def checked_post(path: str, **kwargs: Any) -> Any:
+        if path == "/chat/completions" and kwargs.get("stream"):
+            kwargs["stream_cls"] = ChatStream
+        return await post(path, **kwargs)
+
+    completions._post = checked_post
 
 
 def with_prompt_cache_key(model: Any, key: str) -> Any:
