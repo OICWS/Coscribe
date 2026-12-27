@@ -32,6 +32,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 try:
     import keyring
@@ -64,15 +65,22 @@ def _keyring_available() -> bool:
 
 
 def keychain_backend_usable() -> bool:
-    """Whether keyring has a real backend, not the do-nothing one it falls back
-    to when the machine has no keychain service."""
+    """A successful round trip alone cannot distinguish a plaintext file from a vault."""
     if not _keyring_available():
         return False
     try:
-        from keyring.backends import fail
+        from keyring.backends.chainer import ChainerBackend
 
-        return not isinstance(keyring.get_keyring(), fail.Keyring)
-    except Exception:  # noqa: BLE001 -- any trouble probing means it can't be relied on
+        backend = keyring.get_keyring()
+        backends = backend.backends if isinstance(backend, ChainerBackend) else [backend]
+        return bool(backends) and all(
+            type(item).__module__ in {
+                "keyring.backends.Windows", "keyring.backends.SecretService",
+                "keyring.backends.libsecret", "keyring.backends.kwallet", "keyring.backends.macOS",
+            }
+            for item in backends
+        )
+    except Exception:  # noqa: BLE001 -- a backend can fail while being discovered
         return False
 
 
@@ -89,6 +97,29 @@ def store_secret(ref: str, value: str) -> str | dict[str, str]:
     except keyring.errors.KeyringError:
         return value
     return {"keyring_ref": ref}
+
+
+def stage_secret(ref: str, value: str, *, replacing: bool) -> dict[str, str] | None:
+    """Reserve and verify a separate keychain entry before publishing a Settings secret."""
+    try:
+        service = service_name()
+        # A locked backend may report a missing entry. Never target the active slot
+        # on replacement, even when the lookup would say it is empty.
+        if replacing or keyring.get_password(service, ref) is not None:
+            ref = f"{ref}:{uuid4().hex}"
+            if keyring.get_password(service, ref) is not None:
+                return None
+    except Exception:  # noqa: BLE001 -- backend errors can contain credentials
+        return None
+
+    staged = {"keyring_ref": ref}
+    try:
+        if store_secret(ref, value) == staged and resolve_secret(staged) == value:
+            return staged
+    except Exception:  # noqa: BLE001 -- even a failed write may have stored the value
+        pass
+    delete_secret(staged)
+    return None
 
 
 def resolve_secret(stored: str | dict[str, Any] | None) -> str | None:
@@ -108,11 +139,11 @@ def resolve_secret(stored: str | dict[str, Any] | None) -> str | None:
         )
     try:
         value = keyring.get_password(service_name(), ref)
-    except keyring.errors.KeyringError as exc:
+    except Exception:  # noqa: BLE001 -- backend diagnostics can contain the secret
         raise RuntimeError(
             f"Secret {ref!r} could not be read back from the OS keychain "
-            f"({exc}) -- re-enter it via Settings."
-        ) from exc
+            "-- re-enter it via Settings."
+        ) from None
     if value is None:
         raise RuntimeError(
             f"Secret {ref!r} was expected in the OS keychain but is missing -- "
@@ -133,7 +164,7 @@ def delete_secret(stored: str | dict[str, Any] | None) -> None:
         return
     try:
         keyring.delete_password(service_name(), ref)
-    except keyring.errors.KeyringError:
+    except Exception:  # noqa: BLE001 -- cleanup must not undo a committed change
         pass
 
 

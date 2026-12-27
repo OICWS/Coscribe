@@ -161,10 +161,9 @@ def test_keychain_backend_is_not_usable_with_the_do_nothing_backend(
 def test_keychain_backend_is_usable_with_a_real_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class _RealBackend:
-        pass
+    from keyring.backends.Windows import WinVaultKeyring
 
-    monkeypatch.setattr(secrets.keyring, "get_keyring", lambda: _RealBackend())
+    monkeypatch.setattr(secrets.keyring, "get_keyring", lambda: WinVaultKeyring())
 
     assert secrets.keychain_backend_usable() is True
 

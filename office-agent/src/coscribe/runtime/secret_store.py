@@ -20,12 +20,13 @@ import json
 import re
 import threading
 from collections.abc import Callable, Iterable
+from contextlib import ExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from ..state_files import read_state, write_state
+from ..state_files import read_state, read_text_with_retry, write_state
 from . import secrets as _secrets
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -100,6 +101,32 @@ class SecretStore:
     def _write(self, data: dict[str, dict[str, Any]]) -> None:
         write_state(self.path, data, indent=2, private=True)
 
+    def _reconcile_failed_save(
+        self,
+        name: str,
+        value: str,
+        before: dict[str, dict[str, Any]],
+        replacement: dict[str, Any],
+    ) -> None:
+        # Cleanup can raise after the atomic replace. A failed read must not look like an
+        # empty store here, so avoid the normal display fallback in read_state.
+        _FORMS_CACHE.pop(str(self.path), None)
+        try:
+            try:
+                current = json.loads(read_text_with_retry(self.path).removeprefix("\ufeff"))
+            except FileNotFoundError:
+                if self.path.exists():
+                    return
+                current = {}
+            if current == before:
+                _secrets.delete_secret(replacement["ref"])
+            elif current == {**before, name: replacement}:
+                if _secrets.resolve_secret(replacement["ref"]) == value:
+                    _secrets.delete_secret((before.get(name) or {}).get("ref"))
+        except (OSError, ValueError, RuntimeError):
+            # Keep both entries when the file or keychain cannot confirm the outcome.
+            return
+
     def entries(self) -> list[dict[str, Any]]:
         """Names, hosts and a login's user name, never values."""
         return [_public(name, entry) for name, entry in sorted(self._read().items())]
@@ -135,9 +162,10 @@ class SecretStore:
             )
         cleaned = clean_hosts(hosts)
         user = _clean_username(username)
-        with _LOCK:
+        with _LOCK, ExitStack() as rollback:
             data = self._read(changing=True)
             entry = data.get(name)
+            previous = (entry or {}).get("ref")
             if value is None:
                 if entry is None:
                     raise SecretError("A new secret needs a value.")
@@ -158,10 +186,8 @@ class SecretStore:
                         "never written to a plain file. On Windows that is Credential Manager; "
                         "on Linux it needs a Secret Service such as GNOME Keyring."
                     )
-                stored = _secrets.store_secret(_ref(name), value)
-                if isinstance(stored, str):
-                    # The keychain refused it: nothing was kept, and the value
-                    # must not end up anywhere else.
+                stored = _secrets.stage_secret(_ref(name), value, replacing=entry is not None)
+                if stored is None:
                     raise KeychainUnavailable("The keychain refused to store this secret.")
                 entry = {
                     **({"username": entry["username"]} if entry and entry.get("username") else {}),
@@ -173,8 +199,13 @@ class SecretStore:
                 entry["username"] = user
             elif user == "":
                 entry.pop("username", None)
+            if value is not None:
+                rollback.callback(self._reconcile_failed_save, name, value, data.copy(), entry)
             data[name] = entry
             self._write(data)
+            rollback.pop_all()
+            if value is not None:
+                _secrets.delete_secret(previous)
             # A value replaced within one timestamp tick of the last write
             # leaves the file's stamp as it was.
             _FORMS_CACHE.pop(str(self.path), None)
@@ -205,8 +236,8 @@ class SecretStore:
             entry = data.pop(name, None)
             if entry is None:
                 return False
-            _secrets.delete_secret(entry.get("ref"))
             self._write(data)
+            _secrets.delete_secret(entry.get("ref"))
             _FORMS_CACHE.pop(str(self.path), None)
         from .environments import Environments  # environments imports this module
 
