@@ -115,19 +115,19 @@ class WordPreviews:
         self._cache: OrderedDict[tuple[Path, str], tuple[bytes, bool, str]] = OrderedDict()
         self._lock = Lock()
 
-    def get(self, source: Path, version: str) -> tuple[bytes, bool, str]:
+    def get(
+        self, scope: WorkspaceScope, path: str, source: Path, version: str
+    ) -> tuple[bytes, bool, str]:
         key = (source, version)
         # The Office worker and its app instance are shared. Concurrent clicks on the same
         # document should share the results, even if an earlier HTTP request disconnected.
         with self._lock:
-            if word_preview_version(source) != version:
-                raise _WordPreviewError(_PreviewProblem.CHANGED)
+            _check_current(scope, path, source, version)
             if key in self._cache:
                 self._cache.move_to_end(key)
                 return self._cache[key]
             data = self._convert(source, version)
-            if word_preview_version(source) != version:
-                raise _WordPreviewError(_PreviewProblem.CHANGED)
+            _check_current(scope, path, source, version)
             self._cache[key] = data
             while (
                 len(self._cache) > 6
@@ -161,7 +161,7 @@ class WordPreviews:
 
 
 def _source(scope: WorkspaceScope, path: str) -> Path:
-    file = scope.resolve(path)
+    file = scope.viewer_source(path)
     if file.suffix.lower() != ".docx" or not file.is_file():
         raise FileNotFoundError
     return file
@@ -196,6 +196,11 @@ async def _word_versions(
         return
 
 
+def _check_current(scope: WorkspaceScope, path: str, source: Path, version: str) -> None:
+    if _source(scope, path) != source or word_preview_version(source) != version:
+        raise _WordPreviewError(_PreviewProblem.CHANGED)
+
+
 def add_word_preview_routes(
     router: APIRouter, _scope: Callable[[str], Awaitable[WorkspaceScope]], state_dir: Path
 ) -> None:
@@ -206,7 +211,7 @@ def add_word_preview_routes(
             return _source(await _scope(thread_id), path)
 
         try:
-            source = (await _scope(thread_id)).resolve(path)
+            source = (await _scope(thread_id)).viewer_source(path)
             if source.suffix.lower() != ".docx" or not source.parent.is_dir():
                 return Response(status_code=404)
         except PermissionError:
@@ -229,7 +234,8 @@ def add_word_preview_routes(
     @router.post("/api/attachment/docx", response_class=Response)
     async def get_word_preview(request: Request, path: str, thread_id: str) -> Response:
         try:
-            file_path = _source(await _scope(thread_id), path)
+            scope = await _scope(thread_id)
+            file_path = _source(scope, path)
             if file_path.stat().st_size > _MAX_DOCX_BYTES:
                 raise _WordPreviewError(_PreviewProblem.TOO_LARGE)
             version = word_preview_version(file_path)
@@ -237,8 +243,9 @@ def add_word_preview_routes(
             if request.method == "HEAD":
                 return Response(headers=headers)
             pdf, tracked_changes, digest = await asyncio.to_thread(
-                word_previews.get, file_path, version
+                word_previews.get, scope, path, file_path, version
             )
+            _check_current(await _scope(thread_id), path, file_path, version)
             headers["X-Coscribe-File-Revision"] = digest
             headers["X-Coscribe-Has-Tracked-Changes"] = "true" if tracked_changes else "false"
             return Response(pdf, media_type="application/pdf", headers=headers)

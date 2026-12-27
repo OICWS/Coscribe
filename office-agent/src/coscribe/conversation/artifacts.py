@@ -19,6 +19,7 @@ import logging
 import os
 import secrets
 import threading
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,13 +28,17 @@ from coscribe_dashboard import is_dashboard
 from langchain_core.messages import BaseMessage
 
 from .. import tools
-from ..runtime import ToolMetadata
+from ..config import Settings
+from ..runtime import Environments, ToolMetadata
+from ..runtime_lg import CheckpointConversations
 from ..state_files import keep_damaged, read_state, write_state
+from ..thread_paths import is_thread_id
 from ..tools import NotADoc, WorkspaceScope, read_doc_file
 from .activity import summarize_activity
 from .artifact_files import recover_trash
 from .design_canvas import canvas_name, in_canvas_folder, is_canvas
 from .file_moves import FileMoves, move_row
+from .folder_access import checked_folder
 
 ARTIFACT_KINDS = {
     ".pptx": "slides",
@@ -70,12 +75,29 @@ def artifact_paths(
 ) -> list[str]:
     """The artifacts the messages made, most recently touched first."""
     outputs = summarize_activity(messages, catalog, scope, moves)["outputs"]
-    return [o["path"] for o in outputs if o["exists"] and _made(o)]
+    # The display name of a file in an extra folder can also name a different main-folder file.
+    return [
+        o["path"] if Path(o["absolute_path"]).is_relative_to(scope.root) else o["absolute_path"]
+        for o in outputs
+        if o["exists"] and _made(o)
+    ]
 
 
 def artifact_id(location: str) -> str:
     """Preferred ID for a new entry, unless a renamed file still holds it."""
     return hashlib.sha1(os.path.normcase(location).encode("utf-8")).hexdigest()[:16]
+
+
+def _current_pick(settings: Settings, folder: Path) -> bool:
+    """A current workspace pick needs its library grant unless the library cannot hold it."""
+    if not folder.is_absolute() or not folder.is_dir():
+        return False
+    if settings.allowed_access(folder) is not None:
+        return True
+    # Use the same eligibility check as join_library. Only the current workspace
+    # can supply these picks, and reach_of still determines their access level.
+    eligible, _ = checked_folder(str(folder))
+    return eligible is None
 
 
 def _unique_entry(entries: list[dict[str, Any]], artifact: str) -> dict[str, Any] | None:
@@ -103,8 +125,7 @@ _trash_checked_lock = threading.Lock()
 
 class ArtifactRegistry:
     """The artifacts coscribe made: one JSON file under the state dir, each entry the file's
-    location, the folders its conversation worked in (to open it again in a new one) and the
-    conversation that made it."""
+    location and primary folder, bound to the creating chat or its workspace after deletion."""
 
     # The menu and agent each have their own instance. A move now updates the registry
     # from a worker thread while the event loop may be adopting a new artifact.
@@ -178,11 +199,106 @@ class ArtifactRegistry:
     def _save(self, entries: list[dict[str, Any]]) -> None:
         write_state(self._path, entries)
 
-    def adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
-        with self._lock:
-            self._adopt(locations, folders, thread_id)
+    def producer(self, thread_id: str) -> dict[str, str] | None:
+        """A chat ID can be reused. Its message log identifies this particular conversation."""
+        state = self._path.parent
+        generation = CheckpointConversations.chat_generation(state, thread_id)
+        if generation is None:
+            return None
+        return {
+            "generation": generation,
+            "workspace": Environments(state).environment_of(thread_id),
+        }
 
-    def _adopt(self, locations: list[str], folders: list[str], thread_id: str) -> None:
+    def before_deletion(self, thread_id: str) -> Callable[[], None]:
+        """Capture only the exact registrations of this chat. Commit after deletion succeeds."""
+        owner = self.producer(thread_id)
+        rows = [
+            row
+            for row in self.entries()
+            if owner and row.get("thread_id") == thread_id and row.get("owner") == owner
+        ]
+
+        def retain() -> None:
+            if not owner or not rows:
+                return
+            with self._lock:
+                entries = self.entries(changing=True)
+                changed = False
+                for row in rows:
+                    entry = _unique_entry(entries, row["id"])
+                    if entry is not None and entry == row:
+                        entry["owner"] = {"retained": owner["workspace"]}
+                        changed = True
+                if changed:
+                    self._save(entries)
+
+        return retain
+
+    @staticmethod
+    def current(
+        settings: Settings, entry: dict[str, Any], *, write: bool = False, delete: bool = False
+    ) -> tuple[WorkspaceScope, dict[str, Any]] | None:
+        """Verify the producer before inspecting the file. Its saved root only narrows access."""
+        owner = entry.get("owner")
+        thread = entry.get("thread_id")
+        if not isinstance(owner, dict) or not isinstance(thread, str) or not is_thread_id(thread):
+            return None
+        if not isinstance(entry.get("id"), str) or not entry["id"]:
+            return None
+        state = settings.state_dir
+        environments = Environments(state)
+        if set(owner) == {"retained"} and isinstance(owner["retained"], str):
+            workspace = environments.get(owner["retained"])
+        elif set(owner) == {"generation", "workspace"}:
+            workspace = environments.for_thread(thread)
+            generation = CheckpointConversations.chat_generation(state, thread)
+            if not generation or owner != {"generation": generation, "workspace": workspace["id"]}:
+                return None
+        else:
+            return None
+        if workspace is None or not isinstance(entry.get("location"), str):
+            return None
+        try:
+            folders = [Path(f) for f in workspace["folders"]]
+            root, *others = folders or [settings.workspace_root]
+            if entry.get("folders") != [str(root)] or not root.is_dir():
+                return None
+            # No previous picks or chat-only permissions travel with a retained artifact.
+            selected = [f for f in others if _current_pick(settings, f)]
+            read, writable, deletable = settings.reach_of(selected)
+            scope = WorkspaceScope(
+                root,
+                extra_readable=read,
+                extra_writable=writable,
+                extra_deletable=deletable,
+                create_root=False,
+            )
+            location = entry["location"]
+            if scope.resolve(location, write=write, delete=delete) != Path(location):
+                return None
+        except (OSError, ValueError, RuntimeError):
+            return None
+        return scope, workspace
+
+    def adopt(
+        self,
+        locations: list[str],
+        folders: list[str],
+        thread_id: str,
+        *,
+        owner: dict[str, str] | None = None,
+    ) -> None:
+        with self._lock:
+            self._adopt(locations, folders, thread_id, owner)
+
+    def _adopt(
+        self,
+        locations: list[str],
+        folders: list[str],
+        thread_id: str,
+        owner: dict[str, str] | None = None,
+    ) -> None:
         known = self.entries(changing=True)
         have = {os.path.normcase(e["location"]) for e in known}
         # A deleted artifact's renames stay on record under its ID, so a new file never gets it.
@@ -201,7 +317,8 @@ class ArtifactRegistry:
                 {
                     "id": identity,
                     "location": location,
-                    "folders": folders,
+                    "folders": folders[:1],
+                    "owner": owner,
                     "thread_id": thread_id,
                     "created_at": datetime.now().isoformat(),
                 }
@@ -259,11 +376,29 @@ async def adopt_thread(
     folders: list[str],
 ) -> None:
     """Register what the conversation created, read from its checkpoint."""
+    owner = registry.producer(thread_id)
+    if owner is None:
+        return
     state = await checkpointer.aget_tuple({"configurable": {"thread_id": thread_id}})
     messages = list(state.checkpoint["channel_values"].get("messages", [])) if state else []
     paths = await asyncio.to_thread(artifact_paths, messages, catalog, scope, registry.moves)
-    found = [d["location"] for path in paths if (d := describe_artifact(scope, path))]
-    registry.adopt(found, folders, thread_id)
+    if owner != registry.producer(thread_id):
+        return
+    # Existing registrations go through the same check on list and open. A repeated
+    # output path never rebinds a legacy row or inspects its contents during adoption.
+    known = {
+        row.get("location") for row in registry.entries() if isinstance(row.get("location"), str)
+    }
+    found = []
+    for path in paths:
+        try:
+            location = str(scope.resolve(path))
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if location not in known and describe_artifact(scope, location):
+            found.append(location)
+    if found:
+        registry.adopt(found, folders, thread_id, owner=owner)
 
 
 def describe_artifact(scope: WorkspaceScope, path: str) -> dict[str, Any] | None:

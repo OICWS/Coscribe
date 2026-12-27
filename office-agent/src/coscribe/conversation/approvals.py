@@ -44,6 +44,8 @@ from ..tools import (
     normalize_questions,
     parse_run_thread_id,
 )
+from .approval_resume import ApprovalAccess
+from .approval_resume import can_resolve_approvals as can_resolve_approvals
 from .approval_scope import command_rule, review_call, similar_call
 from .capability_guard import tool_refusal
 from .events import EventSink
@@ -135,28 +137,6 @@ def _saved_to_memory(
     return {"type": "respond", "message": saved}
 
 
-def can_resolve_approvals(websocket: Any) -> bool:
-    """True for a real client connection able to actually answer an
-    approval_required prompt; False for a silent/background stand-in
-    (runtime_lg/selfwake.py's SilentSocket, driving an unattended
-    sleep/wake or Scheduled Task turn) where nobody is present to ever
-    resolve one. Checked via a duck-typed attribute, not isinstance, so
-    the selfwake module needs no import of this one. A real fastapi
-    WebSocket has no such attribute, so it defaults True, unchanged.
-
-    Calling _resolve_pending_approvals anyway when this is False would
-    create a real asyncio.Future and await it, resolved only by a genuine
-    incoming WS message that a silent caller will never send -- verified
-    live, this hangs the calling coroutine forever, which for a poll-loop
-    caller (poll_due_wakes/poll_due_scheduled_tasks) wedges the *entire*
-    background poller on the very first unattended run that happens to
-    touch a gated tool. Skipping the call instead leaves the interrupt
-    durably paused in the checkpointer, exactly what
-    resume_after_reconnect already expects to find and resolve once a
-    real client opens that thread."""
-    return getattr(websocket, "can_resolve_approvals", True)
-
-
 class SubAgentChannel:
     """What the decision tells a sub-agent's approval channel from a
     conversation's own socket by; the session's channel class extends it."""
@@ -238,6 +218,8 @@ class ApprovalHost(Protocol):
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
+    def history_scope(self) -> WorkspaceScope | None: ...
+
 
 class ApprovalDecider:
     def __init__(self, host: ApprovalHost, detached_writers: Set[str] = frozenset()) -> None:
@@ -249,11 +231,14 @@ class ApprovalDecider:
         # (runtime, package) the person turned down on an install card in this conversation.
         self.declined_packages: set[tuple[str, str]] = set()
         self.static = StaticLayer(self)
+        self.access = ApprovalAccess(lambda: self._host.history_scope(), self.open_prompts)
 
     async def _ask(self, websocket: Any, event: dict[str, Any]) -> None:
         # A sub-agent's approval waits on its task, which the panel shows.
         if not isinstance(websocket, SubAgentChannel):
             self.open_prompts[str(event["id"])] = event
+            if event["type"] == "approval_required":
+                event = self.access.display(event, visible=True)
         await websocket.send_json(event)
 
     async def _decide_action_request(
@@ -281,6 +266,11 @@ class ApprovalDecider:
             return self._denied(name, "Stopped by user.", automatic=False)
         args = request["args"]
         audit_log = AuditLog(self._host.settings.state_dir)
+        if not is_question and name in self._host._gated_tool_risks:
+            if can_resolve_approvals(websocket) and self.access.blocked(name, args):
+                return await self._ask_person(
+                    audit_log, name, args, websocket, "approval_mode", None, deferred=True
+                )
         hook_reason = await self._host._run_pre_tool_use_hooks(name, args)
         if hook_reason is not None:
             self._audit(audit_log, name, args, "reject", "hook_veto", hook_reason)
@@ -524,8 +514,13 @@ class ApprovalDecider:
         websocket: Any,
         because: AskReason,
         reviewer_note: str | None,
+        *,
+        deferred: bool = False,
     ) -> dict[str, Any]:
+        if restored := self.access.confirmed(name, args):
+            return self._person_decision(audit_log, name, args, because, *restored)
         request_id = uuid.uuid4().hex
+        self.access.register(request_id, name, args)
         # True or False from the card, or the words the person wrote in the chat instead.
         future: Future[bool | str] = get_running_loop().create_future()
         self._host._pending_approvals[request_id] = future
@@ -533,36 +528,41 @@ class ApprovalDecider:
             self._host._subagent_request_ids.add(request_id)
             if name in CODE_APPROVAL_RISKS:
                 self._host._code_requests[request_id] = (websocket.task_id, name)
-        # The preview costs an office-program conversion and a dry-run edit: only worth it for
-        # a card someone can see.
-        before_preview, after_preview = (
-            await self._host._build_document_edit_preview(name, args)
-            if can_resolve_approvals(websocket)
-            else (None, None)
-        )
-        await self._ask(
-            websocket,
-            {
-                "type": "approval_required",
-                "id": request_id,
-                "tool_name": name,
-                "arguments": args,
-                "before_preview": before_preview,
-                "after_preview": after_preview,
-                "reviewer_note": reviewer_note,
-                "asked_because": because,
-                "allow_similar": similar.allow_similar
-                if (similar := similar_call(name, args))
-                else None,
-            },
-        )
         try:
+            pictures: tuple[str | None, str | None] = (None, None)
+            if (
+                not deferred
+                and can_resolve_approvals(websocket)
+                and self.access.can_approve(request_id)
+            ):
+                pictures = await self._host._build_document_edit_preview(name, args)
+            card = self.access.card(request_id, name, args, pictures, because, reviewer_note)
+            await self._ask(websocket, card)
             decision = await future
         finally:
             self._host._pending_approvals.pop(request_id, None)
             self.open_prompts.pop(request_id, None)
+            self.access.forget(request_id)
             self._host._subagent_request_ids.discard(request_id)
             self._host._code_requests.pop(request_id, None)
+        if decision is True and deferred:
+            # Re-run the ordinary veto and policy checks only after access is
+            # restored. A human decision for this exact call is already in hand.
+            with self.access.confirmation(name, args, request_id, future):
+                request = {"name": name, "args": args}
+                result: dict[str, Any] = await self._decide_action_request(request, websocket)
+                return result
+        return self._person_decision(audit_log, name, args, because, request_id, decision)
+
+    def _person_decision(
+        self,
+        audit_log: AuditLog,
+        name: str,
+        args: dict[str, Any],
+        because: AskReason,
+        request_id: str,
+        decision: bool | str,
+    ) -> dict[str, Any]:
         if isinstance(decision, str):
             self._audit(audit_log, name, args, "reject", "human", decision, because)
             return {"type": "reject", "message": _REPLIED_INSTEAD.format(reply=decision)}

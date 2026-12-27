@@ -2,6 +2,7 @@
 
 import base64
 import json
+from collections.abc import Iterator
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +26,7 @@ from pptx.util import Inches
 
 from coscribe.runtime_lg.messages import pictures_as_user_message, tool_result_value
 from coscribe.runtime_lg.picture_sight import UNASKED_PICTURE, sees_pictures
-from coscribe.tools import _thumbnail, build_file_tools, build_presentation_tools
+from coscribe.tools import WorkspaceScope, _thumbnail, build_file_tools, build_presentation_tools
 from coscribe.tools._changed_slides import began_as, changed_slides, deck_look, were_shown
 from coscribe.tools._read_every_format import PreviewHandles
 from coscribe.tools._revisions import checks_for_turn
@@ -103,7 +104,7 @@ def test_a_damaged_deck_has_no_list(tmp_path: Path) -> None:
 
 
 @pytest.fixture
-def drawn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[int]:
+def drawn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[list[int]]:
     """No office program: each page a plain picture. Lists how many pages were asked for."""
     asked: list[int] = []
 
@@ -112,13 +113,16 @@ def drawn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[int]:
         folder = state / "previews"
         folder.mkdir(parents=True, exist_ok=True)
         count = min(max_pages, len(Presentation(str(path)).slides))
-        names = [f"{n}-{len(asked)}.png" for n in range(1, count + 1)]
-        for name in names:
-            Image.new("RGB", (1333, 750), "white").save(folder / name)
+        png = BytesIO()
+        Image.new("RGB", (1333, 750), "white").save(png, format="PNG")
+        names = [_thumbnail._publish(state, png.getvalue(), {path.resolve()}) for _ in range(count)]
         return names, None
 
     monkeypatch.setattr(_thumbnail, "render_all_page_previews", previews)
-    return asked
+    with WorkspaceScope.track_extra_folders(
+        [], preview_owner=("chat", lambda: WorkspaceScope(tmp_path))
+    ):
+        yield asked
 
 
 def _look(tmp_path: Path, name: str = "d.pptx") -> Any:

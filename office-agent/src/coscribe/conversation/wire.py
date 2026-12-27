@@ -195,6 +195,8 @@ class ToolResultEvent(TypedDict):
 
 class ApprovalRequiredEvent(TypedDict):
     type: Literal["approval_required"]
+    # Only refusal is available while the file inputs cannot be verified.
+    restricted: NotRequired[bool]
     id: str
     tool_name: str
     arguments: dict[str, Any]

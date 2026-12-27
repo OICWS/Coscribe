@@ -191,7 +191,8 @@ def test_preview_tracks_the_build_record_even_when_deck_and_images_stay(tmp_path
     state = tmp_path / "state"
     preview = PresentationToolkit(tmp_path, state_dir=state).render_pptx_preview
     with patch.object(_office_com, "convert", wraps=_office):
-        with WorkspaceScope.track_extra_folders([]):
+        owner = ("chat", lambda: WorkspaceScope(tmp_path))
+        with WorkspaceScope.track_extra_folders([], preview_owner=owner):
             first = preview(deck.name, 1)
             assert first["checks"] == "done by the build"
             assert "reuse_note" in preview(deck.name, 1)
@@ -207,7 +208,8 @@ def test_preview_tracks_the_build_record_even_when_deck_and_images_stay(tmp_path
             os.utime(record, ns=(before.st_atime_ns, before.st_mtime_ns))
             assert "reuse_note" not in preview(deck.name, 1)
         record.unlink()
-        fresh = preview(deck.name, 1)
+        with WorkspaceScope.track_extra_folders([], preview_owner=owner):
+            fresh = preview(deck.name, 1)
     for result in (second, fresh):
         assert len(result.pop("preview_paths")) == 1
         assert len(result.pop("contact_sheets")) == 1

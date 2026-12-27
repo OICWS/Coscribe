@@ -562,3 +562,267 @@ def test_one_damaged_chat_does_not_hide_the_others(
             assert "message file" in event["message"] and str(tmp_path) not in event["message"]
         assert client.delete("/api/threads/bad").status_code == 200
         assert [t["thread_id"] for t in client.get("/api/threads").json()] == ["good"]
+
+
+@pytest.mark.parametrize("use_default", [False, True])
+def test_recovery_uses_only_the_original_workspace_after_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, use_default: bool
+) -> None:
+    from unittest.mock import patch
+
+    from coscribe.conversation import ArtifactRegistry
+    from coscribe.conversation.artifact_tools import build_artifact_tools
+    from coscribe.runtime import DEFAULT_ENVIRONMENT, Environments
+    from coscribe.tools import WorkspaceScope
+    from tests.environment_helpers import in_environment
+
+    from .helpers import _settings
+
+    settings = _settings(tmp_path)
+    settings.workspace_root.mkdir()
+    state = settings.state_dir
+    envs = Environments(state)
+    root, workspace = settings.workspace_root, DEFAULT_ENVIRONMENT
+    if not use_default:
+        root = tmp_path / "example"
+        root.mkdir()
+        workspace = in_environment(state, "sample", folders=[str(root)])
+    similar = root.with_name(root.name + "-copy")
+    similar.mkdir()
+    model = FakeToolCallingChatModel(responses=[_made("cover.html", "deck.pptx"), *_DONE_TWICE])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "sample", "make examples")
+        listed = {a["name"]: a["id"] for a in client.get("/api/artifacts").json()}
+        assert set(listed) == {"cover", "deck"}
+        assert client.delete("/api/threads/sample").status_code == 200
+        assert "sample" not in envs.assignments()
+        registry = ArtifactRegistry(state)
+        for entry in registry.entries():
+            assert entry["owner"] == {"retained": workspace}
+            assert entry["folders"] == [str(root)]
+
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="done")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        page = f"/api/artifacts/{listed['cover']}"
+        deck = f"/api/artifacts/{listed['deck']}"
+        tool = build_artifact_tools(settings, lambda: WorkspaceScope(settings.workspace_root))[0]
+        other = envs.create({"name": "Other", "folders": [str(root)]}, set())
+        envs.assign("sample", other["id"])
+        _run_turn(client, "sample", "hello", accept_edits=False)
+
+        def unavailable() -> None:
+            before = envs.assignments()
+            with (
+                patch.object(artifact_routes, "describe_artifact", return_value=None) as read,
+                patch.object(artifact_routes, "slide_svg") as render,
+                patch("coscribe.conversation.artifact_tools.describe_artifact") as model_read,
+            ):
+                assert client.get("/api/artifacts").json() == []
+                assert client.post(page + "/open").status_code == 404
+                assert client.get(page + "/content").status_code == 404
+                assert client.get(deck + "/thumbnail").status_code == 404
+                assert tool() == []
+                read.assert_not_called()
+                model_read.assert_not_called()
+                render.assert_not_called()
+            assert envs.assignments() == before
+
+        envs.update(workspace, {"folders": [str(similar)]}, set())
+        unavailable()
+        envs.update(workspace, {"folders": [] if use_default else [str(root)]}, set())
+        assert {a["name"]: a["id"] for a in client.get("/api/artifacts").json()} == listed
+        assert {item["name"] for item in tool()} == {"cover", "deck"}
+        opened = client.post(page + "/open").json()
+        assert opened["thread_id"] not in ("sample", "") and opened["path"] == "cover.html"
+        assert envs.environment_of(opened["thread_id"]) == workspace
+        assert client.get(page + "/content").status_code == 200
+        with patch.object(artifact_routes, "slide_svg", return_value="<svg/>") as draw:
+            assert client.get(deck + "/thumbnail").status_code == 200
+            draw.assert_called_once_with(root / "deck.pptx", 0, root)
+        if not use_default:
+            envs.delete(workspace)
+            unavailable()
+        assert (root / "cover.html").is_file() and (root / "deck.pptx").is_file()
+
+
+def test_only_successful_deletion_transfers_the_matching_generation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    from coscribe.conversation import ArtifactRegistry
+    from coscribe.runtime_lg.chat_store import ChatSaver
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    registry = ArtifactRegistry(tmp_path / "state")
+    model = FakeToolCallingChatModel(responses=[_made("note.html"), *_DONE_TWICE, AIMessage("ok")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "chat", "make a note")
+        (listed,) = client.get("/api/artifacts").json()
+        (before,) = registry.entries()
+        assert before["owner"] == registry.producer("chat")
+        with patch.object(ChatSaver, "adelete_thread", side_effect=OSError("not deleted")):
+            with pytest.raises(OSError, match="not deleted"):
+                client.delete("/api/threads/chat")
+        assert registry.entries() == [before]
+        with patch.object(ChatSaver, "adelete_thread", return_value=None):
+            client.delete("/api/threads/chat")
+        assert registry.entries() == [before]
+        assert client.delete("/api/threads/chat").status_code == 200
+        (retained,) = registry.entries()
+        assert client.delete("/api/threads/chat").status_code == 404
+        assert registry.entries() == [retained]
+        _run_turn(client, "chat", "hello", accept_edits=False)
+        assert registry.producer("chat") != before["owner"]
+        registry.update(before["id"], owner=before["owner"])
+        with patch.object(artifact_routes, "describe_artifact", return_value=None) as read:
+            assert client.post(f"/api/artifacts/{listed['id']}/open").status_code == 404
+            read.assert_not_called()
+        assert client.delete("/api/threads/chat").status_code == 200
+        assert registry.entries() == [before]
+        assert (root / "note.html").is_file()
+
+
+def test_unknown_or_incomplete_registration_is_withheld_before_description(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    from coscribe.conversation import ArtifactRegistry
+
+    root = tmp_path / "workspace"
+    root.mkdir()
+    registry = ArtifactRegistry(tmp_path / "state")
+    registry.adopt([str(root / "example.pptx")], [str(root)], "unknown")
+    (entry,) = registry.entries()
+    route = f"/api/artifacts/{entry['id']}"
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        with patch.object(artifact_routes, "describe_artifact", return_value=None) as read:
+            for owner in [
+                None,
+                {},
+                {"retained": []},
+                {"retained": "missing"},
+                {"workspace": "default"},
+                {"generation": "", "workspace": "default"},
+            ]:
+                registry.update(entry["id"], owner=owner)
+                assert client.get("/api/artifacts").json() == []
+                assert client.post(route + "/open").status_code == 404
+                assert client.get(route + "/thumbnail").status_code == 404
+            read.assert_not_called()
+
+
+def test_retained_extra_folder_needs_a_current_pick_and_grant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    from coscribe.conversation import ArtifactRegistry
+    from coscribe.runtime import Environments
+    from tests.environment_helpers import in_environment
+
+    root, extra = tmp_path / "workspace", tmp_path / "extra"
+    root.mkdir()
+    extra.mkdir()
+    (root / "example.html").write_text("different", encoding="utf-8")
+    source = extra / "example.html"
+    state = tmp_path / "state"
+    envs = Environments(state)
+    folders = [str(root), str(extra)]
+    workspace = in_environment(state, "chat", folders=folders)
+    model = FakeToolCallingChatModel(responses=[_made(str(source)), *_DONE_TWICE])
+    with _client_lg(tmp_path, monkeypatch, model, extra_writable_dirs=[extra]) as client:
+        _run_turn(client, "chat", "make a design")
+        (item,) = client.get("/api/artifacts").json()
+        assert item["location"] == str(source)
+        assert client.delete("/api/threads/chat").status_code == 200
+        (saved,) = ArtifactRegistry(state).entries()
+        assert saved["folders"] == [str(root)]
+        assert saved["owner"] == {"retained": workspace}
+    route = f"/api/artifacts/{item['id']}"
+    empty = FakeToolCallingChatModel(responses=[])
+    with _client_lg(tmp_path, monkeypatch, empty) as client:
+        with patch.object(artifact_routes, "describe_artifact", return_value=None) as read:
+            assert client.get("/api/artifacts").json() == []
+            assert client.post(route + "/open").status_code == 404
+            read.assert_not_called()
+    with _client_lg(tmp_path, monkeypatch, empty, extra_readable_dirs=[extra]) as client:
+        opened = client.post(route + "/open").json()
+        assert opened["path"] == str(source)
+        assert envs.environment_of(opened["thread_id"]) == workspace
+        envs.update(workspace, {"folders": [str(root)]}, set())
+        with patch.object(artifact_routes, "describe_artifact", return_value=None) as read:
+            assert client.get(route + "/content").status_code == 404
+            read.assert_not_called()
+        envs.update(workspace, {"folders": folders}, set())
+        assert client.get(route + "/content").status_code == 200
+    assert source.is_file() and (root / "example.html").is_file()
+
+
+def test_workspace_only_artifact_follows_the_current_pick_after_chat_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import patch
+
+    from coscribe.conversation import ArtifactRegistry
+    from coscribe.conversation.artifact_tools import build_artifact_tools
+    from coscribe.runtime import Environments
+    from coscribe.web.thread_files import ThreadFiles
+
+    from .helpers import _settings
+    from .test_thread_folders import _environment, _switch
+
+    monkeypatch.chdir(tmp_path)
+    settings = _settings(tmp_path)
+    root, extra = settings.workspace_root, tmp_path / "Reports, quarterly"
+    root.mkdir()
+    extra.mkdir()
+    source = extra / "example.html"
+    workspaces = Environments(settings.state_dir)
+    files = ThreadFiles(settings)
+    model = FakeToolCallingChatModel(responses=[_made(str(source)), *_DONE_TWICE])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        workspace = _environment(client, "Reports", root, extra)
+        with client.websocket_connect("/ws/producer") as ws:
+            ws.receive_json()
+            ws.receive_json()
+            assert _switch(ws, workspace)["environment"] == workspace
+        _run_turn(client, "producer", "make a design")
+        assert files.workspace_scope("producer").resolve(str(source), write=True) == source
+        assert settings.allowed_access(extra) is None
+        digest = hashlib.sha256(source.read_bytes()).digest()
+        listed = client.get("/api/artifacts").json()
+        registry = ArtifactRegistry(settings.state_dir)
+        (entry,) = registry.entries()
+        assert entry["owner"] == registry.producer("producer")
+        route = f"/api/artifacts/{entry['id']}"
+        tool = build_artifact_tools(settings, lambda: files.workspace_scope("producer"))[0]
+        active = (len(listed), len(tool()), client.post(route + "/open").json())
+        assert client.delete("/api/threads/producer").status_code == 200
+
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        workspaces.assign("viewer", workspace)
+        tool = build_artifact_tools(settings, lambda: files.workspace_scope("viewer"))[0]
+        retained = client.get("/api/artifacts").json()
+        modeled = tool()
+        opened = client.post(route + "/open")
+        assert active == (1, 1, {"thread_id": "producer", "path": str(source)})
+        assert retained == listed and retained[0]["location"] == str(source)
+        assert modeled[0]["readable"] and modeled[0]["path"] == str(source)
+        assert opened.status_code == 200 and opened.json()["path"] == str(source)
+        assert workspaces.environment_of(opened.json()["thread_id"]) == workspace
+        update = f"/api/environments/{workspace}"
+        assert client.put(update, json={"folders": [str(root)]}).is_success
+        with (
+            patch.object(artifact_routes, "describe_artifact", return_value=None) as read,
+            patch("coscribe.conversation.artifact_tools.describe_artifact") as model_read,
+        ):
+            assert client.get("/api/artifacts").json() == [] and tool() == []
+            assert client.post(route + "/open").status_code == 404
+            read.assert_not_called()
+            model_read.assert_not_called()
+        assert client.put(update, json={"folders": [str(root), str(extra)]}).is_success
+        assert client.get("/api/artifacts").json() == listed
+        assert hashlib.sha256(source.read_bytes()).digest() == digest

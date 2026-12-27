@@ -12,8 +12,10 @@ from typing import Any
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
+from ... import tools
 from ...conversation import (
     ArtifactFileError,
+    ArtifactRegistry,
     copy_file,
     describe_artifact,
     open_in_os,
@@ -31,8 +33,8 @@ from .slides import _SVG_HEADERS
 
 _NOT_DONE = "The file could not be changed; it may be open in another program"
 _LISTED = ("path", "location", "name", "kind", "modified_at", "excerpt")
-# The registry's entry, the file as it is now and the scope it is read through.
-_Found = tuple[dict[str, Any], dict[str, Any], WorkspaceScope]
+# Registry entry, current description, scope and verified workspace.
+_Found = tuple[dict[str, Any], dict[str, Any], WorkspaceScope, dict[str, Any]]
 
 
 def router(state: AppState) -> APIRouter:
@@ -50,7 +52,7 @@ def router(state: AppState) -> APIRouter:
         found = (described(entry["id"]) for entry in adoption.registry.entries())
         artifacts = [
             {"id": entry["id"], **{k: file[k] for k in _LISTED}}
-            for entry, file, _ in (d for d in found if d)
+            for entry, file, _, _ in (d for d in found if d)
         ]
         artifacts.sort(key=lambda a: a["modified_at"], reverse=True)
         return artifacts
@@ -59,10 +61,10 @@ def router(state: AppState) -> APIRouter:
         found = described(artifact)
         if found is None or found[1]["kind"] != "slides":
             return JSONResponse({"error": "No thumbnail"}, status_code=404)
-        deck = Path(found[0]["location"])
-        svg = await asyncio.to_thread(slide_svg, deck, 0, found[2].root)
-        if isinstance(svg, Response) and svg.status_code == 409:
-            svg = await asyncio.to_thread(foreign_slide_svg, deck, 0, settings.state_dir)
+        try:
+            svg = await asyncio.to_thread(_thumbnail, state, adoption, found[0])
+        except (OSError, ValueError, RuntimeError):
+            return JSONResponse({"error": "No thumbnail"}, status_code=404)
         if isinstance(svg, Response):
             return svg
         return Response(svg, media_type="image/svg+xml", headers=_SVG_HEADERS)
@@ -78,22 +80,20 @@ def router(state: AppState) -> APIRouter:
         while it exists, else a new one in an environment with the folders that one had."""
         found = described(artifact)
         if found is None:
-            return JSONResponse({"error": "No such artifact"}, status_code=404)
-        entry, file, _ = found
+            return _missing()
+        entry, file, scope, workspace = found
         thread_id = entry["thread_id"]
-        checkpointer = state.checkpointer_holder["checkpointer"]
-        await checkpointer.setup()
-        cursor = await checkpointer.conn.execute(
-            "SELECT 1 FROM checkpoints WHERE thread_id = ? LIMIT 1", (thread_id,)
-        )
-        if await cursor.fetchone() is None:
+        if "retained" in entry["owner"]:
             thread_id = uuid.uuid4().hex[:8]
-            # The environment working in those folders, if one still does; else Default.
-            environments = Environments(state.settings.state_dir)
-            same = [e["id"] for e in environments.all() if e["folders"] == entry["folders"]]
-            if same:
-                environments.assign(thread_id, same[0])
-        return JSONResponse({"thread_id": thread_id, "path": file["path"]})
+            try:
+                Environments(settings.state_dir).assign(
+                    thread_id, workspace["id"], expected=workspace
+                )
+            except (KeyError, ValueError):
+                return _missing()
+        location = Path(entry["location"])
+        path = file["path"] if location.is_relative_to(scope.root) else str(location)
+        return JSONResponse({"thread_id": thread_id, "path": path})
 
     _file_routes(router, state, adoption)
     _open_routes(router, state, adoption)
@@ -104,14 +104,45 @@ def router(state: AppState) -> APIRouter:
     return router
 
 
-def _described(state: AppState, adoption: ArtifactAdoption, artifact: str) -> _Found | None:
+def _thumbnail(
+    state: AppState, adoption: ArtifactAdoption, entry: dict[str, Any]
+) -> str | Response:
+    """A queued render and its result both need a current, unchanged binding."""
+
+    def checked_scope() -> WorkspaceScope:
+        current = ArtifactRegistry.current(state.settings, entry)
+        if current is None or adoption.registry.get(entry["id"]) != entry:
+            raise PermissionError
+        return current[0]
+
+    deck = Path(entry["location"])
+    scope = checked_scope()
+    tools.document_files.check_page_inputs(deck, scope)
+    svg = slide_svg(deck, 0, scope.root)
+    if isinstance(svg, Response) and svg.status_code == 409:
+        checked_scope()
+        svg = foreign_slide_svg(deck, 0, state.settings.state_dir)
+    checked_scope()
+    return svg
+
+
+def _described(
+    state: AppState,
+    adoption: ArtifactAdoption,
+    artifact: str,
+    *,
+    write: bool = False,
+    delete: bool = False,
+) -> _Found | None:
     entry = adoption.registry.get(artifact)
     if entry is None:
         return None
-    folders = [Path(f) for f in entry["folders"]] or [state.settings.workspace_root]
-    scope = state.thread_files.scope_of_folders(folders[0], folders[1:])
+    current = ArtifactRegistry.current(state.settings, entry, write=write, delete=delete)
+    if current is None:
+        return None
+    scope, workspace = current
     file = describe_artifact(scope, entry["location"])
-    return None if file is None else (entry, file, scope)
+    return None if file is None else (entry, file, scope, workspace)
 
 
 def _summary(state: AppState, adoption: ArtifactAdoption, artifact: str) -> dict[str, Any]:
@@ -135,7 +166,7 @@ def _file_routes(router: APIRouter, state: AppState, adoption: ArtifactAdoption)
     registry = adoption.registry
 
     async def rename(artifact: str, body: ArtifactRename) -> JSONResponse:
-        found = _described(state, adoption, artifact)
+        found = _described(state, adoption, artifact, delete=True)
         if found is None:
             return _missing()
         try:
@@ -146,13 +177,13 @@ def _file_routes(router: APIRouter, state: AppState, adoption: ArtifactAdoption)
         return JSONResponse(_summary(state, adoption, artifact))
 
     async def duplicate(artifact: str) -> JSONResponse:
-        found = _described(state, adoption, artifact)
+        found = _described(state, adoption, artifact, write=True)
         if found is None:
             return _missing()
         entry = found[0]
 
         def register(copy: Path) -> None:
-            registry.adopt([str(copy)], entry["folders"], entry["thread_id"])
+            registry.adopt([str(copy)], entry["folders"], entry["thread_id"], owner=entry["owner"])
 
         try:
             target = await asyncio.to_thread(copy_file, Path(entry["location"]), register)
@@ -169,7 +200,7 @@ def _file_routes(router: APIRouter, state: AppState, adoption: ArtifactAdoption)
         )
 
     async def delete(artifact: str) -> JSONResponse:
-        found = _described(state, adoption, artifact)
+        found = _described(state, adoption, artifact, delete=True)
         if found is None:
             return _missing()
         try:
@@ -198,7 +229,8 @@ def _open_routes(router: APIRouter, state: AppState, adoption: ArtifactAdoption)
             (
                 e
                 for e in registry.entries()
-                if os.path.normcase(e["location"]) == os.path.normcase(str(location))
+                if isinstance(e.get("location"), str)
+                and os.path.normcase(e["location"]) == os.path.normcase(str(location))
             ),
             None,
         )

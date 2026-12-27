@@ -25,6 +25,9 @@ from ._document_commit import reserve_files as reserve_files
 from ._file_locks import file_lock, write_atomically
 from ._move_doc import rewrite_doc as rewrite_doc
 from ._presentation_record import MANIFEST, _free_name, pages_folder, read_manifest, write_manifest
+from ._thumbnail import check_page_inputs as check_page_inputs
+from ._thumbnail import check_preview as check_preview
+from ._thumbnail import preview_bytes as preview_bytes
 from ._workspace import WorkspaceScope
 
 OnMove = Callable[[Path, Path], None]

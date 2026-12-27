@@ -47,6 +47,7 @@ export type LogItem =
       toolName: string;
       arguments: Record<string, unknown>;
       status: "pending" | "approved" | "denied";
+      restricted?: boolean;
       /** See ApprovalRequiredEvent's own doc in wire.ts -- absent (not
        * just null) whenever a checkpoint-replayed history item reconstructs
        * this LogItem shape without ever having received the live WS
@@ -470,7 +471,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         ...state,
         items: state.items.map((item) =>
-          item.kind === "approval" && item.id === action.id
+          item.kind === "approval" && item.id === action.id && !(action.approved && item.restricted)
             ? { ...item, status: action.approved ? "approved" : "denied", reply: action.reply, startedAt: action.approved ? Date.now() : undefined }
             : item,
         ),
@@ -587,6 +588,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
             toolName: action.tool_name,
             arguments: action.arguments,
             status: "pending",
+            restricted: action.restricted,
             beforePreview: action.before_preview,
             reviewerNote: action.reviewer_note ?? null,
             askedBecause: action.asked_because,

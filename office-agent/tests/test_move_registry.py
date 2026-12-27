@@ -7,6 +7,7 @@ from langchain_core.messages import AIMessage
 
 from coscribe.conversation import ArtifactRegistry, rename_file
 from coscribe.conversation.file_moves import FileMoves, Followed
+from coscribe.runtime import DEFAULT_ENVIRONMENT
 from coscribe.tools import WorkspaceScope
 
 from .web.helpers import FakeToolCallingChatModel, _client_lg, _run_turn, _tool_call
@@ -17,7 +18,9 @@ def _registered(root: Path) -> tuple[ArtifactRegistry, Path, str]:
     source.parent.mkdir()
     source.write_bytes(b"---\ncoscribe: doc\n---\n\nOriginal")
     registry = ArtifactRegistry(root / "state")
-    registry.adopt([str(source)], [str(source.parent)], "first")
+    registry.adopt(
+        [str(source)], [str(source.parent)], "first", owner={"retained": DEFAULT_ENVIRONMENT}
+    )
     return registry, source, registry.entries()[0]["id"]
 
 

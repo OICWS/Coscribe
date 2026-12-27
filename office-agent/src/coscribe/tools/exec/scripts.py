@@ -80,7 +80,7 @@ def _run_python_script(
     require_capability(state_dir, "scripts", detachable.thread_id if detachable else None)
     timeout = min(max(timeout, 1.0), _MAX_TIMEOUT)
     python = venv_python(ensure_script_env(state_dir))
-    extra_writable = WorkspaceScope.allowed_extra_folders(extra_writable)
+    extra_writable = WorkspaceScope.allowed_extra_folders(extra_writable, write=True)
     extra_readable = WorkspaceScope.allowed_extra_folders(extra_readable)
     isolation = for_scripts(
         state_dir,

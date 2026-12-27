@@ -410,3 +410,40 @@ def test_revoked_extra_folder_stays_revoked_until_each_chat_applies(
 
     with _client_lg(tmp_path, monkeypatch, model) as restored:
         check_reads(restored, (True, False))
+
+
+def test_a_library_access_level_change_keeps_the_folders_workspace_pick(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    main, extra = tmp_path / "main", tmp_path / "extra"
+    main.mkdir()
+    extra.mkdir()
+    with _client_lg(tmp_path, monkeypatch, FakeToolCallingChatModel(responses=[])) as client:
+        _environment(client, "Work", main, extra)
+        assert client.post(
+            "/api/config",
+            json={
+                "updates": {
+                    "COSCRIBE_EXTRA_READABLE_DIRS": str(extra),
+                    "COSCRIBE_EXTRA_WRITABLE_DIRS": "",
+                    "COSCRIBE_EXTRA_DELETABLE_DIRS": "",
+                }
+            },
+        ).is_success
+        assert _environments(client)["Work"]["folders"] == [str(main), str(extra)]
+        assert client.post(
+            "/api/config",
+            json={
+                "updates": {
+                    "COSCRIBE_EXTRA_READABLE_DIRS": "",
+                    "COSCRIBE_EXTRA_DELETABLE_DIRS": str(extra),
+                }
+            },
+        ).is_success
+        assert _environments(client)["Work"]["folders"] == [str(main), str(extra)]
+        assert client.post(
+            "/api/config",
+            json={"updates": {"COSCRIBE_EXTRA_DELETABLE_DIRS": ""}},
+        ).is_success
+        assert _environments(client)["Work"]["folders"] == [str(main)]

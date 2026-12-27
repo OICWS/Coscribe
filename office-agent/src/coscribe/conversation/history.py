@@ -227,9 +227,12 @@ class ConversationHistory:
         await websocket.send_json(replay)
         # The replay replaces what the tab shows; a turn still waiting on a
         # question or approval (a run's, an investigation's) asks this tab too.
-        if not show_pending:
-            return
-        for event in list(self._host._approvals.open_prompts.values()):
+        prompts = self._host._approvals
+        for event in list(prompts.open_prompts.values()):
+            if event["type"] == "approval_required" and "tool_name" in event:
+                event = prompts.access.display(event, visible=show_pending, messages=raw.messages)
+            elif not show_pending:
+                continue
             await websocket.send_json(event)
 
     async def load_older_messages(self, websocket: EventSink) -> None:
@@ -324,9 +327,13 @@ class ConversationHistory:
             {"event": "PreCompact", "thread_id": self._host.thread_id, "agent_name": "coordinator"},
         )
         start = time.perf_counter()
+        visible = state.transcript.visible(self._host.history_scope()).messages
+        if not visible:
+            await websocket.send_json({"type": "error", "message": "Nothing much to compact yet."})
+            return
         summary = (
             await chat_turn.summarize(
-                self._host.model, COMPACT_INSTRUCTIONS, _render_transcript_lg(messages)
+                self._host.model, COMPACT_INSTRUCTIONS, _render_transcript_lg(visible)
             )
             or "(no summary)"
         )
@@ -337,7 +344,7 @@ class ConversationHistory:
         title_path = self.title_path()
         if not title_path.exists():
             first_user = next(
-                (e["text"] for e in serialize_history_for_ws_lg(messages) if e["kind"] == "user"),
+                (e["text"] for e in serialize_history_for_ws_lg(visible) if e["kind"] == "user"),
                 "",
             )
             if first_user:

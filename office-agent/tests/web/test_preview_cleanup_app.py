@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage
 
 from coscribe.conversation import preview_cleanup
 from coscribe.conversation import session as conversation_session
+from coscribe.tools import WorkspaceScope, _thumbnail
 
 from .helpers import (
     FakeToolCallingChatModel,
@@ -56,21 +57,44 @@ def _cleaned(tmp_path: Path) -> None:
 def test_a_fork_keeps_the_pictures_of_the_chat_it_came_from(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from unittest.mock import patch
+
+    from coscribe.web.thread_files import ThreadFiles
+
+    from .helpers import _settings
+
     monkeypatch.chdir(tmp_path)
-    shown = _picture(tmp_path)
-    # Young until the chat that names it exists: the app cleans from its start.
-    os.utime(shown)
-    model = FakeToolCallingChatModel(responses=[AIMessage(content=f"Drawn: {shown.name}")])
+    settings = _settings(tmp_path)
+    files = ThreadFiles(settings)
+    deck = WorkspaceScope(settings.workspace_root).root / "slides.pptx"
+    deck.touch()
+
+    def publish(thread: str, data: bytes) -> str:
+        owner = (thread, lambda: files.query_scope(thread))
+        with WorkspaceScope.track_extra_folders([], preview_owner=owner):
+            return _thumbnail._publish(settings.state_dir, data, {deck})
+
+    model = FakeToolCallingChatModel(responses=[AIMessage("ready"), AIMessage("done")])
     with _client_lg(tmp_path, monkeypatch, model) as client:
-        _run_turn(client, "parent", "write it", accept_edits=False)
+        _run_turn(client, "parent", "hello", accept_edits=False)
+        name = publish("parent", b"pixels")
+        shown = settings.state_dir / "previews" / name
+        record = shown.with_suffix(".png.json")
+        _run_turn(client, "parent", f"Drawn: {name}", accept_edits=False)
         os.utime(shown, (0, 0))
         fork = client.post("/api/threads/parent/fork", json={"title": "Plan B"}).json()
+        assert client.get(f"/api/previews/{name}").status_code == 200
         assert client.delete("/api/threads/parent").status_code == 200
         _cleaned(tmp_path)
-        assert client.get(f"/api/previews/{shown.name}").status_code == 200
-
+        assert shown.is_file() and record.is_file()
+        with patch.object(_thumbnail._Preview, "read", return_value=b"canary") as reader:
+            assert client.get(f"/api/previews/{name}").status_code == 404
+            reader.assert_not_called()
+        own = publish(fork["thread_id"], b"fork")
+        assert client.get(f"/api/previews/{own}").content == b"fork"
         assert client.delete(f"/api/threads/{fork['thread_id']}").status_code == 200
-        _wait_until(lambda: not shown.exists())
+        _wait_until(lambda: not shown.exists() and not record.exists())
+        assert deck.is_file()
 
 
 @pytest.mark.usefixtures("clean_all_the_time")

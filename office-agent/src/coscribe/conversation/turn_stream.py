@@ -223,7 +223,7 @@ def recorded_turn(run: _Turn) -> _Turn:
         )
         drafts = session._turn_streamer.doc_drafts = DocDrafts(websocket)
         try:
-            with WorkspaceScope.track_extra_folders(session.extra_folders):
+            with session.track_extra_folders():
                 await run(session, text, websocket, *args, **kwargs)
         except Exception as error:
             recorder.failed(error)

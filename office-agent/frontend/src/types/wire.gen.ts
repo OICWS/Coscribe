@@ -192,6 +192,8 @@ export interface ToolResultEvent {
 
 export interface ApprovalRequiredEvent {
   type: "approval_required";
+  /** Only refusal is available while the file inputs cannot be verified. */
+  restricted?: boolean;
   id: string;
   tool_name: string;
   arguments: Record<string, unknown>;

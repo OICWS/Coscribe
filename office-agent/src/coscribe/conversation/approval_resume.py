@@ -4,13 +4,16 @@ after the connection that started it went away."""
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from typing import Any, Protocol
 
 from ..config import Settings
 from ..runtime_lg import (
     EXEC_POLICY_TOOL_NAMES,
     AutoApproveReason,
+    CheckpointConversations,
     ExecPolicy,
     chat_turn,
 )
@@ -22,17 +25,173 @@ from ..tools import (
     WorkspaceScope,
     parse_run_thread_id,
 )
-from .approvals import can_resolve_approvals
+from .approval_scope import similar_call
 from .events import EventSink
 from .turn_lock import TurnLock
 from .turn_text import usage_event
+from .wire import AskReason
+
+_RECONNECT = ContextVar[list[Any] | None]("reconnecting_turn", default=None)
+_Access = Callable[[WorkspaceScope | None], bool]
+
+
+@contextmanager
+def reconnecting(messages: list[Any] | None) -> Iterator[None]:
+    token = _RECONNECT.set(messages)
+    try:
+        yield
+    finally:
+        _RECONNECT.reset(token)
+
+
+def can_resolve_approvals(websocket: Any) -> bool:
+    """True for a real client connection able to actually answer an
+    approval_required prompt; False for a silent/background stand-in
+    (runtime_lg/selfwake.py's SilentSocket, driving an unattended
+    sleep/wake or Scheduled Task turn) where nobody is present to ever
+    resolve one. Checked via a duck-typed attribute, not isinstance, so
+    the selfwake module needs no import of this one. A real fastapi
+    WebSocket has no such attribute, so it defaults True, unchanged.
+
+    Calling _resolve_pending_approvals anyway when this is False would
+    create a real asyncio.Future and await it, resolved only by a genuine
+    incoming WS message that a silent caller will never send -- verified
+    live, this hangs the calling coroutine forever, which for a poll-loop
+    caller (poll_due_wakes/poll_due_scheduled_tasks) wedges the *entire*
+    background poller on the very first unattended run that happens to
+    touch a gated tool. Skipping the call instead leaves the interrupt
+    durably paused in the checkpointer, exactly what
+    resume_after_reconnect already expects to find and resolve once a
+    real client opens that thread."""
+    return getattr(websocket, "can_resolve_approvals", True)
+
+
+class ApprovalAccess:
+    """Current inputs for cards shown again, separate from their durable decisions."""
+
+    def __init__(
+        self, scope: Callable[[], WorkspaceScope | None], prompts: dict[str, dict[str, Any]]
+    ) -> None:
+        self._scope = scope
+        self._prompts = prompts
+        self._confirmation = ContextVar[
+            tuple[str, dict[str, Any], str, asyncio.Future[bool | str]] | None
+        ]("restored_answer", default=None)
+        self._inputs: dict[str, _Access] = {}
+        self._restricted: set[str] = set()
+
+    def _allowed(self, request_id: str) -> bool:
+        check = self._inputs.get(request_id)
+        return check is None or check(self._scope())
+
+    def can_approve(self, request_id: str) -> bool:
+        return request_id not in self._restricted and self._allowed(request_id)
+
+    def accepts(
+        self, key: str, approved: bool, pending: dict[str, list[tuple[str, dict[str, Any]]]]
+    ) -> bool:
+        if self.can_approve(key):
+            return True
+        if approved:
+            return False
+        # Only the live stream has a second copy to echo on tool_result. Keep
+        # its call ID and place in the queue. The audit and checkpoint are separate.
+        if prompt := self._prompts.get(key):
+            queue = pending.get(prompt["tool_name"], [])
+            for index, (call_id, args) in enumerate(queue):
+                if args == prompt["arguments"]:
+                    queue[index] = call_id, {}
+                    break
+        return True
+
+    @staticmethod
+    def card(
+        key: str,
+        name: str,
+        args: dict[str, Any],
+        pictures: tuple[str | None, str | None],
+        because: AskReason,
+        reviewer_note: str | None,
+    ) -> dict[str, Any]:
+        similar = similar_call(name, args)
+        before_preview, after_preview = pictures
+        return {
+            "type": "approval_required",
+            "id": key,
+            "tool_name": name,
+            "arguments": args,
+            "before_preview": before_preview,
+            "after_preview": after_preview,
+            "reviewer_note": reviewer_note,
+            "asked_because": because,
+            "allow_similar": similar.allow_similar if similar else None,
+        }
+
+    def display(
+        self, event: dict[str, Any], *, visible: bool, messages: list[Any] | None = None
+    ) -> dict[str, Any]:
+        """Only project the wire payload. Preserve the original for recovery and refusal."""
+        key = event["id"]
+        if messages is not None:
+            check = CheckpointConversations.approval_check(
+                messages, event["tool_name"], event["arguments"]
+            )
+            if check is not None:
+                self._inputs[key] = check
+        if visible and self._allowed(key):
+            self._restricted.discard(key)
+            return event
+        self._restricted.add(key)
+        return {
+            "type": "approval_required",
+            "id": key,
+            "tool_name": event["tool_name"],
+            "arguments": {},
+            "before_preview": None,
+            "after_preview": None,
+            "reviewer_note": None,
+            "asked_because": event["asked_because"],
+            "allow_similar": None,
+            "restricted": True,
+        }
+
+    def blocked(self, name: str, args: dict[str, Any]) -> bool:
+        turn = _RECONNECT.get()
+        if turn is None:
+            return False
+        check = CheckpointConversations.approval_check(turn, name, args)
+        return check is not None and not check(self._scope())
+
+    def register(self, key: str, name: str, args: dict[str, Any]) -> None:
+        if (turn := _RECONNECT.get()) is not None:
+            if check := CheckpointConversations.approval_check(turn, name, args):
+                self._inputs[key] = check
+
+    def forget(self, key: str) -> None:
+        self._inputs.pop(key, None)
+        self._restricted.discard(key)
+
+    @contextmanager
+    def confirmation(
+        self, name: str, args: dict[str, Any], key: str, answer: asyncio.Future[bool | str]
+    ) -> Iterator[None]:
+        token = self._confirmation.set((name, args, key, answer))
+        try:
+            yield
+        finally:
+            self._confirmation.reset(token)
+
+    def confirmed(self, name: str, args: dict[str, Any]) -> tuple[str, bool | str] | None:
+        prior = self._confirmation.get()
+        if prior and prior[0] == name and prior[1] is args and not self.blocked(name, args):
+            return prior[2], prior[3].result()
+        return None
 
 
 class ApprovalResumeHost(Protocol):
     """What resolving and resuming read and call on the session they belong to."""
 
     thread_id: str
-    extra_folders: list[Path]
     settings: Settings
     config: dict[str, Any]
     lg_agent: Any
@@ -45,6 +204,8 @@ class ApprovalResumeHost(Protocol):
     _last_usage_metadata: Any
 
     def is_workflow_run(self) -> bool: ...
+
+    def track_extra_folders(self) -> AbstractContextManager[None]: ...
 
     def _auto_approves(self, name: str) -> AutoApproveReason | None: ...
 
@@ -89,7 +250,9 @@ class ApprovalResumer:
             return decision != "prompt"
         return False
 
-    async def resolve_pending_approvals(self, websocket: EventSink) -> str | None:
+    async def resolve_pending_approvals(
+        self, websocket: EventSink, *, pending_turn: list[Any] | None = None
+    ) -> str | None:
         """While the graph is paused, decide every pending action request and resume, in a
         loop because a resumed turn can hit another gated call at once.
 
@@ -117,11 +280,13 @@ class ApprovalResumer:
                 break
             resume_map: dict[str, Any] = {}
             for pause in pauses:
-                decisions = [
-                    await host._decide_action_request(_under_current_name(request), websocket)
-                    for request in pause.requests
-                ]
+                with reconnecting(pending_turn):
+                    decisions = [
+                        await host._decide_action_request(_under_current_name(request), websocket)
+                        for request in pause.requests
+                    ]
                 resume_map[pause.key] = {"decisions": decisions}
+            pending_turn = None
             latest_text = await host._stream_turn(chat_turn.ChatAnswer(resume_map), websocket)
         return latest_text
 
@@ -145,12 +310,15 @@ class ApprovalResumer:
             # interrupt to redeliver; resuming it would re-run that tool, possibly minutes
             # of work the user just stopped.
             await chat_turn.close_orphaned_tool_calls(host.lg_agent, host.config)
-            if await chat_turn.chat_pauses(host.lg_agent, host.config) is None:
+            page = await chat_turn.history_page(host.lg_agent, host.config)
+            if not page.paused:
                 return
             # state.next is truthy, so the resolve loop runs at least once; `or ""` only
             # satisfies the type checker.
-            with WorkspaceScope.track_extra_folders(host.extra_folders):
-                resumed = await self.resolve_pending_approvals(websocket)
+            with host.track_extra_folders():
+                resumed = await self.resolve_pending_approvals(
+                    websocket, pending_turn=page.transcript.messages
+                )
             text = host._turn_streamer.reply(resumed or "")
             await self._record_resumed_run_status()
             await websocket.send_json({"type": "agent_message", "text": text})

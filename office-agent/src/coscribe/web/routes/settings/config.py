@@ -187,8 +187,17 @@ def _live_value(key: str, value: str) -> Any:
 
 
 def _allowed_folders(settings: Any) -> set[str]:
-    lists = (settings.extra_readable_dirs, settings.extra_writable_dirs)
-    return {str(folder) for folders in lists for folder in folders}
+    lists = (
+        settings.extra_readable_dirs,
+        settings.extra_writable_dirs,
+        settings.extra_deletable_dirs,
+    )
+    # Moving between access levels or changing a folder's spelling is not a revocation.
+    return {
+        os.path.normcase(str(folder.expanduser().resolve()))
+        for folders in lists
+        for folder in folders
+    }
 
 
 def _drop_from_workspaces(state: AppState, before: set[str]) -> None:
@@ -285,11 +294,13 @@ def router(state: AppState) -> APIRouter:
                     # Read afresh whenever a session starts, so the running
                     # server can take the new value without a restart.
                     setattr(settings, LIVE_SETTINGS[key], _live_value(key, value))
-                if key in _FOLDER_KEYS:
-                    for session in list(state.sessions.values()):
-                        session.allowed_folders_changed()
             applied.add(key)
         _drop_from_workspaces(state, folders_before)
+        # Update each session only after the new limits are recorded. Its live folder list
+        # must drop a removed folder even while its agent waits for a response.
+        if applied & _FOLDER_KEYS:
+            for session in list(state.sessions.values()):
+                session.allowed_folders_changed()
         restart_required = any(
             key in COSCRIBE_ENV_VARS and key not in LIVE_SETTINGS for key in applied
         )
