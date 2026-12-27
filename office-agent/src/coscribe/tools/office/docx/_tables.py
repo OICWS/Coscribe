@@ -6,8 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from coscribe_docx import shown_text
-
-from ..._native_docx_tracks.tracks import _norm
+from coscribe_docx_tracks.tracks import _norm
 
 # Column edges closer than this (in twentieths of a point) are one edge: two halves of a split
 # table rarely end at exactly the same width.
