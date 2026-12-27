@@ -88,7 +88,8 @@ class _BlockSave(SingleFileCommit):
         self.path = path
         self.folder = side_folder(path) / "versions"
         self.edits = [_edit_of(raw) for raw in edits]
-        self.kept: set[str] = set()
+        self.retired: set[str] = set()
+        self.recovered: dict[str, str] | None = None
         super().__init__(
             {"version": version, "edits": edits},
             {"actor": "editor", "action": "doc.blocks", "operation_id": uuid4().hex},
@@ -136,7 +137,7 @@ class _BlockSave(SingleFileCommit):
         if len(data) > _MAX_BYTES:
             raise ValueError("This Doc is too large to edit here")
         saved = _describe_doc(self.path, data, updated)
-        self.companions, self.kept = plan_versions(self.folder, before, data)
+        self.companions, self.retired = plan_versions(self.folder, before, data, self.recovered)
         stage.write_bytes(data)
         return saved
 
@@ -162,7 +163,7 @@ def _publish_blocks(save: _BlockSave, version: str) -> dict[str, Any]:
 
     path = save.path
     try:
-        recover_index(path)
+        save.recovered = recover_index(path)
         save.capture()
         # The commit checks the complete captured hash again before publishing.
         if version_from_digest(save.evidence["base"]["source"]) != version:
@@ -173,5 +174,5 @@ def _publish_blocks(save: _BlockSave, version: str) -> dict[str, Any]:
             raise DocFileChanged from exc
         raise
     with suppress(OSError):
-        prune(save.folder, save.kept)
+        prune(save.folder, save.retired)
     return saved

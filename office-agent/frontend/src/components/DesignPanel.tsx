@@ -2,7 +2,7 @@ import { formatDate } from "../lib/i18n";
 import { copy } from "../lib/artifactCopy";
 import { useViewerContent } from "../lib/useOpenFile";
 import { useEffect, useState, type ReactNode } from "react";
-import { dashboardInfo, designFileUrl, type DashboardInfo } from "../lib/artifacts";
+import { dashboardInfo, designFileUrl, oldestTime, type DashboardInfo } from "../lib/artifacts";
 import { exportDesign, type DesignExport } from "../lib/designExport";
 import { fileTitle } from "../lib/fileMentions";
 import { PanelFileMenu } from "./artifacts";
@@ -19,10 +19,10 @@ const exportChoices = (): { kind: DesignExport; label: string; description: stri
 
 /** When a dashboard's data was made: the oldest of its datasets, so a stale one is not hidden. */
 function dataTime(info: DashboardInfo): string | null {
-  const times = info.datasets.map((d) => d.updated).filter((t): t is string => !!t).sort();
-  if (!times.length) return null;
-  const at = new Date(times[0]);
-  return Number.isNaN(at.getTime()) ? times[0] : formatDate(at, { dateStyle: "medium", timeStyle: "short" });
+  const oldest = oldestTime(info.datasets.flatMap((d) => d.updated || []));
+  if (!oldest) return null;
+  const at = new Date(oldest);
+  return Number.isNaN(at.getTime()) ? oldest : formatDate(at, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** A design page or a dashboard coscribe made, beside the conversation: the HTML file drawn in a

@@ -196,3 +196,58 @@ def test_a_place_that_names_nothing_or_two_things_is_refused(
     with pytest.raises(ValueError, match=message):
         toolkit.embed_docx_file("form.docx", "plan.pptx", **place)
     assert (tmp_path / "form.docx").read_bytes() == before
+
+
+@pytest.fixture(params=["text.txt", "预算.txt", "预算📊.txt", "𠮷野📌.txt"])
+def saved_attachment(tmp_path: Path, request):
+    from coscribe.tools.office.document_tools import build_document_tools
+
+    name = request.param
+    payload = b"Approved for the annual report."
+    document = Document()
+    document.add_paragraph("Appendix")
+    document.add_paragraph("Approved.")
+    document.save(tmp_path / "report.docx")
+    attachment = tmp_path / name
+    attachment.write_bytes(payload)
+    tools = {t.__name__: t for t in build_document_tools(tmp_path)}
+    result = tools["EmbedDocumentFile"](path="report.docx", file_path=name, after_text="Appendix")
+    assert result["embedded"] == name and attachment.read_bytes() == payload
+    paragraphs = Document(tmp_path / "report.docx").paragraphs
+    assert [p.text for p in paragraphs] == ["Appendix", "", "Approved."]
+    assert len(paragraphs[1]._p.xpath(".//w:object")) == 1
+    with zipfile.ZipFile(tmp_path / "report.docx") as parts:
+        icon = parts.read("word/media/embedIcon1.emf")
+        native = _streams(parts.read("word/embeddings/oleObject1.bin"))["\x01Ole10Native"]
+    return name, payload, icon, native
+
+
+def test_the_embedded_attachment_keeps_its_unicode_filename(saved_attachment):
+    name, payload, _, native = saved_attachment
+    # Read each field using its stored size, not by searching for the name's bytes.
+    pos = 6  # total size, package type
+    for _ in range(2):  # ANSI label and source path
+        pos = native.index(b"\0", pos) + 1
+    pos += 4  # flags
+    pos += 4 + struct.unpack_from("<I", native, pos)[0]  # ANSI temp path
+    size = struct.unpack_from("<I", native, pos)[0]
+    assert native[pos + 4 : pos + 4 + size] == payload
+    pos += 4 + size
+    for expected in [f"C:\\Temp\\{name}", name, name]:
+        count = struct.unpack_from("<I", native, pos)[0]
+        assert native[pos + 4 : pos + 4 + count * 2].decode("utf-16-le") == expected
+        pos += 4 + count * 2
+    assert pos == len(native)
+
+
+def test_the_icon_prints_the_complete_filename_and_spaces_each_utf16_unit(saved_attachment):
+    name, _, icon, _ = saved_attachment
+    assert "".join(_emf_texts(icon)) == name  # .txt has no type badge
+    pos = 0
+    while pos < len(icon):
+        kind, size = struct.unpack_from("<II", icon, pos)
+        if kind == 84:  # EMR_EXTTEXTOUTW
+            count = struct.unpack_from("<I", icon, pos + 44)[0]
+            offsets_at = struct.unpack_from("<I", icon, pos + 72)[0]
+            assert offsets_at + 4 * count == size
+        pos += size

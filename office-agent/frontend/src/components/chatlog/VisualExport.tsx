@@ -95,7 +95,9 @@ function snapshot(svg: SVGSVGElement, body: HTMLElement) {
       if (node instanceof SVGElement) node.style.setProperty(key, style.getPropertyValue(key));
     }
   });
-  clone.style.background = getComputedStyle(svg.closest("section") ?? svg).backgroundColor;
+  // Spreadsheet charts paint their surface on the figure, not the surrounding chat section.
+  const surface = svg.closest("figure.chat-chart") ?? svg.closest("section") ?? svg;
+  clone.style.background = getComputedStyle(surface).backgroundColor;
   const figure = withLegend(diagramSnapshot(svg, clone, width, height), body, width, height);
   return { markup: new XMLSerializer().serializeToString(figure.frame), width: figure.width, height: figure.height };
 }

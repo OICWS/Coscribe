@@ -26,6 +26,7 @@ tell the model to say so, not silently treat it as clear.
 
 from __future__ import annotations
 
+import hashlib
 import io
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -35,6 +36,7 @@ from urllib.parse import urlsplit
 from ddgs import DDGS
 
 from ...runtime import NetworkGuard, tool_metadata
+from .._document_commit import file_digest, publish_file
 from .._workspace import WorkspaceScope
 from ._licensed_image_search import (
     AssetCandidate,
@@ -215,6 +217,7 @@ class ImageToolkit:
             raise ValueError(f"Path is a directory: {path}")
         if file_path.exists() and not overwrite:
             raise FileExistsError(f"File already exists: {path}")
+        replaced = file_digest(file_path) if file_path.is_file() else None
 
         buffer = io.BytesIO()
         content_type = ""
@@ -248,7 +251,12 @@ class ImageToolkit:
             raise ValueError(f"URL did not return a valid image: {url}") from exc
 
         file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_path.write_bytes(data)
+        publish_file(
+            file_path,
+            lambda draft: draft.write_bytes(data),
+            expected=replaced,
+            create_only=replaced is None,
+        )
 
         return {
             "path": self._scope.relative(file_path),
@@ -256,6 +264,7 @@ class ImageToolkit:
             "width": width,
             "height": height,
             "content_type": content_type,
+            "receipt": {"output_sha256": hashlib.sha256(data).hexdigest()},
         }
 
 

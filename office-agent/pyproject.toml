@@ -186,6 +186,8 @@ coscribe-web = "coscribe.web.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/coscribe"]
+# The DOCX wheel supplies the portable Word run editor to every host.
+exclude = ["/src/coscribe/tools/_native_docx_tracks/"]
 
 # The office engines Coscribe shares with its standalone packages live in packages/ (decision
 # 0069). The app uses them from this checkout, so it and the packages cannot drift; the MCP
@@ -290,14 +292,14 @@ markers = [
 # added; each is to be fixed, and a line whose import is gone makes the check
 # fail, so the lists can only shrink. Add one only with a decision record.
 [tool.importlinter]
-root_packages = ["coscribe", "coscribe_ooxml", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+root_packages = ["coscribe", "coscribe_ooxml", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx", "coscribe_docx_tracks"]
 include_external_packages = true
 
 # Decision 0069: an office engine stands on its own, so the app and every adapter share it.
 [[tool.importlinter.contracts]]
 name = "Office engines import neither the app nor a transport"
 type = "forbidden"
-source_modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+source_modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx", "coscribe_docx_tracks"]
 forbidden_modules = [
     "coscribe", "evals", "coscribe_mcp", "mcp", "fastapi", "starlette", "uvicorn",
     "langchain", "langchain_core", "langgraph",
@@ -308,6 +310,11 @@ broken_contract_guidance = "An engine in packages/ is installed without the app 
 name = "Office engines are independent of one another"
 type = "independence"
 modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
+
+[[tool.importlinter.contracts]]
+name = "Word run editing is independent of the other engines"
+type = "independence"
+modules = ["coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx_tracks"]
 
 [[tool.importlinter.contracts]]
 name = "The app does not import the MCP adapter"
@@ -376,13 +383,13 @@ layers = [
     "document_tools",
     "docx | doc | pdf | pptx | xlsx",
     "table_layout",
-    "markdown_blocks | toolkit",
+    "doc_body | markdown_blocks | toolkit",
 ]
 exhaustive = true
 ignore_imports = [
     "coscribe.tools._thumbnail -> coscribe.tools.office.pptx.engine.build",
 ]
-broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
+broken_contract_guidance = "A format (docx, doc, pdf, pptx, xlsx) may use only the shared modules below it (table_layout, doc_body, markdown_blocks, toolkit) and tools/ helpers that do not import a format. Move shared code down into one of those instead of importing a sibling format. Do not add an ignore line."
 
 [[tool.importlinter.contracts]]
 name = "Only the PowerPoint engine imports its implementation modules"
@@ -399,7 +406,7 @@ allowed_importers = ["coscribe_pptx"]
 [[tool.importlinter.contracts]]
 name = "OOXML validation stands alone"
 type = "forbidden"
-source_modules = ["coscribe_ooxml"]
+source_modules = ["coscribe_ooxml", "coscribe_docx_tracks._ooxml"]
 forbidden_modules = ["coscribe", "coscribe_dashboard", "coscribe_pdf", "coscribe_pptx", "coscribe_xlsx", "coscribe_docx"]
 
 # BEGIN generated from components.toml (python office-agent/scripts/gen_components.py)
@@ -442,7 +449,7 @@ broken_contract_guidance = "Import from coscribe.code_runtime (the names in its 
 [[tool.importlinter.contracts]]
 name = "coscribe.tools is entered through its package"
 type = "protected"
-protected_modules = ["coscribe.tools.files", "coscribe.tools.document_files", "coscribe.tools.convert", "coscribe.tools.pdf_pages", "coscribe.tools.libreoffice", "coscribe.tools.libreoffice_install", "coscribe.tools.mcp", "coscribe.tools.connector_permissions", "coscribe.tools.design_systems", "coscribe.tools.skills", "coscribe.tools.skill_catalog", "coscribe.tools.plugin_sources", "coscribe.tools.pptx_templates", "coscribe.tools.presentations", "coscribe.tools._chart_data", "coscribe.tools._check_document", "coscribe.tools._compare_documents", "coscribe.tools._doc_marker", "coscribe.tools._document_commit", "coscribe.tools._docx_chart", "coscribe.tools._edit_every_format", "coscribe.tools._file_locks", "coscribe.tools._files_written", "coscribe.tools._move_doc", "coscribe.tools._native_docx_tracks", "coscribe.tools._office_bins", "coscribe.tools._office_com", "coscribe.tools._office_search", "coscribe.tools._output_truncation", "coscribe.tools._page_check", "coscribe.tools._panel_commit", "coscribe.tools._pdfium", "coscribe.tools._pptx_shapes", "coscribe.tools._pptx_text", "coscribe.tools._presentation_record", "coscribe.tools._read_every_format", "coscribe.tools._revisions", "coscribe.tools._send_user_file", "coscribe.tools._svg_preview", "coscribe.tools._svg_slide", "coscribe.tools._thumbnail", "coscribe.tools._workspace"]
+protected_modules = ["coscribe.tools.files", "coscribe.tools.document_files", "coscribe.tools.convert", "coscribe.tools.pdf_pages", "coscribe.tools.libreoffice", "coscribe.tools.libreoffice_install", "coscribe.tools.mcp", "coscribe.tools.connector_permissions", "coscribe.tools.design_systems", "coscribe.tools.skills", "coscribe.tools.skill_catalog", "coscribe.tools.plugin_sources", "coscribe.tools.pptx_templates", "coscribe.tools.presentations", "coscribe.tools._change_notes", "coscribe.tools._changed_slides", "coscribe.tools._chart_data", "coscribe.tools._check_document", "coscribe.tools._compare_documents", "coscribe.tools._deck_texts", "coscribe.tools._doc_marker", "coscribe.tools._document_commit", "coscribe.tools._docx_chart", "coscribe.tools._edit_every_format", "coscribe.tools._file_locks", "coscribe.tools._files_written", "coscribe.tools._known_fields", "coscribe.tools._move_doc", "coscribe.tools._native_docx_tracks", "coscribe.tools._office_bins", "coscribe.tools._office_com", "coscribe.tools._office_layout", "coscribe.tools._office_search", "coscribe.tools._output_truncation", "coscribe.tools._page_check", "coscribe.tools._panel_commit", "coscribe.tools._pdfium", "coscribe.tools._pptx_shapes", "coscribe.tools._pptx_text", "coscribe.tools._presentation_record", "coscribe.tools._read_every_format", "coscribe.tools._revisions", "coscribe.tools._send_user_file", "coscribe.tools._svg_preview", "coscribe.tools._svg_slide", "coscribe.tools._thumbnail", "coscribe.tools._table_row", "coscribe.tools._what_changed", "coscribe.tools._workspace"]
 allowed_importers = ["coscribe.tools"]
 broken_contract_guidance = "Import from coscribe.tools (the names in its __all__, listed on its card), not from a submodule. If the name is missing, export it from coscribe.tools/__init__.py and put it on the card. Do not add an ignore line."
 

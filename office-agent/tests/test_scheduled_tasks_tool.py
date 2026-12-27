@@ -1,5 +1,7 @@
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -13,6 +15,7 @@ from coscribe.tools.bookkeeping.scheduled_tasks import (
     build_scheduled_task_tools,
     compute_next_run_at,
     create_trigger,
+    edit_draft,
     parse_run_thread_id,
     patch_trigger,
     run_thread_id,
@@ -558,3 +561,47 @@ def test_scheduled_task_poll_cannot_overlap_trigger_replacement(
         assert reader.load(task.trigger_id) == task
         assert reader.list_all() == [task]
     assert seen == [f"{task.trigger_id}.json"] * 2
+
+
+def _next_year() -> str:
+    return f"{datetime.now().year + 1}"
+
+
+_LATER = _next_year() + "-03-01"
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    [
+        {"kind": "once", "at": _next_year() + "-04-25T10:15"},
+        {"kind": "hourly", "at": "00:45", "start_date": _LATER},
+        {"kind": "daily", "at": "16:30", "start_date": _LATER},
+        {"kind": "weekdays", "at": "07:05", "start_date": _LATER},
+        {"kind": "weekly", "at": "09:00", "weekday": 4, "start_date": _LATER},
+        {"kind": "monthly", "at": "09:00", "day_of_month": 31, "start_date": _LATER},
+    ],
+    ids=lambda schedule: schedule["kind"],
+)
+def test_a_draft_that_changes_something_else_keeps_the_whole_schedule(
+    tmp_path: Path, schedule: dict[str, Any]
+) -> None:
+    store = ScheduledTriggerStore(tmp_path)
+    task = create_trigger(store, name="Send", prompt="Send it", **schedule)
+
+    draft = edit_draft(store, {"trigger_id": task.trigger_id, "name": "Send the report"})
+
+    assert {key: draft.get(key) for key in schedule} == schedule
+
+
+def test_a_one_time_task_that_already_ran_can_still_be_renamed(tmp_path: Path) -> None:
+    store = ScheduledTriggerStore(tmp_path)
+    later = _next_year() + "-04-25T10:15"
+    task = create_trigger(store, name="Send", kind="once", at=later, prompt="p")
+    past = replace(task.schedule, at="2020-04-25T10:15")
+    store.save(replace(task, schedule=past, next_run_at=None))
+
+    renamed = patch_trigger(store, task.trigger_id, {"name": "Sent"})
+
+    assert (renamed.name, renamed.schedule, renamed.next_run_at) == ("Sent", past, None)
+    with pytest.raises(ValueError, match="must be in the future"):
+        patch_trigger(store, task.trigger_id, {"at": "2020-05-01T10:15"})

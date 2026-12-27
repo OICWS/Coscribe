@@ -157,11 +157,8 @@ class _Run:
         if event.kind == "message" and data.get("text"):
             self.entries.append({"kind": "agent", "text": self.redact(data["text"])})
         elif event.kind == "command_started":
-            self.usage.tool_uses += 1
-            self.usage.last_tool = {
-                "tool_name": CODE_COMMAND_TOOL,
-                "arguments": command_args(str(data.get("command", ""))),
-            }
+            args = command_args(str(data.get("command", "")))
+            self.usage.started(str(data.get("id")), CODE_COMMAND_TOOL, args)
             await self.run.progress(self.key, self.usage)
         elif event.kind == "command_finished":
             exit_code = data.get("exit_code")
@@ -177,6 +174,8 @@ class _Run:
                     "is_error": data.get("status") != "completed" or exit_code not in (0, None),
                 }
             )
+            if self.usage.finished(str(data.get("id"))):
+                await self.run.progress(self.key, self.usage)
         elif event.kind == "file_change":
             self.entries.append(
                 {

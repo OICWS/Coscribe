@@ -5,7 +5,7 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 
 // The Word export's own rules (tools/office/table_layout.py, docx/_style.py), so a table looks the
 // same in the panel and in the file.
-const NUMBER = /^[+\-−]?[¥$€£]?\d[\d,]*(?:\.\d+)?\s*[%‰]?$/;
+const NUMBER = /^[+\-−]?[¥$€£]?\p{Nd}[\p{Nd},]*(?:\.\p{Nd}+)?\s*[%‰]?$/u;
 const TOTAL = /^\s*(grand total|totals?|sum|合计|总计|小计|总额|共计)(?![\w])/i;
 
 function rows(table: PMNode): { cells: { pos: number; node: PMNode }[]; header: boolean }[] {

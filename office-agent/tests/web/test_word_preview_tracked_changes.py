@@ -1,9 +1,10 @@
 import hashlib
 from pathlib import Path
-from zipfile import ZipFile
 
 import pytest
 from docx import Document
+from docx.opc.packuri import PackURI
+from docx.opc.part import Part
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
@@ -48,16 +49,26 @@ def test_preview_reports_tracked_changes(
             )
 
 
+def _with_story(path: Path, part: str, xml: str) -> None:
+    """A document that links to this header, footer or note part."""
+    document = Document()
+    kind = part.rstrip("0123456789")
+    document.part.relate_to(
+        Part(PackURI(f"/word/{part}.xml"), "application/xml", xml.encode(), document.part.package),
+        f"http://schemas.openxmlformats.org/officeDocument/2006/relationships/{kind}",
+    )
+    document.save(path)
+
+
 @pytest.mark.parametrize("part", ["header1", "footer2", "footnotes", "endnotes"])
 def test_preview_detects_revisions_outside_the_body(tmp_path: Path, part: str) -> None:
     path = tmp_path / "story.docx"
-    Document().save(path)
-    with ZipFile(path, "a") as archive:
-        archive.writestr(
-            f"word/{part}.xml",
-            '<story xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-            '<w:ins w:id="1"><w:r><w:t>Revised text</w:t></w:r></w:ins></story>',
-        )
+    _with_story(
+        path,
+        part,
+        '<story xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:ins w:id="1"><w:r><w:t>Revised text</w:t></w:r></w:ins></story>',
+    )
     assert word_preview._check_document(path)
 
 
@@ -75,21 +86,19 @@ def test_preview_detects_formatting_and_table_revisions(tmp_path: Path, tag: str
 
 def test_preview_detects_strict_namespace_revisions_in_a_header(tmp_path: Path) -> None:
     path = tmp_path / "strict-header.docx"
-    Document().save(path)
-    with ZipFile(path, "a") as archive:
-        archive.writestr(
-            "word/header1.xml",
-            '<w:hdr xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
-            '<w:ins w:id="1"><w:r><w:t>Revised text</w:t></w:r></w:ins></w:hdr>',
-        )
+    _with_story(
+        path,
+        "header1",
+        '<w:hdr xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
+        '<w:ins w:id="1"><w:r><w:t>Revised text</w:t></w:r></w:ins></w:hdr>',
+    )
     assert word_preview._check_document(path)
 
 
-def test_preview_treats_a_broken_header_as_damaged(tmp_path: Path) -> None:
+@pytest.mark.parametrize("xml", ["<w:hdr><unclosed>", "<!DOCTYPE hdr><hdr/>"])
+def test_preview_treats_a_broken_header_as_damaged(tmp_path: Path, xml: str) -> None:
     path = tmp_path / "broken-header.docx"
-    Document().save(path)
-    with ZipFile(path, "a") as archive:
-        archive.writestr("word/header1.xml", "<w:hdr><unclosed>")
+    _with_story(path, "header1", xml)
     with pytest.raises(word_preview._WordPreviewError) as problem:
         word_preview._check_document(path)
     assert problem.value.problem is word_preview._PreviewProblem.DAMAGED

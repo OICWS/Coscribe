@@ -129,6 +129,10 @@ contextBridge.exposeInMainWorld("coscribeDesktop", {
     ipcRenderer.send(SESSION_ATTENTION_CHANNEL);
   },
 
+  setUiLanguage(language: "en" | "zh-CN"): void {
+    ipcRenderer.send("window:set-ui-language", language);
+  },
+
   setThemeSource(theme: string): void {
     ipcRenderer.send(SET_THEME_SOURCE_CHANNEL, theme);
   },

@@ -11,13 +11,14 @@ the sandbox takes them away from what it lists, checking that they are gone."""
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import sys
 import threading
 from collections.abc import Iterable
 from pathlib import Path
+
+from ...state_files import read_state, write_state
 
 # The local group `codex sandbox setup` creates for its sandbox users.
 SANDBOX_GROUP = "CodexSandboxUsers"
@@ -173,21 +174,14 @@ def _key(path: str | Path) -> str:
 
 
 def _ledger(state_dir: Path) -> dict[str, list[str]]:
-    try:
-        raw = json.loads((Path(state_dir) / _LEDGER).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raw = {}
-    raw = raw if isinstance(raw, dict) else {}
+    # Every caller writes it again.
+    raw = read_state(Path(state_dir) / _LEDGER, dict, changing=True)
     return {kind: [str(p) for p in raw.get(kind, [])] for kind in ("granted", "denied")}
 
 
 def _write_ledger(state_dir: Path, ledger: dict[str, list[str]]) -> None:
     # Replaced whole: a torn ledger would forget entries that are still on the folders.
-    path = Path(state_dir) / _LEDGER
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(ledger), encoding="utf-8")
-    os.replace(tmp, path)
+    write_state(Path(state_dir) / _LEDGER, ledger)
 
 
 def _icacls(*args: str) -> str | None:

@@ -14,7 +14,6 @@ What does not travel: approvals (the receiver acts under its own mode), secrets
 from __future__ import annotations
 
 import json
-import os
 import re
 import uuid
 from collections.abc import Callable
@@ -24,6 +23,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ...runtime import redactor, tool_metadata
+from ...state_files import forget_state, read_state, write_state
 from ...thread_paths import is_thread_id, thread_file
 
 # An id comes from the model and from URLs, so it must never name a path outside
@@ -97,7 +97,7 @@ class MessagingStore:
         return title or thread_id
 
     def append(self, receiver: str, sender: str, text: str) -> dict[str, Any]:
-        inbox = self._read_inbox(receiver)
+        inbox = self._read_inbox(receiver, changing=True)
         if len(inbox) >= MAX_INBOX_MESSAGES:
             raise MessagingError("That conversation has too many unread messages already.")
         message = {
@@ -122,21 +122,14 @@ class MessagingStore:
     def delete(self, thread_id: str) -> None:
         if not is_thread_id(thread_id):
             return
-        self._inbox_path(thread_id).unlink(missing_ok=True)
+        forget_state(self._inbox_path(thread_id))
 
-    def _read_inbox(self, thread_id: str) -> list[dict[str, Any]]:
-        try:
-            raw = json.loads(self._inbox_path(thread_id).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        return [m for m in raw if isinstance(m, dict)] if isinstance(raw, list) else []
+    def _read_inbox(self, thread_id: str, *, changing: bool = False) -> list[dict[str, Any]]:
+        raw = read_state(self._inbox_path(thread_id), list, changing=changing)
+        return [m for m in raw if isinstance(m, dict)]
 
     def _write_inbox(self, thread_id: str, messages: list[dict[str, Any]]) -> None:
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        path = self._inbox_path(thread_id)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(messages, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        write_state(self._inbox_path(thread_id), messages)
 
 
 def format_incoming(messages: list[dict[str, Any]]) -> str:

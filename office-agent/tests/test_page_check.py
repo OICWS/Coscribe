@@ -205,3 +205,56 @@ def test_a_pdf_the_check_cannot_read_still_gets_a_preview_and_says_so(
     assert result["page_check"] == (
         "not checked (Microsoft Word laid it out, but its PDF could not be read)"
     )
+
+
+def _drawn(path: Path, drawings: list[list[str]]) -> Path:
+    """Pages with a header rule and the given drawings, as PDF path operators."""
+    from pypdf import PdfWriter
+    from pypdf.generic import NameObject, StreamObject
+
+    writer = PdfWriter()
+    for shapes in drawings:
+        page = writer.add_blank_page(595, 842)
+        stream = StreamObject()
+        stream.set_data("\n".join(["72 800 m 520 800 l S", *shapes]).encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+def test_different_drawings_of_one_size_are_not_an_empty_page(tmp_path: Path) -> None:
+    rising = ["1 0 0 RG", "100 300 m 400 600 l S"]
+    falling = ["0 0 1 RG", "100 600 m 400 300 l S"]
+    blue = ["0 0 1 RG", "100 300 m 400 600 l S"]
+
+    for pages in ([rising, falling], [rising, blue], [rising, falling, blue]):
+        assert page_problems(_drawn(tmp_path / "charts.pdf", pages))["problems"] == []
+
+    with_blank = _drawn(tmp_path / "blank.pdf", [rising, falling, []])
+    assert page_problems(with_blank)["problems"] == ["empty page: 3"]
+
+
+def test_a_drawing_repeated_on_every_page_is_still_what_the_page_shows(tmp_path: Path) -> None:
+    chart = ["1 0 0 RG", "100 300 m 400 600 l S"]
+    box = ["0 0 1 rg", "100 300 300 200 re f"]
+
+    for shapes in (chart, box):
+        repeated = _drawn(tmp_path / "repeated.pdf", [shapes, shapes, []])
+        assert page_problems(repeated)["problems"] == ["empty page: 3"]
+
+
+@pytest.mark.parametrize(
+    "decoration",
+    [
+        ["60 60 475 700 re S"],
+        ["0 0 1 rg", "0 0 40 842 re f"],
+        ["0 0 1 rg", "0 700 595 142 re f"],
+        ["72 400 m 520 400 l S"],
+        ["1 1 1 rg", "100 300 300 200 re f"],
+    ],
+    ids=["frame", "side stripe", "banner", "rule", "white box"],
+)
+def test_a_page_of_repeated_decoration_is_empty(tmp_path: Path, decoration: list[str]) -> None:
+    decorated = _drawn(tmp_path / "decorated.pdf", [decoration] * 3)
+
+    assert page_problems(decorated)["problems"] == ["empty page: 1, 2, 3"]

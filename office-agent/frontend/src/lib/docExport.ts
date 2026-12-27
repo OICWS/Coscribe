@@ -12,6 +12,8 @@ const stemOf = (path: string) => (path.split(/[\\/]/).pop() ?? path).replace(/\.
 export async function exportDoc(threadId: string, path: string, kind: DocExportKind, wordVersion: (() => Promise<string>) | null): Promise<void> {
   const stem = stemOf(path);
   if (kind === "markdown") {
+    // Resolves once what is typed is saved, and fails when it can't be: the file is read next.
+    if (wordVersion) await wordVersion();
     const { blocks } = await getDoc(threadId, path);
     saveBlob(new Blob([`${blocks.map((b) => b.text).join("\n\n")}\n`], { type: "text/markdown;charset=utf-8" }), `${stem}.md`);
   } else if (kind === "word") {
@@ -39,13 +41,10 @@ async function printPage(title: string): Promise<void> {
     target.title = title;
     const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')].map((node) => node.outerHTML).join("");
     target.head.innerHTML = `${styles}<style>@page{margin:18mm}body{margin:0;background:#fff}.doc-page{max-width:none!important;padding:0!important;margin:0!important}.doc-comment-row{display:none}</style>`;
-    const copy = page.cloneNode(true) as HTMLElement;
-    copy.querySelectorAll(".doc-comment-row").forEach((node) => node.remove());
-    copy.querySelectorAll(".doc-commented, .doc-has-comments").forEach((node) => node.classList.remove("doc-commented", "doc-has-comments"));
     // The id gives the paper the print type that index.css sets for the desktop app's PDF.
     const root = target.createElement("div");
     root.id = "doc-print-root";
-    root.append(copy);
+    root.append(printableCopy(page));
     target.body.append(root);
     await Promise.all([target.fonts.ready, ...[...target.images].map((image) => image.decode().catch(() => undefined))]);
     await new Promise<void>((done) => {
@@ -59,7 +58,7 @@ async function printPage(title: string): Promise<void> {
 }
 
 /** What the PDF is made of: the page without the comments' marks, and without a chart's source under
- * its drawing. */
+ * its drawing, which shows while its data is edited. */
 function printableCopy(page: HTMLElement): HTMLElement {
   const copy = page.cloneNode(true) as HTMLElement;
   copy.querySelectorAll(".doc-comment-row, pre[data-raw='chart']").forEach((node) => node.remove());

@@ -31,9 +31,11 @@ from ..tools import (
     ScheduledRun,
     ScheduledTrigger,
     ScheduledTriggerStore,
+    WorkspaceScope,
     browser_run,
     compute_next_run_at,
     page_screenshot,
+    parse_run_thread_id,
 )
 from ..tools.office.pdf import ApprovedInsert
 from ..workflows import (
@@ -261,12 +263,16 @@ async def _run_workflow(
         # Downloads from the run's tab, however late, are the run's.
         BROWSER_HOST.set_active(run.thread_id, True)
         try:
-            if insert:
-                outcome = await drive_insert(
-                    store, trigger, run, workflow_run, action, workflow.steps[0].id
-                )
-            else:
-                outcome = await action(workflow_run)
+            matches = parse_run_thread_id(run.thread_id) == (trigger.trigger_id, run.run_id)
+            owns = getattr(session, "thread_id", None) == run.thread_id
+            current = getattr(session, "history_scope", None) if matches and owns else None
+            with WorkspaceScope.workflow_previews(run.thread_id, run.started_at, current):
+                if insert:
+                    outcome = await drive_insert(
+                        store, trigger, run, workflow_run, action, workflow.steps[0].id
+                    )
+                else:
+                    outcome = await action(workflow_run)
             # A recovered graph can already have passed the step when the app died.
             if insert and outcome.status == "completed" and not insert.verified_files:
                 await asyncio.to_thread(insert.reconcile)

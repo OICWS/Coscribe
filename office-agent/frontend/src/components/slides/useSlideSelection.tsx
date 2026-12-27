@@ -52,12 +52,7 @@ export function useSlideSelection(doc: Document | null, boxes: Boxes, change: Ch
     });
   };
   const move = (dx: number, dy: number) => moveMembers(members, boxes, dx, dy, change);
-  const remove = () => {
-    const keep = els.map(el => !included(el));
-    change(nodes => { for (const i of members) nodes[i].remove(); }, false, parts => parts.filter((_, i) => keep[i]));
-    select(null);
-  };
-  return { members, frame, selected, select, toggle, marquee, preview, move, remove };
+  return { members, frame, selected, select, toggle, marquee, preview, move };
 }
 
 export function SelectionFrames({ members, frame, boxes, drag, zoom }: {

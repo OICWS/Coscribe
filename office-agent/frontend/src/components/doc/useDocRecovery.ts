@@ -2,7 +2,7 @@ import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { saveDoc, type DocEdit } from "../../lib/docFile";
-import type { Loaded } from "../../lib/docModel";
+import type { Loaded } from "./docModel";
 
 export type DraftEdit = DocEdit & { afterText?: string };
 export interface RecoveryDraft {

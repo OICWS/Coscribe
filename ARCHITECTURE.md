@@ -50,8 +50,11 @@ tools, and repeat work on a schedule. It needs only a model API key.
   runners and more, `web/provider_catalog.py`). The web context-window indicator uses bundled
   model metadata and a conservative estimate when needed, so it can render offline.
 - **Persistence.** Plain files under `state_dir` (JSON records, previews,
-  tasks, memory) and a SQLite checkpointer for conversation state. No
-  database server.
+  tasks, memory). Chat, scheduled and workflow messages live in one append-only JSONL
+  file per thread. SQLite publishes the line references with each checkpoint and holds
+  pending writes and approvals ([decision 0096](docs/decisions/0096-chat-messages.md)).
+  No database server. JSON records go through `coscribe/state_files.py`: one that can't be read is
+  never written over, and a damaged one is kept beside the new one.
 - **Two modes in the nav rail.** Chat, and Scheduled (tasks and workflows); the sidebar also
   opens the Artifacts page and, from "View all", the Sessions page of every conversation.
 - **Workspaces.** A workspace is a folder the person picks (decision 0048): its conversations and
@@ -69,11 +72,13 @@ tools, and repeat work on a schedule. It needs only a model API key.
   `workflows | code_runtime`, `tools`, `runtime | config | needs_permission | workflow_spec`,
   `tool_titles`. A package imports only from below; the rule is checked in CI (`lint-imports`).
 - **Office engines** in `office-agent/packages/` import neither the app nor a transport.
-  The app and the `coscribe-mcp` adapter share all three: `coscribe-pdf` reads PDFs;
+  The app and the `coscribe-mcp` adapter share all five: `coscribe-pdf` reads PDFs;
   `coscribe-pptx`, also a command of its own, does page discovery, compilation, slide checks and
   the build manifest. Its wheel also carries `coscribe_ooxml`, the standalone schema checks used by Word and PowerPoint.
-  `coscribe-dashboard`, also a command of its own, reads a page's companion data and renders its HTML with
-  embedded datasets, source details and optional d3. The PPTX Pages and Dashboard plugins in
+  `coscribe-docx` provides Word parsing and comparison; `coscribe-xlsx` provides worksheet
+  reading and comparison. `coscribe-dashboard`, also a command of its own, reads a page's
+  companion data and renders its HTML with embedded datasets, source details and optional d3.
+  The PPTX Pages and Dashboard plugins in
   `plugins/` hold the guides other agents follow with those tools. The app reads source documents, keeps history and runs the editor
   ([decision 0069](docs/decisions/0069-office-engines-are-packages-the-app-and-plugins-share.md)).
 
@@ -89,6 +94,8 @@ standing roster of agents.
   large task outside Plan mode is also put to the user as a plan first, and the
   model can turn Plan mode on itself (`EnterPlanMode`). A
   turn that worked on the list and stops with tasks open gets them back once.
+  A turn that wrote a Word, Excel, PowerPoint or PDF file for a request of many
+  parts gets the request and what the saved file holds back once, to compare.
   A read repeated in a turn gets a note on its result.
 - **Reflection** needs someone who didn't do the work: `ReviewWork` runs a
   fresh reviewer with read-only tools, the rendered pages, and a log of what
@@ -304,7 +311,8 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 - The tool list is fixed for the whole conversation: most tools start
   hidden, `ToolSearch` returns the ones the model asks for with their
   parameters, and it runs them through `UseTool`, so finding a tool never
-  changes the cached prefix.
+  changes the cached prefix. The first read of a Word, Excel or PowerPoint file
+  also brings the parameters of that format's usual edit tools.
 - Provider quirks that break the cache are handled per provider (DeepSeek
   needs its reasoning sent back; there, all built-in tools are bound up
   front instead of discovered).
@@ -312,10 +320,11 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
 
 ### Built in where an integration would be worse
 
-- **Web search** (`ddgs`): asks the free engines at once and fails within
-  seconds, saying why; where none answers and the person's model provider has
-  a search API of its own (`runtime/models/web_search.json`), it searches
-  there. Used for grounding, not retrieval.
+- **Web search** checks the current network rules and the live paid-search setting.
+  When enabled, it tries the selected model's eligible direct search API
+  (`runtime/models/web_search.json`). Only a confirmed account for the originating turn
+  can pay. Unbound tools, ineligible connections, errors and empty results use the free
+  engines (`ddgs`). WebFetch retains its separate page-reading fallback.
 - **Images**: DuckDuckGo image search, whose rights the user is told to check,
   and a search of licensed photo libraries for pictures that may be used.
 - **Browser** (desktop only): tabs in an Electron `WebContentsView` driven
@@ -326,8 +335,11 @@ Workflows never use it: a workflow's agent step (0028) never gets the code modul
   description, not one-off refs; where a page names nothing (a canvas, a
   chart) the AI looks at it as a picture and clicks by position. Downloads
   land in the workspace.
-- **Secrets**: provider keys, connector tokens and `mcp.json` values go to
-  the OS keychain when there is one (a `chmod 0600` file otherwise). *Global
+- **Secrets**. New and changed built-in provider keys and proxy passwords use
+  fresh verified OS keychain entries. Each `.env` keeps its own references.
+  Existing values stay readable and removing a binding preserves shared entries.
+  Custom provider keys, connector tokens and `mcp.json` values use the keychain
+  when available and an owner-only file otherwise. *Global
   secrets* a user gives a conversation are keychain-only and are used through
   `HttpRequest` placeholders, bound to hosts; the model cannot see a value
   ([decision 0003](docs/decisions/0003-secrets-promise.md)). A secret with a

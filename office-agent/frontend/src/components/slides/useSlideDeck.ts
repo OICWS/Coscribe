@@ -34,12 +34,13 @@ export function useSlideDeck(threadId: string, path: string, editorKey: string, 
       reading.current = null;
     };
   }, [threadId, path, file, request, editorKey, liveBuild]);
-  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal).then((e) => e && setError(e));
+  const open = (reveal: boolean) => void openThreadFile(threadId, path, reveal, true).then((e) => e && setError(e));
   // Remount the editor for an outside edit only once its preview has arrived.
   const current = loaded?.file === file ? loaded : null;
   useViewerContent(threadId, path, current?.deck.version ?? current?.deck, current?.deck.fileRevision);
   const imageKey = current?.request ?? request;
-  const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, imageKey), [threadId, path, imageKey]);
+  const pictures = current?.deck.slides;
+  const srcOf = useCallback((i: number) => slideImageUrl(threadId, path, i, imageKey, pictures?.[i]?.pictureRevision), [threadId, path, imageKey, pictures]);
   // A fresh read can return the same file version. Only the request identifies when it is safe to edit again.
   const refreshing = loaded !== null && loaded.request !== request;
   // A source save can finish before its preview arrives. Pin New slide to that exact

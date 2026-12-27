@@ -11,7 +11,7 @@ const squash = (text: string) => text.replace(/\s+/g, "").toLowerCase();
  * document did not. A long text is tried in full first, then by its start alone. */
 export function needles(text: string): string[] {
   const bare = squash(text.replace(/^…|…$/g, ""));
-  return [...new Set([bare.slice(0, 48), bare.slice(0, 16)])].filter(Boolean);
+  return [...new Set([bare, bare.slice(0, 48), bare.slice(0, 16)])].filter(Boolean);
 }
 
 /** Where on a page `needle` starts, as a share from the top, or null when the page lacks it. */

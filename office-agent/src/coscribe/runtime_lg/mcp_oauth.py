@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import json
 import re
 import time
 import webbrowser
@@ -45,13 +44,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-from ..runtime import (
-    SecretStore,
-    delete_secret,
-    harden_file_permissions,
-    resolve_secret,
-    store_secret,
-)
+from ..runtime import SecretStore, delete_secret, resolve_secret, store_secret
+from ..state_files import forget_state, read_state, write_state
 
 # The MCP SDK and httpx are imported where they are used: this module is
 # loaded for every server start, and most people have no remote connector.
@@ -121,26 +115,20 @@ class _Storage:
         # tokens so a later process can refresh them.
         self.metadata: OAuthMetadata | None = None
 
-    def _read(self) -> dict[str, Any]:
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def _read(self, *, changing: bool = False) -> dict[str, Any]:
+        return read_state(self._path, dict, changing=changing)
 
     def _write(self, data: dict[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(data), encoding="utf-8")
-        harden_file_permissions(self._path)
+        write_state(self._path, data, private=True)
 
     def _save(self, key: str, value: str) -> None:
-        data = self._read()
+        data = self._read(changing=True)
         delete_secret(data.get(key))
         data[key] = store_secret(f"mcp-oauth:{self._name}:{key}", value)
         self._write(data)
 
     def drop(self, key: str) -> None:
-        data = self._read()
+        data = self._read(changing=True)
         if key in data:
             delete_secret(data.pop(key))
             if key == "tokens":
@@ -167,7 +155,7 @@ class _Storage:
         SecretStore.blank_also(f"mcp-oauth:{self._name}", sent)
 
     async def set_tokens(self, tokens: OAuthToken) -> None:
-        data = self._read()
+        data = self._read(changing=True)
         old = resolve_secret(data.get("tokens"))
         if tokens.refresh_token is None and old:
             # RFC 6749 section 6: a refresh may leave the refresh token out and
@@ -190,7 +178,7 @@ class _Storage:
         self._write(data)
 
     def forget_expiry(self) -> None:
-        data = self._read()
+        data = self._read(changing=True)
         if data.pop(_EXPIRES_AT, None) is not None:
             self._write(data)
 
@@ -222,7 +210,7 @@ class _Storage:
     def clear(self) -> None:
         self.drop("tokens")
         self.drop("client")
-        self._path.unlink(missing_ok=True)
+        forget_state(self._path)
 
 
 def _file_name(name: str) -> str:
@@ -270,7 +258,7 @@ class McpOAuth:
         storage = self._app_storage(group)
         storage.drop("client_id")
         storage.drop("client_secret")
-        storage._path.unlink(missing_ok=True)
+        forget_state(storage._path)
 
     def app_groups(self) -> list[str]:
         apps = self._dir / "apps"

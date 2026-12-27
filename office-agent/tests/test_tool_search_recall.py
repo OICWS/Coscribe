@@ -159,9 +159,12 @@ def test_every_hidden_tool_comes_back_first_and_in_full_by_its_name(
     entries = [_build_entry(t) for t in hidden]
     for entry in entries:
         assert _ranked(entries, entry.name)[0] == (entry, True)
-    # The ranking holds for every name; one real search checks that first means in full.
-    first = json.loads(build_search_tools_tool(hidden)(entries[0].name))[0]
-    assert "parameters" in first
+    # The ranking holds for every name; real searches check that a named tool comes in full.
+    run = build_search_tools_tool(hidden)
+    assert "parameters" in json.loads(run(entries[0].name))[0]
+    names = ["CopyFile", "ViewImage", "PreviewSlides", "ReadSlideXml"]
+    several = json.loads(run("CopyFile, viewimage PreviewSlides ReadSlideXml"))
+    assert [match["name"] for match in several if "parameters" in match] == names
 
 
 # A renamed tool (decision 0063) leads for its own words, as its old id did.
@@ -187,6 +190,16 @@ def test_the_known_misses_are_still_misses(
 ) -> None:
     """When this fails the search got better: move the query to the found list."""
     assert tool not in search(query)
+
+
+@pytest.mark.parametrize(
+    ("query", "tool"),
+    [("ConvertFile docx to pdf", "ConvertFile"), ("EditSlideText speaker notes", "EditSlideText")],
+)
+def test_a_tools_name_among_other_words_leads(
+    search: Callable[[str], list[str]], query: str, tool: str
+) -> None:
+    assert search(query)[0] == tool, search(query)
 
 
 def test_a_query_about_nothing_in_the_catalog_finds_nothing(

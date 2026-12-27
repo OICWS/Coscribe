@@ -6,7 +6,7 @@ import { showArtifacts } from "../../lib/nav";
 import { CONVERSATION_ITEMS, type ToolbarItem } from "../../lib/toolbarItems";
 import { DRAWS_TITLE_BAR, TITLE_BAR_ICON } from "../../lib/titleBar";
 import { ArtifactsIcon } from "../artifacts";
-import { BrowserIcon, FolderIcon, ListChecksIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
+import { BookOpenIcon, BrowserIcon, FolderIcon, ListChecksIcon, PanelRightIcon, SidebarIcon, SubAgentsIcon } from "../icons";
 import { MessagesIcon } from "../SideChatPanel";
 import { ToolbarDialog, ToolbarMenu, type ToolbarEntry } from "./ToolbarMenu";
 
@@ -20,6 +20,7 @@ export function PanelToggles({
   open,
   onToggle,
   inConversation,
+  inWorkspace = false,
   onStartScreen,
   pinned,
   onPinnedChange,
@@ -33,6 +34,7 @@ export function PanelToggles({
   onToggle: (panel: PanelId) => void;
   /** Panels belong to a conversation; elsewhere only the other items are offered. */
   inConversation: boolean;
+  inWorkspace?: boolean;
   /** The empty New session page, before the first message. */
   onStartScreen: boolean;
   pinned: readonly ToolbarItem[];
@@ -52,6 +54,7 @@ export function PanelToggles({
     { id: "task", label: panelsCopy("task"), title: task ? panelsCopy("hideTask") : panelsCopy("showTask"), Icon: PanelRightIcon, active: task, onSelect: () => onToggle("task") },
     { id: "plan", label: panelsCopy("plan"), Icon: ListChecksIcon, active: open("plan"), onSelect: () => onToggle("plan") },
     { id: "files", label: panelsCopy("files"), Icon: FolderIcon, active: open("files"), onSelect: () => onToggle("files") },
+    { id: "memory", label: panelsCopy("memory"), Icon: BookOpenIcon, active: open("memory"), onSelect: () => onToggle("memory") },
     { id: "side", label: panelsCopy("side"), Icon: MessagesIcon, active: open("side"), onSelect: () => onToggle("side") },
     { id: "browser", label: panelsCopy("browser"), Icon: BrowserIcon, active: open("browser"), onSelect: () => onToggle("browser") },
     {
@@ -74,7 +77,7 @@ export function PanelToggles({
       ),
     },
   ];
-  const offered = entries.filter((e) => inConversation || !CONVERSATION_ITEMS.includes(e.id));
+  const offered = entries.filter((e) => e.id === "memory" ? inWorkspace : inConversation || !CONVERSATION_ITEMS.includes(e.id));
   const icon = DRAWS_TITLE_BAR ? TITLE_BAR_ICON : { className: "h-[18px] w-[18px]" };
   const off = DRAWS_TITLE_BAR
     ? "text-[var(--fg)] hover:bg-[var(--card-bg)]"
@@ -99,7 +102,7 @@ export function PanelToggles({
       {/* On the start page the menu would hold only Artifacts, which the sidebar links to as well,
        * and Edit toolbar, whose items are mostly a conversation's panels. Other pages keep it so
        * the toolbar can still be edited from there. */}
-      {!onStartScreen && <ToolbarMenu entries={offered.filter((e) => !pinned.includes(e.id))} onEdit={() => setEditing(true)} />}
+      {(!onStartScreen || (inWorkspace && !pinned.includes("memory"))) && <ToolbarMenu entries={offered.filter((e) => !pinned.includes(e.id))} onEdit={() => setEditing(true)} />}
       {editing && <ToolbarDialog entries={entries} pinned={pinned} onChange={onPinnedChange} onClose={() => setEditing(false)} />}
     </>
   );

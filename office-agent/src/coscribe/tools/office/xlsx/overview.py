@@ -46,7 +46,7 @@ def _columns(sheet: Any, header: int) -> list[str]:
             continue
         letter = filled[0].column_letter
         formats = sorted({c.number_format for c in filled if c.number_format != "General"})
-        formulas = [c for c in filled if isinstance(c.value, str) and c.value.startswith("=")]
+        formulas = [c for c in filled if c.data_type == "f" and isinstance(c.value, str)]
         if not formats and not formulas:
             continue
         text = f"{letter}{filled[0].row}:{letter}{filled[-1].row}"

@@ -1,3 +1,6 @@
+import { valuesText } from "../../lib/valuesCopy";
+import { quickText } from "../../lib/quickCopy";
+import { controlsText } from "../../lib/controlsCopy";
 import { editText } from "../../lib/editorCopy";
 import { useState } from "react";
 import { controlClass, inputClass } from "../../lib/formStyles";
@@ -44,7 +47,7 @@ function JsonArg({ id, value, onChange }: { id: string; value: unknown; onChange
         id={id}
         mono
         value={text}
-        placeholder="JSON, e.g. [1, 2]"
+        placeholder={quickText("jsonEG12")}
         onChange={(next) => {
           setText(next);
           if (next.trim() === "") {
@@ -61,7 +64,7 @@ function JsonArg({ id, value, onChange }: { id: string; value: unknown; onChange
         }}
       />
       {invalid && (
-        <p className="mt-1 text-xs text-[var(--danger)]">Not valid JSON yet -- the last valid value is kept.</p>
+        <p className="mt-1 text-xs text-[var(--danger)]">{quickText("notValidJsonYetTheLast")}</p>
       )}
     </div>
   );
@@ -88,9 +91,9 @@ export function ArgControl({
         variant="field"
         value={current}
         options={[
-          ...(param.required ? [] : [{ value: "default", label: `Default (${param.default ? "yes" : "no"})` }]),
-          { value: "yes", label: "Yes" },
-          { value: "no", label: "No" },
+          ...(param.required ? [] : [{ value: "default", label: quickText("default", { v1: param.default ? controlsText("literalYes") : controlsText("literalNo") }) }]),
+          { value: "yes", label: valuesText("yes") },
+          { value: "no", label: controlsText("no") },
         ]}
         onChange={(picked) => onChange(picked === "default" ? undefined : picked === "yes")}
       />
@@ -100,7 +103,7 @@ export function ArgControl({
     return <JsonArg id={id} value={value} onChange={onChange} />;
   }
   const text = value === undefined ? "" : String(value);
-  const placeholder = param.default !== null && param.default !== "" ? `Default: ${String(param.default)}` : undefined;
+  const placeholder = param.default !== null && param.default !== "" ? quickText("default43", { v1: String(param.default) }) : undefined;
   const commit = (raw: string) => {
     if (raw === "" && !param.required) onChange(undefined);
     else onChange(param.type === "number" ? parseNumberish(raw) : raw);
@@ -144,7 +147,7 @@ function ToolEditor({ step, onChange, context }: EditorProps<ToolStep>) {
         </FieldLabel>
         {!info && (
           <p className="mb-2 text-xs text-[var(--danger)]">
-            There's no tool called {step.tool} here -- the run will refuse this step.
+            {quickText("thereSNoToolCalled")} {step.tool} {quickText("hereTheRunWillRefuseThis")}
           </p>
         )}
         <div className="grid grid-cols-[minmax(0,150px)_minmax(0,1fr)] items-start gap-x-3 gap-y-2.5">
@@ -185,13 +188,13 @@ function ScriptEditor({ step, onChange, context }: EditorProps<ScriptStep>) {
   return (
     <>
       <div>
-        <FieldLabel htmlFor={`${step.id}-code`} hint="Prints its result as JSON on the last line">
+        <FieldLabel htmlFor={`${step.id}-code`} hint={quickText("printsItsResultAsJsonOn")}>
           Python
         </FieldLabel>
         <AutoTextarea id={`${step.id}-code`} value={step.code} mono onChange={(code) => onChange({ ...step, code })} />
       </div>
       <div className="flex flex-col gap-2">
-        <FieldLabel hint={'The script reads each as inputs["name"]'}>Reads</FieldLabel>
+        <FieldLabel hint={quickText("theScriptReadsEachAsInputs")}>{quickText("reads")}</FieldLabel>
         {entries.map(([key, value], index) => (
           <div key={index} className="flex items-center gap-2">
             <input
@@ -205,10 +208,10 @@ function ScriptEditor({ step, onChange, context }: EditorProps<ScriptStep>) {
             />
             <span className="text-[var(--muted)]">=</span>
             <input
-              aria-label={`Input ${index + 1} value`}
+              aria-label={quickText("inputValue", { v1: index + 1 })}
               className={`${controlClass} min-w-0 flex-1`}
               value={typeof value === "string" ? value : JSON.stringify(value)}
-              placeholder="{{name}} or text"
+              placeholder={quickText("nameOrText")}
               onChange={(e) =>
                 setEntries(entries.map((entry, i) => (i === index ? [entry[0], e.target.value] : entry)))
               }
@@ -220,7 +223,7 @@ function ScriptEditor({ step, onChange, context }: EditorProps<ScriptStep>) {
           </div>
         ))}
         <AddRowButton onClick={() => setEntries([...entries, [`value${entries.length + 1}`, ""]])}>
-          Add a value
+          {valuesText("addAValue")}
         </AddRowButton>
         <ValuesHint context={context} />
       </div>
@@ -235,11 +238,11 @@ function LLMEditor({ step, onChange, context }: EditorProps<LLMStep>) {
   return (
     <>
       <div>
-        <FieldLabel htmlFor={`${step.id}-prompt`}>Instructions</FieldLabel>
+        <FieldLabel htmlFor={`${step.id}-prompt`}>{quickText("instructions")}</FieldLabel>
         <AutoTextarea
           id={`${step.id}-prompt`}
           value={step.prompt}
-          placeholder="What the model should work out, from which values"
+          placeholder={quickText("whatTheModelShouldWorkOut")}
           onChange={(prompt) => onChange({ ...step, prompt })}
         />
         <ValuesHint context={context} />
@@ -247,10 +250,10 @@ function LLMEditor({ step, onChange, context }: EditorProps<LLMStep>) {
       <OutputFieldsTable
         fields={step.fields}
         minimum={1}
-        hint="Anything else is sent back once, then the step fails"
+        hint={quickText("anythingElseIsSentBackOnce")}
         onChange={(fields) => onChange({ ...step, fields })}
       >
-        Must return
+        {quickText("mustReturn")}
       </OutputFieldsTable>
       <div className="flex flex-wrap gap-4">
         <div className="w-72">
@@ -259,7 +262,7 @@ function LLMEditor({ step, onChange, context }: EditorProps<LLMStep>) {
             id={`${step.id}-model`}
             className={inputClass}
             value={step.model ?? ""}
-            placeholder="The task's model"
+            placeholder={controlsText("theTaskSModel")}
             onChange={(e) => onChange({ ...step, model: e.target.value.trim() || null })}
           />
         </div>
@@ -287,20 +290,20 @@ function LoopEditor({ step, onChange, context }: EditorProps<LoopStep>) {
     <>
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_110px] gap-3">
         <div>
-          <FieldLabel htmlFor={`${step.id}-over`}>Go through</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-over`}>{quickText("goThrough")}</FieldLabel>
           <input
             id={`${step.id}-over`}
             list={context.listId}
             spellCheck={false}
             aria-invalid={!step.over}
             className={`${inputClass} font-mono text-[12.5px]`}
-            placeholder="a list, e.g. matches"
+            placeholder={quickText("aListEGMatches")}
             value={step.over}
             onChange={(e) => onChange({ ...step, over: e.target.value.trim() })}
           />
         </div>
         <div>
-          <FieldLabel htmlFor={`${step.id}-item`}>Call each one</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-item`}>{quickText("callEachOne")}</FieldLabel>
           <input
             id={`${step.id}-item`}
             spellCheck={false}
@@ -311,7 +314,7 @@ function LoopEditor({ step, onChange, context }: EditorProps<LoopStep>) {
           />
         </div>
         <div>
-          <FieldLabel htmlFor={`${step.id}-max`}>At most</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-max`}>{quickText("atMost")}</FieldLabel>
           <input
             id={`${step.id}-max`}
             type="number"
@@ -324,20 +327,19 @@ function LoopEditor({ step, onChange, context }: EditorProps<LoopStep>) {
         </div>
       </div>
       <p className="-mt-2 text-xs text-[var(--muted)]">
-        The steps inside run once per item, in order, reading it as{" "}
-        <span className="font-mono">{`{{${step.item || "item"}}}`}</span>. A longer list stops the run rather than being
-        cut short.
+        {quickText("theStepsInsideRunOncePer")}{" "}
+        <span className="font-mono">{`{{${step.item || "item"}}}`}</span>{quickText("aLongerListStopsTheRun")}
       </p>
       <LoopUntilEditor step={step} onChange={onChange} context={context} />
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_110px] gap-3">
         <div>
-          <FieldLabel htmlFor={`${step.id}-collect`}>Keep from each pass</FieldLabel>
+          <FieldLabel htmlFor={`${step.id}-collect`}>{quickText("keepFromEachPass")}</FieldLabel>
           <SelectMenu
             id={`${step.id}-collect`}
             variant="field"
             value={step.collect ?? ""}
             options={[
-              { value: "", label: "Nothing" },
+              { value: "", label: quickText("detailNothing") },
               ...[...(step.collect && !collectable.includes(step.collect) ? [step.collect] : []), ...collectable].map((name) => ({
                 value: name,
                 label: name,
@@ -348,7 +350,7 @@ function LoopEditor({ step, onChange, context }: EditorProps<LoopStep>) {
         </div>
         {step.collect !== null && (
           <div>
-            <FieldLabel htmlFor={`${step.id}-save-as`}>Save the list as</FieldLabel>
+            <FieldLabel htmlFor={`${step.id}-save-as`}>{quickText("saveTheListAs")}</FieldLabel>
             <input
               id={`${step.id}-save-as`}
               spellCheck={false}

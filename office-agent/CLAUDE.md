@@ -169,7 +169,7 @@ Nothing is pushed to `main` directly.
   reviews).
 - A PR that loosens a limit only the maintainer raises (decision 0009: the ratchet baseline, the
   size budgets in `quality/budgets.json`, import exceptions, the coverage floor, checks turned off
-  in `pyproject.toml`) says why on a `Loosened:` line and waits for the maintainer's
+  in `pyproject.toml`, a browser spec that stops running before a merge) says why on a `Loosened:` line and waits for the maintainer's
   `loosening-approved` label (`scripts/loosened.py`, the `loosened` check). A session never adds
   that label.
 - Update an open PR with `git merge origin/main`, not rebase and force-push.
@@ -201,14 +201,19 @@ same PR: `UPDATE_TOOL_SCHEMAS=1 pytest tests/test_tool_schema_snapshot.py` rewri
 Python (descriptions are hashed without their indentation). One file per tool and no totals, so
 two PRs that change different tools never conflict there.
 
+A new Office tool, operation or chart kind needs an edit in `tests/openxml/`. CI checks what the
+edits write against Microsoft's schema (`scripts/openxml_check/README.md`).
+
 A test that fails and then passes on the one rerun CI allows (`--reruns 1`) is a flake, not a
 pass: the run lists it at the end and in the job summary. Open an issue for it and mark it
 `@pytest.mark.quarantine(issue=N, until="YYYY-MM-DD")`, at most a week out. It keeps running and
 may fail meanwhile; after the date it fails with the issue's number (`tests/flaky_policy.py`).
 Do not assert on elapsed wall-clock time.
 
-A pull request's CI runs only the tests its change can reach through imports (decision 0059,
-`scripts/ci_scope.py`); `main` runs them all. A changed file that is not Python is matched to
+A code pull request's CI selects the tests its change can reach through imports, or runs the
+full suite when needed (decision 0059, `scripts/ci_scope.py`). Documentation-only pull requests
+and documentation-only pushes to `main` run the documentation checks; other pushes to `main`
+and nightly CI run the full suite. A changed file that is not Python is matched to
 the tests whose text names it, and one no test names runs every test: name a fixture file in
 the test that reads it rather than building its path from parts. To see what a branch runs:
 `git diff --name-only origin/main... | python scripts/ci_scope.py --tests`. The browser tests
@@ -266,7 +271,9 @@ Live runs: `coscribe-web` (port 8000) started from a scratch directory
 holding its own `.env` and workspace, `npx vite --host 127.0.0.1` in
 `frontend/` (port 5173), then `npx playwright test <spec>`. Start both with the same
 `COSCRIBE_LAUNCH_TOKEN=<anything>`: the Vite page has no token of its own, so Vite adds it to
-what it proxies.
+what it proxies. To reproduce the hosted browser suite, follow `.github/workflows/e2e.yml`,
+which starts `scripts/e2e_server.py` with the local stub model. The Discover spec can still
+fetch public, commit-pinned plugin files without a model key.
 
 Which model a test run of ours uses: DeepSeek with `reasoning_effort: "low"`
 by default (measured 2026-10-13 on generated decks: judged level with the

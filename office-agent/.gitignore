@@ -36,3 +36,8 @@ diff-coverage.md
 
 # Evaluation runs (evals/run.py)
 /evals/runs/
+
+# The schema check's build output (scripts/openxml_check)
+/scripts/openxml_check/bin/
+/scripts/openxml_check/obj/
+/scripts/openxml_check/out/

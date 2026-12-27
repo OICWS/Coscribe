@@ -84,7 +84,8 @@ export function SlidesPanel({
   const downloads = useSlideDownloads(threadId, path, srcOf);
 
   const slides = deck?.slides ?? [];
-  const ui = useSlidesUi(slides.length, at, JSON.stringify([threadId, path, editorKey]));
+  // The editor lets no slide change through while it reads the deck again, which each click on a link starts.
+  const ui = useSlidesUi(slides.length, refreshing ? undefined : at, JSON.stringify([threadId, path, editorKey]));
   const { index, view, setCurrent } = ui;
   const savedAt = (at: number, result: SlideSave) => { edits.changed(result); setCurrent(at); };
   // Keep controls locked through the read of the newly written version.
@@ -272,9 +273,11 @@ function SlideEditing({
       path={path}
       index={ui.index}
       pageVersion={slide.version ?? ""}
+      svgSize={slide.kind === "page" ? slide.pageSize ?? "" : null}
       zoom={zoom}
       refreshKey={refreshKey}
       firstPoint={ui.editing.point}
+      onStarted={ui.clickUsed}
       onSaved={onSaved}
       onProblem={onProblem}
       onComment={ui.setCommentAt}
@@ -385,7 +388,7 @@ function BelowStage({
         >
           {ui.view === "slide" && (
             <SlideThumbnails
-              key={arranging.version}
+              version={arranging.version}
               slides={slides}
               current={ui.index}
               srcOf={srcOf}
@@ -473,9 +476,22 @@ function useOpenAt(at: FilePlace | undefined, count: number, openSlide: (index: 
   }, [asked, count, openSlide]);
 }
 
+/** The slide being edited and the click that started it, to select what was clicked. The click is for
+ * the deck it was made on: once that is rebuilt, something else can be in its place. */
+function useEditedPlace(index: number, revision: string) {
+  const [editing, setEditing] = useState<{ index: number; revision: string; point: { x: number; y: number } | null } | null>(null);
+  return {
+    editing: editing && { index: editing.index, point: editing.revision === revision ? editing.point : null },
+    startAt: (point: { x: number; y: number } | null) => setEditing({ index, revision, point }),
+    clickUsed: () => setEditing((now) => now && { ...now, point: null }),
+    stop: () => setEditing(null),
+  };
+}
+
 /** Which slide, which view, and what is shown around it; the keys that change them. */
 function useSlidesUi(count: number, at: FilePlace | undefined, revision: string) {
   const [current, setPage] = useState(0);
+  const index = Math.min(current, Math.max(count - 1, 0));
   const nativeControls = useRef<NativeControls | null>(null);
   const [view, setView] = useState<SlidesView>("slide");
   const [stripShown, setStripShown] = useState(true);
@@ -485,17 +501,15 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
   const [presenting, setPresenting] = useState<{ withNotes: boolean } | null>(null);
   const [commenting, setCommenting] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
-  // The slide where editing started and the click that started it, to select what was clicked.
-  const [editing, setEditing] = useState<{ index: number; point: { x: number; y: number } | null } | null>(null);
+  const { editing, startAt, clickUsed, stop } = useEditedPlace(index, revision);
   // An insert asked for from the toolbar, for the editor to add once the slide is read.
   const [insert, setInsert] = useState<{ what: Insert | File; revision: string; index: number } | null>(null);
   const stopEditing = () => {
     setInsert(null);
-    setEditing(null);
+    stop();
   };
   const [commentAt, setCommentAt] = useState<CommentStart | null>(null);
   const [selection, setSelection] = useState<EditorSelection | null>(null);
-  const index = Math.min(current, Math.max(count - 1, 0));
   const setCurrent = (next: number) => {
     if (next !== index && nativeControls.current?.blocked()) return;
     if (next !== index) stopEditing();
@@ -539,14 +553,15 @@ function useSlidesUi(count: number, at: FilePlace | undefined, revision: string)
     nativeControls,
     insert: insert?.revision === revision && insert.index === index ? insert : null,
     requestInsert: (what: Insert | File) => {
-      if (editing?.index !== index) setEditing({ index, point: null });
+      if (editing?.index !== index) startAt(null);
       setInsert({ what, index, revision });
     },
     clearInsert: () => setInsert(null),
     commentAt,
     setCommentAt,
     editing,
-    startEditing: (point: { x: number; y: number }) => setEditing({ index, point }),
+    startEditing: startAt,
+    clickUsed,
     stopEditing,
     commenting,
     toggleCommenting,

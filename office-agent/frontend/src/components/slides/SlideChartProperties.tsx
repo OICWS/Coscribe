@@ -34,6 +34,9 @@ const onOff = () => [
 export function ChartProperties({ selection, design }: { selection: EditorSelection; design: DesignSystem | null }) {
   const { element: chart, edit } = selection;
   const type = chartType(chart);
+  // Horizontal bars swap which data role belongs to each physical axis.
+  const horizontalAxis: Axis = type === "bar" ? "value" : "category";
+  const verticalAxis: Axis = type === "bar" ? "category" : "value";
   const title = chartTitle(chart);
   const redraw = (change: (el: Element) => void) => edit(change, true);
   /** A text field applied on Enter or blur; empty clears the setting. */
@@ -57,7 +60,7 @@ export function ChartProperties({ selection, design }: { selection: EditorSelect
   const bound = (key: "minimum" | "maximum", label: string) =>
     text(label, setting(key), (el, v) => setValueAxisSetting(el, key, v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null), copy("auto"));
   const axisTitleRow = (axis: Axis, label: string) => (
-    <Row label={label}>{text(copy("axisTitle", { label }), axisTitle(chart, axis), (el, v) => setAxisTitle(el, axis, v))}</Row>
+    <Row label={label}>{text(label, axisTitle(chart, axis), (el, v) => setAxisTitle(el, axis, v))}</Row>
   );
   const format = setting("number_format");
   const toggle = (label: string, on: boolean, apply: (el: Element, on: boolean) => void) => (
@@ -82,8 +85,8 @@ export function ChartProperties({ selection, design }: { selection: EditorSelect
       </Section>
       {type !== null && (
         <Section title={copy("axes")}>
-          {axisTitleRow("category", copy("category"))}
-          {axisTitleRow("value", copy("value"))}
+          {axisTitleRow(horizontalAxis, copy("horizontalAxisTitle"))}
+          {axisTitleRow(verticalAxis, copy("verticalAxisTitle"))}
           <Row label={copy("min")}>{bound("minimum", copy("minimum"))}</Row>
           <Row label={copy("max")}>{bound("maximum", copy("maximum"))}</Row>
           <Row label={copy("format")}>

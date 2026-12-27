@@ -29,8 +29,10 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
   file on any run; `--check` only verifies. A new field of the state event also goes through
   `state/reducer.ts` (initial state and its case), a prop in `App.tsx` and the component, and into
   the full payload `tests/web/test_chat_modes.py` expects.
-- A new `.env` setting the UI edits: the allowlist in `web/routes/settings/config.py`, its type in
-  `types/settings.ts` and the `CONFIG_KEYS` list in `components/settings/SettingsModal.tsx`.
+- For a new `.env` setting the UI edits, add the key to the allowlist in `web/routes/settings/config.py`
+  and declare its type in `types/settings.ts`. The standard form in `components/settings/SettingsModal.tsx`
+  tracks changes through `CONFIG_KEYS`. Appearance settings, including `COSCRIBE_UI_LANGUAGE`,
+  use `setAppearance` and the key map in `lib/appearance.ts`.
 - A WebSocket and every non-read request must carry the launch token: `ws.ts` builds its URL with
   `socketUrl`, `main.tsx` calls `sendTokenWithWrites` to wrap `fetch`. Do not call `fetch`
   against a write route another way. Dev against a token-guarded backend needs the same
@@ -52,6 +54,19 @@ the preload object `coscribeDesktop` of `office-agent-desktop/`. `npm run build`
 - Add matching English and Simplified Chinese entries for every new UI string in the area's
   JSON files (decision 0086). Store keys in constants and translate at render time so switching
   languages updates the UI. Never call a translation function at module scope.
+- `frontend_untranslated_jsx` counts literal JSX text, titles, placeholders and selected ARIA
+  attributes per production TSX file. The ratchet fails if a file gains its first literal or
+  exceeds its baseline. The parser skips tests and does not follow variables or function calls.
+- What a person typed is never replaced or dropped by an answer that comes late or fails. A text the
+  server keeps goes through `lib/serverDraft.ts`; a text sent once through `lib/useSentText.ts`; a
+  request that ends by opening a page asks `markPage()` in `lib/nav.ts` before it sends. Add a new
+  box or opener to the list in the matching class test (`components/keptDrafts.test.tsx`,
+  `components/sentBoxes.test.tsx`, `lib/openedPages.test.tsx`).
+- A key or a drop acts on the dialog in front only. A full-window layer that is not a form of its own
+  sits on `components/ModalDialog.tsx`; one opened over it has to be modal too, as `ConfirmDialog`
+  is there. `lib/useWindowFileDrop.ts` finds an open dialog by its role or
+  its dimmed layer. A box where Enter sends ignores it while `isComposing`; add a new one to
+  `components/composingKeys.test.tsx`.
 - Unused files and exports fail `knip` (`knip.json`).
 - In the generated Slides source editor, free pictures and shapes show four corner grips.
   Invisible edge targets resize one dimension; Shift on a corner keeps proportions, and the
@@ -91,18 +106,17 @@ Use the shared control; a screen that draws its own looks like another product.
   it draws, so a fast load shows nothing. A spinner is for work under way, not for content on its way.
 
 ## Tests
-Unit tests (vitest, `npm test`) sit next to the file as `x.test.ts`:
-`src/state/workflowTest.test.ts` covers streamed test records, parallel activity, loop passes and new-test reset; `src/state/reducer.test.ts`, `src/state/compaction.test.ts` (history and compaction lifecycle), `src/state/saveOffer.test.ts` (the save offer's state), `src/state/steerItems.test.ts` (notes sent mid-turn, attachments included),
-`src/lib/launchToken.test.ts`, `src/lib/attachments.test.ts` (which sent files show as cards), `src/lib/dockLayout.test.ts`, `src/lib/workspaceFiles.test.ts` (the Files panel's tabs, file kinds and CSV), `src/lib/dockArrangement.test.ts`,
-`src/lib/workflowLabels.test.ts` (the autonomy a task's steps need), `src/components/workflow/plainSteps.test.ts` (a step in plain words), `src/components/workflow/plainOutline.test.ts` (a task's steps as the task page's Overview lists them), `src/components/workflow/runResult.test.ts` (what a run got, as its simple view says it), `src/lib/madeOutputs.test.ts` (the made files the notices above the message box offer), `src/lib/sessionList.test.ts` (the Sessions page's tabs, search and "8 minutes ago"), `src/lib/workspaceSites.test.ts` (a workspace's sites and which secrets reach them), `src/lib/folderRules.test.ts` (a folder's permission rules in words), `src/lib/docModel.test.ts`, `docEditing.test.ts` and `docCommentMarks.test.ts` (jsdom, the Doc editor's blocks, edits and comment marks), `src/lib/slides.test.ts`, `src/lib/transcriptGrouping.test.ts`,
-`src/components/chatlog/helpers.test.ts`, `src/lib/messageActions.test.ts` (which sent messages a rewind would leave changes after), `src/lib/reactions.test.ts` (the model's emoji on a message, out of the tool rows),
-`src/components/onboarding/steps.test.ts` (which Getting started steps the server's answers tick), `src/components/settings/searchIndex.test.ts` (every Settings row can be searched), `src/components/slides/sectionDom.test.ts` (jsdom, for that
-file only). `tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`)
-runs against a live `coscribe-web` and `npm run dev` (nightly, by hand, and before a matching UI or backend PR merges, in `.github/workflows/e2e.yml` with
+Vitest (`npm test`) finds `*.test.ts` and `*.test.tsx` under `src/`. Look for unit tests beside
+the files they cover. A test that needs a DOM asks for jsdom in that file only.
+
+`tests/e2e/*.spec.ts` (Playwright, `npm run test:e2e`) runs against a live `coscribe-web` and `npm run dev` (nightly, by hand, and before a matching UI or backend PR merges, in `.github/workflows/e2e.yml` with
 a stub model; `slides.spec.ts` builds a deck into the server's workspace
-(`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `e2e.yml` keeps one `SPECS` and one
-`EXCLUDED` list, and a spec file in neither fails the run, so add a new spec to one of them. The
-Slides specs also run on Windows in `windows-more-checks.yml`. `office-agent/tests/test_wire_ts.py` covers the generator.
+(`COSCRIBE_E2E_WORKSPACE`) and has the stub model read it). `tests/e2e/specs.json` lists the
+specs that run and those left out with the reason. A spec file in neither fails the run, so add a new
+one there. Taking one off `run` needs the maintainer's label (`scripts/loosened.py`).
+`ui-language.spec.ts` checks main-window navigation in Simplified Chinese and restores English
+after each test. The Windows job in `windows-more-checks.yml` runs `slides.spec.ts`,
+`slides-panels.spec.ts` and `slides-foreign.spec.ts`. `office-agent/tests/test_wire_ts.py` covers the generator.
 
 `tests/e2e/files-panel.spec.ts` checks original PowerPoint and Excel downloads after
 replacement and deletion. Keep Chromium caching enabled for these tests. The shared
@@ -157,3 +171,23 @@ under `src/`, and the per-area catalogs, wire contract and launch-token rule hol
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
 2026-12-22: checked again for #1752 after it retargeted to main; the files and tests it names still exist
 under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: checked again for #1755 after it retargeted to main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: checked again for #1751 after it retargeted to main; the files and tests it names still exist
+under `src/`, and the per-area catalogs, wire contract and launch-token rule hold.
+2026-12-22: read against the code with advanced setup in Chinese (#1753); every file and test it names exists,
+and the per-area catalogs, launch-token rule and size of `App.tsx` hold.
+2026-12-22: read against the code with the workflow language pull requests (#1755, #1756, #1757, #1760, #1762); every
+file and test it names exists, each area has both catalogs, and no translation runs at module scope.
+2026-12-23: read against the code with the drafts and schedule form (Batch 45 R4 in #1341); every file and test it
+names exists, and the shared draft rule, wire contract, launch-token rule and both catalogs hold.
+2026-12-25: read against the code with the tool cards' content (#1998) and #1987 to #1997; every file, test and
+shared control it names exists, and the wire contract, launch-token rule, skeleton rule and both catalogs hold.
+2026-12-25: checked again for the running time and the waiting line (#1999) after #1998 merged; the files and
+tests it names exist, both catalogs have the new entries, and the wire contract and size of `App.tsx` hold.
+2026-12-26 — Checked workspace Rules (#1927) against the settings dialog, thread-scoped API,
+draft tests and both language catalogs. The editor opens only for the active workspace with saved
+settings. After a conflict, the draft stays with its workspace and rule. Reopening loads the current
+revision and the user must save again to apply the draft.
+2026-12-26 — Checked the language picker, its save path, both Settings catalogs and the per-file
+JSX guard against #1745. The browser registry schedules both `ui-language` and `workspace-memory`.

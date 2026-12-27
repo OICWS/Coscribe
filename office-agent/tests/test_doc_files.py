@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from coscribe.tools import _file_locks
 from coscribe.tools.office.doc import (
     BlocksRefused,
     DocFileChanged,
@@ -22,6 +23,7 @@ from coscribe.tools.office.doc import (
     restore_doc_version,
     save_doc_edits,
 )
+from coscribe.tools.office.doc.files import version_of
 
 SOURCE = "---\ncoscribe: doc\ntitle: Plan\n---\n\n# Plan\n\nFirst paragraph.\n\n- one\n- two\n"
 
@@ -158,6 +160,80 @@ def test_a_restore_over_a_newer_file_or_to_a_forgotten_version_is_refused(tmp_pa
         restore_doc_version(path, held, held)
 
 
+def test_a_kept_version_with_other_bytes_is_not_put_back(tmp_path: Path) -> None:
+    """Bug 194: Undo put back whatever the snapshot held and reported another version."""
+    path = _doc(tmp_path)
+    first = remember_doc_version(path, "seen")
+    path.write_text(SOURCE + "\nNewer.\n", encoding="utf-8")
+    second = remember_doc_version(path, "seen")
+    versions = tmp_path / "plan.doc" / "versions"
+    (versions / f"{first}.md").write_text(SOURCE.replace("a", "e"), encoding="utf-8")
+    before = path.read_bytes(), (versions / "index.json").read_bytes()
+
+    with pytest.raises(DocVersionGone):
+        restore_doc_version(path, second, first)
+
+    assert (path.read_bytes(), (versions / "index.json").read_bytes()) == before
+
+
+def test_a_damaged_copy_of_the_open_version_is_kept_again(tmp_path: Path) -> None:
+    path = _doc(tmp_path)
+    version = remember_doc_version(path, "seen")
+    copy = tmp_path / "plan.doc" / "versions" / f"{version}.md"
+    copy.write_bytes(b"half")
+    assert remember_doc_version(path, "seen") == version
+    assert copy.read_bytes() == path.read_bytes()
+
+
+@pytest.mark.parametrize("kept", [0, 1, 20])
+@pytest.mark.parametrize("refused", ["snapshot", "index.json"])
+def test_a_version_that_cannot_be_kept_leaves_the_history_as_it_was(
+    refused: str, kept: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _doc(tmp_path)
+    for n in range(kept):
+        path.write_text(SOURCE + f"\nseen {n}\n", encoding="utf-8")
+        remember_doc_version(path, "seen")
+    versions = tmp_path / "plan.doc" / "versions"
+    versions.mkdir(parents=True, exist_ok=True)
+    held = {p.name: p.read_bytes() for p in versions.iterdir()}
+    path.write_text(SOURCE + "\nOne more.\n", encoding="utf-8")
+    replace = _file_locks.replace_with_retry
+
+    def full(src: Path, dst: Path, **kwargs: Any) -> None:
+        if (dst.name == "index.json") == (refused == "index.json"):
+            raise OSError("no space left")
+        replace(src, dst, **kwargs)
+
+    monkeypatch.setattr(_file_locks, "replace_with_retry", full)
+    with pytest.raises(OSError):
+        remember_doc_version(path, "seen")
+    monkeypatch.undo()
+    assert {p.name: p.read_bytes() for p in versions.iterdir()} == held
+    remember_doc_version(path, "seen")
+    assert len(list(versions.glob("*.md"))) == min(kept + 1, 20)
+
+
+def test_a_failed_index_keeps_a_copy_that_was_already_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An interrupted block save leaves a copy that the list does not name."""
+    path = _doc(tmp_path)
+    remember_doc_version(path, "seen")
+    path.write_text(SOURCE + "\nStaged.\n", encoding="utf-8")
+    versions = tmp_path / "plan.doc" / "versions"
+    staged = versions / f"{version_of(path.read_bytes())}.md"
+    staged.write_bytes(path.read_bytes())
+
+    def full(src: Path, dst: Path, **kwargs: Any) -> None:
+        raise OSError("no space left")
+
+    monkeypatch.setattr(_file_locks, "replace_with_retry", full)
+    with pytest.raises(OSError):
+        remember_doc_version(path, "seen")
+    assert staged.read_bytes() == path.read_bytes()
+
+
 def test_the_persons_saves_are_one_step_and_only_twenty_versions_are_kept(tmp_path: Path) -> None:
     path = _doc(tmp_path)
     remember_doc_version(path, "seen")
@@ -220,7 +296,7 @@ def test_block_save_retries_a_transient_windows_lock_on_the_body(
     import os
     from types import SimpleNamespace
 
-    from coscribe.tools import _file_locks
+    from coscribe import state_files
 
     path = _doc(tmp_path)
     replace = os.replace
@@ -234,7 +310,7 @@ def test_block_save_retries_a_transient_windows_lock_on_the_body(
                 raise PermissionError("scanner has the document open")
         replace(src, dst)
 
-    monkeypatch.setattr(_file_locks, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(state_files, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(os, "replace", locked_once)
     edit = {"op": "replace", "index": 0, "expected": "# Plan", "text": "# Final"}
     saved = save_doc_edits(path, read_doc_file(path)["version"], [edit])
@@ -242,6 +318,41 @@ def test_block_save_retries_a_transient_windows_lock_on_the_body(
     assert attempts == 2
     assert saved == read_doc_file(path)
     assert saved["blocks"][0]["text"] == "# Final"
+
+
+def test_a_doc_that_cannot_be_read_now_is_compared_at_a_later_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Bug 247: the state from before the person's edits was removed before the Doc was read."""
+    path, state = _doc(tmp_path), tmp_path / "state"
+    remember_doc_before_edit(path, state)
+    path.write_text(path.read_text(encoding="utf-8") + "\nMine.\n", encoding="utf-8")
+    read_text = Path.read_text
+
+    def busy(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == path:
+            raise PermissionError("a sync client has the document open")
+        return read_text(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "read_text", busy)
+        with pytest.raises(PermissionError):
+            doc_edits_since_told(path, state)
+    told = doc_edits_since_told(path, state)
+    assert told is not None
+    assert told["added"] == ["paragraph: Mine."]
+
+
+@pytest.mark.parametrize("damage", ["{", "[]", '{"lines": 3}'])
+def test_a_damaged_record_of_a_doc_does_not_stop_later_notes(tmp_path: Path, damage: str) -> None:
+    path, state = _doc(tmp_path), tmp_path / "state"
+    remember_doc_before_edit(path, state)
+    record = next(state.rglob("*.json"))
+    record.write_text(damage, encoding="utf-8")
+    assert doc_edits_since_told(path, state) is None
+    remember_doc_before_edit(path, state)
+    path.write_text(path.read_text(encoding="utf-8") + "\nMine.\n", encoding="utf-8")
+    assert doc_edits_since_told(path, state) is not None
 
 
 def _alias_edit(text: str) -> list[dict[str, Any]]:

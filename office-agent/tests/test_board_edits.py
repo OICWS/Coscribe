@@ -69,6 +69,14 @@ def test_a_style_goes_into_the_elements_own_attribute_and_nothing_else_changes(
     assert '<div class="row" style="padding: 12px">' in page.read_text(encoding="utf-8")
 
 
+def test_a_style_edit_keeps_the_case_of_custom_properties(tmp_path: Path) -> None:
+    page = _page(
+        tmp_path, '<body><p style="--Brand: red; --brand: blue; COLOR: var(--Brand)">a</p></body>'
+    )
+    edit_board_element(page, "0", "p", style={"color": "green"})
+    assert 'style="--Brand: red; --brand: blue; color: green"' in page.read_text(encoding="utf-8")
+
+
 def test_text_is_replaced_only_in_an_element_that_holds_text_alone(tmp_path: Path) -> None:
     page = _page(tmp_path)
     edit_board_element(page, "1.0", "h1", text="Hi <there>", text_before="Hello & welcome")

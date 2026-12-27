@@ -24,7 +24,11 @@ from coscribe.conversation import ChatSessionLG, agent_assembly
 from coscribe.conversation import session as conversation_session
 from coscribe.runtime import empty_hooks_config
 from coscribe.runtime_lg import code_agent as code_agent_module
-from coscribe.runtime_lg.code_agent import CODE_APPROVAL_RISKS, CODE_TASK_TOOL
+from coscribe.runtime_lg.code_agent import (
+    CODE_APPROVAL_RISKS,
+    CODE_COMMAND_TOOL,
+    CODE_TASK_TOOL,
+)
 from coscribe.tools.bookkeeping import subagent_tasks
 from coscribe.tools.bookkeeping.subagent_tasks import (
     SubAgentTask,
@@ -269,6 +273,32 @@ async def test_nothing_the_run_says_or_spends_reaches_the_parents_chat(
     assert "ran it" not in deltas
     assert deltas == "done"
     assert socket.of("usage") == []
+
+
+async def test_a_finished_command_is_no_longer_the_current_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codex: CodexHost
+) -> None:
+    """Bug 384, for a code task: Codex works on after a command returns."""
+    session = _session(tmp_path, monkeypatch, codex, _Model(responses=_replies("approve")))
+    store = SubAgentTaskStore(tmp_path / "state")
+    seen: list[tuple[str, str | None]] = []
+
+    class _Watching(_Socket):
+        async def send_json(self, payload: dict[str, Any]) -> None:
+            await super().send_json(payload)
+            if payload.get("type") == "subagents_changed":
+                task = store.load(payload["task_id"])
+                assert task is not None
+                current = task.current_tool
+                seen.append((task.status, current["tool_name"] if current else None))
+
+    socket = _Watching(answer=lambda payload: True)
+    session._live_websocket = socket  # type: ignore[assignment]
+    await _run(session, socket)
+
+    started = seen.index(("running", CODE_COMMAND_TOOL))
+    assert ("running", None) in seen[started:]
+    assert seen[-1] == ("succeeded", None)
 
 
 async def test_a_declined_command_does_not_run(

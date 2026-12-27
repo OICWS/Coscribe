@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Coscribe — From a spreadsheet to a report</title>
-  <meta name="description" content="Analyse Excel data and prepare an editable PowerPoint presentation and a Doc with Coscribe, an open-source assistant for Windows.">
+  <meta name="description" content="Reliably create, edit, and validate Office files with Coscribe, an open-source assistant for Windows. Use Coscribe MCP with your favorite AI agent.">
   <link rel="canonical" href="https://oicws.github.io/Coscribe/">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
   <script>
@@ -20,16 +20,18 @@
   </script>
   <link rel="stylesheet" href="home/home.css">
   <script src="home/home.js" defer></script>
-  <link rel="stylesheet" href="home/desk.css">
+  <link rel="stylesheet" href="home/showcase.css">
   <script src="home/motion.js" defer></script>
-  <script src="home/desk.js" defer></script>
+  <script src="home/showcase.js" defer></script>
+  <link rel="stylesheet" href="home/guide.css">
+  <script src="home/guide.js" defer></script>
 </head>
 <body>
 <header class="nav" id="nav">
 <a class="brand" href="#top" aria-label="Coscribe"><img src="logo.svg" width="48" height="48" alt="">Coscribe</a>
 <nav class="tools">
-<a class="wide" href="#examples"><span class="zh">产品演示</span><span class="en">Demo</span></a><a class="wide" href="#workflows"><span class="zh">工作流</span><span class="en">Workflows</span></a>
-<a class="wide" href="#day"><span class="zh">店长日常</span><span class="en">Café story</span></a>
+<a class="wide" href="#examples"><span class="zh">作品预览</span><span class="en">Preview</span></a><a class="wide" href="#workflows"><span class="zh">工作流</span><span class="en">Workflows</span></a>
+<a class="wide" href="#day"><span class="zh">数据案例</span><span class="en">Case study</span></a><a class="wide" href="#mcp">MCP</a>
 <a class="docs wide" href="docs/"> <span class="zh">文档</span><span class="en">Docs</span></a>
 <a class="wide" href="#faq">FAQ</a>
 <button id="theme" aria-label="Toggle dark mode" aria-pressed="false">
@@ -42,14 +44,15 @@
 <a class="pill" href="#start"><span class="zh">下载<span class="wide"> Windows 版</span></span><span class="en">Download<span class="wide"> for Windows</span></span><svg viewBox="0 0 24 24"><path d="M12 2v19M4 13l8 8 8-8"/></svg></a>
 <button class="burger" aria-label="菜单 / Menu" aria-expanded="false" aria-controls="menu"><i></i><i></i></button>
 </nav>
-<div id="menu" hidden><a href="#examples"><span class="zh">产品演示</span><span class="en">Demo</span></a><a href="#workflows"><span class="zh">工作流</span><span class="en">Workflows</span></a><a href="#day"><span class="zh">店长日常</span><span class="en">Café story</span></a><a class="docs" href="docs/"><span class="zh">文档</span><span class="en">Docs</span></a><a href="#models"><span class="zh">模型与权限</span><span class="en">Models &amp; permissions</span></a><a href="#faq">FAQ</a><button id="lang2"><span class="zh">English</span><span class="en">简体中文</span></button></div>
+<div id="menu" hidden><a href="#examples"><span class="zh">作品预览</span><span class="en">Preview</span></a><a href="#workflows"><span class="zh">工作流</span><span class="en">Workflows</span></a><a href="#day"><span class="zh">数据案例</span><span class="en">Case study</span></a><a href="#mcp">MCP</a><a class="docs" href="docs/"><span class="zh">文档</span><span class="en">Docs</span></a><a href="#models"><span class="zh">模型与权限</span><span class="en">Models &amp; permissions</span></a><a href="#faq">FAQ</a><button id="lang2"><span class="zh">English</span><span class="en">简体中文</span></button></div>
 </header>
-<main><section id="top" class="hero">
+<main>
+<div class="opening" id="top"><section class="hero">
 <div class="wrap">
 <div class="copy">
 <h1><span class="zh">从一张表，<br>到一份汇报。</span><span class="en">From a sheet<br>to a report.</span></h1>
-<p><span class="zh">Coscribe 帮你分析 Excel 数据，<br>做成可编辑的幻灯片和文档。</span><span class="en">Turn your Excel data into an editable PowerPoint deck and a Doc with Coscribe.</span></p>
-<div class="actions"><a class="pill" id="show" href="#examples"><span class="zh">看成品</span><span class="en">See the results</span><svg viewBox="0 0 24 24"><path d="M12 2v19M4 13l8 8 8-8"/></svg></a><a class="pill outline" href="#try-data"><span class="zh">动手试试</span><span class="en">Try it</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 7h5m6 0h11M1 17h11m6 0h5"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></a></div>
+<p><span class="zh">用 Coscribe 可靠地创建、编辑<br>和校验 Office 文件。</span><span class="en">Reliably create, edit, and validate Office files with Coscribe.</span></p>
+<div class="actions"><a class="pill" id="show" href="#examples"><span class="zh">看成品</span><span class="en">See results</span><svg viewBox="0 0 24 24"><path d="M12 2v19M4 13l8 8 8-8"/></svg></a><a class="pill outline" href="#try-data"><span class="zh">试试工作流</span><span class="en">Workflows</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 7h5m6 0h11M1 17h11m6 0h5"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/></svg></a></div>
 </div>
 <div class="art" role="group" aria-label="互动图形 / Play with the shapes">
 <button id="arc" class="piece" aria-label="转动黄色弧线 / Turn the arch"><svg viewBox="0 0 300 185" preserveAspectRatio="none"><path d="M27 171C27 6 265 1 265 171" stroke="var(--yellow)" fill="none" stroke-width="73"/></svg></button>
@@ -58,63 +61,41 @@
 <button id="rays" class="piece" aria-label="展开蓝色线条 / Fan the rays"><svg viewBox="0 0 100 100"><path d="M27 2 95 63M2 64 75 87" stroke="#6a7fed" fill="none" stroke-width="18"/></svg></button>
 <button id="bars" class="piece" aria-label="跳动的柱形图 / Animate the bars"><svg viewBox="0 0 230 240"><g fill="var(--green)" transform="rotate(-8 110 134)"><rect x="10" y="142" width="52" height="111"/><rect x="85" y="83" width="52" height="170"/><rect x="160" y="17" width="52" height="236"/></g></svg></button>
 <svg class="thread back" viewBox="0 0 1000 1000"><path d="M-37 839C-49 753 554 545 854 529"/></svg>
-<img class="woman" src="home/report.webp" fetchpriority="high" width="1254" height="1254" alt="一位翻阅图表汇报的办公人员" draggable="false">
+<img class="woman" src="home/reader.webp" fetchpriority="high" width="712" height="1024" alt="Illustration of a woman reading a chart" draggable="false">
 <svg class="thread front" viewBox="0 0 1000 1000"><path d="M844 530C1110 480 974 638 602 748S-25 920-37 839"/></svg>
 <button id="star" class="piece" aria-label="旋转黑色星号 / Spin the star"><svg viewBox="0 0 160 160"><path stroke="#141412" stroke-width="29" d="M80 0V160M0 80H160M23 23 137 137M23 137 137 23" transform="rotate(18 80 80)"/></svg></button>
 <button id="corner" class="piece" aria-label="折叠粉色直角 / Flip the pink corner"><svg viewBox="0 0 100 200"><path d="M19 2V141Q19 181 58 181H100" stroke="var(--pink)" fill="none" stroke-width="38"/></svg></button>
 <div id="stars" aria-hidden="true"></div>
 </div>
 </div></section>
-<section id="examples" class="band textured" tabindex="-1" aria-labelledby="examples-title">
-  <div class="inner tour">
-    <div class="guide">
-      <div class="kicker"><span class="zh">作品展示</span><span class="en">Inside Coscribe</span></div>
-      <h2 id="examples-title"><span class="zh">开会用幻灯片，<br>复盘看文档。</span><span class="en">Slides to present.<br>A Doc to share.</span></h2>
-      <p class="intro" aria-live="polite"><span class="zh">点亮放映机，看看咖啡店的季度汇报。</span><span class="en">Turn on the projector to explore the café’s quarterly report.</span></p>
-      <div class="choices" role="group" aria-label="作品 / Artifacts">
-        <button data-open="library"><span class="zh">作品库</span><span class="en">Artifacts</span></button>
-        <button data-open="cover"><span class="zh">幻灯片</span><span class="en">Slides</span></button>
-        <button data-open="doc"><span class="zh">文档</span><span class="en">Doc</span></button>
-      </div>
+</div>
+<section id="examples" class="band textured" aria-labelledby="examples-title">
+  <div class="inner feature">
+   <div>
+    <div class="kicker"><span class="zh">汇报示例</span><span class="en">Inside Coscribe</span></div>
+    <h2 id="examples-title"><span class="zh">纽约深夜，<br>来片披萨？</span><span class="en">A slice after<br>midnight?</span></h2>
+    <p class="intro"><span class="zh">用纽约出租车的下车记录，给深夜披萨店选址。先在 Excel 比较街区，再用 Word 写试营业方案，最后做成 12 页提案。</span><span class="en">Where should a pizza counter open after dark? Compare New York taxi drop-offs in Excel, plan a trial in Word and pitch it in twelve slides.</span></p>
+    <a class="pill" href="#desk"><span class="zh">看三份成品</span><span class="en">Explore the files</span> ↓</a>
+   </div>
+   <div class="screen">
+    <svg viewBox="0 0 640 360" aria-hidden="true" class="orbit"><path d="M56 172C-175 440 737 263 667 96C642 34 431 99 372 124" stroke="#ffcb22" stroke-width="8" fill="none"/></svg>
+    <div class="media">
+      <img src="home/midnight/cover.webp" lang="en" width="1600" height="900" alt="Midnight Slice. A yellow cab on a Manhattan street." loading="lazy">
     </div>
-    <div id="booth">
-      <button id="projector" class="collage" aria-label="打开作品库 / Open Artifacts">
-        <span class="beam"></span>
-        <svg class="mini disc" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#82d4ee"/></svg>
-        <svg class="mini star" viewBox="0 0 144 144" aria-hidden="true"><path d="M72 0Q77 67 144 72Q77 77 72 144Q67 77 0 72Q67 67 72 0Z" fill="#f59ac1" transform="rotate(10 72 72)"/></svg>
-        <img src="home/projector.webp" width="1254" height="1254" loading="lazy" decoding="async" alt="" draggable="false">
-        <svg class="mini swoop" viewBox="0 0 250 100" aria-hidden="true"><path d="M9 94C54 119 222 95 243 8" stroke="#6685ff" fill="none" stroke-width="14"/></svg>
-      </button>
-      <div id="tour" hidden>
-        <div class="stage">
-          <div class="shot">
-            <img id="capture" src="home/library.png" alt="Coscribe Artifacts" width="2112" height="1532" loading="lazy">
-            <div id="targets"></div>
-          </div>
-        </div>
-        <div class="toolshelf">
-          <button id="shelve">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4-7 7 7 7M4 11h10a7 7 0 0 1 7 7v2"/></svg>
-            <span class="zh">回到放映机</span><span class="en">Projector</span>
-          </button>
-          <button id="action">
-            <span></span>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18m-7-7 7 7-7 7"/></svg>
-          </button>
-        </div>
-      </div>
-    </div>
+    <svg class="glint" viewBox="0 0 100 100" aria-hidden="true"><path fill="#f2a0c4" d="M51 0Q52 48 100 52Q52 53 48 100Q47 52 0 48Q47 47 51 0"/></svg>
+   </div>
   </div>
 </section>
 
-<section id="workflows" class="band textured">
-  <div class="inner">
-   <div class="kicker"><span class="zh">Coscribe 自研工作流</span><span class="en">Workflows by Coscribe</span></div>
-   <h2><span class="zh">一份月报，三种做法。</span><span class="en">One report, three ways.</span></h2>
-   <div class="modes">
-    <article class="choice">
-     <button class="drawing" aria-label="整理月报 / Shuffle the pages">
-      <svg viewBox="0 0 300 192" aria-hidden="true">
+<section id="workflows" class="band textured" aria-labelledby="flows-title">
+ <div class="inner">
+  <div class="kicker"><span class="zh">Coscribe 自研工作流</span><span class="en">Workflows by Coscribe</span></div>
+  <h2 id="flows-title"><span class="zh">运行工作流。</span><span class="en">Run a workflow.</span></h2>
+  <p class="intro"><span class="zh">两家披萨店打烊了。选一种方式对账，再试试「无法下载订单」，看看流程会在哪里停下，谁来接手。</span><span class="en">It’s closing time at two pizza shops. Pick a workflow, switch on “Download fails” and see who gets the orders back on track.</span></p>
+  <div class="workbench" id="try-data">
+    <div class="modes" role="group" aria-label="工作流示例 / Workflow examples">
+      <button type="button" class="drawing" aria-pressed="true" aria-controls="flow-board">
+       <svg viewBox="0 0 300 192" aria-hidden="true">
        <g transform="rotate(-12 131 113)"><path d="M37 30H201V166H37Z" fill="#ff693f"/></g>
        <g class="print1"><g transform="rotate(8 153 102)"><path d="M75 24H235V171H75Z" fill="#fac526"/></g></g>
        <g class="print2"><g transform="rotate(-4 133 101)">
@@ -125,13 +106,10 @@
        <g class="flare"><circle cx="211" cy="130" r="48" fill="#00b373"/><path d="M186 129 204 147 237 112" stroke="#fff6df" stroke-width="12" fill="none"/></g>
        <g class="crest"><path d="M11 60 0 39M26 56 29 28" stroke="#ef9fc1" stroke-width="8"/></g>
       </svg>
-     </button>
-     <h3><span class="zh">不用 AI</span><span class="en">No AI</span></h3>
-     <p><span class="zh">换上当月的销售表，<br>按固定步骤算总额、填月报。</span><span class="en">Give Coscribe this month’s sales sheet. Fixed steps total the numbers and fill in your report.</span></p>
-    </article>
-    <article class="choice">
-     <button class="drawing" aria-label="把点评添进月报 / Add a note">
-      <svg viewBox="0 0 300 192" aria-hidden="true">
+       <span><b><span class="zh">固定工作流</span><span class="en">Fixed workflow</span></b><small><span class="zh">按规则算账或列出缺项</span><span class="en">Total sales or list gaps</span></small></span>
+      </button>
+      <button type="button" class="drawing" aria-pressed="false" aria-controls="flow-board">
+       <svg viewBox="0 0 300 192" aria-hidden="true">
        <path d="M25 132C0 117 9 54 113 53S305 104 251 137" fill="none" stroke="#ff672e" stroke-width="7"/>
        <g class="print1"><g transform="rotate(-11 104 109)">
         <path d="M39 42H164V170H39Z" fill="#fff4db"/>
@@ -144,13 +122,10 @@
        <g class="flare"><path d="M160 1Q159 42 206 49Q160 51 160 100Q157 55 112 49Q156 43 160 1Z" fill="#ffce26"/></g>
        <g class="crest"><path d="M275 131Q275 147 293 150Q275 153 275 172Q273 153 257 150Q273 147 275 131Z" fill="#88d6f3"/></g>
       </svg>
-     </button>
-     <h3><span class="zh">部分交给 AI</span><span class="en">AI for one step</span></h3>
-     <p><span class="zh">照常汇总销售额，<br>只让 AI 写一段本月点评。</span><span class="en">Keep the calculations the same. Ask AI to write a short summary of the month.</span></p>
-    </article>
-    <article class="choice">
-     <button class="drawing" aria-label="让纸飞机启程 / Launch the paper plane">
-      <svg viewBox="0 0 300 192" aria-hidden="true">
+       <span><b><span class="zh">部分交给 AI</span><span class="en">AI-assisted</span></b><small><span class="zh">AI 判断是否跟进，写摘要</span><span class="en">AI picks a path and writes a brief</span></small></span>
+      </button>
+      <button type="button" class="drawing" aria-pressed="false" aria-controls="flow-board">
+       <svg viewBox="0 0 300 192" aria-hidden="true">
        <path d="M2 138C-4 201 133 188 97 126C72 81 20 171 146 150" stroke="#f59abb" stroke-width="7" fill="none"/>
        <g class="plane">
         <path d="M50 52 283 14 186 177 140 113 115 143 109 95Z" fill="#ffce22"/>
@@ -162,150 +137,216 @@
        <g class="flare"><path d="M47 11V105M0 58H94M13 24L81 92M13 92L81 24" stroke="#ff6036" stroke-width="13"/></g>
        <g class="crest"><path d="M227 145 254 160M242 123 279 124" stroke="#6ce2ab" stroke-width="9"/></g>
       </svg>
-     </button>
-     <h3><span class="zh">全程交给 AI</span><span class="en">AI throughout</span></h3>
-     <p><span class="zh">你说清想看什么，<br>AI 自己安排步骤，写好月报。</span><span class="en">Describe the report you want. AI plans the steps, analyses your data and writes it up.</span></p>
-    </article>
-   </div>
-   <details id="try-data">
-    <summary><span class="zh">动手试试，换一组销售数字</span><span class="en">Try changing the sales figures</span></summary>
-    <p><span class="zh">拖动滑块，看图表和结论怎么变。<a href="docs/zh/workflows/workflows/">了解工作流 ↗</a></span><span class="en">Move the sliders to update the chart and the headline. <a href="docs/en/workflows/workflows/">Explore workflows ↗</a></span></p>
-    <div class="laboratory">
-      <form id="figures" class="lab">
-        <div class="sheetline"><b>Sales.xlsx</b><button type="reset" id="reset"><span class="zh">重置数据</span><span class="en">Reset figures</span></button></div>
-        <div id="inputs">
-          <label><span class="sheetline"><span class="zh">四月</span><span class="en">April</span><output></output></span><input type="range" min="10" max="70" value="32"></label>
-          <label><span class="sheetline"><span class="zh">五月</span><span class="en">May</span><output></output></span><input type="range" min="10" max="70" value="43"></label>
-          <label><span class="sheetline"><span class="zh">六月</span><span class="en">June</span><output></output></span><input type="range" min="10" max="70" value="56"></label>
-        </div>
-      </form>
-      <div class="slide">
-        <div class="slideskin">
-          <div class="line"><span><span class="zh">晨岛咖啡</span><span class="en">MORNING ISLE</span></span><b>Q2　/　2026</b></div>
-          <div class="title" id="summary"></div>
-          <div class="data">
-            <div class="total"><span class="zh">季度销售额（万元）</span><span class="en">Quarterly sales (¥k)</span><div class="number"></div><div class="increase"></div></div>
-            <div class="series">
-              <div class="column"><span></span><b><span class="zh">四月</span><span class="en">Apr</span></b></div>
-              <div class="column"><span></span><b><span class="zh">五月</span><span class="en">May</span></b></div>
-              <div class="column"><span></span><b><span class="zh">六月</span><span class="en">Jun</span></b></div>
-            </div>
-          </div>
-          <div class="foot"><span class="zh">在此页试算，不会改动原表格</span><span class="en">These changes stay on this page and leave your spreadsheet untouched.</span></div>
-        </div>
-      </div>
+       <span><b><span class="zh">全程交给 AI</span><span class="en">AI-led</span></b><small><span class="zh">AI 自主排查，遇阻换办法</span><span class="en">AI adapts and investigates</span></small></span>
+      </button>
     </div>
-   </details>
+    <div id="flow-board">
+     <div class="composer">
+      <p id="request"></p>
+      <div class="options">
+       <button id="scenario" type="button" aria-pressed="false"></button>
+       <button id="download-issue" type="button" aria-pressed="false">
+        <span class="zh">无法下载订单</span><span class="en">Download fails</span>
+       </button>
+       <button id="restart" type="button"><span class="zh">重置</span><span class="en">Reset</span> ↺</button>
+      </div>
+     </div>
+     <div id="route" role="group" aria-label="点击步骤查看详情 / Select a step for details"></div>
+     <div class="run">
+      <div class="readout" role="status" aria-atomic="true">
+       <strong id="stage"></strong>
+       <p id="outcome"></p>
+      </div>
+      <div class="choices">
+       <button id="alternative" type="button" hidden></button>
+       <button id="simulate" type="button" class="pill"></button>
+      </div>
+     </div>
+    </div>
   </div>
+  <div class="learn">
+   <span class="zh"><a href="docs/zh/workflows/workflows/#autonomy">设置 AI 修复权限 ↗</a></span><span class="en"><a href="docs/en/workflows/workflows/#autonomy">Set AI repair permissions ↗</a></span>
+  </div>
+ </div>
 </section>
 
-<section id="day" class="band textured">
-  <div class="inner shift">
+<section id="day" class="band textured" aria-labelledby="field-title">
+ <div class="inner shift">
    <div class="day-copy">
-    <p class="tagline"><svg aria-hidden="true" viewBox="0 0 40 34"><path fill="#067a52" d="M1 19A19 19 0 0 1 39 19Z M1 23H39V27H1Z M7 30H33V34H7Z"/></svg><span class="zh">晨岛咖啡 · 店长日常</span><span class="en">Morning Isle Coffee · A day at the café</span></p>
-    <h2><span class="zh">咖啡趁热喝，<br>月报一起看。</span><span class="en">Fresh coffee.<br>Fresh numbers.</span></h2>
-    <a href="#desk" class="pill story-link"><span class="zh">打开销售看板</span><span class="en">Open the dashboard</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20 20 4M5 4h15v15"/></svg></a>
+    <div class="kicker"><span class="zh">纽约选址研究　/　2025 年 10 月</span><span class="en">Manhattan　/　October 2025</span></div>
+    <h2 id="field-title"><span class="zh">第一站，<br>去东村。</span><span class="en">First stop,<br>East Village.</span></h2>
+    <p class="intro"><span class="zh">八个周末夜晚，晚十点到凌晨两点，东村有 12,974 次黄色出租车下车记录，比第二名默里山多 51.5%。下车的人会来买披萨吗？挑两个街区，各试卖两晚。</span><span class="en">Over eight weekend nights, yellow cabs made 12,974 drop-offs in the East Village from 10 pm to 2 am. That’s 51.5% more than in Murray Hill. Would riders stop for pizza? Try two nights in each neighborhood.</span></p>
+    <a class="pill" href="#desk"><span class="zh">看看怎么算</span><span class="en">See the numbers</span> ↓</a>
+    <p class="source"><span class="zh">出租车数据来自</span><span class="en">Taxi data from</span> <a href="https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page">NYC TLC ↗</a><br><span class="zh">披萨店为假设案例，成本和销量为试算值。</span><span class="en">The pizza counter, costs and sales scenarios are hypothetical.</span></p>
    </div>
    <div class="portrait">
     <svg viewBox="0 0 260 260" aria-hidden="true" class="cutout halo"><path d="M181 223A106 106 0 1 0 37 179" stroke="#2953de" stroke-width="51" fill="none"/></svg>
-    <img src="home/owner.webp" loading="lazy" decoding="async" draggable="false" width="1254" height="1254" alt="晨岛咖啡的店长端着黄色咖啡杯，微笑着低头看手中的月报。">
-    <a href="#desk" class="paper-link" aria-label="从店长手里的月报打开销售看板 / Open the dashboard from the printed report"></a>
+    <img src="home/chef.webp" width="1254" height="1254" alt="Illustration of a chef with a freshly baked pizza" loading="lazy" decoding="async">
     <button class="cutout shine" aria-label="转动橙色星花 / Spin the orange star">
      <svg viewBox="0 0 140 140" aria-hidden="true"><g transform="rotate(12 70 70)"><path d="M70 0V140M0 70H140M20 20 120 120M20 120 120 20" stroke="#ff582b" stroke-width="24"/></g></svg>
-    </button>
-    <button class="cutout steam" aria-label="让咖啡冒出热气 / Send up a puff of steam">
-     <svg viewBox="0 0 94 98" aria-hidden="true" fill="none" stroke="#fff6de" stroke-width="7">
-      <path d="M17 89C-13 66 37 52 12 30"/><path d="M50 89C8 54 80 38 43 5"/><path d="M81 89C51 66 101 52 75 30"/>
-     </svg>
     </button>
     <button class="cutout twinkle" aria-label="点亮小星星 / Make the stars twinkle">
      <svg viewBox="0 0 130 109" aria-hidden="true"><path fill="#fffaed" d="M44 3Q44 57 92 59Q44 62 44 108Q40 62 -6 59Q40 56 44 3Z"/><path d="M110 0Q110 23 130 24Q110 26 110 48Q108 26 89 24Q109 23 110 0Z" fill="#171814"/></svg>
     </button>
     <svg class="cutout rim" viewBox="0 0 390 145" aria-hidden="true"><path d="M12 59C-19 105 132 163 170 94C199 39 95 36 145 94S339 60 377 9" fill="none" stroke="#ffca1a" stroke-width="10.2"/></svg>
    </div>
+ </div>
+</section>
+
+<section class="band textured" id="desk" aria-labelledby="desk-title">
+  <div class="inner">
+   <div class="kicker"><span class="zh">用 Coscribe 生成　/　英文文件</span><span class="en">Made with Coscribe　/　English files</span></div>
+   <h2 id="desk-title"><span class="zh">好作品，<span>也可以很便宜。</span></span><span class="en">Great work. Small budget.</span></h2>
+   <p class="intro evidence"><span class="zh">我们提供插画和版式参考，Coscribe 用 GPT-6 Luna 把纽约出租车数据做成了三份可编辑的 Office 文件。这次 API 账单是 <strong>0.15 美元</strong>。</span><span class="en">We supplied the illustrations and layout references. Coscribe used GPT-6 Luna to turn New York taxi records into three editable Office files. The API bill for this run was <strong>$0.15</strong>.</span></p>
+   <div class="compare">
+    <div class="model-switch" role="radiogroup" aria-label="选择模型 / Select a model">
+     <label><input type="radio" name="edition" id="luna" value="luna" aria-controls="luna-files" checked><span>GPT-6 Luna</span></label>
+     <label><input type="radio" name="edition" id="flash" value="flash" aria-controls="flash-files"><span>DeepSeek Flash</span></label>
+     <label><input type="radio" name="edition" id="kimi" value="kimi" aria-controls="kimi-files"><span>Kimi K3.1 Pro</span></label>
+    </div>
+    <p><span class="zh">定价</span><span class="en">Pricing</span>　<a href="https://developers.openai.com/api/docs/pricing">OpenAI ↗</a> · <a href="https://api-docs.deepseek.com/quick_start/pricing">DeepSeek ↗</a> · <a href="https://opencode.ai/docs/go/#usage-limits">OpenCode Go ↗</a></p>
+   </div>
+   <div class="editions">
+   <div class="results" id="luna-files">
+     <article class="result xlsx">
+       <div class="print"><img src="home/midnight/luna-table.webp" width="1200" height="1031" alt="" loading="lazy"></div>
+       <h3><span>01</span> <span class="zh">先算一晚的账</span><span class="en">Work out the numbers</span></h3>
+       <p><span class="zh">用 7 张表比较 66 个区域。改改售价和备货量，看一晚要卖多少片才能保本。</span><span class="en">Compare 66 taxi zones across seven sheets. Change the price and batch size to see how many slices cover the cost of a night.</span></p>
+       <a href="home/midnight/Midnight-Slice-Luna.xlsx" download><span class="zh">下载 Excel</span><span class="en">Download Excel</span> <span>↓ XLSX</span></a>
+       <div class="generation">
+         <span><b>GPT-6 Luna</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+     <article class="result docx">
+       <div class="print"><img src="home/midnight/luna-brief.webp" width="960" height="1242" alt="" loading="lazy"></div>
+       <h3><span>02</span> <span class="zh">把试卖安排好</span><span class="en">Plan the trial</span></h3>
+       <p><span class="zh">3 页讲清楚为什么选东村、两家店怎么轮换，以及 3,384 美元的预算花在哪儿。</span><span class="en">A three-page brief explains why East Village comes first, how the two sites alternate and where the $3,384 goes.</span></p>
+       <a href="home/midnight/Midnight-Slice-Luna.docx" download><span class="zh">下载 Word</span><span class="en">Download Word</span> <span>↓ DOCX</span></a>
+       <div class="generation">
+         <span><b>GPT-6 Luna</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+     <article class="result pptx">
+       <div class="print"><img src="home/midnight/luna-slice.webp" width="960" height="540" alt="" loading="lazy"></div>
+       <h3><span>03</span> <span class="zh">带着提案去见合伙人</span><span class="en">Make the pitch</span></h3>
+       <p><span class="zh">用 12 页幻灯片讲清选址依据。对照下车人次和试卖成本，讨论什么时候值得再开一晚。</span><span class="en">Walk partners through the evidence in 12 slides, from late-night taxi arrivals to the test for a return visit.</span></p>
+       <a href="home/midnight/Midnight-Slice-Luna.pptx" download><span class="zh">下载 PowerPoint</span><span class="en">Download PowerPoint</span> <span>↓ PPTX</span></a>
+       <div class="generation">
+         <span><b>GPT-6 Luna</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+   </div>
+   <div class="results" id="flash-files">
+     <article class="result xlsx">
+       <div class="print"><img src="home/midnight/flash-table.webp" width="1200" height="549" alt="" loading="lazy"></div>
+       <h3><span>01</span> <span class="zh">定价与保本线</span><span class="en">Find the break-even point</span></h3>
+       <p><span class="zh">备货 240 片，每片 5.50 美元，卖出 154 片就能保本。改改售价和备货量，看看结果。</span><span class="en">Change the price or batch size to find the break-even point. At $5.50 a slice with 240 prepared, the counter needs to sell 154.</span></p>
+       <a href="home/midnight/Midnight-Slice-Flash.xlsx" download><span class="zh">下载 Excel</span><span class="en">Download Excel</span> <span>↓ XLSX</span></a>
+       <div class="generation">
+         <span><b>DeepSeek V4.1 Flash</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+     <article class="result docx">
+       <div class="print"><img src="home/midnight/flash-brief.webp" width="960" height="1358" alt="" loading="lazy"></div>
+       <h3><span>02</span> <span class="zh">四晚试卖计划</span><span class="en">Plan a four-night trial</span></h3>
+       <p><span class="zh">比较五个营业时段，列出四晚试卖的 3,384 美元预算。两家店轮换，各试一个周五和一个周六。</span><span class="en">Compare five opening times and see how the $3,384 budget covers four nights. Each site gets one Friday and one Saturday.</span></p>
+       <a href="home/midnight/Midnight-Slice-Flash.docx" download><span class="zh">下载 Word</span><span class="en">Download Word</span> <span>↓ DOCX</span></a>
+       <div class="generation">
+         <span><b>DeepSeek V4.1 Flash</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+     <article class="result pptx">
+       <div class="print"><img src="home/midnight/flash-slice.webp" width="960" height="540" alt="" loading="lazy"></div>
+       <h3><span>03</span> <span class="zh">向合伙人提案</span><span class="en">Pitch it to the partners</span></h3>
+       <p><span class="zh">从曼哈顿的深夜车流讲起，用 12 页解释为什么选东村、怎么控制成本、何时值得再试一次。</span><span class="en">Twelve illustrated slides connect late-night taxi arrivals to the choice of East Village, the cost of a shift and the decision to return.</span></p>
+       <a href="home/midnight/Midnight-Slice-Flash.pptx" download><span class="zh">下载 PowerPoint</span><span class="en">Download PowerPoint</span> <span>↓ PPTX</span></a>
+       <div class="generation">
+         <span><b>DeepSeek V4.1 Flash</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+   </div>
+   <div class="results" id="kimi-files">
+     <article class="result xlsx">
+       <div class="print"><img src="home/midnight/table.webp" width="1200" height="835" alt="" loading="lazy"></div>
+       <h3><span>01</span> <span class="zh">选街区，算成本</span><span class="en">Model the costs</span></h3>
+       <p><span class="zh">七张工作表，按小时比较 66 个区域。试算 25 种定价和备货组合，再算门前需要多少人经过。</span><span class="en">Compare 66 taxi zones by hour across seven sheets. Test 25 price and batch combinations, then estimate the foot traffic needed.</span></p>
+       <a href="home/midnight/Midnight-Slice.xlsx" download><span class="zh">下载 Excel</span><span class="en">Download Excel</span> <span>↓ XLSX</span></a>
+       <div class="generation">
+         <span><b>Kimi K3.1 Pro</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+     <article class="result docx">
+       <div class="print"><img src="home/midnight/brief.webp" width="960" height="1358" alt="" loading="lazy"></div>
+       <h3><span>02</span> <span class="zh">排好四晚试营业</span><span class="en">Plan the trial</span></h3>
+       <p><span class="zh">三页提案解释选址依据，对比五个营业时段，排出两个周末的班次，约定什么情况下再开一次。</span><span class="en">A three-page proposal weighs five opening times, schedules two weekends and sets a rule for a repeat booking.</span></p>
+       <a href="home/midnight/Midnight-Slice.docx" download><span class="zh">下载 Word</span><span class="en">Download Word</span> <span>↓ DOCX</span></a>
+       <div class="generation">
+         <span><b>Kimi K3.1 Pro</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+     <article class="result pptx">
+       <div class="print"><img src="home/midnight/slice.webp" width="960" height="540" alt="" loading="lazy"></div>
+       <h3><span>03</span> <span class="zh">把方案讲给合伙人</span><span class="en">Pitch the idea</span></h3>
+       <p><span class="zh">12 页插画提案，把表格里的数字和文档里的判断放到一起。两张图表、四张表格都能直接编辑。</span><span class="en">Twelve illustrated slides bring the data and the proposal together. Edit the two charts and four tables in PowerPoint.</span></p>
+       <a href="home/midnight/Midnight-Slice.pptx" download><span class="zh">下载 PowerPoint</span><span class="en">Download PowerPoint</span> <span>↓ PPTX</span></a>
+       <div class="generation">
+         <span><b>Kimi K3.1 Pro</b> · <span class="zh">思考强度 高</span><span class="en">High reasoning</span></span>
+       </div>
+     </article>
+   </div>
+   </div>
+   <p class="case-note"><span class="zh">切换模型，比较同一份数据和成本假设下的三组作品。文件均经多轮编辑和人工校对。费用仅含本次 Luna 调用，不含插画和人工校对。</span><span class="en">Switch models to compare three sets of files made from the same data and cost assumptions. We edited and reviewed each set. The bill covers only this Luna run and excludes artwork and human review.</span></p>
   </div>
 </section>
 
-<section id="desk" class="band" aria-labelledby="desk-headline">
-  <div class="grain" aria-hidden="true"></div>
-  <svg width="0" height="0" aria-hidden="true" class="desk-icons">
-    <defs>
-      <path id="desk-right" d="M3 12H21M13 4l8 8-8 8" stroke="currentColor" stroke-width="1.5" fill="none"/>
-      <path id="desk-diag" d="M4 20 20 4M5 4h15v15" stroke="currentColor" stroke-width="1.9" fill="none"/>
-      <path id="desk-plus" d="M12 2V22M2 12H22" stroke="currentColor" stroke-width="2.35" fill="none"/>
-    </defs>
-  </svg>
-  <div class="desk-switch" role="group" aria-label="Choose a view" data-zh="切换场景">
-    <button aria-pressed="true"><span class="zh">数据看板</span><span class="en">Dashboard</span></button>
-    <button aria-pressed="false"><span class="zh">内置浏览器</span><span class="en">Built-in browser</span></button>
-    <button aria-pressed="false"><span class="zh">幻灯片和文档</span><span class="en">Slides &amp; documents</span></button>
+<section class="band textured" id="mcp" aria-labelledby="mcp-title">
+ <div class="inner connection">
+  <div>
+   <div class="kicker">Coscribe MCP</div>
+   <h2 id="mcp-title"><span class="zh">把 Coscribe 装进<br>你喜欢的助手。</span><span class="en">Add Coscribe to<br>your favorite agent.</span></h2>
+   <p class="intro"><span class="zh">让助手画一幅纽约街景。Coscribe MCP 把这幅 SVG 转成四组 PowerPoint 原生图形。你可以单独移动出租车，也能给店招换色。</span><span class="en">Ask your agent to draw a New York street in SVG. Coscribe MCP keeps all four groups as editable PowerPoint shapes. Move the taxi or recolor the sign on the slide.</span></p>
+   <p class="choose-agent"><span class="zh">选一个助手，查看接入或协作方式</span><span class="en">Choose an assistant to see how to work together</span></p>
+    <nav class="clients zh" aria-label="选择办公助手">
+     <a href="docs/zh/customize/coscribe-mcp/#cowork">Claude Cowork<span aria-hidden="true">↗</span></a>
+     <a href="docs/zh/customize/coscribe-mcp/#duet">Duet<span aria-hidden="true">↗</span></a>
+     <a href="docs/zh/customize/coscribe-mcp/#chatgpt-work">ChatGPT Work<span aria-hidden="true">↗</span></a>
+     <a href="docs/zh/customize/coscribe-mcp/#dots">Dots<span aria-hidden="true">↗</span></a>
+     <a href="docs/zh/customize/coscribe-mcp/#workbuddy">WorkBuddy<span aria-hidden="true">↗</span></a>
+     <a href="docs/zh/customize/coscribe-mcp/#microsoft-copilot">Microsoft Copilot<span aria-hidden="true">↗</span></a>
+    </nav>
+    <nav class="clients en" aria-label="Choose your work assistant">
+     <a href="docs/en/customize/coscribe-mcp/#cowork">Claude Cowork<span aria-hidden="true">↗</span></a>
+     <a href="docs/en/customize/coscribe-mcp/#duet">Duet<span aria-hidden="true">↗</span></a>
+     <a href="docs/en/customize/coscribe-mcp/#chatgpt-work">ChatGPT Work<span aria-hidden="true">↗</span></a>
+     <a href="docs/en/customize/coscribe-mcp/#dots">Dots<span aria-hidden="true">↗</span></a>
+     <a href="docs/en/customize/coscribe-mcp/#workbuddy">WorkBuddy<span aria-hidden="true">↗</span></a>
+     <a href="docs/en/customize/coscribe-mcp/#microsoft-copilot">Microsoft Copilot<span aria-hidden="true">↗</span></a>
+    </nav>
   </div>
-  <div class="desk-story">
-    <div class="desk-message">
-      <div class="desk-tag" id="desk-tag"></div>
-      <h2 id="desk-headline"></h2>
-      <p id="desk-lead" aria-live="polite"></p>
-      <button id="desk-act">
-        <span></span><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-diag"/></svg>
-      </button>
-      <div class="desk-count">
-        <button class="desk-arrow" id="desk-back" aria-label="Previous view" data-zh="上一个场景">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-right" transform="rotate(180 12 12)"/></svg>
-        </button>
-        <button class="desk-arrow" id="desk-ahead" aria-label="Next view" data-zh="下一个场景">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#desk-right"/></svg>
-        </button>
-        <span id="desk-index">01</span><i></i><b>03</b>
-      </div>
+  <figure class="street">
+   <div class="page-stack">
+    <svg class="scene" viewBox="0 0 1280 720" role="img" aria-labelledby="scene-title">
+     <title id="scene-title">Midnight Slice · 纽约街景 / New York at night</title>
+     <use href="home/midnight/Night-Shift.svg#Night"/>
+     <use class="skyline" href="home/midnight/Night-Shift.svg#Skyline"/>
+     <use class="pizzeria" href="home/midnight/Night-Shift.svg#Pizzeria"/>
+     <use class="taxi" href="home/midnight/Night-Shift.svg#Taxi"/>
+    </svg>
+   </div>
+   <figcaption>
+    <div class="layers" role="group" aria-label="组合图层 / Combine layers">
+     <label><input type="checkbox" name="skyline" checked><span class="zh">街景</span><span class="en">Skyline</span></label>
+     <label><input type="checkbox" name="pizzeria" checked><span class="zh">披萨店</span><span class="en">Pizzeria</span></label>
+     <label><input type="checkbox" name="taxi" checked><span class="zh">出租车</span><span class="en">Taxi</span></label>
     </div>
-    <figure class="desk-stage">
-      <svg class="desk-cord" viewBox="0 0 1000 140" aria-hidden="true">
-          <path d="M448 5C451 104 658 159 801 91C917 36 870 -36 776 35C681 106 824 154 1011 71" stroke="#ff603a" stroke-width="7.5" fill="none"/>
-      </svg>
-      <button class="desk-sticker" aria-label="Spin the blue star" data-zh="转动蓝色星花">
-        <svg viewBox="0 0 160 160" aria-hidden="true"><g stroke="#7188f9" stroke-width="26" transform="rotate(13 80 80)"><path d="M80 0V160M0 80H160M23 23 137 137M23 137 137 23"/></g></svg>
-      </button>
-      <div class="desk-studio">
-        <div class="desk-glass">
-          <div class="desk-tiny"></div>
-          <button class="desk-screen" id="desk-screenButton" aria-label="View sales data source">
-            <img id="desk-scene" src="home/dash.png" loading="lazy" alt="">
-            <span class="desk-pin" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#desk-plus"/></svg></span>
-          </button>
-        </div>
-      </div>
-      <svg viewBox="0 0 800 109" class="desk-base" aria-hidden="true">
-        <defs>
-          <linearGradient id="desk-neck" x1="0" x2="0" y1="0" y2="1">
-            <stop stop-color="#404040"/><stop offset=".12" stop-color="#646566"/><stop offset=".48" stop-color="#939496"/><stop offset=".74" stop-color="#b1b3b4"/><stop offset=".86" stop-color="#c4c5c6"/><stop offset=".955" stop-color="#d8d9d9"/><stop offset="1" stop-color="#a5a6a8"/>
-          </linearGradient>
-          <linearGradient id="desk-foot" x1="0" x2="1">
-            <stop stop-color="#808181"/><stop offset=".023" stop-color="#eaebea"/><stop offset=".09" stop-color="#bcbcc0"/><stop offset=".7" stop-color="#e3e3e4"/><stop offset=".98" stop-color="#aaaaad"/><stop offset="1" stop-color="#757578"/>
-          </linearGradient>
-          <radialGradient id="desk-shade"><stop stop-color="#050504"/><stop offset="1" stop-color="#050504" stop-opacity="0"/></radialGradient>
-        </defs>
-        <ellipse cx="400" cy="98" rx="283" ry="11" fill="url(#desk-shade)"/>
-        <path d="M319 0H481L487 69C488 81 502 87 524 92H276C298 87 312 81 313 69Z" fill="url(#desk-neck)"/>
-        <path d="M317.7 0h1l-6 69q-1 11-17 17 15-8 16-17Z" fill="#e0e1e1" opacity=".6"/>
-        <rect x="265" y="93" rx="2" width="270" height="5" fill="#5a5b5c"/>
-        <path d="M258 91 277 87H523L542 91Q544 92 543 96H257Q256 92 258 91Z" fill="url(#desk-foot)"/>
-        <path d="M258 91H542" stroke="#fafafa" opacity=".82"/>
-      </svg>
-      <button class="desk-cup" aria-label="Lift the coffee cup" data-zh="举起晨岛咖啡杯">
-        <svg viewBox="0 0 232 190" aria-hidden="true">
-          <ellipse cx="117" cy="177" rx="113" ry="10" fill="#090a09" opacity=".33"/>
-          <path d="M9 155Q18 180 121 179Q215 178 226 155Z" fill="#f28bb2"/>
-          <g class="desk-vessel">
-            <g class="desk-steam" fill="none" stroke="#ef8d54" stroke-width="6.4"><path d="M81 45C58 29 97 24 80 9M109 43C86 23 126 19 108 -2M137 44C115 27 155 22 137 6"/></g>
-            <path d="M66 68H40a28 28 0 0 0 0 56H69" stroke="#ffc51b" stroke-width="16" fill="none"/>
-            <path d="M41 58H199V87A79 69 0 0 1 41 87Z" fill="#ffcc22"/>
-            <path d="M88 111A31 31 0 0 1 150 111Z" fill="#ff602f"/>
-            <path d="M89 119h60M98 128h42" stroke="#063e32" stroke-width="5"/>
-          </g>
-        </svg>
-      </button>
-    </figure>
-  </div>
+    <div class="source-links">
+     <span class="zh">下载完整作品</span><span class="en">Full artwork</span>
+     <a href="home/midnight/Night-Shift.svg" download>SVG ↓</a>
+     <a href="home/midnight/Night-Shift.pptx" download>PPTX ↓</a>
+    </div>
+   </figcaption>
+  </figure>
+ </div>
 </section>
 
 <section id="start" class="band textured">
@@ -314,7 +355,6 @@
     <div class="kicker"><span class="zh">入门指南</span><span class="en">Getting started</span>　/　Windows beta</div>
     <h2><span class="zh">第一次用，<br>从这里开始。</span><span class="en">Your first report<br>starts here.</span></h2>
     <a class="pill" href="https://github.com/OICWS/coscribe/releases/tag/beta"><span class="zh">下载 Windows 版</span><span class="en">Download for Windows</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v19M4 13l8 8 8-8"/></svg></a>
-    <p class="package"><span class="zh">在 <b>Assets</b> 下选择便携包，跳过源码包（Source code）</span><span class="en">Under <b>Assets</b>, choose the portable ZIP. Skip “Source code”.</span><br><code>coscribe-desktop-windows-portable.zip</code></p>
     <div class="chapters">
      <details id="install" name="getting-started">
       <summary><span class="zh">在 Windows 上打开 Coscribe</span><span class="en">Open Coscribe on Windows</span></summary>
@@ -325,13 +365,13 @@
       <p><span class="zh">在 <b>Settings › Providers</b> 用服务商提供的密钥接入<a href="docs/zh/get-started/providers/">在线服务</a>，或<a href="#models">配置本地模型</a>。启用模型并设为默认。</span><span class="en">In <b>Settings › Providers</b>, connect an <a href="docs/en/get-started/providers/">online service</a> with its API key or <a href="#models">set up a local model</a>. Enable a model and set it as your default.</span></p>
      </details>
      <details id="first-report" name="getting-started">
-      <summary><span class="zh">用一张表做月报</span><span class="en">Make a report from a spreadsheet</span></summary>
-      <p><span class="zh">把示例销售表拖进对话框，试着说「按月份汇总销售额，做一份开会用的幻灯片，再写一页复盘文档。」做好后点开两张卡片，就能分别查看。<a href="docs/zh/get-started/first-conversation/">第一次对话 ↗</a></span><span class="en">Drag a sample sales sheet into the chat and ask “Total sales by month. Make a slide deck for the meeting and a one-page review in a Doc.” Open each card to inspect the result. <a href="docs/en/get-started/first-conversation/">Your first conversation ↗</a></span></p>
+      <summary><span class="zh">试试披萨店选址</span><span class="en">Try the pizza case study</span></summary>
+      <p><span class="zh">把<a href="home/midnight/Midnight-Slice.xlsx" download>选址表（英文）</a>拖进对话框，试着说「用 Counts 表比较各区夜间下车次数。根据 Economics 的成本写一份英文 Word 试营业方案，再用数据和方案做一份英文演示文稿。」<a href="docs/zh/get-started/first-conversation/">第一次对话 ↗</a></span><span class="en">Drag the <a href="home/midnight/Midnight-Slice.xlsx" download>workbook</a> into chat. Try “Compare late-night drop-offs by zone in Counts. Use the costs in Economics to write a pilot proposal in Word. Make a pitch deck from the proposal and data.” <a href="docs/en/get-started/first-conversation/">Your first conversation ↗</a></span></p>
      </details>
     </div>
    </div>
    <button id="folder" class="collage" aria-label="打开入门指南 / Open the getting started guide">
-    <svg class="mini swooph" viewBox="0 0 210 142" aria-hidden="true"><path d="M29 128C17 10 181 -11 181 103" fill="none" stroke="#ed98b9" stroke-width="50"/></svg>
+    <svg class="mini arch" viewBox="0 0 210 142" aria-hidden="true"><path d="M29 128C17 10 181 -11 181 103" fill="none" stroke="#ed98b9" stroke-width="50"/></svg>
     <svg class="mini lines" viewBox="0 0 120 110" aria-hidden="true"><path d="M14 39L72 87M74 7 96 66" stroke="#495de2" stroke-width="20"/></svg>
     <img src="home/folder.webp" width="1254" height="1254" loading="lazy" decoding="async" alt="" draggable="false">
     <svg class="mini curl" viewBox="0 0 380 185" aria-hidden="true"><path d="M4 53C-22 97 65 186 165 160S178 35 125 95C79 153 291 102 364 10" fill="none" stroke="#ffcc22" stroke-width="10"/></svg>
@@ -367,8 +407,8 @@
         </details>
         <details>
           <summary><span class="zh">Windows 便携包包含 MCP 服务器吗？</span><span class="en">Does the portable ZIP include the MCP server?</span></summary>
-          <p class="zh">不包含。<a href="https://pypi.org/project/coscribe-mcp/0.2.0/">Coscribe MCP 0.2.0 已在 PyPI 发布</a>。可以用 <code>uv tool install coscribe-mcp==0.2.0</code> 单独安装，然后按<a href="https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server">配置指南</a>接入其他应用。</p>
-          <p class="en">No. <a href="https://pypi.org/project/coscribe-mcp/0.2.0/">Coscribe MCP 0.2.0 is available on PyPI</a>. Install it separately with <code>uv tool install coscribe-mcp==0.2.0</code>, then follow the <a href="https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server">client setup guide</a>.</p>
+          <p class="zh">不包含。<a href="https://pypi.org/project/coscribe-mcp/0.2.0/">Coscribe MCP 0.2.0 已在 PyPI 发布</a>。请按<a href="docs/zh/customize/coscribe-mcp/">配置指南</a>单独安装，接入你常用的助手。</p>
+          <p class="en">No. <a href="https://pypi.org/project/coscribe-mcp/0.2.0/">Coscribe MCP 0.2.0 is available on PyPI</a>. Install it separately by following the <a href="docs/en/customize/coscribe-mcp/">client setup guide</a>.</p>
         </details>
         <details>
           <summary><span class="zh">使用 Coscribe 要付费吗？</span><span class="en">How much does Coscribe cost?</span></summary>
@@ -417,5 +457,20 @@ coscribe-web</pre>
   </div>
 </section>
 </main>
+<dialog id="guide" aria-labelledby="guide-title">
+  <form method="dialog">
+    <a id="guide-title" target="_blank" rel="noopener">
+      <span></span>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M5 5h10v10"/></svg>
+    </a>
+    <button type="submit" class="guide-close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </form>
+  <div class="guide-body" tabindex="0" role="region" aria-labelledby="guide-title" autofocus>
+    <article></article>
+  </div>
+  <div class="guide-rail" aria-hidden="true"><div></div></div>
+</dialog>
 </body>
 </html>

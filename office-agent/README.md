@@ -1,6 +1,6 @@
 # Coscribe
 
-[![coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
+[![Coscribe CI](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml/badge.svg)](https://github.com/OICWS/coscribe/actions/workflows/office-agent-ci.yml)
 
 Local, user-friendly agentic system for office work. Agent runtime and
 model access go through [LangGraph](https://github.com/langchain-ai/langgraph)/
@@ -55,8 +55,7 @@ Supported model prefixes: `anthropic:`, `openai:`, `gemini:` (Gemini Developer
 API — a plain API key from https://aistudio.google.com/apikey, not Vertex AI).
 Every real conversation turn goes through `langchain-google-genai`/
 `langchain-anthropic`/`langchain-openai` (published packages, not vendored
-code) via runtime_lg's `resolve_chat_model`. The context-usage bar's max-size
-lookup asks the Gemini API directly (`runtime/llm_client.py`) and estimates for the rest.
+code) via runtime_lg's `resolve_chat_model`.
 
 Any other OpenAI-compatible API (DeepSeek, Kimi/Moonshot, Zhipu GLM, or
 anything else) can be added as a custom provider prefix -- see
@@ -119,12 +118,18 @@ command you approve still can); with the second off, it makes no new Doc, design
 dashboard and answers in the conversation or writes an Office file. The tools stay in
 the model's list; a refused call tells the model why.
 
-Session state is persisted to `.coscribe/state/<thread-id>.json` so a
-conversation can be resumed with `coscribe --thread <thread-id>`.
+Resume a conversation with `coscribe --thread <thread-id>`. To back up chat
+history, fully quit Coscribe using **Quit** (**退出** in Chinese) in the desktop
+tray if the desktop app is running; closing the window can leave it running.
+Stop any other Coscribe CLI or web-server processes using the same state
+directory. Once all of these processes, including the desktop backend, have
+stopped, copy the entire `chats/` folder in the state directory. Keep
+`runtime_lg_checkpoints.sqlite` and the per-thread `.jsonl` message files
+together ([decision 0096](../docs/decisions/0096-chat-messages.md)).
 
 For multi-step requests, the Coordinator can plan and track progress with
-`TaskCreate`/`TaskUpdate`/`TaskList`, persisted per-thread alongside the
-session state at `.coscribe/state/<thread-id>.tasks.json`.
+`TaskCreate`/`TaskUpdate`/`TaskList`. Each thread's task list is saved separately
+in the state directory as `<thread-id>.tasks.json`.
 
 Several commands are typed as a message mid-session (not startup flags). In
 the web UI the "/" menu lists `/compact`, `/clear`, `/doctor`, `/fork`, `/init`, `/create-skill` and
@@ -220,8 +225,9 @@ task's run follows the task's own approval setting instead.
   only -- the CLI's REPL has no way to accept a `/stop` while it's blocked
   waiting on the current turn.
 - `/doctor` -- check what coscribe needs on this computer: one short request
-  to the default model, Python and Node.js for scripts, Office conversion (Microsoft Office
-  first, LibreOffice when there is none), Edge or Chrome, the script
+  to the default model at its configured effort where supported, Python and Node.js for
+  scripts, Office conversion (Microsoft Office first, LibreOffice when there is none),
+  Edge or Chrome, the script
   container's last self-test and the command sandbox. Web UI only; the results show as a card above the message box, problems first, each
   with its next step and, where the fix is in Settings, a link there. Nothing
   goes to the conversation.
@@ -423,6 +429,10 @@ to reopen the conversation. **Open the file** downloads the original
 `audit.jsonl` from the state directory. It can contain private text and file paths.
 Review it before sharing.
 
+**Settings › Storage** lists every place Coscribe writes on this computer with its size, clears page
+previews no conversation shows, script output, temporary files and old logs, and moves uploads to the
+Recycle Bin.
+
 ### Workflows -- fixed steps instead of a prompt
 
 A scheduled task can hold a **workflow** instead of a prompt: named
@@ -446,7 +456,7 @@ updates that copy. Deleting the task removes it.
 |---|---|---|
 | `tool` | no | Calls one built-in tool with fixed arguments; `{{name}}` references fill in earlier values. |
 | `script` | no | Runs a fixed Python script, reviewed once when saved. Earlier values arrive as an `inputs` dict (injected as data, never spliced into the code); the result is the JSON its last output line prints. |
-| `llm` | one call, no tools | Returns exactly the declared fields (`text`/`number`/`boolean`/`list`) at temperature 0. A wrong answer is sent back once with what was wrong, then the step fails. Uses forced structured output where the provider allows it, else asks for bare JSON (DeepSeek's thinking mode refuses forced tool calls). |
+| `llm` | one call, no tools | Returns exactly the declared fields (`text`/`number`/`boolean`/`list`) at temperature 0 where the model supports it. A wrong answer is sent back once with what was wrong, then the step fails. Uses forced structured output where the provider allows it, else asks for bare JSON (DeepSeek's thinking mode refuses forced tool calls). |
 | `check` | no | Structured comparisons (`eq`, `ne`, `gt`, `ge`, `lt`, `le`, `contains`, `not_empty`) on references, counts (`{"count": "matches"}`) or literals. Any that fails stops the run (or skips the item, in a loop set to), recording what it compared. |
 | `approval` | no | Pauses until a person approves -- only when its `when` condition holds, if it has one. |
 | `branch` | no | Runs its `then` steps when a condition holds, else its `otherwise` steps. |
@@ -652,7 +662,8 @@ where to read more.
 - **Checking and handing over.** `CheckDocument` checks a finished Word, Excel, PowerPoint or PDF
   file and reports findings by page, slide, cell or part, and each check it could not run;
   `CompareDocuments` lists what changed between two versions of a Word, Excel or PowerPoint file
-  (text and values, not formatting). In the chat, a finding, or a changed slide or cell, opens
+  (text and values, not formatting). An edit tool or a script that wrote such a file also gets
+  the list of what changed in it, with format, objects and settings. In the chat, a finding, or a changed slide or cell, opens
   the file's preview at its place. `SendUserFile` names a task's finished files, and the reply
   ends with them as its result.
 - **Artifacts** (decisions 0015, 0027): what coscribe makes from a source it owns opens in a panel
@@ -661,8 +672,10 @@ where to read more.
   - *Doc*: a markdown document edited in the app, with comments for coscribe, exported to
     Markdown, PDF and Word (decision 0025; the Docs skill).
   - *Slides*: a deck written as one SVG page per slide, compiled by `BuildPresentation` into
-    native, editable PowerPoint; a slide becomes an HTML section the first time it is edited in
-    the panel (decisions 0010, 0016-0018, 0020; the PPTX Pages skill, `PPTX_DESIGN.md`).
+    native, editable PowerPoint. Supported local edits in the panel, such as some title
+    changes, keep the slide's SVG source. Other edits can convert the slide to an HTML
+    section (see decisions 0010, 0016-0018, 0020 and 0082, the PPTX Pages skill
+    and `PPTX_DESIGN.md`).
   - *Design*: a canvas of HTML artboards with shared variables, panned, zoomed and played in the
     panel, its artboards linked into clickable prototypes (the Design skill).
   - *Dashboard*: a page and its datasets; every figure shows where it came from, and Refresh asks
@@ -718,31 +731,30 @@ pattern) to the conversation as they come, and `TaskStop` stops one.
 
 ## Web search
 
-`WebSearch(query, max_results=5)` queries the live web through the
-`ddgs` package (no API key required) -- for grounding (current events,
-facts to verify, anything beyond training data), not document retrieval.
-It's a separate thing from `Grep`, which only ever
-looks at files already in the workspace; use `WebSearch` when the answer
-genuinely isn't something already on disk or already known. Returns a
-list of `{"title", "url", "snippet"}` per result. Low risk, no approval
-required -- it only reads from the public web, no side effects.
+Use `WebSearch(query, max_results=5)` for current public information and `Grep` for workspace
+files. Each result has a title, URL and snippet. Search terms leave the workspace, so keep
+private information out of the query. The conversation's network and approval rules still apply.
 
-Uses `ddgs`'s own `"auto"` backend mode -- queries several free,
-no-API-key engines (DuckDuckGo, Brave, Google, Mojeek, Startpage,
-Wikipedia, Yahoo, Yandex) and returns whichever results come back, rather
-than being pinned to one. This isn't just theoretical resilience: an
-earlier version pinned to DuckDuckGo alone, and a real user hit
-DuckDuckGo's own anti-bot response (an HTTP 202 with no real results)
-returning an empty search for a live query -- switching to `"auto"`
-means one engine's soft block no longer empties the whole search.
+In **Settings → Providers → Web search**, paid search is on by default. For a supported direct
+connection, the account for the model selected in this chat pays for the search.
+[DeepSeek](https://api-docs.deepseek.com/guides/search.md) charges US$0.75 per 1,000 successful
+searches. Empty results and failures are free.
+[Z.AI international](https://docs.z.ai/guides/overview/pricing.md) charges US$0.01 per search.
 
-Optionally, `WebSearch` can ask You.com first. Set
+Turn this setting off to use free engines. Coscribe also asks the free engines when it cannot
+verify the selected account, the provider cannot search, or the search fails or returns no
+usable results. It never tries another paid account. The switch affects WebSearch only.
+`WebFetch` can still use its separate [billable DeepSeek fallback](https://api-docs.deepseek.com/guides/fetch/)
+to read an unreachable page when the conversation has no site list.
+
+Optionally, `WebSearch` can ask You.com before the free engines. Set
 `COSCRIBE_WEB_SEARCH_BACKEND=youcom` in the environment or `.env`. If
 `YDC_API_KEY` is set too, the search uses You.com's Search API with that
-key; otherwise it uses You.com's keyless MCP endpoint, with no key. If
+key; otherwise it uses You.com's keyless MCP endpoint, with no key. The
+selected account's paid search, when it is on, still goes first. If
 You.com fails or finds nothing, the search continues with the free engines
-and the model provider fallback as usual, and an error names both. Without
-the setting, nothing changes and You.com is never contacted.
+as usual, and an error names both. Without the setting, nothing changes
+and You.com is never contacted.
 
 ## The browser (desktop app)
 
@@ -1297,31 +1309,29 @@ levels, context window, no tool calls; or that the catalog doesn't list it
 enter the deployment name manually. For a custom provider, **Test** streams a
 tool call and then the model's reply using the tool's result (`POST
 /api/providers/test`), and says which step failed. It uses the current form
-without saving it. The pill shows four models (the
+without saving it and applies the same default effort as a new conversation where
+the model supports it. The pill shows four models (the
 current one and the most recently picked, in this browser) and the rest under
 **More models**, with the same hover tip.
 
 ## Secrets storage
 
-Every secret Coscribe itself writes -- built-in provider API keys (`.env`),
-custom providers' `api_key` (`providers.json`, above), and MCP server
-`env`/header values including a connected GitHub token (`mcp.json`, see
-[MCP servers](#mcp-servers)) -- goes through the same two-layer hardening:
+Coscribe writes credential files with owner-only permissions (`0o600`).
+The `keyring` package gives Coscribe access to macOS Keychain, Windows
+Credential Locker or a Linux Secret Service or KWallet daemon.
 
-1. The file itself is always written with owner-only permissions (`0o600`),
-   regardless of the layer below.
-2. If a working OS keychain is available (macOS Keychain, Windows
-   Credential Locker, or a Linux Secret Service/kwallet daemon, via the
-   `keyring` package), the actual secret *value* lives there instead --
-   the file on disk holds only a small reference, not the real key.
-   If no keychain backend is available (common on a headless Linux
-   server/container -- no Secret Service running), storage falls back to
-   the permission-hardened plaintext file above; nothing fails, saving a
-   key/token always works either way.
+When you add or change a built-in provider API key or proxy password in
+Settings, Coscribe verifies the new value in the operating system's keychain
+before saving a reference in `.env`. If the keychain is unavailable, Settings
+refuses the change. Coscribe still reads existing plaintext values and leaves
+them in place when you change other settings.
 
-This degrades the same way the office-program features do elsewhere in
-this project: best effort, never the reason an operation fails. One real
-tradeoff worth knowing: a keychain-backed secret doesn't travel with a
+Custom provider keys in `providers.json` and the `env` and header values for
+[MCP servers](#mcp-servers) in `mcp.json`, including a connected GitHub token,
+use the keychain when available. They can still fall back to plaintext in
+the owner-only file.
+
+A keychain-backed secret doesn't travel with a
 copied `.env`/`state_dir` the way a plaintext one does -- if you move
 Coscribe's config to a different machine (or the keychain becomes
 unavailable for any other reason) and it can't read a secret back, it
@@ -1442,30 +1452,19 @@ On a scheduled run the panel's header names the task (click for its page)
 and shows that run's status. The Browser and Sub Agents panels use the
 same space, so opening either one hides this panel until it's toggled back.
 
-Below the message box, a small bar shows how much of the model's context
-window the current thread is using (updates after each reply) next to the
-active model's name, shown as a pill (bottom-right of the message box).
-The token count comes from the real model response's own `usage_metadata`
--- specifically, the *last* model response within a turn (a tool-calling
-turn involves two or more separate responses; only the final one's own
-total reflects the whole conversation's current size, since each
-response's `input_tokens` already includes everything sent before it --
-summing multiple responses together would double-count). Omitted entirely
-(no event, bar stays in its default state) if the active model never
-reports usage at all, rather than showing a fabricated number. The
-max-size half of that bar resolves via `LLMClient.get_context_window` --
-a real, live number from the provider when it offers one (currently just
-Gemini, via `GeminiProvider.get_context_window`'s `client.models.get()`
-call -- not a hardcoded guess), falling back to a rough, explicitly
-unverified per-vendor estimate otherwise. Clicking the model pill opens a picker
-listing every provider with a key/default model configured (built-in and
-custom, from **Settings → Providers**) plus a free-text
-field for any other "provider:model" string -- picking one switches
-*this thread's* model immediately, no restart, no reconnect. The switch
-is per-thread and in-memory, same as the mode pill's Plan/Accept-Edits
-toggle: it survives a page reload (restored from the session's live
-state) but not a process restart, which resets every thread back to
-`COSCRIBE_DEFAULT_MODEL`.
+The ring below the message box shows how much of the model's context window
+the thread is using. The web app gets the window size from bundled model
+data or uses an estimate. The ring updates as the model reports usage.
+
+Click the ring for a breakdown. It labels estimates and keeps the same
+snapshot as ordinary usage reports arrive. Close and reopen it for a fresh
+reading. The open breakdown refreshes when compaction replaces a measured
+total with an estimate and again when the next measurement arrives.
+
+Click the model pill to switch this thread to a chat model configured in
+**Settings → Providers**. Coscribe saves the provider, model and effort together.
+After a restart, the thread uses its saved choice if the model is still
+enabled and can load. Otherwise, Coscribe tries the default model.
 
 The **+** button next to the message box opens three things:
 
@@ -1496,7 +1495,8 @@ The **+** button next to the message box opens three things:
   JSON, defaulting to `./mcp.json` if you haven't set one. Same
   restart-required caveat as the settings panel: MCP connections are only
   ever made once at process startup.
-- **Providers settings tab** -- laid out like Connectors: "Yours" lists the
+- **Providers settings tab** includes the [Web search](#web-search) prices and switch.
+  The provider list is laid out like Connectors. "Yours" lists the
   providers you added (logo, default model, masked key) and "Discover" the
   presets (`web/provider_catalog.py`), with search; each opens its own page
   with where to get a key and the form that adds it, saves a change (a new
@@ -1508,11 +1508,11 @@ The **+** button next to the message box opens three things:
   `COSCRIBE_PROVIDERS_CONFIG_PATH` setting points at (see
   [Custom LLM providers](#custom-llm-providers) above).
 - **Appearance** (top of Settings → General) -- Theme (match the system,
-  light or dark), Interface font for the whole interface (Figtree, the
-  default; Figtree with an installed Simplified Chinese fallback; the
-  system's own UI font; or OpenDyslexic). Default Figtree also prefers the
-  Simplified Chinese fallback when the browser's primary language uses
-  Simplified Chinese. Figtree and OpenDyslexic are bundled under the OFL. Motion (follow
+  light or dark). Interface font applies to menus, panels and conversations,
+  not to the fonts inside Office documents. Choose Default (bundled Figtree
+  with local script fallbacks) or System (the operating system's UI fonts).
+  The font choice is independent of the app language, which offers English
+  and Simplified Chinese. Figtree is bundled under the OFL. Motion (follow
   the system, or reduced) and Conversation view (Detailed, every step of a
   turn; or Simple, the reply and, while it works, one status line). Applied
   the moment you pick it, and saved as `COSCRIBE_THEME`,
@@ -1660,7 +1660,10 @@ with a fake LLM client). The actual LLM round-trip needs a real key and is
 not covered by automated tests; run it manually to verify end-to-end
 behavior.
 
-Before pushing, run `bash scripts/check.sh --fast` (and the tests for what you touched);
-`bash scripts/check.sh` is what CI runs. CI (`.github/workflows/office-agent-ci.yml`) starts on
-every push and pull request; a pull request runs only the tests its change can reach
-(decision 0059, `scripts/ci_scope.py`) and `main` runs them all.
+Before pushing, run `bash scripts/check.sh --fast` (and the tests for what you touched).
+CI (`.github/workflows/office-agent-ci.yml`) runs on pull requests to `main`, pushes to `main`,
+and nightly. Documentation-only pull requests and documentation-only pushes to `main` run
+the documentation checks. Other runs use `bash scripts/check.sh`: a pull request selects
+tests or runs the full suite (decision 0059, `scripts/ci_scope.py`); other pushes to `main`
+and nightly CI run the full suite. The browser suite runs separately as described in
+`../docs/workflow.md`.

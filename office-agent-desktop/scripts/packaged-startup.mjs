@@ -14,7 +14,7 @@ for (const scenario of ["fresh", "upgrade", "damaged database"]) {
   const data = mkdtempSync(join(tmpdir(), "coscribe-packaged-"));
   const state = join(data, "state");
   const legacyTitle = join(state, "legacy.title");
-  const db = join(state, "runtime_lg_checkpoints.sqlite");
+  const db = join(state, "chats", "runtime_lg_checkpoints.sqlite");
   let app;
   try {
     mkdirSync(state);
@@ -27,6 +27,7 @@ for (const scenario of ["fresh", "upgrade", "damaged database"]) {
       writeFileSync(join(state, "legacy.workspace"), data);
       writeFileSync(legacyTitle, Buffer.from([255]));
     } else if (scenario === "damaged database") {
+      mkdirSync(join(state, "chats"));
       writeFileSync(db, "damaged database");
     }
     app = await electron.launch({

@@ -11,6 +11,7 @@ from coscribe_pptx.section_format import SectionError
 
 from ...._file_locks import file_lock
 from ...._presentation_record import MANIFEST, read_manifest
+from . import retained_png
 from .build import DeckChangedError, _source_hash, build_deck, page_files
 from .history import (
     HISTORY,
@@ -77,11 +78,14 @@ def step_history(
         if state_digest(work, restored) != state.get("digest"):
             raise IncompleteHistory("incomplete history snapshot")
         check = PanelCheck.history(deck, manifest, restored, state)
+        assets = retained_png.assets(
+            check.original, manifest, restored, folder, resource_root, candidate.parent / "retained"
+        )
         build_deck(
             work,
             candidate,
-            panel_assets=folder,
-            resource_root=resource_root,
+            panel_assets=assets,
+            resource_root=resource_root if assets == folder else assets,
             recorded_as=None,
             before_save=check.capture,
         )

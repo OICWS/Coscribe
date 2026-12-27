@@ -64,7 +64,11 @@ export function FileTree({
       asked.current.add(key);
       void listFolder(threadId, root, path)
         .then((listing): Folder => listing)
-        .catch((error: Error): Folder => ({ error: error.message }))
+        .catch((error: Error): Folder => {
+          // A failed listing is not a cached folder; reopening it should try again.
+          asked.current.delete(key);
+          return { error: error.message };
+        })
         .then((folder) => setFolders((all) => ({ ...all, [key]: folder })));
     },
     [threadId],
@@ -185,7 +189,8 @@ function SearchResults({
   selected: FileRef | null;
   onOpen: (ref: FileRef, keep: boolean) => void;
 }) {
-  const [found, setFound] = useState<{ query: string; refs: FileRef[] } | null>(null);
+  const [found, setFound] = useState<{ query: string; refs: FileRef[]; failed: string[] } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -193,20 +198,26 @@ function SearchResults({
         roots.map((_, root) =>
           searchFiles(threadId, root, query)
             .then((r) => r.entries.filter((e) => !e.dir).map((e) => ({ root, path: e.path ?? e.name, size: e.size })))
-            .catch(() => [] as FileRef[]),
+            .catch(() => null),
         ),
-      ).then((lists) => !cancelled && setFound({ query, refs: lists.flat() }));
+      ).then((lists) => !cancelled && setFound({ query, refs: lists.flatMap((list) => list ?? []), failed: roots.filter((_, i) => lists[i] === null).map((root) => root.name) }));
     }, 200);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [threadId, roots, query]);
+  }, [threadId, roots, query, attempt]);
 
   if (!found || found.query !== query) return <p className="px-4 py-2 text-sm text-[var(--muted)]">{filesCopy("searching")}</p>;
-  if (found.refs.length === 0) return <p className="px-4 py-2 text-sm text-[var(--muted)]">{filesCopy("noNames")}</p>;
+  if (found.refs.length === 0 && found.failed.length === 0) return <p className="px-4 py-2 text-sm text-[var(--muted)]">{filesCopy("noNames")}</p>;
   return (
     <div className="px-2 pb-4">
+      {found.failed.length > 0 && (
+        <p role="alert" className="px-2 py-2 text-sm text-[var(--danger)]">
+          {filesCopy("searchFailed", { folders: found.failed.join(", ") })}{" "}
+          <button type="button" className="underline" onClick={() => { setFound(null); setAttempt((n) => n + 1); }}>{filesCopy("retry")}</button>
+        </p>
+      )}
       {found.refs.map((ref) => {
         const folder = ref.path.includes("/") ? ref.path.slice(0, ref.path.lastIndexOf("/")) : "";
         return (

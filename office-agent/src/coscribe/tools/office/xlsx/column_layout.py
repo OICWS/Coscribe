@@ -12,12 +12,13 @@ from xml.etree import ElementTree as ET
 
 from coscribe_xlsx.columns import Span, explicit_width_starts, sheet_spans
 
-from .column_widths import DEFAULT_WIDTH, MAX_WIDTH, needed_width
+from .column_widths import DEFAULT_WIDTH, MAX_WIDTH, cell_width
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from openpyxl.worksheet.worksheet import Worksheet
+
 
 def restore_inherited_widths(path: Path, sheet: Worksheet) -> None:
     """Undo openpyxl's synthetic widths before an edit can set real ones."""
@@ -147,7 +148,7 @@ def apply_spans(sheet: Worksheet, spans: list[Span]) -> None:
 def _cell_needed(sheet: Worksheet, spans: list[Span], cell: Any, value: Any) -> float:
     """The width `cell` needs in its own column: 0 for a merged cell, and for text no longer than
     the empty cells to its right that it runs on over."""
-    width = needed_width(value, cell.number_format)
+    width = cell_width(cell, value)
     if not isinstance(value, str):
         return width
 
@@ -172,9 +173,47 @@ def widen_for_values(
     """Widen the columns of `cells` to show each value under the cell's number format. `values`
     is the same sheet loaded with the computed values, for formula cells; without it a formula
     is not measured."""
+    spans = sheet_spans(sheet, width_starts)
+    needed = _needed(sheet, spans, values, cells, like_left)
+    if widen(spans, needed, sheet_default_width(sheet)):
+        apply_spans(sheet, spans)
+
+
+def split_groups(sheet: Worksheet, start: int, end: int) -> None:
+    """Take the columns `start` to `end` out of any run they are part of. A second `<col>` for a
+    column in a run gives it two widths, and programs differ in which one they use."""
+    dimensions: list[Any] = list(sheet.column_dimensions.values())
+    runs = [d for d in dimensions if d.min and d.max and d.min < d.max]
+    if not any(run.min <= end and run.max >= start for run in runs):
+        return
+    spans = sheet_spans(sheet, {d.min for d in dimensions if d.min and d.width})
+    for column in range(start, end + 1):
+        if _span_at(spans, column):
+            _own_span(spans, column)
+    apply_spans(sheet, spans)
+
+
+def widen_in_file(
+    path: Path,
+    sheet: Worksheet,
+    cells: list[Any],
+    width_starts: set[int],
+    like_left: set[int] | None = None,
+) -> None:
+    """The same for a file that was not written from `sheet`, which has the new values."""
+    needed = _needed(sheet, sheet_spans(sheet, width_starts), None, cells, like_left)
+    _patch_cols(path, sheet.title, needed, sheet_default_width(sheet))
+
+
+def _needed(
+    sheet: Worksheet,
+    spans: list[Span],
+    values: Any,
+    cells: list[Any],
+    like_left: set[int] | None,
+) -> dict[int, float]:
     needed: dict[int, float] = {}
     merged = [tuple(merged.bounds) for merged in sheet.merged_cells.ranges]
-    spans = sheet_spans(sheet, width_starts)
     # Use the neighbour's width as a minimum only for a new column with no own layout.
     for column in like_left or ():
         left = _span_at(spans, column - 1)
@@ -190,13 +229,12 @@ def widen_for_values(
         needed[cell.column] = max(
             needed.get(cell.column, 0.0), _cell_needed(sheet, spans, cell, value)
         )
-    if widen(spans, needed, sheet_default_width(sheet)):
-        apply_spans(sheet, spans)
+    return needed
 
 
 def _col_xml(span: Span) -> str:
-    sized = {} if span.width is None else {"width": f"{span.width:g}", "customWidth": "1"}
-    look = {k: ("1" if v is True else "0" if v is False else str(v)) for k, v in span.look.items()}
+    sized = {} if span.width is None else {"width": f"{span.width:.15g}", "customWidth": "1"}
+    look = {k: "1" if v is True else str(v) for k, v in span.look.items() if v is not False}
     attributes = {**look, "min": str(span.min), "max": str(span.max), **sized}
     return ET.tostring(ET.Element("col", attributes), encoding="unicode")
 
@@ -243,20 +281,18 @@ def _patch_cols(path: Path, sheet_name: str, needed: dict[int, float], default: 
 
 def widen_after_recalc(path: Path, sheet_name: str, formula_cells: list[str]) -> None:
     """Widen the columns of `formula_cells` to the values computed for them."""
-    from openpyxl import load_workbook
+    from coscribe_xlsx import open_workbook
 
     if not formula_cells:
         return
-    values = load_workbook(str(path), data_only=True)
+    values = open_workbook(str(path), data_only=True)
     try:
         sheet = values[sheet_name]
         default = sheet_default_width(sheet)
         needed: dict[int, float] = {}
         for coordinate in formula_cells:
             cell = sheet[coordinate]
-            needed[cell.column] = max(
-                needed.get(cell.column, 0.0), needed_width(cell.value, cell.number_format)
-            )
+            needed[cell.column] = max(needed.get(cell.column, 0.0), cell_width(cell, cell.value))
     finally:
         values.close()
     _patch_cols(path, sheet_name, needed, default)

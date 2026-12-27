@@ -103,6 +103,7 @@ export function ArtifactsPage({ onOpen, onMake }: { onOpen: (item: PageItem) => 
       )}
       {menu?.kind === "item" && menu.item.kind === "design-system" && (
         <DesignSystemMenu
+          key={menu.item.id}
           anchor={menu.anchor}
           item={menu.item}
           pinned={pins.has(artifactId(menu.item))}
@@ -113,6 +114,7 @@ export function ArtifactsPage({ onOpen, onMake }: { onOpen: (item: PageItem) => 
       )}
       {menu?.kind === "item" && menu.item.kind !== "design-system" && (
         <ArtifactMenu
+          key={menu.item.id}
           anchor={menu.anchor}
           item={menu.item}
           pinned={pins.has(artifactId(menu.item))}

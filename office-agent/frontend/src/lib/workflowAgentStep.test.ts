@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentStep, Workflow } from "../types/workflow";
-import { newStep, READ_TOOLS, renameValue } from "./workflowEdit";
+import { newStep, READ_TOOLS, renameValues } from "./workflowEdit";
 import { countModelSteps, modelStepsRead } from "./workflowLabels";
 import { ROOT, scopeAt, scopes } from "./workflowTree";
 
@@ -45,7 +45,7 @@ describe("agent steps", () => {
   });
 
   it("follow a renamed input in their goal", () => {
-    const renamed = renameValue(workflow(agent()), "company", "firm", null);
+    const renamed = renameValues(workflow(agent()), [["company", "firm"]], null);
     expect((renamed.steps[0] as AgentStep).goal).toBe("Find the latest results of {{firm}}");
   });
 

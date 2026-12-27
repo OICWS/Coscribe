@@ -195,3 +195,94 @@ def test_read_pptx_design_lists_a_layouts_logo_that_save_design_system_takes(
     made = save(name="Acme", assets=[{"file": found["file"], "kind": "logo", "note": "light"}])
     [asset] = DesignSystemStore(tmp_path / "state").get(made["id"])["assets"]
     assert asset["kind"] == "logo" and (asset["width"], asset["height"]) == (60, 20)
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+@pytest.mark.parametrize("on_master", [False, True])
+def test_read_pptx_design_finds_a_logo_in_a_group(
+    tmp_path: Path, depth: int, on_master: bool
+) -> None:
+    from PIL import Image
+    from pptx import Presentation
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    from pptx.util import Inches
+
+    Image.new("RGB", (90, 30), "#0F766E").save(tmp_path / "logo.png")
+    prs = Presentation()
+    owner = prs.slide_master if on_master else prs.slide_layouts[0]
+    slide = prs.slides.add_slide(prs.slide_layouts[0])
+    group = slide.shapes.add_group_shape()
+    inner = group.shapes.add_group_shape() if depth == 2 else group
+    picture = inner.shapes.add_picture(str(tmp_path / "logo.png"), 0, 0, Inches(1))
+    image = picture.part.related_part(picture._element.blip_rId)
+    picture._element.blipFill.blip.rEmbed = owner.part.relate_to(image, RT.IMAGE)
+    if depth == 2:
+        group.width, group.height = Inches(1), Inches(1)
+    group.width *= 2  # the group is drawn twice as wide as what it holds
+    owner.shapes._spTree.append(group._element)
+    prs.save(str(tmp_path / "template.pptx"))
+
+    design = _tools_by_name(tmp_path)["ReadPresentationDesign"](path="template.pptx")
+
+    [found] = cast(list[dict[str, object]], design["pictures"])
+    assert found["on"] == ["master" if on_master else "layout 'Title Slide'"]
+    assert found["pixels"] == [90, 30]
+    assert cast(list[int], found["shown_px_on_1920"])[0] == 384
+
+
+@pytest.mark.parametrize(
+    ("colour", "expected"),
+    [
+        ('<a:prstClr val="orange"/>', "FFA500"),
+        ('<a:prstClr val="dkOrange"/>', "FF8C00"),
+        ('<a:prstClr val="medBlue"/>', "0000CD"),
+        ('<a:prstClr val="orange"><a:shade val="0"/></a:prstClr>', "000000"),
+        ('<a:srgbClr val="00FF00"><a:shade val="50000"/></a:srgbClr>', "00BC00"),
+        ('<a:srgbClr val="FF0000"><a:tint val="0"/></a:srgbClr>', "FFFFFF"),
+        ('<a:srgbClr val="FF0000"><a:lumMod val="50000"/></a:srgbClr>', "800000"),
+        ('<a:srgbClr val="FF0000"><a:lumOff val="25%"/></a:srgbClr>', "FF8080"),
+        ('<a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr>', "FF0000"),
+        ('<a:srgbClr val="FF0000"><a:inv/></a:srgbClr>', None),
+        ('<a:sysClr val="window" lastClr="112233"/>', "112233"),
+        ('<a:sysClr val="window"/>', None),
+    ],
+)
+def test_a_theme_colour_is_read_as_it_shows(
+    tmp_path: Path, colour: str, expected: str | None
+) -> None:
+    from lxml import etree
+    from pptx import Presentation
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    prs = Presentation()
+    theme = prs.slide_master.part.part_related_by(RT.THEME)
+    root = etree.fromstring(theme.blob)
+    slot = root.find(f".//{{{a}}}accent1")
+    slot[:] = [etree.fromstring(colour.replace("Clr ", f'Clr xmlns:a="{a}" ', 1))]
+    theme._blob = etree.tostring(root)
+    prs.save(str(tmp_path / "deck.pptx"))
+    tools = _tools_by_name(tmp_path)
+
+    read = [tools[name](path="deck.pptx") for name in ("ReadThemeColors", "ReadPresentationDesign")]
+    assert [cast(dict[str, object], r["colors"])["accent1"] for r in read] == [expected] * 2
+
+
+@pytest.mark.parametrize(
+    ("written", "bold"),
+    [("1", True), ("true", True), ("0", False), ("false", False), (None, False)],
+)
+def test_read_pptx_design_reads_every_way_to_write_bold(
+    tmp_path: Path, written: str | None, bold: bool
+) -> None:
+    from pptx import Presentation
+
+    prs = Presentation()
+    for run in prs.slide_master.element.xpath("p:txStyles/*/a:lvl1pPr/a:defRPr"):
+        run.attrib.pop("b", None)
+        if written:
+            run.set("b", written)
+    prs.save(str(tmp_path / "deck.pptx"))
+    design = _tools_by_name(tmp_path)["ReadPresentationDesign"](path="deck.pptx")
+    sizes = cast(dict[str, dict[str, object]], design["text_sizes"])
+    assert {size["bold"] for size in sizes.values()} == {bold}

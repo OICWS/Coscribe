@@ -26,7 +26,7 @@ export function SummaryLabel({ parts }: { parts: SummaryParts }) {
       {parts.object && (
         <>
           {parts.glue ?? " "}
-          <span className="font-medium text-[var(--fg)]">{parts.object}</span>
+          <span className={parts.failed ? "font-medium" : "font-medium text-[var(--fg)]"}>{parts.object}</span>
         </>
       )}
       {parts.failedCount !== undefined && (

@@ -104,6 +104,13 @@ export const designUrl = (item: ArtifactSummary) => `/api/artifacts/${item.id}/c
 export const designFileUrl = (threadId: string, path: string, version: string, scheme?: "light" | "dark") =>
   `/api/threads/${encodeURIComponent(threadId)}/design?path=${encodeURIComponent(path)}&v=${encodeURIComponent(version)}${scheme ? `&scheme=${scheme}` : ""}`;
 
+/** The earliest of `times`, which name their own time zones: 03:00 in Tokyo is before 22:00 the day
+ * before in Los Angeles. One that is no time counts only when none is. */
+export function oldestTime(times: string[]): string | undefined {
+  const at = (time: string) => Date.parse(time) || Infinity;
+  return times.reduce<string | undefined>((oldest, time) => (oldest === undefined || at(time) < at(oldest) ? time : oldest), undefined);
+}
+
 /** A dashboard's datasets as its panel shows them; 404 for a page that is not a dashboard. */
 export interface DashboardInfo {
   datasets: { id: string; title: string; source: string | null; updated: string | null; rows: number }[];

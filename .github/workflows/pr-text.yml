@@ -151,9 +151,9 @@ jobs:
         run: python office-agent/scripts/doc_impact.py --base "$BASE_SHA" --head "$HEAD_SHA"
 
   # Limits only the maintainer may raise (decision 0009): the ratchet baseline, the size budgets,
-  # import exceptions, the coverage floor, checks turned off in pyproject.toml. A pull request
-  # that loosens one says why (`Loosened:`) and carries the `loosening-approved` label, which
-  # only the maintainer adds (scripts/loosened.py).
+  # import exceptions, the coverage floor, checks turned off in pyproject.toml, browser specs that
+  # stop running before a merge. A pull request that loosens one says why (`Loosened:`) and
+  # carries the `loosening-approved` label, which only the maintainer adds (scripts/loosened.py).
   loosened:
     runs-on: ubuntu-latest
     timeout-minutes: 5

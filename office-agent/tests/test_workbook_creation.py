@@ -12,6 +12,9 @@ from coscribe.tools.office.xlsx import build, build_spreadsheet_tools
 
 from .test_xlsx_blocks import _table, _with_sparklines
 
+# Only a rebuild sends the edit of a cell to a copy.
+pytestmark = pytest.mark.usefixtures("workbook_rebuild")
+
 
 def _save(path: Path, tool: str) -> dict[str, Any]:
     tools = {item.__name__: item for item in build_spreadsheet_tools(path.parent)}
@@ -36,7 +39,9 @@ def test_new_workbook_receipt_matches_the_saved_copy(
     assert report["saved_as_copy"] == guarded
     receipt = report["receipt"]
     assert receipt["output_sha256"] == sha256(output.read_bytes()).hexdigest()
-    assert receipt["collateral"] == []
+    # A cell edit puts the sparklines back into its copy. A structural edit names their loss.
+    sparklines = "extension Data!{05C60535-1F16-4fd2-B633-F4F36F0B64E0}"
+    assert receipt["collateral"] == ([sparklines] if guarded and tool != "WriteCells" else [])
     if original is not None:
         assert path.read_bytes() == original
         assert receipt["source_sha256"] == sha256(original).hexdigest()

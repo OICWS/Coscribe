@@ -225,13 +225,21 @@ def test_cached_script_tools_drop_revoked_grants_on_next_launch(
 
     monkeypatch.setattr(runner, "for_scripts", capture)
     run = build(root, tmp_path, extra_writable=folders, extra_readable=folders)[0]
-    with WorkspaceScope.track_extra_folders(folders):
+    level = "read-write"
+    with WorkspaceScope.track_extra_folders(folders, lambda f: level if f in folders else None):
         with pytest.raises(Captured):
             run("", "check")
         folders.remove(removed)
         with pytest.raises(Captured):
             run("", "check")
-    assert grants == [([root, removed, kept], [removed, kept]), ([root, kept], [kept])]
+        level = "read"
+        with pytest.raises(Captured):
+            run("", "check")
+    assert grants == [
+        ([root, removed, kept], [removed, kept]),
+        ([root, kept], [kept]),
+        ([root], [kept]),
+    ]
 
 
 async def test_cached_background_launches_drop_revoked_folders(
@@ -265,13 +273,20 @@ async def test_cached_background_launches_drop_revoked_folders(
     monkeypatch.setattr(background, "_prepare_script", prepare)
     monkeypatch.setattr(background, "_start_contained", contained)
     monkeypatch.setattr(background, "start_command", command)
-    with WorkspaceScope.track_extra_folders(folders):
+    level = "read-write"
+    with WorkspaceScope.track_extra_folders(folders, lambda f: level if f in folders else None):
         folders.remove(removed)
         await tools["RunScriptInBackground"]("python", "", "check")
         with pytest.raises(PermissionError, match="captured"):
             await tools["RunCommandInBackground"]("check", "check")
-    assert grants == [{"writable": [root, kept], "readable": [kept]}] * 2
-    assert guards == [background.writable_roots(root, [kept])]
+        assert grants == [{"writable": [root, kept], "readable": [kept]}] * 2
+        assert guards == [background.writable_roots(root, [kept])]
+        level = "read"
+        await tools["RunScriptInBackground"]("python", "", "check")
+        with pytest.raises(PermissionError, match="captured"):
+            await tools["RunCommandInBackground"]("check", "check")
+    assert grants[2:] == [{"writable": [root], "readable": [kept]}] * 2
+    assert guards[-1] == background.writable_roots(root, [])
 
 
 def test_expanded_home_still_requires_a_grant(

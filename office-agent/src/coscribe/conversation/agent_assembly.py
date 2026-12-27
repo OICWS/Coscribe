@@ -7,10 +7,13 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Protocol, cast
+from weakref import WeakKeyDictionary
 
+from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.tools import BaseTool
 
 from ..code_runtime import code_service
@@ -28,6 +31,7 @@ from ..runtime import (
 from ..runtime_lg import (
     CODE_APPROVAL_RISKS,
     CODE_TASK_TOOL,
+    CheckpointConversations,
     CodeTaskContext,
     SubAgentHost,
     bound_tool_names,
@@ -35,8 +39,6 @@ from ..runtime_lg import (
     build_delegation_tools,
     build_langgraph_agent,
     build_review_work_tool,
-    build_search_tools_tool,
-    build_use_tool_tool,
     chat_turn,
     keeps_tool_list_fixed,
     resolve_chat_model,
@@ -51,9 +53,7 @@ from ..tools import (
     ScheduledTriggerStore,
     TaskToolkit,
     WorkspaceScope,
-    format_skill_listing,
-    load_builtin_skills,
-    load_skills,
+    format_memory_section,
     parse_run_thread_id,
 )
 from ..tools.web import build_http_tools
@@ -64,7 +64,7 @@ from .connector_files import ConnectorFiles
 from .connector_offer import ConnectorDirectory as ConnectorDirectory
 from .connector_offer import build_connector_offer_tools
 from .connector_wait import build_connector_wait_tools
-from .context_usage import build_context_breakdown
+from .context_usage import ContextSnapshot, memory_reference
 from .events import EventSink
 from .folder_brief import FolderBriefKeeper
 from .monitor import build_monitor_tools
@@ -74,7 +74,7 @@ from .provenance import CARRIERS
 from .push_notification import Send, build_push_notification_tools
 from .save_offer import SaveOffer
 from .turn_text import build_instructions
-from .workspace_folder import WorkspaceFolders, under_own_variables
+from .workspace_folder import MemoryTurn, WorkspaceFolders, under_own_variables
 
 # Any fixed namespace keeps a conversation's id the same across restarts.
 _SESSION_NAMESPACE = uuid.UUID("5d3c3f86-6f1e-4c62-9a43-2f3c1b3f5a0e")
@@ -147,6 +147,8 @@ class AssemblyHost(Protocol):
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
+    def history_scope(self) -> WorkspaceScope | None: ...
+
     def tool_catalog(self) -> dict[str, Any]: ...
 
     @property
@@ -187,6 +189,9 @@ def risks_of_gated_tools(lg_tools: list[Any]) -> dict[str, str]:
 class AgentAssembly:
     def __init__(self, host: AssemblyHost) -> None:
         self._host = host
+        self._plans: WeakKeyDictionary[Any, ContextSnapshot] = WeakKeyDictionary()
+        self._reported: ContextSnapshot | None = None
+        self.memory_turn: MemoryTurn | None = None
         self._side: tuple[str, Any] | None = None
 
     @cached_property
@@ -235,12 +240,40 @@ class AgentAssembly:
             for brief in self.folder_briefs.shown(self.folders())
         ]
 
-    def context(self, described: str) -> str:
-        """`described` with what the folders hold and the notes and skills they keep."""
+    def context(self, described: str) -> tuple[str, tuple[tuple[str, int, str], ...]]:
+        """Tag only accepted notes. Looking for filenames in user text or re-reading a
+        changed file later would give the wrong request credit for those tokens."""
+        memory: list[tuple[str, int, str]] = []
+        instructions = described.partition(format_memory_section(""))[2]
+        if instructions:
+            memory.append(memory_reference("MEMORY.md", instructions))
+
+        def on_notes(_folder: Path, text: str) -> None:
+            memory.append(memory_reference(".coscribe/memory.md", text))
+
         folders = self.folders()
-        return self.workspace_folders.context(
-            self.folder_briefs.context(described, folders), folders
+        context = self.workspace_folders.context(
+            self.folder_briefs.context(described, folders), folders, on_notes=on_notes
         )
+        return context, tuple(memory)
+
+    async def start_memory(self, text: str, turn: chat_turn.ChatInput) -> chat_turn.ChatInput:
+        self.memory_turn = await asyncio.to_thread(MemoryTurn.start, self._host, text, turn)
+        if self.memory_turn is None:
+            return turn
+        return replace(turn, memory_scope=(self.memory_turn.workspace, len(text)))
+
+    def request_notes(self, request: Any) -> Any:
+        # A tool picture can look like a newer user message in the provider's copy.
+        turn = self.memory_turn or MemoryTurn.resume(self._host, request.state["messages"])
+        return turn.apply(request) if turn else request
+
+    def model_messages(self, messages: list[Any]) -> list[Any]:
+        """A graph can outlive the grants it was built with, including across an approval."""
+        scope = self._host.history_scope()
+        if messages and scope is None:
+            raise PermissionError("The conversation's folder access could not be verified.")
+        return CheckpointConversations.visible_messages(messages, scope, for_model=True)
 
     def side_model(self) -> Any:
         """The model for side jobs around a turn (`Settings.side_model`): the reviewer, the title,
@@ -281,7 +314,13 @@ class AgentAssembly:
         # an approval.
         reviewer_tools = select_reviewer_tools(combined_tools)
         review_work_tool = build_review_work_tool(
-            model, reviewer_tools, self._host.settings.state_dir
+            model,
+            reviewer_tools,
+            self._host.settings.state_dir,
+            scope_for=lambda owner: (
+                self._host.history_scope() if owner == self._host.thread_id else None
+            ),
+            select_messages=self.model_messages,
         )
         code_tools: list[Callable[..., Any]] = []
         if self._host.settings.code_module_enabled:
@@ -328,9 +367,12 @@ class AgentAssembly:
                 else []
             ),
             *build_http_tools(self._host.settings.state_dir, self._host.thread_id),
-            *build_artifact_tools(self._host.settings.state_dir, self._host.workspace_scope),
+            *build_artifact_tools(self._host.settings, self._host.workspace_scope),
             *build_page_tools(
-                self._host.workspace_scope, self._host.settings.state_dir, self._host.thread_id
+                self._host.workspace_scope,
+                self._host.settings.state_dir,
+                self._host.thread_id,
+                self._host.history_scope,
             ),
             *build_plan_mode_entry_tools(
                 lambda: self._host.permission_mode, self._enter_plan_mode, self._unattended
@@ -370,13 +412,8 @@ class AgentAssembly:
         # model on every switch. get_context_window is best-effort and
         # never raises (see LLMClient.get_context_window's own docstring),
         # so no try/except is needed around it here.
-        auto_compact_tokens = max(
-            1,
-            int(
-                self._host._context_window_client.get_context_window(model_string)
-                * self._host.settings.auto_compact_threshold
-            ),
-        )
+        window = self._host._context_window_client.get_context_window(model_string)
+        _, auto_compact_tokens, _ = self.compact_limits(window)
         core_names, defer = self.tool_binding(model_string, lg_tools)
         if defer:
             # A tool searched for is not in any schema, so a switched-off plugin's is not found.
@@ -399,7 +436,25 @@ class AgentAssembly:
             self._max_turns(),
             auto_compact_tokens,
         )
-        return plan.bind(
+        names = frozenset(tool_name(t) for t in lg_tools)
+        bound = frozenset(bound_tool_names(core_names)) if defer else names
+        prepared = ContextSnapshot(
+            model=model_string,
+            root=str(self._host.workspace_root.resolve()),
+            window=window,
+            instructions=plan.instructions,
+            tools=lg_tools,
+            connector_names=frozenset(tool_name(t) for t in self._host._extra_tools),
+            bound_names=bound,
+            threshold=self._host.settings.auto_compact_threshold,
+        )
+
+        def record_context(request: Any, response: Any) -> Any:
+            if prepared is self._current_plan():
+                self._reported = prepared.observed(request, response)
+            return response
+
+        graph = plan.bind(
             build_langgraph_agent,
             model,
             lg_tools,
@@ -414,10 +469,17 @@ class AgentAssembly:
             resolve_file=lambda path: self._host.workspace_scope().resolve(path),
             on_write=wrote,
             on_move=moved,
+            select_messages=self.model_messages,
+            request_notes=self.request_notes,
+            on_context=record_context,
             open_tasks=lambda: TaskToolkit(
                 self._host.thread_id, self._host.settings.state_dir
             ).open_tasks_note(),
         )
+
+        # A failed model switch or preference write keeps the old graph running.
+        self._plans[graph] = prepared
+        return graph
 
     def held_to_capabilities(self, agent: Agent) -> Agent:
         """The coordinator's agent with its file-writing tools following Settings › Capabilities."""
@@ -448,56 +510,55 @@ class AgentAssembly:
         defer = self._host.settings.defer_tools and any(tool_name(t) not in core for t in tools)
         return core, defer
 
-    async def context_breakdown(self) -> dict[str, Any]:
-        """Where this thread's context-window budget actually goes --
-        backs the context-usage panel (ContextRing.tsx's expanded view).
-        See context_usage.py's own module docstring for the measurement
-        approach and its documented approximation.
+    def _current_plan(self) -> ContextSnapshot:
+        return self._plans[type(self._host).lg_agent.peek(self._host)]
 
-        Recomputes the currently-enabled skills' own listing text fresh
-        (rather than trying to re-extract it from the already-concatenated
-        self._host._instructions) via the exact same load-then-filter-by-name
-        expression __init__/set_enabled_skills/switch_model already use
-        to build self._host._instructions in the first place -- guaranteed to
-        match, since self._host.enabled_skill_names is the one shared input
-        every one of those call sites feeds into build_coordinator_agent's
-        own identical filter."""
-        if self._host._context_window is None:
-            self._host._context_window = await asyncio.to_thread(
-                self._host._context_window_client.get_context_window, self._host._model_string
+    async def check_switch_window(self, graph: Any, model: Any) -> None:
+        """A switch can overlap a turn. Leave any rewrite to the locked /compact command."""
+
+        def window(plan: ContextSnapshot, model: Any) -> int:
+            profile = getattr(model, "profile", None)
+            limit = profile.get("max_input_tokens") if isinstance(profile, Mapping) else None
+            return min(plan.window, limit) if type(limit) is int and limit > 0 else plan.window
+
+        target = window(self._plans[graph], model)
+        if target >= window(self._current_plan(), self._host.model):
+            return
+        transcript = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        size = await asyncio.to_thread(count_tokens_approximately, transcript.messages)
+        if size >= target:
+            raise ValueError(
+                "The conversation is too large for this model. Your model and history are "
+                "unchanged. Run /compact on the current model first or choose a larger window."
             )
-        skills = [
-            skill
-            for skill in load_builtin_skills() + load_skills(self._host.settings.skills_dir)
-            if skill.name in self._host.enabled_skill_names
-        ]
-        skills_listing = format_skill_listing(skills) if skills else ""
-        last_total = (
-            self._host._last_usage_metadata["total_tokens"]
-            if self._host._last_usage_metadata
-            else None
-        )
-        base_tools = list(self._host._base_tools)
-        mcp_tools = list(self._host._extra_tools)
-        core_names, defer = self.tool_binding(self._host._model_string, [*base_tools, *mcp_tools])
-        if defer:
-            # Only what a request sends counts; the rest waits behind
-            # ToolSearch.
-            bound = bound_tool_names(core_names)
-            deferred = [t for t in [*base_tools, *mcp_tools] if tool_name(t) not in bound]
-            base_tools = [t for t in base_tools if tool_name(t) in bound]
-            base_tools.extend([build_search_tools_tool(deferred), build_use_tool_tool()])
-            mcp_tools = [t for t in mcp_tools if tool_name(t) in bound]
-        return await asyncio.to_thread(
-            build_context_breakdown,
-            instructions=build_instructions(self._host._instructions, defer_tools=defer),
-            skills_listing=skills_listing,
-            base_tools=base_tools,
-            mcp_tools=mcp_tools,
-            context_window=self._host._context_window or 0,
-            auto_compact_threshold=self._host.settings.auto_compact_threshold,
-            last_total_tokens=last_total,
-        )
+
+    def compact_limits(self, window: int | None = None) -> tuple[int, int, int | None]:
+        """The graph and its panel use the same cap, including after a model change."""
+        window = window or self._current_plan().window
+        auto = max(1, int(window * self._host.settings.auto_compact_threshold))
+        percent = getattr(self._host, "compact_percent", None)
+        if not isinstance(percent, int) or not 30 <= percent <= 99 or window * percent > auto * 100:
+            return auto, auto, None
+        return auto, max(1, window * percent // 100), percent
+
+    def reset_report(self, estimate: chat_turn.UsageMetadata | None) -> None:
+        # A summary no longer has the last request's memory or cache. Drop those
+        # details even when the provider never reported a token count.
+        self._reported = replace(self._current_plan(), usage=estimate) if estimate else None
+
+    async def context_breakdown(self) -> dict[str, Any]:
+        prepared = self._current_plan()
+        snapshot = self._reported
+        if (
+            snapshot is None
+            or snapshot.model != prepared.model
+            or snapshot.root != prepared.root
+            or snapshot.usage != self._host._last_usage_metadata
+        ):
+            snapshot = prepared
+        auto, selected, percent = self.compact_limits(prepared.window)
+        result = await asyncio.to_thread(lambda: snapshot.breakdown)
+        return dict(result, compact_auto=auto, compact_at=selected, compact_percent=percent)
 
 
 class _RebuildsOnUse(Protocol):
@@ -517,6 +578,10 @@ class RebuiltOnUse:
         if host is None:
             return self
         host.apply_pending_tools()
+        return self.peek(host)
+
+    def peek(self, host: _RebuildsOnUse) -> Any:
+        """Inspect the running graph without applying a pending connector change."""
         return vars(host)[self._slot]
 
     def __set__(self, host: _RebuildsOnUse, value: Any) -> None:

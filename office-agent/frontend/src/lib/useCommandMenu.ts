@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from "react";
 import { getCommands, setThreadMeta } from "./rest";
 import { startNewThread } from "./nav";
+import { chat } from "./chatCopy";
 import type { CommandInfo } from "../types/session";
 import type { AgentSocket } from "./ws";
 
@@ -32,6 +33,8 @@ export function useClearToNewChat(
   threadId: string,
   environment: string,
   socketRef: MutableRefObject<AgentSocket | null>,
+  title: string,
+  onError: (message: string) => void,
 ) {
   useEffect(() => {
     if (carriedEnvironment?.threadId !== threadId) return;
@@ -40,7 +43,11 @@ export function useClearToNewChat(
   }, [threadId, socketRef]);
 
   return () => {
-    void setThreadMeta(threadId, { archived: true });
+    // The new conversation opens at once; it is also where the person is when the answer says the old
+    // one stayed as it was.
+    void setThreadMeta(threadId, { archived: true })
+      .catch((error: unknown) => ({ error: String(error) }))
+      .then((result) => "error" in result && onError(chat("notArchived", { name: title, reason: result.error })));
     const next = startNewThread();
     if (environment) carriedEnvironment = { threadId: next, environment };
   };

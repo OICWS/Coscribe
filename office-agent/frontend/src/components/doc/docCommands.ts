@@ -1,6 +1,6 @@
 import { copy } from "./copy";
 import type { Editor } from "@tiptap/core";
-import { CALLOUT_TYPES } from "../../lib/docModel";
+import { CALLOUT_TYPES } from "./docModel";
 import type { MenuEntry } from "../slides";
 
 type Chain = ReturnType<Editor["chain"]>;
@@ -52,10 +52,10 @@ export function listEntries(editor: Editor): MenuEntry[] {
   ];
 }
 
-export type TextStyle = "Text" | "H1" | "H2" | "H3";
+export type TextStyle = "Text" | `H${1 | 2 | 3 | 4 | 5 | 6}`;
 
 export const currentStyle = (editor: Editor): TextStyle => {
-  for (const level of [1, 2, 3] as const) if (editor.isActive("heading", { level })) return `H${level}`;
+  for (const level of [1, 2, 3, 4, 5, 6] as const) if (editor.isActive("heading", { level })) return `H${level}`;
   return "Text";
 };
 

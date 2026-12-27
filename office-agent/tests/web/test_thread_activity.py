@@ -528,11 +528,10 @@ def test_the_slides_comment_routes_add_reply_resolve_and_delete_lg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from coscribe.tools.office.pptx.engine import build_deck
-    from coscribe.web.routes import slides as slides_routes
 
     from ..test_deck_engine import COVER
 
-    monkeypatch.setattr(slides_routes.getpass, "getuser", lambda: "ana")
+    monkeypatch.chdir(tmp_path)
     pages = tmp_path / "workspace" / "q3"
     pages.mkdir(parents=True)
     (pages / "01.svg").write_text(COVER, encoding="utf-8")
@@ -553,9 +552,10 @@ def test_the_slides_comment_routes_add_reply_resolve_and_delete_lg(
         gone = client.post(f"{url}/{made['id']}", json={"path": "q3.pptx", "resolved": False})
         after = client.get(url, params={"path": "q3.pptx"}).json()
 
-    assert made["author"] == "ana" and made["sent"] is True
+    assert made["author"] == "" and made["sent"] is True
     assert empty.status_code == 422
-    assert reply.json()["author"] == "coscribe" and resolved.json() == {"resolved": True}
+    assert (reply.json()["author"], reply.json()["by"]) == ("Coscribe", "coscribe")
+    assert resolved.json() == {"resolved": True}
     assert listed[0]["resolved"] and listed[0]["replies"][0]["text"] == "Done."
     assert deleted.status_code == 200 and gone.status_code == 404 and after == []
 

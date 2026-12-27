@@ -8,6 +8,7 @@ from .review_tools import ReviewToolsMixin
 from .shape_tools import ShapeToolsMixin
 from .table_tools import TableToolsMixin
 from .template_tools import TemplateToolsMixin
+from .text_tools import TextToolsMixin
 from .toolkit_base import ToolkitBase
 from .video import VideoMixin
 from .xml_animation import XmlAnimationMixin
@@ -16,6 +17,7 @@ from .xml_animation import XmlAnimationMixin
 class PresentationToolkit(
     ReviewToolsMixin,
     TemplateToolsMixin,
+    TextToolsMixin,
     ShapeToolsMixin,
     TableToolsMixin,
     FormatMatchMixin,

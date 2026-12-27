@@ -9,6 +9,10 @@ from io import BytesIO
 from typing import Any
 from zipfile import ZipFile
 
+from .package import _parse as parse_part
+from .package import checked_link, part_path
+from .remainder import entries, remainder, same_xml
+
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -30,7 +34,11 @@ def _xml(node: Any) -> tuple[Any, ...]:
 
 
 def body_fields(data: bytes) -> Fields:
-    root = _parse(data)
+    return _body(_parse(data))
+
+
+def _body(root: Any) -> Fields:
+    """Take the body apart. Only the root element is left whole."""
     fields: Fields = {}
     # A section break can live inside the very paragraph the user selected.
     for i, section in enumerate(root.iter(W + "sectPr"), 1):
@@ -55,15 +63,18 @@ def body_fields(data: bytes) -> Fields:
     return fields
 
 
+def _rels(source: str) -> str:
+    base, name = posixpath.split(source)
+    return posixpath.join(base, "_rels", name + ".rels")
+
+
 def _relationships(
     package: ZipFile, source: str
 ) -> Iterator[tuple[str, dict[str, str], str | None]]:
-    base, name = posixpath.split(source)
-    rels = posixpath.join(base, "_rels", name + ".rels")
-    for rel in _parse(package.read(rels)) if rels in package.namelist() else ():
+    for rel in entries(package, _rels(source)):
         path = None
         if rel.get("TargetMode") != "External":
-            path = posixpath.normpath(posixpath.join(base, rel.get("Target"))).lstrip("/")
+            path = part_path(source, rel.get("Target"))
         yield rel.get("Id"), dict(rel.attrib), path
 
 
@@ -77,7 +88,7 @@ def _story(package: ZipFile, story: str) -> tuple[Any, ...]:
     return _xml(_parse(package.read(story))), dependencies
 
 
-def _related(package: ZipFile, main: str, fields: Fields) -> dict[str, bytes]:
+def _related(package: ZipFile, main: str, fields: Fields, seen: set[str]) -> dict[str, bytes]:
     parts: dict[str, bytes] = {}
     stories: dict[str, str] = {}
     for rid, attrs, path in _relationships(package, main):
@@ -87,6 +98,7 @@ def _related(package: ZipFile, main: str, fields: Fields) -> dict[str, bytes]:
         kind = attrs["Type"].rsplit("/", 1)[-1]
         if kind in ("styles", "numbering"):
             parts[kind] = package.read(path)
+            seen.add(path)
         elif kind == "settings":
             # Sections keep both references even when Word stops using the even story.
             flag = _parse(package.read(path)).find(W + "evenAndOddHeaders")
@@ -100,6 +112,7 @@ def _related(package: ZipFile, main: str, fields: Fields) -> dict[str, bytes]:
         if key.startswith(("header section ", "footer section ")):
             try:
                 fields[key] = (value, _story(package, stories[value]))
+                seen.update((stories[value], _rels(stories[value])))
             except KeyError as exc:
                 raise ValueError(f"Unresolved Word reference for {key}") from exc
     return parts
@@ -122,22 +135,63 @@ def _definitions(data: bytes) -> Fields:
     return fields
 
 
-def snapshot(data: bytes, main: str = "word/document.xml") -> tuple[Fields, dict[str, bytes]]:
+def _split_bookmarks(root: Any, fields: Fields) -> None:
+    """Bookmarks with only one end left. Word drops them, and links to them stop working."""
+    starts = {node.get(W + "id"): node.get(W + "name") for node in root.iter(W + "bookmarkStart")}
+    ends = {node.get(W + "id") for node in root.iter(W + "bookmarkEnd")}
+    for key, name in starts.items():
+        if key not in ends:
+            fields[f"split bookmark {name}"] = True
+    for key in ends - starts.keys():
+        fields[f"split bookmark end {key}"] = True
+
+
+def _read(package: ZipFile, main: str) -> tuple[Fields, dict[str, bytes], set[str], Any]:
+    root = _parse(package.read(main))
+    broken: Fields = {}
+    _split_bookmarks(root, broken)
+    fields = _body(root) | broken
+    seen = {main, _rels(main)}
+    return fields, _related(package, main, fields, seen), seen, root
+
+
+def _main(package: ZipFile) -> str | None:
+    if "_rels/.rels" not in package.namelist():
+        return None
+    target = checked_link(parse_part(package.read("_rels/.rels")), "officeDocument")
+    return part_path("", target)
+
+
+def snapshot(data: bytes, main: str | None = None) -> tuple[Fields, dict[str, bytes]]:
     """Read body and related fields, retaining shared definitions for lazy comparison."""
     with ZipFile(BytesIO(data)) as package:
-        fields = body_fields(package.read(main))
-        return fields, _related(package, main, fields)
+        return _read(package, main or _main(package) or "word/document.xml")[:2]
 
 
 def compare_fields(
-    original: bytes, candidate: bytes, main: str = "word/document.xml"
+    original: bytes, candidate: bytes, main: str | None = None
 ) -> tuple[Fields, Fields]:
-    before, shared = snapshot(original, main)
-    after, saved = snapshot(candidate, main)
+    """Read both packages. A part whose bytes are the same in both has no field of its own."""
+    with ZipFile(BytesIO(original)) as old, ZipFile(BytesIO(candidate)) as new:
+        if main is None:
+            linked = _main(old)
+            if linked != _main(new):
+                raise ValueError("The Word document relationship changed.")
+            # Legacy body-only comparisons can omit both package relationships.
+            main = linked or "word/document.xml"
+        before, shared, seen, root = _read(old, main)
+        after, saved, seen_after, new_root = _read(new, main)
+        left, right = remainder(old, new, main, seen | seen_after, (root, new_root))
+    before.update(left)
+    after.update(right)
+    # One that was already broken is no news, and deleting it is not a change to report.
+    for key in [key for key in before if key.startswith("split bookmark ")]:
+        del before[key]
+        after.pop(key, None)
     # Styles can dwarf the document body. Parse individual definitions only
     # if the shared part changed, including a part being added or dropped.
     for kind in shared.keys() | saved.keys():
-        if shared.get(kind) == saved.get(kind):
+        if shared.get(kind) == saved.get(kind) or same_xml(shared.get(kind), saved.get(kind)):
             continue
         for fields, parts in ((before, shared), (after, saved)):
             if kind in parts:

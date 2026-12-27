@@ -103,13 +103,12 @@ def _usage_callback(usage: Usage, *, cumulative: bool = False) -> Any:
         run_inline = True
 
         def on_chat_model_start(self, *args: Any, **kwargs: Any) -> None:
-            if limit and limit.stopped.is_set():
+            if limit and limit.is_stopped():
                 raise RuntimeError("evaluation stopped")
 
         def on_llm_error(self, error: BaseException, **kwargs: Any) -> None:
             if limit:
-                status = getattr(error, "status_code", None)
-                limit.observe(f"{status} {error}".encode(), "model")
+                limit.model_error(error)
 
         def on_llm_end(self, response: Any, **kwargs: Any) -> None:
             for generations in response.generations:
@@ -455,7 +454,10 @@ def measured_models() -> Iterator[None]:
         if collector is not None:
             if CURRENT.get():
                 # OpenAI retries 429 before LangChain can report the first failure.
-                for client in (chat_model.root_client, chat_model.root_async_client):
+                for attr in ("root_client", "root_async_client"):
+                    client = getattr(chat_model, attr, None)
+                    if client is None:
+                        continue
                     client.max_retries = 0
             chat_model.callbacks = [
                 _usage_callback(collector, cumulative=name.startswith("opencode:"))

@@ -19,7 +19,7 @@ policy). Callers import these from `coscribe.code_runtime`, not a submodule. Tes
 `config_toml`, `codex_executable`); do not copy that into `src`.
 
 ## Depends on
-`coscribe`, `coscribe.config`, `coscribe.runtime`, `coscribe.tools`.
+`coscribe`, `coscribe.config`, `coscribe.runtime`, `coscribe.state_files`, `coscribe.tools`.
 
 ## Invariants
 - `permissions.py` is an invariant path (`office-agent/CLAUDE.md`): a change to it needs an

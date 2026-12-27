@@ -14,8 +14,6 @@ checkpoint."""
 from __future__ import annotations
 
 import asyncio
-import contextvars
-import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
@@ -27,6 +25,8 @@ from langchain_core.tools import BaseTool
 from langgraph.types import Command
 
 from ..runtime import get_tool_metadata, redactor
+from ..state_files import read_state, write_state
+from ..tools import WorkspaceScope
 from ..workflows import (
     SUB_AGENT_TOOL,
     AgentCall,
@@ -70,15 +70,11 @@ class _Answers:
         self.path = state_dir / "workflow_agents" / f"{key}.json"
 
     def load(self) -> dict[str, dict[str, Any]]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+        # Every load is followed by a save of what it returned.
+        return read_state(self.path, dict, changing=True)
 
     def save(self, answers: dict[str, dict[str, Any]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(answers), encoding="utf-8")
+        write_state(self.path, answers)
 
     def clear(self) -> None:
         self.path.unlink(missing_ok=True)
@@ -127,7 +123,9 @@ class WorkflowAgentRunner:
         # A fresh context: run inside a workflow node, the agent's graph
         # would otherwise be taken for a subgraph of the workflow's, and its
         # interrupts would stop the workflow with the agent's payload.
-        return await asyncio.create_task(self._run(request), context=contextvars.Context())
+        return await asyncio.create_task(
+            self._run(request), context=WorkspaceScope.workflow_context(self.thread_id)
+        )
 
     async def _run(self, request: AgentRequest) -> AgentReply:
         model_string, chat_model = self.resolve_model(request.model)

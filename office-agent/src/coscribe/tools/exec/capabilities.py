@@ -9,12 +9,12 @@ write files and make artifacts. `conversation/capability_guard.py` holds the too
 
 from __future__ import annotations
 
-import json
 import threading
 from pathlib import Path
 from typing import Literal
 
 from ...runtime import Environments
+from ...state_files import read_state, write_state
 from .command_sandbox import sandbox_codex
 
 Capability = Literal["scripts", "commands"]
@@ -42,22 +42,17 @@ class Capabilities:
     def __init__(self, state_dir: Path) -> None:
         self._path = Path(state_dir) / _FILE
 
-    def get(self) -> dict[str, bool]:
-        try:
-            raw = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = {}
-        saved = raw if isinstance(raw, dict) else {}
+    def get(self, *, changing: bool = False) -> dict[str, bool]:
+        saved = read_state(self._path, dict, changing=changing)
         return {name: saved.get(name, on) is True for name, on in _DEFAULTS.items()}
 
     def set(self, name: str, on: bool) -> dict[str, bool]:
         if name not in _DEFAULTS:
             raise ValueError(f"No capability {name!r}")
         with _lock:
-            current = self.get()
+            current = self.get(changing=True)
             current[name] = on
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps(current), encoding="utf-8")
+            write_state(self._path, current)
         return current
 
 

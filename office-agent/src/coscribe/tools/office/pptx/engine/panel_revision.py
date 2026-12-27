@@ -98,7 +98,7 @@ def _candidate(
         (work / HISTORY).mkdir()
         if history / _STATES in originals:
             (work / HISTORY / _STATES).write_bytes(originals[history / _STATES])
-        log = read_log(folder)
+        log = read_log(folder, changing=True)
         if version is not None and version != deck_version(deck, folder, before, log):
             raise DeckChangedError("The selection or history changed")
         prior = {s["dir"] for s in log["states"]}

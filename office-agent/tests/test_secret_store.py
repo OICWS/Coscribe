@@ -266,7 +266,7 @@ def test_a_value_of_the_longest_allowed_length_is_kept(
 
 
 def test_what_save_says_when_the_keychain_cannot_keep_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keychain: _FakeKeyring
 ) -> None:
     store = SecretStore(tmp_path)
     monkeypatch.setattr(secrets, "keychain_backend_usable", lambda: False)
@@ -547,3 +547,270 @@ def test_one_unreadable_secret_does_not_stop_the_others_being_redacted(
 
 def test_redaction_with_no_secrets_file_changes_nothing(tmp_path: Path) -> None:
     assert store_module.redactor(tmp_path / "missing")("value-good-1") == "value-good-1"
+
+
+@pytest.mark.parametrize("action", ["create", "replace", "delete"])
+def test_failed_publication_keeps_the_prior_secret_and_login(
+    action: str, tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe import state_files
+
+    store = SecretStore(tmp_path)
+    store.save("K", "original-sentinel", ["old.example"], username="first")
+    before = store.path.read_bytes(), dict(keychain.store)
+
+    def fail(src: Path, dst: Path) -> None:
+        assert dst == store.path
+        assert "replacement-sentinel" not in src.read_text(encoding="utf-8")
+        raise OSError("no room")
+
+    monkeypatch.setattr(state_files, "replace_with_retry", fail)
+    with pytest.raises(OSError, match="no room"):
+        if action == "delete":
+            store.delete("K")
+        else:
+            name = "OTHER" if action == "create" else "K"
+            store.save(name, "replacement-sentinel", ["new.example"], username="second")
+
+    assert (store.path.read_bytes(), keychain.store) == before
+    assert store.resolve("K") == "original-sentinel"
+    assert store.hosts_of("K") == ["old.example"]
+    assert store.entries()[0]["username"] == "first"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("fault", ["silent", "wrong", "partial", "unreadable"])
+def test_an_unverified_replacement_keeps_the_previous_secret(
+    fault: str, tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = SecretStore(tmp_path)
+    store.save("K", "original-sentinel", ["old.example"])
+    before = store.path.read_bytes(), dict(keychain.store)
+    write = keychain.set_password
+
+    def refuse(service: str, ref: str, value: str) -> None:
+        if fault == "silent":
+            return
+        write(service, ref, "wrong-sentinel" if fault == "wrong" else value)
+        if fault == "partial":
+            raise RuntimeError(value)
+        if fault == "unreadable":
+            keychain.unreadable.add(ref)
+
+    monkeypatch.setattr(keychain, "set_password", refuse)
+    with pytest.raises(KeychainUnavailable) as caught:
+        store.save("K", "replacement-sentinel", ["new.example"])
+    assert "replacement-sentinel" not in str(caught.value) + caplog.text
+    assert (store.path.read_bytes(), keychain.store) == before
+    assert store.resolve("K") == "original-sentinel"
+
+
+def test_replacement_retires_the_old_reference_only_after_publication(
+    tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SecretStore(tmp_path)
+    store.save("K", "original-sentinel", ["old.example"])
+    previous = dict(keychain.store)
+    publish = store._write
+
+    def check(data: dict[str, dict[str, object]]) -> None:
+        assert previous.items() < keychain.store.items()
+        assert store.resolve("K") == "original-sentinel"
+        publish(data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_write", check)
+        store.save("K", "replacement-sentinel", ["new.example"])
+    assert store.resolve("K") == "replacement-sentinel"
+    assert store.hosts_of("K") == ["new.example"]
+    assert list(keychain.store.values()) == ["replacement-sentinel"]
+    assert store.delete("K") and not keychain.store
+
+
+@pytest.mark.parametrize("publish", [True, False])
+def test_a_reader_can_finish_using_its_reference_during_replacement(
+    publish: bool, tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    reader, writer = SecretStore(tmp_path), SecretStore(tmp_path)
+    writer.save("K", "original-sentinel", ["old.example"])
+    original = dict(keychain.store)
+    read = reader._read
+    selected, resume = Event(), Event()
+
+    def pause_after_read() -> dict[str, dict[str, object]]:
+        data = read()
+        selected.set()
+        assert resume.wait(10)
+        return data
+
+    def fail(data: dict[str, dict[str, object]]) -> None:
+        raise OSError("no room")
+
+    monkeypatch.setattr(reader, "_read", pause_after_read)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(reader.resolve, "K")
+        try:
+            assert selected.wait(10)
+            assert writer.hosts_of("K") == ["old.example"]
+            # A free writer finishes first. If the reader holds the lock, let it finish first.
+            if store_module._LOCK.acquire(blocking=False):
+                store_module._LOCK.release()
+            else:
+                resume.set()
+            if publish:
+                writer.save("K", "replacement-sentinel", ["new.example"])
+            else:
+                monkeypatch.setattr(writer, "_write", fail)
+                with pytest.raises(OSError, match="no room"):
+                    writer.save("K", "replacement-sentinel", ["new.example"])
+        finally:
+            resume.set()
+        assert pending.result() == "original-sentinel"
+
+    assert writer.resolve("K") == ("replacement-sentinel" if publish else "original-sentinel")
+    assert writer.hosts_of("K") == (["new.example"] if publish else ["old.example"])
+    if publish:
+        assert list(keychain.store.values()) == ["replacement-sentinel"]
+    else:
+        assert keychain.store == original
+
+
+def test_unavailable_keychain_preserves_value_and_allows_host_only_changes(
+    tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SecretStore(tmp_path)
+    store.save("K", "original-sentinel", ["old.example"])
+    before = store.path.read_bytes(), dict(keychain.store)
+    with monkeypatch.context() as unavailable:
+        unavailable.setattr(secrets, "keychain_backend_usable", lambda: False)
+        unavailable.setattr(secrets, "keyring", None)
+        with pytest.raises(KeychainUnavailable):
+            store.save("K", "replacement-sentinel", ["new.example"])
+        assert (store.path.read_bytes(), keychain.store) == before
+        store.save("K", None, ["new.example"])
+    assert store.hosts_of("K") == ["new.example"]
+    assert store.resolve("K") == "original-sentinel"
+    assert keychain.store == before[1]
+
+
+def test_a_new_record_does_not_overwrite_an_occupied_keychain_slot(
+    tmp_path: Path, keychain: _FakeKeyring
+) -> None:
+    first = SecretStore(tmp_path / "first")
+    second = SecretStore(tmp_path / "second")
+    first.save("K", "first-sentinel", ["one.example"])
+    second.save("K", "second-sentinel", ["two.example"])
+    assert first.resolve("K") == "first-sentinel"
+    assert second.resolve("K") == "second-sentinel"
+    assert second.delete("K")
+    assert first.resolve("K") == "first-sentinel"
+
+
+def test_a_file_or_null_backend_cannot_receive_a_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from keyring.backends import null
+
+    class PlaintextKeyring:
+        __module__ = "keyrings.alt.file"
+
+    ring = _FakeKeyring()
+    monkeypatch.setattr(secrets, "keyring", ring)
+    for backend in (null.Keyring(), PlaintextKeyring()):
+        monkeypatch.setattr(ring, "get_keyring", lambda backend=backend: backend, raising=False)
+        with pytest.raises(KeychainUnavailable):
+            SecretStore(tmp_path).save("K", "synthetic-sentinel", ["one.example"])
+        assert not ring.store and not (tmp_path / "secrets.json").exists()
+
+
+def test_keychain_read_errors_do_not_disclose_backend_diagnostics(
+    tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = SecretStore(tmp_path)
+    store.save("K", "original-sentinel", ["old.example"])
+
+    def locked(service: str, ref: str) -> str:
+        raise keyring.errors.KeyringError(keychain.store[(service, ref)])
+
+    monkeypatch.setattr(keychain, "get_password", locked)
+    with pytest.raises(SecretError) as caught:
+        store.resolve("K")
+    assert "original-sentinel" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "readback", ["confirmed", "unreadable", "damaged", "different", "vault_error", "wrong_value"]
+)
+def test_cleanup_error_after_publication_keeps_the_published_login(
+    readback: str, tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    store = SecretStore(tmp_path)
+    store.save("K", "old-sentinel", ["old.example"], username="first")
+    old = dict(keychain.store)
+    redact = store_module.redactor(tmp_path)
+    assert "old-sentinel" not in redact("old-sentinel")
+    unlink, read, get = Path.unlink, Path.read_text, keychain.get_password
+    replaced = False
+
+    def cleanup(path: Path, missing_ok: bool = False) -> None:
+        nonlocal replaced
+        if path.parent == tmp_path and path.match(".coscribe-*.tmp"):
+            assert missing_ok and not path.exists()
+            replaced = True
+            raise PermissionError("cleanup failed")
+        unlink(path, missing_ok=missing_ok)
+
+    def read_back(path: Path, *args: object, **kwargs: object) -> str:
+        if path == store.path and replaced:
+            if readback == "unreadable":
+                raise OSError("unavailable")
+            if readback == "damaged":
+                return "{"
+            if readback == "different":
+                return '{"other": {}}'
+        return read(path, *args, **kwargs)
+
+    def read_vault(service: str, ref: str) -> str | None:
+        if replaced and readback == "vault_error":
+            raise RuntimeError("backend-sentinel")
+        if replaced and readback == "wrong_value":
+            return "wrong-sentinel"
+        return get(service, ref)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(keychain, "get_password", read_vault)
+        fault.setattr(Path, "unlink", cleanup)
+        fault.setattr(Path, "read_text", read_back)
+        with pytest.raises(PermissionError, match="cleanup failed"):
+            store.save("K", "new-sentinel", ["new.example"], username="second")
+
+    assert replaced
+    reopened = SecretStore(tmp_path)
+    assert reopened.resolve("K") == "new-sentinel"
+    assert "new-sentinel" not in redact("new-sentinel")
+    assert reopened.hosts_of("K") == ["new.example"]
+    assert reopened.entries()[0]["username"] == "second"
+    if readback == "confirmed":
+        assert list(keychain.store.values()) == ["new-sentinel"]
+    else:
+        assert old.items() < keychain.store.items()
+    assert "sentinel" not in store.path.read_text(encoding="utf-8") + caplog.text
+
+
+def test_failed_first_write_leaves_no_keychain_entry(
+    tmp_path: Path, keychain: _FakeKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe import state_files
+
+    def full(src: Path, dst: Path) -> None:
+        raise OSError("no room")
+
+    monkeypatch.setattr(state_files, "replace_with_retry", full)
+    with pytest.raises(OSError, match="no room"):
+        SecretStore(tmp_path).save("K", "first-sentinel", ["one.example"])
+    assert not keychain.store and not (tmp_path / "secrets.json").exists()

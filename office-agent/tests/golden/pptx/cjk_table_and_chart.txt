@@ -142,6 +142,7 @@
               </c:strCache>
             </c:strRef>
           </c:tx>
+          <c:invertIfNegative val="0"/>
           <c:cat>
             <c:strRef>
               <c:f>Sheet1!$A$2:$A$3</c:f>
@@ -172,11 +173,11 @@
             </c:numRef>
           </c:val>
         </c:ser>
-        <c:axId val="-2068027336"/>
-        <c:axId val="-2113994440"/>
+        <c:axId val="2068027336"/>
+        <c:axId val="2113994440"/>
       </c:barChart>
       <c:catAx>
-        <c:axId val="-2068027336"/>
+        <c:axId val="2068027336"/>
         <c:scaling>
           <c:orientation val="minMax"/>
         </c:scaling>
@@ -184,8 +185,8 @@
         <c:axPos val="b"/>
         <c:majorTickMark val="out"/>
         <c:minorTickMark val="none"/>
-        <c:tickLblPos val="nextTo"/>
-        <c:crossAx val="-2113994440"/>
+        <c:tickLblPos val="low"/>
+        <c:crossAx val="2113994440"/>
         <c:crosses val="autoZero"/>
         <c:auto val="1"/>
         <c:lblAlgn val="ctr"/>
@@ -193,7 +194,7 @@
         <c:noMultiLvlLbl val="0"/>
       </c:catAx>
       <c:valAx>
-        <c:axId val="-2113994440"/>
+        <c:axId val="2113994440"/>
         <c:scaling/>
         <c:delete val="0"/>
         <c:axPos val="l"/>
@@ -201,7 +202,7 @@
         <c:majorTickMark val="out"/>
         <c:minorTickMark val="none"/>
         <c:tickLblPos val="nextTo"/>
-        <c:crossAx val="-2068027336"/>
+        <c:crossAx val="2068027336"/>
         <c:crosses val="autoZero"/>
       </c:valAx>
     </c:plotArea>

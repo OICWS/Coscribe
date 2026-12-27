@@ -47,6 +47,8 @@ export function BoardTextEditor({ element, onDone }: { element: InspectedElement
       onBlur={(e) => finish(e.currentTarget.value)}
       onKeyDown={(e) => {
         e.stopPropagation();
+        // Enter and Escape belong to the input method until the word is confirmed.
+        if (e.nativeEvent.isComposing) return;
         if (e.key === "Enter" && !e.shiftKey) {
           e.preventDefault();
           finish(e.currentTarget.value);

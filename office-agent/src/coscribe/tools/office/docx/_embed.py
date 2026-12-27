@@ -47,19 +47,22 @@ def _text_of(element: Any) -> str:
 
 def _cell_beside(document: Any, label: str) -> tuple[Any, Any, int]:
     """The table cell to the right of the one whose text is `label`, with its table and column."""
-    found = []
+    found: dict[tuple[Any, Any], tuple[Any, Any, int]] = {}
     for table in document.tables:
         for row in table.rows:
             cells = list(row.cells)
             for index, cell in enumerate(cells[:-1]):
                 text = cell.text.strip()
                 if text == label.strip() and cells[index + 1]._tc is not cell._tc:
-                    found.append((table, cells[index + 1], index + 1))
+                    # A vertical merge exposes the same cell in several grid rows.
+                    # Only the very same label *and* destination are one choice.
+                    right = cells[index + 1]
+                    found.setdefault((cell._tc, right._tc), (right, table, index + 1))
     if not found:
         raise ValueError(f"No table cell reads {label!r} with a cell to its right.")
     if len(found) > 1:
         raise ValueError(f"{len(found)} table cells read {label!r}; the file was not embedded.")
-    return found[0][1], found[0][0], found[0][2]
+    return next(iter(found.values()))
 
 
 def _column_font(table: Any, column: int, skip: Any) -> Any:

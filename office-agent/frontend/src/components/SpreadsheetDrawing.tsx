@@ -1,5 +1,5 @@
 import { filesCopy } from "../lib/filesCopy";
-import { formatNumber } from "../lib/i18n";
+import { visibleNumber } from "../lib/visibleNumber";
 import type { Drawing } from "./spreadsheetModel";
 
 type Chart = Extract<Drawing, { kind: "chart" }>;
@@ -28,9 +28,15 @@ function Plot({ chart }: { chart: Chart }) {
   const height = 182;
   const count = Math.max(labels.length, ...series.map((line) => line.length));
   const step = (horizontal ? height : width) / count;
-  const scale = (n: number) => Math.min(1, Math.max(0, (n - low) / (high - low)));
+  const scale = (n: number) => {
+    const share = Math.min(1, Math.max(0, (n - low) / (high - low)));
+    return chart.reversed ? 1 - share : share;
+  };
+  // Excel puts the first category of a bar chart at the bottom, next to the origin.
+  const fromEnd = horizontal !== chart.categoriesReversed;
+  const along = (start: number, size = 0) => fromEnd ? count * step - start - size : start;
   const axis = (n: number) => horizontal ? left + scale(n) * width : top + (1 - scale(n)) * height;
-  const text = (value: number) => formatNumber(value, { notation: "compact", maximumFractionDigits: 2 });
+  const text = (value: number) => visibleNumber(value, 2, { notation: "compact" });
 
   return <svg viewBox="0 0 500 230" className="min-h-0 flex-1" aria-hidden="true">
     {Array.from({ length: 5 }, (_, i) => {
@@ -47,15 +53,23 @@ function Plot({ chart }: { chart: Chart }) {
     {series.map((line, index) => {
       const fill = COLOURS[index % COLOURS.length];
       if (plot === "line") {
-        const path = line.map((value, i) => value === null ? "" :
-          `${i === 0 || line[i - 1] === null ? "M" : "L"} ${left + (i + 0.5) * step} ${axis(value)}`).join(" ");
+        let drawing = false;
+        const path = line.map((value, i) => {
+          if (value === null) {
+            drawing &&= chart.connectGaps;
+            return "";
+          }
+          const command = drawing ? "L" : "M";
+          drawing = true;
+          return `${command} ${left + along((i + 0.5) * step)} ${axis(value)}`;
+        }).join(" ");
         return <path key={index} d={path} stroke={fill} fill="none" strokeWidth={2.5} />;
       }
       const thickness = step * 0.76 / series.length;
       return <g key={index} fill={fill}>
         {line.map((value, i) => {
           if (value === null) return null;
-          const category = (i + 0.12) * step + thickness * index;
+          const category = along((i + 0.12) * step + thickness * index, thickness);
           const start = Math.min(axis(0), axis(value));
           const length = Math.abs(axis(0) - axis(value));
           return horizontal
@@ -68,8 +82,8 @@ function Plot({ chart }: { chart: Chart }) {
       if (i % Math.ceil(count / (horizontal ? 10 : 7))) return null;
       const label = labels[i] || String(i + 1);
       return horizontal
-        ? <text key={i} x={left - 6} y={top + (i + 0.5) * step + 4} textAnchor="end">{label.slice(0, 10)}</text>
-        : <text key={i} x={left + (i + 0.5) * step} y={213} textAnchor="middle">{label.slice(0, 12)}</text>;
+        ? <text key={i} x={left - 6} y={top + along((i + 0.5) * step) + 4} textAnchor="end">{label.slice(0, 10)}</text>
+        : <text key={i} x={left + along((i + 0.5) * step)} y={213} textAnchor="middle">{label.slice(0, 12)}</text>;
     })}
   </svg>;
 }

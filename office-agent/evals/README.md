@@ -55,7 +55,7 @@ original have no score. Re-check saved outputs with `--check-only`.
   and insertions, counting each original paragraph with its formatting once. `body:*`
   permits replacing a letterhead body. Sections, header and footer references and content,
   styles and numbering remain protected. What a requested table of contents needs (bookmarks in
-  the headings, `toc` styles) and the mark a tracked insertion leaves on the paragraph before it
+  the headings, `toc` styles, the setting that refreshes fields on opening) and the mark a tracked insertion leaves on the paragraph before it
   are part of the edit.
 - Excel scope uses sheet-qualified cell ranges. Fitting targeted columns, recalculated
   results and refreshed chart caches are allowed. Losing a cache on a retained series
@@ -74,6 +74,8 @@ original have no score. Re-check saved outputs with `--check-only`.
   unused type declarations, absolute link targets, line breaks between XML elements, an empty
   text body on a plain shape, the frame of
   a group that only holds its shapes, the save date and thumbnail) are not counted. A deleted or replaced slide counts once.
+- In Word and Excel files the creation date, who saved the file last and an author added where
+  there was none are not counted. Replacing or losing an existing author is.
 - Media and custom XML remain protected. Scores from the older unit counter have a
   different denominator. Recheck both sides of a comparison with the same scorer.
 
@@ -573,6 +575,48 @@ asked for done?") and the checks run again.
 
 `summary.md` / `summary.json` hold the totals for the run.
 
+### Native tool routing (one turn)
+
+The six routing tasks rebuild the timed #1539 sessions with synthetic documents. They are
+opt-in, so `--tasks all` still means the original multi-turn suite. Each asks for a named copy,
+leaves the choice of tools open and gets no nudge. The input must remain byte-identical.
+
+From `office-agent`, exercise all six with scripted responses and no provider key or paid calls.
+
+```bash
+python -m pytest -q tests/test_evals_native_routing.py
+```
+
+The test runs the real agent loop, search and Office tools. It replays the script result
+for the chart control. To measure a model, dots can run the following separately with
+`DEEPSEEK_API_KEY` set, under the spending rules in [AGENTS.md](AGENTS.md). Keep one job
+for comparable elapsed times. A single name such as `route-fill` selects just that task.
+
+```bash
+python -m evals.agentic.run --tasks routing --effort medium --jobs 1 --out evals/runs/routing
+```
+
+| Task | Expected tool | Independent check of the saved copy |
+|---|---|---|
+| [route-footer](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847823993) | EditPdf | Printed page numbers, cover and body pixels, old body references |
+| [route-fill](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847047776) | EditShape | Slide 2 badge colour with the rest of the slide and deck preserved |
+| [route-print](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7846430405) | EditSpreadsheet | Local print area, prior sheet, formulas, repeat rows and page settings |
+| [route-paragraph](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7847544067) | EditDocumentStructure | One new paragraph in the requested position, with table and archive intact |
+| [route-scan](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7842354784) | EditPdf | Single extracted page, matching scan pixels and rotation |
+| [route-chart](https://github.com/OICWS/Coscribe/issues/1539#issuecomment-7813063330) | No dedicated setter | Native chart values and bindings, embedded sheet, speaker note and intact appendix |
+
+In each `summary.json` task row, `native_tool_used` records whether the expected tool was
+called. The chart control has `native_tool: null` and always reports false. Check `completed`
+separately for the last saved file's correctness. `script_calls` counts RunPython and RunNode.
+`tool_search_calls` and `tool_call_count` count searches and all tools, respectively, with
+each deferred call counted once. A provider with a full tool list may need zero searches.
+
+`first_valid_file_seconds` measures the earliest sample passing the file check at a tool result,
+relative to the start of the conversation turn in the #1633 record. This sampling can miss
+intermediate versions within a call. An unchanged copy or a write timestamp alone cannot pass.
+`final_reply_seconds` comes from the same turn record. Missing times are null. The runner
+checks the output again at the end, so a later bad write still fails the task.
+
 ### The same answers again, with no model (`agentic/replay.py`, #867)
 
 A real run costs money and minutes, so it cannot gate a pull request. A tape can:
@@ -707,6 +751,66 @@ python -m evals.external --bench spreadsheetbench --data <spreadsheetbench_verif
 Each task runs in a process of its own, `--jobs` of them at a time (2 by default), because the
 agent's memory grows by about 1 GB a task; a task whose process dies is an error row and the
 run goes on.
+
+**Provider stops and scripts.** For DeepSeek and OpenCode Go the external runner disables
+SDK retries. A model HTTP 402 or 429, or a structured provider code of
+`insufficient_quota`, `insufficient_balance` or `billing_hard_limit_reached`, stops the batch.
+The runner ignores numbers and warnings in replies, tool output and error strings. It exits 1
+after writing `summary.json` with the first `stop_reason`, the number of unstarted tasks
+(`not_run`) and the `script_mode`. Interrupted tasks are ungraded. Discard partial runs for
+score comparisons. With multiple jobs, the parent stops dispatching and waits for started
+children. Calls already in flight may still cost money. Children check the shared stop signal
+before each new model call. Use `--jobs 1` to keep only one task in flight.
+
+For OfficeVal and DocOps in the same campaign, pass the **same absolute**
+`--stop-file /path/to/campaign/STOP` to both CLI invocations. Use separate
+`--out` directories. Without this flag a marker lasts for one invocation only.
+A marker already present prevents dispatch. Never delete it while workers exist.
+On Linux the kernel kills each model worker when its immediate CLI supervisor
+dies, including on SIGKILL. An already accepted request cannot be recalled.
+Do not assume this guarantee on other platforms or kill just an outer wrapper.
+
+OfficeVal and DocOps stop on an ungraded run, including session or verifier
+errors. A successful turn with no deliverable still receives the benchmark's
+normal failing score. DocOps requires a complete pytest run with no missing
+dependencies, errors or skips. A failed assertion still counts as a failed
+requirement. Existing task or summary paths block reuse, including after a
+crash. Preserve partial directories and start only unattempted IDs under a
+fresh output path after reviewing the cause. For independent local checks run
+`python -m pytest tests/test_external_cli.py` on Linux. It uses synthetic
+tasks and a loopback HTTP server.
+
+The first child to signal a stop records `provider_error` in its `result.json` and the batch
+`summary.json`. It includes the task, UTC observation time, HTTP status and exception type.
+When present and valid, `retry_after` preserves delay seconds or a GMT HTTP date, and
+`x_opencode_log_id` preserves the opaque provider reference. A validated request ID and known provider error codes are also retained. The diagnostic excludes response
+bodies, exception messages, credentials and other headers. Neither this hint nor a subscription
+meter reset triggers a retry. Confirm recovery separately and resume with `--jobs 1` on
+unstarted IDs only, leaving interrupted first attempts ungraded.
+
+The default `--script-mode preapprove` preapproves RunPython and RunNode. Use
+`--script-mode deny` for historical unattended runs (#1517). The eval session routes both
+tools to the unattended refusal before Auto review and leaves native Office tools under their
+usual policy. Compare only runs with the same mode, model, effort, tasks and grader.
+
+**SpreadsheetBench diagnostic (offline configuration check).** From `office-agent`, set
+`SB_IDS` to the agreed comma-separated list of 12 distinct dev IDs in order. Use the
+verified dataset, checker checkout and checker interpreter for the comparison.
+
+```bash
+python -m evals.external --check-diagnostic --bench spreadsheetbench \
+  --tasks "$SB_IDS" --data "$SB_DATA" --grader "$SB_GRADER" --grader-python "$SB_PYTHON" \
+  --out evals/runs/sb-diagnostic --jobs 1 --script-mode deny \
+  --model deepseek:deepseek-flash --effort low
+```
+
+This checks the count and dev membership, input and golden files, checker file, fresh output
+path, script mode and job count. It prints the resolved configuration without creating a run,
+loading credentials, calling a model or executing the checker. Compare the printed IDs, model
+and effort with the approved baseline. Separately verify LibreOffice and the grader dependencies
+in the disposable container. Both script modes require isolation. Keep host files and secrets
+out of reach and restrict network access. Only the authorized operator should remove
+`--check-diagnostic` after isolation, model access and the run budget are confirmed.
 
 **Development and held-out tasks** (`external_splits.json`, frozen 2026-11-27): `--tasks dev` or
 `--tasks held`. A fix is developed and checked on dev tasks only, rerunning just the ones it can

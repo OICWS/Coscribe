@@ -208,6 +208,13 @@ def render(page: Page, pages: dict[str, Page], md: MarkdownIt, words: dict) -> N
     page.text = re.sub(
         r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page.body))
     ).strip()
+    # Wrap inline paths at folder boundaries on narrow screens. Index the
+    # original text above so searches for complete paths still work.
+    page.body = re.sub(
+        r"(?<=<code>)[^<\n]+(?=</code>)",
+        lambda m: re.sub(r"(?<=\w[/\\])(?=\S)", "<wbr>", m[0]),
+        page.body,
+    )
 
 
 def link_target(value: str, page: Page, pages: dict[str, Page]) -> str:

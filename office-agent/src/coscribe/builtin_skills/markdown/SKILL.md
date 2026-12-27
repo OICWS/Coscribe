@@ -1,11 +1,6 @@
 ---
 name: markdown
-description: Transform AI markdown generation to be 100% markdownlint-compliant.
-  Use this skill whenever generating messages containing markdown, generating or
-  editing markdown files (.md) for technical documentation, README files, guides,
-  tutorials, or any GFM content requiring clean, professional presentation.
-  Also use when the user asks to write math, equations, or LaTeX formulas
-  inside markdown.
+description: Write or edit technical .md files, README/GFM documentation, or requested Markdown math/LaTeX. Not ordinary formatted chat replies.
 license: MIT. See LICENSE for complete terms
 ---
 

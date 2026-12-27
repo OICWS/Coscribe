@@ -1,3 +1,4 @@
+import { adv } from "../../lib/advancedCopy";
 import { useState } from "react";
 import { useFetchOnActive } from "../../lib/useFetchOnActive";
 import type { ScriptEnvInstallResult, ScriptEnvPackage } from "../../types/settings";
@@ -53,10 +54,10 @@ export function PackageListSection({
     try {
       const result = await installPackage(name);
       if (!result.success) {
-        setStatus({ text: result.error || `Could not add ${name}.`, error: true });
+        setStatus({ text: result.error || adv("failedAdd", { name: name }), error: true });
         return;
       }
-      setStatus({ text: `Added ${name}.`, error: false });
+      setStatus({ text: adv("added", { name: name }), error: false });
       setQuery("");
       refresh();
     } catch (err) {
@@ -69,7 +70,7 @@ export function PackageListSection({
       // nothing else would happen, with the real error message never
       // reaching the user (see the script-env 500 report this was
       // debugged from).
-      setStatus({ text: err instanceof Error ? err.message : `Could not add ${name}.`, error: true });
+      setStatus({ text: err instanceof Error ? err.message : adv("failedAdd", { name: name }), error: true });
     } finally {
       setInstalling(false);
     }
@@ -81,12 +82,12 @@ export function PackageListSection({
     try {
       const result = await removePackage(name);
       if (!result.success) {
-        setStatus({ text: result.error || `Could not remove ${name}.`, error: true });
+        setStatus({ text: result.error || adv("failedRemove", { name: name }), error: true });
         return;
       }
       refresh();
     } catch (err) {
-      setStatus({ text: err instanceof Error ? err.message : `Could not remove ${name}.`, error: true });
+      setStatus({ text: err instanceof Error ? err.message : adv("failedRemove", { name: name }), error: true });
     } finally {
       setRemoving(null);
     }
@@ -113,10 +114,10 @@ export function PackageListSection({
           {installing ? (
             <span className="flex items-center gap-1.5">
               <span className="h-3 w-3 animate-spin rounded-full border-2 border-[var(--muted)] border-t-transparent" />
-              Adding
+              {adv("adding")}
             </span>
           ) : (
-            "Add"
+            adv("add")
           )}
         </button>
       </div>
@@ -135,7 +136,7 @@ export function PackageListSection({
               </div>
               <button
                 type="button"
-                aria-label={`Remove ${pkg.name}`}
+                aria-label={adv("removeNamed", { name: pkg.name })}
                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-red-500 disabled:opacity-40"
                 disabled={removing === pkg.name}
                 onClick={() => remove(pkg.name)}

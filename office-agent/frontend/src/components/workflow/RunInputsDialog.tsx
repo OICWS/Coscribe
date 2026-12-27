@@ -45,15 +45,19 @@ export function RunInputsDialog({ taskName, inputs, onCancel, onRun }: RunInputs
   return createPortal(
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/60 ${DIALOG_INSET_CLASS}`} onClick={onCancel}>
       <form
-        className="w-[min(460px,100vw-2rem)] rounded-[16px] border border-[var(--border)] bg-[var(--panel-bg)] p-5 shadow-[var(--shadow)]"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${runText("run212")} ${taskName}`}
+        className="flex max-h-full w-[min(460px,100vw-2rem)] flex-col rounded-[16px] border border-[var(--border)] bg-[var(--panel-bg)] p-5 shadow-[var(--shadow)]"
         onClick={(e) => e.stopPropagation()}
         onSubmit={submit}
       >
         <h2 className="text-base font-semibold">{runText("run212")} {taskName}</h2>
         <p className="mt-0.5 text-sm text-[var(--muted)]">{runText("theseValuesAreUsedForThis")}</p>
-        <div className="mt-4 flex flex-col gap-3.5">
+        {/* The room at the sides is for the fields' focus rings, which the scrolling box would cut. */}
+        <div className="-mx-1 mt-4 flex min-h-0 flex-col gap-3.5 overflow-y-auto px-1 pb-1">
           {inputs.map((input) => (
-            <label key={input.name} className="flex flex-col gap-1.5">
+            <label key={input.name} className="flex shrink-0 flex-col gap-1.5">
               {/* A long label pushes the name onto its own line instead of truncating it. */}
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                 <span>{input.label || input.name}</span>
@@ -72,7 +76,7 @@ export function RunInputsDialog({ taskName, inputs, onCancel, onRun }: RunInputs
             </label>
           ))}
         </div>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-4 flex shrink-0 justify-end gap-2">
           <button
             type="button"
             className="h-8 rounded-md border border-[var(--border)] px-3 text-sm hover:bg-[var(--card-bg)]"

@@ -1,6 +1,7 @@
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
 import { valuesText } from "../../lib/valuesCopy";
 import { controlClass } from "../../lib/formStyles";
-import { isRelativeDate, RELATIVE_DATES, resolveDate } from "./inputKinds";
+import { chosenOption, isRelativeDate, RELATIVE_DATES, resolveDate } from "./inputKinds";
 import type { WorkflowInput } from "../../types/workflow";
 import { useThisTaskReach } from "../../lib/taskReach";
 import { SelectMenu } from "../SelectMenu";
@@ -32,7 +33,7 @@ function DateValue({
         value={choice}
         options={[
           { value: "", label: blank },
-          ...RELATIVE_DATES.map(([id, text]) => ({ value: id, label: text, group: valuesText("workedOutEachRun") })),
+          ...RELATIVE_DATES.map((id) => ({ value: id, label: taskFieldsText(id), group: valuesText("workedOutEachRun") })),
           { value: FIXED, label: valuesText("aFixedDate") },
         ]}
         onChange={(picked) => onChange(picked === FIXED ? resolveDate("today") : picked || null)}
@@ -107,7 +108,7 @@ export function InputValueControl({
         ariaLabel={label}
         variant="field"
         className="w-full"
-        value={String(value ?? "")}
+        value={chosenOption(input.options ?? [], value)}
         options={[{ value: "", label: forRun ? valuesText("choose") : blank }, ...(input.options ?? []).map((option) => ({ value: option, label: option }))]}
         onChange={(picked) => onChange(picked || null)}
       />
@@ -115,13 +116,14 @@ export function InputValueControl({
   }
   if (input.type === "yes_no") {
     const current = value === null || value === "" ? "" : value === true ? "yes" : "no";
+    const none = forRun ? (input.required === false ? valuesText("choose") : null) : blank;
     return (
       <SelectMenu
         ariaLabel={label}
         variant="field"
         className="w-full"
         value={current}
-        options={[...(forRun ? [] : [{ value: "", label: blank }]), { value: "yes", label: valuesText("yes") }, { value: "no", label: valuesText("no") }]}
+        options={[...(none === null ? [] : [{ value: "", label: none }]), { value: "yes", label: valuesText("yes") }, { value: "no", label: valuesText("no") }]}
         onChange={(picked) => onChange(picked === "" ? null : picked === "yes")}
       />
     );

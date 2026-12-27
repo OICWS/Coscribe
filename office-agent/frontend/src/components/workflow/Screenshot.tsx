@@ -1,3 +1,4 @@
+import { valuesText } from "../../lib/valuesCopy";
 import { useState } from "react";
 import { CloseIcon } from "../icons";
 
@@ -24,7 +25,7 @@ export function Screenshot({ name, alt }: { name: string; alt: string }) {
         >
           <button
             type="button"
-            aria-label="Close"
+            aria-label={valuesText("closePreview")}
             className="absolute right-4 top-4 rounded-md p-1.5 text-white hover:bg-white/10"
             onClick={() => setOpen(false)}
           >

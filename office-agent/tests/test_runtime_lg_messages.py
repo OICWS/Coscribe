@@ -181,6 +181,19 @@ def test_the_note_naming_attached_files_becomes_the_entrys_files_not_its_text() 
     ]
 
 
+def test_attached_files_come_back_as_the_names_that_were_noted() -> None:
+    from coscribe.runtime_lg import split_attached_files
+    from coscribe.runtime_lg.messages import attached_files_note
+
+    # The composer writes the same text (lib/attachments.test.ts).
+    noted = '(Attached files, now in the workspace: ["Budget, final.txt","预算.txt"])'
+    assert attached_files_note(["Budget, final.txt", "预算.txt"]) == noted
+    for files in (["Budget, final.txt"], ["[draft] a.txt", "b.txt"], ["a.txt", "b.txt"]):
+        assert split_attached_files(f"hi\n\n{attached_files_note(files)}") == ("hi", files)
+    old = "(Attached files, now in the workspace: [draft] a.txt, b.txt)"
+    assert split_attached_files(old) == ("", ["[draft] a.txt", "b.txt"])
+
+
 def test_a_replayed_call_names_a_renamed_tool_by_its_current_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -200,3 +213,48 @@ def test_a_replayed_background_agent_call_reads_as_agent_in_the_background() -> 
     ]
     [entry] = serialize_history_for_ws_lg(messages)
     assert (entry["tool_name"], entry["arguments"]) == ("Agent", {"run_in_background": True})
+
+
+def test_editable_history_preserves_distinct_ids_only_for_original_user_rows() -> None:
+    a, b = HumanMessage("same"), HumanMessage("same")
+    image = HumanMessage([{"type": "image_url", "image_url": {"url": _DATA_URL_1}}])
+    notice = HumanMessage("notice", additional_kwargs={"notice": True})
+    summary = HumanMessage("summary", additional_kwargs={"lc_source": "summarization"})
+    steer = HumanMessage("note", additional_kwargs={"coscribe_steer": True})
+    active = [summary, a, AIMessage("reply"), notice, steer, b, image]
+    plain = serialize_history_for_ws_lg(active)
+    identified = serialize_history_for_ws_lg(active, active=active)
+    assert [row.get("message_id") for row in identified if row["kind"] == "user"] == [
+        a.id,
+        None,
+        b.id,
+        image.id,
+    ]
+    assert a.id != b.id
+    assert [{k: v for k, v in row.items() if k != "message_id"} for row in identified] == plain
+    assert all("message_id" not in row for row in plain)
+
+
+def test_withheld_or_archived_users_have_no_edit_target_even_if_the_id_matches() -> None:
+    user = HumanMessage("same")
+    withheld = HumanMessage("[Folder access changed]", id=user.id)
+    archived = HumanMessage("same", id=user.id)
+    for view in ([withheld], [archived], [user.model_copy()]):
+        assert "message_id" not in serialize_history_for_ws_lg(view, active=[user])[0]
+
+
+@pytest.mark.parametrize("other_type", [HumanMessage, AIMessage])
+def test_ambiguous_ids_outside_the_visible_rows_block_mutation(other_type: type) -> None:
+    user = HumanMessage("same", id="target")
+    tail = [HumanMessage("later"), user]
+    old = other_type("old", id="target")
+    active = [old, *[AIMessage(str(i)) for i in range(40)], *tail]
+    assert all("message_id" not in row for row in serialize_history_for_ws_lg(tail, active=active))
+    assert serialize_history_for_ws_lg(tail, active=tail)[1]["message_id"] == user.id
+
+
+def test_reserved_graph_clear_marker_cannot_be_an_editable_suffix() -> None:
+    from langgraph.graph.message import REMOVE_ALL_MESSAGES
+
+    active = [HumanMessage("keep"), HumanMessage("edit"), AIMessage("bad", id=REMOVE_ALL_MESSAGES)]
+    assert all("message_id" not in e for e in serialize_history_for_ws_lg(active, active=active))

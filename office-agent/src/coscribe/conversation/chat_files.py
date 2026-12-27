@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -19,6 +20,7 @@ from urllib.parse import quote
 
 from .. import tools
 from ..runtime import ToolMetadata
+from ..state_files import StateUnreadable, UnreadableChat, forget_state, read_state, write_state
 from ..thread_paths import InvalidThreadId, validate_thread_id
 from ..tools import WorkspaceScope
 from . import artifact_files
@@ -27,6 +29,8 @@ from .artifacts import ArtifactRegistry
 
 if TYPE_CHECKING:
     from .session import ChatSessionLG
+
+logger = logging.getLogger(__name__)
 
 CREATED = "created"
 UPLOADED = "uploaded"
@@ -49,24 +53,22 @@ class MadeFiles:
             raise InvalidThreadId("Conversation file is outside its state directory")
         self._path = Path(full)
 
-    def entries(self) -> dict[str, dict[str, Any]]:
-        try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def entries(self, *, changing: bool = False) -> dict[str, dict[str, Any]]:
+        return read_state(self._path, dict, changing=changing)
 
     def wrote(self, path: Path, created: bool) -> None:
         """After a write: a file it created is recorded, and one it recorded is brought up to
         date; a write over a file that was already there records nothing."""
-        known = self.entries()
+        known = self._to_change()
         key = file_key(str(path))
-        if created or key in known:
+        if known is not None and (created or key in known):
             self._record(known, key, path, known.get(key, {}).get("origin", CREATED))
 
     def moved(self, source: Path, destination: Path) -> None:
         """After a move: the destination holds what the source held, the record's or not."""
-        known = self.entries()
+        known = self._to_change()
+        if known is None:
+            return
         entry = known.pop(file_key(str(source)), None)
         replaced = known.pop(file_key(str(destination)), None)
         if isinstance(entry, dict):
@@ -77,8 +79,18 @@ class MadeFiles:
             self._save(known)
 
     def uploaded(self, path: Path) -> None:
-        known = self.entries()
-        self._record(known, file_key(str(path)), path, UPLOADED)
+        known = self._to_change()
+        if known is not None:
+            self._record(known, file_key(str(path)), path, UPLOADED)
+
+    def _to_change(self) -> dict[str, Any] | None:
+        """The record, or None when it can't be read now: the file itself is already written,
+        so its tool must not fail, and leaving one file out is better than losing the others."""
+        try:
+            return self.entries(changing=True)
+        except StateUnreadable as error:
+            logger.warning("A file is left out of its conversation's record: %s", error)
+            return None
 
     def _record(self, known: dict[str, Any], key: str, path: Path, origin: str) -> None:
         try:
@@ -94,10 +106,7 @@ class MadeFiles:
         self._save(known)
 
     def _save(self, known: dict[str, Any]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self._path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(known, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self._path)
+        write_state(self._path, known)
 
     def unchanged(self) -> list[dict[str, Any]]:
         """The recorded files still exactly as the conversation left them."""
@@ -112,7 +121,7 @@ class MadeFiles:
         return found
 
     def forget(self) -> None:
-        self._path.unlink(missing_ok=True)
+        forget_state(self._path)
 
 
 def touched_files(activity: dict[str, Any]) -> set[str]:
@@ -133,22 +142,14 @@ async def latest_activity(
 
 
 async def named_elsewhere(checkpointer: Any, thread_id: str, names: set[str]) -> set[str]:
-    """Which of `names` another conversation's stored messages mention, at any time: a
-    conversation compacted since keeps its old messages in the store, not in its history."""
+    """Only offer a file if every other conversation can be checked, even after compaction."""
     if not names:
         return set()
-    # Windows names ignore case, and matching more only keeps more.
-    wanted = {name: name.lower().encode("utf-8") for name in names}
-    found: set[str] = set()
-    cursor = await checkpointer.conn.execute(
-        "SELECT value FROM writes WHERE thread_id != ? AND channel = 'messages'", (thread_id,)
-    )
-    async for (value,) in cursor:
-        data = bytes(value).lower() if value is not None else b""
-        found.update(name for name, raw in wanted.items() if name not in found and raw in data)
-        if len(found) == len(wanted):
-            break
-    return found
+    try:
+        return set(await asyncio.to_thread(checkpointer.mentioned_files, thread_id, names))
+    except Exception:  # noqa: BLE001 -- an unreadable chat cannot authorize deletion
+        logger.warning("Could not check other chats for shared files", exc_info=True)
+        return names
 
 
 def _side(path: Path) -> Path | None:
@@ -266,7 +267,10 @@ class ChatFiles:
         session = next(iter(self._sessions.values()), None)
         if session is None:
             return []
-        elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
+        try:
+            elsewhere = await self._elsewhere(thread_id, session.tool_catalog())
+        except UnreadableChat:
+            return []  # An unreadable conversation may share any candidate.
         elsewhere.update(
             file_key(e["location"]) for e in self._registry.entries() if e["thread_id"] != thread_id
         )

@@ -145,11 +145,12 @@ function PanelContent({ state }: { state: PanelWindowState }) {
         refreshKey={state.refreshKey}
         focusTaskId={state.focusTaskId}
         onApprove={(id, approved, scope) => sendPanelWindowAction({ type: "approve", id, approved, scope })}
+        onCleared={() => sendPanelWindowAction({ type: "tasksCleared" })}
       />
     );
   }
   if (state.panel === "plan") {
-    const plan = state.plan ?? "";
+    const planId = state.planId;
     const review = state.review;
     return (
       <PlanPanel
@@ -157,7 +158,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
         plan={state.plan}
         busy={state.busy}
         comments={state.comments}
-        onComments={(comments) => sendPanelWindowAction({ type: "planComments", plan, comments })}
+        onComments={(comments) => planId !== null && sendPanelWindowAction({ type: "planComments", planId, comments })}
         review={
           review && { steps: review.steps, onSteps: (steps) => sendPanelWindowAction({ type: "planSteps", planId: review.planId, steps }) }
         }
@@ -180,6 +181,7 @@ function PanelContent({ state }: { state: PanelWindowState }) {
           threadId={state.threadId}
           path={state.path}
           at={state.at}
+          receipt={state.receipt}
           draft={state.draft} generated={state.generated}
           refreshKey={state.refreshKey}
         />

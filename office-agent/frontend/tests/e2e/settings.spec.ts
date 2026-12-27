@@ -156,25 +156,44 @@ test("Plugins tab: a skill switched off from its menu shows Off, and back on", a
   await expect(row.getByText("Off", { exact: true })).toHaveCount(0);
 });
 
-test("General tab: the interface font changes the whole interface, not only the chat", async ({ page }) => {
-  await page.goto(freshThreadPath("interface-font"));
-  await waitForConnected(page);
-  const fontOf = (selector: string) =>
-    page.evaluate((s) => getComputedStyle(document.querySelector(s) as Element).fontFamily, selector);
-  const original = await page.evaluate(() => document.documentElement.dataset.interfaceFont ?? "default");
-  const restore = { default: "Figtree", system: "The system's own font", dyslexic: "OpenDyslexic" }[original] ?? "Figtree";
-
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Interface font" }).click();
-  await page.getByRole("menuitemradio", { name: "OpenDyslexic" }).click();
-  await page.getByRole("button", { name: "Close settings" }).click();
+test("General tab: Default and System are the only interface fonts and survive reload", async ({ page, request }) => {
+  const prior = (await (await request.get("/api/config")).json()).COSCRIBE_INTERFACE_FONT;
+  const setFont = async (font: string) => {
+    const response = await request.post("/api/config", { data: { updates: { COSCRIBE_INTERFACE_FONT: font } } });
+    expect(await response.json()).toMatchObject({ rejected: {}, restart_required: false });
+  };
+  await setFont("default");
   try {
-    expect(await fontOf("textarea")).toContain("OpenDyslexic");
-    expect(await fontOf("body")).toContain("OpenDyslexic");
-  } finally {
+    await page.goto(freshThreadPath("interface-font"));
+    await waitForConnected(page);
+    const fontOf = (selector: string) =>
+      page.evaluate((s) => getComputedStyle(document.querySelector(s) as Element).fontFamily, selector);
+    const fontMenu = page.getByRole("button", { name: "Interface font" });
     await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("button", { name: "Interface font" }).click();
-    await page.getByRole("menuitemradio", { name: restore, exact: true }).click();
+    await expect(fontMenu).toHaveText("Default");
+    await fontMenu.click();
+    await expect(page.getByRole("menuitemradio")).toHaveText(["Default", "System"]);
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
+    await page.getByRole("menuitemradio", { name: "System", exact: true }).click();
+    expect(await (await saved).json()).toMatchObject({ rejected: {}, restart_required: false });
+    await page.getByRole("button", { name: "Close settings" }).click();
+    expect(await fontOf("textarea")).toMatch(/^system-ui/);
+    expect(await fontOf("body")).toMatch(/^system-ui/);
+    await page.evaluate(() => localStorage.removeItem("coscribe-appearance"));
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-interface-font", "system");
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(fontMenu).toHaveText("System");
+    await fontMenu.click();
+    const resaved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
+    await page.getByRole("menuitemradio", { name: "Default", exact: true }).click();
+    expect(await (await resaved).json()).toMatchObject({ rejected: {}, restart_required: false });
+    await page.getByRole("button", { name: "Close settings" }).click();
+    expect(await fontOf("textarea")).toMatch(/^"?Figtree/);
+    expect(await fontOf("body")).toMatch(/^"?Figtree/);
+    expect((await (await request.get("/api/config")).json()).COSCRIBE_INTERFACE_FONT).toBe("default");
+  } finally {
+    await setFont(prior ?? "default");
   }
 });
 
@@ -291,13 +310,13 @@ test.describe("App language", () => {
     const open = page.getByRole("button", { name: "Settings", exact: true });
     await open.click();
     await page.getByRole("button", { name: "App language" }).click();
-    await expect(page.getByRole("menuitemradio")).toHaveText(["English", "简体中文（预览）"]);
+    await expect(page.getByRole("menuitemradio")).toHaveText(["English", "简体中文"]);
     const saved = page.waitForResponse((r) => r.url().endsWith("/api/config") && r.request().method() === "POST");
-    await page.getByRole("menuitemradio", { name: "简体中文（预览）" }).click();
+    await page.getByRole("menuitemradio", { name: "简体中文" }).click();
     await expect(root).toHaveAttribute("lang", "zh-CN");
-    await expect(root).toHaveAttribute("data-interface-font", "simplified-chinese");
-    await expect(page.locator("body")).toHaveCSS("font-family", /^"Microsoft YaHei UI"/);
-    await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"Microsoft YaHei UI"/);
+    await expect(root).toHaveAttribute("data-interface-font", "default");
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Figtree/);
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveCSS("font-family", /^"?Figtree/);
     await expect(page.getByRole("button", { name: "界面字体" })).toHaveText("默认");
     await expect(page.getByRole("heading", { name: "外观" })).toBeVisible();
     await expect(page.getByRole("button", { name: "常规", exact: true })).toHaveAttribute("aria-current", "page");
@@ -308,8 +327,8 @@ test.describe("App language", () => {
     await page.getByRole("option", { name: /应用语言/ }).click();
     await expect(page.locator('[data-setting-label="应用语言"]')).toHaveClass(/setting-flash/);
     const nav = page.locator("nav");
-    await expect(nav.getByRole("button", { name: "技能", exact: true })).toContainText("教助手按你的方法做事");
-    await expect(nav.getByRole("button", { name: "插件", exact: true })).toContainText("让助手连接其他应用");
+    await expect(nav.getByRole("button", { name: "技能", exact: true })).toHaveText("技能");
+    await expect(nav.getByRole("button", { name: "插件", exact: true })).toHaveText("插件");
     await expect(nav.getByRole("button", { name: "品牌样式" })).toBeVisible();
     for (const term of ["插件", "Plugins", "Connectors", "Integrations", "MCP"]) {
       await search.fill(term);
@@ -328,7 +347,7 @@ test.describe("App language", () => {
     await page.locator('[data-tour="sidebar"]').hover();
     await expect(page.getByRole("button", { name: "新建对话", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "设置", exact: true }).click();
-    await expect(page.getByRole("button", { name: "应用语言" })).toHaveText("简体中文（预览）");
+    await expect(page.getByRole("button", { name: "应用语言" })).toHaveText("简体中文");
     await expect(page.getByRole("heading", { name: "对话", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "默认权限模式" }).click();
     const modes = page.getByRole("menu", { name: "默认权限模式" }).getByRole("menuitemradio");
@@ -338,7 +357,7 @@ test.describe("App language", () => {
     await page.getByRole("button", { name: "应用语言" }).click();
     await page.getByRole("menuitemradio", { name: "English" }).click();
     await expect(root).toHaveAttribute("lang", "en");
-    await expect(page.locator("body")).toHaveCSS("font-family", /^Figtree/);
+    await expect(page.locator("body")).toHaveCSS("font-family", /^"?Figtree/);
     await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
     await expect(page.getByRole("status")).toHaveText("Saved");
   });

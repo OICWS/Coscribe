@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from copy import copy
 from dataclasses import dataclass, field
+from itertools import count
 from typing import Any
 
 from coscribe_xlsx.parts import rels_path, resolve_part, sheet_parts
@@ -31,6 +32,8 @@ _VML_REL = f"{_REL}/vmlDrawing"
 _PROP_REL = f"{_REL}/ctrlProp"
 _PROP_TYPE = "application/vnd.ms-excel.controlproperties+xml"
 _VML_TYPE = "application/vnd.openxmlformats-officedocument.vmlDrawing"
+# The third state is a grey tick: neither on nor off.
+_VML_STATES = {"Checked": 1, "Mixed": 2}
 _EMU = 9525  # per pixel
 _BOX = 16  # the box's side in pixels; Excel draws its own box inside it
 # Where `<legacyDrawing>` and `<controls>` go among a worksheet's closing elements.
@@ -59,7 +62,9 @@ class Box:
     top: float
     size: int
     link: str
-    checked: bool = False
+    # As the file names it: "Checked", "Mixed" for the third state, or "".
+    state: str = ""
+    name: str = ""
 
 
 @dataclass
@@ -67,6 +72,8 @@ class SheetControls:
     """A sheet's checkboxes, as found in a file or planned by an op."""
 
     boxes: list[Box] = field(default_factory=list)
+    # An edit adds or replaces boxes, so all of them are written anew.
+    planned: bool = False
 
 
 def _pixels_of_column(sheet: Any, index: int) -> float:
@@ -151,7 +158,7 @@ def plan(workbook: Any, op: dict[str, Any]) -> SheetControls:
                 top=sum(_pixels_of_row(sheet, i) for i in range(cell.row - 1)) + row_off,
                 size=size,
                 link=prefix + absolute_coordinate(link_cell),
-                checked=bool(op.get("checked", False)),
+                state="Checked" if op.get("checked", False) else "",
             )
         )
     return controls
@@ -236,7 +243,8 @@ def _sheet_boxes(entries: dict[str, bytes], part: str) -> list[Box] | None:
                 if same_row
                 else _BOX,
                 link=prop.get("fmlaLink", ""),
-                checked=prop.get("checked") == "Checked",
+                state=prop.get("checked", "") if prop.get("checked") in _VML_STATES else "",
+                name=control.get("name", ""),
             )
         )
     return boxes
@@ -277,7 +285,8 @@ def _vml(boxes: list[Box], block: int) -> bytes:
             f"margin-top:{box.top * 0.75:.2f}pt;width:{box.size * 0.75:.2f}pt;"
             f"height:{box.size * 0.75:.2f}pt;z-index:{i + 1}"
         )
-        checked = "<x:Checked>1</x:Checked>" if box.checked else ""
+        ticked = _VML_STATES.get(box.state)
+        checked = f"<x:Checked>{ticked}</x:Checked>" if ticked else ""
         shapes.append(
             f'<v:shape id="_x0000_s{sid}" type="#_x0000_t201" style="{style}" filled="f" '
             'fillcolor="window [65]" stroked="f" strokecolor="windowText [64]" o:insetmode="auto">'
@@ -308,7 +317,7 @@ def _escape(text: str) -> str:
 
 
 def _prop(box: Box) -> bytes:
-    checked = ' checked="Checked"' if box.checked else ""
+    checked = f' checked="{box.state}"' if box.state else ""
     return (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         f'<formControlPr xmlns="{_X14}" objectType="CheckBox"{checked} '
@@ -332,6 +341,14 @@ def _place(root: Any, element: Any, after: tuple[str, ...], before: tuple[str, .
         root.append(element)
 
 
+def place_drawing(root: Any, element: Any) -> None:
+    _place(root, element, _BEFORE_DRAWING, (*_AFTER_DRAWING, "controls", *_LATER))
+
+
+def place_controls(root: Any, element: Any) -> None:
+    _place(root, element, (*_BEFORE_DRAWING, "legacyDrawing", *_AFTER_DRAWING), _LATER)
+
+
 def _next_number(entries: dict[str, bytes], prefix: str, suffix: str) -> int:
     used = [
         int(m.group(1))
@@ -339,6 +356,13 @@ def _next_number(entries: dict[str, bytes], prefix: str, suffix: str) -> int:
         if (m := re.fullmatch(re.escape(prefix) + r"(\d+)" + re.escape(suffix), name))
     ]
     return max(used, default=0) + 1
+
+
+def _names(boxes: list[Box]) -> list[str]:
+    """Each box's own name, and for a new one the first that no other box on the sheet has."""
+    taken = {box.name.casefold() for box in boxes}
+    free = (name for n in count(1) if (name := f"Check Box {n}").casefold() not in taken)
+    return [box.name or next(free) for box in boxes]
 
 
 def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
@@ -376,12 +400,13 @@ def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
     entries[vml_part] = _vml(controls.boxes, block)
     legacy = etree.Element(_q(_MAIN, "legacyDrawing"))
     legacy.set(_q(_REL, "id"), relate(_VML_REL, vml_part))
-    _place(root, legacy, _BEFORE_DRAWING, (*_AFTER_DRAWING, "controls", *_LATER))
+    place_drawing(root, legacy)
 
     outer = etree.Element(_q(_MC, "AlternateContent"), nsmap={"mc": _MC, "x14": _X14, "xdr": _XDR})
     holder = etree.SubElement(etree.SubElement(outer, _q(_MC, "Choice"), Requires="x14"),
                               _q(_MAIN, "controls"))  # fmt: skip
     first = _next_number(entries, "xl/ctrlProps/ctrlProp", ".xml")
+    names = _names(controls.boxes)
     for i, box in enumerate(controls.boxes):
         prop_part = f"xl/ctrlProps/ctrlProp{first + i}.xml"
         entries[prop_part] = _prop(box)
@@ -390,7 +415,7 @@ def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
             etree.SubElement(inner, _q(_MC, "Choice"), Requires="x14"),
             _q(_MAIN, "control"),
             shapeId=str(block * 1024 + 1 + i),
-            name=f"Check Box {i + 1}",
+            name=names[i],
         )
         control.set(_q(_REL, "id"), relate(_PROP_REL, prop_part))
         pr = etree.SubElement(control, _q(_MAIN, "controlPr"), defaultSize="0", autoFill="0",
@@ -404,7 +429,7 @@ def put(entries: dict[str, bytes], sheet: str, controls: SheetControls) -> None:
             for name, value in (("col", box.col), ("colOff", col_off * _EMU),
                                 ("row", box.row), ("rowOff", row_off * _EMU)):  # fmt: skip
                 etree.SubElement(at, _q(_XDR, name)).text = str(value)
-    _place(root, outer, (*_BEFORE_DRAWING, "legacyDrawing", *_AFTER_DRAWING), _LATER)
+    place_controls(root, outer)
 
     entries[part] = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
     entries[rels_part] = etree.tostring(

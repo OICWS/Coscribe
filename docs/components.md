@@ -33,6 +33,7 @@ split the reading or explain the size, and keep all relevant tests and the CI se
 | `workflow_spec` | `office-agent/src/coscribe/workflow_spec` | runtime \| config | @OICWS | [AGENTS.md](../office-agent/src/coscribe/workflow_spec/AGENTS.md) |
 | `config` | `office-agent/src/coscribe/config.py` | runtime \| config | @OICWS | none |
 | `thread_paths` | `office-agent/src/coscribe/thread_paths.py` | runtime \| config | @OICWS | none |
+| `state_files` | `office-agent/src/coscribe/state_files.py` | runtime \| config | @OICWS | none |
 | `tool_titles` | `office-agent/src/coscribe/tool_titles.py` | runtime \| config | @OICWS | none |
 | `needs_permission` | `office-agent/src/coscribe/needs_permission.py` | runtime \| config | @OICWS | none |
 | `frontend` | `office-agent/frontend` | ui | @OICWS | [AGENTS.md](../office-agent/frontend/AGENTS.md) |

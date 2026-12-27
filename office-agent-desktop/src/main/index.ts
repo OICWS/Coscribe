@@ -14,7 +14,7 @@ import { createMainWindow, getMainWindow, showMainWindow, preloadPath, iconsDirF
 import { createTray } from "./tray";
 import { registerDialogHandlers } from "./dialog";
 import { registerDocPdfHandlers } from "./docPdf";
-import { registerWindowChromeHandlers } from "./windowChrome";
+import { registerUiLanguageHandler, registerWindowChromeHandlers } from "./windowChrome";
 import { registerBrowserPanelHandlers, destroyBrowserPanel } from "./browserPanel";
 import { startBrowserAgent } from "./browserAgent";
 import { registerBrowserPermissionHandlers } from "./browserPermissions";
@@ -62,10 +62,11 @@ if (!gotLock) {
     registerBrowserPermissionHandlers(win);
     registerPanelWindowHandlers(win, preloadPath());
     startBrowserAgent(port, browserHostToken, () => (win.isDestroyed() ? BrowserWindow.getAllWindows()[0] : win));
-    createTray(iconsDirFromApp(), showMainWindow, () => {
+    const refreshTray = createTray(iconsDirFromApp(), showMainWindow, () => {
       markQuitting();
       app.quit();
     });
+    registerUiLanguageHandler(win, refreshTray);
   });
 
   app.on("before-quit", () => {

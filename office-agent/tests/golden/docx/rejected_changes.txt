@@ -84,7 +84,7 @@
         <w:rPr>
           <w:i/>
         </w:rPr>
-        <w:t xml:space="preserve">flat</w:t>
+        <w:t>flat</w:t>
       </w:r>
       <w:r>
         <w:t>.</w:t>

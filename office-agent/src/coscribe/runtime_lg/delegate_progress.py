@@ -20,7 +20,6 @@ class DelegateProgress:
         self.redact = redact
         self.failures = DelegateFailures()
         self._seen: set[str] = set()
-        self._pending: dict[str, tuple[str, dict[str, Any]]] = {}
 
     def update(self, update: Any) -> bool:
         changed = False
@@ -29,7 +28,7 @@ class DelegateProgress:
                 continue
             for message in node.get("messages", []) or []:
                 if isinstance(message, ToolMessage):
-                    self._result(message)
+                    changed = self._result(message) or changed
                 elif isinstance(message, AIMessage) and self._record(message):
                     changed = True
         if self.failures.reason:
@@ -48,16 +47,14 @@ class DelegateProgress:
         if usage:
             self.usage.tokens += usage["total_tokens"]
         for call in message.tool_calls:
-            self.usage.tool_uses += 1
-            self.usage.last_tool = {"tool_name": call["name"], "arguments": call["args"]}
-            self._pending[str(call.get("id"))] = call["name"], call["args"]
+            self.usage.started(str(call.get("id")), call["name"], call["args"])
         return True
 
-    def _result(self, message: ToolMessage) -> None:
-        call = self._pending.pop(message.tool_call_id, None)
-        if not call:
-            return
-        name, args = call
+    def _result(self, message: ToolMessage) -> bool:
+        call = self.usage.finished(message.tool_call_id)
+        if call is None:
+            return False
+        name, args = call["tool_name"], call["arguments"]
         value = tool_result_value(message.content)
         meta = get_notification_metadata(message)
         denied = bool(meta and meta.get("data", {}).get("decision") == "reject")
@@ -69,6 +66,7 @@ class DelegateProgress:
                 error = str(value.get("stderr") or value.get("stdout") or value)
                 denied = denied or bool(value.get("blocked_write"))
         self.failures.observe(name, args, error, denied=denied, output=str(value))
+        return True
 
     def report(self, reply: str) -> str:
         evidence = self.failures.outcomes()

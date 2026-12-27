@@ -3,8 +3,9 @@
 
 import json
 import sys
-import time
 from pathlib import Path
+from threading import Event
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,7 @@ from langchain_core.messages import (
     AIMessage,
 )
 
+from coscribe.conversation import tool_hooks
 from coscribe.runtime_lg.audit import AuditLog
 
 from .helpers import (
@@ -151,17 +153,20 @@ def test_post_tool_use_hook_receives_the_tool_result(
     assert logged["result"]["bytes_written"] == 2
 
 
-def _wait_for_file(path: Path, timeout: float = 10.0) -> None:
-    """Some hook events (Interrupt, SessionEnd) fire from a background
-    task/exception handler rather than inline with a message the test can
-    wait on with ws.receive_json() -- unlike a normal request/response
-    exchange, there's no built-in synchronization point proving the
-    server has actually finished running the hook by the time the test's
-    own code continues, so this polls briefly instead of asserting
-    immediately."""
-    deadline = time.monotonic() + timeout
-    while not path.exists() and time.monotonic() < deadline:
-        time.sleep(0.02)
+def _hook_completion(monkeypatch: pytest.MonkeyPatch, expected: str) -> Event:
+    """The log can exist before the hook returns. Leaving the socket then can cancel its await."""
+    finished = Event()
+    run = tool_hooks.run_observational
+
+    async def observed(
+        hooks_config: dict[str, list[str]], event: str, payload: dict[str, Any]
+    ) -> None:
+        await run(hooks_config, event, payload)
+        if event == expected:
+            finished.set()
+
+    monkeypatch.setattr(tool_hooks, "run_observational", observed)
+    return finished
 
 
 def _logging_hook_config(tmp_path: Path, event: str, log_path: Path) -> Path:
@@ -262,13 +267,14 @@ def test_interrupt_hook_fires_on_a_stop_message(
 ) -> None:
     log_path = tmp_path / "log.jsonl"
     hooks_path = _logging_hook_config(tmp_path, "Interrupt", log_path)
+    finished = _hook_completion(monkeypatch, "Interrupt")
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="hi there!")])
     with _client_lg(tmp_path, monkeypatch, fake_model, hooks_config_path=hooks_path) as client:
         with client.websocket_connect("/ws/t_hook_interrupt") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
             ws.send_json({"type": "stop"})
-            _wait_for_file(log_path)
+            assert finished.wait(timeout=10)
 
     logged = json.loads(log_path.read_text(encoding="utf-8").strip())
     assert logged["event"] == "Interrupt"
@@ -280,28 +286,15 @@ def test_session_end_hook_fires_on_disconnect(
 ) -> None:
     log_path = tmp_path / "log.jsonl"
     hooks_path = _logging_hook_config(tmp_path, "SessionEnd", log_path)
+    finished = _hook_completion(monkeypatch, "SessionEnd")
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="hi there!")])
     with _client_lg(tmp_path, monkeypatch, fake_model, hooks_config_path=hooks_path) as client:
         with client.websocket_connect("/ws/t_hook_end") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
-            # Close explicitly and wait *inside* this `with` block, same
-            # pattern as test_interrupt_hook_fires_on_a_stop_message right
-            # above -- not incidental. Found live, genuinely flaky (not a
-            # CI-only artifact -- reproduced locally too): starlette's own
-            # WebSocketTestSession.__exit__ (relied on if this block is
-            # left to close the socket implicitly on exit) sends the
-            # disconnect message and then *immediately* hard-cancels the
-            # whole in-flight ASGI app task via its cancel scope, racing
-            # ahead of app.py's own `except WebSocketDisconnect:` handler
-            # actually finishing `await session.run_session_end_hooks()`
-            # (which shells out to a real subprocess) -- confirmed by
-            # reading starlette/testclient.py's own __exit__/_run methods,
-            # not guessed. Closing here instead means the wait below has
-            # real, uncancelled wall-clock time for the hook to actually
-            # run before this `with` block's own __exit__ can race it.
+            # An implicit disconnect would also cancel the handler we need to finish.
             ws.close()
-            _wait_for_file(log_path)
+            assert finished.wait(timeout=10)
 
     logged = json.loads(log_path.read_text(encoding="utf-8").strip())
     assert logged["event"] == "SessionEnd"

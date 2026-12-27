@@ -44,6 +44,36 @@ def _no_carried_over_blanking(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _isolate_inbox_listeners() -> Iterator[None]:
+    """Separate state folders can reuse a thread ID, but inbox listeners are keyed by ID alone."""
+    from coscribe.tools.bookkeeping import conversations
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(conversations, "_LISTENERS", {})
+        yield
+
+
+@pytest.fixture
+def workbook_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Send every workbook edit through openpyxl, the way an uncertain one is saved."""
+    from coscribe.tools.office.xlsx import build
+
+    monkeypatch.setattr(build, "_patch", lambda *_: None)
+    monkeypatch.setattr(build, "_patch_objects", lambda *_: None)
+
+
+@pytest.fixture
+def no_rebuild(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fail when an edit of a workbook goes through openpyxl."""
+    from coscribe.tools.office.xlsx import build
+
+    def rebuilt(*_: object, **__: object) -> None:
+        pytest.fail("the whole workbook was rebuilt")
+
+    monkeypatch.setattr(build, "_save", rebuilt)
+
+
+@pytest.fixture(autouse=True)
 def _allowed_folders_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Adding to Settings' Allowed folders writes the `.env` the server reads from its working
     directory; a test's goes to its own folder, not the checkout's."""

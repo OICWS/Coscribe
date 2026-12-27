@@ -12,15 +12,18 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import io
+import json
 import re
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from xml.etree import ElementTree as ET
 
+from coscribe_ooxml import upright_picture
 from coscribe_pptx import MAX_ASSET_BYTES as MAX_ASSET_BYTES
-from coscribe_pptx import convert_page, edit_page_icon, inspect_page
+from coscribe_pptx import PageProjection, convert_page, edit_page_icon, inspect_page
 from coscribe_pptx import validated_picture as validated_picture
 from coscribe_pptx.compiler import SVG_NS
 from coscribe_pptx.editing import ASSET_FORMATS as _ASSET_FORMATS
@@ -40,18 +43,22 @@ from pptx import Presentation
 
 from ...._file_locks import file_lock, write_atomically
 from ...._presentation_record import MANIFEST, read_manifest
-from . import local_title, object_ids, svg_text
+from . import local_edit, object_ids, retained_png, svg_text
 from .build import _panel_template, _refuse_if_changed, _source_hash, build_deck, page_files
 from .history import read_log, record_state, remember_archive, slide_id
 from .panel_check import PanelCheck
 from .panel_revision import deck_version
 from .panel_revision import revision as panel_revision
 from .section_view import Part, section_drawing
+from .svg_objects import has_mixed_formats
 from .view import (
     NotBuiltFromPages,
+    _draft_fingerprint,
     _draw_natives,
     _inline_images,
     _make_safe,
+    _picture_inputs,
+    _picture_revision,
     page_size,
     page_version,
     pages_folder,
@@ -84,13 +91,17 @@ def slide_parts(
     box (canvas px, where the layout put it) and, for all but text, a picture of it alone (an SVG
     data URI covering the box plus `MARGIN`). Text is drawn by the editor itself, which lines its
     first baseline up with the slide's picture: `baseline` is where that picture puts it (canvas
-    px from the top of the slide), or null for text with no line."""
+    px from the top of the slide), or null for text with no line; `nudge`, for a converted page's
+    text, is how far right of its box that picture starts it."""
     with file_lock(deck):
         return _slide_parts(deck, index, resource_root, bind_objects, include_selection)
 
 
-def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
-    source = page.read_text(encoding="utf-8")
+def _editor_source(
+    page: Path, resource_root: Path, template: bool, source: str | None = None
+) -> str:
+    if source is None:
+        source = page.read_text(encoding="utf-8")
     if page.suffix.lower() == ".svg":
         source, _ = convert_page(
             source, svg_dir=page.parent, resource_root=resource_root, template=template
@@ -98,18 +109,27 @@ def _editor_source(page: Path, resource_root: Path, template: bool) -> str:
     return source
 
 
-def _slide_parts(
-    deck: Path, index: int, resource_root: Path, bind_objects: bool, include_selection: bool
-) -> dict[str, Any]:
-    page, base, identity, manifest = _page(deck, index)
+def _editor_read(
+    deck: Path,
+    page: Path,
+    index: int,
+    identity: str,
+    manifest: dict[str, Any],
+    resource_root: Path,
+    include_selection: bool,
+) -> tuple[Any, str, PageProjection | None, dict[str, str] | None, str | None]:
+    from .import_preview import draft_pages
+
     folder = page.parent
-    prs = Presentation(str(deck))
+    package = deck.read_bytes()
+    prs = Presentation(io.BytesIO(package))
+    authored = page.read_text(encoding="utf-8")
     template = bool(manifest.get("template"))
     projection = None
     if include_selection and page.suffix.lower() == ".svg":
         try:
             projection = inspect_page(
-                page.read_bytes().decode("utf-8"),
+                authored,
                 slide_key=identity,
                 svg_dir=folder,
                 resource_root=resource_root,
@@ -118,7 +138,62 @@ def _slide_parts(
         except (ValueError, SyntaxError):
             # An ambiguous source can still support the existing whole-section editor.
             pass
-    source = projection.section if projection else _editor_source(page, resource_root, template)
+    source = (
+        projection.section
+        if projection
+        else _editor_source(page, resource_root, template, authored)
+    )
+    # Use the very same authorized bytes for the drawing and the draft. A linked SVG
+    # may have already consumed an image during conversion, before it reached this step.
+    inputs = _picture_inputs(authored, page, resource_root)
+    if page.suffix.lower() == ".svg" and inputs:
+        inputs = None
+    fingerprint = None
+    if inputs is not None and index < len(prs.slides):
+        entry = manifest["pages"][index]
+        try:
+            picture = _picture_revision(
+                prs, prs.slides[index], manifest, entry, page, authored, inputs, {}
+            )
+            fingerprint = _draft_fingerprint(
+                manifest, index, identity, picture, draft_pages(io.BytesIO(package))
+            )
+        except (AttributeError, KeyError, OSError, ValueError):
+            # Keep the editable parts even if recovery cannot be proved.
+            pass
+    return prs, source, projection, inputs, fingerprint
+
+
+def _draft_fields(inputs: dict[str, str] | None, fingerprint: str | None) -> dict[str, str]:
+    if inputs is None or not fingerprint:
+        return {}
+    pictures = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    return {"draftFingerprint": fingerprint, "draftPictures": pictures}
+
+
+def _saved_draft(
+    deck: Path, index: int, root: Path, page: Path, identity: str, manifest: dict[str, Any]
+) -> dict[str, str]:
+    # Still under the publication lock. A missing optional proof must not turn a
+    # completed save into a reported failure.
+    try:
+        _, _, _, inputs, fingerprint = _editor_read(
+            deck, page, index, identity, manifest, root, False
+        )
+        return _draft_fields(inputs, fingerprint)
+    except (AttributeError, KeyError, OSError, ValueError, SyntaxError, RuntimeError):
+        return {}
+
+
+def _slide_parts(
+    deck: Path, index: int, resource_root: Path, bind_objects: bool, include_selection: bool
+) -> dict[str, Any]:
+    page, base, identity, manifest = _page(deck, index)
+    folder = page.parent
+    template = bool(manifest.get("template"))
+    prs, source, projection, inputs, fingerprint = _editor_read(
+        deck, page, index, identity, manifest, resource_root, include_selection
+    )
     if bind_objects:
         source, ids = object_ids.identify(source, identity)
     if page.suffix.lower() != ".svg" and (size := page_size(prs, template=template)):
@@ -131,7 +206,13 @@ def _slide_parts(
     root = section_drawing(source, found)
     _make_safe(root)
     expand_icons(root)
-    _inline_images(root, folder, resource_root.resolve())
+    _inline_images(
+        root,
+        folder,
+        resource_root.resolve(),
+        lambda href: retained_png.recover(deck, manifest, index, page, folder, resource_root, href),
+        inputs=inputs,
+    )
     slides = prs.slides
     backdrop = None
     if index < len(slides):
@@ -157,6 +238,8 @@ def _slide_parts(
             entry["baseline"] = (
                 float(lines[0].get("y", "0")) if lines and lines[0].get("y") else None
             )
+            if part.nudge:
+                entry["nudge"] = round(part.nudge, 2)
             if len(lines) > 1:
                 entry["previewLines"] = ["".join(line.itertext()) for line in lines]
         # A container with no card of its own draws nothing.
@@ -170,6 +253,7 @@ def _slide_parts(
         "kind": "section" if page.suffix.lower() == ".html" else "page",
         "slide_id": identity,
         "version": page_version(base, identity),
+        **_draft_fields(inputs, fingerprint),
         "source": source,
         "parts": parts,
         **(
@@ -222,7 +306,9 @@ def _stage_page(
     if page != target:
         if not check.requested:
             check.requested.append(f"convert slide {index + 1} from SVG")
-        check.unverified.append(f"Visual fidelity of slide {index + 1} after SVG conversion")
+        limit = f"Visual fidelity of slide {index + 1} after SVG conversion"
+        mixed = has_mixed_formats(original, source)
+        check.unverified.append(f"{limit} for text with mixed formats" if mixed else limit)
     return target
 
 
@@ -240,11 +326,11 @@ def _bind_projection(
     picture_edit: DeckEdit | None,
     *,
     bound_text: bool,
-) -> tuple[str | None, local_title.Title | None]:
+) -> tuple[str | None, local_edit.Edit | None]:
     folder = page.parent
     if page.suffix.lower() == ".svg" and not manifest.get("template") and picture_edit is None:
         if bound_text and not section.template_binding:
-            local = local_title.plan(page, index, manifest, check, original, source, resource_root)
+            local = local_edit.plan(page, index, manifest, check, original, source, resource_root)
             if local:
                 return local.svg, local
         svg = svg_text.edit_text(page, identity, original, source, resource_root)
@@ -328,12 +414,12 @@ def save_slide(
                     "an edit cannot change the deck size", slide=index + 1, canvas=True
                 )
             target = _stage_page(work, deck, page, check, index, original, source, svg)
-            report = (
-                local_title.stage(
+            if local:
+                report, receipt = local_edit.stage(
                     check, index, local, target, candidate, manifest, folder, resource_root
                 )
-                if local
-                else build_deck(
+            else:
+                report = build_deck(
                     work,
                     candidate,
                     panel_assets=folder,
@@ -345,20 +431,23 @@ def save_slide(
                         else check.capture
                     ),
                 )
-            )
-            result = {}
-            if picture_edit is not None:
-                if report.changed != [target.name] or target.read_text(encoding="utf-8") != source:
-                    raise SlideChanged(target.name)
-                result["receipt"] = picture_edit.verify_picture_page(candidate)
-            else:
-                result["receipt"] = check.verify(candidate)
-        _, saved_base, identity, _ = _page(deck, index)
+                if picture_edit is not None:
+                    if (
+                        report.changed != [target.name]
+                        or target.read_text(encoding="utf-8") != source
+                    ):
+                        raise SlideChanged(target.name)
+                    receipt = picture_edit.verify_picture_page(candidate)
+                else:
+                    receipt = check.verify(candidate)
+        saved_page, saved_base, identity, saved_manifest = _page(deck, index)
+        proof = _saved_draft(deck, index, resource_root, saved_page, identity, saved_manifest)
     built = next((p for p in report.pages if p.name == target.name), None)
     return {
-        **result,
+        "receipt": receipt,
         "name": target.name,
         "version": page_version(saved_base, identity),
+        **proof,
         "problems": built.errors if built else [],
     }
 
@@ -438,6 +527,7 @@ def add_slide_asset(
     deck: Path, name: str, data: bytes, *, index: int, version: str
 ) -> dict[str, Any]:
     """Reserve a new name only for the slide revision that requested the upload."""
+    data = upright_picture(data)
     picture = validated_picture(data)
     if picture["format"] in _LEGACY_RASTERS:
         # Keep native PPTX bytes intact. Page assets must also render in the browser.

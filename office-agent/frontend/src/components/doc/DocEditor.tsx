@@ -8,7 +8,7 @@ import type { DocRead } from "../../lib/docFile";
 import { loadLook, saveLook, type DocLook } from "../../lib/docLook";
 import { DocChartPreview } from "../../lib/docChartPreview";
 import { DocTableLook } from "../../lib/docTableLook";
-import { docContent, editorExtensions, loadedOf } from "../../lib/docModel";
+import { docContent, editorExtensions, loadedOf } from "./docModel";
 import { DocPictureDrop, choosePicture, pictureUrl } from "../../lib/docPictures";
 import type { CommentLink } from "../../lib/slideComments";
 import { DocPage } from "./DocReading";
@@ -63,9 +63,9 @@ export function DocEditor({
     saveLook(next);
   }, []);
   const content = useMemo(() => docContent(doc.blocks), [doc]);
-  const addPicture = useRef<(file: File) => void>(() => undefined);
+  const addPicture = useRef<(file: File, at?: number) => void>(() => undefined);
   const extensions = useMemo(
-    () => [...editorExtensions((src) => pictureUrl(threadId, path, src)), DocCommentMarks, DocChartPreview, DocTableLook, DocPictureDrop.configure({ onFile: (file) => addPicture.current(file) })],
+    () => [...editorExtensions((src) => pictureUrl(threadId, path, src)), DocCommentMarks, DocChartPreview, DocTableLook, DocPictureDrop.configure({ onFile: (file, at) => addPicture.current(file, at) })],
     [threadId, path],
   );
   const editor = useEditor({
@@ -100,7 +100,7 @@ export function DocEditor({
       <CommentsToggle shown={comments.show} dot={comments.open.length > 0} onToggle={() => comments.setShow((now) => !now)} />
       {editor && <div inert={previewing || state.kind === "conflict"}><DocToolbar editor={editor} look={look} onLook={changeLook} onPicture={() => choosePicture((file) => addPicture.current(file))} /></div>}
       {editor && !previewing && state.kind !== "conflict" && (
-        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={(text, send) => void comments.add(text, send)} />
+        <DocBubble editor={editor} onAsk={onAsk && ((instruction, words) => onAsk(`${askAboutWords(path, words)}\n\n${instruction}`))} onComment={comments.add} />
       )}
       <DocNotices
         problem={comments.problem ?? store.failed}
@@ -117,8 +117,8 @@ export function DocEditor({
             hintFor={comments.hintFor}
             onSendUnsent={onAsk && comments.sendUnsent}
             onResolve={(id, resolved) => void store.act(resolveDocComment(threadId, path, id, resolved))}
-            onReply={(id, text) => void store.act(replyToDocComment(threadId, path, id, text))}
-            onEdit={(id, text) => void store.act(editDocComment(threadId, path, id, text))}
+            onReply={(id, text) => store.act(replyToDocComment(threadId, path, id, text))}
+            onEdit={(id, text) => store.act(editDocComment(threadId, path, id, text))}
             onDelete={(id) => void store.act(deleteDocComment(threadId, path, id))}
             onClose={() => comments.setShow(false)}
           />, frame)}

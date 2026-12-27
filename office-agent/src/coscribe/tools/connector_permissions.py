@@ -10,14 +10,13 @@ policy key would fail its validation.
 
 from __future__ import annotations
 
-import json
-import os
 import threading
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from ..runtime import get_tool_metadata, tool_metadata
+from ..state_files import read_state, write_state
 
 ToolPolicy = Literal["allow", "ask", "block"]
 POLICIES: tuple[ToolPolicy, ...] = ("allow", "ask", "block")
@@ -36,13 +35,8 @@ class ConnectorPermissions:
     def __init__(self, state_dir: str | Path) -> None:
         self.path = Path(state_dir) / "connector_permissions.json"
 
-    def load(self) -> dict[str, dict[str, ToolPolicy]]:
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        if not isinstance(raw, dict):
-            return {}
+    def load(self, *, changing: bool = False) -> dict[str, dict[str, ToolPolicy]]:
+        raw = read_state(self.path, dict, changing=changing)
         return {
             str(server): {
                 str(tool): cast(ToolPolicy, policy)
@@ -62,7 +56,7 @@ class ConnectorPermissions:
             allowed = ", ".join(POLICIES)
             raise ValueError(f"Policies must be one of {allowed} -- got {', '.join(bad)}")
         with _LOCK:
-            data = self.load()
+            data = self.load(changing=True)
             mine = data.setdefault(server, {})
             for tool, policy in policies.items():
                 if policy == DEFAULT_POLICY:
@@ -76,15 +70,12 @@ class ConnectorPermissions:
 
     def forget(self, server: str) -> None:
         with _LOCK:
-            data = self.load()
+            data = self.load(changing=True)
             if data.pop(server, None) is not None:
                 self._write(data)
 
     def _write(self, data: dict[str, dict[str, ToolPolicy]]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.path)
+        write_state(self.path, data, indent=2)
 
 
 def name_of(tool: Any) -> str:

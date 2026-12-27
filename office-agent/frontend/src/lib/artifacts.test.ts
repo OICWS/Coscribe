@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { artifactId, countsByKind, dayGroups, editedLabel, PAGE_ORDER, visibleArtifacts, type ArtifactSummary, type SystemItem } from "./artifacts";
+import { artifactId, countsByKind, dayGroups, editedLabel, oldestTime, PAGE_ORDER, visibleArtifacts, type ArtifactSummary, type SystemItem } from "./artifacts";
 
 const NOW = new Date("2026-10-21T15:00:00");
 const ago = (hours: number) => new Date(NOW.getTime() - hours * 3600e3).toISOString();
@@ -88,4 +88,14 @@ describe("what the page offers", () => {
   it("has no Sheets: a workbook is made and opened in Excel", () => {
     expect(PAGE_ORDER).toEqual(["docs", "slides", "design", "dashboard", "design-system"]);
   });
+});
+
+
+it("finds the oldest time across time zones", () => {
+  const angeles = "2026-03-01T22:00:00-08:00", tokyo = "2026-03-02T03:00:00+09:00";
+  expect(oldestTime([angeles, tokyo])).toBe(tokyo);
+  expect(oldestTime([tokyo, angeles])).toBe(tokyo);
+  expect(oldestTime(["last week", tokyo])).toBe(tokyo);
+  expect(oldestTime(["last week"])).toBe("last week");
+  expect(oldestTime([])).toBeUndefined();
 });

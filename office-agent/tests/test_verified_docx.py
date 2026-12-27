@@ -1,5 +1,6 @@
 """A Word paragraph edit can backfill a missing ID but cannot alter shared definitions (#1549)."""
 
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -12,10 +13,14 @@ from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches
+from lxml import etree
 from PIL import Image
 
+from coscribe.tools.office import docx
 from coscribe.tools.office.document_tools import build_document_tools
 from coscribe.tools.office.docx import DocxToolkit, build_docx_tools
+
+from .openxml import validate
 
 
 def _logo(color: str) -> bytes:
@@ -304,3 +309,231 @@ def test_casefold_matches_only_whole_source_characters(checklist: Path) -> None:
         assert checklist.read_bytes() == original
     _replace_time(checklist, find="STRASSE", ignore_case=True)
     assert Document(checklist).paragraphs[1].text == "08:30. Notify receiving at 07:00."
+
+
+def _inspection_sample(path: Path) -> None:
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "Header"
+    p = doc.add_paragraph("Offer\t")
+    p.add_run("£15").bold = True
+    table = doc.add_table(rows=2, cols=3)
+    table.cell(0, 0).merge(table.cell(1, 1)).text = "Merged"
+    cell = table.cell(1, 2)
+    cell.text = "Offer\t£15"
+    cell.add_table(rows=1, cols=1).cell(0, 0).text = "Inner"
+    doc.add_paragraph("End")
+    doc.save(str(path))
+
+
+def test_scoped_inspection_preserves_the_source(tmp_path: Path) -> None:
+    path = tmp_path / "sample.docx"
+    _inspection_sample(path)
+    original = path.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+    first = docx.inspect_docx(toolkit, path.name, limit=2)
+    from coscribe_docx import inspect_document
+
+    assert first.revision == sha256(original).hexdigest()
+    assert first.next_offset == 2
+    second = docx.inspect_docx(toolkit, path.name, offset=first.next_offset)
+    items = first.paragraphs + second.paragraphs
+    assert items == inspect_document(original).paragraphs
+    assert [p.text for p in items] == ["Offer\t£15", "Merged", "", "Offer\t£15", "Inner", "", "End"]
+    assert items[4].place == "table 1, row 2, column 3, table 1, row 1, column 1, paragraph 1"
+    assert path.read_bytes() == original
+    assert [p.name for p in tmp_path.glob("*.docx")] == [path.name]
+    with pytest.raises(PermissionError):
+        docx.inspect_docx(DocxToolkit(tmp_path / "elsewhere"), str(path))
+    wrong = tmp_path / "renamed.docm"
+    wrong.write_bytes(original)
+    with pytest.raises(ValueError, match="docx"):
+        docx.inspect_docx(toolkit, wrong.name)
+
+
+def _box(path: Path) -> None:
+    doc = Document()
+    holder = doc.add_paragraph("Outside")
+    box = OxmlElement("w:pict")
+    text = OxmlElement("w:txbxContent")
+    text.append(doc.add_paragraph("Inside")._p)
+    vml = "{urn:schemas-microsoft-com:vml}"
+    shape = etree.SubElement(box, vml + "shape", id="Box1", style="width:80pt;height:30pt")
+    etree.SubElement(shape, vml + "textbox").append(text)
+    holder.add_run()._r.append(box)
+    doc.save(str(path))
+
+
+def test_inspection_keeps_text_box_anchors_separate(tmp_path: Path) -> None:
+    path = tmp_path / "box.docx"
+    _box(path)
+    outer, inner = docx.inspect_docx(DocxToolkit(tmp_path), path.name).paragraphs
+    assert outer.text == "Outside" and inner.text == "Inside"
+    assert inner.place == "paragraph 1, text box 1, paragraph 1"
+
+
+def test_inspected_word_structure_follows_the_schema(tmp_path: Path) -> None:
+    path = tmp_path / "native.docx"
+    _inspection_sample(path)
+    assert docx.inspect_docx(DocxToolkit(tmp_path), path.name).reason is None
+    box = tmp_path / "box.docx"
+    _box(box)
+    assert not any(validate([path, box]))
+
+
+def test_copy_edits_only_the_inspected_values_and_preserves_formatting(tmp_path: Path) -> None:
+    from coscribe_docx import ParagraphReplacement, edit_document, inspect_document
+
+    path = tmp_path / "source.docx"
+    _inspection_sample(path)
+    original = path.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+    page = docx.inspect_docx(toolkit, path.name)
+    repeated = [item for item in page.paragraphs if item.text == "Offer\t£15"]
+    assert len(repeated) == 2
+    nested = next(item for item in page.paragraphs if item.text == "Inner")
+    replacements = [
+        ParagraphReplacement(repeated[0].paragraph, "Offer\t£15", "Offer\t£16"),
+        ParagraphReplacement(nested.paragraph, "Inner", "Nested value"),
+    ]
+    output = tmp_path / "edited.docx"
+    result = docx.edit_docx_copy(toolkit, path.name, output.name, page.revision, replacements)
+    assert result == edit_document(original, page.revision, replacements)
+    assert output.read_bytes() == result.data
+    assert result.revision == sha256(output.read_bytes()).hexdigest()
+    assert result.changed_members == ("word/document.xml",)
+    assert result.receipt == {
+        "requested": ["paragraph 1", f"paragraph {nested.paragraph}"],
+        "allowed_consequences": [],
+        "collateral": [],
+    }
+    reopened = Document(output)
+    assert reopened.paragraphs[0].runs[-1].bold
+    assert reopened.paragraphs[0].text == "Offer\t£16"
+    assert reopened.tables[0].cell(1, 2).paragraphs[0].text == "Offer\t£15"
+    assert reopened.tables[0].cell(1, 2).tables[0].cell(0, 0).text == "Nested value"
+    assert reopened.sections[0].header.paragraphs[0].text == "Header"
+    assert docx.inspect_docx(toolkit, output.name) == inspect_document(result.data)
+    assert path.read_bytes() == original
+    assert not any(validate([path, output]))
+
+
+def test_copy_respects_separate_read_and_write_grants_and_rechecks_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coscribe_docx import ParagraphReplacement
+
+    from coscribe.tools.office.docx import toolkit as host
+
+    source = tmp_path / "outside" / "report.docx"
+    source.parent.mkdir()
+    _inspection_sample(source)
+    root = tmp_path / "workspace"
+    root.mkdir()
+    toolkit = DocxToolkit(root, extra_readable=[source.parent])
+    page = docx.inspect_docx(toolkit, str(source))
+    original = source.read_bytes()
+    op = [ParagraphReplacement(1, "Offer\t£15", "Offer\t£18")]
+
+    def save(path: str, rev: str = page.revision) -> None:
+        docx.edit_docx_copy(toolkit, str(source), path, rev, op)
+
+    with pytest.raises(PermissionError):
+        save(str(source.with_name("no-access.docx")))
+    with pytest.raises(PermissionError):
+        docx.edit_docx_copy(DocxToolkit(root), str(source), "copy.docx", page.revision, op)
+    with pytest.raises(ValueError, match="changed"):
+        save("copy.docx", "0" * 64)
+    assert source.read_bytes() == original
+    assert not list(root.glob("*.docx"))
+    save("first.docx")
+    first = (root / "first.docx").read_bytes()
+    with pytest.raises(FileExistsError, match="File already exists"):
+        save("first.docx")
+    assert source.read_bytes() == original and (root / "first.docx").read_bytes() == first
+
+    publish = host.publish_copy
+
+    def change_before_link(*args: Any) -> None:
+        source.write_bytes(b"written by another editor")
+        publish(*args)
+
+    monkeypatch.setattr(host, "publish_copy", change_before_link)
+    with pytest.raises(ValueError, match="changed"):
+        save("second.docx")
+    assert source.read_bytes() == b"written by another editor"
+    assert not (root / "second.docx").exists()
+
+
+def test_only_verified_copies_require_a_clean_original(tmp_path: Path) -> None:
+    from coscribe_docx import EditRefused, ParagraphReplacement
+
+    from .test_ooxml_validate import _faulty_document
+
+    source = tmp_path / "budget.docx"
+    _faulty_document().save(source)
+    original = source.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+    page = docx.inspect_docx(toolkit, source.name)
+    old, new = "The budget is due in May.", "The budget is due in July."
+    with pytest.raises(EditRefused, match="original Word file.*schema.*2 format errors"):
+        docx.edit_docx_copy(
+            toolkit, source.name, "copy.docx", page.revision, [ParagraphReplacement(1, old, new)]
+        )
+    assert not (tmp_path / "copy.docx").exists()
+    working = tmp_path / "working.docx"
+    working.write_bytes(original)
+    tools = {tool.__name__: tool for tool in build_docx_tools(toolkit)}
+    tools["ReplaceDocumentText"](path=working.name, find="May", replace="July", track_changes=False)
+    assert Document(working).paragraphs[0].text == new
+    assert source.read_bytes() == original
+    existing, retained = validate([source, working])
+    assert existing.total() == 2 and retained == existing
+
+
+@pytest.mark.parametrize("held", ["source.docx", "copy.docx"])
+def test_a_copy_reserves_both_paths_before_editing(tmp_path: Path, held: str) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from coscribe_docx import ParagraphReplacement
+
+    from coscribe.tools._document_commit import ReservationBusy, reserve_files
+
+    source = tmp_path / "source.docx"
+    _inspection_sample(source)
+    original = source.read_bytes()
+    toolkit = DocxToolkit(tmp_path)
+    with ThreadPoolExecutor(max_workers=1) as pool, reserve_files(tmp_path / held):
+        operation = pool.submit(
+            docx.edit_docx_copy,
+            toolkit,
+            source.name,
+            "copy.docx",
+            sha256(original).hexdigest(),
+            [ParagraphReplacement(1, "Offer\t£15", "Offer\t£18")],
+        )
+        with pytest.raises(ReservationBusy):
+            operation.result(timeout=10)
+    assert source.read_bytes() == original and not (tmp_path / "copy.docx").exists()
+
+
+def test_registered_editor_keeps_the_full_name_of_the_inspected_part(tmp_path: Path) -> None:
+    from zipfile import ZipFile
+
+    doc = Document()
+    doc.add_paragraph("Status: draft")
+    base = BytesIO()
+    doc.save(base)
+    path = tmp_path / "report.docx"
+    with ZipFile(base) as src, ZipFile(path, "w") as dst:
+        for name in src.namelist():
+            value = src.read(name)
+            if name in {"[Content_Types].xml", "_rels/.rels"}:
+                value = value.replace(b"word/", b"Xword/")
+            dst.writestr("X" + name if name.startswith("word/") else name, value)
+    result = _edit(path)
+    assert result["receipt"]["requested"] == ["paragraph 1"]
+    assert Document(path).paragraphs[0].text == "Status: approved"
+    assert (
+        docx.inspect_docx(DocxToolkit(tmp_path), path.name).paragraphs[0].text == "Status: approved"
+    )
+    assert not any(validate([path]))

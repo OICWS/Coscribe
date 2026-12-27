@@ -53,4 +53,4 @@ Windows 测试版内置的连接器客户端让 Coscribe 调用其他服务。�
 uv tool install coscribe-mcp==0.2.0
 ```
 
-然后按[配置指南](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server)把服务器接入其他应用。
+在[办公助手指南](coscribe-mcp.md)里选择你常用的助手，查看接入步骤或文件协作方式。

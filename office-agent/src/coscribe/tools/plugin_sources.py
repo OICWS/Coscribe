@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 import httpx
 
+from ..state_files import read_state, write_state
 from .skill_catalog import SOURCE_MARKER, SkillCatalogError, _download
 from .skills import load_skills
 
@@ -96,16 +97,11 @@ class PluginSources:
         self._path = Path(state_dir) / _STATE_FILE
         self._fetch = fetch or _download
 
-    def sources(self) -> list[dict[str, Any]]:
-        try:
-            sources: list[dict[str, Any]] = json.loads(self._path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-        return sources
+    def sources(self, *, changing: bool = False) -> list[dict[str, Any]]:
+        return read_state(self._path, list, changing=changing)
 
     def _save(self, sources: list[dict[str, Any]]) -> None:
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(json.dumps(sources, indent=1), encoding="utf-8")
+        write_state(self._path, sources, indent=1)
 
     def _get(self, url: str) -> bytes:
         try:
@@ -124,7 +120,7 @@ class PluginSources:
         except (ValueError, LookupError, TypeError, AttributeError) as exc:
             # An answer not in the shape GitHub's API or the marketplace format promise.
             raise SkillCatalogError(f"Couldn't read {repo} as a plugin source") from exc
-        self._save([s for s in self.sources() if s["repo"] != repo] + [source])
+        self._save([s for s in self.sources(changing=True) if s["repo"] != repo] + [source])
         return source
 
     def _read(self, repo: str, ref: str | None) -> dict[str, Any]:
@@ -209,7 +205,7 @@ class PluginSources:
             list(pool.map(read, plugins))
 
     def remove(self, repo: str) -> None:
-        sources = self.sources()
+        sources = self.sources(changing=True)
         kept = [s for s in sources if s["repo"] != repo]
         if len(kept) == len(sources):
             raise SkillCatalogError(f"{repo!r} isn't a source")

@@ -1,3 +1,8 @@
+import { valuesText } from "../../lib/valuesCopy";
+import { taskFieldsText } from "../../lib/taskFieldsCopy";
+import { quickText } from "../../lib/quickCopy";
+import { plainText } from "../../lib/plainCopy";
+import { controlsText } from "../../lib/controlsCopy";
 import type {
   CheckStep,
   Condition,
@@ -36,18 +41,18 @@ export interface QuickField {
 }
 
 const ARG_LABEL: Record<string, string> = {
-  url: "Web address",
-  path: "File location",
-  text: "Text it types",
-  values: "Option it picks",
-  query: "What it looks for",
-  content: "What it writes",
-  to: "Send to",
-  subject: "Subject",
-  body: "Message",
-  filename: "File name",
-  sheet: "Sheet",
-  ref: "On the page",
+  get url() { return quickText("webAddress"); },
+  get path() { return quickText("fileLocation"); },
+  get text() { return quickText("textItTypes"); },
+  get values() { return quickText("optionItPicks"); },
+  get query() { return quickText("whatItLooksFor"); },
+  get content() { return quickText("whatItWrites"); },
+  get to() { return quickText("sendTo"); },
+  get subject() { return quickText("subject"); },
+  get body() { return quickText("message"); },
+  get filename() { return quickText("fileName"); },
+  get sheet() { return quickText("sheet"); },
+  get ref() { return quickText("onThePage"); },
 };
 
 // Arguments a person can't sensibly change without the page or the code in front of them.
@@ -79,7 +84,7 @@ function argField(name: string, value: unknown, inputs: WorkflowInput[]): QuickF
     const ref = wholeReference(value);
     const shown =
       ref !== null
-        ? `Comes from ${plainReference(ref, inputs)}`
+        ? quickText("comesFrom", { v1: plainReference(ref, inputs) })
         : typeof value === "string"
           ? plainTemplate(value, inputs)
           : JSON.stringify(value);
@@ -87,7 +92,7 @@ function argField(name: string, value: unknown, inputs: WorkflowInput[]): QuickF
   }
   if (typeof value === "number") return { key, label, kind: "number", value };
   if (Array.isArray(value)) return { key, label, kind: "list", value: value as string[] };
-  if (typeof value === "boolean") return { key, label, kind: "shown", value: value ? "Yes" : "No" };
+  if (typeof value === "boolean") return { key, label, kind: "shown", value: value ? valuesText("yes") : controlsText("no") };
   const text = String(value);
   return { key, label, kind: text.length > 80 || text.includes("\n") ? "longtext" : "text", value: text };
 }
@@ -98,15 +103,18 @@ function conditionFields(
   conditions: Condition[],
   match: Match | undefined,
   inputs: WorkflowInput[],
+  stopEarly = false,
 ): QuickField[] {
   return conditions.map((condition, index) => {
-    const lead = index === 0 ? "If" : match === "any" ? "Or if" : "And if";
+    const lead = stopEarly
+      ? quickText(index === 0 ? "stopIf" : match === "any" ? "stopOr" : "stopAnd")
+      : index === 0 ? plainText("if890") : match === "any" ? quickText("orIf") : quickText("andIf");
     const sentence = `${lead} ${operandWords(condition.left, inputs)} ${OP_WORDS[condition.op]}`;
     const key = `${prefix}:${index}`;
     const right = condition.right;
     if (!right || !("value" in right)) {
       const rest = right ? ` ${operandWords(right, inputs)}` : "";
-      return { key, label: "Condition", kind: "shown", value: sentence + rest };
+      return { key, label: controlsText("condition"), kind: "shown", value: sentence + rest };
     }
     if (typeof right.value === "number") return { key, label: sentence, kind: "number", value: right.value };
     return { key, label: sentence, kind: "text", value: String(right.value) };
@@ -116,12 +124,12 @@ function conditionFields(
 function lockField(irreversible: boolean): QuickField {
   return {
     key: "irreversible",
-    label: "Can’t be undone",
+    label: taskFieldsText("canTBeUndone"),
     kind: "lock",
     value: irreversible,
     hint: irreversible
-      ? "A test run stops before this step. Only the full editor can unmark it."
-      : "Mark it if it sends, submits, pays or deletes something.",
+      ? quickText("aTestRunStopsBeforeThis")
+      : quickText("markItIfItSendsSubmits"),
   };
 }
 
@@ -129,14 +137,14 @@ function lockField(irreversible: boolean): QuickField {
 function otherwiseField(step: CheckStep): QuickField {
   return {
     key: "otherwise",
-    label: "If it doesn’t hold",
+    label: quickText("ifItDoesnTHold"),
     kind: "pick",
     value: step.otherwise ?? "fail",
     options: [
-      { value: "fail", label: "Stop the run (it failed)" },
-      { value: "end", label: "End the run quietly (nothing to do)" },
+      { value: "fail", label: controlsText("stopTheRunItFailed") },
+      { value: "end", label: controlsText("endTheRunQuietlyNothingTo") },
     ],
-    hint: "Ending quietly works outside loops and branches",
+    hint: quickText("endingQuietlyWorksOutsideLoopsAnd"),
   };
 }
 
@@ -144,7 +152,7 @@ function otherwiseField(step: CheckStep): QuickField {
 function laneFields(step: ParallelStep): QuickField[] {
   return step.lanes.map((lane, index) => ({
     key: `lane:${index}`,
-    label: `Lane ${index + 1}`,
+    label: valuesText("lane231", { v1: index + 1 }),
     kind: "text",
     value: lane.label,
   }));
@@ -152,7 +160,7 @@ function laneFields(step: ParallelStep): QuickField[] {
 
 /** What the quick edit shows for a step, title first. */
 export function quickFields(step: WorkflowStep, inputs: WorkflowInput[]): QuickField[] {
-  const fields: QuickField[] = [{ key: "title", label: "Name", kind: "text", value: step.title }];
+  const fields: QuickField[] = [{ key: "title", label: valuesText("name"), kind: "text", value: step.title }];
   switch (step.kind) {
     case "tool":
       return [
@@ -165,22 +173,22 @@ export function quickFields(step: WorkflowStep, inputs: WorkflowInput[]): QuickF
       return [
         ...fields,
         ...Object.entries(step.inputs).map(([name, value]) => argField(name, value, inputs)),
-        { key: "code", label: "Program", kind: "shown", value: "Changed in the full editor" },
+        { key: "code", label: plainText("program"), kind: "shown", value: quickText("changedInTheFullEditor") },
         ...failureFields(step),
       ];
     case "llm":
       return [
         ...fields,
-        { key: "prompt", label: "What it asks the AI", kind: "longtext", value: step.prompt },
+        { key: "prompt", label: quickText("whatItAsksTheAi"), kind: "longtext", value: step.prompt },
         ...failureFields(step),
       ];
     case "agent":
       return [
         ...fields,
-        { key: "goal", label: "What it should do", kind: "longtext", value: step.goal },
-        { key: "max_steps", label: "Most tries", kind: "number", value: step.max_steps, hint: "AI calls, 1 to 60" },
-        { key: "sites", label: "Websites it may open", kind: "list", value: step.sites },
-        { key: "folders", label: "Folders it may change", kind: "list", value: step.folders },
+        { key: "goal", label: quickText("whatItShouldDo"), kind: "longtext", value: step.goal },
+        { key: "max_steps", label: quickText("mostTries"), kind: "number", value: step.max_steps, hint: quickText("aiCalls1To60") },
+        { key: "sites", label: quickText("websitesItMayOpen"), kind: "list", value: step.sites },
+        { key: "folders", label: controlsText("foldersItMayChange"), kind: "list", value: step.folders },
         lockField(step.irreversible),
         ...failureFields(step),
       ];
@@ -189,7 +197,7 @@ export function quickFields(step: WorkflowStep, inputs: WorkflowInput[]): QuickF
     case "approval":
       return [
         ...fields,
-        { key: "message", label: "What it asks you", kind: "longtext", value: step.message },
+        { key: "message", label: quickText("whatItAsksYou"), kind: "longtext", value: step.message },
         ...conditionFields("cond", step.when, step.match, inputs),
       ];
     case "ask":
@@ -197,7 +205,7 @@ export function quickFields(step: WorkflowStep, inputs: WorkflowInput[]): QuickF
     case "wait":
       return [...fields, ...waitQuickFields(step, inputs)];
     case "remember":
-      return [...fields, { key: "value", label: "What it keeps", kind: "text", value: step.value }];
+      return [...fields, { key: "value", label: quickText("whatItKeeps"), kind: "text", value: step.value }];
     case "run_task":
       return [
         ...fields,
@@ -212,7 +220,7 @@ export function quickFields(step: WorkflowStep, inputs: WorkflowInput[]): QuickF
         ...step.cases.map(
           (c, index): QuickField => ({
             key: `case:${index}`,
-            label: `Path ${index + 1}, when ${plainReference(step.value, inputs)} is`,
+            label: quickText("pathWhenIs", { v1: index + 1, v2: plainReference(step.value, inputs) }),
             kind: "text",
             value: c.is,
           }),
@@ -225,26 +233,23 @@ export function quickFields(step: WorkflowStep, inputs: WorkflowInput[]): QuickF
         ...fields,
         {
           key: "max_items",
-          label: "Most items",
+          label: quickText("mostItems"),
           kind: "number",
           value: step.max_items,
-          hint: "1 to 200. A longer list stops the run.",
+          hint: quickText("1To200ALongerList"),
         },
         {
           key: "on_item_failure",
-          label: "If one item fails",
+          label: controlsText("ifOneItemFails"),
           kind: "pick",
           value: step.on_item_failure ?? "stop",
           options: [
-            { value: "stop", label: "Stop the run" },
-            { value: "skip", label: "Skip that item and go on" },
+            { value: "stop", label: controlsText("stopTheRun") },
+            { value: "skip", label: controlsText("skipThatItemAndGoOn") },
           ],
-          hint: "Skipped items are listed in the run’s report.",
+          hint: quickText("skippedItemsAreListedInThe"),
         },
-        ...conditionFields("cond", step.until ?? [], step.match, inputs).map((field) => ({
-          ...field,
-          label: field.label.replace(/^(If|And if|Or if)/, (lead) => `Stop early ${lead.toLowerCase()}`),
-        })),
+        ...conditionFields("cond", step.until ?? [], step.match, inputs, true),
       ];
   }
 }

@@ -1,3 +1,4 @@
+import { adv } from "../../lib/advancedCopy";
 import { useEffect, useState } from "react";
 import {
   downloadOwnPython,
@@ -16,16 +17,16 @@ type Status = { text: string; error: boolean } | null;
 function preparedText(result: ScriptIsolation): Status {
   switch (result.state) {
     case "passed":
-      return { text: "Ready. Scripts run isolated with this Python.", error: false };
+      return { text: adv("ready"), error: false };
     case "failed":
       return {
-        text: `Ready, but the isolation check failed on this computer (${CHECK_WORDS[result.failed] ?? result.failed}), so scripts are off. A conversation can still allow them under Edit workspace › Scripts.`,
+        text: adv("failed", { name: CHECK_WORDS[result.failed] ?? result.failed }),
         error: true,
       };
     case "setup_failed":
-      return { text: `Couldn't set up scripts with this Python. ${result.detail}`, error: true };
+      return { text: adv("setupFailed", { name: result.detail }), error: true };
     default:
-      return { text: "Saved. Scripts use this Python from their next run.", error: false };
+      return { text: adv("saved"), error: false };
   }
 }
 
@@ -47,7 +48,7 @@ function usePythonChoice(active: boolean) {
   const refresh = () => {
     getScriptEnvInterpreter()
       .then(setInfo)
-      .catch((err) => setStatus(failure(err, "Could not look for Python.")));
+      .catch((err) => setStatus(failure(err, adv("searchFailed"))));
   };
 
   useEffect(() => {
@@ -65,7 +66,7 @@ function usePythonChoice(active: boolean) {
         return;
       }
       refresh();
-      setBusy("Setting up scripts with this Python and checking isolation… The first time takes a minute or two.");
+      setBusy(adv("checking"));
       setStatus(preparedText(await retestScriptIsolation()));
     } catch (err) {
       setStatus(failure(err, failText));
@@ -77,10 +78,10 @@ function usePythonChoice(active: boolean) {
 
   const choose = (chosen: string) => {
     setPicked(chosen || null);
-    void apply("Checking this Python…", "Could not use that Python.", () => setScriptEnvInterpreter(chosen));
+    void apply(adv("verifying"), adv("unusable"), () => setScriptEnvInterpreter(chosen));
   };
   const download = () =>
-    void apply("Downloading Coscribe's Python (about 30 MB)…", "Could not download Python.", downloadOwnPython);
+    void apply(adv("downloading"), adv("failedDownload"), downloadOwnPython);
 
   const configured = picked !== undefined ? picked : (info?.configured ?? null);
   return { info, busy, status, configured, choose, download };
@@ -119,14 +120,14 @@ function PythonChoices({ found, configured, disabled, onChoose }: PythonChoicesP
         "automatic",
         configured === null,
         "",
-        "Automatic",
-        found.length > 0 ? "Coscribe picks one that works" : "No Python found on this computer",
+        adv("automatic"),
+        found.length > 0 ? adv("autoHint") : adv("missing"),
         false,
       )}
       {found.map((python) =>
         row(python.path, configured === python.path, python.path, `Python ${python.version}`, python.path, true),
       )}
-      {other !== null && row("other", true, other, "Chosen file", other, true)}
+      {other !== null && row("other", true, other, adv("chosen"), other, true)}
     </div>
   );
 }
@@ -134,7 +135,7 @@ function PythonChoices({ found, configured, disabled, onChoose }: PythonChoicesP
 // The download and file buttons stack in one column, so they share a width.
 const sideButtonWidth = "w-32 shrink-0";
 
-const PYTHON_FILES = { title: "Choose a Python interpreter", filters: [{ name: "Python", extensions: ["exe"] }, { name: "All files", extensions: ["*"] }] };
+const pythonFiles = () => ({ title: adv("choosePython"), filters: [{ name: "Python", extensions: ["exe"] }, { name: adv("allFiles"), extensions: ["*"] }] });
 
 /** Another Python by its file: the system's own file picker in the desktop app, a typed path in a
  * browser tab, which has no way to give a page a file's full path. */
@@ -143,14 +144,14 @@ function OtherPython({ configured, disabled, onChoose }: { configured: string | 
   const pick = filePickerNative();
   if (pick) {
     const browse = async () => {
-      const chosen = await pick(PYTHON_FILES);
+      const chosen = await pick(pythonFiles());
       if (chosen && chosen !== configured) onChoose(chosen);
     };
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-[var(--muted)]">
-        <span className="min-w-[12rem] flex-1">Another Python on this computer? Pick its python.exe.</span>
+        <span className="min-w-[12rem] flex-1">{adv("other")}</span>
         <button type="button" className={`${secondaryButtonClass} ${sideButtonWidth}`} disabled={disabled} onClick={() => void browse()}>
-          Choose file
+          {adv("file")}
         </button>
       </div>
     );
@@ -162,16 +163,16 @@ function OtherPython({ configured, disabled, onChoose }: { configured: string | 
   return (
     <div className="flex items-center gap-2">
       <input
-        aria-label="Python interpreter path"
+        aria-label={adv("path")}
         className={`${fieldClass} min-w-0 flex-1 font-mono text-[13px]`}
-        placeholder="Or another python.exe path"
+        placeholder={adv("otherPath")}
         value={path}
         disabled={disabled}
         onChange={(e) => setPath(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && use()}
       />
       <button type="button" className={secondaryButtonClass} disabled={disabled || !path.trim() || path.trim() === configured} onClick={use}>
-        Use
+        {adv("use")}
       </button>
     </div>
   );
@@ -186,15 +187,15 @@ export function PythonInterpreterDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <SettingsDialog
-      title="Python for scripts"
-      description="Which Python runs scripts. Coscribe makes its own environment from it, so nothing you installed is changed."
+      title={adv("python")}
+      description={adv("pythonHint")}
       onClose={onClose}
     >
       <div className="flex flex-col gap-4">
         {searching && (
           <p role="status" className="flex items-center gap-2 py-2 text-sm text-[var(--muted)]">
             <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--muted)] border-t-transparent" />
-            Searching for Python…
+            {adv("searching")}
           </p>
         )}
 
@@ -202,9 +203,9 @@ export function PythonInterpreterDialog({ onClose }: { onClose: () => void }) {
 
         {own?.available && !own.downloaded && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-[var(--muted)]">
-            <span className="min-w-[12rem] flex-1">No suitable Python here? Download Coscribe's own Python {own.version}, about 30 MB.</span>
+            <span className="min-w-[12rem] flex-1">{adv("offer", { version: own.version })}</span>
             <button type="button" className={`${secondaryButtonClass} ${sideButtonWidth}`} disabled={busy !== null} onClick={download}>
-              Download
+              {adv("download")}
             </button>
           </div>
         )}

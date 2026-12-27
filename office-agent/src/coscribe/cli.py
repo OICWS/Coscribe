@@ -343,11 +343,8 @@ async def _chat_async(
         if mcp_tools:
             typer.echo(f"Loaded {len(mcp_tools)} MCP tool(s).\n")
 
-    checkpoint_path = settings.state_dir / "runtime_lg_checkpoints.sqlite"
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-
     try:
-        async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+        async with CheckpointConversations.open(settings.state_dir) as checkpointer:
             session = ChatSessionLG(
                 thread_id=thread_id,
                 settings=settings,
@@ -447,10 +444,8 @@ async def _check_wakes_async(settings: Any) -> None:
     async def _note_woken(trigger_id: str, run: Any) -> None:
         woken.append((trigger_id, run))
 
-    checkpoint_path = settings.state_dir / "runtime_lg_checkpoints.sqlite"
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        async with CheckpointConversations.open(checkpoint_path) as checkpointer:
+        async with CheckpointConversations.open(settings.state_dir) as checkpointer:
 
             async def _get_session(thread_id: str) -> ChatSessionLG:
                 return ChatSessionLG(

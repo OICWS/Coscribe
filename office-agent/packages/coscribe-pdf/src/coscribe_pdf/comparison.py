@@ -88,6 +88,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         check(f"tab order on page {i}", a.tabs, b.tabs)
         check(f"geometry on page {i}", a.geometry, b.geometry)
         check(f"label on page {i}", a.label, b.label)
+        check(f"other settings of page {i}", a.other, b.other)
         check(f"annotations on page {i}", a.annotations, b.annotations)
         check(f"links on page {i}", a.links, b.links, f"annotations on page {i}")
         # Bucket checks report additions and removals, but miss interleaving.
@@ -121,6 +122,7 @@ def differences(before: Snapshot, after: Snapshot, scope: Scope) -> Comparison:
         ("field", before.fields, after.fields),
         ("destination", before.destinations, after.destinations),
         ("property", before.properties, after.properties),
+        ("document", before.catalog, after.catalog),
     ):
         for key in sorted(left.keys() | right.keys()):
             check(f"{kind} {key}", left.get(key), right.get(key))

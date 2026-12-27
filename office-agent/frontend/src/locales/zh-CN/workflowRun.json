@@ -1,4 +1,5 @@
 {
+  "taskOf": "，所属任务：{name}",
   "askingTheModel": "正在询问模型…",
   "workingOnIt": "正在处理…",
   "runningItsTask": "正在执行任务…",

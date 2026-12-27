@@ -23,6 +23,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
+from ..state_files import read_state, write_state
 from .skills import SkillInfo, load_builtin_skills, load_skills
 
 CATALOG_PATH = Path(__file__).resolve().parent.parent / "skill_catalog.json"
@@ -61,13 +62,8 @@ def skill_source(skill: SkillInfo, builtin_names: set[str]) -> SkillSource:
     return "github" if isinstance(marker, dict) and "plugin" in marker else "anthropic"
 
 
-def _read_state(state_dir: Path) -> dict[str, set[str]]:
-    try:
-        data = json.loads((state_dir / _STATE_FILE).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        data = None
-    if not isinstance(data, dict):
-        data = {}
+def _read_state(state_dir: Path, *, changing: bool = False) -> dict[str, set[str]]:
+    data = read_state(state_dir / _STATE_FILE, dict, changing=changing)
     return {key: {str(name) for name in data.get(key, [])} for key in ("disabled", "enabled")}
 
 
@@ -77,7 +73,7 @@ def disabled_skill_names(state_dir: Path) -> set[str]:
 
 
 def set_skill_enabled(state_dir: Path, name: str, enabled: bool) -> None:
-    state = _read_state(state_dir)
+    state = _read_state(state_dir, changing=True)
     state["disabled"].discard(name)
     state["enabled"].discard(name)
     if name in DEFAULT_OFF_SKILLS:
@@ -85,11 +81,8 @@ def set_skill_enabled(state_dir: Path, name: str, enabled: bool) -> None:
             state["enabled"].add(name)
     elif not enabled:
         state["disabled"].add(name)
-    state_dir.mkdir(parents=True, exist_ok=True)
-    (state_dir / _STATE_FILE).write_text(
-        json.dumps({key: sorted(names) for key, names in state.items() if names}, indent=1),
-        encoding="utf-8",
-    )
+    saved = {key: sorted(names) for key, names in state.items() if names}
+    write_state(state_dir / _STATE_FILE, saved, indent=1)
 
 
 def all_skills(skills_dir: Path) -> list[SkillInfo]:

@@ -12,15 +12,21 @@ from pathlib import Path
 
 import pytest
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font
 
 from coscribe.tools.office.xlsx import build_spreadsheet_tools
+from coscribe.tools.office.xlsx.build import write_cells
 from coscribe.tools.office.xlsx.column_layout import _patch_cols, widen_for_values
 from coscribe.tools.office.xlsx.column_widths import (
     DEFAULT_WIDTH,
     MAX_WIDTH,
+    cell_width,
     displayed_text,
+    measured_text,
+    needed_width,
     text_width,
 )
+from coscribe.tools.office.xlsx.findings import sheet_findings
 from coscribe.tools.office.xlsx.helpers import _coerce_cell
 from evals.xlsx_checks import clipped_texts
 
@@ -105,10 +111,10 @@ def test_a_label_wider_than_the_default_column_is_no_longer_cut_off(tmp_path: Pa
     ("value", "fmt", "shown"),
     [
         (12850000, '#,##0"元"', "12,850,000元"),
-        (0.3425, "0.0%", "34.2%"),
-        (-1234.5, "$#,##0;($#,##0)", "($1,234)"),
+        (0.3425, "0.0%", "34.3%"),
+        (-1234.5, "$#,##0;($#,##0)", "($1,235)"),
         (1285.0, '#,##0.00"万"', "1,285.00万"),
-        (123456789012, "General", "12345678901"),
+        (123456789012, "General", "1.23457E+11"),
         (12345678, "0.00E+00", "1.23E+07"),
         (1234567, '#,##0,"K"', "1,235K"),
         (-5, '0" a;b";(0)', "(5)"),
@@ -121,8 +127,8 @@ def test_a_number_is_measured_with_its_number_format(value: float, fmt: str, sho
 
 
 def test_a_format_that_is_not_rendered_is_measured_by_its_own_length() -> None:
-    assert text_width(displayed_text(0.5, "# ??/??")) >= len("# ??/??")
-    assert text_width(displayed_text(46000, "yyyy-mm-dd")) >= len("2025-12-10")
+    assert text_width(measured_text(0.5, "# ??/??")) >= len("# ??/??")
+    assert text_width(measured_text(46000, "yyyy-mm-dd")) >= len("2025-12-10")
 
 
 def test_a_cjk_character_counts_twice_and_one_long_note_is_capped(tmp_path: Path) -> None:
@@ -333,10 +339,10 @@ def test_general_inside_a_format_scaling_and_empty_sections(
 
 def test_a_date_is_measured_by_its_number_format() -> None:
     day = dt.datetime(2026, 9, 30, 14, 5)
-    assert displayed_text(day, "yyyy-mm-dd") == "yyyy-mm-dd"
-    assert text_width(displayed_text(day, "mmmm d, yyyy")) == len("September d, yyyy")
-    assert text_width(displayed_text(day, "General")) == len("2026-09-30 14:05:00")
-    assert text_width(displayed_text(dt.date(2026, 9, 30), "General")) == len("2026-09-30")
+    assert measured_text(day, "yyyy-mm-dd") == "yyyy-mm-dd"
+    assert text_width(measured_text(day, "mmmm d, yyyy")) == len("September d, yyyy")
+    assert text_width(measured_text(day, "General")) == len("2026-09-30 14:05:00")
+    assert text_width(measured_text(dt.date(2026, 9, 30), "General")) == len("2026-09-30")
 
 
 def test_a_column_set_narrower_than_the_default_is_widened_to_its_values(tmp_path: Path) -> None:
@@ -371,3 +377,54 @@ def test_measuring_a_cell_does_not_create_its_neighbours() -> None:
     widen_for_values(sheet, None, [sheet["A1"]], set())
 
     assert sorted(sheet._cells) == [(1, 1), (1, 3)]
+
+
+def test_a_larger_font_a_bold_one_and_an_indent_take_more_width(tmp_path: Path) -> None:
+    # Bug 395: Excel showed ###### for the 12.
+    path = tmp_path / "t.xlsx"
+    Workbook().save(path)
+    style = {"num": "#,##0.00", "size": 12, "italic": True, "indent": 1}
+    write_cells(path, [{"sheet": "Sheet", "rows": [["Tons"], [12]], "style": style}])
+    sheet = load_workbook(path)["Sheet"]
+    assert sheet.column_dimensions["A"].width > 10
+
+    cell = sheet["C1"]
+    plain = cell_width(cell, "Total tons")
+    cell.font = Font(size=8)
+    assert cell_width(cell, "Total tons") == plain
+    cell.font = Font(size=22)
+    assert cell_width(cell, "Total tons") == pytest.approx((plain - 2) * 2 + 2)
+    cell.font = Font(size=22, bold=True)
+    assert cell_width(cell, "Total tons") > (plain - 2) * 2 + 2
+    cell.font, cell.alignment = Font(size=8), Alignment(indent=1)
+    assert cell_width(cell, "Total tons") == plain + 3
+    cell.alignment = Alignment(indent=1, horizontal="center")
+    assert cell_width(cell, "Total tons") == plain + 6
+
+
+def test_a_number_that_its_indent_leaves_no_room_for_is_named(tmp_path: Path) -> None:
+    path = tmp_path / "t.xlsx"
+    book = Workbook()
+    book.active["A1"] = 12
+    book.active["A1"].number_format = "#,##0.00"
+    book.active["A1"].font = Font(size=12, italic=True)
+    book.active["A1"].alignment = Alignment(indent=1)
+    book.save(path)
+    (found,) = sheet_findings(book, book, path)
+    assert found.text.startswith("prints as ###")
+
+
+def test_a_default_style_with_a_local_name(tmp_path: Path) -> None:
+    # A Chinese Excel calls the default style "常规".
+    path, local = tmp_path / "t.xlsx", tmp_path / "local.xlsx"
+    book = Workbook()
+    book.active["A1"].font = Font(size=22)
+    book.save(path)
+    with zipfile.ZipFile(path) as old, zipfile.ZipFile(local, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, old.read(name).replace(b'name="Normal"', 'name="常规"'.encode()))
+
+    sheet = load_workbook(local)["Sheet"]
+    assert sheet.parent.named_styles == ["常规"]
+    plain = needed_width("Total tons")
+    assert cell_width(sheet["A1"], "Total tons") == pytest.approx((plain - 2) * 2 + 2)

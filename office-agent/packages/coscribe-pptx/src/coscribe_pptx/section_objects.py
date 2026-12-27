@@ -10,6 +10,7 @@ from the 1920-wide canvas here.
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any
 from xml.etree import ElementTree as ET
 
@@ -180,14 +181,22 @@ def _cell(cell: ET.Element, table_elem: ET.Element) -> tuple[Any, int, int]:
 
 
 def _cell_text(cell: ET.Element, table_elem: ET.Element) -> str:
-    parts = [cell.text or ""]
-    for child in cell:
-        for node in child.iter():
+    for node in cell.iter():
+        if node is not cell:
             _check_inline(node, table_elem)
-        parts.append("\n" if local(child) == "br" else "".join(child.itertext()))
-        parts.append(child.tail or "")
-    lines = "".join(parts).split("\n")
+    lines = "".join(_cell_parts(cell)).split("\n")
     return "\n".join(" ".join(line.split()) for line in lines)
+
+
+def _cell_parts(elem: ET.Element) -> Iterator[str]:
+    """The cell's text in order, with a new line for each break at any depth. A new line in the
+    source is a space, as in HTML."""
+    yield (elem.text or "").replace("\n", " ")
+    for child in elem:
+        if local(child) == "br":
+            yield "\n"
+        yield from _cell_parts(child)
+        yield (child.tail or "").replace("\n", " ")
 
 
 def _check_inline(node: ET.Element, table_elem: ET.Element) -> None:

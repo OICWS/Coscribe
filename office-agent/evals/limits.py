@@ -21,6 +21,13 @@ class Limit:
     stopped: Event
     warning: str | None = None
 
+    def is_stopped(self) -> bool:
+        return self.stopped.is_set()
+
+    def model_error(self, error: BaseException) -> None:
+        status = getattr(error, "status_code", None)
+        self.observe(f"{status} {error}".encode(), "model")
+
     def observe(self, data: bytes, source: str) -> bool:
         match = _WARNING.search(data)
         if not match:

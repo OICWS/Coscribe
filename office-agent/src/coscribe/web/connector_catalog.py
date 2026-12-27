@@ -19,11 +19,12 @@ that were found to exist.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 from coscribe.web.connector_catalog_more import EXTRA_CONNECTORS
+
+from ..state_files import StateUnreadable, read_state, write_state
 
 _CANVA_TOOLS = [
     "upload-asset-from-url", "get-assets", "create-upload-url", "autofill-design",
@@ -931,18 +932,15 @@ class SeenTools:
     def __init__(self, state_dir: str | Path) -> None:
         self.path = Path(state_dir) / "connector_tools_seen.json"
 
-    def load(self) -> dict[str, list[str]]:
-        try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        if not isinstance(data, dict):
-            return {}
+    def load(self, *, changing: bool = False) -> dict[str, list[str]]:
+        data = read_state(self.path, dict, changing=changing)
         return {k: v for k, v in data.items() if isinstance(v, list)}
 
     def remember(self, name: str, tools: list[str]) -> None:
-        data = self.load()
+        try:
+            data = self.load(changing=True)
+        except StateUnreadable:
+            return  # The catalog is being listed: it is remembered the next time.
         if tools and data.get(name) != tools:
             data[name] = tools
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(data), encoding="utf-8")
+            write_state(self.path, data)

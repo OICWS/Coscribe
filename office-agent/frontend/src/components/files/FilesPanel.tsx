@@ -1,11 +1,11 @@
 import { filesCopy } from "../../lib/filesCopy";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useEffectEvent, useRef, useState } from "react";
 import { saveBlob } from "../../lib/slides";
 import { SCHEDULED_THREAD_PREFIX } from "../../lib/nav";
 import { readStored, writeStored } from "../../lib/storage";
 import { useClickOutside } from "../../lib/useClickOutside";
 import { isViewable } from "../../lib/viewers";
-import { openThreadFile, threadFileDownloadUrl } from "../../lib/rest";
+import { currentFileDownloadUrl, openThreadFile } from "../../lib/rest";
 import {
   appPath,
   baseName,
@@ -132,7 +132,7 @@ function ThreadFiles({ threadId, refreshKey, onView, onPreview }: FilesPanelProp
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-1 px-2" {...dock.headerProps}>
-        <div role="tablist" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <div role="tablist" onKeyDown={moveFileTabFocus} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.open.length === 0 && <span className="px-2 text-[15px]">{filesCopy("files")}</span>}
           {tabs.open.map(({ ref, kept }) => (
             <FileTab
@@ -241,14 +241,34 @@ function TreePane({ findKey, scope, onScope, isRun, ...props }: Omit<Parameters<
   );
 }
 
+// Only the tab itself owns navigation; its pin/close buttons keep their normal keys.
+function moveFileTabFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(':scope > [role="tab"]'));
+  const current = tabs.findIndex((tab) => tab === event.target);
+  if (current < 0) return;
+  let next: number;
+  switch (event.key) {
+    case "ArrowLeft": next = (current + tabs.length - 1) % tabs.length; break;
+    case "ArrowRight": next = (current + 1) % tabs.length; break;
+    case "Home": next = 0; break;
+    case "End": next = tabs.length - 1; break;
+    default: return;
+  }
+  event.preventDefault();
+  tabs[next].focus();
+}
+
 function FileTab(props: { name: string; title: string; selected: boolean; kept: boolean; onSelect: () => void; onKeep: () => void; onClose: () => void }) {
   const { name, title, selected, kept, onSelect, onKeep, onClose } = props;
   return (
     <div
       role="tab"
       aria-selected={selected}
+      tabIndex={selected ? 0 : -1}
+      onFocus={(event) => { if (!selected && event.target === event.currentTarget) onSelect(); }}
       title={title}
-      className={`group flex h-9 shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
+      className={`group flex h-9 shrink-0 cursor-default items-center gap-1 rounded-xl pl-3 pr-1 text-[15px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-current ${selected ? "bg-[var(--card-bg)]" : "hover:bg-[var(--card-bg)]"}`}
       onClick={onSelect}
       onDoubleClick={onKeep}
     >
@@ -288,7 +308,7 @@ function FileMenu(props: { threadId: string; path: string | null; previewAllowed
   async function download(file: string) {
     try {
       // Check the same response we save. The file can move between a HEAD and a GET.
-      const response = await fetch(threadFileDownloadUrl(threadId, file), { cache: "no-store" });
+      const response = await fetch(currentFileDownloadUrl(threadId, file), { cache: "no-store" });
       if (response.status === 404) {
         setFailure("missingDownload");
         return;
@@ -335,8 +355,8 @@ function FileMenu(props: { threadId: string; path: string | null; previewAllowed
             <>
               {line}
               {previewAllowed && isViewable(path) && item(filesCopy("viewer"), () => onView(path))}
-              {item(filesCopy("openApp"), () => void openThreadFile(threadId, path, false))}
-              {item(filesCopy("showFolder"), () => void openThreadFile(threadId, path, true))}
+              {item(filesCopy("openApp"), () => void openThreadFile(threadId, path, false, true))}
+              {item(filesCopy("showFolder"), () => void openThreadFile(threadId, path, true, true))}
               {item(filesCopy("copyPath"), () => void navigator.clipboard.writeText(path))}
               {item(filesCopy("download"), () => void download(path))}
             </>
@@ -357,7 +377,7 @@ function NoPreview({ threadId, path, onView, availability = "inline" }: {
         availability === "too-large" ? filesCopy("overLimit") : filesCopy("noPreview")}</span>
       <span className="flex gap-2">
         {availability !== "too-large" && isViewable(path) && <button type="button" className={link} onClick={() => onView(path)}>{filesCopy("viewer")}</button>}
-        <button type="button" className={link} onClick={() => void openThreadFile(threadId, path, false)}>{filesCopy("openApp")}</button>
+        <button type="button" className={link} onClick={() => void openThreadFile(threadId, path, false, true)}>{filesCopy("openApp")}</button>
       </span>
     </span>
   );

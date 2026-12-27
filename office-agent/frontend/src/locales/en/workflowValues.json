@@ -1,4 +1,8 @@
 {
+  "timeoutDefaults": "If no one answers by {when}, the run goes on with the defaults.",
+  "timeoutStop": "If no one answers by {when}, the run stops.",
+  "afterTimeout": "Then",
+  "closePreview": "Close",
   "saving": "Saving…",
   "no": "No",
   "stopTheRun": "Stop the run",
@@ -78,9 +82,6 @@
   "pickAll": "Pick all {v1}",
   "picked": "picked",
   "optional": "· optional",
-  "ifNoOneAnswersBy": "If no one answers by",
-  "theRun": ", the run",
-  "goesOnWithTheDefaults": "goes on with the defaults",
   "continue": "Continue",
   "stillNeeded": "Still needed:",
   "waitingFor": "Waiting for",

@@ -20,6 +20,7 @@ from .helpers import FakeToolCallingChatModel, _client_lg, _settings
 
 
 @pytest.mark.parametrize("guarded", [True, False])
+@pytest.mark.usefixtures("workbook_rebuild")
 def test_only_explicit_reapply_after_review_can_replace_the_peer_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guarded: bool
 ) -> None:

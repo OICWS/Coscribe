@@ -55,18 +55,19 @@ export function choosePicture(onFile: (file: File) => void) {
   input.click();
 }
 
-/** A picture pasted or dropped on its own (a screenshot, a file) goes to `onFile`; pasted text, and
- * pastes that carry text beside the picture, are left to the editor. */
-export const DocPictureDrop = Extension.create<{ onFile: (file: File) => void }>({
+/** A picture pasted or dropped on its own (a screenshot, a file) goes to `onFile`, a dropped one with
+ * the place under the pointer; pasted text, and pastes that carry text beside the picture, are left
+ * to the editor. */
+export const DocPictureDrop = Extension.create<{ onFile: (file: File, at?: number) => void }>({
   name: "docPictureDrop",
   addOptions: () => ({ onFile: () => undefined }),
   addProseMirrorPlugins() {
-    const take = (transfer: DataTransfer | null, onlyFiles: boolean) => {
+    const take = (transfer: DataTransfer | null, onlyFiles: boolean, at?: () => number) => {
       const file = [...(transfer?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (!file || (onlyFiles && (transfer?.getData("text/plain") || transfer?.getData("text/html")))) return false;
-      this.options.onFile(file);
+      this.options.onFile(file, at?.());
       return true;
     };
-    return [new Plugin({ props: { handlePaste: (_view, event) => take(event.clipboardData, true), handleDrop: (_view, event) => take(event.dataTransfer, false) } })];
+    return [new Plugin({ props: { handlePaste: (_view, event) => take(event.clipboardData, true), handleDrop: (view, event) => take(event.dataTransfer, false, () => view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? view.state.selection.to) } })];
   },
 });

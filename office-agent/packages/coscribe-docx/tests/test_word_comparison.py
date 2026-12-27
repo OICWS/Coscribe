@@ -156,3 +156,34 @@ def test_original_anchor_and_unchanged_target() -> None:
     assert report.requested == ["paragraph 1 text"]
     assert report.unchanged == ["paragraph 2 text"]
     assert report.collateral == report.unverified == []
+
+
+_SEPARATED = {"\t": "<w:tab/>", "\n": "<w:br/>", "\u2011": "<w:noBreakHyphen/>"}
+
+
+@pytest.mark.parametrize("separator", _SEPARATED)
+def test_an_anchor_has_the_tab_or_break_between_the_words(separator: str) -> None:
+    def runs(city: str) -> str:
+        return f"<w:r><w:t>New</w:t>{_SEPARATED[separator]}<w:t>{city}</w:t></w:r>"
+
+    original, saved = _package(runs("York")), _package(runs("Jersey"))
+
+    exact = compare(original, saved, [Target(anchor=f"New{separator}York")])
+    assert (exact.requested, exact.collateral, exact.unverified) == (["paragraph 1 text"], [], [])
+
+    joined = compare(original, saved, [Target(anchor="NewYork")])
+    assert joined.requested == []
+    assert joined.collateral == ["paragraph 1"]
+    assert joined.unverified == ["Missing or ambiguous paragraph at target 1"]
+
+
+@pytest.mark.parametrize("between", ["<w:tab/>", "<w:br/>", "<w:drawing/>"])
+def test_text_cannot_pass_a_tab_or_a_picture_unnoticed(between: str) -> None:
+    def runs(left: str, right: str) -> str:
+        return f"<w:r><w:t>{left}</w:t>{between}<w:t>{right}</w:t></w:r>"
+
+    target = Target(paragraph_id="00000001")
+    moved = compare(_package(runs("Paid", "40 due")), _package(runs("Paid 40", " due")), [target])
+    assert moved.collateral == ["paragraph 1"]
+    changed = compare(_package(runs("Paid", "40 due")), _package(runs("Paid", "50 due")), [target])
+    assert changed.collateral == []

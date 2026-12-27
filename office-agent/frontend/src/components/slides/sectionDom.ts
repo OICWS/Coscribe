@@ -53,7 +53,7 @@ export function drawSection(root: ShadowRoot, doc: Document, parts: SlidePart[],
 
 /** The server draws text with PowerPoint's line metrics and the browser with the font's own, so
  * the same line can sit a few px apart. Each text node moves to where the slide's picture puts its
- * first baseline, so the text does not jump when the picture gives way to the editor. A gap wider
+ * first baseline and starts it, so the text does not jump when the picture gives way to the editor. A gap wider
  * than this share of the text's size is a different line, not a metric, and is left alone. */
 const BASELINE_GAP = 0.6;
 
@@ -71,8 +71,9 @@ function alignBaselines(slide: HTMLElement, nodes: (HTMLElement | null)[], parts
   if (!frame.height || !slide.offsetHeight) return;
   const scale = frame.height / slide.offsetHeight;
   nodes.forEach((node, i) => {
-    const { baseline, box, readLayout } = parts[i] ?? {};
+    const { baseline, box, readLayout, nudge } = parts[i] ?? {};
     const text = textNode(node);
+    if (text && nudge) Object.assign(text.style, { position: "relative", left: `${nudge}px` });
     if (baseline == null || !box || !node || !text || readLayout !== layoutOf(elements[i])) return;
     // The baseline is where the picture had the box: a box moved since keeps it at the same
     // height in the box, and a box resized since has no target the picture can give.

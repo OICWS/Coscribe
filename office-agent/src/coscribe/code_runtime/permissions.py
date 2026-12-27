@@ -11,10 +11,11 @@ break a config file the user edits by hand.
 
 from __future__ import annotations
 
-import json
 import threading
 from pathlib import Path
 from typing import Literal, cast
+
+from ..state_files import read_state, write_state
 
 Policy = Literal["ask", "allow"]
 POLICIES: tuple[Policy, ...] = ("ask", "allow")
@@ -30,12 +31,8 @@ class CodePermissions:
         self.path = Path(state_dir) / "code_permissions.json"
         self.actions = actions
 
-    def load(self) -> dict[str, Policy]:
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return dict.fromkeys(self.actions, DEFAULT_POLICY)
-        stored = raw if isinstance(raw, dict) else {}
+    def load(self, *, changing: bool = False) -> dict[str, Policy]:
+        stored = read_state(self.path, dict, changing=changing)
         return {
             action: cast(Policy, stored[action])
             if stored.get(action) in POLICIES
@@ -55,8 +52,7 @@ class CodePermissions:
                 f"Expected {'/'.join(self.actions)} set to {'/'.join(POLICIES)}: {problems}"
             )
         with _LOCK:
-            data = self.load()
+            data = self.load(changing=True)
             data.update({name: cast(Policy, policy) for name, policy in policies.items()})
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            write_state(self.path, data, indent=2)
             return data

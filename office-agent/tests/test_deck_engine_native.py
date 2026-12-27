@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+import pytest
 from coscribe_pptx._native_svg.svg_to_pptx.drawingml.context import ConvertContext
 from coscribe_pptx._native_svg.svg_to_pptx.native_objects import table as native_table
 from openpyxl import load_workbook
@@ -111,6 +112,36 @@ def test_the_table_emitter_takes_the_inherited_face_only_without_its_own() -> No
 
     assert faces({}) == {"Segoe UI", "SimHei"}
     assert faces({"font_family": "Georgia, Microsoft YaHei"}) == {"Georgia", "Microsoft YaHei"}
+
+
+@pytest.mark.parametrize(
+    ("cell", "said"),
+    [('{"text": {"text": "154", "bold": true}, "align": "l"}', "an object"), ('["154"]', "a list")],
+)
+def test_a_value_with_parts_where_a_cells_text_belongs_is_an_error(
+    tmp_path: Path, cell: str, said: str
+) -> None:
+    table = _TABLE.replace('{"text": "+12.2%", "align": "r"}', cell)
+
+    report = compile_pages([("p1", _page(table))], tmp_path / "deck.pptx")
+
+    (error,) = report.errors()
+    assert error.startswith('p1: <g id="regions">: Native PPTX table cell in row 2')
+    assert f"column 2 has {said} where its text belongs" in error
+
+
+def test_a_number_and_a_flat_styled_cell_stay_right(tmp_path: Path) -> None:
+    out = tmp_path / "deck.pptx"
+    flat = '{"text": "154", "bold": true, "fill": "#FFCA29"}'
+    table = _TABLE.replace('"华东"', '{"text": 0}').replace(
+        '{"text": "+12.2%", "align": "r"}', flat
+    )
+
+    report = compile_pages([("p1", _page(table))], out)
+
+    assert report.ok, report.errors()
+    cells = _shapes(out)["regions"].table.rows[1].cells  # type: ignore[attr-defined]
+    assert [cell.text for cell in cells] == ["0", "154"]
 
 
 def test_a_broken_marker_is_an_error_naming_it_and_the_rest_is_built(tmp_path: Path) -> None:

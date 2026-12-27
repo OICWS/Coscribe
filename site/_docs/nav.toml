@@ -33,7 +33,7 @@ pages = ["scheduled-tasks", "workflows"]
 
 [[group]]
 id = "customize"
-pages = ["instructions", "skills", "connectors", "design-systems"]
+pages = ["instructions", "skills", "connectors", "coscribe-mcp", "design-systems"]
 
 [[group]]
 id = "reference"

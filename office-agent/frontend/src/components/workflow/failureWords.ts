@@ -1,3 +1,4 @@
+import { plainText } from "../../lib/plainCopy";
 import type { OnFailure, RecoveringStep, WorkflowStep } from "../../types/workflow";
 import type { QuickField } from "./quickEdit";
 import { canRecover } from "../../lib/workflowTree";
@@ -15,16 +16,16 @@ export function withFailure<T extends RecoveringStep>(step: T, change: Partial<O
 }
 
 export function waitWords(seconds: number): string {
-  if (seconds % 60 === 0 && seconds > 0) return seconds === 60 ? "1 minute" : `${seconds / 60} minutes`;
-  return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  if (seconds % 60 === 0 && seconds > 0) return plainText("minute", { count: seconds / 60 });
+  return plainText("second", { count: seconds });
 }
 
 function tries(retries: number): string {
-  return retries === 1 ? "1 more try" : `${retries} more tries`;
+  return plainText("tries", { count: retries });
 }
 
 function steps(count: number): string {
-  return count === 1 ? "1 other step" : `${count} other steps`;
+  return plainText("otherSteps", { count });
 }
 
 /** One line for a step's card, or null when a failure simply stops the run. */
@@ -32,14 +33,14 @@ export function failureLine(step: WorkflowStep): string | null {
   if (!canRecover(step) || !step.on_failure) return null;
   const { retries, then, steps: inPlace } = step.on_failure;
   const after =
-    then === "skip" ? "skip it" : then === "steps" ? `run ${steps(inPlace.length)}` : retries > 0 ? "stop" : null;
-  if (retries === 0) return after ? `If it fails: ${after}` : null;
-  return `If it fails: ${tries(retries)}${after && after !== "stop" ? `, then ${after}` : ""}`;
+    then === "skip" ? plainText("skipIt") : then === "steps" ? plainText("run", { v1: steps(inPlace.length) }) : retries > 0 ? "stop" : null;
+  if (retries === 0) return after ? plainText("ifItFails701", { v1: after }) : null;
+  return plainText("ifItFails702", { v1: tries(retries), v2: after && after !== "stop" ? plainText("nextAction", { action: after }) : "" });
 }
 
-const RETRY_OPTIONS = [0, 1, 2, 3, 4, 5].map((n) => ({
+const retryOptions = () => [0, 1, 2, 3, 4, 5].map((n) => ({
   value: n,
-  label: n === 0 ? "No" : n === 1 ? "Once" : `Up to ${n} times`,
+  label: n === 0 ? plainText("no") : n === 1 ? plainText("once") : plainText("upToTimes", { v1: n }),
 }));
 
 function waitOptions(current: number) {
@@ -52,44 +53,44 @@ function waitOptions(current: number) {
  * changes the workflow's shape, so it is shown here and set in the full editor. */
 export function failureFields(step: RecoveringStep): QuickField[] {
   const failure = { ...NO_FAILURE, ...step.on_failure };
-  const section = "If it fails";
+  const section = plainText("ifItFails");
   const fields: QuickField[] = [];
   if ("irreversible" in step && step.irreversible) {
     fields.push({
       key: "failure:retries",
-      label: "Try again",
+      label: plainText("tryAgain"),
       kind: "shown",
-      value: "Never. It can’t be undone, so it isn’t done twice.",
+      value: plainText("neverItCanTBeUndone"),
       section,
     });
   } else {
     fields.push({
       key: "failure:retries",
-      label: "Try again",
+      label: plainText("tryAgain"),
       kind: "pick",
       value: failure.retries,
-      options: RETRY_OPTIONS,
-      hint: "For a site or service that sometimes doesn’t answer",
+      options: retryOptions(),
+      hint: plainText("forASiteOrServiceThat"),
       section,
     });
   }
   if (failure.retries > 0) {
     fields.push({
       key: "failure:wait_seconds",
-      label: "Wait between tries",
+      label: plainText("waitBetweenTries"),
       kind: "pick",
       value: failure.wait_seconds,
       options: waitOptions(failure.wait_seconds),
     });
   }
-  const label = failure.retries > 0 ? "If it still fails" : "Then";
+  const label = failure.retries > 0 ? plainText("ifItStillFails") : plainText("then");
   if (failure.then === "steps") {
     const count = failure.steps.length;
     fields.push({
       key: "failure:then",
       label,
       kind: "shown",
-      value: `Run ${steps(count)} in its place. Change them in the full editor.`,
+      value: plainText("runInItsPlaceChange", { v1: steps(count) }),
     });
   } else {
     fields.push({
@@ -98,10 +99,10 @@ export function failureFields(step: RecoveringStep): QuickField[] {
       kind: "pick",
       value: failure.then,
       options: [
-        { value: "stop", label: "Stop the run" },
-        { value: "skip", label: "Skip it and go on" },
+        { value: "stop", label: plainText("stopTheRun") },
+        { value: "skip", label: plainText("skipItAndGoOn") },
       ],
-      hint: failure.then === "skip" ? "The report lists it as skipped." : undefined,
+      hint: failure.then === "skip" ? plainText("theReportListsItAsSkipped") : undefined,
     });
   }
   return fields;

@@ -12,8 +12,16 @@ import { activityOf, blockedWriteOf, groupHasPendingApproval, isRunning, type Co
 export function waitsOnThePerson(turn: Turn): boolean {
   return (
     turn.hasPendingApproval ||
-    turn.items.some((item) => asksThePerson(item) || (item.kind === "plan" && item.status === "pending"))
+    turn.items.some((item) => asksThePerson(item) || ((item.kind === "plan" || item.kind === "task_draft") && item.status === "pending"))
   );
+}
+
+/** Whether the turn has nothing going on but the model: no call is running, no words are arriving and
+ * nothing waits on the person. */
+export function waitsOnTheModel(turn: Turn): boolean {
+  const last = turn.items.at(-1);
+  if (waitsOnThePerson(turn) || (last?.kind === "agent" && last.streaming)) return false;
+  return !turn.items.some((item) => (item.kind === "tool" || item.kind === "approval") && isRunning(item, true));
 }
 
 const VISUAL_TOOLS = new Set(["ShowInteractiveVisual", "ShowSpreadsheetChart"]);

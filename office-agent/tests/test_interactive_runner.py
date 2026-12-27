@@ -26,8 +26,9 @@ async def test_interactive_pass_keeps_the_attempt_and_answers_each_pause(tmp_pat
         async def aget_state(self, config):
             return pauses if self.started else SimpleNamespace(values={})
 
-        async def astream(self, data, *, config, stream_mode):
+        async def astream(self, data, *, config, stream_mode, durability):
             assert config["configurable"]["thread_id"] == "one"
+            assert durability == "sync"
             if not self.started:
                 self.started = True
                 assert config["run_id"] == first
@@ -107,3 +108,54 @@ async def test_empty_rewind_is_not_clear_and_a_failed_clear_stays_failed() -> No
     with pytest.raises(OSError, match="store unavailable"):
         await chat.remove_history(agent, {})
     assert agent.aupdate_state.await_args.args[1]["messages"][0].id == REMOVE_ALL_MESSAGES
+
+
+@pytest.mark.asyncio
+async def test_segment_keeps_split_arguments_and_usage_without_merging_reply_metadata(
+    tmp_path: Path,
+) -> None:
+    chat = runtime_lg.chat_turn
+    parts = [
+        AIMessageChunk(
+            "One moment.",
+            id="resp_first",
+            response_metadata={"created_at": 10.25},
+            usage_metadata={"input_tokens": 5, "output_tokens": 2, "total_tokens": 7},
+        ),
+        AIMessageChunk(
+            "",
+            id="resp_next",
+            tool_call_chunks=[{"name": "Read", "id": "call_a", "args": '{"path":', "index": 0}],
+        ),
+        AIMessageChunk(
+            "",
+            id="resp_next",
+            response_metadata={"created_at": 11.75},
+            tool_call_chunks=[{"name": None, "id": None, "args": '"a.txt"}', "index": 0}],
+            usage_metadata={"input_tokens": 6, "output_tokens": 3, "total_tokens": 9},
+        ),
+    ]
+    original = [part.model_dump() for part in parts]
+
+    class Model:
+        async def aget_state(self, config):
+            return SimpleNamespace(values={})
+
+        async def astream(self, data, **kwargs):
+            for part in parts:
+                yield "messages", (part, {})
+            yield "updates", {"model": {}}
+
+    run = chat.ChatPass(
+        Model(), {}, {"Read": "READ"}, chat.ChatInput("read", False, tmp_path), uuid4()
+    )
+    first, start, end, update = [event async for event in run.events(None)]
+    assert first.text == "One moment." and first.draft is None
+    assert start.draft.tool_call_chunks[0]["args"] == '{"path":'
+    assert end.draft.tool_call_chunks[0]["args"] == '{"path":"a.txt"}'
+    assert update.draft == end.draft
+    [call], usage = run.finish_segment()
+    assert (call.call_id, call.tool, call.args) == ("call_a", "Read", {"path": "a.txt"})
+    assert usage == {"input_tokens": 11, "output_tokens": 5, "total_tokens": 16}
+    assert run.finish_segment() == ([], None)
+    assert [part.model_dump() for part in parts] == original

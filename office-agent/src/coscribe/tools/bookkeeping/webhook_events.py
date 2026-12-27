@@ -8,14 +8,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-import os
 import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ...runtime import delete_secret, harden_file_permissions, resolve_secret, store_secret
+from ...runtime import delete_secret, resolve_secret, store_secret
+from ...state_files import forget_state, read_state, write_state
 from ...workflow_spec import WorkflowInput
 from ._trigger_files import trigger_file
 from .connector_items import MAX_ITEM_CHARS, MAX_RUNNING, event_inputs, item_fields, missed_item
@@ -59,12 +59,12 @@ class WebhookEvents:
 
     def ensure_key(self, trigger_id: str) -> None:
         """Gives the task a key when it has none; only the file is read, never the keychain."""
-        if not self.read(trigger_id).get("key_sha256"):
+        if not self.read(trigger_id, changing=True).get("key_sha256"):
             self.new_key(trigger_id)
 
     def new_key(self, trigger_id: str) -> str:
         """A new key; the old one stops working at once."""
-        state = self.read(trigger_id)
+        state = self.read(trigger_id, changing=True)
         delete_secret(state.get("key"))
         key = secrets.token_urlsafe(_KEY_BYTES)
         state["key"] = store_secret(f"webhook:{trigger_id}", key)
@@ -77,7 +77,7 @@ class WebhookEvents:
         return bool(expected) and hmac.compare_digest(_digest(key), expected)
 
     def wait_for_sample(self, trigger_id: str, waiting: bool) -> None:
-        state = self.read(trigger_id)
+        state = self.read(trigger_id, changing=True)
         state["waiting"] = waiting
         self._write(trigger_id, state)
 
@@ -90,7 +90,7 @@ class WebhookEvents:
         event: Any,
     ) -> Delivery:
         """What an event that came with the task's key comes to, recorded on the task."""
-        state = self.read(trigger_id)
+        state = self.read(trigger_id, changing=True)
         if state.get("waiting"):
             state |= {"waiting": False, "sample": event}
             return self._done(trigger_id, state, Delivery(200, "Kept as the task's sample"))
@@ -138,23 +138,14 @@ class WebhookEvents:
 
     def forget(self, trigger_id: str) -> None:
         delete_secret(self.read(trigger_id).get("key"))
-        self._path(trigger_id).unlink(missing_ok=True)
+        forget_state(self._path(trigger_id))
 
-    def read(self, trigger_id: str) -> dict[str, Any]:
-        try:
-            data = json.loads(self._path(trigger_id).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def read(self, trigger_id: str, *, changing: bool = False) -> dict[str, Any]:
+        return read_state(self._path(trigger_id), dict, changing=changing)
 
     def _write(self, trigger_id: str, state: dict[str, Any]) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._path(trigger_id)
-        tmp_path = path.with_suffix(".tmp")
-        tmp_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp_path, path)
         # Where there is no keychain the key is in this file.
-        harden_file_permissions(path)
+        write_state(self._path(trigger_id), state, private=True)
 
     def _path(self, trigger_id: str) -> Path:
         return trigger_file(self.root, trigger_id, ".webhook.json")

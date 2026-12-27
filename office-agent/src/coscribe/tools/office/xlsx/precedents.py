@@ -87,6 +87,8 @@ class Precedents:
                 raise ValueError
             first = last = owner.row
             field = field.removeprefix("@").removeprefix("[#This Row],")
+        # The rows without the heading and the total are also what a column stands for alone.
+        field = field.removeprefix("[#Data],")
         label = field.removesuffix("]")
         if label.startswith("[") and label.endswith("]"):
             label = label[1:-1]
@@ -96,7 +98,7 @@ class Precedents:
     def _inputs(self, cell: Any, *, calendar: bool = False) -> Iterator[Any]:
         from openpyxl.formula import Tokenizer
 
-        tokens = Tokenizer(cell.value).items
+        tokens = Tokenizer(getattr(cell.value, "text", cell.value)).items
         sum_if = any(t.type == "FUNC" and t.value.upper() == "SUMIF(" for t in tokens)
         shape = None
         for token in tokens:
@@ -158,14 +160,21 @@ class Precedents:
 
     def unchanged(self, cell: Any) -> bool:
         from openpyxl.formula.tokenizer import TokenizerError
+        from openpyxl.worksheet.formula import ArrayFormula
 
         key = sheet, address = cell.parent.title, cell.coordinate
         if key in self._seen:
             return self._seen[key]
         # A cycle has no proof of unchanged inputs.
         self._seen[key] = False
+        filled = (sheet, "recalculated", address)
+        if cell.data_type != "f" and filled in self.before:
+            # A cell that an array formula of another cell fills.
+            self._seen[key] = self.computed.get(filled) == self.before[filled]
+            return self._seen[key]
         previous = self.before.get((sheet, "cell", address))
-        if previous != (None if cell.value is None else (cell.data_type, cell.value)):
+        held = vars(cell.value) if isinstance(cell.value, ArrayFormula) else cell.value
+        if previous != (None if held is None else (cell.data_type, held)):
             return False
         if cell.data_type == "f":
             cached = (sheet, "recalculated", address)

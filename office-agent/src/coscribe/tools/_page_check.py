@@ -5,12 +5,13 @@ holds only a line or two. The file alone can't say any of this; only the PDF the
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ._pdfium import PDFIUM_LOCK
+from ._pdfium import PDFIUM_LOCK, page_characters
 
 # A character this far past the paper (in points) has left it; nearer is rounding.
 _EDGE_PT = 1.0
@@ -41,8 +42,12 @@ class _Page:
     lines: Counter[tuple[int, str]] = field(default_factory=Counter)
     lowest: dict[tuple[int, str], float] = field(default_factory=dict)
     in_margin: set[tuple[int, str]] = field(default_factory=set)
-    drawings: list[tuple[int, tuple[int, ...]]] = field(default_factory=list)
+    drawings: list[tuple[Any, ...]] = field(default_factory=list)
+    # A picture or gradient in the body, which can differ from another of the same place and size.
     body_image: bool = False
+    # A visible shape in the body that is no rule or page frame. On every page it is still what
+    # the page shows.
+    body_shape: bool = False
     off: bool = False
     height: float = 0.0
 
@@ -116,17 +121,62 @@ def _found(pdf_path: Path) -> tuple[int, dict[str, Any]]:
             letters = [sum(lines.values()) for lines in body]
             empty, unverified = [], []
             for index, page in enumerate(pages):
-                if letters[index] or any(key not in repeated for key in page.drawings):
+                if (
+                    letters[index]
+                    or page.body_shape
+                    or any(key not in repeated for key in page.drawings)
+                ):
                     continue
-                if not page.body_image:
-                    empty.append(str(index + 1))
-                elif not _visible_body(document[index]):
-                    unverified.append(str(index + 1))
+                candidate = document[index]
+                try:
+                    if _has_visible_widget(candidate):
+                        continue
+                    if not page.body_image:
+                        empty.append(str(index + 1))
+                    elif not _visible_body(candidate):
+                        unverified.append(str(index + 1))
+                finally:
+                    candidate.close()
         finally:
             document.close()
     past = [str(n) for n, page in enumerate(pages, 1) if page.off]
     spill = len(pages) > 1 and 0 < letters[-1] < _SHORT_LAST_PAGE and _full(pages[-2], body[-2])
     return len(pages), {"empty": empty, "unverified": unverified, "past_edge": past, "spill": spill}
+
+
+def _has_visible_widget(page: Any) -> bool:
+    """Form controls are annotations, not ordinary page text or drawings."""
+    from ctypes import byref
+
+    import pypdfium2.raw as pdfium_c
+
+    hidden = (
+        pdfium_c.FPDF_ANNOT_FLAG_INVISIBLE
+        | pdfium_c.FPDF_ANNOT_FLAG_HIDDEN
+        | pdfium_c.FPDF_ANNOT_FLAG_NOVIEW
+    )
+    count = pdfium_c.FPDFPage_GetAnnotCount(page)
+    if count <= 0:
+        return False
+    left, bottom, right, top = page.get_bbox()
+    for i in range(count):
+        item = pdfium_c.FPDFPage_GetAnnot(page, i)
+        if not item:
+            continue
+        try:
+            if pdfium_c.FPDFAnnot_GetSubtype(item) != pdfium_c.FPDF_ANNOT_WIDGET:
+                continue
+            if pdfium_c.FPDFAnnot_GetFlags(item) & hidden:
+                continue
+            rect = pdfium_c.FS_RECTF()
+            if pdfium_c.FPDFAnnot_GetRect(item, byref(rect)) and (
+                max(left, rect.left) < min(right, rect.right)
+                and max(bottom, rect.bottom) < min(top, rect.top)
+            ):
+                return True
+        finally:
+            pdfium_c.FPDFPage_CloseAnnot(item)
+    return False
 
 
 def _visible_body(page: Any) -> bool:
@@ -158,7 +208,7 @@ def _page_facts(page: Any) -> _Page:
     textpage = page.get_textpage()
     words: dict[int, list[str]] = {}
     lowest: dict[int, float] = {}
-    for position, char in enumerate(textpage.get_text_range()):
+    for position, char in page_characters(textpage):
         if char.isspace() or char in _NOT_LETTERS:
             continue
         left, bottom, right, top = textpage.get_charbox(position)
@@ -182,12 +232,56 @@ def _page_facts(page: Any) -> _Page:
         if obj.type == pdfium_c.FPDF_PAGEOBJ_TEXT:
             continue
         bounds = obj.get_bounds()
-        facts.drawings.append((obj.type, tuple(round(v) for v in bounds)))
-        if obj.type == pdfium_c.FPDF_PAGEOBJ_IMAGE:
+        look = _path_look(obj) if obj.type == pdfium_c.FPDF_PAGEOBJ_PATH else ()
+        facts.drawings.append((obj.type, tuple(round(v) for v in bounds), look))
+        if look and _is_body_shape(bounds, look, bottom_edge + band, top_edge - band):
+            facts.body_shape = True
+        if obj.type in (pdfium_c.FPDF_PAGEOBJ_IMAGE, pdfium_c.FPDF_PAGEOBJ_SHADING):
             _, bottom, _, top = bounds
             if top > bottom_edge + band and bottom < top_edge - band:
                 facts.body_image = True
     return facts
+
+
+def _is_body_shape(
+    bounds: tuple[float, ...], look: tuple[Any, ...], low: float, high: float
+) -> bool:
+    """Whether a path can be a page's content wherever it repeats: not a header's or footer's, a
+    straight rule, a frame or stripe down the page, or something white or see-through."""
+    left, bottom, right, top = bounds
+    fill_mode, stroked, stroke_width, fill, stroke = look[1]
+    if min(right - left, top - bottom) <= stroke_width + 2:
+        return False
+    if (bottom < low and top > high) or not low < (bottom + top) / 2 < high:
+        return False
+    painted = [colour for colour, on in ((fill, fill_mode), (stroke, stroked)) if on]
+    return any(colour[3] and min(colour[:3]) < 255 for colour in painted)
+
+
+def _path_look(path: Any) -> tuple[Any, ...]:
+    """What a line or shape looks like: two charts can fill the same rectangle."""
+    from ctypes import byref, c_float, c_int, c_uint
+
+    import pypdfium2.raw as pdfium_c
+
+    x, y, width, mode, stroked = c_float(), c_float(), c_float(), c_int(), c_int()
+    shape, matrix = hashlib.sha256(), path.get_matrix()
+    for index in range(pdfium_c.FPDFPath_CountSegments(path)):
+        segment = pdfium_c.FPDFPath_GetPathSegment(path, index)
+        pdfium_c.FPDFPathSegment_GetPoint(segment, byref(x), byref(y))
+        kind = pdfium_c.FPDFPathSegment_GetType(segment)
+        # As near as the bounds are compared, so a header rule a hair off is still the same rule.
+        at_x, at_y = matrix.on_point(x.value, y.value)
+        shape.update(f"{kind} {at_x:.0f} {at_y:.0f};".encode())
+    pdfium_c.FPDFPath_GetDrawMode(path, byref(mode), byref(stroked))
+    pdfium_c.FPDFPageObj_GetStrokeWidth(path, byref(width))
+    colours = []
+    for read in (pdfium_c.FPDFPageObj_GetFillColor, pdfium_c.FPDFPageObj_GetStrokeColor):
+        channels = [c_uint() for _ in range(4)]
+        read(path, *map(byref, channels))
+        colours.append(tuple(channel.value for channel in channels))
+    paint = (mode.value, stroked.value, round(width.value, 1), *colours)
+    return shape.hexdigest(), paint
 
 
 def _in_margin(facts: _Page) -> set[tuple[int, str]]:

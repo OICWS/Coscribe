@@ -111,7 +111,8 @@ test.describe("Word handoff", () => {
   });
 
   async function selectTime(page: Page) {
-    await page.locator(".doc-editor p", { hasText: "10:00" }).click();
+    // The read-only preview that shows first has the same text and would swallow the keys.
+    await page.locator('.doc-editor[contenteditable="true"] p', { hasText: "10:00" }).click();
     await page.keyboard.press("End");
     await page.keyboard.press("ArrowLeft");
     for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowLeft");

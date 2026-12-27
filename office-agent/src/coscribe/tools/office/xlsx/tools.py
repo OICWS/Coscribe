@@ -10,7 +10,7 @@ from ..._revisions import mark_office_tools
 from .toolkit import SpreadsheetToolkit
 
 _LARGE = (
-    "read one sheet with the sheet argument; to count, filter or total a large sheet, use a "
+    "read a smaller cell_range on one sheet; to count, filter or total a large sheet, use a "
     "script with pandas instead of reading it"
 )
 # Asked to "draw" a chart of a workbook's data, the model reached for a plotting script and
@@ -37,7 +37,8 @@ _ROWS_NOTE = (
 )
 
 _EDIT_NOTE = (
-    "\n\nFor a small change to this workbook, use the table and Layout above. "
+    "\n\nFor a small change to this workbook, use the returned cells and available Layout. "
+    "If only sheets are listed, read the needed ranges first. "
     "If the Excel Spreadsheets skill is available and not yet loaded, call it now "
     '(when deferred, UseTool(name="Skill", arguments={"name":"Excel Spreadsheets"})). '
     "The skill gives the call signatures. Use one WriteCells call for all blocks. "
@@ -72,20 +73,28 @@ def _excel(
 def _spreadsheet_read_tools(toolkit: SpreadsheetToolkit) -> list[Callable[..., Any]]:
     # `Optional[str]`, not `str | None`: aisuite unwraps only typing.Optional and writes a PEP 604
     # union as the type "str | None", which Gemini's strict OpenAPI-subset schema rejects.
-    def read_xlsx(path: str, sheet: Optional[str] = None) -> str:  # noqa: UP045
+    def read_xlsx(
+        path: str,
+        sheet: Optional[str] = None,  # noqa: UP045
+        cell_range: Optional[str] = None,  # noqa: UP045
+    ) -> str:
         """Read an Excel (.xlsx) file under the workspace as markdown tables.
 
-        Without `sheet`, every sheet is rendered as a `## <sheet name>`
-        heading followed by its table -- a full workbook overview in one
-        call. With `sheet`, only that sheet's table is rendered (no
-        heading) -- use this to avoid spending context on sheets you don't
-        need in a workbook with many/large sheets.
+        Small tables include their layout. Large tables return the sheet inventory;
+        use sheet and cell_range to read up to 1,000 cells with saved formula results.
+        Other cells are not included in a range read.
 
         Args:
             path: file to read, relative to the workspace root
-            sheet: sheet name to read; omit to read every sheet
+            sheet: sheet name; omit for workbook overview
+            cell_range: Excel A1 rectangle such as B2:C5; requires sheet
         """
-        return cap_read_output(toolkit.read_xlsx(path=path, sheet=sheet), _LARGE) + _NOTES
+        return (
+            cap_read_output(
+                toolkit.read_xlsx(path=path, sheet=sheet, cell_range=cell_range), _LARGE
+            )
+            + _NOTES
+        )
 
     def show_chart(
         path: str,
@@ -205,7 +214,8 @@ def build_spreadsheet_tools(
         something else are not written over unless overwrite is true; the refusal names them.
 
         Returns `formula_results` (each formula written and the value it computed: check them),
-        `recalc` (formula errors), and `findings` by cell: fix them with another call. A user's
+        `recalc` (formula errors), and `findings` by cell, which this edit caused: fix them with
+        another call. `older_problems` were there before: leave those. A user's
         workbook that would lose something openpyxl cannot keep is saved as "<name>
         (coscribe).xlsx" instead (`saved_as_copy`, `lost_if_saved_over_original`): tell the user.
 

@@ -32,5 +32,9 @@ pages have changed paint (including resource-only edits), the comparison looks f
 body text at the same positions, excluding the top and bottom tenth of each
 page. Missing, rotated, repeated or changed body text leaves order unverified.
 Catalog XMP and each page’s tab order are separate from page paint.
+Everything else is compared too. A `document` entry names a key of the whole file, such as
+`document /OpenAction`, `document /Names/EmbeddedFiles` or `document /Encrypt`, and
+`other settings of page 2` covers the keys of a page that have no entry of their own.
+Two spellings of one number, such as 595 and 595.0, are equal.
 An XFA form is unverified. Comparison inspects PDF objects with pypdf and does
 not check rendered pixels or certify signature validity.

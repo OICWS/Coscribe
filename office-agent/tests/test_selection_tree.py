@@ -53,10 +53,18 @@ def test_ambiguous_source_and_reordered_paint_refuse_projection():
     for source in (
         _CARD.format(_ICON.replace("<use", '<use id="panel"')),
         _CARD.format(_ICON + _ICON),
-        _CARD.format(_ICON).replace("</text>", "</text>" + _ICON.replace("64", "90")),
+        _CARD.format(_ICON).replace("</text>", "</text>" + _ICON.replace("64", "400")),
     ):
         with pytest.raises(ValueError):
             inspect_page(source, slide_key="city")
+
+
+def test_a_text_between_two_icons_that_touch_it_stays_in_the_drawing():
+    from coscribe_pptx import inspect_page
+
+    source = _CARD.format(_ICON).replace("</text>", "</text>" + _ICON.replace("64", "90"))
+    page = inspect_page(source, slide_key="city")
+    assert [n.members for n in page.tree] == [(0,)] * len(page.tree)
 
 
 def test_native_group_projection_keeps_the_existing_top_level_contract():

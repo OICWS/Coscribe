@@ -312,7 +312,7 @@ export function ScheduledTaskSimple({
   return (
     <div className="flex flex-col gap-4" data-testid="task-simple-view">
       <div className="flex flex-col gap-4">
-        <TaskOverviewLine triggerId={task.trigger_id} version={task.version ?? 1} />
+        <TaskOverviewLine key={task.trigger_id} triggerId={task.trigger_id} version={task.version ?? 1} />
         <Glance
           task={task}
           workflow={workflow}

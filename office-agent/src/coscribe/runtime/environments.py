@@ -16,6 +16,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from ..state_files import read_state, write_state
 from .network_access import BROWSER_LEVELS, MODES, clean_network, normalize_domain, reaches
 from .secret_store import MAX_VARIABLE_VALUE, MAX_VARIABLES, NAME
 from .workspace_revision import restricted, revision
@@ -175,12 +176,8 @@ class Environments:
     def exists(self) -> bool:
         return self.path.is_file()
 
-    def _read(self) -> dict[str, Any]:
-        try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw = {}
-        raw = raw if isinstance(raw, dict) else {}
+    def _read(self, *, changing: bool = False) -> dict[str, Any]:
+        raw = read_state(self.path, dict, changing=changing)
         stored = raw.get("environments")
         envs = {
             str(k): _readable(v) for k, v in (stored.items() if isinstance(stored, dict) else [])
@@ -216,10 +213,7 @@ class Environments:
                 del data["applied"][thread_id]
             else:
                 data["applied"][thread_id] = narrowed
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.path)
+        write_state(self.path, data)
 
     def all(self) -> list[dict[str, Any]]:
         """Every environment, Default first, each with its id and how many conversations use it."""
@@ -270,7 +264,7 @@ class Environments:
 
     def create(self, fields: dict[str, Any], known: set[str]) -> dict[str, Any]:
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             env = _clean({"name": "", **fields}, blank(""), known)
             self._check_unique(data, env["name"], None)
             env_id = f"env_{uuid.uuid4().hex[:12]}"
@@ -282,7 +276,7 @@ class Environments:
         self, env_id: str, fields: dict[str, Any], known: set[str], *, chats: set[str] | None = None
     ) -> dict[str, Any]:
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             current = data["environments"].get(env_id)
             if current is None:
                 raise KeyError(env_id)
@@ -307,7 +301,7 @@ class Environments:
         if env_id == DEFAULT_ID:
             raise EnvironmentRefused("Default can't be deleted.")
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             if env_id not in data["environments"]:
                 raise KeyError(env_id)
             del data["environments"][env_id]
@@ -327,7 +321,7 @@ class Environments:
         copy_from: str | None = None,
     ) -> None:
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             if env_id not in data["environments"]:
                 raise KeyError(env_id)
             if expected is not None and expected != {"id": env_id, **data["environments"][env_id]}:
@@ -346,7 +340,7 @@ class Environments:
         Default gets an environment of its own, named `name`, so a folder allowed in one
         conversation isn't opened to every other."""
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             env_id = data["threads"].get(thread_id, DEFAULT_ID)
             # Granting a folder from an older revision must not publish the old main
             # folder back to the shared workspace, or silently adopt the pending changes.
@@ -366,7 +360,7 @@ class Environments:
         """An environment that differs from a blank one only in these folders: one already there,
         else a new one named `name`."""
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             wanted = _settings_key({**blank(""), "folders": folders})
             for env_id, env in data["environments"].items():
                 if env_id != DEFAULT_ID and _settings_key(env) == wanted:
@@ -388,7 +382,7 @@ class Environments:
     def drop_folders(self, folders: set[str]) -> None:
         """Takes these folders off every workspace that uses them, never its main folder."""
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             gone = {_folder_key(f) for f in folders}
             for env in data["environments"].values():
                 main, *rest = env["folders"] or [""]
@@ -408,7 +402,7 @@ class Environments:
         if access not in FOLDER_ACCESS:
             raise ValueError(access)
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             data["thread_folders"].setdefault(thread_id, {})[folder] = access
             self._write(data)
 
@@ -419,7 +413,7 @@ class Environments:
         if site is None or level not in BROWSER_LEVELS:
             raise EnvironmentRefused(f"{host!r} isn't a site, such as example.com.")
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             env = data["environments"][data["threads"].get(thread_id, DEFAULT_ID)]
             # A browser prompt explicitly changes one site, even when the chat
             # has yet to adopt other settings. Never widen its reachable domains.
@@ -444,7 +438,7 @@ class Environments:
         """A login saved from the browser panel joins the conversation's workspace (decision
         0064). Returns that workspace's id."""
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             env_id = str(data["threads"].get(thread_id, DEFAULT_ID))
             env = data["environments"][env_id]
             # This login was explicitly granted to this chat. Keep any unrelated
@@ -465,7 +459,7 @@ class Environments:
         sites = [s for s in (normalize_domain(h) for h in hosts) if s and s != "*"]
         added = 0
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             for env in data["environments"].values():
                 levels = env["network"].setdefault("browser", {})
                 for site in sites:
@@ -479,7 +473,7 @@ class Environments:
 
     def forget_thread(self, thread_id: str) -> None:
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             env = data["threads"].pop(thread_id, None)
             folders = data["thread_folders"].pop(thread_id, None)
             if (
@@ -491,7 +485,7 @@ class Environments:
 
     def detach_secret(self, name: str) -> None:
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             for env in data["environments"].values():
                 env["secrets"] = [s for s in env["secrets"] if s != name]
             self._write(data)
@@ -522,7 +516,7 @@ class Environments:
         """The first start's workspace (decision 0048): Default works in `folder` from now on,
         named for it."""
         with _LOCK:
-            data = self._read()
+            data = self._read(changing=True)
             default = data["environments"][DEFAULT_ID]
             if default["folders"]:
                 raise EnvironmentRefused("The workspace is already chosen.")

@@ -101,6 +101,10 @@ function readEnvFile(): Record<string, string> {
   }
 }
 
+export function savedUiLanguage(): "en" | "zh-CN" {
+  return readEnvFile().COSCRIBE_UI_LANGUAGE === "zh-CN" ? "zh-CN" : "en";
+}
+
 export function shouldKeepRunningInBackground(): boolean {
   const value = readEnvFile().COSCRIBE_BACKGROUND_ON_CLOSE;
   if (value === undefined) return true;

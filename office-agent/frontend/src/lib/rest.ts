@@ -59,7 +59,6 @@ import type { ProxySettings, ProxyTestResult, ProxyUpdate } from "../types/proxy
 import type {
   CommandsResponse,
   DoctorCheck,
-  ContextBreakdown,
   BackgroundScriptLog,
   FolderBrief,
   WorkspaceNotes,
@@ -653,19 +652,20 @@ export const acceptWorkspaceNotes = (threadId: string, path: string) =>
     path,
   });
 
-/** Resolves to an error message, or null once the file was handed to the OS. */
-export async function openThreadFile(threadId: string, path: string, reveal: boolean): Promise<string | null> {
+/** Resolves to an error message, or null once the file was handed to the OS.
+ * `current` as in `currentFileDownloadUrl`. */
+export async function openThreadFile(threadId: string, path: string, reveal: boolean, current = false): Promise<string | null> {
   const res = await fetch(`/api/threads/${encodeURIComponent(threadId)}/files/open`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, reveal }),
+    body: JSON.stringify({ path, reveal, current }),
   });
   if (res.ok) return null;
   const body = (await res.json().catch(() => null)) as { error?: string } | null;
   return body?.error ?? `Couldn't open ${path} (${res.status})`;
 }
 
-export { threadFileDownloadUrl, threadFileUrl } from "./threadFileUrl";
+export { currentFileDownloadUrl, threadFileDownloadUrl, threadFileUrl } from "./threadFileUrl";
 
 export const getSubAgentTasks = (threadId: string) =>
   getJson<SubAgentTasksResponse>(`/api/threads/${encodeURIComponent(threadId)}/subagents`);
@@ -687,11 +687,6 @@ export const stopBackgroundScript = (taskId: string) =>
   );
 export const clearFinishedBackgroundScripts = (threadId: string) =>
   del<{ removed: number }>(`/api/threads/${encodeURIComponent(threadId)}/background-tasks`);
-
-// -- Context-window breakdown -------------------------------------------
-
-export const getContextBreakdown = (threadId: string) =>
-  getJson<ContextBreakdown>(`/api/threads/${encodeURIComponent(threadId)}/context-breakdown`);
 
 // -- Slash commands -----------------------------------------------------
 

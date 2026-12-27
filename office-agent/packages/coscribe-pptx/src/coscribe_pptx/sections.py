@@ -257,6 +257,7 @@ def _compile(
         report.errors.append(
             f"{len(section.elements)} elements: a slide holds {_MAX_ELEMENTS} at most"
         )
+    report.errors.extend(section.unplaced)
     drawing = ET.Element(f"{{{SVG_NS}}}svg", viewBox=f"0 0 {canvas[0]} {canvas[1]}")
     planned: list[Planned] = []
     build_ins: list[str | None] = []
@@ -487,6 +488,8 @@ def _picture(elem: ET.Element, style: Style, drawing: ET.Element) -> ET.Element:
     attrs = {"href": elem.get("src", ""), "preserveAspectRatio": _FIT[fit]}
     if elem.get("id"):
         attrs["id"] = elem.get("id", "")
+    if elem.get("alt"):
+        attrs["aria-label"] = elem.get("alt", "")
     if "opacity" in style.values:
         attrs["opacity"] = style.values["opacity"]
     radius = style.px("border-radius", 0)

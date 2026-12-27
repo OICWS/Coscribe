@@ -1,3 +1,4 @@
+import { ws } from "../../lib/workspacesCopy";
 import { t } from "../../lib/i18n";
 import { useState } from "react";
 import { folderName } from "../../lib/folderName";
@@ -11,13 +12,13 @@ interface WorkspaceTabProps {
   onDirEntriesChange: (entries: DirEntry[]) => void;
 }
 
-const SHORT_ACCESS = { read: "read", "read-write": "read and write", "read-write-delete": "read, write and delete" } as const;
+const SHORT_ACCESS = { read: "read", "read-write": "readWrite", "read-write-delete": "all" } as const;
 
 function allowedSummary(entries: DirEntry[]): string {
-  if (entries.length === 0) return "Folders a workspace can pick besides its own. None yet: when a chat needs another folder, it asks you first.";
-  const shown = entries.slice(0, 3).map((entry) => `${folderName(entry.path)} (${SHORT_ACCESS[entry.permission]})`);
-  const more = entries.length > 3 ? `, and ${entries.length - 3} more` : "";
-  return `Folders a workspace can pick besides its own: ${shown.join(", ")}${more}. A workspace reaches only the ones it picks.`;
+  if (entries.length === 0) return ws("none");
+  const shown = entries.slice(0, 3).map((entry) => `${folderName(entry.path)} (${ws(SHORT_ACCESS[entry.permission])})`);
+  const more = entries.length > 3 ? ws("more", { name: entries.length - 3 }) : "";
+  return ws("summary", { name: shown.join(ws("separator")), detail: more });
 }
 
 export function WorkspaceTab({ dirEntries, onDirEntriesChange }: WorkspaceTabProps) {
@@ -31,7 +32,7 @@ export function WorkspaceTab({ dirEntries, onDirEntriesChange }: WorkspaceTabPro
           description={allowedSummary(dirEntries)}
           control={
             <button type="button" className={secondaryButtonClass} onClick={() => setManaging(true)}>
-              Manage
+              {ws("manage")}
             </button>
           }
         />

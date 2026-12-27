@@ -29,11 +29,6 @@
     }
   }
 
-  function parallax() {
-    const depth = reduced.matches || innerWidth <= 900 ? 0 : Math.min(210, Math.max(scrollY, 0) * 0.31);
-    art.style.translate = `0 ${depth}px`;
-  }
-
   function spring(p, x, y, angle, held, dt) {
     const stiffness = held ? 310 : 165;
     const damping = held ? 29 : 16;
@@ -101,7 +96,6 @@
       return;
     }
     measure();
-    parallax();
     wake();
   }
 
@@ -113,7 +107,6 @@
     sync();
     if (!reduced.matches) return;
     time = introSeconds;
-    parallax();
     for (const p of pieces) {
       stopAnimations(p);
       Object.assign(p, rest);
@@ -232,7 +225,6 @@
   window.addEventListener("blur", () => { pointer = null; endDrag(); wake(); });
   window.addEventListener("scroll", () => {
     if (!active) return;
-    parallax();
     if (pointer) wake();
   }, { passive: true });
   window.addEventListener("resize", sync);
@@ -243,7 +235,6 @@
   applyPreference();
 })();
 
-// Only the illustrations move. The photographed controls stay under the pointer.
 (() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   function animate(element, keyframes, duration, delay = 0) {
@@ -266,7 +257,7 @@
     }
   });
   const drawings = Array.from(document.querySelectorAll(".drawing"));
-  for (const item of [...drawings, ...document.querySelectorAll(".collage, .portrait, .desk-stage")]) {
+  for (const item of [...drawings, ...document.querySelectorAll(".collage, .portrait")]) {
     arrivals.observe(item);
   }
   function bind(button, part, transform) {
@@ -275,19 +266,10 @@
   }
   bind("#day .shine", "svg", ["rotate(0deg)", "rotate(185deg)", "rotate(180deg)"]);
   bind("#day .twinkle", "svg", ["scale(1)", "scale(.65)", "scale(1.2)", "scale(1)"]);
-  document.querySelector("#day .steam").onclick = event => {
-    event.currentTarget.querySelectorAll("path").forEach((path, i) =>
-      animate(path, [
-        {transform: "translateY(0)", opacity: 1},
-        {transform: "translateY(-17px)", opacity: 0, offset: .43},
-        {transform: "translateY(7px)", opacity: 0, offset: .47},
-        {transform: "translateY(0)", opacity: 1}
-      ], 720, i * 65));
-  };
-  bind(".choice:nth-child(1) button", ".print2",
+  bind(".drawing:nth-child(1)", ".print2",
     ["none", "translate(-15px,-20px) rotate(-9deg)", "rotate(4deg)", "none"]);
-  bind(".choice:nth-child(2) button", ".flare",
+  bind(".drawing:nth-child(2)", ".flare",
     ["scale(1)", "rotate(180deg) scale(1.4)", "rotate(360deg)"]);
-  bind(".choice:nth-child(3) button", ".plane",
+  bind(".drawing:nth-child(3)", ".plane",
     ["none", "translate(-13px,8px)", "translate(46px,-22px) rotate(-7deg)", "none"]);
 })();

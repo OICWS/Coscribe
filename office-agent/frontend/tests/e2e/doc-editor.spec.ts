@@ -213,6 +213,23 @@ test("a delayed Doc picture paste stays at its original block while typing conti
   await expect(heading).toHaveText("Guide revised again");
 });
 
+test("a picture dropped on a paragraph goes there and leaves the selected words alone", async ({ page }) => {
+  await openDoc(page, `doc-drop-${Date.now()}`);
+  const kept = page.locator(".doc-editor > p").nth(1);
+  await kept.click({ clickCount: 3 });
+  const under = page.locator(".doc-editor > p").nth(3);
+  await under.evaluate(async (node) => {
+    const canvas = document.createElement("canvas");
+    const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)));
+    const data = new DataTransfer();
+    data.items.add(new File([png], "bin.png", { type: "image/png" }));
+    const box = node.getBoundingClientRect();
+    node.dispatchEvent(new DragEvent("drop", { dataTransfer: data, clientX: box.right - 2, clientY: box.bottom - 6, bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('.doc-editor > p:has-text("Paragraph 3 ") + p img[alt="bin"]')).toBeVisible();
+  await expect(kept).toHaveText(/^Paragraph 1 of filler text/);
+});
+
 async function typeInTitle(page: Page, text: string) {
   await page.locator(".doc-editor h1").click();
   await page.keyboard.press("End");
@@ -279,4 +296,38 @@ test("out-of-order Doc replies keep the newest edit across editor instances", as
   await expect(page.getByRole("list", { name: "Your unsaved changes" })).toContainText("# Guide first newest");
   await expect(page.locator(".doc-editor h1")).toHaveText("Guide first");
   await expect(page.getByRole("button", { name: "Apply draft" })).toHaveCount(0);
+});
+
+const KEPT = String.raw`---\ncoscribe: doc\n---\n\n#### Approval terms\n\nRead [the policy][p] and the [guide](guide.md).\n\n[p]: https://example.com/policy_(2025)\n\n[![Logo](logo.png)](https://example.com)\n`;
+
+test("an edit keeps the heading's level, a defined link and an untouched file link", async ({ page }) => {
+  await page.goto(freshThreadPath("doc-kept"));
+  await waitForConnected(page);
+  await page.locator("textarea").fill(`write it [[stub-tool write_file {"path":"doc-kept.md","content":"${KEPT}"}]] [[stub-say I wrote doc-kept.md for you.]]`);
+  await page.keyboard.press("Enter");
+  await openCard(page, "doc-kept");
+  const editor = page.locator('.doc-editor[contenteditable="true"]');
+  await editor.locator("h4").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" 2026");
+
+  // The link's own address, applied as it stands.
+  await editor.getByText("guide", { exact: true }).dblclick();
+  await page.getByRole("button", { name: "Link", exact: true }).last().click();
+  await expect(page.getByRole("textbox", { name: "Address" })).toHaveValue("guide.md");
+  await page.getByRole("button", { name: "Apply", exact: true }).click();
+  await editor.getByText("Read").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Then sign.");
+
+  const file = path.join(process.env.COSCRIBE_E2E_WORKSPACE!, "doc-kept.md");
+  await expect.poll(async () => readFile(file, "utf8")).toBe(
+    [
+      "---\ncoscribe: doc\n---",
+      "#### Approval terms 2026",
+      "Read [the policy](https://example.com/policy_(2025)) and the [guide](guide.md). Then sign.",
+      "[p]: https://example.com/policy_(2025)",
+      "[![Logo](logo.png)](https://example.com)\n",
+    ].join("\n\n"),
+  );
 });

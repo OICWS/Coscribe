@@ -1,5 +1,5 @@
 import { PRESETS, elementsOf, hexColour, presetOf, retag, setStyle, styleOf, type Preset } from "../../lib/slideSource";
-import { setUnderline, textValues } from "../../lib/slideText";
+import { isUnderlined, setUnderline, textValues } from "../../lib/slideText";
 import type { Align, TextFormat } from "./SlideFormatBar";
 
 type Change = (edit: (elements: Element[]) => void, redraw: boolean) => void;
@@ -62,14 +62,13 @@ function formatOf(el: Element, typing: boolean): TextFormat {
   const section = el.ownerDocument.documentElement;
   const colour = styleOf(el, "color") ?? styleOf(section, "color") ?? "#000000";
   const command = (name: string) => typing && document.queryCommandState(name);
-  const holders = el.localName === "ul" || el.localName === "ol" ? Array.from(el.children) : [el];
   return {
     preset: presetOf(el.localName, Number.isFinite(size) ? size : null),
     size: textValues(el).size,
     colour: hexColour(colour) ?? "#000000",
     bold: command("bold") || (weight ? weight === "bold" || Number(weight) >= 600 : HEADINGS.includes(el.localName)),
     italic: command("italic") || styleOf(el, "font-style") === "italic",
-    underline: command("underline") || (holders.length > 0 && holders.every((h) => h.children.length === 1 && h.firstElementChild?.localName === "u")),
+    underline: command("underline") || isUnderlined(el),
     list: el.localName === "ul" || el.localName === "ol",
     align: (["center", "right"].includes(styleOf(el, "text-align") ?? "") ? styleOf(el, "text-align") : "left") as Align,
   };

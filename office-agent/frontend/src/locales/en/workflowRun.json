@@ -1,4 +1,5 @@
 {
+  "taskOf": " of {name}",
   "askingTheModel": "Asking the model…",
   "workingOnIt": "Working on it…",
   "runningItsTask": "Running its task…",

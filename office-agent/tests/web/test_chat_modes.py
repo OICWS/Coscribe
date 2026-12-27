@@ -29,6 +29,7 @@ from .helpers import (
     FakeToolCallingChatModel,
     _client_lg,
     _flagged,
+    _install_fake_keyring,
     _move_call,
     _receive_until,
     _settings,
@@ -682,8 +683,10 @@ def test_a_new_conversation_starts_in_the_default_mode_lg(
     with _client_lg(tmp_path, monkeypatch, fake_model, default_permission_mode="auto") as client:
         with client.websocket_connect("/ws/t_default_auto") as ws:
             chat = ws.receive_json()
+            assert ws.receive_json() == {"type": "history", "entries": [], "has_older": False}
         with client.websocket_connect("/ws/scheduled-trig_x-run1") as ws:
             run = ws.receive_json()
+            assert ws.receive_json() == {"type": "history", "entries": [], "has_older": False}
 
     assert (chat["plan_mode"], chat["accept_edits"], chat["auto_mode"]) == (False, False, True)
     assert (run["plan_mode"], run["accept_edits"], run["auto_mode"]) == (False, False, False)
@@ -756,6 +759,7 @@ def test_a_page_opening_mid_turn_is_told_when_the_turn_started(
 def test_a_conversation_opened_before_any_provider_takes_the_first_one_added(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _install_fake_keyring(monkeypatch)
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.chdir(tmp_path)
@@ -815,6 +819,7 @@ def test_a_missing_default_provider_does_not_block_chat_or_settings(
             assert ws.receive_json()["type"] == "error"
             ws.send_json({"type": "edit_message", "index": 0, "text": "wait for the provider"})
             assert ws.receive_json()["type"] == "error"
+            assert ws.receive_json()["type"] == "history"
             assert fake_model.i == 0
 
             added = client.post(

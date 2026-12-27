@@ -80,6 +80,40 @@ def test_measure_page_words_reports_boxes_measured_down_from_the_top(tmp_path: P
     assert pages[1]["words"][0][1] > 300  # near the bottom
 
 
+def _with_emoji(path: Path, character: str) -> None:
+    """The same drawing each time; only what its fifth glyph reads as differs."""
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject, StreamObject
+    from reportlab.pdfgen import canvas
+
+    page = canvas.Canvas(str(path), pagesize=(600, 400))
+    page.setFont("Helvetica", 20)
+    page.drawString(50, 350, "Go ~ now team")
+    page.drawString(50, 300, "Next line")
+    page.save()
+    writer = PdfWriter(clone_from=PdfReader(str(path)))
+    cmap = StreamObject()
+    target = character.encode("utf-16-be").hex().encode()
+    cmap.set_data(
+        b"2 beginbfrange\n<20> <7D> <0020>\nendbfrange\n"
+        b"1 beginbfchar\n<7E> <" + target + b">\nendbfchar\n"
+    )
+    for font in writer.pages[0]["/Resources"]["/Font"].values():
+        font.get_object()[NameObject("/ToUnicode")] = writer._add_object(cmap)
+    writer.write(path)
+
+
+def test_words_after_an_emoji_are_measured_where_they_are(tmp_path: Path) -> None:
+    _with_emoji(tmp_path / "plain.pdf", "~")
+    _with_emoji(tmp_path / "emoji.pdf", "\U0001f600")
+
+    plain = measure_page_words(tmp_path / "plain.pdf", max_pages=1)
+    emoji = measure_page_words(tmp_path / "emoji.pdf", max_pages=1)
+
+    assert plain is not None and len(plain[0]["words"]) == 6
+    assert emoji == plain
+
+
 def test_measure_page_words_caps_pages_and_survives_a_broken_file(tmp_path: Path) -> None:
     pdf = tmp_path / "two.pdf"
     _two_page_pdf(pdf)

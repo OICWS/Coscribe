@@ -212,6 +212,8 @@ async def test_xlsx_local_rate_shadows_workbook_name(shared: Path) -> None:
 
     def save(path: Path, value: int, local: int = 2, global_: int = 4) -> None:
         with CachedBook(path) as book:
+            # Two builds must not differ by the second in which each one ran.
+            book.set_properties({"created": datetime(2026, 1, 1)})
             sales = book.add_worksheet("Sales")
             sales.write_column("F2", [2, 3, 5])
             book.define_name("Rate", f"=Sales!$F${global_}")

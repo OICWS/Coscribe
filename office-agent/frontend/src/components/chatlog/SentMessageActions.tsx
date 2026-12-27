@@ -7,8 +7,8 @@ import { AlertCircleIcon, PencilIcon, RewindIcon } from "../icons";
 import { HoverTip, MESSAGE_ICON_BUTTON } from "./HoverTip";
 
 type RewindAndEdit =
-  | { blocked: null; onRewind: () => void; onEdit: () => void }
-  | { blocked: string | undefined; onRewind?: never; onEdit?: never };
+  | { blocked: null; rewindBlocked?: string | null; onRewind: () => void; onEdit: () => void }
+  | { blocked: string | undefined; rewindBlocked?: never; onRewind?: never; onEdit?: never };
 
 /** The row under a sent message: when it was sent, Rewind and Edit (absent where `blocked` is
  * undefined, disabled with the reason where it is a string) and Copy. `leavesChanges` adds to
@@ -19,6 +19,7 @@ export function SentMessageActions({
   timeDetail,
   now,
   blocked,
+  rewindBlocked = null,
   leavesChanges,
   onRewind,
   onEdit,
@@ -38,8 +39,8 @@ export function SentMessageActions({
       )}
       {blocked !== undefined && (
         <>
-          <HoverTip below align="end" label={blocked ?? chat("rewind")} detail={blocked ? undefined : chat("rewindHelp") + (leavesChanges ? chat("keepsChanges") : "")}>
-            <button type="button" aria-label={chat("rewind")} disabled={blocked !== null} className={MESSAGE_ICON_BUTTON} onClick={onRewind}>
+          <HoverTip below align="end" label={blocked ?? rewindBlocked ?? chat("rewind")} detail={(blocked ?? rewindBlocked) ? undefined : chat("rewindHelp") + (leavesChanges ? chat("keepsChanges") : "")}>
+            <button type="button" aria-label={chat("rewind")} disabled={(blocked ?? rewindBlocked) !== null} className={MESSAGE_ICON_BUTTON} onClick={onRewind}>
               <RewindIcon className="h-3.5 w-3.5" />
             </button>
           </HoverTip>

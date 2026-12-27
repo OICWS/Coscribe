@@ -242,3 +242,30 @@ def test_title_save_checks_inherited_template_media(
     assert _snapshot(tmp_path) == before
     assert save()["receipt"]["requested"] == ["text slide 1 object title"]
     assert logo_part(Presentation(deck)).blob == expected
+
+
+@pytest.mark.parametrize("slides", [("A", "B"), ("", "B"), ("A", "")])
+@pytest.mark.parametrize("index", [0, 1])
+@pytest.mark.parametrize("note", ["", "New note"])
+def test_the_notes_of_any_slide_can_be_written_or_cleared(
+    tmp_path: Path, slides: tuple[str, str], index: int, note: str
+) -> None:
+    """The first slide with notes decides where the notes master comes among the parts."""
+    _template(tmp_path / "t.pptx")
+    tag = '<desc id="notes">{}</desc>'
+    pages = [_page('data-template-slide="1"', tag.format(n) if n else "") for n in slides]
+    deck = _build(tmp_path, *pages)
+    parts = slide_parts(deck, index, tmp_path, bind_objects=True)
+    old = f"<aside>{slides[index]}</aside>" if slides[index] else "</section>"
+    new = (f"<aside>{note}</aside>" if note else "") + ("" if slides[index] else "</section>")
+    source = parts["source"].replace(old, new)
+
+    receipt = save_slide(
+        deck, index, source=source, version=parts["version"], resource_root=tmp_path, removed_ids=[]
+    )["receipt"]
+
+    assert receipt["collateral"] == []
+    wanted = [note if i == index else n for i, n in enumerate(slides)]
+    saved = Presentation(deck).slides
+    found = [s.notes_slide.notes_text_frame.text if s.has_notes_slide else "" for s in saved]
+    assert found == wanted

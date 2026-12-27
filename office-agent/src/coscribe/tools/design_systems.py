@@ -23,6 +23,7 @@ from typing import Any
 
 from ..runtime import tool_metadata
 from ._file_locks import file_lock, write_atomically
+from ._known_fields import refuse_unknown_fields
 from ._workspace import WorkspaceScope
 from .document_files import state_path, write_state_json
 
@@ -120,6 +121,15 @@ def _colors(value: Any) -> list[dict[str, str]]:
             }
         )
     return colors
+
+
+_ROW_FIELDS = {
+    "colors": {"name", "value", "note"},
+    "text_styles": {"id", "name", "size", "weight", "line_height", "letter_spacing"},
+    "spacing": {"name", "value"},
+    "radius": {"name", "value"},
+    "assets": {"file", "name", "kind", "note"},
+}
 
 
 def _styles(value: Any) -> list[dict[str, Any]]:
@@ -631,6 +641,13 @@ def _picture_bytes(scope: WorkspaceScope, file: str) -> bytes:
         raise DesignSystemError(f"{file}: not a file that can be read") from exc
 
 
+def _refuse_unknown_rows(*given: list[dict[str, Any]] | None) -> None:
+    for (what, known), rows in zip(_ROW_FIELDS.items(), given, strict=True):
+        for i, row in enumerate(rows or []):
+            if isinstance(row, dict):
+                refuse_unknown_fields(row, known, f"{what}[{i}]")
+
+
 def build_design_system_tools(
     state_dir: str | Path,
     root: str | Path | None = None,
@@ -678,6 +695,7 @@ def build_design_system_tools(
                 is added to those the system has; the same picture twice is kept once.
             system_id: the id returned when it was saved, to change that system.
         """
+        _refuse_unknown_rows(colors, text_styles, spacing, radius, assets)
         if system_id is None:
             if not name:
                 raise DesignSystemError("a new system needs a name")

@@ -1,3 +1,4 @@
+import { ws } from "../../lib/workspacesCopy";
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DIALOG_BACKDROP_CLASS } from "../../lib/titleBar";
@@ -29,7 +30,7 @@ export function SettingsDialog({ title, description, onClose, children }: { titl
           </div>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={ws("close")}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted)] hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
             onClick={onClose}
           >
@@ -39,7 +40,7 @@ export function SettingsDialog({ title, description, onClose, children }: { titl
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-1">{children}</div>
         <div className="flex justify-end border-t border-[var(--border)] px-6 py-4">
           <button type="button" className={primaryButtonClass} onClick={onClose}>
-            Done
+            {ws("done")}
           </button>
         </div>
       </div>

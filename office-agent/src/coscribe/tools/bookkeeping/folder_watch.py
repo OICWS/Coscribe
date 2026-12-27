@@ -9,13 +9,16 @@ half a download; one replaced by a newer file of the same name counts again."""
 from __future__ import annotations
 
 import fnmatch
-import json
+import logging
 import os
 import time
 from pathlib import Path
 from typing import Any
 
+from ...state_files import StateUnreadable, forget_state, read_state, write_state
 from ._trigger_files import trigger_file
+
+logger = logging.getLogger(__name__)
 
 # How long a file must stay unchanged to count as written; the wait step uses the same.
 SETTLE_SECONDS = 5
@@ -47,7 +50,12 @@ class FolderWatch:
             }
         except OSError:
             return []
-        state = self._read(trigger_id)
+        try:
+            state = self._read(trigger_id, changing=True)
+        except StateUnreadable as error:
+            # Every file would look new, or none would: the next check sees them.
+            logger.warning("A watched folder is not checked this time: %s", error)
+            return []
         if state.get("folder") != folder or state.get("pattern") != pattern:
             self._write(trigger_id, {"folder": folder, "pattern": pattern, "seen": files})
             return []
@@ -66,21 +74,13 @@ class FolderWatch:
         return [str(Path(folder) / name) for _, name in new]
 
     def forget(self, trigger_id: str) -> None:
-        self._path(trigger_id).unlink(missing_ok=True)
+        forget_state(self._path(trigger_id))
 
-    def _read(self, trigger_id: str) -> dict[str, Any]:
-        try:
-            data = json.loads(self._path(trigger_id).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
+    def _read(self, trigger_id: str, *, changing: bool = False) -> dict[str, Any]:
+        return read_state(self._path(trigger_id), dict, changing=changing)
 
     def _write(self, trigger_id: str, state: dict[str, Any]) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._path(trigger_id)
-        tmp_path = path.with_suffix(".tmp")
-        tmp_path.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp_path, path)
+        write_state(self._path(trigger_id), state)
 
     def _path(self, trigger_id: str) -> Path:
         return trigger_file(self.root, trigger_id, ".folder.json")

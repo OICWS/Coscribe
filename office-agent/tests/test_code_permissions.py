@@ -91,22 +91,18 @@ def test_code_permissions_file_is_read_and_written_as_utf8(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[str | None] = []
-    real_read, real_write = Path.read_text, Path.write_text
+    real_read = Path.read_text
 
     def read_text(self: Path, *args: Any, **kwargs: Any) -> str:
         seen.append(kwargs.get("encoding"))
         return real_read(self, *args, **kwargs)
 
-    def write_text(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
-        seen.append(kwargs.get("encoding"))
-        return real_write(self, data, *args, **kwargs)
-
     monkeypatch.setattr(Path, "read_text", read_text)
-    monkeypatch.setattr(Path, "write_text", write_text)
 
     permissions = CodePermissions(tmp_path, ACTIONS)
     permissions.update({"code_command": "allow"})
     permissions.load()
 
-    assert len(seen) == 3
+    # The write is bytes, which no locale can change (`state_files.write_state`).
+    assert len(seen) == 2
     assert all(e is not None and codecs.lookup(e).name == "utf-8" for e in seen), seen

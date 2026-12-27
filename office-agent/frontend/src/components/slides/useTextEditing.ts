@@ -11,9 +11,19 @@ export function useTextEditing(
   doc: Document | null,
   nodes: { current: (HTMLElement | null)[] },
   change: Change,
+  /** The typing ended with the text as it was. */
+  unchanged: () => void,
 ) {
   const [typing, setTyping] = useState<number | null>(null);
   const typingRef = useRef<number | null>(null);
+  // The text as typing found it, written the way it is written back: the section can spell the same
+  // text differently (`strong`, a line break at its end), which is no change of the person's.
+  const found = useRef("");
+  const written = (edited: HTMLElement, el: Element) => {
+    const probe = el.cloneNode(false) as Element;
+    writeTextBack(edited, probe);
+    return probe.innerHTML;
+  };
 
   const stop = () => {
     const at = typingRef.current;
@@ -22,18 +32,18 @@ export function useTextEditing(
     const edited = at === null ? null : textNode(nodes.current[at]);
     if (at === null || !edited || !doc) return;
     edited.contentEditable = "false";
-    const el = elementsOf(doc)[at];
-    const probe = el.cloneNode(false) as Element;
-    writeTextBack(edited, probe);
     // Drawn again from the saved source, so what shows is what the section now holds.
-    if (probe.innerHTML !== el.innerHTML) change((els) => writeTextBack(edited, els[at]), true);
+    if (written(edited, elementsOf(doc)[at]) !== found.current) change((els) => writeTextBack(edited, els[at]), true);
+    else unchanged();
   };
 
   /** Starts typing into element `at`, with the caret at the screen point, or all its text
    * selected without one. */
   const start = (at: number, point?: { x: number; y: number }) => {
     const edited = textNode(nodes.current[at]);
-    if (!edited) return;
+    if (!edited || !doc) return;
+    // A second start on the text being typed into (a double-click in it) is the same typing.
+    if (typingRef.current !== at) found.current = written(edited, elementsOf(doc)[at]);
     typingRef.current = at;
     setTyping(at);
     edited.contentEditable = "true";

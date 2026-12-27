@@ -5,14 +5,25 @@ import { createPortal } from "react-dom";
 import { DIALOG_INSET_CLASS } from "../../lib/titleBar";
 
 const LINK_START = /^(https?:\/\/|mailto:)/i;
+const LOCAL_START = /^(#|\.{0,2}\/)/;
+const ending = (address: string) => /\.[a-z0-9]+$/i.exec(address.replace(/[?#].*$/, ""))?.[0].toLowerCase();
+
+/** The address a link gets for what was typed. A bare name is a web site, unless the link already
+ * points to a file beside the document and the new name is a file of that kind too. */
+export function linkAddress(typed: string, before: string): string {
+  const beside = before && !LINK_START.test(before) && ending(typed) !== undefined && ending(typed) === ending(before);
+  return LINK_START.test(typed) || LOCAL_START.test(typed) || typed === before || beside ? typed : `https://${typed}`;
+}
 
 /** The address of the selected words' link, asked in the app's own dialog. */
 export function LinkDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
-  const [address, setAddress] = useState<string>((editor.getAttributes("link").href as string | undefined) ?? "");
+  const [before] = useState<string>((editor.getAttributes("link").href as string | undefined) ?? "");
+  const [address, setAddress] = useState(before);
   const apply = () => {
     const wanted = address.trim();
-    if (!wanted) editor.chain().focus().extendMarkRange("link").unsetLink().run();
-    else editor.chain().focus().extendMarkRange("link").setLink({ href: LINK_START.test(wanted) ? wanted : `https://${wanted}` }).run();
+    if (wanted === before) editor.commands.focus();
+    else if (!wanted) editor.chain().focus().extendMarkRange("link").unsetLink().run();
+    else editor.chain().focus().extendMarkRange("link").setLink({ href: linkAddress(wanted, before) }).run();
     onClose();
   };
   return createPortal(

@@ -23,6 +23,7 @@ from ...conversation import (
     failed_turns,
     find_turn,
     open_in_os,
+    renamed_away,
 )
 from ...runtime import DEFAULT_ENVIRONMENT, Environments
 from ...runtime_lg import AuditLog, CheckpointConversations
@@ -43,6 +44,7 @@ from ...tools import (
 from ...workflows import DraftFailed
 from ..artifact_adoption import ArtifactAdoption
 from ..schemas import (
+    CompactThreshold,
     FailedTurnExport,
     FolderBriefRequest,
     GroupRename,
@@ -90,7 +92,11 @@ def _thread_status(state: AppState, thread_id: str, waiting: set[str], meta: dic
     return "ready" if meta["unseen"] else "idle"
 
 
-async def _thread_file(state: AppState, thread_id: str, path: str) -> Path | None:
+async def _thread_file(
+    state: AppState, thread_id: str, path: str, *, current: bool
+) -> Path | None:
+    """The file a conversation means by `path`, None when that one was renamed: another file may
+    hold its old path since. `current` asks for whatever is at the path now."""
     try:
         session = await state.get_session(thread_id)
         scope = state.thread_files.review_scope(thread_id, session.workspace_scope())
@@ -99,7 +105,9 @@ async def _thread_file(state: AppState, thread_id: str, path: str) -> Path | Non
         resolved = scope.resolve(path)
     except (PermissionError, OSError, ValueError):
         return None
-    return resolved if resolved.is_file() else None
+    if not resolved.is_file():
+        return None
+    return None if not current and await renamed_away(session, resolved) else resolved
 
 
 def _listing_routes(router: APIRouter, state: AppState) -> None:
@@ -346,6 +354,7 @@ def _task_and_draft_routes(router: APIRouter, state: AppState) -> None:
         activity = await session.get_activity(
             lambda scope: state.thread_files.review_scope(thread_id, scope)
         )
+        activity.pop("renamed", None)
         return {
             "tasks": TaskToolkit(thread_id, settings.state_dir).list_tasks(),
             **activity,
@@ -464,7 +473,7 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
 
     @router.post("/api/threads/{thread_id}/files/open")
     async def open_thread_file(thread_id: str, body: OpenFileRequest) -> JSONResponse:
-        resolved = await _thread_file(state, thread_id, body.path)
+        resolved = await _thread_file(state, thread_id, body.path, current=body.current)
         if resolved is None:
             return JSONResponse({"error": f"No file {body.path!r}"}, status_code=404)
         if not body.reveal and resolved.suffix.lower() not in OPENABLE_EXTENSIONS:
@@ -484,10 +493,12 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         return JSONResponse({"opened": body.path})
 
     @router.get("/api/threads/{thread_id}/files/download")
-    async def download_thread_file(request: Request, thread_id: str, path: str) -> Response:
+    async def download_thread_file(
+        request: Request, thread_id: str, path: str, current: bool = False
+    ) -> Response:
         # Only versioned image previews have a content revision in the URL.
         headers = {"Cache-Control": "no-store"} if "v" not in request.query_params else {}
-        resolved = await _thread_file(state, thread_id, path)
+        resolved = await _thread_file(state, thread_id, path, current=current)
         if resolved is None:
             return JSONResponse({"error": f"No file {path!r}"}, status_code=404, headers=headers)
         return FileResponse(resolved, filename=resolved.name, headers=headers)
@@ -505,6 +516,21 @@ def _file_and_context_routes(router: APIRouter, state: AppState) -> None:
         # usage report, not a generic recomputation from scratch.
         session = await _get_session(thread_id)
         return await session.get_context_breakdown()
+
+    async def set_context_compact(thread_id: str, body: CompactThreshold) -> JSONResponse:
+        session = await _get_session(thread_id)
+        try:
+            if not session.set_compact_percent(body.percent):
+                return JSONResponse({"error": "The conversation is busy."}, status_code=409)
+        except ValueError:
+            return JSONResponse({"error": "Invalid compaction threshold."}, status_code=422)
+        except OSError:
+            return JSONResponse({"error": "Could not save the threshold."}, status_code=503)
+        return JSONResponse(await session.get_context_breakdown())
+
+    router.add_api_route(
+        "/api/threads/{thread_id}/context-compact", set_context_compact, methods=["PUT"]
+    )
 
 
 def _subagent_routes(router: APIRouter, state: AppState) -> None:

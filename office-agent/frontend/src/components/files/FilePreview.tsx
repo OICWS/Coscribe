@@ -22,8 +22,10 @@ type Loaded = { text: string } | { error: "missing" | "readError" } | { tooBig: 
 
 async function loadText(url: string): Promise<Loaded> {
   const res = await fetch(url);
+  if (res.status === 415) return { binary: true };
   if (!res.ok) return { error: res.status === 404 ? "missing" : "readError" };
-  if (Number(res.headers.get("content-length") ?? 0) > MAX_TEXT_BYTES) {
+  // Converted text can be longer than its file, which the server has already found short enough.
+  if (!res.headers.has("X-Decoded-From") && Number(res.headers.get("content-length") ?? 0) > MAX_TEXT_BYTES) {
     void res.body?.cancel();
     return { tooBig: true };
   }
@@ -99,7 +101,8 @@ export function FilePreview({
     // The renderer's chunk loads beside the text, so the page appears once, already rendered.
     const renderer = kind === "markdown" && !source && !markdownModule ? loadMarkdown().catch(() => undefined) : undefined;
     let cancelled = false;
-    void Promise.all([loadText(url), renderer]).then(([text]) => text)
+    // Excel saves a CSV in the system's own encoding, which only the server reads as the app does.
+    void Promise.all([loadText(kind === "csv" ? `${url}?decoded=true` : url), renderer]).then(([text]) => text)
       .catch((): Loaded => ({ error: "readError" }))
       .then((result) => !cancelled && setLoaded(result));
     return () => {
@@ -162,7 +165,8 @@ function CsvTable({ text, tabs }: { text: string; tabs: boolean }) {
         </thead>
         <tbody>
           {rows.map((row, r) => (
-            <tr key={r}>{head.map((_, i) => <td key={i} title={row[i]} className={cell}>{row[i] ?? ""}</td>)}</tr>
+            <tr key={r}>{Array.from({ length: Math.max(head.length, row.length) }, (_, i) =>
+              <td key={i} title={row[i]} className={cell}>{row[i] ?? ""}</td>)}</tr>
           ))}
         </tbody>
       </table>

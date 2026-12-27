@@ -6,11 +6,16 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import pytest
+from pptx import Presentation
 
 from coscribe.tools import DesignSystemStore
 from coscribe.tools.office.pptx import build_presentation_tools
-from coscribe.tools.office.pptx.engine import build_deck
+from coscribe.tools.office.pptx.engine import build_deck, compile_pages
 from coscribe.tools.office.pptx.engine.design_check import off_system, unplaced_logo
+from coscribe.tools.office.pptx.engine.picture_sizes import _page_texts
 
 SYSTEM = {
     "name": "Acme",
@@ -138,3 +143,48 @@ def test_the_first_build_checks_the_deck_against_the_conversations_system(tmp_pa
     assert any("brand/Acme/logo.svg" in w for w in unplaced["warnings"])
     assert placed["ok"] and placed["slides"] == 2  # mark.svg is a picture, not a slide
     assert not any("logo" in w for w in placed.get("warnings", []))
+
+
+def test_words_and_notes_are_not_looks() -> None:  # Bug 200
+    words = "Ticket #478912, set in font-family: Papyrus"
+    chart = '{"title": "#478912", "categories": ["#478912"], "series": [{"color": "#FF00AA"}]}'
+    table = '{"rows": [["#478912"]], "style": {"header_text": "#FF00AA"}}'
+    svg = 'xmlns="http://www.w3.org/2000/svg"'
+    pages = [
+        ("01.html", _section("#2563EB").replace("Hello", words)),
+        ("02.html", f'<section><aside>{words}</aside><img alt="#478912" src="#478912"/></section>'),
+        ("03.svg", f'<svg {svg}><desc id="notes">{words}</desc><text>{words}</text></svg>'),
+        ("04.html", f"<section><x-chart>{chart}</x-chart></section>"),
+        ("05.svg", f"<svg {svg}><metadata>{table}</metadata></svg>"),
+        ("06.svg", f'<svg {svg}><text style="fill:#FF00AA">1</text></svg>'),
+    ]
+
+    found = off_system(SYSTEM, pages)
+
+    assert sorted(found) == ["04.html", "05.svg", "06.svg"]
+    assert all("#FF00AA" in w and "#478912" not in w for ws in found.values() for w in ws)
+
+
+@pytest.mark.parametrize(
+    ("text", "size"),
+    [
+        ('<text x="0" y="0" font-size="38">Start here</text>', 38),
+        ('<text x="0" y="0" style="font-size:38px">Start here</text>', 38),
+        ('<text x="0" y="0" font-size="38" style="font-size: 16px">Start here</text>', 16),
+        ('<g style="font-size:38px"><text x="0" y="0">Start here</text></g>', 38),
+        ('<g font-size="38"><g style="font-size:16px"><text>Start here</text></g></g>', 16),
+        ('<text font-size="16"><tspan font-size="38">Start here</tspan></text>', 38),
+        ('<g transform="translate(9 9) scale(2)"><text font-size="19">Start here</text></g>', 38),
+    ],
+)
+def test_the_size_compared_with_a_picture_is_the_one_the_deck_gets(  # Bug 249
+    tmp_path: Path, text: str, size: float
+) -> None:
+    page = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">{text}</svg>'
+
+    [(words, found, _box)] = _page_texts(ET.fromstring(page))
+
+    compile_pages([("P01", page)], tmp_path / "deck.pptx")
+    [run] = Presentation(str(tmp_path / "deck.pptx")).slides[0]._element.iter("{*}rPr")
+    assert (words, found) == ("Start here", size)
+    assert int(run.get("sz")) == pytest.approx(size * 75, abs=1)

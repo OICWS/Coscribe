@@ -4,7 +4,7 @@ import { Mapping } from "@tiptap/pm/transform";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ViewerAdopted } from "../../lib/useOpenFile";
 import { DocChangedError, saveDoc, type DocRead } from "../../lib/docFile";
-import { docEdits, type Loaded } from "../../lib/docModel";
+import { docEdits, type Loaded } from "./docModel";
 
 import { useDocRecovery } from "./useDocRecovery";
 

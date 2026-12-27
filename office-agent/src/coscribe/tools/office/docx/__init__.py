@@ -57,14 +57,14 @@ conformant document.
 ``ReplaceDocumentText``/``AcceptTrackedChanges``/
 ``RejectTrackedChanges`` edit an *existing* docx in place with real
 ``<w:ins>``/``<w:del>`` tracked-changes markup, using
-``_native_docx_tracks.tracks.TracksMixin`` (vendored from
+``coscribe_docx_tracks.tracks.TracksMixin`` (vendored from
 `SecurityRonin/docx-mcp`, MIT -- see that package's NOTICE.md) for the
 hard part: cascading context-anchored fuzzy text matching, multi-run-
 spanning delete/insert with ``rPr`` inheritance, and word-level diff-
 minimised replace. Unlike that project's own tool surface (which
 addresses a paragraph by its ``w14:paraId``, discovered via a separate
 call), these tools locate the target paragraph themselves from the text
-being edited -- ``_locate_paragraph`` tries every paragraph and requires
+being edited -- ``locate_paragraph`` tries every paragraph and requires
 exactly one unambiguous match -- so the caller never needs to know or
 pass a paragraph id. ``_ensure_para_ids`` assigns a ``w14:paraId`` (a
 Word 2010+ extension the vendored mixin's own paragraph lookup is keyed
@@ -79,7 +79,7 @@ way any other Word 2010+ extension already does (see
 from __future__ import annotations
 
 from .check import REVISION_KINDS, changes_outside_the_body, review_findings
-from .toolkit import DocxToolkit, docx_from_markdown
+from .toolkit import DocxToolkit, docx_from_doc, edit_docx_copy, inspect_docx
 from .tools import build_docx_tools
 
 __all__ = [
@@ -87,6 +87,8 @@ __all__ = [
     "DocxToolkit",
     "build_docx_tools",
     "changes_outside_the_body",
-    "docx_from_markdown",
+    "docx_from_doc",
+    "edit_docx_copy",
+    "inspect_docx",
     "review_findings",
 ]

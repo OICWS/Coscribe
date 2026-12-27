@@ -17,13 +17,16 @@ taken back by it.
 from __future__ import annotations
 
 import hashlib
-import json
+import logging
 import os
 from pathlib import Path
 
 from .. import tools
+from ..state_files import StateUnreadable, read_state
 from .board_edits import BoardEditError, note_board_undo, remember_board_edit
 from .design_canvas import canvas_of_page
+
+logger = logging.getLogger(__name__)
 
 _FOLDER = "design_undo"
 _KEPT = 20
@@ -50,16 +53,13 @@ def _digest(text: str) -> str:
 
 
 def _read(
-    record: Path, folder: Path, *, pending: bool = True
+    record: Path, folder: Path, *, pending: bool = True, changing: bool = False
 ) -> tuple[list[Step], list[Step], dict[str, str]]:
     """The steps to undo (each the source before it), to redo (each the source it undid), and a
     hash of what the panel last wrote into each file of `folder`. With `pending`, an edit whose
     step was written but not kept counts if its file holds exactly what the edit wrote."""
-    try:
-        kept = json.loads(record.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return [], [], {}
-    if not isinstance(kept, dict) or not isinstance(kept.get("now"), dict):
+    kept = read_state(record, dict, changing=changing)
+    if not isinstance(kept.get("now"), dict):
         return [], [], {}
     undo, redo, now = list(kept.get("undo") or []), list(kept.get("redo") or []), dict(kept["now"])
     step = kept.get("pending")
@@ -120,7 +120,7 @@ def intend_undo(written: Path, before: str, after: str, said: str, state_dir: Pa
     """Called before an edit writes `after` into a page or part over `before`: its step, pending
     until `keep_for_undo` keeps it."""
     record = _record(written, state_dir)
-    undo, redo, now = _read(record, written.parent)
+    undo, redo, now = _read(record, written.parent, changing=True)
     step = {"file": written.name, "source": before, "said": said, "after": _digest(after)}
     _write(state_dir, record, undo, redo, now, step)
 
@@ -138,7 +138,11 @@ def keep_for_undo(written: Path, before: str, said: str, state_dir: Path) -> Non
     """Called after an edit was written into a page or part: keep its source from before it."""
     record = _record(written, state_dir)
     # The pending step is this edit's own, which is added here once.
-    undo, _, now = _read(record, written.parent, pending=False)
+    try:
+        undo, _, now = _read(record, written.parent, pending=False, changing=True)
+    except StateUnreadable as error:
+        logger.warning("A design edit can't be undone: %s", error)
+        return  # The pending step stays, and counts while the file holds this edit.
     # The file was just written by this edit, so its last state is the source from before it.
     undo, now = _with_step(written.parent, undo, now, written.name, before, said)
     now[written.name] = _digest(written.read_text(encoding="utf-8"))
@@ -166,7 +170,7 @@ def history_revision(page: Path, state_dir: Path) -> str:
 
 def _step(page: Path, state_dir: Path, *, redo: bool) -> dict[str, int]:
     record = _record(page, state_dir)
-    undo_steps, redo_steps, now = _read(record, page.parent)
+    undo_steps, redo_steps, now = _read(record, page.parent, changing=True)
     taking, giving = (redo_steps, undo_steps) if redo else (undo_steps, redo_steps)
     if not taking:
         raise NothingToUndo("There is no step from the panel to take on this canvas")

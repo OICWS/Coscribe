@@ -53,4 +53,4 @@ The Windows beta includes a connector client so Coscribe can use other services.
 uv tool install coscribe-mcp==0.2.0
 ```
 
-Then follow the [client setup guide](https://github.com/OICWS/Coscribe/tree/main/office-agent/packages/coscribe-mcp#install-the-server).
+Choose your assistant in the [setup guide](coscribe-mcp.md) to see how to connect it or share the finished file.

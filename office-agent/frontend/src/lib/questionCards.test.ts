@@ -67,6 +67,13 @@ describe("questionCardStates", () => {
     });
   });
 
+  it("finds the answer to a question that runs over several lines", () => {
+    const brief = { question: "Which\nbrief?", options: ["Executive summary", "Full"] };
+    const card = ask("a", [brief, colors]);
+    const click = user(answerMessage(questionsOf(card as Extract<LogItem, { kind: "tool" }>), ["Executive summary", "Plain"]));
+    expect(questionCardStates([card, click]).get("a")).toMatchObject({ answers: ["Executive summary", "Plain"] });
+  });
+
   it("stays open through an unrelated message and closes on the model's record of an answer in words", () => {
     const items = [ask("a", [audience]), user("what time is it?")];
     expect(questionCardStates(items).get("a")).toEqual({ status: "open" });

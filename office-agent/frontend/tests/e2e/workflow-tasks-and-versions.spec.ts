@@ -66,6 +66,11 @@ test("a task runs another, and its versions can be compared and restored", async
     await page.request.patch(`/api/scheduled-tasks/${id}`, {
       data: { workflow: { inputs: [], steps: [{ ...step, title: "Run the lister again" }] } },
     });
+    // The run that is over still shows the step it ran.
+    await page.goto(`/?thread=scheduled-${id}-${run.run_id}`);
+    await page.getByRole("button", { name: "Detailed", exact: true }).click();
+    await expect(row).toContainText("Run the lister");
+    await expect(row).not.toContainText("Run the lister again");
     await page.goto(`/?view=scheduled&task=${id}`);
     await page.getByRole("tab", { name: "Settings" }).click();
     const rows = page.getByTestId("version-row");

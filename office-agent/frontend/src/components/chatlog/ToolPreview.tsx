@@ -1,4 +1,5 @@
 import { PptxShapeOverlay, type PptxShapeCapture } from "../PptxShapeOverlay";
+import { summarizeItem } from "../../lib/transcriptGrouping";
 import { type ToolOrApprovalItem } from "./types";
 import { previewPathOf, pptxOverlayTargetOf } from "./helpers";
 
@@ -19,13 +20,13 @@ export function ToolPreview({
   return pptxTarget ? (
     <PptxShapeOverlay
       src={src}
-      alt={`${item.toolName} preview`}
+      alt={summarizeItem(item)}
       className={className}
       path={pptxTarget.path}
       slide={pptxTarget.slide}
       onPick={onPptxShapePicked}
     />
   ) : (
-    <img src={src} alt={`${item.toolName} preview`} className={className} />
+    <img src={src} alt={summarizeItem(item)} className={className} />
   );
 }

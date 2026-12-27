@@ -1,5 +1,5 @@
 import { type LogItem } from "../../state/reducer";
 
-export type ToolOrApprovalItem = Extract<LogItem, { kind: "tool" | "approval" }>;
+export type { ToolOrApprovalItem } from "../../lib/transcriptGrouping";
 
 export type TaskDraftItem = Extract<LogItem, { kind: "task_draft" }>;

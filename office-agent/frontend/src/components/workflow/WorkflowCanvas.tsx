@@ -1,3 +1,4 @@
+import { canvasText } from "../../lib/canvasCopy";
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { dataFlow, flowRole, type FlowRole, type StepFlow } from "./dataFlow";
 import { failureLine } from "./failureWords";
@@ -45,9 +46,9 @@ interface CanvasContext {
 const FAIL_COLOR = "var(--danger)";
 
 const ROLE: Record<Exclude<FlowRole, "focus" | "other">, { label: string; color: string }> = {
-  feeds: { label: "Gives it values", color: "var(--kind-script)" },
-  uses: { label: "Uses its result", color: "var(--kind-check)" },
-  both: { label: "Gives and uses", color: "var(--kind-script)" },
+  feeds: { get label() { return canvasText("givesItValues"); }, color: "var(--kind-script)" },
+  uses: { get label() { return canvasText("usesItsResult"); }, color: "var(--kind-check)" },
+  both: { get label() { return canvasText("givesAndUses"); }, color: "var(--kind-script)" },
 };
 
 function RoleTag({ role }: { role: FlowRole }) {
@@ -98,34 +99,34 @@ function Terminal({ faded = false, children }: { faded?: boolean; children: Reac
 }
 
 const RUN_TEXT: Partial<Record<NodeRunState["status"], string>> = {
-  running: "Running…",
-  waiting: "Waiting for you",
-  failed: "Failed here",
-  stopped: "Stopped here",
-  skipped: "Skipped",
-  not_taken: "Not taken",
-  pending: "Up next",
+  get running() { return canvasText("running498"); },
+  get waiting() { return canvasText("waitingForYou"); },
+  get failed() { return canvasText("failedHere"); },
+  get stopped() { return canvasText("stoppedHere"); },
+  get skipped() { return canvasText("skipped"); },
+  get not_taken() { return canvasText("notTaken"); },
+  get pending() { return canvasText("upNext"); },
 };
 
 const RECOVERED: Record<NonNullable<NodeRunState["recovered"]>, string> = {
-  skipped: "Failed, skipped it",
-  fallback: "Failed, ran the steps in its place",
-  item_skipped: "Failed, skipped the item",
-  added: "Failed, the run added steps",
+  get skipped() { return canvasText("failedSkippedIt"); },
+  get fallback() { return canvasText("failedRanTheStepsInIts"); },
+  get item_skipped() { return canvasText("failedSkippedTheItem"); },
+  get added() { return canvasText("failedTheRunAddedSteps"); },
 };
 
 function loopText(state: NodeRunState, done: number, total: number | null, skipped: number): string {
-  const of = total === null ? "" : ` of ${total}`;
-  const also = skipped > 0 ? ` · ${skipped} skipped` : "";
-  if (state.status === "failed" || state.status === "stopped") return `Stopped at item ${done + 1}${of}`;
-  if (state.status === "waiting") return `Waiting at item ${done + 1}${of}`;
-  const through = `${done}${of} ${(total ?? done) === 1 ? "item" : "items"} through${also}`;
-  return state.status === "running" ? `Running… · ${through}` : through;
+  const of = total === null ? "" : canvasText("of", { v1: total });
+  const also = skipped > 0 ? canvasText("skipped506", { v1: skipped }) : "";
+  if (state.status === "failed" || state.status === "stopped") return canvasText("stoppedAtItem", { v1: done + 1, v2: of });
+  if (state.status === "waiting") return canvasText("waitingAtItem", { v1: done + 1, v2: of });
+  const through = canvasText("through", { count: total ?? done, done, of, also });
+  return state.status === "running" ? canvasText("running510", { v1: through }) : through;
 }
 
 function runText(step: WorkflowStep, state: NodeRunState): string | null {
   const { passes } = state;
-  const tries = state.attempts ? `worked on try ${state.attempts}` : null;
+  const tries = state.attempts ? canvasText("workedOnTry", { v1: state.attempts }) : null;
   const lead =
     state.status === "recovered" && state.recovered
       ? RECOVERED[state.recovered]
@@ -135,17 +136,17 @@ function runText(step: WorkflowStep, state: NodeRunState): string | null {
   if (passes && (state.status !== "not_reached" || passes.done > 0)) {
     if (step.kind === "loop") return loopText(state, passes.done, passes.total, passes.skipped ?? 0);
     // A step inside a loop: how many items it has been done for so far.
-    const count = passes.total === null ? `${passes.done}` : `${passes.done} of ${passes.total}`;
-    const items = `${count} ${(passes.total ?? passes.done) === 1 ? "item" : "items"}`;
-    if (!lead || state.status === "skipped") return `Done for ${items}`;
-    return passes.done > 0 ? `${lead} · done for ${items}` : lead;
+    const count = passes.total === null ? `${passes.done}` : canvasText("of513", { v1: passes.done, v2: passes.total });
+    const items = canvasText("items", { count: passes.total ?? passes.done, amount: count });
+    if (!lead || state.status === "skipped") return canvasText("doneFor", { v1: items });
+    return passes.done > 0 ? canvasText("doneFor515", { v1: lead, v2: items }) : lead;
   }
   // Its lanes' own steps show what failed or waits.
-  if (step.kind === "parallel" && state.status === "failed") return "Stopped in a lane";
-  if (step.kind === "parallel" && state.status === "waiting") return "Waiting in a lane";
+  if (step.kind === "parallel" && state.status === "failed") return canvasText("stoppedInALane");
+  if (step.kind === "parallel" && state.status === "waiting") return canvasText("waitingInALane");
   if ((step.kind === "branch" || step.kind === "choice") && state.arms?.length) {
     const label = (arm: string) => armsOf(step, false).find(([a]) => a === arm)?.[1] ?? arm;
-    return `Took ${state.arms.map(label).join(" and ")}`;
+    return canvasText("took", { v1: state.arms.map(label).join(canvasText("joinArms")) });
   }
   return lead;
 }
@@ -168,6 +169,13 @@ function cannotUndo(step: WorkflowStep): boolean {
   return (step.kind === "tool" || step.kind === "agent") && step.irreversible;
 }
 
+/** Tool IDs keep the icon and color independent of translated display labels. */
+function isFileStep(step: WorkflowStep): boolean {
+  if (step.kind !== "tool") return false;
+  const id = originalToolId(step.tool);
+  return !id.startsWith("browser_") && /(file|xlsx|docx|pptx|pdf)/.test(id);
+}
+
 /** A step for someone who reads the task rather than builds it: what kind of thing it is, its
  * title, and one sentence on what it does. */
 // The simple view colours a step by what a person sees it touch; a program is background work,
@@ -176,12 +184,12 @@ export function plainColor(step: WorkflowStep): string {
   if (step.kind === "script") return KIND_COLOR.tool;
   if (step.kind !== "tool") return KIND_COLOR[step.kind];
   if (originalToolId(step.tool).startsWith("browser_")) return "var(--kind-web)";
-  return plainKind(step) === "File" ? "var(--kind-file)" : KIND_COLOR.tool;
+  return isFileStep(step) ? "var(--kind-file)" : KIND_COLOR.tool;
 }
 
 export function PlainTile({ step, color }: { step: WorkflowStep; color: string }) {
   const web = step.kind === "tool" && originalToolId(step.tool).startsWith("browser_");
-  const file = step.kind === "tool" && plainKind(step) === "File";
+  const file = isFileStep(step);
   if (!web && !file && step.kind !== "script") return <StepKindTile step={step} size="sm" />;
   const Glyph = web ? GlobeIcon : file ? FileTextIcon : TerminalIcon;
   return (
@@ -220,7 +228,7 @@ function PlainBody({
           <RoleTag role={role} />
           {cannotUndo(step) && (
             <span className="rounded-full bg-[color-mix(in_srgb,var(--warning)_18%,transparent)] px-1.5 py-0.5 text-[11px] font-medium">
-              Can’t be undone
+              {canvasText("canTBeUndone")}
             </span>
           )}
         </span>
@@ -240,7 +248,7 @@ function StepNode({ step, ctx }: { step: WorkflowStep; ctx: CanvasContext }) {
   const look = runLook(state);
   const { flows, focus, setFocus } = ctx.flow;
   const role = focus ? flowRole(flows, focus, step.id) : "focus";
-  const kind = step.kind === "agent" ? `Agent · ${AUTONOMY_LABEL[step.autonomy]}` : KIND_LABEL[step.kind];
+  const kind = step.kind === "agent" ? canvasText("agent", { v1: AUTONOMY_LABEL[step.autonomy] }) : KIND_LABEL[step.kind];
   const body = ctx.plain ? (
     <>
       <PlainBody step={step} state={state} role={role} />
@@ -320,7 +328,7 @@ function StepNode({ step, ctx }: { step: WorkflowStep; ctx: CanvasContext }) {
       data-canvas-step={step.id}
       data-run-status={state?.status}
       data-flow-role={focus ? role : undefined}
-      title={ctx.states ? `Show "${step.title}" in the run` : `Edit "${step.title}"`}
+      title={ctx.states ? canvasText("showInTheRun", { v1: step.title }) : canvasText("edit", { v1: step.title })}
       onClick={() => ctx.onOpenStep?.(step.id)}
       {...pointer}
     >
@@ -355,13 +363,13 @@ function ArmLabel({
 function armsOf(step: BranchStep | ChoiceStep, plain: boolean): [string, string, WorkflowStep[]][] {
   if (step.kind === "branch") {
     return [
-      ["then", plain ? "If so" : "Then", step.then],
-      ["otherwise", plain ? "If not" : "Otherwise", step.otherwise],
+      ["then", plain ? canvasText("ifSo") : canvasText("then"), step.then],
+      ["otherwise", plain ? canvasText("ifNot") : canvasText("otherwise"), step.otherwise],
     ];
   }
   return [
     ...step.cases.map((c, i): [string, string, WorkflowStep[]] => [`case:${i}`, `“${c.is}”`, c.steps]),
-    ["otherwise", plain ? "Anything else" : "Otherwise", step.otherwise],
+    ["otherwise", plain ? canvasText("anythingElse") : canvasText("otherwise"), step.otherwise],
   ];
 }
 
@@ -391,7 +399,7 @@ function StackedPaths({ step, ctx }: { step: ChoiceStep; ctx: CanvasContext }) {
         }}
       >
         <span className="mb-1 text-xs font-medium" style={{ color }}>
-          Only one of these {arms.length} paths runs
+          {canvasText("onlyOneOfThese")} {arms.length} {canvasText("pathsRuns")}
         </span>
         {arms.map(([arm, label, steps], index) => (
           <div
@@ -405,7 +413,7 @@ function StackedPaths({ step, ctx }: { step: ChoiceStep; ctx: CanvasContext }) {
                 <Flow steps={steps} ctx={ctx} />
               </>
             ) : (
-              <span className="mt-2 text-xs italic text-[var(--muted)]">nothing</span>
+              <span className="mt-2 text-xs italic text-[var(--muted)]">{canvasText("nothing")}</span>
             )}
           </div>
         ))}
@@ -438,7 +446,7 @@ function BranchBlock({ step, ctx }: { step: BranchStep | ChoiceStep; ctx: Canvas
                 <Flow steps={steps} ctx={inner} />
               </>
             ) : (
-              <span className="mt-2 text-xs italic text-[var(--muted)]">nothing</span>
+              <span className="mt-2 text-xs italic text-[var(--muted)]">{canvasText("nothing")}</span>
             )}
             <div aria-hidden="true" className={`min-h-4 w-px flex-1 ${LINE}`} />
           </div>
@@ -465,7 +473,7 @@ function ParallelBlock({ step, ctx }: { step: ParallelStep; ctx: CanvasContext }
         style={{ borderColor: `color-mix(in srgb, ${color} 55%, transparent)` }}
       >
         <span className="mb-1.5 text-xs font-medium" style={{ color }}>
-          All {step.lanes.length} lanes run at the same time
+          {canvasText("all")} {step.lanes.length} {canvasText("lanesRunAtTheSameTime")}
         </span>
         {!stacked && bar}
         <div className={stacked ? "flex flex-col items-center" : "flex"}>
@@ -483,14 +491,14 @@ function ParallelBlock({ step, ctx }: { step: ParallelStep; ctx: CanvasContext }
                   <Flow steps={lane.steps} ctx={inner} />
                 </>
               ) : (
-                <span className="mt-2 text-xs italic text-[var(--muted)]">no steps yet</span>
+                <span className="mt-2 text-xs italic text-[var(--muted)]">{canvasText("noStepsYet")}</span>
               )}
               {!stacked && <div aria-hidden="true" className={`min-h-3 w-px flex-1 ${LINE}`} />}
             </div>
           ))}
         </div>
         {!stacked && bar}
-        <span className="mt-1.5 text-[11px] text-[var(--muted)]">then goes on once every lane has ended</span>
+        <span className="mt-1.5 text-[11px] text-[var(--muted)]">{canvasText("thenGoesOnOnceEveryLane")}</span>
       </div>
     </div>
   );
@@ -516,11 +524,11 @@ function RecoverBlock({ step, ctx }: { step: RecoveringStep; ctx: CanvasContext 
       {step.kind === "parallel" ? <ParallelBlock step={step} ctx={ctx} /> : <StepNode step={step} ctx={ctx} />}
       <div aria-hidden="true" className={`h-4 w-px ${LINE}`} />
       <div className="flex">
-        {arm(0, <ArmLabel taken={false}>If it works</ArmLabel>, null)}
+        {arm(0, <ArmLabel taken={false}>{canvasText("ifItWorks")}</ArmLabel>, null)}
         {arm(
           1,
           <ArmLabel taken={taken.includes("fallback")} color={FAIL_COLOR}>
-            If it fails
+            {canvasText("ifItFails")}
           </ArmLabel>,
           inPlace.length > 0 ? (
             <>
@@ -528,7 +536,7 @@ function RecoverBlock({ step, ctx }: { step: RecoveringStep; ctx: CanvasContext 
               <Flow steps={inPlace} ctx={ctx} />
             </>
           ) : (
-            <span className="mt-2 text-xs italic text-[var(--muted)]">no steps yet</span>
+            <span className="mt-2 text-xs italic text-[var(--muted)]">{canvasText("noStepsYet")}</span>
           ),
         )}
       </div>
@@ -548,9 +556,9 @@ function AfterFailure({ steps, ctx }: { steps: WorkflowStep[]; ctx: CanvasContex
       }}
     >
       <span className="text-xs font-medium" style={{ color: FAIL_COLOR }}>
-        If a run fails
+        {canvasText("ifARunFails")}
       </span>
-      <span className="mb-1 text-[11px] text-[var(--muted)]">Then these run, and the run still counts as failed</span>
+      <span className="mb-1 text-[11px] text-[var(--muted)]">{canvasText("thenTheseRunAndTheRun")}</span>
       <Arrow />
       <Flow steps={steps} ctx={ctx} />
     </div>
@@ -572,12 +580,12 @@ function PlainLoopHeader({ step, ctx }: { step: LoopStep; ctx: CanvasContext }) 
       <span className="min-w-0">
         <span className="block text-sm font-medium">{step.title}</span>
         <span className="block text-xs" style={{ color }}>
-          Repeats for each {step.item.replace(/_/g, " ")}, up to {step.max_items}
+          {canvasText("repeatsForEach")} {step.item.replace(/_/g, " ")}{canvasText("upTo")} {step.max_items}
         </span>
         {step.on_item_failure === "skip" && (
           <span className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--muted)]">
             <RetryIcon className="h-3 w-3" style={{ color: FAIL_COLOR }} />
-            An item that fails is skipped and listed in the report
+            {canvasText("anItemThatFailsIsSkipped")}
           </span>
         )}
       </span>
@@ -605,7 +613,7 @@ function ShortFlow({ steps, ctx }: { steps: WorkflowStep[]; ctx: CanvasContext }
         className="rounded-full border border-[var(--border)] bg-[var(--bg)] px-3.5 py-1.5 text-xs text-[var(--muted)] shadow-sm hover:text-[var(--fg)]"
         onClick={() => setOpen(true)}
       >
-        {hidden.length} more steps{final > 0 && `, ${final} can’t be undone`}
+        {hidden.length} {canvasText("moreSteps")}{final > 0 && canvasText("canTBeUndone554", { v1: final })}
       </button>
     </div>
   );
@@ -627,9 +635,9 @@ function LoopBlock({ step, ctx }: { step: LoopStep; ctx: CanvasContext }) {
         <>
           <div className="mb-3 flex w-full items-center gap-1.5 text-xs" style={{ color }}>
             <LoopIcon className="h-3.5 w-3.5" />
-            <span className="font-medium">Repeats for each item</span>
-            {step.on_item_failure === "skip" && <span className="text-[var(--muted)]">· skips an item that fails</span>}
-            <span className="ml-auto text-[var(--muted)]">at most {step.max_items}</span>
+            <span className="font-medium">{canvasText("repeatsForEachItem")}</span>
+            {step.on_item_failure === "skip" && <span className="text-[var(--muted)]">{canvasText("skipsAnItemThatFails")}</span>}
+            <span className="ml-auto text-[var(--muted)]">{canvasText("atMost")} {step.max_items}</span>
           </div>
           <StepNode step={step} ctx={ctx} />
         </>
@@ -640,7 +648,7 @@ function LoopBlock({ step, ctx }: { step: LoopStep; ctx: CanvasContext }) {
           {ctx.plain ? <ShortFlow steps={step.steps} ctx={ctx} /> : <Flow steps={step.steps} ctx={ctx} />}
         </>
       ) : (
-        <span className="mt-3 text-xs italic text-[var(--muted)]">no steps inside yet</span>
+        <span className="mt-3 text-xs italic text-[var(--muted)]">{canvasText("noStepsInsideYet")}</span>
       )}
     </div>
   );
@@ -717,8 +725,8 @@ export function WorkflowCanvas({
     >
       <div className="mx-auto flex w-max min-w-full flex-col items-center px-8 py-7">
         <Terminal faded={focus !== null && fedInputs.size === 0}>
-          <span className="font-medium text-[var(--fg)]">Start</span>
-          {workflow.inputs.length > 0 && <span>with</span>}
+          <span className="font-medium text-[var(--fg)]">{canvasText("start")}</span>
+          {workflow.inputs.length > 0 && <span>{canvasText("with")}</span>}
           {plain ? (
             <span>
               {workflow.inputs.map((input, index) => (
@@ -738,11 +746,11 @@ export function WorkflowCanvas({
         {workflow.steps.length > 0 ? (
           <Flow steps={workflow.steps} ctx={ctx} />
         ) : (
-          <span className="text-xs italic text-[var(--muted)]">No steps yet</span>
+          <span className="text-xs italic text-[var(--muted)]">{canvasText("noStepsYet562")}</span>
         )}
         <Arrow />
         <Terminal faded={run !== undefined && run.status !== "completed"}>
-          <span className="font-medium text-[var(--fg)]">Done</span>
+          <span className="font-medium text-[var(--fg)]">{canvasText("done")}</span>
         </Terminal>
         {(workflow.after_failure ?? []).length > 0 && <AfterFailure steps={workflow.after_failure ?? []} ctx={ctx} />}
       </div>

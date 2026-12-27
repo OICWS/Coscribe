@@ -22,6 +22,7 @@ from zipfile import ZipFile
 from coscribe_pptx.manifest import archive_digest, package_digest
 from coscribe_pptx.section_format import SectionError, TemplateEdit
 
+from .....state_files import keep_damaged, read_state, write_state
 from ...._presentation_record import MANIFEST, read_manifest, write_manifest
 
 HISTORY = ".history"
@@ -67,8 +68,10 @@ def actions(log: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _next_number(log: dict[str, Any]) -> int:
-    return max((int(s["dir"]) for s in log["states"]), default=0) + 1
+def _next_number(folder: Path, log: dict[str, Any]) -> int:
+    # The folders count too: after a damaged record the kept pages are there but not listed.
+    kept = [int(p.name) for p in (folder / HISTORY).glob("*") if p.name.isdecimal()]
+    return max([*kept, *(int(s["dir"]) for s in log["states"])], default=0) + 1
 
 
 def build_records(folder: Path) -> list[Path]:
@@ -77,7 +80,7 @@ def build_records(folder: Path) -> list[Path]:
     from .design_check import DESIGN_SYSTEM
 
     root = folder / HISTORY
-    target = root / str(_next_number(read_log(folder)))
+    target = root / str(_next_number(folder, read_log(folder)))
     pages = page_files(folder, (".svg", ".html"))
     return [
         folder / MANIFEST,
@@ -89,13 +92,13 @@ def build_records(folder: Path) -> list[Path]:
 
 def record_state(folder: Path, pages: list[Path], by: str) -> None:
     root = folder / HISTORY
-    log = read_log(folder)
+    log = read_log(folder, changing=True)
     inputs = _build_inputs(folder)
     digest = _digest(folder, pages, inputs)
     states = log["states"][: log["at"] + 1]
-    if states and states[-1]["digest"] == digest:
+    if states and states[-1].get("digest") == digest:
         return
-    number = _next_number(log)
+    number = _next_number(folder, log)
     target = root / str(number)
     target.mkdir(parents=True)
     for page in [*pages, folder / COMMENTS]:
@@ -108,12 +111,13 @@ def record_state(folder: Path, pages: list[Path], by: str) -> None:
     _write_log(folder, {**log, "states": states, "at": len(states) - 1})
 
 
-def read_log(folder: Path) -> dict[str, Any]:
+def read_log(folder: Path, *, changing: bool = False) -> dict[str, Any]:
     """The recorded states and which one the pages are now, and `told`, the state coscribe was
     last told the user's changes up to; empty when nothing was recorded or the record is not in
-    the shape this module writes."""
+    the shape this module writes. A caller `changing` it never writes over one it can't read."""
+    path = folder / HISTORY / _STATES
+    log = read_state(path, dict, changing=changing)
     try:
-        log: Any = json.loads((folder / HISTORY / _STATES).read_text(encoding="utf-8"))
         states = log["states"]
         at = int(log["at"])
         if isinstance(states, list) and all(
@@ -123,8 +127,10 @@ def read_log(folder: Path) -> dict[str, Any]:
             told = log.get("told")
             found = {"states": states, "at": min(at, len(states) - 1)}
             return {**found, "told": told} if isinstance(told, str) else found
-    except (OSError, ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError):
         pass
+    if changing and log:
+        keep_damaged(path)
     return {"states": [], "at": -1}
 
 
@@ -183,7 +189,7 @@ def _timestamps(archive: ZipFile) -> dict[str, Any]:
 
 def remember_archive(folder: Path, deck: Path) -> None:
     """Preserve ZIP and chart metadata without retaining copies of the embedded assets."""
-    log = read_log(folder)
+    log = read_log(folder, changing=True)
     state = log["states"][log["at"]]
     workbooks = {}
     with ZipFile(deck) as archive:
@@ -258,18 +264,16 @@ def restore_archive(folder: Path, candidate: Path, state: dict[str, Any]) -> Non
 
 
 def set_position(folder: Path, at: int) -> None:
-    _write_log(folder, {**read_log(folder), "at": at})
+    _write_log(folder, {**read_log(folder, changing=True), "at": at})
 
 
 def mark_told(folder: Path, state: str) -> None:
     """Notes that coscribe was told about the pages as of `state` (a state's `dir`)."""
-    _write_log(folder, {**read_log(folder), "told": state})
+    _write_log(folder, {**read_log(folder, changing=True), "told": state})
 
 
 def _write_log(folder: Path, log: dict[str, Any]) -> None:
-    path = folder / HISTORY / _STATES
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(log, indent=1), encoding="utf-8")
+    write_state(folder / HISTORY / _STATES, log, indent=1)
 
 
 def _build_inputs(folder: Path) -> dict[str, Any]:

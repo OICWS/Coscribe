@@ -53,7 +53,7 @@ describe("a delivered note", () => {
   });
 });
 
-const sent = { kind: "user", id: "u1", text: "fix and watch it", turnIndex: 0, sentAt: sampleSentAt } as const;
+const sent = { kind: "user", messageId: "persisted", id: "u1", text: "fix and watch it", turnIndex: 0, sentAt: sampleSentAt } as const;
 
 function renderSent(actions: Partial<MessageActions> | null) {
   const value = actions && { edit: () => {}, rewind: () => {}, blocked: null, leavesChanges: new Set<number>(), ...actions };
@@ -80,9 +80,41 @@ describe("a sent message", () => {
     expect(html).toContain("Unavailable while working");
   });
 
+  it("offers no edit or rewind target for an unacknowledged or withheld user", () => {
+    for (const item of [{ ...sent, messageId: undefined }, { ...sent, requestId: "pending" }]) {
+      const html = renderToStaticMarkup(
+        <MessageActionsContext.Provider value={{ edit: () => {}, rewind: () => {}, blocked: null, leavesChanges: new Set<number>() }}>
+          <UserMessageView item={item} />
+        </MessageActionsContext.Provider>,
+      );
+      expect(html).toMatch(/aria-label="Rewind to here"[^>]* disabled=""/);
+      expect(html).toMatch(/aria-label="Edit"[^>]* disabled=""/);
+    }
+  });
+
   it("before a compaction shows only its time and Copy", () => {
     const html = renderSent(null);
     expect(html).not.toContain("Rewind to here");
     expect(html).toContain("Copy");
+  });
+});
+
+describe("rewinding a sent message", () => {
+  const actions = { rewind: () => {}, edit: () => {}, blocked: null, leavesChanges: new Set() } as unknown as MessageActions;
+  const sent = { id: "1", kind: "user", messageId: "persisted", text: "Compare", turnIndex: 0, images: ["data:a"], files: ["plan.csv"] } as const;
+  const page = (composerHasDraft: boolean) =>
+    renderToStaticMarkup(
+      <MessageActionsContext.Provider value={actions}>
+        <SteerActionsContext.Provider value={{ withdraw: () => {}, sendNow: () => {}, composerHasDraft }}>
+          <UserMessageView item={{ ...sent, images: [...sent.images], files: [...sent.files] }} />
+        </SteerActionsContext.Provider>
+      </MessageActionsContext.Provider>,
+    );
+  const rewind = (html: string) => html.match(/<button[^>]*aria-label="Rewind to here"[^>]*>/)?.[0] ?? "";
+
+  it("waits while the message box holds a draft it would mix with", () => {
+    expect(rewind(page(false))).toContain("Rewind");
+    expect(rewind(page(false))).not.toContain(` disabled=""`);
+    expect(rewind(page(true))).toContain(` disabled=""`);
   });
 });

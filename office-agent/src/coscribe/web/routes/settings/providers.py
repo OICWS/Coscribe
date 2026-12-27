@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import uuid
@@ -14,19 +13,21 @@ import httpx
 from dotenv import dotenv_values, set_key
 from fastapi import (
     APIRouter,
+    HTTPException,
 )
 
 from ....config import Settings
 from ....runtime import (
     HEADER_PREFIX,
+    EnvSaveError,
     delete_secret,
-    env_delete_secret_if_ref,
-    env_value_for_storage,
-    harden_file_permissions,
+    dotenv_path,
+    edit_env,
     request_headers,
     resolve_secret,
     store_secret,
 )
+from ....state_files import write_state
 from ...provider_catalog import (
     BUILTIN_CATALOG,
     BUILTIN_PROVIDERS,
@@ -47,26 +48,25 @@ from ..shared import _read_providers_raw
 from .provider_checks import check_provider_connection
 
 
-def _save_builtin_key(env_key: str, api_key: str) -> bool:
-    """Store a built-in provider's new key, or keep the saved one when `api_key` is blank.
-    False when it is blank and nothing is saved."""
-    if not api_key.strip():
-        return bool(os.environ.get(env_key))
-    set_key(".env", env_key, env_value_for_storage(f"builtin-provider:{env_key}", api_key))
-    harden_file_permissions(Path(".env"))
-    # os.environ gets the real value, not whatever .env just got (a keyring ref sentinel
-    # there) -- this live process needs the actual key now, not after the next
-    # resolve_env_keyring_refs() startup pass.
-    os.environ[env_key] = api_key
-    return True
-
-
-def _save_builtin(provider: dict[str, str], api_key: str, models: tuple[list[str], str]) -> bool:
-    """`_save_builtin_key`, then the models turned on and the default one."""
-    if not _save_builtin_key(provider["api_key_env"], api_key):
+def _save_builtin(
+    provider: dict[str, str], api_key: str, models: tuple[list[str], str], settings: Settings
+) -> bool:
+    key = provider["api_key_env"]
+    if not api_key.strip() and not os.environ.get(key):
         return False
-    set_key(".env", provider["models_env"], ",".join(models[0]))
-    set_key(".env", provider["default_model_env"], models[1])
+    default = f"{provider['key']}:{models[1]}"
+    with edit_env() as update:
+        if api_key.strip():
+            update.provider(key, api_key)
+        update.changes[provider["models_env"]] = ",".join(models[0])
+        update.changes[provider["default_model_env"]] = models[1]
+        if not settings.default_model:
+            update.changes["COSCRIBE_DEFAULT_MODEL"] = default
+    # SDKs read the live environment. Publish nothing to them before the file commits.
+    if api_key.strip():
+        os.environ[key] = api_key
+    if not settings.default_model:
+        settings.default_model = default
     return True
 
 
@@ -117,7 +117,7 @@ def _models_to_save(
     default = payload.default_model.strip()
     if not models and not default:
         if builtin is not None:
-            models, default = builtin_models(builtin, dotenv_values(".env"))
+            models, default = builtin_models(builtin, dotenv_values(dotenv_path()))
         else:
             models, default = (
                 custom_models(existing or {}),
@@ -243,9 +243,8 @@ def _saved_key(entry: dict[str, Any]) -> str:
         return ""
 
 
-async def _test_provider(
-    payload: ProviderTestRequest, providers_config_path: Path | None
-) -> ProviderTestResult:
+async def _test_provider(payload: ProviderTestRequest, settings: Settings) -> ProviderTestResult:
+    providers_config_path = settings.providers_config_path
     name = payload.name.strip()
     if _builtin_provider(name) is not None:
         return ProviderTestResult(error="Select a custom provider to run this test.")
@@ -276,7 +275,8 @@ async def _test_provider(
     }
     if payload.api_format is not None:
         config["api_format"] = payload.api_format
-    return ProviderTestResult(error=await check_provider_connection(config, model))
+    error = await check_provider_connection(config, model, settings.default_effort)
+    return ProviderTestResult(error=error)
 
 
 def _models_target(
@@ -392,8 +392,7 @@ def _save_custom_provider(
 
     raw["providers"][name] = entry
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    harden_file_permissions(path)
+    write_state(path, raw, indent=2, private=True)
     if state.settings.providers_config_path is None:
         state.settings.providers_config_path = path
         set_key(".env", "COSCRIBE_PROVIDERS_CONFIG_PATH", str(path))
@@ -413,6 +412,30 @@ def _default_to(settings: Settings, model: str) -> None:
         return
     settings.default_model = model
     set_key(".env", "COSCRIBE_DEFAULT_MODEL", model)
+
+
+def _remove_builtin(key: str) -> None:
+    try:
+        with edit_env() as update:
+            update.changes[key] = ""
+    except EnvSaveError:
+        raise HTTPException(503, "Could not remove the provider.") from None
+    os.environ.pop(key, None)
+
+
+def _add_builtin(
+    builtin: dict[str, str],
+    payload: ProviderUpdate,
+    models: tuple[list[str], str],
+    settings: Settings,
+) -> dict[str, Any]:
+    try:
+        if _save_builtin(builtin, payload.api_key, models, settings):
+            return {"restart_required": False, "rejected": {}}
+        reason = "api_key cannot be blank"
+    except EnvSaveError:
+        reason = "Could not save the provider. Check the settings file and keychain."
+    return {"restart_required": False, "rejected": {payload.name.strip(): reason}}
 
 
 def router(state: AppState) -> APIRouter:
@@ -441,7 +464,7 @@ def router(state: AppState) -> APIRouter:
     router.post("/api/providers/models")(get_provider_models)
 
     async def run_provider_test(payload: ProviderTestRequest) -> ProviderTestResult:
-        return await _test_provider(payload, settings.providers_config_path)
+        return await _test_provider(payload, settings)
 
     router.post("/api/providers/test")(run_provider_test)
 
@@ -450,10 +473,6 @@ def router(state: AppState) -> APIRouter:
         name = payload.name.strip()
         if not name:
             return {"restart_required": False, "rejected": {"name": "cannot be blank"}}
-        # A blank key on a provider already added keeps the saved one, so changing only its
-        # default model or base URL doesn't make the person type the key again.
-        blank_key = {"restart_required": False, "rejected": {name: "api_key cannot be blank"}}
-
         builtin = _builtin_provider(name)
         # Persist an absolute path so a later working directory cannot change the config file.
         path = settings.providers_config_path or Path("./providers.json").resolve()
@@ -463,12 +482,7 @@ def router(state: AppState) -> APIRouter:
             return {"restart_required": False, "rejected": {name: "models cannot be empty"}}
 
         if builtin is not None:
-            if not _save_builtin(builtin, payload.api_key, models):
-                return blank_key
-            _default_to(settings, f"{builtin['key']}:{models[1]}")
-            # Nothing caches the key: resolve_chat_model and the context-window lookup
-            # both build their client fresh on every call.
-            return {"restart_required": False, "rejected": {}}
+            return _add_builtin(builtin, payload, models, settings)
 
         problem = _save_custom_provider(state, path, raw, name, payload, models)
         if problem is None:
@@ -479,9 +493,7 @@ def router(state: AppState) -> APIRouter:
     async def remove_provider(name: str) -> dict[str, Any]:
         builtin = _builtin_provider(name)
         if builtin is not None:
-            env_delete_secret_if_ref(dotenv_values(".env").get(builtin["api_key_env"]))
-            set_key(".env", builtin["api_key_env"], "")
-            os.environ.pop(builtin["api_key_env"], None)
+            _remove_builtin(builtin["api_key_env"])
             return {"restart_required": False}
         if settings.providers_config_path is None or not settings.providers_config_path.is_file():
             return {"restart_required": False}
@@ -489,8 +501,7 @@ def router(state: AppState) -> APIRouter:
         removed = raw["providers"].pop(name, None)
         if removed is not None:
             delete_secret(removed.get("api_key"))
-        settings.providers_config_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-        harden_file_permissions(settings.providers_config_path)
+        write_state(settings.providers_config_path, raw, indent=2, private=True)
         context_window_client.deregister_custom_provider(name)
         return {"restart_required": False}
 

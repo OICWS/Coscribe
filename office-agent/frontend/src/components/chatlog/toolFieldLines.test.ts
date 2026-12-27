@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandOf, commandOutput, describeArgs, describeResult, rawJson } from "./toolFieldLines";
+import { describeArgs } from "./toolFieldLines";
 
 describe("describeArgs", () => {
   it("makes a line per argument with scalars as plain text", () => {
@@ -52,72 +52,5 @@ describe("describeArgs", () => {
 
   it("has no lines for no arguments", () => {
     expect(describeArgs({})).toEqual([]);
-  });
-});
-
-describe("describeResult", () => {
-  it("reads a JSON string as lines", () => {
-    expect(describeResult('{"merged":true,"message":"done"}')).toEqual({
-      kind: "lines",
-      lines: [
-        { name: "merged", value: "true", children: [] },
-        { name: "message", value: "done", children: [] },
-      ],
-    });
-  });
-
-  it("reads an object result as lines", () => {
-    expect(describeResult({ exit_code: 0 })).toEqual({
-      kind: "lines",
-      lines: [{ name: "exit_code", value: "0", children: [] }],
-    });
-  });
-
-  it("keeps text that is not JSON as it is, even when it starts like JSON", () => {
-    expect(describeResult("5 files changed")).toEqual({ kind: "text", text: "5 files changed" });
-    expect(describeResult("{not json")).toEqual({ kind: "text", text: "{not json" });
-  });
-
-  it("says so for an empty object", () => {
-    expect(describeResult({})).toEqual({ kind: "text", text: "(empty)" });
-  });
-});
-
-describe("rawJson", () => {
-  it("prints a value as JSON and a string as it is", () => {
-    expect(rawJson({ a: 1 })).toBe('{\n  "a": 1\n}');
-    expect(rawJson("text")).toBe("text");
-  });
-});
-
-describe("commandOf", () => {
-  it("reads the script of a script tool and the command of a shell tool", () => {
-    expect(commandOf("RunPython", { script: "print(1)", description: "x" })).toBe("print(1)");
-    expect(commandOf("run_code_command", { script: "ls" })).toBe("ls");
-    expect(commandOf("RunCommandInBackground", { command: "npm test" })).toBe("npm test");
-  });
-
-  it("is null for any other tool or a missing text", () => {
-    expect(commandOf("Read", { script: "x" })).toBeNull();
-    expect(commandOf("RunPython", {})).toBeNull();
-  });
-});
-
-describe("commandOutput", () => {
-  it("takes the output and exit code of a record, and a string as it is", () => {
-    expect(commandOutput({ output: "hi\n", exit_code: 2 })).toEqual({ output: "hi\n", exitCode: 2 });
-    expect(commandOutput("plain")).toEqual({ output: "plain", exitCode: null });
-  });
-
-  it("joins the stdout and stderr of a script", () => {
-    expect(commandOutput({ exit_code: 1, stdout: "a\n", stderr: "boom", timed_out: false })).toEqual({
-      output: "a\nboom",
-      exitCode: 1,
-    });
-    expect(commandOutput({ exit_code: 0, stdout: "", stderr: "" }).output).toBe("");
-  });
-
-  it("shows any other record as its fields", () => {
-    expect(commandOutput({ status: "started", task: { id: 3 } }).output).toBe("status: started\ntask:\n  id: 3");
   });
 });

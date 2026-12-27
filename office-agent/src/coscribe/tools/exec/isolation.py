@@ -32,6 +32,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -39,6 +40,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Literal
 
 from ...runtime import Environments, NetworkGuard
+from ...state_files import keep_damaged, read_state, write_state
 from . import _appcontainer
 from ._appcontainer import NETWORK_CAPABILITIES, ContainerProcess, ContainerUnavailable
 from .env_allowlist import child_env
@@ -51,6 +53,8 @@ _ACCESSES: tuple[Access, ...] = ("read", "write", "scratch")
 _RIGHTS: dict[Access, str] = {"read": "RX", "write": "RX,W", "scratch": "RX,W,D"}
 _REGISTRY = "folder-grants.json"
 _SELF_TEST = "isolation-self-test.json"
+# Generous for a cold machine: a first start under a virus scanner takes several seconds.
+_SELF_TEST_SECONDS = 60.0
 _lock = threading.Lock()
 
 
@@ -145,21 +149,19 @@ class FolderGrants:
     _grants: dict[tuple[str, Access], _Grant] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
+        # Saved again after most uses; a grant forgotten here would stay on the person's folder.
+        path = self.state_dir / _REGISTRY
+        raw = read_state(path, dict, changing=True)
         try:
-            raw = json.loads((self.state_dir / _REGISTRY).read_text(encoding="utf-8"))
             for entry in raw.get("grants", []):
                 grant = _Grant(**entry)
                 self._grants[grant.key()] = grant
-        except (OSError, ValueError, TypeError):
-            pass
+        except TypeError:
+            keep_damaged(path)
 
     def _save(self) -> None:
-        self.state_dir.mkdir(parents=True, exist_ok=True)
-        target = self.state_dir / _REGISTRY
         data = {"grants": [vars(g) for g in self._grants.values()]}
-        temp = target.with_suffix(".tmp")
-        temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
-        os.replace(temp, target)
+        write_state(self.state_dir / _REGISTRY, data, indent=1)
 
     def entries(self) -> list[tuple[str, Access]]:
         return [(g.path, g.access) for g in self._grants.values()]
@@ -397,9 +399,7 @@ def self_test(
             return cached
     key = _machine_key(python)
     result = _run_self_test(state_dir, python, runtime)
-    (state_dir / _SELF_TEST).write_text(
-        json.dumps({"key": key, "result": vars(result)}), encoding="utf-8"
-    )
+    write_state(state_dir / _SELF_TEST, {"key": key, "result": vars(result)})
     _tested[json.dumps(key, sort_keys=True)] = result
     return result
 
@@ -592,6 +592,32 @@ def denied_note(stderr: str) -> str:
     )
 
 
+def _output_of(proc: ContainerProcess, seconds: float) -> tuple[bytes, bytes]:
+    """What a process wrote to both pipes until it ended. One limit covers the reading and the
+    end: a process that hangs, or leaves a pipe open, is stopped and raises `TimeoutExpired`."""
+    until = time.monotonic() + seconds
+    out, err = bytearray(), bytearray()
+    # Both pipes at once: a child blocked on a full stderr would never finish stdout.
+    readers = [
+        threading.Thread(target=lambda s=stream, into=into: into.extend(s.read()), daemon=True)
+        for stream, into in ((proc.stdout, out), (proc.stderr, err))
+    ]
+    for reader in readers:
+        reader.start()
+    try:
+        for reader in readers:
+            reader.join(max(0.0, until - time.monotonic()))
+            if reader.is_alive():
+                raise subprocess.TimeoutExpired("the isolation test", seconds)
+        proc.wait(max(0.0, until - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        subprocess.run(  # noqa: S603, S607 -- our own child
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
+        )
+        raise
+    return bytes(out), bytes(err)
+
+
 def _run_self_test(state_dir: Path, python: Path, runtime: Sequence[Path]) -> SelfTest:
     state_dir.mkdir(parents=True, exist_ok=True)
     base = Path(tempfile.mkdtemp(prefix="isolation-test-", dir=state_dir)).resolve()
@@ -610,14 +636,7 @@ def _run_self_test(state_dir: Path, python: Path, runtime: Sequence[Path]) -> Se
                 {**child_env(), "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
                 isolation,
             )
-            # Both pipes at once: a child blocked on a full stderr would never finish stdout.
-            errors: list[bytes] = []
-            reader = threading.Thread(target=lambda: errors.append(proc.stderr.read()))
-            reader.start()
-            out = proc.stdout.read()
-            reader.join()
-            err = errors[0] if errors else b""
-            proc.wait(60)
+            out, err = _output_of(proc, _SELF_TEST_SECONDS)
         except (ContainerUnavailable, OSError, subprocess.TimeoutExpired) as exc:
             return SelfTest(False, "start a script in isolation", str(exc)[:300])
         rows = {}

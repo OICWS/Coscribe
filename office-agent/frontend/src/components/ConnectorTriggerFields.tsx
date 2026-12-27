@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { triggersText } from "../lib/triggersCopy";
+import { useEffect, useRef, useState } from "react";
 import { checkConnectorTool, getTools } from "../lib/rest";
 import { connectorLabel } from "../lib/runLabels";
 import { matchingField } from "../lib/itemFields";
@@ -32,9 +33,9 @@ function ConnectorPicker({
   const pick = (tool: string) => onChange({ ...form, tool, args: {}, inputsFrom: {}, trustUnmarked: false });
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-[var(--muted)]">Ask</span>
+      <span className="text-[var(--muted)]">{triggersText("ask")}</span>
       <SelectMenu
-        ariaLabel="Connector"
+        ariaLabel={triggersText("connector")}
         variant="field"
         className="w-40"
         value={server}
@@ -42,11 +43,11 @@ function ConnectorPicker({
         onChange={(name) => pick(tools.find((tool) => tool.category === `mcp:${name}` && tool.read_only)?.name ?? "")}
       />
       <SelectMenu
-        ariaLabel="Tool to ask"
+        ariaLabel={triggersText("toolToAsk")}
         variant="field"
         className="w-64"
         value={form.tool}
-        placeholder="Pick what to ask"
+        placeholder={triggersText("pickWhatToAsk")}
         options={own.map((tool) => ({
           value: tool.name,
           label: `${connectorToolLabel(tool.name)}${tool.read_only ? "" : " (may change things)"}`,
@@ -61,8 +62,8 @@ function UnmarkedNotice({ form, onChange }: { form: ScheduleForm; onChange: (for
   return (
     <ToggleRow
       className="items-start rounded-md border border-[var(--border)] p-2.5 text-[13px]"
-      label="It only reads: ask it every few minutes."
-      hint="Its connector doesn't say this tool only reads, so it could change something each time it's asked."
+      label={triggersText("itOnlyReadsAskItEvery")}
+      hint={triggersText("itsConnectorDoesnTSayThis")}
       on={form.trustUnmarked}
       onChange={(trustUnmarked) => onChange({ ...form, trustUnmarked })}
     />
@@ -110,15 +111,15 @@ function ToolArgs({
 
 function CheckResult({ result }: { result: ConnectorCheckResult }) {
   if ("error" in result && result.error) {
-    return <p className="text-xs text-[var(--danger)]">It couldn't be asked: {result.error}</p>;
+    return <p className="text-xs text-[var(--danger)]">{triggersText("itCouldnTBeAsked")} {result.error}</p>;
   }
   if (!("items" in result) || result.items === null) return null;
-  if (result.items.length === 0) return <p className="text-xs text-[var(--muted)]">It has nothing right now.</p>;
+  if (result.items.length === 0) return <p className="text-xs text-[var(--muted)]">{triggersText("itHasNothingRightNow")}</p>;
   return (
     <div className="text-xs text-[var(--muted)]">
       <p>
-        It has {result.count} {result.count === 1 ? "item" : "items"} now
-        {(result.count ?? 0) > result.items.length ? `; the first ${result.items.length}:` : ":"}
+        {triggersText("itemCount", { count: result.count ?? result.items.length })}
+        {(result.count ?? 0) > result.items.length ? triggersText("theFirst", { v1: result.items.length }) : ":"}
       </p>
       <ul className="mt-1 list-disc pl-5">
         {result.items.map((entry, index) => (
@@ -130,6 +131,8 @@ function CheckResult({ result }: { result: ConnectorCheckResult }) {
     </div>
   );
 }
+
+const questionOf = (form: ScheduleForm) => JSON.stringify([form.kind, form.tool, form.args]);
 
 /** The controls a "connector" schedule needs, under the Frequency row. */
 export function ConnectorTriggerFields({
@@ -152,16 +155,26 @@ export function ConnectorTriggerFields({
   const tool = tools?.find((entry) => entry.name === form.tool);
   const inputs = workflow?.inputs ?? [];
   const fields = result && "fields" in result ? (result.fields ?? {}) : {};
+  // The answer can come after another frequency, tool or argument was picked: it is about the
+  // question that was asked, and the form as it is then keeps everything else.
+  const latest = useRef<ScheduleForm | null>(form);
+  useEffect(() => {
+    latest.current = form;
+    return () => void (latest.current = null);
+  }, [form]);
   const check = async () => {
     setChecking(true);
+    const asked = questionOf(form);
     const found = await checkConnectorTool(form.tool, form.args, form.trustUnmarked);
     setChecking(false);
+    const now = latest.current;
+    if (!now || questionOf(now) !== asked) return;
     setResult(found);
     // What it found names the fields: an input not picked yet takes the one named like it, saved.
     if ("fields" in found && found.fields) {
       const paths = Object.keys(found.fields);
       const picked = Object.fromEntries(inputs.map((input) => [input.name, matchingField(input, paths)]));
-      onChange({ ...form, inputsFrom: { ...picked, ...form.inputsFrom } });
+      onChange({ ...now, inputsFrom: { ...picked, ...now.inputsFrom } });
     }
   };
   if (tools === null) return null;
@@ -169,7 +182,7 @@ export function ConnectorTriggerFields({
     <div className="flex w-full flex-col gap-2.5 pl-[6.5rem]">
       {tools.length === 0 ? (
         <p className="text-sm text-[var(--muted)]">
-          No connector is connected. Add one in Settings &gt; Connectors, then come back.
+          {triggersText("noConnectorIsConnectedAddOne")}
         </p>
       ) : (
         <ConnectorPicker tools={tools} form={form} onChange={onChange} />
@@ -177,7 +190,7 @@ export function ConnectorTriggerFields({
       {tool?.description && <p className="-mt-1 text-xs text-[var(--muted)]">{tool.description}</p>}
       {form.tool && tools.length > 0 && !tool && (
         <p className="text-xs text-[var(--danger)]">
-          {form.tool} isn't available now: its connector isn't connected, or the tool is blocked.
+          {form.tool} {triggersText("isnTAvailableNowItsConnector")}
         </p>
       )}
       {tool && !tool.read_only && <UnmarkedNotice form={form} onChange={onChange} />}
@@ -190,7 +203,7 @@ export function ConnectorTriggerFields({
             disabled={checking || (!tool.read_only && !form.trustUnmarked)}
             onClick={() => void check()}
           >
-            {checking ? "Checking…" : "Check now"}
+            {checking ? triggersText("checking") : triggersText("checkNow")}
           </button>
           <PerHour form={form} onChange={onChange} />
         </div>
@@ -198,8 +211,7 @@ export function ConnectorTriggerFields({
       {result && <CheckResult result={result} />}
       {tool && inputs.length > 0 && <InputsFromItem inputs={inputs} fields={fields} form={form} onChange={onChange} />}
       <p className="text-xs text-[var(--muted)]">
-        Each new item starts one run. What's there now is left alone; items that show up while Coscribe is closed run
-        after it starts. At most 3 run at once.
+        {triggersText("eachNewItemStartsOneRun")}
       </p>
     </div>
   );

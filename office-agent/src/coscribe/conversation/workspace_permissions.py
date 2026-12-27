@@ -63,6 +63,31 @@ def _path_matches(path: str, pattern: str) -> bool:
     return pattern.startswith("**/") and fnmatchcase(path, pattern[3:])
 
 
+def _matches_file_scope(
+    value: str,
+    root: Path,
+    pattern: str,
+    verdict: FolderVerdict,
+) -> bool:
+    # A path grant must cover both what was requested and where the file tool will
+    # actually write. A denial or question on either name still applies.
+    lexical = _path_matches(_normalized_path(value, root), pattern)
+    if lexical != (verdict == "allow"):
+        return lexical
+    try:
+        destination = (root / Path(value).expanduser()).resolve()
+        if verdict == "allow":
+            # A second hard-link name is unknown. On POSIX a backslash is a filename
+            # character even though permission patterns treat it as a separator.
+            if os.sep == "/" and "\\" in value:
+                return False
+            if destination.is_file() and destination.stat().st_nlink > 1:
+                return False
+        return _path_matches(_normalized_path(str(destination), root.resolve()), pattern)
+    except (OSError, RuntimeError, ValueError):
+        return verdict != "allow"
+
+
 def _search_matches(
     argument: str, verdict: FolderVerdict, args: dict[str, Any], root: Path
 ) -> bool:
@@ -103,7 +128,10 @@ class _Rule:
             if not isinstance(value, str):
                 continue
             if key in _PATH_ARGUMENTS:
-                if _path_matches(_normalized_path(value, root), self.argument):
+                if name in {"Write", "Edit", "MultiEdit"}:
+                    if _matches_file_scope(value, root, self.argument, verdict):
+                        return True
+                elif _path_matches(_normalized_path(value, root), self.argument):
                     return True
                 continue
             if verdict == "allow" and key in _COMMAND_ARGUMENTS and _CHAINING.search(value):

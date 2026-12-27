@@ -7,12 +7,11 @@ failed, stopped or test run never moves the memory on. Not under `scheduled_task
 
 from __future__ import annotations
 
-import json
-import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ...state_files import forget_state, read_state, write_state
 from ...workflow_spec import MemoryEntry, memory_value
 from ._trigger_files import trigger_file
 
@@ -23,12 +22,8 @@ class TaskMemory:
     def __init__(self, state_dir: str | Path) -> None:
         self.root = Path(state_dir) / "task_memory"
 
-    def entries(self, trigger_id: str) -> dict[str, dict[str, Any]]:
-        path = self._path(trigger_id)
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+    def entries(self, trigger_id: str, *, changing: bool = False) -> dict[str, dict[str, Any]]:
+        data = read_state(self._path(trigger_id), dict, changing=changing)
         return {str(k): v for k, v in data.items() if isinstance(v, dict) and "value" in v}
 
     def values(self, trigger_id: str) -> dict[str, Any]:
@@ -38,7 +33,7 @@ class TaskMemory:
         """Write what a finished run's remember steps staged."""
         if not values:
             return
-        entries = self.entries(trigger_id)
+        entries = self.entries(trigger_id, changing=True)
         at = datetime.now().isoformat(timespec="seconds")
         for name, value in values.items():
             entries[name] = {"value": value, "at": at, "by": by}
@@ -51,7 +46,7 @@ class TaskMemory:
         if entry is None:
             raise KeyError(f"This task doesn't remember {name!r}")
         kept = memory_value(name, entry.type, value)
-        entries = self.entries(trigger_id)
+        entries = self.entries(trigger_id, changing=True)
         if kept is None:
             entries.pop(name, None)
         else:
@@ -60,14 +55,10 @@ class TaskMemory:
         self._write(trigger_id, entries)
 
     def delete(self, trigger_id: str) -> None:
-        self._path(trigger_id).unlink(missing_ok=True)
+        forget_state(self._path(trigger_id))
 
     def _write(self, trigger_id: str, entries: dict[str, dict[str, Any]]) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        path = self._path(trigger_id)
-        tmp_path = path.with_suffix(".tmp")
-        tmp_path.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp_path, path)
+        write_state(self._path(trigger_id), entries, indent=2)
 
     def _path(self, trigger_id: str) -> Path:
         return trigger_file(self.root, trigger_id, ".json")

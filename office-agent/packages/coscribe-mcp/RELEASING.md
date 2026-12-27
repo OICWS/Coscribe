@@ -28,7 +28,9 @@ are not limited.
    exact engine pins, in both `version` fields of `server.json`, and adds a dated
    `## <version>` heading to `CHANGELOG.md`. `office-agent/scripts/mcp_release_version.py` checks
    that they agree, and that the README's `mcp-name:` line names the manifest's server.
-2. Merge it into `main`.
+2. Merge it into `main`. The README's install commands name the published version until the
+   maintainer decides to release: change them just before step 3, because the README becomes the
+   PyPI page.
 3. Actions → `MCP release` → Run workflow on `main`. It refuses a version that disagrees
    anywhere or that PyPI already has, builds the six wheels and sdists, and installs
    `coscribe-mcp==<version>` from them in a fresh environment on Linux and Windows.

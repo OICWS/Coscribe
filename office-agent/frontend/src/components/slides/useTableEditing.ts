@@ -17,10 +17,19 @@ export function useTableEditing(
   change: Change,
   /** The table being typed into, held by the editor because it decides how the slide is drawn. */
   [editing, setEditing]: [number | null, (at: number | null) => void],
+  /** The typing ended with the cells as they were. */
+  unchanged: () => void,
 ) {
   const editingRef = useRef<number | null>(null);
   // Where to put the caret once the table has been drawn with typeable cells.
   const first = useRef<{ x: number; y: number } | null | undefined>(undefined);
+  // The cells as typing found them, written the way they are written back (see useTextEditing).
+  const found = useRef<string | null>(null);
+  const written = (node: HTMLElement, at: number) => {
+    const probe = elementsOf(doc!)[at].cloneNode(true) as Element;
+    writeCells(node, probe);
+    return probe.innerHTML;
+  };
 
   const stop = () => {
     const at = editingRef.current;
@@ -28,15 +37,15 @@ export function useTableEditing(
     setEditing(null);
     const node = at === null ? null : nodes.current[at];
     if (at === null || !node || !doc) return;
-    const el = elementsOf(doc)[at];
-    const probe = el.cloneNode(true) as Element;
-    writeCells(node, probe);
-    if (probe.innerHTML !== el.innerHTML) change((els) => writeCells(node, els[at]), true);
+    // Left before the cells could be typed into: nothing was typed.
+    if (found.current !== null && written(node, at) !== found.current) change((els) => writeCells(node, els[at]), true);
+    else unchanged();
   };
 
   const start = (at: number, point?: { x: number; y: number }) => {
     editingRef.current = at;
     first.current = point ?? null;
+    if (editing !== at) found.current = null;
     setEditing(at);
   };
 
@@ -44,6 +53,7 @@ export function useTableEditing(
   useEffect(() => {
     if (editing === null || first.current === undefined) return;
     const node = nodes.current[editing];
+    if (node && doc && found.current === null) found.current = written(node, editing);
     const point = first.current;
     first.current = undefined;
     const cells = node ? Array.from(node.querySelectorAll("td,th")) as HTMLElement[] : [];

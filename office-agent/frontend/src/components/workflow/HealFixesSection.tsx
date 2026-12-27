@@ -1,3 +1,4 @@
+import { controlsText } from "../../lib/controlsCopy";
 import { valuesText } from "../../lib/valuesCopy";
 import { useState } from "react";
 import { patchScheduledTask } from "../../lib/rest";
@@ -53,7 +54,7 @@ export function HealFixesSection({
 
   return (
     <div className="mt-2 flex flex-col gap-1.5" data-testid="heal-fixes">
-      {savedNow && <div className="text-[13px]" data-testid="heal-fixes-saved">Saved into the task.</div>}
+      {savedNow && <div className="text-[13px]" data-testid="heal-fixes-saved">{controlsText("savedIntoTheTask")}</div>}
       {revision && (
         <>
           <div className="text-[13px]">{valuesText("keepTheseFixesSoTheNext")}</div>
@@ -65,7 +66,7 @@ export function HealFixesSection({
           ))}
           <div>
             <button type="button" className={primaryButton} disabled={saving} onClick={save}>
-              {saving ? valuesText("saving") : "Save into the task"}
+              {saving ? valuesText("saving") : controlsText("saveIntoTheTask")}
             </button>
           </div>
         </>

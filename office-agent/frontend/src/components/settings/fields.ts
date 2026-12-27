@@ -1,3 +1,5 @@
+import { ws } from "../../lib/workspacesCopy";
+
 export const DEFAULT_MODEL_KEY = "COSCRIBE_DEFAULT_MODEL";
 export const USER_NAME_KEY = "COSCRIBE_USER_NAME";
 
@@ -44,9 +46,9 @@ const DELETABLE_DIRS_KEY = "COSCRIBE_EXTRA_DELETABLE_DIRS";
 export type DirPermission = "read" | "read-write" | "read-write-delete";
 
 export const DIR_PERMISSION_OPTIONS = [
-  { value: "read", label: "Read only" },
-  { value: "read-write", label: "Read and write" },
-  { value: "read-write-delete", label: "Read, write and delete" },
+  { value: "read", get label() { return ws("readOnly"); } },
+  { value: "read-write", get label() { return ws("rw"); } },
+  { value: "read-write-delete", get label() { return ws("rwd"); } },
 ] as const;
 
 

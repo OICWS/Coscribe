@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from coscribe_pptx.slide_removal import remove_slides
 from coscribe_pptx.xmlns import R_NS
 
 if TYPE_CHECKING:
@@ -95,8 +96,6 @@ def adjust_template_content_slides(
     identical clone of the same design, so which specific content slide
     is duplicated from doesn't affect the result); shrinking removes
     trailing content slides, keeping the earlier one(s)."""
-    from pptx.oxml.ns import qn
-
     content_positions = [i for i, role in enumerate(slide_roles) if role == "content"]
     n_fixed = len(slide_roles) - len(content_positions)
     n_content_needed = target_count - n_fixed
@@ -132,11 +131,7 @@ def adjust_template_content_slides(
 
     if n_content_needed < n_content_current:
         to_remove = set(content_positions[n_content_needed:])
-        sld_id_elements = list(sld_id_lst)
-        for index in sorted(to_remove, reverse=True):
-            r_id = sld_id_elements[index].get(qn("r:id"))
-            prs.part.drop_rel(r_id)
-            sld_id_lst.remove(sld_id_elements[index])
+        remove_slides(prs, to_remove)
         return [role for i, role in enumerate(slide_roles) if i not in to_remove]
 
     return slide_roles

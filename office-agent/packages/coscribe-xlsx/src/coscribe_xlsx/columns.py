@@ -59,6 +59,8 @@ def sheet_spans(sheet: Worksheet, width_starts: set[int]) -> list[Span]:
             "outlineLevel": dimension.outlineLevel or 0,
             "collapsed": bool(dimension.collapsed),
         }
+        if dimension.bestFit:
+            look["bestFit"] = True
         spans.append(
             Span(
                 first,

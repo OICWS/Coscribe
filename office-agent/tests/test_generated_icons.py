@@ -327,6 +327,7 @@ def test_title_then_grouped_icon_keeps_source_and_history(tmp_path: Path, named:
 
 def test_text_save_refuses_unrelated_rebuild_change(tmp_path: Path, monkeypatch) -> None:
     from coscribe.tools.office.pptx import save_slide
+    from coscribe.tools.office.pptx.engine import local_edit
     from coscribe.tools.office.pptx.engine.panel_check import PanelCheck
     from coscribe.tools.office.pptx.engine.panel_revision import UnexpectedChange
 
@@ -334,6 +335,7 @@ def test_text_save_refuses_unrelated_rebuild_change(tmp_path: Path, monkeypatch)
     parts, _ = _read(deck)
     before = _snapshot(tmp_path)
     capture = PanelCheck.capture
+    monkeypatch.setattr(local_edit, "plan", lambda *_: None)
 
     def corrupt(check, prs):
         [label] = prs.slides[0].element.xpath(".//a:t")

@@ -91,7 +91,7 @@ def candidate(base: str, heads: str) -> str:
     return current
 
 
-def prepare(base: str, heads: str) -> None:
+def fetch_heads(heads: str) -> None:
     for entry in heads.split():
         number, sha = entry.split(":")
         git(
@@ -104,6 +104,10 @@ def prepare(base: str, heads: str) -> None:
         )
         if git("rev-parse", "FETCH_HEAD") != sha:
             raise ValueError(f"#{number} changed. Restart the batch.")
+
+
+def prepare(base: str, heads: str) -> None:
+    fetch_heads(heads)
     commit = candidate(base, heads)
     parent = git("rev-parse", f"{commit}^1^{{tree}}")
     tree = git("rev-parse", f"{commit}^{{tree}}")

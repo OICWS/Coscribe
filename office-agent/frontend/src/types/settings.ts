@@ -1,15 +1,10 @@
 import type { StepRecord, TaskMemoryValues, Workflow } from "./workflow";
 
-/**
- * REST request/response shapes for the settings panel, hand-encoded from
- * coscribe/web/app.py the same way types/wire.ts encodes the WS
- * contract. Field names/optionality match the backend's actual dict
- * shapes exactly (see that file's endpoint handlers), not app.js's
- * assumptions about them.
- */
+/** Settings REST types are maintained by hand. Match the fields and optional values
+ * returned by the handlers in coscribe/web/routes/settings. */
 
 // ---------------------------------------------------------------------
-// Config (the General and Environments pages)
+// Config, including the immediate Web search preference on the Providers page
 // ---------------------------------------------------------------------
 
 export interface MaskedKey {
@@ -41,6 +36,7 @@ export interface ConfigResponse {
   COSCRIBE_SIDE_MODEL: string | null;
   COSCRIBE_CODE_MODULE_ENABLED: string | null;
   COSCRIBE_PROMPT_SUGGESTIONS: string | null;
+  COSCRIBE_PAID_WEB_SEARCH_ENABLED?: "true" | "false";
   COSCRIBE_ALLOW_BYPASS_MODE: string | null;
   COSCRIBE_DEFAULT_PERMISSION_MODE: string | null;
   COSCRIBE_BACKGROUND_AGENTS: string | null;
@@ -563,8 +559,8 @@ export interface CreateScheduledTaskPayload {
   prompt: string;
   weekday?: number;
   day_of_month?: number;
-  start_date?: string;
-  model?: string;
+  start_date?: string | null;
+  model?: string | null;
   approval_mode?: ApprovalMode;
   max_steps?: number;
   notes_enabled?: boolean;

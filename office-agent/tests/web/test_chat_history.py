@@ -11,6 +11,7 @@ pytest.importorskip("langgraph", reason="needs the langgraph_spike extra install
 from langchain_core.messages import (
     AIMessage,
 )
+from langchain_core.messages.ai import UsageMetadata
 
 from coscribe.tools import TaskToolkit
 
@@ -245,14 +246,14 @@ def test_compacted_history_can_be_reloaded_after_switching_threads(
             assert ws.receive_json()["entries"] == []
 
 
-def test_edit_and_rewind_after_compaction_use_visible_message_indices(
+def test_edit_and_rewind_after_compaction_use_the_active_messages(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     model = FakeToolCallingChatModel(
         responses=[AIMessage(content=text) for text in ("a", "b", "private summary", "c", "d")]
     )
     with _client_lg(tmp_path, monkeypatch, model) as client:
-        with client.websocket_connect("/ws/compact_edit") as ws:
+        with client.websocket_connect("/ws/compact_edit?identity=1") as ws:
             ws.receive_json()
             ws.receive_json()
             for text in ("original a", "original b"):
@@ -260,12 +261,25 @@ def test_edit_and_rewind_after_compaction_use_visible_message_indices(
                 _receive_until(ws, "tasks_changed")
             ws.send_json({"type": "user_message", "text": "/compact"})
             assert ws.receive_json()["type"] == "compacted"
-            ws.send_json({"type": "user_message", "text": "next"})
-            _receive_until(ws, "tasks_changed")
-            ws.send_json({"type": "edit_message", "index": 0, "text": "amended"})
+            ws.send_json({"type": "user_message", "text": "next", "request_id": "select"})
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            target = {"view_id": saved["view_id"], "message_id": saved["message_id"]}
+            ws.send_json(
+                {"type": "edit_message", **target, "request_id": "edit", "text": "amended"}
+            )
             events = _receive_until(ws, "tasks_changed")
             assert any(event.get("text") == "d" for event in events)
-            ws.send_json({"type": "rewind_message", "index": 0})
+            [amended] = [e for e in events if e["type"] == "message_saved"]
+            assert amended["message_id"] != saved["message_id"]
+            ws.send_json(
+                {
+                    "type": "rewind_message",
+                    "view_id": amended["view_id"],
+                    "message_id": amended["message_id"],
+                }
+            )
             assert ws.receive_json()["type"] == "rewound"
         with client.websocket_connect("/ws/compact_edit") as ws:
             ws.receive_json()
@@ -289,15 +303,20 @@ def test_editing_an_earlier_message_drops_every_turn_after_it(
         ]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        with client.websocket_connect("/ws/t_edit_old") as ws:
+        with client.websocket_connect("/ws/t_edit_old?identity=1") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
-            ws.send_json({"type": "user_message", "text": "hello"})
-            _receive_until(ws, "tasks_changed")
+            ws.send_json({"type": "user_message", "text": "hello", "request_id": "select"})
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            target = {"view_id": saved["view_id"], "message_id": saved["message_id"]}
             ws.send_json({"type": "user_message", "text": "how are you"})
             _receive_until(ws, "tasks_changed")
 
-            ws.send_json({"type": "edit_message", "index": 0, "text": "hello, edited"})
+            ws.send_json(
+                {"type": "edit_message", **target, "request_id": "edit", "text": "hello, edited"}
+            )
             _receive_until(ws, "tasks_changed")
 
         with client.websocket_connect("/ws/t_edit_old") as ws:
@@ -322,7 +341,7 @@ def test_edit_message_rejects_an_out_of_range_index(
             error = ws.receive_json()
 
     assert error["type"] == "error"
-    assert "No such message to edit" in error["message"]
+    assert "Refresh or update Coscribe" in error["message"]
 
 
 def test_rewind_message_truncates_without_regenerating(
@@ -337,25 +356,28 @@ def test_rewind_message_truncates_without_regenerating(
         responses=[AIMessage(content="hi there!"), AIMessage(content="nice to hear")]
     )
     with _client_lg(tmp_path, monkeypatch, fake_model) as client:
-        with client.websocket_connect("/ws/t_rewind1") as ws:
+        with client.websocket_connect("/ws/t_rewind1?identity=1") as ws:
             ws.receive_json()  # state
             ws.receive_json()  # history
             ws.send_json({"type": "user_message", "text": "hello"})
             _receive_until(ws, "tasks_changed")
-            ws.send_json({"type": "user_message", "text": "how are you"})
-            _receive_until(ws, "tasks_changed")
+            ws.send_json({"type": "user_message", "text": "how are you", "request_id": "select"})
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            target = {"view_id": saved["view_id"], "message_id": saved["message_id"]}
 
-            # index 1 -- the second turn -- rewound. Only that turn's own
+            # Rewind the second turn. Only that turn's own
             # "how are you"/"nice to hear" is discarded; the first turn is
             # untouched, and nothing regenerates in its place.
-            ws.send_json({"type": "rewind_message", "index": 1})
+            ws.send_json({"type": "rewind_message", **target})
             rewound = ws.receive_json()
 
         with client.websocket_connect("/ws/t_rewind1") as ws:
             ws.receive_json()  # state
             history = ws.receive_json()
 
-    assert rewound == {"type": "rewound", "index": 1}
+    assert rewound == {"type": "rewound", "index": 1, **target}
     assert _unstamped(history["entries"]) == [
         {"kind": "user", "text": "hello"},
         {"kind": "agent", "text": "hi there!"},
@@ -377,7 +399,7 @@ def test_rewind_message_rejects_an_out_of_range_index(
             error = ws.receive_json()
 
     assert error["type"] == "error"
-    assert "No such message to rewind" in error["message"]
+    assert "Refresh or update Coscribe" in error["message"]
 
 
 def test_grpc_metadata_overflow_recovers_by_rebuilding_the_agent_and_retrying(
@@ -460,13 +482,423 @@ def test_a_finished_turn_prunes_superseded_checkpoints_and_paging_still_works(
             _receive_until(ws, "tasks_changed")
             # The prune runs in the background once the turn lets go of the lock.
             deadline = time.monotonic() + 10
-            while count() > 3 and time.monotonic() < deadline:
+            while count() > 4 and time.monotonic() < deadline:
                 time.sleep(0.05)
             remaining = count()
             ws.send_json({"type": "load_older_messages"})
             older = ws.receive_json()
 
-    assert remaining <= 3
+    assert remaining <= 4
     assert [e["text"] for e in older["entries"] if e["kind"] == "user"] == [
         f"turn {i}" for i in range(4)
     ]
+
+
+PICTURE = "data:image/png;base64,iVBORw0KGgo="
+
+
+def test_an_edit_of_the_words_keeps_the_pictures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_model = FakeToolCallingChatModel(
+        responses=[AIMessage(content="seen"), AIMessage(content="seen again")]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_edit_picture?identity=1") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            ws.send_json(
+                {
+                    "type": "user_message",
+                    "text": "What is this",
+                    "images": [PICTURE],
+                    "request_id": "select",
+                }
+            )
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            target = {"view_id": saved["view_id"], "message_id": saved["message_id"]}
+            ws.send_json(
+                {
+                    "type": "edit_message",
+                    **target,
+                    "request_id": "edit",
+                    "text": "What is marked here",
+                }
+            )
+            _receive_until(ws, "tasks_changed")
+
+        with client.websocket_connect("/ws/t_edit_picture") as ws:
+            ws.receive_json()  # state
+            history = ws.receive_json()
+
+    assert history["entries"][0]["text"] == "What is marked here"
+    assert history["entries"][0]["images"] == [PICTURE]
+
+
+@pytest.mark.parametrize("command", ["/compact", "/clear"])
+def test_the_context_figure_is_not_left_at_what_it_was_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    usage = UsageMetadata(
+        input_tokens=49_000,
+        output_tokens=1_000,
+        total_tokens=50_000,
+        input_token_details={"cache_read": 20_000},
+    )
+    fake_model = FakeToolCallingChatModel(
+        responses=[
+            AIMessage(content="one " * 500, usage_metadata=usage),
+            AIMessage(content="two " * 500, usage_metadata=usage),
+            AIMessage(content="short summary"),
+            AIMessage(
+                content="next",
+                usage_metadata=UsageMetadata(
+                    input_tokens=14_000, output_tokens=10, total_tokens=14_010
+                ),
+            ),
+        ]
+    )
+    with _client_lg(tmp_path, monkeypatch, fake_model) as client:
+        with client.websocket_connect("/ws/t_usage") as ws:
+            ws.receive_json()  # state
+            ws.receive_json()  # history
+            for text in ("turn one", "turn two"):
+                ws.send_json({"type": "user_message", "text": text})
+                _receive_until(ws, "tasks_changed")
+            url = "/api/threads/t_usage/context-breakdown"
+            before = client.get(url).json()
+            assert before["total_tokens"] == 50_000 and before["cache_read_tokens"] == 20_000
+            ws.send_json({"type": "user_message", "text": command})
+            if command == "/compact":
+                saved = _receive_until(ws, "compacted")[-1]["tokens_saved"]
+                reported = ws.receive_json()
+                assert saved > 0
+                assert reported["type"] == "usage" and reported["total_is_estimated"] is True
+                assert reported["total_tokens"] == 50_000 - saved
+            else:
+                _receive_until(ws, "cleared")
+            after = client.get(url).json()
+            assert not after["has_usage"] and "cache_read_tokens" not in after
+            if command == "/compact":
+                assert after["total_tokens"] == reported["total_tokens"]
+                ws.send_json({"type": "user_message", "text": "continue"})
+                _receive_until(ws, "tasks_changed")
+                fresh = client.get(url).json()
+                assert fresh["total_tokens"] == 14_010 and fresh["has_usage"]
+                assert not fresh["total_is_estimated"]
+
+    assert after["total_tokens"] < 50_000
+    assert after["total_is_estimated"] is True
+
+
+@pytest.mark.parametrize("command", ["/compact", "/clear"])
+def test_context_forgets_old_memory_even_without_reported_usage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    (tmp_path / "MEMORY.md").write_text("Use a short title.")
+    model = FakeToolCallingChatModel(responses=[AIMessage(content="ok") for _ in range(3)])
+    url = "/api/threads/notes/context-breakdown"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/notes") as ws:
+            _receive_until(ws, "history")
+            for text in ("one", "two"):
+                ws.send_json({"type": "user_message", "text": text})
+                _receive_until(ws, "tasks_changed")
+            before = client.get(url).json()
+            assert not before["has_usage"]
+            assert any(g["key"] == "memory_files" for g in before["groups"])
+            ws.send_json({"type": "user_message", "text": command})
+            _receive_until(ws, "compacted" if command == "/compact" else "cleared")
+            after = client.get(url).json()
+            assert all(g["key"] != "memory_files" for g in after["groups"])
+
+
+def test_saved_identity_survives_equal_text_edit_rewind_and_reload(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage(text) for text in ("one", "two", "three")]
+    )
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/stable?identity=1"
+        with client.websocket_connect(path) as ws:
+            view = _receive_until(ws, "history")[-1]["view_id"]
+            ids = []
+            for request in ("first", "second"):
+                ws.send_json({"type": "user_message", "text": "same", "request_id": request})
+                events = _receive_until(ws, "tasks_changed")
+                [saved] = [event for event in events if event["type"] == "message_saved"]
+                assert saved["view_id"] == view and saved["request_id"] == request
+                assert saved["message_id"] == model.received[-1][-1].id
+                ids.append(saved["message_id"])
+            assert ids[0] != ids[1]
+        with client.websocket_connect(path) as ws:
+            history = _receive_until(ws, "history")[-1]
+            assert [e["message_id"] for e in history["entries"] if e["kind"] == "user"] == ids
+            assert history["view_id"] != view
+            ws.send_json(
+                {
+                    "type": "edit_message",
+                    "text": "edited",
+                    "request_id": "edit",
+                    "message_id": ids[1],
+                    "view_id": history["view_id"],
+                }
+            )
+            [saved] = [
+                e for e in _receive_until(ws, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            assert saved["request_id"] == "edit" and saved["message_id"] not in ids
+            assert [m.id for m in model.received[-1] if m.type == "human"] == [
+                ids[0],
+                saved["message_id"],
+            ]
+            ws.send_json(
+                {
+                    "type": "rewind_message",
+                    "message_id": saved["message_id"],
+                    "view_id": saved["view_id"],
+                }
+            )
+            assert ws.receive_json() == {
+                "type": "rewound",
+                "index": 1,
+                "message_id": saved["message_id"],
+                "view_id": saved["view_id"],
+            }
+        with client.websocket_connect(path) as ws:
+            entries = _receive_until(ws, "history")[-1]["entries"]
+            assert [e["text"] for e in entries] == ["same", "one"]
+            assert entries[0]["message_id"] == ids[0]
+        assert len(model.received) == 3
+
+
+@pytest.mark.parametrize("legacy_first", [True, False])
+def test_stale_ordinal_and_mixed_selectors_never_retarget_after_replacement(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    legacy_first: bool,
+) -> None:
+    model = FakeToolCallingChatModel(responses=[AIMessage("one"), AIMessage("two")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        path = "/ws/windows"
+        with client.websocket_connect(path) as seed:
+            _receive_until(seed, "history")
+            seed.send_json({"type": "user_message", "text": "before"})
+            _receive_until(seed, "tasks_changed")
+        paths = [path, path + "?identity=1"]
+        if not legacy_first:
+            paths.reverse()
+        with (
+            client.websocket_connect(paths[0]) as first,
+            client.websocket_connect(paths[1]) as last,
+        ):
+            legacy, modern = (first, last) if legacy_first else (last, first)
+            old = _receive_until(legacy, "history")[-1]
+            assert "message_id" not in old["entries"][0] and "view_id" not in old
+            shown = _receive_until(modern, "history")[-1]
+            key = shown["entries"][0]["message_id"]
+            for invalid in (
+                {"index": 0},
+                {"index": 0, "message_id": key},
+                {"message_id": ""},
+                {"message_id": "missing"},
+            ):
+                modern.send_json({"type": "rewind_message", "view_id": shown["view_id"], **invalid})
+                assert modern.receive_json()["type"] == "error"
+                replay = modern.receive_json()
+                assert (
+                    replay["view_id"] != shown["view_id"] and replay["entries"] == shown["entries"]
+                )
+                shown = replay
+            modern.send_json(
+                {
+                    "type": "edit_message",
+                    "message_id": key,
+                    "text": "after",
+                    "request_id": "new",
+                    "view_id": shown["view_id"],
+                }
+            )
+            events = _receive_until(last, "tasks_changed")
+            if last is legacy:
+                assert all(e["type"] != "message_saved" for e in events)
+                events = [modern.receive_json()]
+            [saved] = [e for e in events if e["type"] == "message_saved"]
+            assert saved["message_id"] != key and saved["request_id"] == "new"
+            for _ in range(2):
+                legacy.send_json({"type": "rewind_message", "index": 0})
+                assert legacy.receive_json()["type"] == "error"
+                replay = legacy.receive_json()
+                assert "view_id" not in replay
+                assert [e["text"] for e in replay["entries"]] == ["after", "two"]
+        with client.websocket_connect(path + "?identity=1") as ws:
+            assert (
+                _receive_until(ws, "history")[-1]["entries"][0]["message_id"] == saved["message_id"]
+            )
+        assert len(model.received) == 2
+
+
+def test_legacy_replay_cannot_confirm_a_delayed_unpersisted_ordinal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model = FakeToolCallingChatModel(responses=[AIMessage("one")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/unconfirmed") as ws:
+            _receive_until(ws, "history")
+            ws.send_json({"type": "user_message", "text": "/plan"})
+            _receive_until(ws, "state")
+            ws.send_json({"type": "user_message", "text": "persisted"})
+            _receive_until(ws, "tasks_changed")
+            for _ in range(2):
+                ws.send_json({"type": "rewind_message", "index": 0})
+                assert ws.receive_json()["type"] == "error"
+                replay = ws.receive_json()
+                assert [e["text"] for e in replay["entries"]] == ["persisted", "one"]
+        with client.websocket_connect("/ws/unconfirmed") as fresh:
+            _receive_until(fresh, "history")
+            fresh.send_json({"type": "rewind_message", "index": 0})
+            assert fresh.receive_json()["type"] == "error"
+            assert [e["text"] for e in fresh.receive_json()["entries"]] == ["persisted", "one"]
+        assert len(model.received) == 1
+
+
+@pytest.mark.parametrize("lang", ["en", "zh-CN"])
+def test_reconnected_ordinal_cannot_edit_or_rewind_a_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lang: str
+) -> None:
+    """A tab can flush a queued action after receiving a completely fresh replay."""
+    monkeypatch.chdir(tmp_path)
+    model = FakeToolCallingChatModel(responses=[AIMessage(s) for s in ("one", "two", "three")])
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        client.post("/api/config", json={"updates": {"COSCRIBE_UI_LANGUAGE": lang}})
+        path = "/ws/delayed"
+        with client.websocket_connect(path) as old:
+            _receive_until(old, "history")
+            old.send_json({"type": "user_message", "text": "original"})
+            _receive_until(old, "tasks_changed")
+        with client.websocket_connect(path + "?identity=1") as other:
+            visible = _receive_until(other, "history")[-1]
+            original = visible["entries"][0]["message_id"]
+            other.send_json(
+                {
+                    "type": "edit_message",
+                    "message_id": original,
+                    "view_id": visible["view_id"],
+                    "request_id": "replace",
+                    "text": "replacement",
+                }
+            )
+            [receipt] = [
+                e for e in _receive_until(other, "tasks_changed") if e["type"] == "message_saved"
+            ]
+            assert receipt["message_id"] != original
+        with client.websocket_connect(path) as old:
+            replay = _receive_until(old, "history")[-1]
+            assert [e["text"] for e in replay["entries"]] == ["replacement", "two"]
+            assert "view_id" not in replay
+            for frame in (
+                {"type": "edit_message", "index": 0, "text": "stale"},
+                {"type": "rewind_message", "index": 0},
+                {
+                    "type": "rewind_message",
+                    "message_id": receipt["message_id"],
+                    "view_id": receipt["view_id"],
+                },
+            ):
+                old.send_json(frame)
+                error = old.receive_json()
+                assert error["type"] == "error"
+                assert (
+                    "刷新页面或更新 Coscribe" if lang == "zh-CN" else "Refresh or update Coscribe"
+                ) in error["message"]
+                assert old.receive_json() == replay
+            assert len(model.received) == 2
+            old.send_json({"type": "user_message", "text": "continue"})
+            _receive_until(old, "tasks_changed")
+        with client.websocket_connect(path + "?identity=1") as current:
+            entries = _receive_until(current, "history")[-1]["entries"]
+            assert entries[0]["message_id"] == receipt["message_id"]
+            assert [e["text"] for e in entries] == ["replacement", "two", "continue", "three"]
+        assert len(model.received) == 3
+
+
+@pytest.mark.parametrize("edit", [False, True])
+def test_failed_reply_still_allows_changing_its_saved_input_on_the_same_socket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, edit: bool
+) -> None:
+    class FailsOnce(FakeToolCallingChatModel):
+        failed: bool = False
+
+        def _stream(self, *args, **kwargs):
+            if self.i == 1 and not self.failed:
+                self.failed = True
+                raise ValueError("Synthetic provider error")
+            yield from super()._stream(*args, **kwargs)
+
+    model = FailsOnce(responses=[AIMessage("first reply"), AIMessage("edited reply")])
+    path = "/ws/failed-reply?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            view = _receive_until(ws, "history")[-1]["view_id"]
+            keys = []
+            for request, end in (("first", "tasks_changed"), ("second", "error")):
+                ws.send_json({"type": "user_message", "text": "same", "request_id": request})
+                events = _receive_until(ws, end)
+                [saved] = [event for event in events if event["type"] == "message_saved"]
+                assert saved["view_id"] == view and saved["request_id"] == request
+                keys.append(saved["message_id"])
+            assert model.failed and keys[0] != keys[1]
+            target = {"message_id": keys[1], "view_id": view}
+            if edit:
+                ws.send_json(
+                    {"type": "edit_message", "text": "new", "request_id": "edit", **target}
+                )
+                while (event := ws.receive_json())["type"] != "message_saved":
+                    assert event["type"] != "error"
+                assert event["request_id"] == "edit" and event["message_id"] not in keys
+                keys[1] = event["message_id"]
+                _receive_until(ws, "tasks_changed")
+            else:
+                ws.send_json({"type": "rewind_message", **target})
+                assert ws.receive_json() == {"type": "rewound", "index": 1, **target}
+                keys.pop()
+        with client.websocket_connect(path) as ws:
+            entries = _receive_until(ws, "history")[-1]["entries"]
+            assert [e["message_id"] for e in entries if e["kind"] == "user"] == keys
+            assert [e["text"] for e in entries] == ["same", "first reply"] + (
+                ["new", "edited reply"] if edit else []
+            )
+        assert model.i == (2 if edit else 1)
+
+
+def test_a_pending_approval_still_blocks_rewinding_a_saved_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .helpers import _tool_call
+
+    call = _tool_call("waiting", "Write", {"path": "sample.txt", "content": "draft"})
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage("first reply"), AIMessage("", tool_calls=[call]), AIMessage("denied")]
+    )
+    path = "/ws/approval-before-rewind?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            view = _receive_until(ws, "history")[-1]["view_id"]
+            ws.send_json({"type": "user_message", "text": "first", "request_id": "one"})
+            events = _receive_until(ws, "tasks_changed")
+            [key] = [e["message_id"] for e in events if e["type"] == "message_saved"]
+            ws.send_json({"type": "user_message", "text": "write", "request_id": "two"})
+            pending = _receive_until(ws, "approval_required")[-1]
+            ws.send_json({"type": "rewind_message", "message_id": key, "view_id": view})
+            assert ws.receive_json()["type"] == "error"
+            replay = _receive_until(ws, "history")[-1]
+            assert replay["entries"][0]["message_id"] == key
+            assert _receive_until(ws, "approval_required")[-1]["id"] == pending["id"]
+            ws.send_json({"type": "approval_response", "id": pending["id"], "approved": False})
+            events = _receive_until(ws, "tasks_changed")
+            assert [e["text"] for e in events if e["type"] == "agent_message"] == ["denied"]
+        assert model.i == 3 and not (tmp_path / "workspace" / "sample.txt").exists()

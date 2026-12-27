@@ -1,3 +1,5 @@
+import { runText } from "../../lib/runCopy";
+import { canvasText } from "../../lib/canvasCopy";
 import { useContext, useEffect, useRef, useState } from "react";
 import type { WorkflowDraftEntry, WorkflowTestResult } from "../../lib/transcriptGrouping";
 import { DraftCardsContext, draftStatus, type Status } from "./draftCards";
@@ -19,7 +21,7 @@ import { StepKindTile } from "./parts";
 import { Screenshot } from "./Screenshot";
 
 function failedTitle(result: WorkflowTestResult): string {
-  return result.steps.find((s) => s.id === result.failed_step)?.title ?? result.failed_step ?? "a step";
+  return result.steps.find((s) => s.id === result.failed_step)?.title ?? result.failed_step ?? canvasText("aStep");
 }
 
 function StatusLine({ status }: { status: Status }) {
@@ -29,14 +31,14 @@ function StatusLine({ status }: { status: Status }) {
       return (
         <span className={`${base} text-[var(--success)]`}>
           <CheckCircleIcon className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Saved to “{status.name}”</span>
+          <span className="truncate">{canvasText("savedTo")}{status.name}”</span>
         </span>
       );
     case "testing":
       return (
         <span className={`${base} text-[var(--fg)]`} data-testid="draft-testing">
           <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-[color-mix(in_srgb,var(--fg)_15%,transparent)] border-t-[var(--accent)] motion-reduce:animate-none" />
-          Testing {status.done}/{status.total}
+          {canvasText("testing")} {status.done}/{status.total}
           <span className="ml-1 h-1 w-24 overflow-hidden rounded-full bg-[var(--card-bg)]">
             <span
               className="block h-full rounded-full bg-[var(--accent)] transition-[width]"
@@ -49,14 +51,14 @@ function StatusLine({ status }: { status: Status }) {
       return (
         <span className={`${base} text-[var(--success)]`}>
           <CheckCircleIcon className="h-3.5 w-3.5 shrink-0" />
-          Tested · every step passed in {status.result.seconds}s
+          {canvasText("testedEveryStepPassedIn")} {status.result.seconds}{canvasText("s")}
         </span>
       );
     case "approval":
       return (
         <span className={`${base} text-[var(--warning)]`}>
           <AlertCircleIcon className="h-3.5 w-3.5 shrink-0" />
-          Tested up to an approval step, where a test stops
+          {canvasText("testedUpToAnApprovalStep")}
         </span>
       );
     case "irreversible":
@@ -64,8 +66,7 @@ function StatusLine({ status }: { status: Status }) {
         <span className={`${base} text-[var(--warning)]`}>
           <AlertCircleIcon className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">
-            Tested up to “{status.result.stopped_before?.title ?? "a step that can't be undone"}”, which a test
-            doesn't send
+            {canvasText("testedUpTo")}{status.result.stopped_before?.title ?? canvasText("aStepThatCanTBe")}{canvasText("whichATestDoesnTSend")}
           </span>
         </span>
       );
@@ -73,11 +74,11 @@ function StatusLine({ status }: { status: Status }) {
       return (
         <span className={`${base} text-[var(--danger)]`}>
           <XCircleIcon className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Test failed at “{failedTitle(status.result)}”</span>
+          <span className="truncate">{canvasText("testFailedAt")}{failedTitle(status.result)}”</span>
         </span>
       );
     default:
-      return <span className={`${base} text-[var(--muted)]`}>Not tested yet</span>;
+      return <span className={`${base} text-[var(--muted)]`}>{canvasText("notTestedYet")}</span>;
   }
 }
 
@@ -93,8 +94,8 @@ function MemoryEvidence({ result }: { result: WorkflowTestResult }) {
   if (!result.ended && kept.length === 0) return null;
   return (
     <div className="rounded-lg border border-[var(--border)] px-3 py-2 text-[13px]" data-testid="draft-test-memory">
-      {result.ended && <div>Nothing to do this time: a check ended the run quietly.</div>}
-      {kept.length > 0 && <div className="text-[var(--muted)]">A real run would keep for the next one:</div>}
+      {result.ended && <div>{canvasText("nothingToDoThisTimeA")}</div>}
+      {kept.length > 0 && <div className="text-[var(--muted)]">{canvasText("aRealRunWouldKeepFor")}</div>}
       {kept.map(([name, value]) => (
         <div key={name} className="min-w-0 truncate">
           {name}: <span className="text-[var(--muted)]">{memoryPreview(value)}</span>
@@ -130,7 +131,7 @@ function Evidence({ result }: { result: WorkflowTestResult }) {
                 </span>
                 <span className="shrink-0 tabular-nums text-[var(--muted)]">
                   {file.rows !== undefined && file.columns !== undefined
-                    ? `${file.rows} rows × ${file.columns} columns · `
+                    ? canvasText("rowsColumns", { v1: file.rows, v2: file.columns })
                     : ""}
                   {formatSize(file.size)}
                 </span>
@@ -138,16 +139,16 @@ function Evidence({ result }: { result: WorkflowTestResult }) {
             ))}
           </ul>
         )}
-        {result.screenshot && <Screenshot name={result.screenshot} alt="The page the test ended on" />}
+        {result.screenshot && <Screenshot name={result.screenshot} alt={canvasText("thePageTheTestEndedOn")} />}
       </div>
     </div>
   );
 }
 
 function stepMark(status: string | undefined) {
-  if (status === "running") return <span aria-label="Running" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-500 motion-reduce:animate-none" />;
+  if (status === "running") return <span aria-label={canvasText("running")} className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-500 motion-reduce:animate-none" />;
   if (status === "not_taken" || status === "skipped") return (
-    <svg aria-label={status === "not_taken" ? "Not selected" : "Skipped"} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]">
+    <svg aria-label={status === "not_taken" ? canvasText("notSelected") : canvasText("skipped")} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]">
       <circle cx="12" cy="12" r="9" /><path d="M8 12h8" />
     </svg>
   );
@@ -181,8 +182,8 @@ function Steps({ entry, result }: { entry: WorkflowDraftEntry; result: WorkflowT
   const byId = new Map((result?.steps ?? []).map((s) => [s.id, s]));
   const stepById = new Map(placed.map(({ step }) => [step.id, step]));
   const summary = [
-    `${placed.length} ${placed.length === 1 ? "step" : "steps"}`,
-    inputs > 0 ? `${inputs} ${inputs === 1 ? "input" : "inputs"} asked each run` : "no inputs",
+    runText("stepCount", { count: placed.length }),
+    inputs > 0 ? canvasText("inputs", { count: inputs }) : canvasText("noInputs"),
   ].join(" · ");
   return (
     <div className="mt-3">
@@ -215,11 +216,11 @@ function Steps({ entry, result }: { entry: WorkflowDraftEntry; result: WorkflowT
               >
                 <span aria-label={status} className="flex h-5 w-5 shrink-0 items-center justify-center">{stepMark(status) ?? <StepKindTile step={step} size="sm" />}</span>
                 <span className={`min-w-0 flex-1 break-words ${running ? "draft-step-sheen" : ""}`}>{step.title}</span>
-                {path && <span className="max-w-[35%] text-right text-[10px] text-[var(--muted)]">{path}{status === "not_taken" ? " · not selected" : selected ? " · selected" : ""}</span>}
-                {status === "waiting" && <span className="text-xs text-[var(--warning)]">{step.kind === "approval" || step.kind === "ask" ? "Waiting for you" : "Waiting"}</span>}
+                {path && <span className="max-w-[35%] text-right text-[10px] text-[var(--muted)]">{path}{status === "not_taken" ? canvasText("notSelected589") : selected ? canvasText("selected") : ""}</span>}
+                {status === "waiting" && <span className="text-xs text-[var(--warning)]">{step.kind === "approval" || step.kind === "ask" ? canvasText("waitingForYou") : canvasText("waiting")}</span>}
                 {current?.passes && <span className="shrink-0 text-xs tabular-nums text-[var(--muted)]">{current.passes.done}/{current.passes.total ?? "…"}</span>}
                 {tested?.seconds != null && (
-                  <span className="ml-auto shrink-0 tabular-nums text-xs text-[var(--muted)]">{tested.seconds}s</span>
+                  <span className="ml-auto shrink-0 tabular-nums text-xs text-[var(--muted)]">{tested.seconds}{canvasText("s")}</span>
                 )}
               </li>
             );
@@ -237,7 +238,7 @@ function StillWorking() {
   return (
     <span className="flex items-center gap-1.5 text-[13px] text-[var(--muted)]" data-testid="draft-in-the-works">
       <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)] motion-reduce:animate-none" />
-      AI is still testing and fixing this. You can review it once it's done.
+      {canvasText("aiIsStillTestingAndFixing")}
     </span>
   );
 }
@@ -250,7 +251,7 @@ function ContinueButton({ onContinue }: { onContinue?: () => void }) {
       disabled={!onContinue}
       onClick={() => onContinue?.()}
     >
-      Continue in chat
+      {canvasText("continueInChat")}
     </button>
   );
 }
@@ -265,7 +266,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
       <div className="flex min-w-0 items-center gap-2 text-[13px] text-[var(--muted)]">
         <WorkflowIcon className="h-3.5 w-3.5 shrink-0" />
         <span className="min-w-0 truncate">
-          Earlier draft: <span className="text-[var(--fg)]">{entry.name}</span> -- a newer one follows
+          {canvasText("earlierDraft")} <span className="text-[var(--fg)]">{entry.name}</span> {canvasText("aNewerOneFollows")}
         </span>
         <button
           type="button"
@@ -273,7 +274,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
           className="shrink-0 rounded-md px-1.5 py-0.5 hover:bg-[var(--card-bg)] hover:text-[var(--fg)]"
           onClick={() => cards.onReview?.(entry)}
         >
-          Review
+          {canvasText("review")}
         </button>
       </div>
     );
@@ -293,7 +294,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
     >
       <div className="mb-2 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
         <WorkflowIcon className="h-3.5 w-3.5" />
-        {revision ? "Workflow changes" : "Fixed workflow draft"}
+        {revision ? canvasText("workflowChanges") : canvasText("fixedWorkflowDraft")}
       </div>
       <div className="font-medium">{entry.name}</div>
       <div className="mt-1">
@@ -304,7 +305,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
 
       {entry.changes.length > 0 && !revision && (
         <div className="mt-3 text-xs font-medium uppercase tracking-wide text-[var(--muted)]">
-          Changed since the last draft
+          {canvasText("changedSinceTheLastDraft")}
         </div>
       )}
       {entry.changes.length > 0 && (
@@ -325,7 +326,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
             disabled={!cards.onOpenTask}
             onClick={() => cards.onOpenTask?.(status.triggerId)}
           >
-            Open task
+            {canvasText("openTask")}
           </button>
         ) : working ? (
           <StillWorking />
@@ -337,7 +338,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
               disabled={!cards.onReview}
               onClick={() => cards.onReview?.(entry)}
             >
-              {revision ? "Review changes" : "Review and save"}
+              {revision ? canvasText("reviewChanges") : canvasText("reviewAndSave")}
             </button>
             {entry.draftId && (
               <button
@@ -346,7 +347,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
                 disabled={!cards.onTestAgain || busy}
                 onClick={() => cards.onTestAgain?.(entry)}
               >
-                Test again
+                {canvasText("testAgain")}
               </button>
             )}
             <ContinueButton onContinue={cards.onContinue} />
@@ -355,7 +356,7 @@ export function WorkflowDraftCard({ entry }: { entry: WorkflowDraftEntry }) {
         {entry.notes.length > 0 && status.kind !== "saved" && !working && (
           <span className="ml-auto flex items-center gap-1.5 text-[13px] text-[var(--muted)]">
             <AlertCircleIcon className="h-3.5 w-3.5 text-[var(--warning)]" />
-            {entry.notes.length} {entry.notes.length === 1 ? "thing" : "things"} worth checking
+            {canvasText("notes", { count: entry.notes.length })}
           </span>
         )}
       </div>

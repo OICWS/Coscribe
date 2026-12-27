@@ -65,6 +65,10 @@ def _cells(workbook: Callable[[bool], Any], formula: str) -> list[Any]:
     if not (left <= right <= 16384 and top <= bottom <= 1048576):
         raise ValueError("range outside the worksheet")
     book = workbook(True)
+    if sheet not in book.sheetnames:
+        # Excel finds a sheet whatever the case of its name, and allows no two that differ in it.
+        alike = [name for name in book.sheetnames if name.casefold() == sheet.casefold()]
+        sheet = alike[0] if len(alike) == 1 else sheet
     bounds = dict(min_row=top, max_row=bottom, min_col=left, max_col=right)
     values = []
     for row in book[sheet].iter_rows(**bounds):

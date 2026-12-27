@@ -1,4 +1,13 @@
 {
+  "paidSearchTitle": "Web search",
+  "paidSearchSwitch": "Use paid search from my chat model provider",
+  "paidSearchDescription": "On by default. For supported direct connections, the account for the model selected in this chat pays for searches. Only the search terms are sent. If paid search is off, unavailable or returns no results, Coscribe uses free search engines.",
+  "paidSearchDeepSeekPrice": "DeepSeek charges US$0.75 per 1,000 successful searches. Empty results and failures are free.",
+  "paidSearchZaiPrice": "Z.AI (international) charges US$0.01 per search.",
+  "paidSearchFetchNote": "This switch affects WebSearch only. WebFetch may still use the existing separately billed DeepSeek fallback to read a web page.",
+  "paidSearchChecking": "Checking paid search setting…",
+  "paidSearchUnknown": "Could not confirm whether paid search is on or off.",
+  "paidSearchRetry": "Check again",
   "gateway": "e.g. my-gateway",
   "removeHint": "\"{name}\" and its stored API key will be removed. Any thread or workflow still using it will fail until you add it again.",
   "confirm": "Remove provider?",

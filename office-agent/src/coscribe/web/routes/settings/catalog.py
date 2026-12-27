@@ -48,7 +48,9 @@ def router(state: AppState) -> APIRouter:
 
     @router.get("/api/commands")
     async def get_commands() -> list[dict[str, str]]:
-        commands = list(FIXED_COMMANDS)
+        # Marked, so that the page says what they do in its own language; a skill's text is its
+        # author's.
+        commands = [{**command, "source": "app"} for command in FIXED_COMMANDS]
         for skill in load_builtin_skills() + load_skills(settings.skills_dir):
             # skill.slug, not skill.name -- "name" here means "the literal
             # token typed after /", same as every FIXED_COMMANDS entry

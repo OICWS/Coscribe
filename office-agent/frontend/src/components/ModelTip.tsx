@@ -1,5 +1,5 @@
+import { useLayoutEffect, useRef, type ComponentType, type SVGProps } from "react";
 import { chat } from "../lib/chatCopy";
-import type { ComponentType, SVGProps } from "react";
 import { createPortal } from "react-dom";
 import { inputCards, modelFacts, outputCards, providerCards } from "../lib/modelMarks";
 import type { ModelRow } from "../types/settings";
@@ -7,7 +7,7 @@ import { EyeIcon, FileTextIcon, GlobeIcon } from "./icons";
 import { ImageIcon, MicIcon, VideoIcon } from "./modelIcons";
 
 export interface ModelTipAnchor {
-  rect: DOMRect;
+  anchor: Element;
   row: ModelRow;
   /** The provider's title, shown after the model's name. */
   provider: string;
@@ -46,24 +46,46 @@ function Cards({ title, labels }: { title: string; labels: string[] }) {
   );
 }
 
-/** What a hovered model can do, beside it: fixed to the viewport, so a menu's or a list's own
- * scrolling can't clip it; on the other side when the preferred one has no room. */
-export function ModelTip({ tip }: { tip: ModelTipAnchor | null }) {
-  if (!tip) return null;
-  const { rect, row, provider } = tip;
-  const roomRight = rect.right + GAP + WIDTH <= window.innerWidth;
-  const roomLeft = rect.left - GAP - WIDTH >= 0;
+function placeTip(tip: ModelTipAnchor, card: HTMLDivElement) {
+  const rect = tip.anchor.getBoundingClientRect();
+  const { clientWidth: viewportWidth, clientHeight: viewportHeight } = document.documentElement;
+  const width = Math.min(WIDTH, Math.max(1, viewportWidth - 2 * GAP));
+  card.style.width = `${width}px`;
+  // Measure after constraining the width, since the capability rows can wrap.
+  const height = card.getBoundingClientRect().height;
+  const roomRight = rect.right + GAP + width <= viewportWidth - GAP;
+  const roomLeft = rect.left - GAP - width >= GAP;
   const onLeft = tip.side === "left" ? roomLeft || !roomRight : !roomRight;
-  const style = {
-    top: rect.top + rect.height / 2,
-    width: WIDTH,
-    ...(onLeft ? { right: window.innerWidth - rect.left + GAP } : { left: rect.right + GAP }),
-  };
+  const left = onLeft ? rect.left - GAP - width : rect.right + GAP;
+  const top = rect.top + (rect.height - height) / 2;
+  card.style.left = `${Math.max(GAP, Math.min(left, viewportWidth - GAP - width))}px`;
+  card.style.top = `${Math.max(GAP, Math.min(top, viewportHeight - GAP - height))}px`;
+}
+
+/** Portaled so the menu cannot clip the tip; keep it within the viewport when it fits. */
+export function ModelTip({ tip }: { tip: ModelTipAnchor | null }) {
+  const card = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = card.current;
+    if (!tip || !element) return;
+    const place = () => placeTip(tip, element);
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    observer.observe(tip.anchor);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [tip]);
+  if (!tip) return null;
+  const { row, provider } = tip;
   return createPortal(
     <div
+      ref={card}
       role="tooltip"
-      className="pointer-events-none fixed z-[1000] flex -translate-y-1/2 flex-col gap-3 rounded-xl bg-[var(--fg)] px-3.5 py-3 text-[13px] leading-snug text-[var(--bg)] shadow-[var(--shadow)]"
-      style={style}
+      className="pointer-events-none fixed z-[1000] flex flex-col gap-3 rounded-xl bg-[var(--fg)] px-3.5 py-3 text-[13px] leading-snug text-[var(--bg)] shadow-[var(--shadow)]"
     >
       <div>
         <span className="font-medium">{row.name}</span>

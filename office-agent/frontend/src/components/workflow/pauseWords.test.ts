@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { setLocale } from "../../lib/i18n";
+import { afterEach, describe, expect, it } from "vitest";
 import type { AskStep, WaitStep, WorkflowInput } from "../../types/workflow";
 import {
+  fieldTypeLabels,
   answeredWords,
   applyAskQuick,
   applyWaitQuick,
@@ -85,5 +87,33 @@ describe("a wait step in words", () => {
     const now = new Date(2026, 10, 2, 9, 0);
     expect(untilWords(new Date(2026, 10, 2, 17, 0).toISOString(), now)).toBe("today at 17:00");
     expect(untilWords(new Date(2026, 10, 3, 9, 0).toISOString(), now)).toBe("tomorrow at 09:00");
+  });
+});
+
+it("switches quick-edit field types and wait descriptions without changing user labels", () => {
+  const timed = ask({ timeout_hours: 24, on_timeout: "defaults" });
+  expect(fieldTypeLabels().number).toBe("Number");
+  try {
+    setLocale("zh-CN");
+    expect(fieldTypeLabels().number).toBe("数字");
+    expect(plainDetail(timed, inputs)).toContain("“Amount”和“Note”");
+    expect(askTimeoutWords(timed)).toBe("等待 1 天后，使用默认值继续");
+    expect(untilWords(new Date(2026, 10, 2, 17).toISOString(), new Date(2026, 10, 2))).toBe("今天 17:00");
+  } finally {
+    setLocale("en");
+  }
+  expect(fieldTypeLabels().number).toBe("Number");
+});
+
+describe("an ask step's value kinds", () => {
+  afterEach(() => setLocale("en"));
+
+  it("follow a language change made after the module loaded", () => {
+    expect(fieldTypeLabels().text).toBe("Text");
+    setLocale("zh-CN");
+    expect(fieldTypeLabels().text).toBe("文本");
+    const kind = askQuickFields(ask(), inputs).find((field) => field.key === "field:0:type");
+    expect(kind?.value).toBe(fieldTypeLabels().number);
+    expect(kind?.value).not.toBe("Number");
   });
 });

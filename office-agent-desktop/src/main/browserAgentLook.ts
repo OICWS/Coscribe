@@ -18,7 +18,19 @@ export function pageText(action: string, args: Record<string, unknown>): unknown
   const clean = (text: string) => text.replace(/[ \t ]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
   if (action === "viewport") return { width: window.innerWidth, height: window.innerHeight };
   const near = String(args.near ?? "").trim();
-  if (!near) return { text: clean(document.body?.innerText ?? "").slice(0, Number(args.page_chars)) };
+  // Offsets refer to the normalized text, in JavaScript string (UTF-16) units.
+  // Keep the old limit and never cut a supplementary character in half.
+  const portion = (text: string, limit: number) => {
+    const requested = Number(args.start ?? 0);
+    let start = Math.min(requested, text.length);
+    const insidePair = (i: number) => i > 0 && i < text.length &&
+      /[\uD800-\uDBFF]/.test(text[i - 1]) && /[\uDC00-\uDFFF]/.test(text[i]);
+    if (insidePair(start)) start--;
+    let end = Math.min(start + limit, text.length);
+    if (insidePair(end)) end--;
+    return { text: text.slice(start, end), start, end, total_chars: text.length };
+  };
+  if (!near) return portion(clean(document.body?.innerText ?? ""), Number(args.page_chars));
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
@@ -30,7 +42,7 @@ export function pageText(action: string, args: Record<string, unknown>): unknown
       && (getComputedStyle(el).display.startsWith("inline") || clean(el.innerText) === near)) {
       el = el.parentElement;
     }
-    return { text: clean(el.innerText).slice(0, Number(args.chars)) };
+    return portion(clean(el.innerText), Number(args.chars));
   }
   return { text: null };
 }
@@ -49,13 +61,16 @@ export async function look(page: PageActions, wc: WebContents, cdp: TabCdp): Pro
 
 /** The text around `near` (or the whole page's), once it is there. */
 export async function readText(page: PageActions, cdp: TabCdp, args: Record<string, unknown>, waitS: number): Promise<Record<string, unknown>> {
+  const start = Number(args.start ?? 0);
+  if (!Number.isSafeInteger(start) || start < 0) throw new Error("start must be a nonnegative safe integer.");
   const deadline = Date.now() + waitS * 1000;
   for (;;) {
     page.checkStop();
-    const { text } = await cdp
-      .agent<{ text: string | null }>(cdp.main, "read", { near: args.near ?? "", chars: TEXT_CHARS, page_chars: PAGE_CHARS }, pageText)
-      .catch(() => ({ text: null }));
-    if (text !== null) return { text };
+    const part = await cdp
+      .agent<{ text: string; start: number; end: number; total_chars: number } | { text: null }>(
+        cdp.main, "read", { near: args.near ?? "", chars: TEXT_CHARS, page_chars: PAGE_CHARS, start }, pageText)
+      .catch(() => ({ text: null } as const));
+    if (part.text !== null) return part;
     if (cdp.dialog) throw new Error(page.describeDialog(cdp.dialog));
     if (Date.now() >= deadline) throw new Error(`"${args.near}" didn't appear on the page within ${waitS}s.`);
     await new Promise((resolve) => setTimeout(resolve, 500));

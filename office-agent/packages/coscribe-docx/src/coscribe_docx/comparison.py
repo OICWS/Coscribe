@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
 
 from .fields import Fields, W, compare_fields
+from .text_map import SYMBOLS
 
 
 @dataclass
@@ -64,6 +65,25 @@ def _separate_text(node: Any, words: list[str]) -> Any:
     return tag, attrs, value, tuple(_separate_text(child, words) for child in children)
 
 
+def anchor_parts(node: Any, inside: str = "") -> Iterator[str]:
+    """The same anchor from a live XML paragraph or its verification field."""
+    if isinstance(node, tuple):
+        tag, _, value, children = node
+    else:
+        tag, value, children = node.tag, node.text, node
+        # The field map has already separated inner text boxes and properties.
+        if inside and tag in (W + "p", W + "pPr", W + "sectPr"):
+            return
+    if tag == W + "t":
+        yield value or ""
+    elif inside == W + "r" and tag in SYMBOLS:
+        # A soft hyphen shows only where a line happens to end.
+        yield SYMBOLS[tag].strip("\u00ad")
+    else:
+        for child in children:
+            yield from anchor_parts(child, tag)
+
+
 _WRAPPERS = {
     W + name for name in ("hyperlink", "fldSimple", "sdt", "sdtContent", "smartTag", "ins", "del")
 }
@@ -73,17 +93,17 @@ _Span = tuple[Any, ...]
 def _span_keys(markup: Any) -> list[_Span | None]:
     """Keep the ancestry of each w:t in the same order as _separate_text."""
     keys: list[_Span | None] = []
-    field_boundary = 0
+    boundary = 0
 
-    def visit(node: Any, context: _Span | None, position: int) -> None:
-        nonlocal field_boundary
+    def visit(node: Any, context: _Span | None, position: int, inside: str) -> None:
+        nonlocal boundary
         tag, attrs, _, children = node
         if tag == W + "t":
-            keys.append(None if context is None else (field_boundary, context))
+            keys.append(None if context is None else (boundary, context))
             return
-        if tag == W + "fldChar":
-            # Complex fields use sibling markers, sometimes inside the same run.
-            field_boundary += 1
+        if inside == W + "r" and tag not in (W + "rPr", W + "lastRenderedPageBreak"):
+            # Text cannot pass a tab, a break, a picture or a field's marker unnoticed.
+            boundary += 1
         if context is not None:
             if tag == W + "r":
                 properties = next((child for child in children if child[0] == W + "rPr"), None)
@@ -95,9 +115,9 @@ def _span_keys(markup: Any) -> list[_Span | None]:
             elif tag != W + "p":
                 context = None
         for i, child in enumerate(children):
-            visit(child, context, i)
+            visit(child, context, i, tag)
 
-    visit(markup, (), 0)
+    visit(markup, (), 0, "")
     return keys
 
 
@@ -146,7 +166,9 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
     gaps = []
     ids = _identities(before)
     saved = _identities(after)
-    counts = Counter(saved.values())
+    # Hexadecimal IDs differing only in case still identify the same paragraph.
+    old_counts = Counter(v.upper() for v in ids.values() if v is not None)
+    counts = Counter(v.upper() for v in saved.values() if v is not None)
     by_id: dict[str, list[str]] = defaultdict(list)
     by_text: dict[str, list[str]] = defaultdict(list)
     targets = tuple(targets)
@@ -155,9 +177,7 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
         if identity is not None:
             by_id[identity].append(i)
         if need_text:
-            words: list[str] = []
-            _separate_text(before[f"paragraph {i}"], words)
-            by_text["".join(words)].append(i)
+            by_text["".join(anchor_parts(before[f"paragraph {i}"]))].append(i)
 
     bound: set[str] = set()
     for number, target in enumerate(targets, 1):
@@ -174,7 +194,10 @@ def compare(original: bytes, candidate: bytes, targets: Iterable[Target] = ()) -
         if (
             index not in saved
             or saved[index] != identity
-            or (identity is not None and (len(by_id[identity]) != 1 or counts[identity] != 1))
+            or (
+                identity is not None
+                and (old_counts[identity.upper()] != 1 or counts[identity.upper()] != 1)
+            )
             or (identity is None and before["body structure"] != after["body structure"])
         ):
             gaps.append(f"Unverified paragraph identity at target {number}")

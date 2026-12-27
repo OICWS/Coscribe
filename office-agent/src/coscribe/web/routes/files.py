@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeVar
 
 from fastapi import (
     APIRouter,
@@ -17,6 +18,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response
 
+from ... import tools
 from ...conversation import ChatFiles, viewer_file
 from ...runtime import Environments
 from ...tools import (
@@ -56,16 +58,6 @@ def _upload_folder(filename: str, *, pasted: bool) -> str:
     return next((kind for kind, suffixes in _KINDS.items() if suffix in suffixes), "other")
 
 
-def _unique_upload_path(folder: Path, filename: str) -> Path:
-    # A name never changes once the model has the path, so a second file with it gets a new one.
-    candidate = folder / filename
-    stem, suffix, counter = candidate.stem, candidate.suffix, 1
-    while candidate.exists():
-        candidate = folder / f"{stem} ({counter}){suffix}"
-        counter += 1
-    return candidate
-
-
 def _upload_name(filename: str, *, pasted: bool) -> str:
     if pasted:
         suffix = Path(filename).suffix.lower() or ".png"
@@ -77,9 +69,10 @@ def _upload_name(filename: str, *, pasted: bool) -> str:
 def _save_upload(root: Path, filename: str, content: bytes, *, pasted: bool) -> Path:
     folder = root / ".coscribe" / "uploads" / _upload_folder(filename, pasted=pasted)
     folder.mkdir(parents=True, exist_ok=True)
-    path = _unique_upload_path(folder, _upload_name(filename, pasted=pasted))
-    path.write_bytes(content)
-    return path
+    # A name never changes once the model has the path, so a second file with it gets a new one.
+    return tools.document_files.publish_new(
+        folder / _upload_name(filename, pasted=pasted), lambda draft: draft.write_bytes(content)
+    )
 
 
 def _png_in(folder: Path, name: str) -> Response:
@@ -87,6 +80,25 @@ def _png_in(folder: Path, name: str) -> Response:
     if not _PREVIEW_NAME_RE.fullmatch(name) or not path.is_file():
         return JSONResponse({"error": "not found"}, status_code=404)
     return FileResponse(path, media_type="image/png")
+
+
+_Result = TypeVar("_Result")
+
+
+async def _viewer_read(
+    scope: WorkspaceScope, path: str, source: Path, read: Callable[[], _Result]
+) -> _Result:
+    def check() -> None:
+        if scope.viewer_source(path) != source:
+            raise PermissionError
+
+    def worker() -> _Result:
+        check()
+        return read()
+
+    result = await asyncio.to_thread(worker)
+    check()
+    return result
 
 
 async def _spreadsheet_response(
@@ -100,10 +112,18 @@ async def _spreadsheet_response(
     from ..spreadsheet_preview import WorkbookTooLarge, read_spreadsheet
 
     try:
-        found = scope.resolve(path)
+        found = scope.viewer_source(path)
         if found.suffix.lower() != ".xlsx" or not found.is_file():
             return JSONResponse({"error": "This workbook could not be found."}, status_code=404)
-        preview = await asyncio.to_thread(read_preview, read_spreadsheet, found, sheet)
+
+        def check_source() -> None:
+            if scope.viewer_source(path) != found:
+                raise PermissionError
+
+        preview = await asyncio.to_thread(
+            read_preview, read_spreadsheet, found, sheet, check_source=check_source
+        )
+        check_source()
     except PermissionError:
         return JSONResponse({"error": "This workbook cannot be accessed."}, status_code=403)
     except WorkbookTooLarge:
@@ -129,7 +149,8 @@ async def _file_scope(
 ) -> WorkspaceScope:
     if not thread_id:
         return WorkspaceScope(state.settings.workspace_root)
-    current = (await state.get_session(thread_id)).workspace_scope()
+    session = await state.get_session(thread_id)
+    current = session.workspace_scope()
     if include_grants:
         grants = Environments(state.settings.state_dir).thread_folders(thread_id)
         current = WorkspaceScope(
@@ -151,6 +172,15 @@ async def _file_scope(
             extra_readable=scope.extra_readable,
             extra_writable=[p for p in current.extra_writable if p in scope.extra_readable],
         )
+    if not include_grants:
+        # Only the viewer follows the live selection. A running turn keeps
+        # its own workspace until the user applies a change.
+        def live() -> WorkspaceScope | None:
+            if state.sessions.get(thread_id) is not session:
+                return None
+            return state.thread_files.review_scope(thread_id, session.workspace_scope())
+
+        scope.viewer_scope = live
     return scope
 
 
@@ -185,9 +215,26 @@ def _cell_routes(router: APIRouter, state: AppState) -> None:
     router.add_api_route(base + "/{draft_id}/apply", apply_cells, methods=["POST"])
 
 
+def _attachment_pdf(scope: WorkspaceScope, path: str) -> tuple[WorkspaceScope, Path] | JSONResponse:
+    try:
+        file_path = scope.viewer_source(path)
+    except PermissionError:
+        return JSONResponse({"error": "Path is outside the workspace."}, status_code=400)
+    if file_path.suffix.lower() != ".pdf" or not file_path.is_file():
+        return JSONResponse({"error": "No such PDF."}, status_code=404)
+    return scope, file_path
+
+
 def _viewer_route(router: APIRouter, state: AppState) -> None:
     async def get_open_file(thread_id: str, path: str) -> JSONResponse:
-        opened = await asyncio.to_thread(viewer_file, await _file_scope(state, thread_id), path)
+        scope = await _file_scope(state, thread_id)
+        try:
+            source = scope.viewer_source(path)
+            opened = await _viewer_read(
+                scope, path, source, lambda: viewer_file(scope, str(source))
+            )
+        except (OSError, ValueError, RuntimeError):
+            opened = None
         if opened is None:
             return JSONResponse({"error": "Could not verify the open file."}, status_code=404)
         return JSONResponse(opened, headers={"Cache-Control": "no-store"})
@@ -228,23 +275,16 @@ def router(state: AppState) -> APIRouter:
             record.uploaded(path)
         return JSONResponse({"path": scope.relative(path), "bytes_written": len(content)})
 
-    async def _attachment_pdf(path: str, thread_id: str) -> Path | JSONResponse:
-        try:
-            file_path = (await _scope(thread_id)).resolve(path)
-        except PermissionError:
-            return JSONResponse({"error": "Path is outside the workspace."}, status_code=400)
-        if file_path.suffix.lower() != ".pdf" or not file_path.is_file():
-            return JSONResponse({"error": "No such PDF."}, status_code=404)
-        return file_path
-
     @router.get("/api/attachment/pdf")
     async def get_attachment_pdf_info(path: str, thread_id: str = "") -> JSONResponse:
         """How many pages an attached PDF has, for the preview dialog."""
-        found = await _attachment_pdf(path, thread_id)
+        found = _attachment_pdf(await _scope(thread_id), path)
         if isinstance(found, JSONResponse):
             return found
         try:
-            return JSONResponse({"pages": await asyncio.to_thread(pdf_page_count, found)})
+            scope, source = found
+            pages = await _viewer_read(scope, path, source, lambda: pdf_page_count(source))
+            return JSONResponse({"pages": pages})
         except Exception:  # noqa: BLE001 -- a PDF PDFium can't open is shown as such
             return JSONResponse({"error": "This PDF can't be opened."}, status_code=422)
 
@@ -257,28 +297,33 @@ def router(state: AppState) -> APIRouter:
     async def get_attachment_pdf_page(
         path: str, page: int = 1, width: int = 600, thread_id: str = ""
     ) -> Response:
-        found = await _attachment_pdf(path, thread_id)
+        found = _attachment_pdf(await _scope(thread_id), path)
         if isinstance(found, JSONResponse):
             return found
         try:
-            png = await asyncio.to_thread(render_pdf_page, found, page, width)
+            scope, source = found
+            png = await _viewer_read(
+                scope, path, source, lambda: render_pdf_page(source, page, width)
+            )
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=404)
         except Exception:  # noqa: BLE001 -- see above
             return JSONResponse({"error": "This PDF can't be opened."}, status_code=422)
-        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+        # The same address shows whatever the file holds now: it may be edited between two looks.
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/previews/{name}")
     async def get_preview(name: str) -> Response:
-        # Serves the WriteDocument/write_xlsx/WritePresentation thumbnails written by
-        # tools/_thumbnail.py's render_thumbnail under
-        # settings.state_dir/previews/ -- not a general file-access endpoint
-        # (unlike a WorkspaceScope-backed route, there's no user-supplied
-        # path to sanitize against traversal here: `name` is checked against
-        # the exact `<32 hex chars>.png` shape render_thumbnail always
-        # generates, so it can only ever resolve to a plain filename inside
-        # that one directory).
-        return _png_in(settings.state_dir / "previews", name)
+        try:
+            (png,) = await asyncio.to_thread(
+                tools.document_files.preview_bytes,
+                settings.state_dir,
+                [name],
+                state.thread_files.query_scope,
+            )
+        except OSError:
+            return JSONResponse({"error": "Preview unavailable."}, status_code=404)
+        return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
     @router.get("/api/screenshots/{name}")
     async def get_screenshot(name: str) -> Response:
@@ -307,7 +352,10 @@ def router(state: AppState) -> APIRouter:
             extra_writable=scope.extra_writable,
         )
         try:
-            result = await asyncio.to_thread(toolkit.list_pptx_shapes, path=path, slide=slide)
+            source = scope.viewer_source(path)
+            result = await _viewer_read(
+                scope, path, source, lambda: toolkit.list_pptx_shapes(path=path, slide=slide)
+            )
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         return JSONResponse(result)

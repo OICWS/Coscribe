@@ -117,6 +117,19 @@ function useCloseOnOutsidePress(
   }, [open, roots, close]);
 }
 
+function useEnvironments(current: string) {
+  const [environments, setEnvironments] = useState<Environment[]>([]);
+  const reload = useCallback(() => {
+    getEnvironments()
+      .then((result) => setEnvironments(result.environments))
+      .catch(() => undefined);
+  }, []);
+  useEffect(reload, [reload, current]);
+  const chosen = environments.find((e) => e.id === current);
+  const label = chosen?.name ?? (current === DEFAULT_ENVIRONMENT ? msg("default") : msg("workspace"));
+  return { environments, reload, label };
+}
+
 /** Which environment this conversation uses: search, pick, edit one with its gear, or make a new
  * one. Saved changes are offered to each chat. */
 export function EnvironmentPicker({ current, disabled, onPick, update, folder, forTask = false }: EnvironmentPickerProps) {
@@ -124,7 +137,6 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
   const [preview, setPreview] = useState(false);
   useEffect(() => setPreview(false), [current, update?.saved]);
   const [query, setQuery] = useState("");
-  const [environments, setEnvironments] = useState<Environment[]>([]);
   const [editing, setEditing] = useState<string | null | undefined>(undefined);
   const [placement, setPlacement] = useState<CSSProperties | undefined>(undefined);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -133,18 +145,11 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
   const roots = useMemo(() => [rootRef, menuRef], []);
   useCloseOnOutsidePress(open, roots, useCallback(() => { setOpen(false); setPreview(false); }, []));
 
-  const reload = useCallback(() => {
-    getEnvironments()
-      .then((result) => setEnvironments(result.environments))
-      .catch(() => undefined);
-  }, []);
-  useEffect(reload, [reload, current]);
+  const { environments, reload, label } = useEnvironments(current);
   useComposerAction("open-folder", () => {
     if (!disabled && !forTask) setOpen(true);
   });
 
-  const chosen = environments.find((e) => e.id === current);
-  const label = chosen?.name ?? (current === DEFAULT_ENVIRONMENT ? msg("default") : msg("workspace"));
   const pick = (id: string) => {
     setOpen(false);
     setQuery("");
@@ -209,8 +214,8 @@ export function EnvironmentPicker({ current, disabled, onPick, update, folder, f
           returnFocus={trigger}
           onSaved={(environment) => {
             reload();
-            // A new one is made to be used here.
-            if (editing === null && !disabled) onPick(environment.id);
+            // A new one is made to be used here: not in a conversation opened while it was being saved.
+            if (editing === null && !disabled && trigger.current) onPick(environment.id);
           }}
           onDeleted={reload}
           onClose={() => setEditing(undefined)}

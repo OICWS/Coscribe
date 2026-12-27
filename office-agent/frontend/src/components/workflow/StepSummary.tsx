@@ -1,3 +1,5 @@
+import { quickText } from "../../lib/quickCopy";
+import { plainText } from "../../lib/plainCopy";
 import { editText } from "../../lib/editorCopy";
 import type { ReactNode } from "react";
 import { toolLabel } from "../../lib/toolLabels";
@@ -31,7 +33,7 @@ function Conditions({
     <>
       {conditions.map((condition, index) => (
         <span key={index} className="inline-flex items-baseline gap-1.5">
-          {index > 0 && <span>{match === "any" ? "or" : "and"}</span>}
+          {index > 0 && <span>{match === "any" ? quickText("or") : quickText("and")}</span>}
           <ConditionText condition={condition} inputNames={inputNames} />
         </span>
       ))}
@@ -40,14 +42,14 @@ function Conditions({
 }
 
 function Irreversible({ on }: { on: boolean }) {
-  return on ? <span className="text-[var(--warning)]">· can’t be undone</span> : null;
+  return on ? <span className="text-[var(--warning)]">{quickText("canTBeUndone")}</span> : null;
 }
 
 function Arrow({ output, inputNames }: { output: string | null; inputNames: Set<string> }) {
   if (!output) return null;
   return (
     <>
-      <span aria-label="saved as">→</span>
+      <span aria-label={quickText("savedAs")}>→</span>
       <VarToken name={output} isInput={inputNames.has(output)} />
     </>
   );
@@ -72,7 +74,7 @@ export function ArgPreview({ value, inputNames }: { value: unknown; inputNames: 
   );
 }
 
-const SCOPE = { high: "Any tool", full: "The whole task" };
+const SCOPE = { get high() { return quickText("anyTool"); }, get full() { return quickText("theWholeTask"); } };
 
 function AgentSummary({
   step,
@@ -85,14 +87,14 @@ function AgentSummary({
 }) {
   const scope =
     step.autonomy === "bounded"
-      ? `${step.tools.length} ${step.tools.length === 1 ? "tool" : "tools"}`
+      ? quickText("toolCount", { count: step.tools.length })
       : SCOPE[step.autonomy];
   return (
     <>
       <span>{scope}</span>
       {step.fields.length > 0 && (
         <>
-          <span>· returns</span>
+          <span>{quickText("returns")}</span>
           <span className="font-mono text-[12px] text-[var(--fg)]">{step.fields.map((f) => f.name).join(", ")}</span>
         </>
       )}
@@ -103,14 +105,14 @@ function AgentSummary({
 }
 
 function Chosen({ name, missing, inputNames }: { name: string; missing: string; inputNames: Set<string> }) {
-  if (!name) return <span className="text-[var(--danger)]">{missing} not chosen yet</span>;
+  if (!name) return <span className="text-[var(--danger)]">{missing} {quickText("notChosenYet")}</span>;
   return <VarToken name={name} isInput={inputNames.has(name.split(".")[0])} />;
 }
 
 function AskSummary({ step, output, inputNames }: { step: AskStep; output: string | null; inputNames: Set<string> }) {
   return (
     <>
-      <span>Asks for</span>
+      <span>{quickText("detailAsksfor")}</span>
       <span className="font-mono text-[12px] text-[var(--fg)]">{step.fields.map((f) => f.name).join(", ")}</span>
       <span>· {askTimeoutWords(step)}</span>
       <Arrow output={output} inputNames={inputNames} />
@@ -119,14 +121,14 @@ function AskSummary({ step, output, inputNames }: { step: AskStep; output: strin
 }
 
 function WaitSummary({ step, output, inputNames }: { step: WaitStep; output: string | null; inputNames: Set<string> }) {
-  if (step.until === "duration") return <span>For {duration(step.minutes ?? 0)}</span>;
+  if (step.until === "duration") return <span>{quickText("for")} {duration(step.minutes ?? 0)}</span>;
   if (step.until === "time") {
     return (
       <>
-        <span>Until {step.at}</span>
+        <span>{quickText("until")} {step.at}</span>
         {step.on && (
           <span className="inline-flex items-baseline gap-1">
-            on <ArgPreview value={step.on} inputNames={inputNames} />
+            {quickText("on")} <ArgPreview value={step.on} inputNames={inputNames} />
           </span>
         )}
       </>
@@ -134,10 +136,10 @@ function WaitSummary({ step, output, inputNames }: { step: WaitStep; output: str
   }
   return (
     <>
-      <span>Until</span>
+      <span>{quickText("until")}</span>
       <ArgPreview value={step.path} inputNames={inputNames} />
       <span>
-        appears · up to {duration(step.max_minutes ?? 1440)}, then {step.if_missing === "continue" ? "go on" : "stop"}
+        {quickText("appearsUpTo")} {duration(step.max_minutes ?? 1440)}{quickText("then")} {step.if_missing === "continue" ? quickText("goOn") : quickText("stop")}
       </span>
       <Arrow output={output} inputNames={inputNames} />
     </>
@@ -147,11 +149,11 @@ function WaitSummary({ step, output, inputNames }: { step: WaitStep; output: str
 function RememberSummary({ step, inputNames }: { step: RememberStep; inputNames: Set<string> }) {
   return (
     <>
-      <span>Keeps</span>
+      <span>{quickText("keeps")}</span>
       <ArgPreview value={step.value} inputNames={inputNames} />
-      <span>as</span>
+      <span>{quickText("as")}</span>
       <VarToken name={`memory.${step.name || "?"}`} isInput={false} />
-      <span>for the next run</span>
+      <span>{quickText("forTheNextRun")}</span>
     </>
   );
 }
@@ -169,7 +171,7 @@ function ScriptSummary({
   return (
     <>
       <span>
-        Python · {lines} {lines === 1 ? "line" : "lines"}
+        Python · {quickText("lineCount", { count: lines })}
       </span>
       {Object.values(step.inputs).map((value, index) => (
         <ArgPreview key={index} value={value} inputNames={inputNames} />
@@ -184,9 +186,9 @@ function RunTaskSummary({ step, inputNames }: { step: RunTaskStep; inputNames: S
   const given = Object.values(step.inputs).slice(0, 2);
   return (
     <>
-      <span>Runs</span>
-      <span className="font-medium text-[var(--fg)]">{name ? `“${name}”` : "another task"}</span>
-      {given.length > 0 && <span>with</span>}
+      <span>{quickText("runs")}</span>
+      <span className="font-medium text-[var(--fg)]">{name ? `“${name}”` : quickText("anotherTask")}</span>
+      {given.length > 0 && <span>{quickText("with")}</span>}
       {given.map((value, index) => (
         <ArgPreview key={index} value={value} inputNames={inputNames} />
       ))}
@@ -219,7 +221,7 @@ export function StepSummary({ step, inputNames }: { step: WorkflowStep; inputNam
   if (step.kind === "llm") {
     return (
       <>
-        <span>Returns</span>
+        <span>{quickText("returns24")}</span>
         <span className="font-mono text-[12px] text-[var(--fg)]">{step.fields.map((f) => f.name).join(", ")}</span>
         <Arrow output={output} inputNames={inputNames} />
       </>
@@ -230,19 +232,19 @@ export function StepSummary({ step, inputNames }: { step: WorkflowStep; inputNam
   if (step.kind === "wait") return <WaitSummary step={step} output={output} inputNames={inputNames} />;
   if (step.kind === "remember") return <RememberSummary step={step} inputNames={inputNames} />;
   if (step.kind === "run_task") return <RunTaskSummary step={step} inputNames={inputNames} />;
-  if (step.kind === "parallel") return <span>{`At the same time: ${step.lanes.map((l) => l.label).join(", ")}`}</span>;
+  if (step.kind === "parallel") return <span>{quickText("atTheSameTime", { v1: step.lanes.map((l) => l.label).join(", ") })}</span>;
   if (step.kind === "check") {
     return (
       <>
         <Conditions conditions={step.conditions} match={step.match} inputNames={inputNames} />
-        <span>{step.otherwise === "end" ? "· otherwise end quietly" : "· otherwise stop"}</span>
+        <span>{step.otherwise === "end" ? quickText("otherwiseEndQuietly") : quickText("otherwiseStop")}</span>
       </>
     );
   }
   if (step.kind === "branch") {
     return (
       <>
-        <span>If</span>
+        <span>{plainText("if890")}</span>
         <Conditions conditions={step.conditions} match={step.match} inputNames={inputNames} />
       </>
     );
@@ -250,9 +252,9 @@ export function StepSummary({ step, inputNames }: { step: WorkflowStep; inputNam
   if (step.kind === "choice") {
     return (
       <>
-        <span>Goes by</span>
-        <Chosen name={step.value} missing="a value" inputNames={inputNames} />
-        <span>· {step.cases.map((c) => `“${c.is}”`).join(", ")}, or anything else</span>
+        <span>{quickText("goesBy")}</span>
+        <Chosen name={step.value} missing={plainText("aValue")} inputNames={inputNames} />
+        <span>· {step.cases.map((c) => `“${c.is}”`).join(", ")}{quickText("orAnythingElse")}</span>
       </>
     );
   }
@@ -261,11 +263,11 @@ export function StepSummary({ step, inputNames }: { step: WorkflowStep; inputNam
       <>
         <span>{editText("forEach")}</span>
         <VarToken name={step.item} isInput={false} />
-        <span>in</span>
-        <Chosen name={step.over} missing="a list" inputNames={inputNames} />
+        <span>{quickText("in")}</span>
+        <Chosen name={step.over} missing={quickText("aList")} inputNames={inputNames} />
         {step.collect && (
           <>
-            <span>· keeps</span>
+            <span>{quickText("keeps35")}</span>
             <VarToken name={step.collect} isInput={false} />
           </>
         )}
@@ -275,10 +277,10 @@ export function StepSummary({ step, inputNames }: { step: WorkflowStep; inputNam
   }
   return (
     <>
-      <span>Pauses for your approval</span>
+      <span>{quickText("pausesForYourApproval")}</span>
       {step.when.length > 0 && (
         <span className="inline-flex items-baseline gap-1.5">
-          · only when <Conditions conditions={step.when} match={step.match} inputNames={inputNames} />
+          {quickText("onlyWhen")} <Conditions conditions={step.when} match={step.match} inputNames={inputNames} />
         </span>
       )}
     </>

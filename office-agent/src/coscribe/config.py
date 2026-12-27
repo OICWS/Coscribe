@@ -232,6 +232,10 @@ class Settings(BaseSettings):
     conversation (`Agent` with `run_in_background`). Off, the argument stays in the schema (the
     tool list is cached by the provider) and a call with it answers that it is turned off."""
 
+    paid_web_search_enabled: bool = True
+    """Use a supported conversation model provider's own paid WebSearch before free engines.
+    This does not change the separately existing WebFetch fallback."""
+
     archive_inactive_days: int | None = None
     """Conversations idle for this many days are archived when the sidebar lists them; None
     never archives. A conversation that is open in the server, so one with a turn or background
@@ -371,6 +375,13 @@ class Settings(BaseSettings):
             if any(_folder_key(f) == key for f in folders):
                 return access
         return None
+
+    def selected_access(self, folder: Path, extra: list[Path]) -> str | None:
+        """The default for a task's own folder applies only while it is selected."""
+        key = _folder_key(folder)
+        if not any(_folder_key(f) == key for f in extra):
+            return None
+        return self.allowed_access(folder) or "read-write"
 
     def reach_of(self, extra: list[Path]) -> tuple[list[Path], list[Path], list[Path]]:
         """What a conversation's folders past its first give the file tools: (readable,

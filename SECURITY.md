@@ -58,7 +58,10 @@ coscribe runs on your own computer.
   then runs as you, outside the sandbox, with your own environment variables (a mirror or proxy
   you set applies) and the package's own install code.
 - **Secrets** (provider keys, connector tokens, the global secrets): values go
-  to the operating system's keychain where there is one. The promise is that
+  to the operating system's keychain where there is one. New or changed built-in
+  provider keys and proxy passwords require a working keychain. Existing values
+  stay readable in place. Removing a setting from one project can leave a protected
+  entry in the keychain because another project may still use it. The promise is that
   the *model* cannot see a value in its tool output, the transcript, approval
   cards or logs. It is **not** a promise against code that goes digging, since
   such code runs as you and could read the keychain itself. Redaction of
