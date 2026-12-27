@@ -167,6 +167,7 @@ export interface ChatState {
   /** Wait for this connection's replay before appending an optimistic input. */
   historyReceived: boolean;
   viewId?: string;
+  pageCursor?: string;
   /** The replay replaces these rows, retaining newer live events. */
   earlier: ReadonlySet<string>;
   /** Earlier compacted epochs are prepended here and always read-only. */
@@ -366,6 +367,22 @@ function selectedRow(state: ChatState, action: Extract<LocalAction, { type: "loc
   return row && editableMessageId(users, row) ? state.items.indexOf(row) : -1;
 }
 
+function prependHistory(state: ChatState, batch: Extract<ChatAction, { type: "older_messages" }>): ChatState {
+  if (batch.page_cursor !== state.pageCursor) return state;
+  const rows = historyToItems(batch.entries);
+  const olderStatus = batch.has_more && rows.length ? "idle" : "no_more";
+  if (batch.page_cursor) {
+    // The new rows are still editable. Local indices describe the loaded log only.
+    const shift = countUserItems(rows);
+    const rest = state.items.map(item => item.kind === "user" && item.turnIndex >= 0
+      ? { ...item, turnIndex: item.turnIndex + shift } : item);
+    return { ...state, pageCursor: batch.next_cursor, items: [...rows, ...rest], olderStatus };
+  }
+  if (!rows.length) return { ...state, olderStatus };
+  const archive = rows.map(item => item.kind === "user" ? { ...item, turnIndex: -1 } : item);
+  return { ...state, olderItems: [...archive, ...state.olderItems], olderStatus };
+}
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   if (isFolderAccessEvent(action)) return reduceFolderAccess(state, action);
   if (isPackageInstallEvent(action)) return reducePackageInstall(state, action);
@@ -373,7 +390,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "local_connection_reset":
       // The server's paging cursor lives on the session, so a new connection starts it over:
       // keeping olderItems would show a stale "no_more" or reveal a batch twice.
-      return { ...state, docDrafts: {}, historyReceived: false, viewId: undefined, olderItems: [], olderStatus: "none", earlier: new Set(state.items.map((item) => item.id)),
+      return { ...state, docDrafts: {}, historyReceived: false, viewId: undefined, pageCursor: undefined, olderItems: [], olderStatus: "none", earlier: new Set(state.items.map((item) => item.id)),
         compaction: state.compaction?.status === "running" ? null : state.compaction };
 
     case "local_switch_thread":
@@ -501,7 +518,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         workflowTest: null,
         historyReceived: true,
-        viewId: action.view_id,
+        viewId: action.view_id, pageCursor: action.page_cursor,
         retainedUserTurns: 0,
         olderStatus: action.has_older ? "idle" : "none",
         olderItems: historyToItems(action.older_entries ?? []).map(item => item.kind === "user" ? { ...item, turnIndex: -1 } : item),
@@ -509,17 +526,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       };
     }
 
-    case "older_messages": {
-      if (action.entries.length === 0) {
-        return { ...state, olderStatus: "no_more" };
-      }
-      const revealed = historyToItems(action.entries).map(item => item.kind === "user" ? { ...item, turnIndex: -1 } : item);
-      return {
-        ...state,
-        olderItems: [...revealed, ...state.olderItems],
-        olderStatus: action.has_more ? "idle" : "no_more",
-      };
-    }
+    case "older_messages":
+      return prependHistory(state, action);
 
     case "agent_delta": {
       const items = [...state.items];
@@ -660,7 +668,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case "cleared":
       return {
-        ...state,
+        ...state, pageCursor: undefined, olderStatus: state.pageCursor ? "none" : state.olderStatus,
         compaction: null,
         retainedUserTurns: 0,
         turnInFlight: false,

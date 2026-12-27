@@ -113,17 +113,18 @@ export type HistoryEntry =
 
 export interface HistoryEvent {
   type: "history";
-  /** Binds destructive requests to one replay on one connection. */
   view_id?: string;
+  /** Only active pages have a cursor. Older compacted epochs stay read-only. */
+  page_cursor?: string;
   entries: (UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry)[];
-  /** A compaction note means an older epoch may exist. */
   has_older: boolean;
   older_entries?: (UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry)[];
 }
 
-/** One compacted epoch. Only an empty batch proves there is no earlier one. */
 export interface OlderMessagesEvent {
   type: "older_messages";
+  page_cursor?: string;
+  next_cursor?: string;
   entries: (UserEntry | SteerEntry | AgentEntry | ToolEntry | SystemEntry)[];
   has_more: boolean;
 }
@@ -753,6 +754,7 @@ export interface AddFolderOut {
 
 export interface LoadOlderMessagesOut {
   type: "load_older_messages";
+  page_cursor?: string;
 }
 
 /** A mid-turn note with optional images. Null text withdraws it. */

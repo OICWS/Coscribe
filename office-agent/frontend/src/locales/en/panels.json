@@ -77,6 +77,7 @@
   "browseHint": "Coscribe can read, click, and type.",
   "selected": "Selected element",
   "discard": "Discard",
+  "findLoaded": "Searching loaded messages only. Scroll up to load more.",
   "find": "Find in page",
   "prevMatch": "Previous match",
   "nextMatch": "Next match",
