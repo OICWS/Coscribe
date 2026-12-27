@@ -12,7 +12,7 @@ export function UndoSlideEditsDialog({ onCancel, onConfirm }: { onCancel: () => 
   const titleId = useId();
   const detailId = useId();
   const cancel = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => cancel.current?.focus(), []);
+  useLayoutEffect(() => { cancel.current?.focus(); }, []);
   return createPortal(
     <ModalDialog
       className={`fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-[2px] ${DIALOG_INSET_CLASS}`}
