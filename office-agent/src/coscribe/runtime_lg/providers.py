@@ -43,16 +43,7 @@ def resolve_chat_model(
     if provider_key in custom_providers:
         return _custom_chat_model(model_name, custom_providers[provider_key])
     if provider_key == "anthropic":
-        from langchain_anthropic import ChatAnthropic
-
-        # ChatAnthropic's pydantic field is `model` aliased to `model_name` --
-        # only the alias is accepted as a constructor kwarg (confirmed via
-        # ChatAnthropic.model_fields; mypy rejects `model=` here). timeout/stop
-        # are genuinely optional at runtime (pydantic fields with None
-        # defaults) but mypy's generated __init__ stub treats them as
-        # required without the pydantic mypy plugin configured -- passing
-        # None explicitly is the accurate, not-a-workaround value anyway.
-        return ChatAnthropic(model_name=model_name, timeout=None, stop=None)
+        return _anthropic_chat_model(model_name)
     if provider_key == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -109,6 +100,56 @@ def resolve_chat_model(
         return ChatOpenAI(model=model_name, stream_chunk_timeout=NO_CHUNK_TIMEOUT)
 
     raise ValueError(f"Unsupported provider {provider_key!r}.")
+
+
+def _anthropic_chat_model(model_name: str) -> Any:
+    """Messages can report input and cache counts only at message_start."""
+    from langchain_anthropic import ChatAnthropic as BaseChatAnthropic
+    from langchain_core.messages.ai import subtract_usage
+
+    # Effort and picture support identify this adapter by its class name.
+    class ChatAnthropic(BaseChatAnthropic):
+        def _make_message_chunk_from_anthropic_event(
+            self, event: Any, *, block_start_event: Any = None, stream_usage: bool = True, **kw: Any
+        ) -> tuple[Any, Any]:
+            # Both LangChain loops pass the converter's second result back on this stream alone.
+            # Keep the original block intact even when two streams share the same model.
+            block, usage, reported = block_start_event or (None, None, None)
+            if stream_usage and event.type == "message_start":
+                usage = getattr(event.message, "usage", None)
+            elif stream_usage and event.type == "message_delta":
+                if (delta := getattr(event, "usage", None)) is not None:
+                    missing = {}
+                    for key in (
+                        "input_tokens",
+                        "cache_read_input_tokens",
+                        "cache_creation_input_tokens",
+                        "output_tokens",
+                    ):
+                        previous = getattr(usage, key, None)
+                        if previous is not None and getattr(delta, key, None) is None:
+                            missing[key] = previous
+                    usage = delta.model_copy(update=missing)
+                # The adapter would turn missing counts into zero. Let it calculate
+                # total input (including both kinds of cache tokens) once we know both.
+                stream_usage = all(
+                    getattr(usage, key, None) is not None
+                    for key in ("input_tokens", "output_tokens")
+                )
+                if stream_usage:
+                    event = event.model_copy(update={"usage": usage})
+
+            chunk, block = super()._make_message_chunk_from_anthropic_event(
+                event, block_start_event=block, stream_usage=stream_usage, **kw
+            )
+            if chunk is not None and chunk.usage_metadata is not None:
+                # Messages reports cumulative totals. LangChain adds the chunks.
+                current = chunk.usage_metadata
+                chunk.usage_metadata = subtract_usage(current, reported)
+                reported = current
+            return chunk, (block, usage, reported)
+
+    return ChatAnthropic(model_name=model_name, timeout=None, stop=None)
 
 
 def _custom_chat_model(model_name: str, config: dict[str, str]) -> Any:

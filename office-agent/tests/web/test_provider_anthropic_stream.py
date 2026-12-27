@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from coscribe.conversation.turn_record import turns_path
+from coscribe.runtime_lg import resolve_chat_model
 from coscribe.web import app as web_app
 from coscribe.web.app import create_app_lg
 
@@ -29,7 +30,7 @@ def _event(kind: str, **fields: Any) -> bytes:
     return f"event: {kind}\ndata: {data}\n\n".encode()
 
 
-def _reply() -> bytes:
+def _reply(*, start: dict[str, int] | None = None, final: dict[str, int] | None = None) -> bytes:
     message = {
         "id": "msg_garden",
         "type": "message",
@@ -38,7 +39,9 @@ def _reply() -> bytes:
         "content": [],
         "stop_reason": None,
         "stop_sequence": None,
-        "usage": {
+        "usage": start
+        if start is not None
+        else {
             "input_tokens": 11,
             "cache_read_input_tokens": 3,
             "cache_creation_input_tokens": 2,
@@ -58,7 +61,7 @@ def _reply() -> bytes:
             _event(
                 "message_delta",
                 delta={"stop_reason": "end_turn", "stop_sequence": None},
-                usage={"output_tokens": 4},
+                usage=final if final is not None else {"output_tokens": 4},
             ),
             _event("message_stop"),
         ]
@@ -66,9 +69,9 @@ def _reply() -> bytes:
 
 
 @contextmanager
-def _messages_endpoint() -> Iterator[tuple[str, list[tuple[str, str, bool]]]]:
+def _messages_endpoint(*replies: bytes) -> Iterator[tuple[str, list[tuple[str, str, bool]]]]:
     requests: list[tuple[str, str, bool]] = []
-    reply = _reply()
+    pending = iter(replies or (_reply(),))
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
@@ -79,6 +82,9 @@ def _messages_endpoint() -> Iterator[tuple[str, list[tuple[str, str, bool]]]]:
         def do_POST(self) -> None:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append((urlsplit(self.path).path, body["model"], body["stream"]))
+            if (reply := next(pending, None)) is None:
+                self.send_error(400)
+                return
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Content-Length", str(len(reply)))
@@ -94,6 +100,12 @@ def _messages_endpoint() -> Iterator[tuple[str, list[tuple[str, str, bool]]]]:
             server.shutdown()
             worker.join(timeout=5)
             assert not worker.is_alive()
+
+
+def _configure(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_URL", raising=False)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-fixture-only")
 
 
 async def _settle() -> None:
@@ -114,9 +126,7 @@ def test_anthropic_stream_counts_cached_input_and_cumulative_output_once(
     # Keep the separate context-window lookup local. The configured chat adapter uses the SDK.
     monkeypatch.setattr(web_app, "LLMClient", lambda **_kwargs: _FakeContextWindowClient())
     with _messages_endpoint() as (url, requests):
-        monkeypatch.delenv("ANTHROPIC_API_URL", raising=False)
-        monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "synthetic-fixture-only")
+        _configure(monkeypatch, url)
         settings = _settings(
             tmp_path,
             default_model=f"anthropic:{_MODEL}",
@@ -158,3 +168,32 @@ def test_anthropic_stream_counts_cached_input_and_cumulative_output_once(
         3,
         4,
     )
+
+
+async def test_interleaved_anthropic_streams_keep_explicit_and_omitted_counts_distinct(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    updated = _reply(final={"input_tokens": 15, "cache_read_input_tokens": 0, "output_tokens": 6})
+    uncached = _reply(start={"input_tokens": 8, "output_tokens": 1})
+    with _messages_endpoint(updated, uncached, _reply()) as (url, requests):
+        _configure(monkeypatch, url)
+        model = resolve_chat_model(f"anthropic:{_MODEL}")
+        first = model.astream("First garden")
+        # Pause after message_start so both streams use the same model at once.
+        assert (await anext(first)).usage_metadata is None
+        second = [
+            c.usage_metadata async for c in model.astream("Second garden") if c.usage_metadata
+        ]
+        resumed = [c.usage_metadata async for c in first if c.usage_metadata]
+        disabled = [
+            c.usage_metadata async for c in model.astream("Third garden", stream_usage=False)
+        ]
+
+    assert requests == [("/v1/messages", _MODEL, True)] * 3
+    [one], [two] = resumed, second
+    # A new total replaces the first report. The two cache creation tokens still count.
+    assert (one["input_tokens"], one["output_tokens"], one["total_tokens"]) == (17, 6, 23)
+    assert one["input_token_details"]["cache_read"] == 0
+    assert (two["input_tokens"], two["output_tokens"], two["total_tokens"]) == (8, 4, 12)
+    assert "cache_read" not in two["input_token_details"]
+    assert disabled and all(usage is None for usage in disabled)
