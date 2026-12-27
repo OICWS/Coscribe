@@ -18,6 +18,7 @@ cloud sessions run; macOS is not developed, so don't build for it or list it as 
 | Frontend rules (build, components, screenshots) | `office-agent/frontend/AGENTS.md` |
 | Running an evaluation (it costs money) | `office-agent/evals/AGENTS.md` |
 | Roles, claiming a task, scope and stopping, review, answering review findings, merge, issue and comment rules | `docs/workflow.md` |
+| What to do on a schedule | The recurring maintenance issue #2064 |
 | What is open, the order of work and the project's direction | `docs/plan.md` and the Plan issue it names |
 | Why the system is shaped as it is | `ARCHITECTURE.md`, `docs/decisions/` (index in its `README.md`) |
 | What shipped | `docs/log/` (format in its `README.md`) |
@@ -98,6 +99,8 @@ a "Generated with" line, even where your session adds one by default.
 - **GitHub is the shared memory.** No session can read another's chat: an issue body says what
   a task is now, its PR says how it was done. Read `docs/workflow.md` before you claim a task,
   before you open a PR and when the plan looks wrong.
+- Read [the current roles and temporary rules](https://github.com/OICWS/Coscribe/issues/2063) before
+  you start: who does what now, and rules with an end date.
 - Check `git log origin/main` and the open PRs before you start. Never push to `main`, and
   never merge a PR: only Duet does. Stop a bad one with the `hold` label (`docs/workflow.md`,
   "Review and merge").

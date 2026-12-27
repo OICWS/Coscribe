@@ -1,7 +1,7 @@
 name: Claude Code
 
-# Mention @claude in an issue, an issue or PR comment, or a PR review to have
-# Claude Code answer, review or push changes. It bills the maintainer's Claude
+# Mention @claude in an issue, an issue or PR comment, or a PR review to ask Claude Code a
+# question. It only answers: the job's token cannot push, and the editing tools are off. It bills the maintainer's Claude
 # subscription through CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`), not an API key.
 # The action itself ignores people without write access to the repository.
 
@@ -25,10 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
       pull-requests: write
       issues: write
-      id-token: write
       actions: read # lets Claude read CI results on a PR
     steps:
       - uses: actions/checkout@v4
@@ -38,3 +37,9 @@ jobs:
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Without this the action asks for the Claude app's token, which can write code whatever
+          # `permissions` says.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --disallowedTools "Edit,MultiEdit,Write,NotebookEdit,Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(git rm:*)"
+            --append-system-prompt "Answer the question in your comment. Do not change files, commit or push. If a change is needed, describe it."

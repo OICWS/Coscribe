@@ -70,6 +70,7 @@ class Limits:
     as_displayed: bool
     totals: bool
     unsure: set[Cell] = field(default_factory=set)
+    amounts: dict[Cell, list[_AmountCheck]] = field(default_factory=dict)
 
     @cached_property
     def book(self) -> Any:
@@ -130,7 +131,10 @@ class Limits:
             if not _CONDITIONAL.search(text):
                 continue
             try:
-                changed = _conditions(self.book, cell[0], text)
+                checks: list[_AmountCheck] = []
+                changed = _conditions(self.book, cell[0], text, checks)
+                if checks:
+                    self.amounts[cell] = checks
                 if changed != text:
                     if area:
                         raise Unsupported("an array of conditional totals")
@@ -205,6 +209,11 @@ class Limits:
         for cell, array in self.arrays.items():
             if not _fills(cell, array, value_at, held):
                 self.unsure.add(cell)
+        # A formula can yield a Boolean even when its stored result was numeric.
+        # Mark the original formula before propagating uncertainty through IFERROR.
+        for cell, checks in self.amounts.items():
+            if any(check.uncertain(self.book, cell[0], value_at) for check in checks):
+                self.unsure.add(cell)
         if self.as_displayed:
             self._find_rounded(value_at, changed)
         if not self.unsure and not changed:
@@ -222,15 +231,36 @@ class Limits:
             }
 
 
-_CONDITIONAL = re.compile(r"\b(?:SUM|COUNT)IFS?\s*\(", re.I)
+_CONDITIONAL = re.compile(r"\b(?:(?:SUM|COUNT|AVERAGE)IFS?|(?:_xlfn\.)?(?:MAX|MIN)IFS)\s*\(", re.I)
 _RECTANGLE = re.compile(r"\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?")
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
 
 
-def _criterion(book: Any, sheet: str, tokens: list[Any]) -> str | None:
-    """A literal, a plain text cell, or their concatenation such as "<>"&C2."""
+def _criterion_cell(book: Any, sheet: str, ref: str) -> str | None:
+    """Read the criterion without creating a blank cell while formulas are being visited."""
     from .helpers import split_sheet_ref
 
+    name, address = split_sheet_ref(ref, sheet)
+    area = _area(address)
+    if not area or ":" in address:
+        return None
+    owner = next((s for s in book.worksheets if name.casefold() == s.title.casefold()), None)
+    if owner is None:
+        return None
+    cell = owner._cells.get((area[1], area[0]))
+    if cell is None or cell.value is None:
+        return ""
+    if cell.data_type == "f" and isinstance(cell.value, str):
+        # Only a quoted constant is known without trusting a saved result.
+        if literal := re.fullmatch(r'="((?:[^"]|"")*)"', cell.value):
+            return literal[1].replace('""', '"')
+        if '"<>' in cell.value:
+            raise Unsupported("a calculated text exclusion")
+    return str(cell.value) if cell.data_type in ("s", "b", "n") else None
+
+
+def _criterion(book: Any, sheet: str, tokens: list[Any]) -> str | None:
+    """A literal, a plain text cell, or their concatenation such as "<>"&C2."""
     pieces = []
     for i, token in enumerate(tokens):
         if i % 2:
@@ -238,14 +268,13 @@ def _criterion(book: Any, sheet: str, tokens: list[Any]) -> str | None:
                 return None
         elif token.subtype == "TEXT":
             pieces.append(token.value[1:-1].replace('""', '"'))
+        elif token.subtype in ("NUMBER", "LOGICAL"):
+            pieces.append(token.value)
         elif token.subtype == "RANGE":
-            name, address = split_sheet_ref(token.value, sheet)
-            if name not in book.sheetnames or ":" in address or not _RECTANGLE.fullmatch(address):
+            value = _criterion_cell(book, sheet, token.value)
+            if value is None:
                 return None
-            cell = book[name][address]
-            if cell.data_type != "s" or not isinstance(cell.value, str):
-                return None
-            pieces.append(cell.value)
+            pieces.append(value)
         else:
             return None
     return "".join(pieces)
@@ -298,13 +327,16 @@ def _text_only(book: Any, sheet: str, ref: str) -> bool:
     )
 
 
-def _filter_term(ref: str, criterion: str | None, term: str) -> str:
+def _filter_term(ref: str, criterion: str | None, term: str, excluded: str) -> str:
     if _text_comparison(criterion):
         assert criterion is not None
         literal = criterion[2:].replace('"', '""')
         # Errors in the criteria column also differ from ordinary text.
-        # An error in a qualifying amount must still reach the sum.
-        return f'IF(IFERROR({ref}="{literal}",FALSE),0,{term})'
+        # An error in a qualifying amount must still reach the aggregate.
+        return f'IF(IFERROR({ref}="{literal}",FALSE),{excluded},{term})'
+    if criterion and criterion[0] not in "<>=" and _text_comparison("<>" + criterion):
+        literal = criterion.replace('"', '""')
+        return f'IF(IFERROR({ref}="{literal}",FALSE),{term},{excluded})'
     if (
         criterion
         and (match := re.fullmatch(r"(>=|<=|>|<)(.+)", criterion))
@@ -312,7 +344,7 @@ def _filter_term(ref: str, criterion: str | None, term: str) -> str:
     ):
         # A second numeric filter only compares numbers. In array comparisons
         # numbers sort before "", while blanks, text and booleans do not.
-        return f'IF(IFERROR(({ref}{criterion})*({ref}<""),0),{term},0)'
+        return f'IF(IFERROR(({ref}{criterion})*({ref}<""),0),{term},{excluded})'
     raise Unsupported("an additional criteria predicate")
 
 
@@ -335,13 +367,88 @@ def _unequal_rectangles(book: Any, sheet: str, ranges: list[list[Any]]) -> bool:
     return len(shapes) > 1
 
 
-def _conditional(book: Any, sheet: str, name: str, args: list[list[Any]]) -> str | None:
-    if not name.endswith("S") and len(args) not in ((2, 3) if name == "SUMIF" else (2,)):
-        return None
-    if name == "SUMIF":
+def _average_range(term: str, shape: tuple[int, int]) -> str:
+    """AVERAGEIF reads a rectangle the size of its criteria from the first amount."""
+    from openpyxl.utils import get_column_letter
+
+    prefix, sep, address = term.rpartition("!")
+    area = _area(address)
+    if not area:
+        raise Unsupported("an invalid average range")
+    left, top, _, _ = area
+    width, height = shape
+    right, bottom = left + width - 1, top + height - 1
+    if right > 16384 or bottom > 1048576:
+        raise Unsupported("an unbounded average range")
+    return f"{prefix}{sep}{get_column_letter(left)}{top}:{get_column_letter(right)}{bottom}"
+
+
+def _excluded(value: Any, criterion: str | None) -> bool:
+    """Only skip a Boolean amount when a supported filter rules its row out."""
+    if not criterion:
+        return False
+    if _text_comparison(criterion):
+        return isinstance(value, str) and value.lower() == criterion[2:].lower()
+    if match := re.fullmatch(r"(>=|<=|>|<)(.+)", criterion):
+        if not _NUMBER.fullmatch(match[2]):
+            return False
+        if not isinstance(value, int | float) or isinstance(value, bool):
+            return True
+        limit = float(match[2])
+        return {">": value <= limit, "<": value >= limit, ">=": value < limit, "<=": value > limit}[
+            match[1]
+        ]
+    return not isinstance(value, str) or value.lower() != criterion.lower()
+
+
+@dataclass
+class _AmountCheck:
+    """A rewritten average or extremum whose qualifying amounts must be unambiguous."""
+
+    amount: str
+    shape: tuple[int, int]
+    filters: list[tuple[str, str | None]]
+
+    def uncertain(self, book: Any, sheet: str, value_at: Callable[[Cell], Any]) -> bool:
+        from .helpers import split_sheet_ref
+
+        names = {name.casefold(): name for name in book.sheetnames}
+
+        def start(ref: str) -> Cell:
+            name, address = split_sheet_ref(ref, sheet)
+            area = _area(address)
+            if area is None or name.casefold() not in names:
+                raise Unsupported("an unresolved conditional reference")
+            return names[name.casefold()], area[1], area[0]
+
+        try:
+            owner, top, left = start(self.amount)
+            tests = [(start(ref), criterion) for ref, criterion in self.filters]
+        except Unsupported:
+            return True
+        width, height = self.shape
+        for y in range(height):
+            for x in range(width):
+                if isinstance(value_at((owner, top + y, left + x)), bool) and not any(
+                    _excluded(value_at((tab, row + y, col + x)), criterion)
+                    for (tab, row, col), criterion in tests
+                ):
+                    return True
+        return False
+
+
+def _conditional(
+    book: Any, sheet: str, name: str, args: list[list[Any]], checks: list[_AmountCheck]
+) -> str | None:
+    name = name.removeprefix("_XLFN.")
+    if name in ("SUMIF", "AVERAGEIF"):
+        if len(args) not in (2, 3):
+            return None
         amount = args[-1] if len(args) == 3 else args[0]
         args = args[:2]
-    elif name == "SUMIFS":
+    elif name == "COUNTIF" and len(args) != 2:
+        return None
+    elif name not in ("COUNTIF", "COUNTIFS"):
         amount = args[0]
         if not amount:
             return None
@@ -352,11 +459,16 @@ def _conditional(book: Any, sheet: str, name: str, args: list[list[Any]]) -> str
         return None
     ranges = args[::2]
     operands = [*ranges, amount] if amount else ranges
-    # Unlike SUMIF, Excel never stretches an IFS range. Replace just the call
+    # Excel never stretches an IFS range. Replace just the call
     # so IFERROR, arithmetic and dependents all see the same Excel error.
     if name.endswith("S") and _unequal_rectangles(book, sheet, operands):
         return "#VALUE!"
     criteria = [_criterion(book, sheet, part) for part in args[1::2]]
+    if any(
+        value is None and any(t.subtype == "TEXT" and t.value.startswith('"<>') for t in part)
+        for part, value in zip(args[1::2], criteria, strict=True)
+    ):
+        raise Unsupported("a calculated text exclusion")
     if not any(map(_text_comparison, criteria)):
         return None
     if any(len(a) != 1 or a[0].subtype != "RANGE" for a in operands):
@@ -368,24 +480,49 @@ def _conditional(book: Any, sheet: str, name: str, args: list[list[Any]]) -> str
         if _text_comparison(c)
     ):
         return None
-    term = amount[0].value if amount else "1"
-    shapes = {_shape(r) for r in refs + ([term] if amount else [])}
+    return _aggregate(name, refs, criteria, amount[0].value if amount else None, checks)
+
+
+def _aggregate(
+    name: str,
+    refs: list[str],
+    criteria: list[str | None],
+    amount: str | None,
+    checks: list[_AmountCheck],
+) -> str | None:
+    shape = _shape(refs[0])
+    if name == "AVERAGEIF" and amount and _shape(amount) != shape:
+        amount = _average_range(amount, shape)
+    shapes = {_shape(r) for r in refs + ([amount] if amount else [])}
     if len(shapes) != 1:
-        if name == "SUMIF" and all(
-            a >= b for a, b in zip(_shape(term), _shape(refs[0]), strict=True)
+        if (
+            name == "SUMIF"
+            and amount
+            and all(a >= b for a, b in zip(_shape(amount), shape, strict=True))
         ):
             raise Unsupported("an oversized sum range")
         # Only the cell patch can expand a short SUMIF. The save guard
         # checks its proof. Unequal IFS ranges are a different calculation.
         return None
+    # A zero would lower an average or a positive minimum, and raise a
+    # negative maximum. These functions ignore text in an array.
+    aggregate = name.partition("IF")[0] if amount else "SUM"
+    excluded = "0" if aggregate == "SUM" else '""'
+    # A single cell is a scalar. Applying AVERAGE, MIN or MAX to a
+    # scalar empty string would give #VALUE! instead of the empty result.
+    if shape == (1, 1):
+        excluded = "#DIV/0!" if aggregate == "AVERAGE" else "0"
+    term = "1"
     if amount:
         # An unadorned range inside IF becomes an implicit intersection
         # on import. Keep the amount an array without coercing text or
         # booleans to numbers. An error still reaches a matching row.
-        term = f'IF({term}<"",{term}*1,0)'
+        term = f'IF({amount}<"",{amount}*1,{excluded})'
     for ref, criterion in zip(refs, criteria, strict=True):
-        term = _filter_term(ref, criterion, term)
-    return f"SUM({term})"
+        term = _filter_term(ref, criterion, term, excluded)
+    if amount and aggregate != "SUM":
+        checks.append(_AmountCheck(amount, shape, list(zip(refs, criteria, strict=True))))
+    return term if shape == (1, 1) else f"{aggregate}({term})"
 
 
 def _arguments(tokens: list[Any], start: int) -> tuple[list[list[Any]], int]:
@@ -410,7 +547,7 @@ def _arguments(tokens: list[Any], start: int) -> tuple[list[list[Any]], int]:
     raise Unsupported("an incomplete conditional formula")
 
 
-def _conditions(book: Any, sheet: str, text: str) -> str:
+def _conditions(book: Any, sheet: str, text: str, checks: list[_AmountCheck] | None = None) -> str:
     from openpyxl.formula import Tokenizer
     from openpyxl.formula.tokenizer import TokenizerError
 
@@ -418,6 +555,8 @@ def _conditions(book: Any, sheet: str, text: str) -> str:
         tokens = Tokenizer("=" + text).items
     except (TokenizerError, IndexError) as exc:
         raise Unsupported("an unreadable conditional formula") from exc
+    if checks is None:
+        checks = []
     pieces = []
     previous = 0
     for i, t in enumerate(tokens):
@@ -429,7 +568,7 @@ def _conditions(book: Any, sheet: str, text: str) -> str:
         ):
             continue
         args, end = _arguments(tokens, i)
-        changed = _conditional(book, sheet, t.value[:-1].upper(), args)
+        changed = _conditional(book, sheet, t.value[:-1].upper(), args, checks)
         if changed:
             pieces.append("".join(t.value for t in tokens[previous:i]))
             pieces.append(changed)
