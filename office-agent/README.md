@@ -225,8 +225,9 @@ task's run follows the task's own approval setting instead.
   only -- the CLI's REPL has no way to accept a `/stop` while it's blocked
   waiting on the current turn.
 - `/doctor` -- check what coscribe needs on this computer: one short request
-  to the default model, Python and Node.js for scripts, Office conversion (Microsoft Office
-  first, LibreOffice when there is none), Edge or Chrome, the script
+  to the default model at its configured effort where supported, Python and Node.js for
+  scripts, Office conversion (Microsoft Office first, LibreOffice when there is none),
+  Edge or Chrome, the script
   container's last self-test and the command sandbox. Web UI only; the results show as a card above the message box, problems first, each
   with its next step and, where the fix is in Settings, a link there. Nothing
   goes to the conversation.
@@ -455,7 +456,7 @@ updates that copy. Deleting the task removes it.
 |---|---|---|
 | `tool` | no | Calls one built-in tool with fixed arguments; `{{name}}` references fill in earlier values. |
 | `script` | no | Runs a fixed Python script, reviewed once when saved. Earlier values arrive as an `inputs` dict (injected as data, never spliced into the code); the result is the JSON its last output line prints. |
-| `llm` | one call, no tools | Returns exactly the declared fields (`text`/`number`/`boolean`/`list`) at temperature 0. A wrong answer is sent back once with what was wrong, then the step fails. Uses forced structured output where the provider allows it, else asks for bare JSON (DeepSeek's thinking mode refuses forced tool calls). |
+| `llm` | one call, no tools | Returns exactly the declared fields (`text`/`number`/`boolean`/`list`) at temperature 0 where the model supports it. A wrong answer is sent back once with what was wrong, then the step fails. Uses forced structured output where the provider allows it, else asks for bare JSON (DeepSeek's thinking mode refuses forced tool calls). |
 | `check` | no | Structured comparisons (`eq`, `ne`, `gt`, `ge`, `lt`, `le`, `contains`, `not_empty`) on references, counts (`{"count": "matches"}`) or literals. Any that fails stops the run (or skips the item, in a loop set to), recording what it compared. |
 | `approval` | no | Pauses until a person approves -- only when its `when` condition holds, if it has one. |
 | `branch` | no | Runs its `then` steps when a condition holds, else its `otherwise` steps. |
@@ -1299,7 +1300,8 @@ levels, context window, no tool calls; or that the catalog doesn't list it
 enter the deployment name manually. For a custom provider, **Test** streams a
 tool call and then the model's reply using the tool's result (`POST
 /api/providers/test`), and says which step failed. It uses the current form
-without saving it. The pill shows four models (the
+without saving it and applies the same default effort as a new conversation where
+the model supports it. The pill shows four models (the
 current one and the most recently picked, in this browser) and the rest under
 **More models**, with the same hover tip.
 
