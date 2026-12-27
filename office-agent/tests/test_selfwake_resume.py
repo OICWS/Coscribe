@@ -119,6 +119,15 @@ async def _make_get_session(
 async def test_past_due_timer_wake_resumes_its_thread(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    pruned: list[str] = []
+    prune = CheckpointConversations.prune
+
+    async def observe(saver: Any, thread_id: str) -> int:
+        count = await prune(saver, thread_id)
+        pruned.append(thread_id)
+        return count
+
+    monkeypatch.setattr(CheckpointConversations, "prune", staticmethod(observe))
     settings = _settings(tmp_path)
     fake_model = FakeToolCallingChatModel(responses=[AIMessage(content="good morning!")])
     async with CheckpointConversations.open(tmp_path) as checkpointer:
@@ -144,6 +153,57 @@ async def test_past_due_timer_wake_resumes_its_thread(
     assert resolved is not None
     assert resolved.status == "woken"
     assert resolved.woken_at is not None
+    assert pruned == ["thread-1"]
+
+
+async def test_two_wakes_share_a_pending_prune_until_the_store_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = _settings(tmp_path)
+    model = FakeToolCallingChatModel(responses=[AIMessage("one"), AIMessage("two")])
+    store = WakeStore(settings.state_dir)
+    now = datetime.now(UTC)
+    for wake_id in ("first", "second"):
+        store.save(
+            WakeRequest(
+                wake_id=wake_id,
+                thread_id="shared",
+                kind="timer",
+                reason="check again",
+                created_at=now.isoformat(),
+                status="pending",
+                wake_at=(now - timedelta(minutes=1)).isoformat(),
+            )
+        )
+
+    release = asyncio.Event()
+    finished: list[str] = []
+    prune = CheckpointConversations.prune
+
+    async def hold(saver: Any, thread_id: str) -> int:
+        await release.wait()
+        count = await prune(saver, thread_id)
+        finished.append(thread_id)
+        return count
+
+    monkeypatch.setattr(CheckpointConversations, "prune", staticmethod(hold))
+    async with CheckpointConversations.open(settings.state_dir) as checkpointer:
+        create = await _make_get_session(settings, checkpointer, model, monkeypatch)
+        session = await create("shared")
+
+        async def get_session(thread_id: str) -> ChatSessionLG:
+            assert thread_id == session.thread_id
+            return session
+
+        try:
+            fired = await poll_due_wakes(settings.state_dir, get_session)
+        finally:
+            release.set()
+
+    assert {wake.wake_id for wake in fired} == {"first", "second"}
+    assert model.i == 2
+    assert finished == ["shared"]
+    assert not [r for r in caplog.records if r.name == "asyncio" and r.levelname == "ERROR"]
 
 
 async def test_future_timer_wake_stays_pending(

@@ -14,10 +14,14 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
+from coscribe.runtime_lg import CheckpointConversations
+from coscribe.runtime_lg.audit import AuditLog
+
 from .helpers import (
     FakeToolCallingChatModel,
     _client_lg,
     _receive_until,
+    _run_turn,
     _tool_call,
 )
 
@@ -264,6 +268,57 @@ def test_pending_approval_is_redelivered_on_reconnect(
     agent_message = next(m for m in messages if m["type"] == "agent_message")
     assert agent_message["text"] == "done"
     assert (tmp_path / "workspace" / "note.txt").read_text() == "hi"
+
+
+async def test_shutdown_finishes_pruning_and_keeps_a_pending_write_for_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    state = tmp_path / "state"
+    note = tmp_path / "workspace" / "note.txt"
+    note.parent.mkdir()
+    note.write_text("original", encoding="utf-8")
+    call = _tool_call("write-once", "Write", {"path": "note.txt", "content": "changed"})
+    model = FakeToolCallingChatModel(
+        responses=[AIMessage("hello"), AIMessage("", tool_calls=[call]), AIMessage("cancelled")]
+    )
+
+    async def stored() -> list[Any]:
+        async with CheckpointConversations.open(state) as saver:
+            assert await saver.conn.execute_fetchall("PRAGMA integrity_check") == [("ok",)]
+            head = await saver.aget_tuple({"configurable": {"thread_id": "cold"}})
+            assert head is not None
+            return head.checkpoint["channel_values"]["messages"]
+
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        _run_turn(client, "cold", "hi", accept_edits=False)
+    first = await stored()
+
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/cold") as ws:
+            ws.receive_json()
+            assert [e["text"] for e in ws.receive_json()["entries"]] == ["hi", "hello"]
+            ws.send_json({"type": "user_message", "text": "update note.txt"})
+            pending = ws.receive_json()
+            assert pending["type"] == "approval_required"
+
+    assert not AuditLog(state).read_all()
+    assert note.read_text(encoding="utf-8") == "original"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect("/ws/cold") as ws:
+            _connect(ws)
+            again = ws.receive_json()
+            assert again["type"] == "approval_required"
+            assert again["arguments"] == pending["arguments"]
+            ws.send_json({"type": "approval_response", "id": again["id"], "approved": False})
+            _receive_until(ws, "tasks_changed")
+
+    final = await stored()
+    assert [m.id for m in final[:2]] == [m.id for m in first]
+    assert [m.tool_call_id for m in final if isinstance(m, ToolMessage)] == ["write-once"]
+    assert final[-1].content == "cancelled"
+    assert [entry.decision for entry in AuditLog(state).read_all()] == ["reject"]
+    assert note.read_text(encoding="utf-8") == "original"
+    assert "Could not prune old checkpoints" not in caplog.text
 
 
 def test_a_pending_question_is_redelivered_every_time_the_conversation_is_reopened(

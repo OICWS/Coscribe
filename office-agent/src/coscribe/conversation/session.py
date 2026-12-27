@@ -157,6 +157,7 @@ class ChatSessionLG(PermissionModes):
         notify: Callable[[str, str], bool] | None = None,
         query_scope: Callable[[str], WorkspaceScope | None] | None = None,
         loop: asyncio.AbstractEventLoop | None = None,
+        defer_listeners: bool = False,
     ) -> None:
         self.thread_id = thread_id
         self._query_scope = query_scope or (
@@ -261,6 +262,7 @@ class ChatSessionLG(PermissionModes):
         meta = ThreadMetaStore(settings.state_dir).get(thread_id)
         self.compact_percent: int | None = meta.get("compact_percent")
         self.model, self._effort_fit = opening_model(self)
+        self._subagents = SubAgentReporter(self)
         lg_tools = self._build_lg_tools(self.model)
         # The approval set is independent of extra middleware interrupts
         # (which _build_lg_agent below may widen to include every tool, if
@@ -292,12 +294,14 @@ class ChatSessionLG(PermissionModes):
         # whoever started it for someone who isn't there to be asked.
         self.preapproved_tools: frozenset[str] = frozenset()
         self._offer_task: asyncio.Task[None] | None = None
-        # Timeout handoffs have no loop of their own. Registration must capture
-        # the server loop even when a worker constructed the session.
-        if loop is not None:
-            loop.call_soon_threadsafe(self._subagents.listen)
-        else:
-            self._subagents.listen()
+        if not defer_listeners:
+            if loop is None:
+                self.activate_listeners()
+            else:
+                loop.call_soon_threadsafe(self.activate_listeners)
+
+    def activate_listeners(self) -> None:
+        self._subagents.listen()
 
     @property
     def model_string(self) -> str:
@@ -323,10 +327,6 @@ class ChatSessionLG(PermissionModes):
     @cached_property
     def _assembly(self) -> AgentAssembly:
         return AgentAssembly(self)
-
-    @cached_property
-    def _subagents(self) -> SubAgentReporter:
-        return SubAgentReporter(self)
 
     def _subagent_host(self, model: Any) -> SubAgentHost:
         return self._subagents._subagent_host(model)

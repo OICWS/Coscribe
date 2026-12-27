@@ -98,7 +98,11 @@ class CheckpointUpkeep:
         self._stopped = False
         if not self._chat or (self._task is not None and not self._task.done()):
             return
-        self._task = asyncio.get_running_loop().create_task(self._prune())
+        saver = self._host.checkpointer
+        if hasattr(saver, "start_prune"):
+            self._task = saver.start_prune(self._prune)
+        else:
+            self._task = asyncio.create_task(self._prune())
 
     async def _prune(self) -> None:
         thread_id = self._host.thread_id

@@ -3,6 +3,7 @@ input or answer. The conversation owns policy, hooks, draft previews and display
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
 
+from langchain_core.callbacks import AsyncCallbackHandler
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -21,6 +23,7 @@ from langchain_core.messages import (
 )
 from langchain_core.messages.ai import UsageMetadata as UsageMetadata
 from langchain_core.messages.utils import count_tokens_approximately
+from langchain_core.runnables.config import merge_configs
 from langgraph.constants import TAG_NOSTREAM
 from langgraph.graph import END
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
@@ -270,6 +273,40 @@ def _update(chunk: Any, draft: DraftCalls | None, risks: dict[str, str]) -> Chat
     return ChatUpdate(calls, compacted, draft)
 
 
+class _ModelStarts(AsyncCallbackHandler):
+    """Stop can cancel a request before any message or model update appears."""
+
+    def __init__(self, record: RunRecord, thread_id: str | None) -> None:
+        self.record = record
+        self.thread_id = thread_id
+        self.seen: set[UUID] = set()
+
+    async def on_chat_model_start(
+        self,
+        serialized: dict[str, Any],
+        messages: list[list[BaseMessage]],
+        *,
+        run_id: UUID,
+        metadata: dict[str, Any] | None = None,
+        tags: list[str] | None = None,
+        **kwargs: Any,
+    ) -> None:
+        del serialized, messages
+        # Callbacks propagate to tools and their child graphs, which own separate records.
+        if (
+            metadata
+            and metadata.get("langgraph_node") == "model"
+            and metadata.get("thread_id") == self.thread_id
+            and TAG_NOSTREAM not in (tags or ())
+            and run_id not in self.seen
+        ):
+            self.seen.add(run_id)
+            self.record.count(MODEL_START, run_id)
+
+
+MODEL_START = _ModelStarts.on_chat_model_start.__name__
+
+
 class ChatPass:
     """One stream up to a pause, Stop or completion. Flush the last segment even
     on cooperative Stop. Resumed passes answer the checkpoint's interrupt IDs."""
@@ -328,9 +365,15 @@ class ChatPass:
             data: Any = {"messages": [message]}
         else:
             data = Command(resume=request.decisions)
+        config = {"run_id": self.attempt, **self.config}
+        if record is not None:
+            starts = _ModelStarts(record, self.config.get("configurable", {}).get("thread_id"))
+            config["callbacks"] = merge_configs(
+                {"callbacks": config.get("callbacks")}, {"callbacks": [starts]}
+            )["callbacks"]
         source = self.agent.astream(
             data,
-            config={"run_id": self.attempt, **self.config},
+            config=config,
             stream_mode=["messages", "updates"],
             # A checkpoint refused on low disk space must stop the run before the next step's
             # tools act; written in the background, the step runs and its results are lost.
@@ -453,7 +496,7 @@ async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any
             if recorder is not None:
                 recorder.count(mode, chunk)
             yield mode, chunk
-    except Exception as error:
+    except (Exception, asyncio.CancelledError) as error:
         if recorder is not None:
             recorder.failed(error)
         raise
@@ -462,15 +505,15 @@ async def observed(stream: Any, recorder: RunRecord | None) -> AsyncIterator[Any
 def count_event(recorder: Any, mode: str, chunk: Any) -> None:
     """Count one event of a run streamed with `stream_mode=["updates", "messages"]`."""
     if mode == "updates":
-        # The model node's update is one finished response; pieces of it arrive as "messages".
+        # Non-streaming models may supply usage only on the finished message.
         update = chunk.get("model") if isinstance(chunk, dict) else None
         messages = update.get("messages") if isinstance(update, dict) else None
         for message in messages or []:
             if isinstance(message, AIMessage):
-                recorder.model_call()
+                recorder.model_call(message.usage_metadata)
         return
     message = chunk[0]
-    if isinstance(message, AIMessageChunk):
+    if isinstance(message, AIMessageChunk) and chunk[1].get("langgraph_node", "model") == "model":
         recorder.usage(message.usage_metadata)
     elif isinstance(message, ToolMessage):
         recorder.tool(

@@ -12,10 +12,8 @@ pytest.importorskip("langgraph")
 
 from langchain_core.messages import AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk
-from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from coscribe.conversation import ChatSessionLG, stopped_turn
-from coscribe.runtime_lg import CheckpointConversations
 
 from .helpers import FakeToolCallingChatModel, _client_lg, _receive_until
 
@@ -27,7 +25,11 @@ def _through_barrier(ws: Any) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize("phase,repeat", [("startup", False), ("stream", False), ("startup", True)])
 def test_first_stop_ends_only_its_own_turn(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str, repeat: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    phase: str,
+    repeat: bool,
 ) -> None:
     entered = threading.Event()
     cancelled = threading.Event()
@@ -75,9 +77,6 @@ def test_first_stop_ends_only_its_own_turn(
             await release_next.wait()
 
     monkeypatch.setattr(ChatSessionLG, "_run_observational_hooks", hook)
-    monkeypatch.setattr(
-        CheckpointConversations, "open", lambda _: AsyncSqliteSaver.from_conn_string(":memory:")
-    )
     if repeat:
         monkeypatch.setattr(stopped_turn, "still_running", lambda *_: ["independent job"])
     with _client_lg(tmp_path, monkeypatch, GatedModel(responses=[])) as client:
@@ -121,3 +120,4 @@ def test_first_stop_ends_only_its_own_turn(
                 "agent_message",
                 "tasks_changed",
             ]
+    assert "Could not prune old checkpoints" not in caplog.text

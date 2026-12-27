@@ -52,7 +52,13 @@ class TurnRecorder:
         self._head = {"started": datetime.now(UTC).isoformat(), **head}
         self._clock = time.monotonic()
         self._model_calls = 0
-        self._tokens = {"input_tokens": 0, "cached_tokens": 0, "output_tokens": 0}
+        self._pending = 0
+        self._request_tokens: dict[str, int] | None = None
+        self._tokens: dict[str, int | None] = {
+            "input_tokens": 0,
+            "cached_tokens": 0,
+            "output_tokens": 0,
+        }
         self._tools: dict[str, dict[str, int]] = {}
         self._tool_errors: list[dict[str, str]] = []
         self._error: BaseException | None = None
@@ -144,19 +150,35 @@ class TurnRecorder:
             files.append(dict(first_write=first, last_change=last, after=after))
         return files
 
-    def model_call(self) -> None:
+    def _count_request(self) -> None:
         self._model_calls += 1
+        # The producer can start another request before we drain the preceding update.
+        self._pending = max(0, self._pending - 1)
+        for key, total in self._tokens.items():
+            amount = (self._request_tokens or {}).get(key)
+            self._tokens[key] = None if total is None or amount is None else total + amount
+        self._request_tokens = None
+
+    def model_call(self, usage: Any = None) -> None:
+        if not self._request_tokens:
+            self.usage(usage)
+        self._count_request()
         # A call that answered after one that failed is a retry that worked.
         self._error = None
 
     def usage(self, usage: Any) -> None:
-        """Add one streamed piece's `usage_metadata`; a provider that reports none adds nothing."""
+        """A provider may send usage in several chunks, or only on the last one."""
+        if self._request_tokens is None:
+            self._request_tokens = {}
         if not usage:
             return
-        self._tokens["input_tokens"] += int(usage.get("input_tokens") or 0)
-        self._tokens["output_tokens"] += int(usage.get("output_tokens") or 0)
-        cached = (usage.get("input_token_details") or {}).get("cache_read")
-        self._tokens["cached_tokens"] += int(cached or 0)
+        for key, amount in (
+            ("input_tokens", usage.get("input_tokens")),
+            ("cached_tokens", (usage.get("input_token_details") or {}).get("cache_read")),
+            ("output_tokens", usage.get("output_tokens")),
+        ):
+            if amount is not None:
+                self._request_tokens[key] = self._request_tokens.get(key, 0) + int(amount)
 
     def tool(self, name: str, *, is_error: bool, result: Any = None) -> None:
         count = self._tools.setdefault(name, {"calls": 0, "errors": 0})
@@ -171,26 +193,34 @@ class TurnRecorder:
             )
 
     def count(self, mode: str, chunk: Any) -> None:
-        """Count one event of a run streamed with `stream_mode=["updates", "messages"]`."""
-        chat_turn.count_event(self, mode, chunk)
+        if mode == chat_turn.MODEL_START:
+            self._pending += 1
+        else:
+            chat_turn.count_event(self, mode, chunk)
 
     def failed(self, error: BaseException) -> None:
+        # A retry shares this recorder but must not inherit a partial response's usage.
+        while self._pending or self._request_tokens is not None:
+            self._count_request()
         self._error = error
 
     def finish(self, *, stopped: bool, scope: WorkspaceScope | None = None) -> None:
         """Write the turn's line. Writing never fails the turn: a full disk or a locked file
         loses the line, not the reply."""
+        if self._pending or self._request_tokens is not None:
+            self.failed(EOFError())
         if not self._model_calls and not self._tools and self._error is None:
             # A command such as /plan, or a stop before anything ran: nothing to learn from.
             return
+        error = None if stopped else self._error
         line = {
             **self._head,
             "seconds": self._elapsed(),
-            "outcome": "error" if self._error else "stopped" if stopped else "completed",
+            "outcome": "error" if error else "stopped" if stopped else "completed",
             # The exception's type only: its text can quote the conversation.
-            "error": type(self._error).__name__ if self._error else None,
+            "error": type(error).__name__ if error else None,
             "model_calls": self._model_calls,
-            **self._tokens,
+            **(self._tokens if self._model_calls else dict.fromkeys(self._tokens)),
             "tools": self._tools,
             "tool_errors": self._tool_errors,
         }
