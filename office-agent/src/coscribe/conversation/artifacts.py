@@ -38,6 +38,7 @@ from .activity import summarize_activity
 from .artifact_files import recover_trash
 from .design_canvas import canvas_name, in_canvas_folder, is_canvas
 from .file_moves import FileMoves, move_row
+from .folder_access import checked_folder
 
 ARTIFACT_KINDS = {
     ".pptx": "slides",
@@ -85,6 +86,18 @@ def artifact_paths(
 def artifact_id(location: str) -> str:
     """Preferred ID for a new entry, unless a renamed file still holds it."""
     return hashlib.sha1(os.path.normcase(location).encode("utf-8")).hexdigest()[:16]
+
+
+def _current_pick(settings: Settings, folder: Path) -> bool:
+    """A current workspace pick needs its library grant unless the library cannot hold it."""
+    if not folder.is_absolute() or not folder.is_dir():
+        return False
+    if settings.allowed_access(folder) is not None:
+        return True
+    # Use the same eligibility check as join_library. Only the current workspace
+    # can supply these picks, and reach_of still determines their access level.
+    eligible, _ = checked_folder(str(folder))
+    return eligible is None
 
 
 def _unique_entry(entries: list[dict[str, Any]], artifact: str) -> dict[str, Any] | None:
@@ -252,7 +265,7 @@ class ArtifactRegistry:
             if entry.get("folders") != [str(root)] or not root.is_dir():
                 return None
             # No previous picks or chat-only permissions travel with a retained artifact.
-            selected = [f for f in others if settings.allowed_access(f) is not None]
+            selected = [f for f in others if _current_pick(settings, f)]
             read, writable, deletable = settings.reach_of(selected)
             scope = WorkspaceScope(
                 root,
