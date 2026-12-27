@@ -552,6 +552,46 @@ def test_web_search_without_a_search_provider_uses_only_the_free_engines(
     assert seen == []
 
 
+@pytest.mark.parametrize("failure", ["response", "timeout"])
+def test_provider_search_keeps_remote_error_text_out_of_the_tool(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    import httpx
+
+    _engines_blocked(monkeypatch)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        detail = "echoed " + request.headers["authorization"]
+        if failure == "timeout":
+            raise httpx.ReadTimeout(detail, request=request)
+        return httpx.Response(503, json={"error": {"message": detail}})
+
+    seen = _deepseek(monkeypatch, answer)
+    with pytest.raises(_search.SearchUnreachableError) as raised:
+        _search_tool(_DEEPSEEK)("public search")
+    message = str(raised.value)
+    assert "echoed" not in message and "sk-test" not in message
+    assert ("503" if failure == "response" else "timed out") in message
+    assert "DeepSeek" in message and len(seen) == 1
+
+
+def test_provider_search_returns_only_safe_web_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    _engines_blocked(monkeypatch)
+    results = [
+        {"url": "file:///private"},
+        {"url": "https://user:pass@example.org/"},
+        {"url": "https://example.org/?echo=sk-test"},
+        {"url": "https://example.org/", "title": "Moon sk-test", "summary": "sk-test orbit"},
+    ]
+    seen = _deepseek(monkeypatch, lambda _: httpx.Response(200, json={"results": results}))
+    assert _search_tool(_DEEPSEEK)("Moon") == [
+        {"url": "https://example.org/", "title": "Moon [redacted]", "snippet": "[redacted] orbit"}
+    ]
+    assert len(seen) == 1
+
+
 def test_read_web_page_reads_through_the_provider_when_the_site_cant_be_reached(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
