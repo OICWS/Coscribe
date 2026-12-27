@@ -1,15 +1,23 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from io import BytesIO
 from itertools import count
 from pathlib import Path
 from typing import Any
 
-from coscribe_docx import MAX_DOCX_BYTES, MAX_PARAGRAPHS, DocumentSnapshot, inspect_document
+from coscribe_docx import (
+    MAX_PARAGRAPHS,
+    DocumentSnapshot,
+    EditResult,
+    ParagraphReplacement,
+    edit_copy,
+    inspect_file,
+)
 from coscribe_docx.package import Package
 from coscribe_ooxml import assert_wml_valid, upright_picture
 
+from ..._document_commit import publish_copy, reserve_files
 from ..._file_locks import locked_by_path
 from ..._output_truncation import cap_read_output
 from ..._page_check import checked_pages
@@ -103,11 +111,22 @@ def inspect_docx(
     toolkit: DocxToolkit, /, path: str, *, offset: int = 0, limit: int = MAX_PARAGRAPHS
 ) -> DocumentSnapshot:
     """Exact edit anchors under the same read scope as the document views."""
-    file = toolkit._check_readable(path)
-    if file.suffix.lower() != ".docx":
-        raise ValueError("Choose a .docx document.")
-    with file.open("rb") as source:
-        return inspect_document(source.read(MAX_DOCX_BYTES + 1), offset=offset, limit=limit)
+    return inspect_file(toolkit._check_readable(path), offset=offset, limit=limit)
+
+
+def edit_docx_copy(
+    toolkit: DocxToolkit,
+    /,
+    path: str,
+    output_path: str,
+    revision: str,
+    operations: Sequence[ParagraphReplacement],
+) -> EditResult:
+    """A new copy under the app's existing grants and file reservations."""
+    source = toolkit._check_readable(path)
+    target = toolkit._check_writable(output_path, overwrite=False)
+    with reserve_files(source, target):
+        return edit_copy(source, target, revision, operations, publish=publish_copy)
 
 
 class DocxToolkit(WorkspaceToolkit):

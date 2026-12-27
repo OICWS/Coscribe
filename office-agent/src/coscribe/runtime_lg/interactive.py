@@ -389,13 +389,11 @@ class ChatPass:
             # tools act; written in the background, the step runs and its results are lost.
             durability="sync",
         )
-        pending: AIMessageChunk | None = None
+        pending: DraftCalls | None = None
         try:
             async for mode, chunk in _shown(observed(source, record)):
                 if mode == "updates":
-                    update = _update(
-                        chunk, DraftCalls(pending.tool_call_chunks) if pending else None, self.risks
-                    )
+                    update = _update(chunk, pending, self.risks)
                     # Streamed chunks still have the model's reference. Use what approval saw.
                     self.resolved.update((call.call_id, call) for call in update.calls)
                     yield update
@@ -417,11 +415,19 @@ class ChatPass:
                     )
                     continue
                 draft = None
-                if isinstance(part, AIMessageChunk):
+                if isinstance(part, AIMessageChunk) and (
+                    part.tool_call_chunks or part.usage_metadata
+                ):
+                    # A plan check can put two replies in one segment. Only tool arguments
+                    # and usage combine across chunks. IDs and timestamps belong to each reply.
+                    delta = AIMessageChunk(
+                        content="",
+                        tool_call_chunks=part.tool_call_chunks,
+                        usage_metadata=part.usage_metadata,
+                    )
+                    self.segment = delta if self.segment is None else self.segment + delta
                     if part.tool_call_chunks:
-                        pending = part if pending is None else pending + part
-                        draft = DraftCalls(pending.tool_call_chunks)
-                    self.segment = part if self.segment is None else self.segment + part
+                        pending = draft = DraftCalls(self.segment.tool_call_chunks)
                 yield ChatDelta(
                     extract_text(part.content) if isinstance(part, AIMessage) else "",
                     ends,

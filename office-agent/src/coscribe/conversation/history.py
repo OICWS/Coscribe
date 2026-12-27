@@ -17,6 +17,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
+from langchain_core.exceptions import ContextOverflowError
+
 from ..runtime import COMPACT_INSTRUCTIONS
 from ..runtime_lg import (
     CheckpointConversations,
@@ -358,11 +360,7 @@ class ConversationHistory:
                 return _Epoch(older, snapshot.cursor, known | {m.id for m in older})
 
     async def _handle_compact(self, websocket: EventSink) -> None:
-        """Replace model context with a summary, retaining checkpoints for display.
-
-        The graph injects the system prompt on each call, so it need not be restored.
-        Check pending approvals in case a fresh process has not resumed its interrupt.
-        """
+        """Keep archived checkpoints. Check for pending approvals even after a restart."""
         state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
         messages = state.transcript.messages
         if len(messages) < 4:
@@ -386,12 +384,18 @@ class ConversationHistory:
         if not visible:
             await websocket.send_json({"type": "error", "message": "Nothing much to compact yet."})
             return
-        summary = (
-            await chat_turn.summarize(
+        try:
+            summary = await chat_turn.summarize(
                 self._host.model, COMPACT_INSTRUCTIONS, _render_transcript_lg(visible)
             )
-            or "(no summary)"
-        )
+        except ContextOverflowError:
+            message = "Could not compact the full history. Try a larger context window."
+            await websocket.send_json({"type": "error", "message": message})
+            return
+        if not summary.strip():
+            message = "The model returned an empty summary. Nothing was compacted."
+            await websocket.send_json({"type": "error", "message": message})
+            return
         note = f"{_COMPACT_NOTE_PREFIX}\n\n{summary}"
         tasks = TaskToolkit(self._host.thread_id, self._host.settings.state_dir).open_tasks_note()
         if tasks:
