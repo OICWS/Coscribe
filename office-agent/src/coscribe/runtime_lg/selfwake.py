@@ -120,6 +120,16 @@ async def poll_due_wakes(
     subagent_task_store = SubAgentTaskStore(state_dir)
     now = datetime.now(UTC)
 
+    class WakeSocket(SilentSocket):
+        def __init__(self, request: WakeRequest) -> None:
+            self.request = request
+            self.deferred = False
+
+        def admit_wake(self, idle: bool) -> bool:
+            # The wake can be cancelled during the session's checkpoint read.
+            self.deferred = not idle or wake_store.load(self.request.wake_id) != self.request
+            return not self.deferred
+
     fired: list[WakeRequest] = []
     for wake in wake_store.list_pending():
         if not _is_due(
@@ -132,18 +142,19 @@ async def poll_due_wakes(
             continue
         try:
             session = await get_session(wake.thread_id)
-            current = wake_store.load(wake.wake_id)
-            if current is None or current.status != "pending":
+            if wake_store.load(wake.wake_id) != wake:
                 continue
             message = f"[Scheduled wake-up reached ({wake.kind}) -- {wake.reason}]"
-            await session.handle_user_message(message, SilentSocket())
+            socket = WakeSocket(wake)
+            await session.handle_user_message(message, socket)
+            if socket.deferred:
+                continue
         except Exception:
             logger.exception(
                 "selfwake: failed to resume thread %s for wake %s", wake.thread_id, wake.wake_id
             )
             continue
-        current = wake_store.load(wake.wake_id)
-        if current is None or current.status != "pending":
+        if wake_store.load(wake.wake_id) != wake:
             continue
         wake.status = "woken"
         wake.woken_at = datetime.now(UTC).isoformat()

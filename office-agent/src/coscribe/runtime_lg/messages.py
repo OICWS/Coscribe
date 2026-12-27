@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from ..tool_titles import current_tool_call
 from .connector_results import identity, visible_result
@@ -598,12 +599,42 @@ def _agent_entry(message: Any, text: str) -> dict[str, Any]:
     return entry
 
 
-def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
+def _editable_users(active: Sequence[Any]) -> dict[str, HumanMessage]:
+    # Removal names IDs across the whole suffix. Even an assistant ID outside
+    # this view can collide with a line that would be removed.
+    seen: set[str] = set()
+    targets: dict[str, HumanMessage] = {}
+    for message in active:
+        key = getattr(message, "id", None)
+        if (
+            not isinstance(key, str)
+            or not key
+            or key != key.strip()
+            or key == REMOVE_ALL_MESSAGES
+            or key in seen
+        ):
+            return {}
+        seen.add(key)
+        if (
+            isinstance(message, HumanMessage)
+            and starts_a_turn(message)
+            and not message.additional_kwargs.get("notice")
+            and not message.additional_kwargs.get("lc_source")
+        ):
+            targets[key] = message
+    return targets
+
+
+def serialize_history_for_ws_lg(
+    messages: list[Any], *, active: Sequence[Any] | None = None
+) -> list[dict[str, Any]]:
     """Replay visible conversation entries, folding tool results into their calls.
 
     Keep images, file references and error status; strip model-only notes. Compaction
     summaries become short notices, never user messages or expandable summary text.
+    Only supply the full active snapshot for a currently authorized view of it.
     """
+    targets = _editable_users(active) if active is not None else {}
     results_by_id: dict[str, tuple[Any, bool]] = {}
     for message in messages:
         if message.type == "tool" and getattr(message, "tool_call_id", None):
@@ -644,6 +675,11 @@ def serialize_history_for_ws_lg(messages: list[Any]) -> list[dict[str, Any]]:
         if message.type == "human":
             entry = _user_history_entry(message, text)
             if entry is not None:
+                # A withheld placeholder can carry the original ID. Only the
+                # original object survived the current grant filter intact.
+                key = getattr(message, "id", None)
+                if targets and isinstance(key, str) and targets.get(key) is message:
+                    entry["message_id"] = key
                 entries.append(entry)
             continue
         if not text:

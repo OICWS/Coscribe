@@ -7,8 +7,12 @@ of the checkpoint; the session keeps the agent, the turn lock and the turn itsel
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import hashlib
+import json
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
@@ -17,7 +21,6 @@ from ..runtime import COMPACT_INSTRUCTIONS
 from ..runtime_lg import (
     CheckpointConversations,
     chat_turn,
-    is_steer,
     serialize_history_for_ws_lg,
 )
 from ..runtime_lg import render_transcript_lg as _render_transcript_lg
@@ -54,9 +57,11 @@ def _is_compaction_summary(message: Any) -> bool:
 
 
 close_orphaned_tool_calls = chat_turn.close_orphaned_tool_calls
-
-
 logger = logging.getLogger(__name__)
+
+
+class Saved(Protocol):
+    async def __call__(self, message_id: str | None, *, failed: bool = False) -> None: ...
 
 
 class CheckpointUpkeep:
@@ -145,6 +150,13 @@ class HistoryHost(Protocol):
 
     def workspace_scope(self) -> WorkspaceScope: ...
 
+    _live_websocket: Any
+
+    def via(self, websocket: EventSink) -> EventSink: ...
+
+    @property
+    def checkpointer(self) -> Any: ...
+
     @property
     def _approvals(self) -> ApprovalDecider: ...
 
@@ -156,6 +168,7 @@ class HistoryHost(Protocol):
         websocket: EventSink,
         images: list[str] | None = None,
         *,
+        saved: Saved | None = None,
         notice: bool = False,
         artifact: str | None = None,
         design_system: dict[str, Any] | None = None,
@@ -172,6 +185,32 @@ class _Epoch(NamedTuple):
     known: set[str]
 
 
+class _View(NamedTuple):
+    checkpoint: str | None
+    ids: tuple[str, ...]
+    users: tuple[str | None, ...]
+    content: tuple[bytes, ...]
+
+    @classmethod
+    def capture(cls, page: chat_turn.HistoryPage, entries: list[dict[str, Any]]) -> _View:
+        # Withheld placeholders occupy a position but must never confer an identity.
+        users = [e for e in entries if e["kind"] == "user"]
+        return cls(
+            (page.cursor or {}).get("configurable", {}).get("checkpoint_id"),
+            tuple(m.id for m in page.transcript.messages),
+            tuple(e.get("message_id") for e in users),
+            tuple(
+                hashlib.sha256(json.dumps(user, sort_keys=True).encode()).digest() for user in users
+            ),
+        )
+
+
+class _Target(NamedTuple):
+    view: _View
+    key: str
+    ordinal: int
+
+
 class ConversationHistory:
     def __init__(self, host: HistoryHost) -> None:
         self._host = host
@@ -179,6 +218,12 @@ class ConversationHistory:
         # its docstring for why not at construction).
         self._history_boundary_config: dict[str, Any] | None = None
         self._history_known_message_ids: set[str] | None = None
+        self._view: _View | None = None
+        self._view_id: str | None = None
+        self._requests: set[str] = set()
+
+    def use_message_ids(self, enable: bool) -> None:
+        self._view_id = uuid.uuid4().hex if enable else None
 
     def title_path(self) -> Path:
         return thread_file(self._host.settings.state_dir, self._host.thread_id, ".title")
@@ -197,7 +242,8 @@ class ConversationHistory:
         A brand-new thread has no checkpointed messages yet, so this is a
         harmless no-op "history" event with an empty list -- no special
         casing needed for the new-thread path."""
-        raw = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
+        page = await chat_turn.history_page(self._host.lg_agent, self._host.config)
+        raw = page.transcript
         scope = self._host.history_scope()
         view = raw.visible(scope)
         messages = view.messages
@@ -216,7 +262,9 @@ class ConversationHistory:
         # check is safe and accurate in practice.
         first_message = messages[0] if messages else None
         has_older = _is_compaction_summary(first_message)
-        entries = view.entries
+        entries = serialize_history_for_ws_lg(
+            messages, active=raw.messages if self._view_id is not None else None
+        )
         older_entries = (
             serialize_history_for_ws_lg(await self._take_older_messages()) if has_older else None
         )
@@ -226,6 +274,9 @@ class ConversationHistory:
         ):
             entries.append({"kind": "user", "text": prompt})
         replay: dict[str, Any] = {"type": "history", "entries": entries, "has_older": has_older}
+        if self._view_id is not None:
+            self._view_id = replay["view_id"] = uuid.uuid4().hex
+            self._view = _View.capture(page, entries)
         if older_entries is not None:
             replay["older_entries"] = older_entries
         await websocket.send_json(replay)
@@ -370,6 +421,7 @@ class ConversationHistory:
             },
         )
         host = self._host
+        self._view = None
         host.reset_context_usage(tokens_saved)
         await websocket.send_json(
             {
@@ -411,6 +463,7 @@ class ConversationHistory:
             )
             return
         await chat_turn.remove_history(self._host.lg_agent, self._host.config)
+        self._view = None
         self._host.reset_context_usage()
         await websocket.send_json({"type": "cleared"})
 
@@ -441,137 +494,192 @@ class ConversationHistory:
         view = await CheckpointConversations.current(self._host.lg_agent, self._host.config)
         return view.messages
 
-    async def handle_edit_message(
-        self,
-        index: int,
-        text: str,
-        websocket: EventSink,
-        images: list[str] | None = None,
-    ) -> None:
-        # Same _turn_lock serialization as handle_user_message -- an edit
-        # is a new turn like any other, just one that first rewrites
-        # history before running it.
-        # The page already shows the edit; the stored history puts it back.
-        if await self._host._checkpoint_upkeep.refuses_turn(websocket, self.send_history):
-            return
-        async with self._host._turn_lock:
-            self._host._current_turn_task = asyncio.current_task()
-            await self._handle_edit_message_locked(index, text, websocket, images=images)
+    def accept_request(self, data: dict[str, Any]) -> bool:
+        if "request_id" not in data:
+            return bool(data["type"] == "user_message")
+        key = data["request_id"]
+        if (
+            self._view_id is None
+            or not isinstance(key, str)
+            or not key
+            or key.strip() != key
+            or key in self._requests
+        ):
+            return False
+        self._requests.add(key)
+        return True
 
-    async def _handle_edit_message_locked(
-        self,
-        index: int,
-        text: str,
-        websocket: EventSink,
-        images: list[str] | None = None,
-    ) -> None:
-        """Edit an earlier user turn and regenerate the conversation from
-        there. `index` is 0-based, counting only HumanMessages -- the exact
-        count the frontend's own `history` hydration already produces
-        (every checkpointed HumanMessage maps 1:1 to one "user"-kind
-        LogItem there), so no new id-plumbing between frontend and backend
-        is needed to keep the two sides pointing at the same message.
+    def receipt(
+        self, websocket: EventSink, request_id: str | None, *, cut: int | None = None
+    ) -> Saved | None:
+        """Correlate one input with its committed original, never with matching text."""
+        view_id = self._view_id
+        if view_id is None:
+            # Old tabs cannot correlate a receipt or prove which message they selected.
+            return None
 
-        Truncates the checkpointed state back to (and including) the
-        target HumanMessage via RemoveMessage/aupdate_state -- the same
-        mechanism _handle_compact/_handle_clear already use, and safe to
-        reuse here for the same reason: add_messages assigns every
-        checkpointed message a real id on the way in (verified against
-        langgraph.graph.message.add_messages's own source), so
-        RemoveMessage(id=m.id) always targets a real, existing id. Once
-        truncated, the edited text is re-run through the exact same turn
-        path _handle_user_message_locked already uses for a freshly typed
-        message -- an edit is not a special kind of turn, just one that
-        starts from a rewound history."""
-        await close_orphaned_tool_calls(self._host.lg_agent, self._host.config)
-        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
-        messages = state.transcript.messages
-        if state.paused:
-            await websocket.send_json(
-                {"type": "error", "message": "Resolve the pending approval before editing."}
-            )
-            return
+        async def acknowledge(message_id: str | None, *, failed: bool) -> None:
+            page = await chat_turn.committed_history(self._host.checkpointer, self._host.config)
+            if not page or not message_id or view_id != self._view_id:
+                return
+            current = self._capture(page)
+            before = self._view
+            if not current.checkpoint or (before and message_id in before.ids):
+                return
+            # Compare the authorized prefix too. A concurrent append or auto-compaction
+            # can change what is on screen even when the new input is unambiguous.
+            expected = before.content[:cut] if before else ()
+            matches = current.users[-1:] == (message_id,) and current.content[:-1] == expected
+            if matches and failed and page.paused and not self._host._approvals.open_prompts:
+                # A failed model task leaves pending writes too. The turn still holds the
+                # lock. Reconnect's repair skips interrupts and creates a new checkpoint,
+                # so verify the saved input again before binding the view to it.
+                if await close_orphaned_tool_calls(self._host.lg_agent, self._host.config):
+                    return await acknowledge(message_id, failed=False)
+            if matches:
+                self._view = current
+            if not request_id:
+                return
+            with contextlib.suppress(Exception):  # The originating tab may have closed.
+                if message_id in current.users:
+                    await websocket.send_json(
+                        {
+                            "type": "message_saved",
+                            "request_id": request_id,
+                            "view_id": view_id,
+                            "message_id": message_id,
+                        }
+                    )
+                # Streaming follows the newest watcher. Finish a displaced sender's
+                # optimistic turn with its own grant-filtered replay.
+                displaced = websocket is not self._host._live_websocket
+                if not matches or displaced:
+                    await self.send_history(websocket)
+                if displaced:
+                    await websocket.send_json({"type": "tasks_changed"})
 
-        human_positions = [
-            i
-            for i, m in enumerate(messages)
-            if chat_turn.is_human(m)
-            and not is_steer(m)
-            and m.additional_kwargs.get("lc_source") != "summarization"
-            and not str(m.content).startswith(_COMPACT_NOTE_PREFIX)
-        ]
-        if index < 0 or index >= len(human_positions):
-            await websocket.send_json(
-                {"type": "error", "message": f"No such message to edit (index {index})."}
-            )
-            return
-        to_remove = messages[human_positions[index] :]
-        # Editing a turn must keep its own file, even if a different viewer is open now.
-        # The client has already truncated its display optimistically. Replay the intact
-        # checkpoint on refusal before it can address another turn by the wrong index.
-        opened = to_remove[0].response_metadata.get("coscribe_open_file")
-        if opened is not None:
+        async def saved(message_id: str | None, *, failed: bool = False) -> None:
             try:
-                if await reject_stale_file(self._host, opened, websocket):
+                await acknowledge(message_id, failed=failed)
+            except Exception:  # A lost receipt must not hide the reply.
+                logger.warning("Could not verify the saved input", exc_info=True)
+
+        return saved
+
+    def _capture(self, page: chat_turn.HistoryPage) -> _View:
+        raw = page.transcript
+        view = raw.visible(self._host.history_scope())
+        entries = serialize_history_for_ws_lg(view.messages, active=raw.messages)
+        return _View.capture(page, entries)
+
+    def target(self, frame: dict[str, Any]) -> _Target | None:
+        """Freeze what this socket saw before a turn or connector wait can change it."""
+        view = self._view
+        if not view or not view.checkpoint or self._host._approvals.open_prompts:
+            return None
+        if frame["type"] == "edit_message":
+            images = frame.get("images")
+            if images is not None and (
+                not isinstance(images, list) or not all(isinstance(image, str) for image in images)
+            ):
+                return None
+        elif "request_id" in frame:
+            return None
+        # A queued index may have been selected on a different socket, before
+        # this replay. A fresh view cannot establish which original it meant.
+        key = frame.get("message_id")
+        if (
+            self._view_id is None
+            or "index" in frame
+            or frame.get("view_id") != self._view_id
+            or not isinstance(key, str)
+            or not key
+            or view.users.count(key) != 1
+        ):
+            return None
+        return _Target(view, key, view.users.index(key))
+
+    async def _refuse(self, websocket: EventSink, action: str) -> None:
+        await websocket.send_json(
+            {
+                "type": "error",
+                "message": f"No such message to {action} in this view. Reload the conversation.",
+            }
+        )
+        await self.send_history(websocket)
+
+    async def _current_suffix(self, target: _Target) -> list[Any]:
+        host = self._host
+        state = await chat_turn.history_page(host.lg_agent, host.config)
+        if state.paused or self._capture(state) != target.view:
+            return []
+        committed = await chat_turn.committed_history(host.checkpointer, host.config)
+        if (
+            not committed
+            or committed.paused
+            or self._view is not target.view
+            or self._capture(committed) != target.view
+            or host._approvals.open_prompts
+        ):
+            return []
+        return committed.transcript.messages[target.view.ids.index(target.key) :]
+
+    async def change_message(
+        self, target: _Target | None, data: dict[str, Any], websocket: EventSink
+    ) -> None:
+        host = self._host
+        edit = data["type"] == "edit_message"
+        action = "edit" if edit else "rewind"
+        if edit and await host._checkpoint_upkeep.refuses_turn(websocket, self.send_history):
+            return
+        if not target or (
+            edit and (not isinstance(data.get("text"), str) or not self.accept_request(data))
+        ):
+            await self._refuse(websocket, action)
+            return
+        async with host._turn_lock:
+            host._current_turn_task = asyncio.current_task()
+            suffix = await self._current_suffix(target)
+            if not suffix:
+                await self._refuse(websocket, action)
+                return
+            opened = suffix[0].response_metadata.get("coscribe_open_file")
+            if edit and opened is not None:
+                try:
+                    if await reject_stale_file(host, opened, websocket):
+                        await self.send_history(websocket)
+                        return
+                except asyncio.CancelledError:
+                    await self.send_history(websocket)
+                    raise
+                # The file digest yielded the event loop. Recheck the grant and head.
+                suffix = await self._current_suffix(target)
+                if not suffix:
+                    await self._refuse(websocket, action)
+                    return
+            await chat_turn.remove_history(host.lg_agent, host.config, suffix)
+            if edit:
+                images = data.get("images")
+                if images is None:
+                    images = chat_turn.extract_images(suffix[0].content) or None
+                await host._handle_user_message_locked(
+                    data["text"],
+                    host.via(websocket),
+                    images=images,
+                    open_file=opened,
+                    saved=self.receipt(websocket, data.get("request_id"), cut=target.ordinal),
+                )
+            else:
+                page = await chat_turn.committed_history(host.checkpointer, host.config)
+                current = self._capture(page) if page else None
+                if current is None or current.users != target.view.users[: target.ordinal]:
                     await self.send_history(websocket)
                     return
-            except asyncio.CancelledError:
-                await self.send_history(websocket)
-                raise
-        # An edit that names no pictures changes the words only.
-        if images is None:
-            images = chat_turn.extract_images(to_remove[0].content) or None
-        await chat_turn.remove_history(self._host.lg_agent, self._host.config, to_remove)
-
-        await self._host._handle_user_message_locked(
-            text, websocket, images=images, open_file=opened
-        )
-
-    async def handle_rewind_message(self, index: int, websocket: EventSink) -> None:
-        # Same _turn_lock serialization as handle_edit_message -- see that
-        # method's own comment.
-        async with self._host._turn_lock:
-            self._host._current_turn_task = asyncio.current_task()
-            await self._handle_rewind_message_locked(index, websocket)
-
-    async def _handle_rewind_message_locked(self, index: int, websocket: EventSink) -> None:
-        """Undo the last question and its reply -- real, live-reported
-        bug this fixes: the UI's "Rewind" button used to call
-        handle_edit_message with the turn's own *unedited* text, which
-        truncates and immediately reruns it -- that's retry (same
-        question, new answer), not rewind. This only truncates; the
-        frontend hands the original question text back to the composer
-        instead of resubmitting it, so the user decides what happens next
-        (edit it, discard it, or resend it unchanged). Same truncation
-        mechanism and guards as _handle_edit_message_locked (pending-
-        approval check, index range check), just without the rerun step
-        at the end."""
-        await close_orphaned_tool_calls(self._host.lg_agent, self._host.config)
-        state = await chat_turn.history_page(self._host.lg_agent, self._host.config)
-        messages = state.transcript.messages
-        if state.paused:
-            await websocket.send_json(
-                {"type": "error", "message": "Resolve the pending approval before rewinding."}
-            )
-            return
-
-        human_positions = [
-            i
-            for i, m in enumerate(messages)
-            if chat_turn.is_human(m)
-            and not is_steer(m)
-            and m.additional_kwargs.get("lc_source") != "summarization"
-            and not str(m.content).startswith(_COMPACT_NOTE_PREFIX)
-        ]
-        if index < 0 or index >= len(human_positions):
-            await websocket.send_json(
-                {"type": "error", "message": f"No such message to rewind (index {index})."}
-            )
-            return
-
-        to_remove = messages[human_positions[index] :]
-        await chat_turn.remove_history(self._host.lg_agent, self._host.config, to_remove)
-        await websocket.send_json({"type": "rewound", "index": index})
+                self._view = current
+                reply: dict[str, Any] = {"type": "rewound", "index": target.ordinal}
+                if self._view_id is not None:
+                    reply.update(message_id=target.key, view_id=self._view_id)
+                await websocket.send_json(reply)
 
     async def fork_into(self, thread_id: str) -> str | None:
         """Copies this conversation into the empty thread `thread_id`. Only the current context

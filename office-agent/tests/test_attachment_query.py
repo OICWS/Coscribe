@@ -417,7 +417,9 @@ async def test_cached_prompts_follow_current_turn_visibility(tmp_path: Path):
     scope = WorkspaceScope(root, extra_readable=[extra])
     host = SimpleNamespace(
         lg_agent=SimpleNamespace(
-            aget_state=AsyncMock(return_value=SimpleNamespace(values={"messages": messages}))
+            aget_state=AsyncMock(
+                return_value=SimpleNamespace(values={"messages": messages}, next=("tools",))
+            )
         ),
         history_scope=lambda: scope,
         config={},

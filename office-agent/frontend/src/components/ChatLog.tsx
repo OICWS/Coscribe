@@ -9,8 +9,7 @@ import { type PptxShapeCapture } from "./PptxShapeOverlay";
 import { type PlanChoice, type PlanItem } from "./PlanCard";
 import { type FolderActions } from "./folderActions";
 import { type DraftCards } from "./workflow";
-import { useMessageActions } from "../lib/messageActions";
-import type { ComposerDraft } from "../lib/steerNotes";
+import { useMessageActions, type MessageActions } from "../lib/messageActions";
 import { ChatContexts, ConversationSkeleton, HistorySkeleton, LogItemView, MessageActionsContext, NO_CONNECTOR_TOOLS, ToolRunGroupView, TurnView, type TaskDraftItem } from "./chatlog/index";
 import type { ApprovalScope } from "../types/session";
 
@@ -25,9 +24,9 @@ interface ChatLogProps {
   onAnswerPlan?: (item: PlanItem, choice: PlanChoice, feedback: string) => void;
   onOpenPlan?: () => void;
   /** Edit a sent message and run from it. Undefined while a turn is in flight, which it would race. */
-  onEditMessage?: (turnIndex: number, text: string) => void;
+  onEditMessage?: MessageActions["edit"];
   /** Take a sent message and what follows out of the conversation. Undefined while a turn is in flight. */
-  onRewindMessage?: (turnIndex: number, draft: ComposerDraft) => void;
+  onRewindMessage?: MessageActions["rewind"];
   /** True until this thread's history has arrived: an empty log then means "not here yet",
    * not "nothing said", so it shows the conversation's skeleton. */
   loading?: boolean;

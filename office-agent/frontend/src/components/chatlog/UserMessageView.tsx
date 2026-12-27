@@ -172,19 +172,19 @@ export function UserMessageView({
   const shownText =
     isLongText && !textExpanded ? `${item.text.slice(0, LONG_MESSAGE_COLLAPSE_CHARS)}…` : item.text;
   const leavesChanges = actions?.leavesChanges.has(item.turnIndex) ?? false;
-  const blocked = item.turnIndex < 0 ? chat("outside") : actions?.blocked;
+  const blocked = actions?.blocked ?? (item.turnIndex < 0 || !item.messageId || item.requestId ? chat("outside") : null);
 
   if (editing && actions) {
     return (
       <EditBox
         text={item.text}
-        blocked={actions.blocked}
+        blocked={blocked}
         leavesChanges={leavesChanges}
         onCancel={() => setEditing(false)}
         onSave={(draft) => {
           setEditing(false);
           // The note naming the files goes back with the text: it is how the model knows them.
-          actions.edit(item.turnIndex, files.length > 0 ? `${draft}\n\n${attachedFilesNote(files)}` : draft);
+          actions.edit(item, files.length > 0 ? `${draft}\n\n${attachedFilesNote(files)}` : draft);
         }}
       />
     );
@@ -218,7 +218,7 @@ export function UserMessageView({
               blocked: null,
               // Rewind puts the message in the box, where it would mix with what is typed there.
               rewindBlocked: composerHasDraft ? chat("clearFirstRewind") : null,
-              onRewind: () => actions.rewind(item.turnIndex, { text: item.text, images: item.images, files: item.files }),
+              onRewind: () => actions.rewind(item, { text: item.text, images: item.images, files: item.files }),
               onEdit: () => setEditing(true),
             }
           : { blocked: blocked ?? undefined })}
