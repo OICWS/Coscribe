@@ -102,6 +102,11 @@ from .workflow_drafting import WorkflowDrafting
 logger = logging.getLogger(__name__)
 
 
+async def _acknowledge_input(turn_input: chat_turn.ChatInput, saved: Saved | None) -> None:
+    if saved is not None:
+        await saved(turn_input.message.id)
+
+
 # Tests construct the channel by this name.
 _SubAgentApprovalChannel = SubAgentApprovalChannel
 
@@ -1211,7 +1216,15 @@ class ChatSessionLG(PermissionModes):
                         reply_text = resolved_text
                 break
             except asyncio.CancelledError:
-                await self._turn_streamer.send_cancelled(websocket, before_stream=False)
+                if saved is None:
+                    await self._turn_streamer.send_cancelled(websocket, before_stream=False)
+                else:
+                    # Verify the final stopped checkpoint before announcing completion.
+                    with contextlib.suppress(Exception):
+                        shown = await self._turn_streamer.stopped()
+                        await websocket.send_json({"type": "agent_message", "text": shown})
+                        await saved(turn_input.message.id)
+                        await websocket.send_json({"type": "tasks_changed"})
                 return
             except Exception as exc:  # noqa: BLE001 -- surface any provider/tool error to the client
                 is_grpc_metadata_overflow = _GRPC_METADATA_OVERFLOW_SIGNATURE in str(exc)
@@ -1229,10 +1242,8 @@ class ChatSessionLG(PermissionModes):
                         pass
                     else:
                         continue
-                # A tab that dropped mid-turn closed the socket, so this send fails too; left to
-                # propagate it only logs "Task exception was never retrieved" (the turn lock
-                # releases either way) and there is no one to tell.
-                with contextlib.suppress(Exception):
+                await _acknowledge_input(turn_input, saved)
+                with contextlib.suppress(Exception):  # The tab may have closed mid-turn.
                     await websocket.send_json(failed_turn_event(exc))
                 return
 
@@ -1244,8 +1255,7 @@ class ChatSessionLG(PermissionModes):
                 if memory := self._assembly.memory_turn:
                     await asyncio.to_thread(memory.capture)
         await websocket.send_json({"type": "agent_message", "text": shown})
-        if saved is not None:
-            await saved(turn_input.message.id)
+        await _acknowledge_input(turn_input, saved)
         # self._last_usage_metadata is set by _stream_turn (see its
         # docstring) -- None if the model never populated usage_metadata at
         # all, in which case the event is omitted entirely rather than

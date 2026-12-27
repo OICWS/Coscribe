@@ -381,3 +381,53 @@ def test_a_running_turn_stops_before_the_disk_fills(
     assert reply["text"] == "[stopped]"
     assert error["message"].startswith("Only 200 MB is free")
     assert "stopped before the disk filled up" in error["message"]
+
+
+@pytest.mark.parametrize("outcome", ["stopped", "provider_error", "before_save"])
+def test_only_committed_inputs_get_a_receipt_when_the_reply_is_interrupted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    from coscribe.conversation.session import ChatSessionLG
+
+    class FailedModel(FakeToolCallingChatModel):
+        def _stream(self, *args, **kwargs):
+            raise ValueError("Synthetic provider error")
+
+    async def before_save(self, turn_input, websocket):
+        # A generated ID without a committed checkpoint cannot identify a saved row.
+        turn_input.message.id = "not-committed"
+        raise ValueError("Synthetic failure before saving")
+
+    if outcome == "before_save":
+        monkeypatch.setattr(ChatSessionLG, "_stream_turn", before_save)
+    started = threading.Event()
+    model = HangingChatModel(started=started) if outcome == "stopped" else FailedModel(responses=[])
+    path = "/ws/interrupted?identity=1"
+    with _client_lg(tmp_path, monkeypatch, model) as client:
+        with client.websocket_connect(path) as ws:
+            view = _receive_until(ws, "history")[-1]["view_id"]
+            ws.send_json({"type": "user_message", "text": "hello", "request_id": "first"})
+            if outcome == "stopped":
+                assert started.wait(timeout=5)
+                ws.send_json({"type": "stop"})
+                events = _receive_until(ws, "tasks_changed")
+                assert [e["text"] for e in events if e["type"] == "agent_message"] == ["[stopped]"]
+            else:
+                events = _receive_until(ws, "error")
+            receipts = [e for e in events if e["type"] == "message_saved"]
+        with client.websocket_connect(path) as ws:
+            history = _receive_until(ws, "history")[-1]
+            users = [e for e in history["entries"] if e["kind"] == "user"]
+            if outcome == "before_save":
+                assert not users and not receipts
+            else:
+                [user] = users
+                assert user["text"] == "hello" and user["message_id"]
+                assert receipts == [
+                    {
+                        "type": "message_saved",
+                        "request_id": "first",
+                        "message_id": user["message_id"],
+                        "view_id": view,
+                    }
+                ]
