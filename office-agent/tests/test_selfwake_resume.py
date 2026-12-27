@@ -832,3 +832,31 @@ async def test_input_arriving_during_a_wake_check_is_serialized(
             assert events == ["start", "end", "upkeep", "inbox"] and model.i == 1
             messages = (await chat.lg_agent.aget_state(chat.config)).values["messages"]
             assert [strip_mode_note(m.content) for m in messages if m.type == "human"] == ["hello"]
+
+
+async def test_wake_admission_reports_the_same_start_time_as_an_ordinary_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from coscribe.conversation import turn_lock
+
+    monkeypatch.setattr(turn_lock, "time", SimpleNamespace(time=lambda: 1234.5))
+    activity: list[bool] = []
+    lock = turn_lock.TurnLock(activity.append)
+
+    async def ready() -> bool:
+        assert lock.locked() and not lock.active and lock.turn_started_at is None
+        return True
+
+    assert await lock.acquire() is True
+    assert lock.turn_started_at == 1_234_500
+    assert not await lock.try_acquire_if(ready)
+    assert lock.locked() and lock.active
+    lock.release()
+    assert await lock.try_acquire_if(ready) is True
+    assert lock.turn_started_at == 1_234_500
+    lock.release()
+    await lock.wait_released(1)
+    assert not lock.locked() and lock.turn_started_at is None
+    assert activity == [True, False, True, False]
