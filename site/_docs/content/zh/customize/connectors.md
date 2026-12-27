@@ -47,10 +47,10 @@ Coscribe 通过模型上下文协议（MCP）连接外部服务。如果服务�
 
 ## 在其他应用里用 Coscribe 的工具 {#coscribe-mcp-server}
 
-Windows 测试版内置的连接器客户端让 Coscribe 调用其他服务。要让其他应用使用 Coscribe 的工具，可以从 [PyPI 单独安装 Coscribe MCP 0.2.0](https://pypi.org/project/coscribe-mcp/0.2.0/)。Windows 便携包不包含这个服务器。安装 [uv](https://docs.astral.sh/uv/) 后运行：
+Windows 测试版内置的连接器客户端让 Coscribe 调用其他服务。要让其他应用使用 Coscribe 的工具，可以从 [PyPI 单独安装 Coscribe MCP 0.2.1](https://pypi.org/project/coscribe-mcp/0.2.1/)。Windows 便携包不包含这个服务器。安装 [uv](https://docs.astral.sh/uv/) 后运行：
 
 ```bash
-uv tool install coscribe-mcp==0.2.0
+uv tool install coscribe-mcp==0.2.1
 ```
 
 在[办公助手指南](coscribe-mcp.md)里选择你常用的助手，查看接入步骤或文件协作方式。

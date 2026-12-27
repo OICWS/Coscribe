@@ -34,7 +34,7 @@ Keep application policies above the format engines. The app can put the shared p
 beside its file tools, with callbacks for live authorization and persistence supplied by
 higher layers. Tools never import the agent runtime. A standalone engine
 accepts explicit inputs and output targets. An MCP host must supply equivalent authority and
-commit handling before it replaces a person's file. `coscribe-mcp` 0.2.0 offers writes only over
+commit handling before it replaces a person's file. `coscribe-mcp` 0.2.1 offers writes only over
 local stdio, where the client that started it controls the folder, and only to outputs it
 creates or rebuilt itself: `build_deck` refuses unrelated or edited output, `edit_deck` writes
 a new copy and `build_dashboard` exports a new page. Keep model-facing schemas and cached prompts
